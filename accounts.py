@@ -1,8 +1,9 @@
 """Shipper accounts: the customers who remember how PAC handled their freight.
 
 Each shipper's account standing comes from its PAC shipments over the last 90 days: on-time deliveries raise it, late
-deliveries and failed shipments lower it. Like lane reputation (lanes.py) it starts at 70. Strong accounts keep
-booking with PAC; an account at risk takes much of its freight to other carriers, so its new orders become rarer.
+deliveries and failed shipments lower it, and orders nobody flew in time lower it a little (capped). Like lane
+reputation (lanes.py) it starts at 70. Strong accounts keep booking with PAC; an account at risk takes much of its
+freight to other carriers, so its new orders become rarer.
 
 The standings are recomputed by the cargo order tick and cached here, so building a manifest never needs the database."""
 from __future__ import annotations
@@ -12,6 +13,7 @@ import time
 WINDOW_S = 90 * 86400
 BASE = 70
 TIERS = ((85, "Preferred"), (70, "Good"), (50, "Under review"), (0, "At risk"))
+ROLLED_EACH, ROLLED_CAP = 2, 15   # points per rolled order, and the most rolled orders can take off in total
 KEEP = {"Preferred": 1.0, "Good": 1.0, "Under review": 0.75, "At risk": 0.4}   # chance a new order still goes to PAC
 _cache = {"at": 0, "accounts": {}}
 
@@ -41,9 +43,12 @@ def compute(con, now=None):
         a.setdefault("rolled", 0)
         a["shipments"] = a["on_time"] + a["late"] + a["failed"] + a["rolled"]
         a["adjust"] = adj.get(a["shipper"], 0)
-        # a rolled consignment (PAC never uplifted tendered freight) is a serious service failure: between a late
-        # delivery and an outright exception. It lowers standing, so the shipper tenders less freight to PAC after.
-        a["score"] = int(max(0, min(100, round(BASE + 3 * a["on_time"] - 6 * a["late"] - 10 * a["failed"] - 8 * a["rolled"] + a["adjust"]))))
+        # a rolled consignment (nobody flew tendered freight before its deadline) costs a little: the shipper took that
+        # box elsewhere. It's capped, so unflown freight alone can lower an account to Under review but never to At risk:
+        # a small crew can't fly everything that's offered, and that isn't a broken promise. Late and failed deliveries are.
+        rolled_cost = min(ROLLED_CAP, ROLLED_EACH * a["rolled"])
+        a["rolled_cost"] = rolled_cost
+        a["score"] = int(max(0, min(100, round(BASE + 3 * a["on_time"] - 6 * a["late"] - 10 * a["failed"] - rolled_cost + a["adjust"]))))
         a["tier"] = tier(a["score"])
     return out
 
