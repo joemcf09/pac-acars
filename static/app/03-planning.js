@@ -1,6 +1,6 @@
-/* ---------------- Flight planning: four steps on tabs (Briefing, Aircraft, Load sheet, SimBrief & request) ---------------- */
+/* ---------------- Flight planning: three steps on tabs (Mission & aircraft, Load sheet, SimBrief & request) ---------------- */
 try { S.extraFuel = Number(localStorage.getItem("pac-extra-fuel")) || 0; } catch (_) {}
-const DTABS = [["brief", "Briefing"], ["aircraft", "Aircraft"], ["load", "Load sheet"], ["plan", "SimBrief & request"]];
+const DTABS = [["book", "Mission & aircraft"], ["load", "Load sheet"], ["plan", "SimBrief & request"]];   // "book": 03b-booking.js
 const PLANNING_DRAFT_AGE = 7 * 24 * 60 * 60 * 1000;
 function planningDraftKey() { return S.me?.id ? `pac-planning-draft-v1-${S.me.id}` : null; }
 function clearPlanningDraft() { const key = planningDraftKey(); if (key) try { localStorage.removeItem(key); } catch (_) {} }
@@ -17,7 +17,7 @@ function savePlanningDraft() {
   if (!key || !m || S.booking) return;
   const draft = { savedAt: Date.now(), missionId: m.id, origin: m.origin.icao, destination: m.destination.icao, payload: Number(m.payload_lbs || 0), category: m.category,
     board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [],
-    tab: S.dTab || "brief", briefReviewed: !!S.briefReviewed,
+    tab: S.dTab || "book", briefReviewed: !!S.briefReviewed,
     seed: S.lsCache?.[lsKey(m)]?.seed ?? (S.planningSeedByMission?.[m.id]?.aircraft === S.aircraft ? S.planningSeedByMission[m.id].seed : null), seedAircraft: S.aircraft,
     charterSpec: m.charter ? { ...m.charter, customer_id: S.charterSpec?.customer_id || "", shipment_id: S.charterSpec?.shipment_id || "" } : null };
   try { localStorage.setItem(key, JSON.stringify(draft)); } catch (_) { /* private window or storage full */ }
@@ -33,7 +33,7 @@ function applyPlanningDraft(m, draft, restoreBoard = false) {
   S.cargoTransferIds[m.id] = Array.isArray(draft.transferIds) ? draft.transferIds.filter(x => typeof x === "string").slice(0, 50) : [];
   if (draft.seedAircraft === S.aircraft && ((typeof draft.seed === "string" && draft.seed.length < 100) || Number.isSafeInteger(draft.seed)))
     (S.planningSeedByMission ||= {})[m.id] = { aircraft: S.aircraft, seed: draft.seed };
-  S.dTab = DTABS.some(([key]) => key === draft.tab) ? draft.tab : "brief";
+  S.dTab = DTABS.some(([key]) => key === draft.tab) ? draft.tab : "book";   // drafts saved on "brief"/"aircraft" open on the first step
   S.dTabFor = m.id;
   S.briefReviewed = !!draft.briefReviewed;
   return true;
@@ -72,8 +72,7 @@ function lsKey(m) {
   return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.charter ? "" : S.airframe || ""}|${transfers}`;
 }
 function dossierTabState(m, t) {
-  if (t === "brief") return S.briefReviewed ? { label: "Reviewed", kind: "ready" } : { label: "Review", kind: "pending" };
-  if (t === "aircraft") return dossierAcReady(m) ? { label: "Ready", kind: "ready" } : { label: "Needs attention", kind: "attention" };
+  if (t === "book") return dossierAcReady(m) ? { label: "Ready", kind: "ready" } : { label: "Needs attention", kind: "attention" };
   if (t === "load") {
     if (m.training) return { label: "No cargo", kind: "ready" };
     const ls = S.lsCache?.[lsKey(m)];
@@ -101,7 +100,7 @@ function dossierBlockers(m) {   // the readiness check, short: only shown when s
     out.push(`You're at <b>${esc(here || "an unknown station")}</b>; this flight leaves from <b>${esc(dep)}</b>. <button type="button" class="btn small" onclick="openJumpseat('${esc(dep)}')">Travel to ${esc(dep)}</button>`);
   const rating = needsRating(m, ac);
   if (rating) out.push(`You need the <b>${esc(rating)}</b> type rating for the ${esc(S.fleet[ac]?.name || ac)}. <button type="button" class="btn ghost small" onclick="show('career/qualifications')">Qualifications</button>`);
-  if (lockedByRank(m, ac)) out.push(`The ${esc(S.fleet[ac]?.name || ac)} unlocks at ${esc(rankFor(ac))}. Pick another type on the Aircraft step.`);
+  if (lockedByRank(m, ac)) out.push(`The ${esc(S.fleet[ac]?.name || ac)} unlocks at ${esc(rankFor(ac))}. Pick another type on the Mission &amp; aircraft step.`);
   if (!out.length) return "";
   return `<div class="dp-blockers" role="status"><b>Arrange first</b><ul>${out.map(x => `<li>${x}</li>`).join("")}</ul></div>`;
 }
@@ -129,9 +128,9 @@ function renderDossier() {
   $("#missionBrowse").hidden = !!m;
   d.hidden = !m;
   if (!m) { d.innerHTML = `<div class="d-body"><h2>Choose a mission</h2><p class="muted">Pick a waybill from the list to read the briefing, plan it in SimBrief and request it for your next flight.</p></div>`; return; }
-  if (S.dTabFor !== m.id) { S.dTab = "brief"; S.dTabFor = m.id; }
+  if (S.dTabFor !== m.id) { S.dTab = "book"; S.dTabFor = m.id; }
   savePlanningDraft();
-  const held = !!S.booking, tab = S.dTab || "brief", ix = DTABS.findIndex(t => t[0] === tab);
+  const held = !!S.booking, tab = DTABS.some(([k]) => k === S.dTab) ? S.dTab : "book", ix = DTABS.findIndex(t => t[0] === tab);
   const next = DTABS[ix + 1], prev = DTABS[ix - 1];
   d.innerHTML = `${dossierHeader(m)}
   ${S.plannerDraftRestored ? `<p class="dp-draft-note" role="status">Draft restored on this device. Recheck aircraft availability, cargo and your SimBrief OFP before requesting.</p>` : ""}
@@ -140,16 +139,17 @@ function renderDossier() {
     return `<button type="button" role="tab" id="dpt-${k}" aria-controls="dpPane" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}" data-tab="${k}" class="${state.kind === "ready" ? "done" : state.kind === "attention" ? "attention" : ""}"><span class="n">${state.kind === "ready" ? "✓" : i + 1}</span><span class="dp-tab-copy"><span>${label}</span><small class="dp-step-status">${state.label}</small></span></button>`;
   }).join("")}</div>
   ${dossierBlockers(m)}
-  <div class="dp-pane" id="dpPane" role="tabpanel" aria-labelledby="dpt-${tab}" tabindex="-1">${held && tab !== "brief"
+  <div class="dp-pane" id="dpPane" role="tabpanel" aria-labelledby="dpt-${tab}" tabindex="-1">${held && tab !== "book"
     ? `<div class="notice">You already hold ${esc(S.booking.flight_number)}. Fly it or cancel it from ACARS before requesting another flight.</div>`
-    : tab === "brief" ? paneBrief(m) : tab === "aircraft" ? paneAircraft(m) : tab === "load" ? paneLoad(m) : panePlan(m)}</div>
+    : tab === "book" ? paneBook(m) : tab === "load" ? paneLoad(m) : panePlan(m)}</div>
   <div class="dp-foot">${prev ? `<button type="button" class="btn ghost small" data-go="${prev[0]}">← ${prev[1]}</button>` : "<span></span>"}
     ${next && !(held && ix >= 0) ? `<button type="button" class="btn" data-go="${next[0]}">Next: ${next[1]} →</button>` : ""}</div>`;
   loadDossierEcon(m);
-  if (tab === "brief") { loadDossierWx(m); fillZoneBrief(m); }
+  if (tab === "book") { loadDossierWx(m); fillZoneBrief(m); drawBookMap(m); }
+  else if (S.bkMap) { try { S.bkMap.remove(); } catch (_) {} S.bkMap = null; }
   if (tab === "load" && !held) loadLoadsheet(m);
   if (tab === "plan" && !held) { loadPlanHelper(m); ensureLoadsheet(m).then(() => { if (S.selected?.id === m.id) { updateDossierTabStatus(m); planVsLoad(m); } }).catch(() => {}); }
-  const go = t => { if (tab === "brief" && t !== "brief") S.briefReviewed = true; S.dTab = t; renderDossier(); const top = $("#dossier").getBoundingClientRect().top; if (top < 0) $("#dossier").scrollIntoView({ behavior: "smooth", block: "start" }); $("#dpPane")?.focus({ preventScroll: true }); };
+  const go = t => { if (tab === "book" && t !== "book") S.briefReviewed = true; S.dTab = t; renderDossier(); const top = $("#dossier").getBoundingClientRect().top; if (top < 0) $("#dossier").scrollIntoView({ behavior: "smooth", block: "start" }); $("#dpPane")?.focus({ preventScroll: true }); };
   d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => go(b.dataset.tab));
   d.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
   d.querySelector(".dp-tabs").onkeydown = e => {
@@ -183,34 +183,6 @@ function gravelNote(m) {
   const names = (m.aircraft || []).map(a => S.fleet[a]?.name || a).join(" or ") || "Boeing 737-200C Advanced";
   return `<div class="notice" style="margin-bottom:10px;border-color:#b06a00;background:rgba(176,106,0,.08)">
     <b>❄ Gravel strip — gravel kit required.</b> This mission operates to or from an unpaved gravel runway. Only the <b>${esc(names)}</b> fitted with the gravel kit is cleared here, so it's the only type offered.</div>`;
-}
-function paneBrief(m) {
-  const ok = !dossierBlockers(m) && !S.booking;
-  return `${gravelNote(m)}${missionCargoBrief(m)}
-    <div id="zoneBrief" data-for="${esc(m.id)}">${zoneBriefing(m, null)}</div>
-    ${m.rotation ? rotationStrip(m) : ""}${specialBoxes(m)}
-    ${m.contract && m.operator?.logo ? `<div class="dp-operator"><img src="${esc(m.operator.logo)}" alt=""><span><b>${esc(m.operator.name)}</b> is short of a qualified captain: ${esc(m.shortage_reason || "crew shortage")}. PAC pilot hired to fill in.</span></div>` : ""}
-    ${m.charter ? (S.charterWarnings || []).map(w => `<div class="notice">${esc(w)}</div>`).join("") : ""}
-    ${S.booking?.dep_stand?.icao === m.origin.icao ? `<p class="muted" style="font-size:13px">PAC has you parked at stand <b>${esc(S.booking.dep_stand.stand)}</b> at ${esc(m.origin.icao)} (any stand is fine).</p>` : ""}
-    <div><h3 class="dp-h">Weather</h3><div class="wx-panel" id="wxPanel"><span class="muted" style="font-size:13px">Loading live weather…</span></div></div>
-    <details class="dp-more"><summary>PAC's economics <span class="muted">· what the company earns on this flight</span></summary><div id="econPanel"><span class="muted" style="font-size:13px">Estimating…</span></div></details>
-    ${ok && zoneFor(m)?.level === "restricted" ? `<p class="dp-ready" style="border-color:#c0262d;background:rgba(192,38,45,.07)"><b>You're qualified, but this flight isn't authorized.</b> You can still fly it, but it won't be credited (see the restricted airspace box above).</p>` : ok ? `<p class="dp-ready">No location, rating or rank blocker found. Pick your aircraft next; final checks run when you request the flight. <button type="button" class="linkish" onclick="openPilotGuide('${m.type_checkride || m.category === "Checkride" ? "checkride" : "cargo"}')">Step-by-step guide</button></p>` : ""}`;
-}
-function paneAircraft(m) {
-  const recoveryPositioning = m.aog_case && !(S.airframes || []).some(a => a.status === "Available" && a.location === m.origin.icao && m.aircraft.includes(a.type))
-    ? `<div class="notice"><b>Bring an aircraft to ${esc(m.origin.icao)} first.</b> The engineers and kit leave from this airport, but no suitable PAC tail is parked here. Choose a qualified type and an available tail below, then click <b>Fly it to ${esc(m.origin.icao)}</b>. PAC will build a ferry charter from that tail's current airport; you do not need to find a job on that route. Jumpseat to the tail's airport if needed. After the ferry flight is accepted and the aircraft reaches ${esc(m.origin.icao)}, reopen ${esc(m.id)} and fly the recovery leg.</div>` : "";
-  const types = m.charter ? `<p class="dp-lead">Charter aircraft: <b>${esc(S.fleet[m.aircraft[0]].name)}</b>. Change it in the charter form and rebuild.</p>${capacityNote(m, S.aircraft)}` : `
-    <h3 class="dp-h">Aircraft type</h3>
-    ${gravelNote(m)}
-    <p class="muted dp-sub">${m.tour || m.rotation || m.types_only || m.category === "Checkride" ? "This flight is for the types listed here." : "Any aircraft in the fleet can fly this mission. Starred types are the best fit for the load and airports."}</p>
-    <div class="ac-pick" role="radiogroup" aria-label="Aircraft">${fleetOrder(m).map(a => { const lock = lockedByRank(m, a);
-      return `<label title="${lock ? "Unlocks at " + esc(rankFor(a)) : ""}" style="${lock ? "opacity:.5" : ""}"><input type="radio" name="ac" value="${a}" ${S.aircraft === a ? "checked" : ""} ${lock ? "disabled" : ""}>${esc(S.fleet[a].name)}${m.aircraft.includes(a) ? " ★" : ""}${S.fleet[a].sim === "X-Plane" ? ' <small class="muted">XP</small>' : ""}${lock ? " · " + esc(rankFor(a)) : needsRating(m, a) ? ` · <small class="muted" title="Fly the ${esc(needsRating(m, a))} type checkride from Career › Qualifications first">needs ${esc(needsRating(m, a))} rating</small>` : ""}</label>`; }).join("")}</div>
-    ${capacityNote(m, S.aircraft)}`;
-  const ptail = partnerTail(m, S.aircraft);
-  const poss = n => /s$/i.test(n) ? `${n}'` : `${n}'s`;   // "UPS Airlines'", "Atlas Air's"
-  const tail = m.contract ? `<div class="notice">You fly <b>${esc(poss(m.operator.name))}</b> ${ptail ? `<b>${esc(ptail)}</b>, one of their ${esc(S.fleet[S.aircraft]?.name || "")}s,` : "aircraft"} under callsign <b>${esc(m.operator.callsign)}</b> (${esc(m.id)}). No PAC airframe is used${ptail ? `: SimBrief gets ${esc(ptail)} as the registration. Load ${esc(m.operator.name)} livery if you have it.` : `: load any ${esc(S.fleet[S.aircraft]?.name || "")} livery you like.`}</div>`
-    : `<h3 class="dp-h">Airframe</h3>${airframePicker(m, S.aircraft)}`;
-  return `${recoveryPositioning}${types}${tail}<details class="journey-help"><summary>Aircraft missing? Understand travel and ferry options</summary>${travelGuideHTML()}</details>`;
 }
 function paneLoad(m) {
   if (m.training) return `<div class="notice">Training flight: no cargo is carried, so there's no load sheet. Plan it in SimBrief with an empty hold.</div>`;
@@ -594,7 +566,7 @@ async function loadDossierEcon(m) {
       total = hrs * me.pay_rate + (m.ferry_bonus || 0);
       payLine = `<div class="notice" style="border-color:#1f9d55;background:var(--ok-wash);margin-top:10px"><b>Your pay:</b> ${money(hrs * me.pay_rate, true)} (${hrs.toFixed(1)} h at $${me.pay_rate}/h)${m.ferry_bonus ? ` + ${money(m.ferry_bonus, true)} ferry bonus` : ""}. Ferry flights earn PAC nothing, but you're still paid.</div>`;
     }
-    setChip(total == null ? "–" : money(total, true), "Before skill bonuses (up to $475). Details under PAC's economics on the Briefing step.");
+    setChip(total == null ? "–" : money(total, true), "Before skill bonuses (up to $475). Details under PAC's economics on the Mission &amp; aircraft step.");
     const box = $("#econPanel");
     const zq = zoneFor(m);
     if (zq && zq.level === "caution" && total != null) payLine = payLine.replace("</div>", ` <b>+ ${zq.pct}% hazard pay</b> for the caution area.</div>`);

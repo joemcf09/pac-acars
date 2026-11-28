@@ -79,7 +79,7 @@ function zoneNotice(z) {
     <p>${esc(z.text || "")} ${z.restricted_airport === false ? "A flight whose track crosses restricted airspace goes to staff review, and is only credited if staff accept it." : "You can still fly it, but the PIREP is rejected automatically: no pay, points or hours. See Handbook › Conflict zones."}</p></div></div>`;
   return `<div class="zone-box caution"><span class="zone-stamp">Caution</span><div><b>Caution area${list ? `: ${esc(list)}` : ""}</b><p>Allowed, with <b>${z.pct}% hazard pay</b> on top of your flight pay. Stay alert and keep to your planned route.</p></div></div>`;
 }
-/* the Briefing step's conflict-zone section: why the area is restricted or a caution area, what happens to the
+/* the Mission & aircraft step's conflict-zone section: why the area is restricted or a caution area, what happens to the
    flight, and how to plan it. The website also checks the great-circle route for areas it crosses. */
 function zoneBriefing(m, a) {
   const z0 = zoneFor(m);
