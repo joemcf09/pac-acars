@@ -64,7 +64,19 @@ check("news frames it as lost revenue AND lost accounts", news and "revenue" in 
 acc = accounts.compute(con, now)
 globe = acc.get("Globe Pharma Ltd")
 check("the shipper has a rolled consignment on record", globe and globe["rolled"] == 1, globe)
-check("a rollover lowers the account below the 70 baseline", globe and globe["score"] == 62, globe and globe["score"])
+check("a rollover lowers the account a little below the 70 baseline", globe and globe["score"] == 68, globe and globe["score"])
+
+# many rolled orders and no bad deliveries: Under review at worst, never At risk
+from types import SimpleNamespace as NS
+class FakeCon:
+    def __init__(self, rows): self.rows = rows
+    def execute(self, *a): return NS(fetchall=lambda: self.rows)
+many = accounts.compute(FakeCon([{"shipper": "Siemens", "status": "WITHDRAWN", "n": 40, "last": now}]), now)["Siemens"]
+check("40 unflown orders can't make a shipper At risk", many["score"] == 55 and many["tier"] == "Under review", many)
+check("the page shows how many weren't flown", many["rolled"] == 40 and many["rolled_cost"] == 15)
+bad = accounts.compute(FakeCon([{"shipper": "Acme", "status": "EXCEPTION", "n": 3, "last": now},
+                                {"shipper": "Acme", "status": "DELIVERED_LATE", "n": 2, "last": now}]), now)["Acme"]
+check("failed and late deliveries still cost what they did", bad["score"] == 70 - 30 - 12, bad["score"])
 
 # idempotency
 gone2 = cargo_orders.withdraw_stale(con, now)
