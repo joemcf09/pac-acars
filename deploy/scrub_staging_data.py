@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_token", "group_feed_key", "smtp_user")
+SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_token", "group_feed_key", "smtp_user", "bridge_key", "pra_pass_secret")
 SECRET_FILES = ("bot_secret", "hoppie_logon", "secret_key")
 
 
@@ -23,6 +23,7 @@ def scrub(data_dir):
                 st[k] = ""
                 removed.append(k)
         st["si_enabled"] = False
+        st["bridge_enabled"] = False   # staging never hands freight to the real Interline Bridge
         st_path.write_text(json.dumps(st, indent=2), encoding="utf-8")
     for name in SECRET_FILES:
         f = data / name

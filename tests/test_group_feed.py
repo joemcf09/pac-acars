@@ -46,6 +46,11 @@ d = dispatch.generate(booking, A.FLEET, pilot_info)
 on = d.get("onward") or []
 check("a PAC flight into Anchorage carries freight for PRA", 1 <= len(on) <= 4, d.get("onward"))
 check("every piece is bound for a PRA strip", all(x["dest"] in group.PRA_STRIPS for x in on), on)
+PRA_PANC_LEGS = {"PABE", "PADL", "PADQ", "PAGA", "PAHO", "PAKN", "PALJ", "PAMC", "PASW", "PATK", "PAVD", "PAWD"}  # pra-site src/legs.json
+check("PAC only sends freight where PRA flies from Anchorage", set(group.PRA_STRIPS) == PRA_PANC_LEGS, set(group.PRA_STRIPS) ^ PRA_PANC_LEGS)
+check("every kind of village freight has somewhere PRA flies", all(w and set(w) <= set(group.PRA_STRIPS) for *_, w in group.VILLAGE_FREIGHT))
+check("the retired strips are no longer picked",
+      not any(x["dest"] in group.RETIRED_STRIPS for i in range(300) for x in group.onward_cargo(f"s{i}")))
 check("onward freight stays under 1,000 lb", sum(x["lb"] for x in on) <= 1000)
 check("it is loaded in a real unit on this flight", all(x["pos"] in {p["pos"] for p in d["positions"]} for x in on))
 check("the same booking prints the same pieces", dispatch.generate(booking, A.FLEET, pilot_info)["onward"] == on)

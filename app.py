@@ -245,7 +245,7 @@ def settings():
     return {**DEFAULT_SETTINGS, **load_json(SETTINGS_PATH, {})}
 
 
-SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_token", "group_feed_key")  # never sent to the browser
+SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_token", "group_feed_key", "bridge_key", "pra_pass_secret")  # never sent to the browser
 
 
 # Settings each pilot keeps for themselves; everything else in settings.json is the airline's, changed by staff.
@@ -327,7 +327,9 @@ def db():
         import academy_content
         academy_content.migrate(con)
         import group
+        import bridge
         group.migrate(con)
+        bridge.migrate(con)
         import rotation_planner
         rotation_planner.migrate(con)
         import cargo_programs
@@ -4596,6 +4598,9 @@ app.register_blueprint(va.bp)
 import group  # noqa: E402  (Pagani Aviation Group hub feed and PRA division)
 group.init({"db": db, "settings": settings, "save_settings": lambda s: save_json(SETTINGS_PATH, s), "FLEET": FLEET, "career": va.career, "site": va.site})
 app.register_blueprint(group.bp)
+import bridge  # noqa: E402  Interline Bridge: village freight handed on to PRA
+bridge.init({"db": db, "settings": settings, "save_settings": lambda s: save_json(SETTINGS_PATH, s)})
+app.register_blueprint(bridge.bp)
 import shop  # noqa: E402
 with db() as _con:
     shop.init_db(_con)
@@ -4772,6 +4777,7 @@ if __name__ == "__main__":
     restore_flight_state()
     threading.Thread(target=ofp_watcher, daemon=True).start()
     threading.Thread(target=hoppie_watcher, daemon=True).start()
+    threading.Thread(target=bridge.watcher, daemon=True).start()
     port = int(os.environ.get("PAC_PORT", "5050"))
     host = os.environ.get("PAC_HOST", "127.0.0.1")
     if PUBLIC_MODE:
