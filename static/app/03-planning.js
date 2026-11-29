@@ -16,7 +16,7 @@ function savePlanningDraft() {
   const key = planningDraftKey(), m = S.selected;
   if (!key || !m || S.booking) return;
   const draft = { savedAt: Date.now(), missionId: m.id, origin: m.origin.icao, destination: m.destination.icao, payload: Number(m.payload_lbs || 0), category: m.category,
-    board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [],
+    board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [], offloadUnits: S.offloadUnits?.[m.id] || [],
     tab: S.dTab || "book", briefReviewed: !!S.briefReviewed,
     seed: S.lsCache?.[lsKey(m)]?.seed ?? (S.planningSeedByMission?.[m.id]?.aircraft === S.aircraft ? S.planningSeedByMission[m.id].seed : null), seedAircraft: S.aircraft,
     charterSpec: m.charter ? { ...m.charter, customer_id: S.charterSpec?.customer_id || "", shipment_id: S.charterSpec?.shipment_id || "" } : null };
@@ -31,6 +31,7 @@ function applyPlanningDraft(m, draft, restoreBoard = false) {
   if (frame) S.airframe = frame.reg;
   else if (!draft.airframe) S.airframe = defaultAirframe(m, S.aircraft);
   S.cargoTransferIds[m.id] = Array.isArray(draft.transferIds) ? draft.transferIds.filter(x => typeof x === "string").slice(0, 50) : [];
+  (S.offloadUnits ||= {})[m.id] = Array.isArray(draft.offloadUnits) ? draft.offloadUnits.filter(x => typeof x === "string").slice(0, 60) : [];
   if (draft.seedAircraft === S.aircraft && ((typeof draft.seed === "string" && draft.seed.length < 100) || Number.isSafeInteger(draft.seed)))
     (S.planningSeedByMission ||= {})[m.id] = { aircraft: S.aircraft, seed: draft.seed };
   S.dTab = DTABS.some(([key]) => key === draft.tab) ? draft.tab : "book";   // drafts saved on "brief"/"aircraft" open on the first step
@@ -69,7 +70,8 @@ function dossierAcReady(m) {
 }
 function lsKey(m) {
   const transfers = (S.cargoTransferIds?.[m.id] || []).slice().sort().join(",");
-  return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.charter ? "" : S.airframe || ""}|${transfers}`;
+  const left = (S.offloadUnits?.[m.id] || []).slice().sort().join(",");
+  return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.charter ? "" : S.airframe || ""}|${transfers}|${left}`;
 }
 function dossierTabState(m, t) {
   if (t === "book") return dossierAcReady(m) ? { label: "Ready", kind: "ready" } : { label: "Needs attention", kind: "attention" };
@@ -242,7 +244,7 @@ async function ensureLoadsheet(m) {
   // same mission and type with another tail: keep the same units (the seed), just a new tail on the sheet
   const prior = Object.entries(S.lsCache).find(([k]) => k.startsWith(`${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|`))?.[1];
   const savedSeed = S.planningSeedByMission?.[m.id];
-  const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id] || [] } });
+  const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id] || [], offload_units: S.offloadUnits?.[m.id] || [] } });
   return (S.lsCache[key] = ls);
 }
 async function loadLoadsheet(m) {
@@ -260,6 +262,7 @@ async function loadLoadsheet(m) {
     savePlanningDraft();
     el.querySelectorAll("[data-pos]").forEach(c => c.onclick = () => lsFocus(el, c.dataset.pos));
     wireTransferCargo(el, ls, m);
+    wireLeaveUnits(el, ls, m);
     wireCargoFolder(el, ls);
     wireLsTabs(el, ls);
   } catch (e) {
@@ -324,7 +327,8 @@ function loadsheetHTML(ls, m) {
   const L = ls.loadsheet, f = ls.fuel, byPos = Object.fromEntries((ls.positions || []).map(p => [p.pos, p]));
   const gauge = c => { const pct = Math.min(100, Math.round(c.value / Math.max(1, c.limit) * 100));
     return `<div class="ls-gauge ${c.ok ? (pct > 97 ? "tight" : "") : "over"}"><div class="ls-g-top"><span>${esc(c.name)}</span><b>${fmt(c.value)}</b><small>${esc(c.code)} ${fmt(c.limit)}</small></div><div class="ls-bar"><i style="width:${pct}%"></i></div><small class="ls-margin">${c.ok ? `${fmt(c.margin)} lb margin` : `${fmt(-c.margin)} lb OVER the limit`}</small></div>`; };
-  const partial = !ls.ferry && ls.payload_requested > ls.totals.weight_lbs + 50;
+  const leftLbs = (ls.offloaded || []).reduce((t, x) => t + Number(x.weight_lbs || 0), 0), plannedLbs = ls.totals.weight_lbs + leftLbs;   // before the pilot left units behind
+  const partial = !ls.ferry && ls.payload_requested > plannedLbs + 50;
   const units = (ls.positions || []).length, tail = ls.tail && ls.tail !== "—" ? ls.tail : "";
   const transferIds = new Set(ls.cargo_transfer_ids || []);
   const transferOptions = ls.transfer_options || [];
@@ -353,9 +357,10 @@ function loadsheetHTML(ls, m) {
   ${transferOptions.length ? `<section class="ls-transfer"><h4>Choose transfer cargo at ${esc(ls.origin.icao)}</h4><p class="muted">Select freight already at this station and routed through ${esc(ls.destination.icao)}. It keeps its original AWB and is delivered only when it reaches its final destination.</p>
     <p class="ls-transfer-breakdown"><b>Included in this load:</b> ${fmt(transferWeight)} lb selected transfer freight + ${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo = <b>${fmt(totalPayload)} lb total payload</b>. Checked freight replaces other cargo; it is not added on top. The green limit bars can stay the same when only the cargo mix changes.</p>
     <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · prepaid</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>${(x.notes || []).map(n => `<small class="ls-note"><b>Handover note from ${esc(n.pilot)} at ${esc(n.station || "")}:</b> ${esc(n.text)}</small>`).join("")}</label>`).join("")}</div></section>` : ""}
-  ${ls.weight_cap ? `<div class="notice">Loaded to its limit: the ${esc(ls.aircraft_name)} weighs about ${fmt(ls.weight_cap.dow_lbs)} lb empty (from ${fmt(ls.weight_cap.flights)} PAC SimBrief plans)${ls.weight_cap.riders_lbs ? ` plus ${fmt(ls.weight_cap.riders_lbs)} lb of people flying with the cargo` : ""}, so ${fmt(ls.weight_cap.lbs)} lb of cargo reaches its ${fmt(ls.weight_cap.mzfw_lbs)} lb max zero fuel weight. You'll take ${fmt(ls.totals.weight_lbs)} lb of the ${fmt(ls.weight_cap.from_lbs)} lb consignment; the rest waits at the station for another flight.</div>`
-    : partial ? `<div class="notice">The ${esc(ls.aircraft_name)} carries up to ${fmt(ls.limits.max_payload)} lb, so you'll take ${fmt(ls.totals.weight_lbs)} lb of the ${fmt(ls.payload_requested)} lb consignment.</div>` : ""}
-  ${!ls.ok ? `<div class="notice err">This load and fuel go over a structural limit${ls.checks.some(c => c.code === "MTOW" && !c.ok) ? ": SimBrief will cut the cargo to fit under the take-off weight limit" : ""}. Pick a larger type on the Aircraft step, or plan less fuel or cargo.</div>` : ""}
+  ${ls.weight_cap ? `<div class="notice">Loaded to its limit: the ${esc(ls.aircraft_name)} weighs about ${fmt(ls.weight_cap.dow_lbs)} lb empty (from ${fmt(ls.weight_cap.flights)} PAC SimBrief plans)${ls.weight_cap.riders_lbs ? ` plus ${fmt(ls.weight_cap.riders_lbs)} lb of people flying with the cargo` : ""}, so ${fmt(ls.weight_cap.lbs)} lb of cargo reaches its ${fmt(ls.weight_cap.mzfw_lbs)} lb max zero fuel weight. You'll take ${fmt(plannedLbs)} lb of the ${fmt(ls.weight_cap.from_lbs)} lb consignment; the rest waits at the station for another flight.</div>`
+    : partial ? `<div class="notice">The ${esc(ls.aircraft_name)} carries up to ${fmt(ls.limits.max_payload)} lb, so you'll take ${fmt(plannedLbs)} lb of the ${fmt(ls.payload_requested)} lb consignment.</div>` : ""}
+  ${!ls.ok ? `<div class="notice err">This load and fuel go over a structural limit${ls.checks.some(c => c.code === "MTOW" && !c.ok) ? ": SimBrief will cut the cargo to fit under the take-off weight limit" : ""}. Pick a larger type on the Aircraft step, plan less fuel, or leave some units behind: tick <b>Leave</b> on the <button type="button" class="linkish" data-lstab-go="manifest">Cargo manifest</button> tab.</div>` : ""}
+  ${(ls.offloaded || []).length ? `<div class="notice">Leaving ${ls.offloaded.length} unit${ls.offloaded.length === 1 ? "" : "s"} (${fmt(ls.offloaded.reduce((t, x) => t + x.weight_lbs, 0))} lb) at ${esc(ls.origin?.icao || "the station")} for another flight. <button type="button" class="linkish" data-lstab-go="manifest">Change</button></div>` : ""}
   ${lsTabsHTML(ls, units)}
   <div class="ls-pane" data-lspane="load" ${(S.lsTab || "load") === "load" || !units ? "" : "hidden"}>
   ${ls.ferry ? "" : `<div class="ls-deck" aria-label="Cargo positions, nose on the left">
@@ -396,14 +401,32 @@ function loadsheetHTML(ls, m) {
   ${(ls.dg || []).length ? `<section class="ls-dg"><h4>Dangerous goods (NOTOC preview)</h4><ul>${ls.dg.map(g => `<li><b>${esc(g.un)}</b> ${esc(g.name)} · class ${esc(g.cls)}${g.sub ? ` (${esc(g.sub)})` : ""} · ${esc(g.net)} · <span class="mono">${esc(g.pos)}</span>${g.cao ? ' · <span class="tag">Cargo aircraft only</span>' : ""}${ls.erg?.[g.un] ? ` · ERG ${esc(ls.erg[g.un].erg)}` : ""}</li>`).join("")}</ul></section>` : ""}
   </div>
   <div class="ls-pane" data-lspane="manifest" ${S.lsTab === "manifest" && units ? "" : "hidden"}>
-  ${units ? `<div class="ls-man"><div class="ls-table-wrap"><table class="ls-table"><thead><tr><th>Pos</th><th>Unit</th><th>AWB</th><th>Contents</th><th>SHC</th><th class="r">Pcs</th><th class="r">Weight</th></tr></thead><tbody>
-    ${ls.positions.map(p => `<tr data-pos="${esc(p.pos)}"><td class="mono">${esc(p.pos)}</td><td class="mono">${esc(p.unit)}</td><td class="mono">${trackAwb(p.awb)}</td><td>${esc(p.contents)}</td><td>${p.shc.map(c => `<span class="shc${c === p.dg ? " dg" : ""}">${esc(c)}</span>`).join(" ")}</td><td class="r">${fmt(p.pieces)}</td><td class="r">${fmt(p.weight_lbs)}</td></tr>`).join("")}
-    </tbody><tfoot><tr><td colspan="5">Total</td><td class="r">${fmt(ls.totals.pieces)}</td><td class="r">${fmt(ls.totals.weight_lbs)}</td></tr></tfoot></table></div></div>` : ""}
+  ${units ? `<div class="ls-man"><p class="ls-leave-hint">Over a limit? Tick <b>Leave</b> on units to leave them at the station: the weights and balance update, and the cargo waits in the warehouse for another flight. Rearrange what's left in the load planner after you request the flight.</p><div class="ls-table-wrap"><table class="ls-table"><thead><tr><th>Leave</th><th>Pos</th><th>Unit</th><th>AWB</th><th>Contents</th><th>SHC</th><th class="r">Pcs</th><th class="r">Weight</th></tr></thead><tbody>
+    ${ls.positions.map(p => `<tr data-pos="${esc(p.pos)}"><td>${p.transfer ? `<span class="muted" title="Transfer cargo: untick it in Choose transfer cargo">·</span>` : `<input type="checkbox" data-leave="${esc(p.key || p.unit)}" aria-label="Leave ${esc(p.unit)} in ${esc(p.pos)} behind" ${units <= 1 ? "disabled" : ""}>`}</td><td class="mono">${esc(p.pos)}</td><td class="mono">${esc(p.unit)}</td><td class="mono">${trackAwb(p.awb)}</td><td>${esc(p.contents)}</td><td>${p.shc.map(c => `<span class="shc${c === p.dg ? " dg" : ""}">${esc(c)}</span>`).join(" ")}</td><td class="r">${fmt(p.pieces)}</td><td class="r">${fmt(p.weight_lbs)}</td></tr>`).join("")}
+    ${(ls.offloaded || []).map(p => `<tr class="ls-left"><td><input type="checkbox" checked data-leave="${esc(p.key || p.unit)}" aria-label="Load ${esc(p.unit)} again"></td><td class="mono">—</td><td class="mono">${esc(p.unit)}</td><td class="mono">${esc(p.awb || "")}</td><td>${esc(p.contents || "")} <span class="tag grey">Left at ${esc(ls.origin?.icao || "the station")}</span></td><td></td><td class="r">${fmt(p.pieces)}</td><td class="r">${fmt(p.weight_lbs)}</td></tr>`).join("")}
+    </tbody><tfoot><tr><td colspan="6">Total aboard</td><td class="r">${fmt(ls.totals.pieces)}</td><td class="r">${fmt(ls.totals.weight_lbs)}</td></tr></tfoot></table></div></div>` : ""}
   </div>
   <div class="ls-pane" data-lspane="folder" ${S.lsTab === "folder" && units ? "" : "hidden"}>
   ${cargoFolderHTML(ls)}
   </div>
   <p class="muted ls-fine">Preliminary, for planning. Fuel is PAC's estimate; when you request the flight, the dispatch release keeps these units, positions and waybills and takes fuel and weights from your SimBrief OFP. Simulation paperwork, not an aircraft weight-and-balance approval.</p>`;
+}
+function wireLeaveUnits(el, ls, m) {
+  // Leave: units the pilot leaves at the station; the server drops them, rebalances, and tenders them at filing
+  el.querySelectorAll("[data-lstab-go]").forEach(b => b.onclick = () => el.querySelector(`[data-lstab="${b.dataset.lstabGo}"]`)?.click());
+  el.querySelectorAll("[data-leave]").forEach(input => input.onchange = () => {
+    const ids = [...el.querySelectorAll("[data-leave]:checked")].map(x => x.dataset.leave);
+    if (ids.length >= (ls.positions || []).length + (ls.offloaded || []).length) {
+      input.checked = false; toast("At least one unit has to fly."); return;
+    }
+    (S.offloadUnits ||= {})[m.id] = ids;
+    S.lsTab = "manifest";
+    savePlanningDraft();
+    delete S.lsCache?.[lsKey(m)];
+    updateDossierTabStatus(m);
+    el.querySelectorAll("[data-leave]").forEach(x => x.disabled = true);
+    loadLoadsheet(m);
+  });
 }
 function wireTransferCargo(el, ls, m) {
   el.querySelectorAll("[data-transfer-id]").forEach(input => input.onchange = () => {
@@ -799,7 +822,7 @@ async function requestMission(ofp, zoneAck = false) {
   try {
     const seed = (S.lsCache || {})[lsKey(S.selected)]?.seed;   // the preliminary load sheet becomes the release's load
     try {
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true));

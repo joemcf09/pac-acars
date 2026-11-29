@@ -421,19 +421,22 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
 
 
 def create_volume_recovery(con, booking, pirep, pirep_id, pilot_id, fleet, pilot):
-    """Tender the unflown part of a volume-limited consignment as waiting freight.
+    """Tender the unflown part of a consignment as waiting freight: cut for space (volume_cap) or weight
+    (weight_cap), or units the pilot left behind on the load sheet.
 
     The booking key makes filing retries idempotent. Each new AWB has a loadable unit
     manifest and a link to the original flight; it is prepaid by that charter.
     """
-    cap = (booking.get("mission") or {}).get("volume_cap") or {}
-    if (not cap or pirep.get("status") not in ("Delivered", "Delivered late")
+    mission = booking.get("mission") or {}
+    cap = mission.get("volume_cap") or mission.get("weight_cap") or {}   # cut for space, or to stay under MZFW
+    dispatched = booking.get("dispatch") or {}
+    left = sum(int(x.get("weight_lbs") or 0) for x in dispatched.get("offloaded") or [])   # units the pilot left behind
+    if ((not cap and not left) or pirep.get("status") not in ("Delivered", "Delivered late")
             or pirep.get("review_status") == "Rejected" or pirep.get("demo")):
         return []
-    dispatched = booking.get("dispatch") or {}
     carried = sum(int(s.get("weight_lbs") or 0) for s in dispatched.get("shipments") or []
                   if not s.get("transfer"))
-    remainder = max(0, int(cap.get("from_lbs") or 0) - carried)
+    remainder = max(0, int(cap.get("from_lbs") or 0) - carried) if cap else left
     if remainder <= 0:
         return []
     import dispatch as dispatch_module
