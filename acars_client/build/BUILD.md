@@ -21,6 +21,19 @@ Double-click **`acars_client\build\build_acars.bat`**. It:
 The PAC website then shows a download card on its ACARS page, and older copies of
 the app show an "update available" notice.
 
+## PRA ACARS (the PRA edition)
+
+The same app, built for Pagani Remote Aviation: PRA's name, logo and colours, pointed at
+https://pra.pac-va.com, with PAC-only parts (dispatch release, SimBrief OFP import, SayIntentions) hidden.
+It installs next to PAC ACARS (its own AppId, settings folder `%APPDATA%\PRA ACARS`, port 5072 and
+`praacars://` links), so a pilot can have both.
+
+Build it with **`build_acars.bat pra`** (from a PowerShell or Command Prompt in this folder). The exe,
+portable zip and installer land in `acars_client\build\out-pra\`, not on the PAC website.
+
+To try it from source: `set PAC_ACARS_EDITION=pra` before `start_acars.bat`. Without that, running from
+source is always PAC ACARS, even after a PRA build.
+
 ## A new version
 
 Change the version number in four places, then build again:

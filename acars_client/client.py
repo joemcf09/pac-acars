@@ -28,6 +28,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 if not FROZEN:
     sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE))
+from edition import E, brand  # noqa: E402  which airline this copy flies for (PAC, or the PRA edition)
 # bundled read-only files (window, logos, airport data)
 RES = Path(getattr(sys, "_MEIPASS", HERE))
 AIRPORTS_FILE = RES / "data" / "airports.json" if FROZEN else ROOT / "data" / "airports.json"
@@ -76,7 +78,7 @@ class LogFile:
 
 
 if FROZEN:
-    USER_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "PAC ACARS"
+    USER_DIR = Path(os.environ.get("APPDATA") or Path.home()) / E["user_dir"]
     USER_DIR.mkdir(parents=True, exist_ok=True)
     sys.stdout = sys.stderr = LogFile(USER_DIR / "acars.log")  # no console window in the exe
 else:
@@ -91,7 +93,7 @@ from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # 
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
 VERSION = "1.2.2"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
-PORT = int(os.environ.get("PAC_ACARS_PORT", "5070"))  # not 5060: browsers block that port (SIP)
+PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = USER_DIR / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
 # The airline's website. A build made with PAC_SITE set (build_acars.bat reads it, or Staff > Downloads bakes it in)
@@ -104,7 +106,7 @@ def _built_site():
         return ""
 
 
-OFFICIAL_SITE = "https://pac-va.com"
+OFFICIAL_SITE = E["site"]
 # Pilots' copies (the packaged exe) always know the real website, even if the build forgot to bake it in; run from
 # source on the PC that also runs the website, the app talks to that local copy.
 SITE = (os.environ.get("PAC_SITE", "").strip().rstrip("/") or _built_site()
@@ -184,7 +186,7 @@ def server(method, path, body=None, timeout=10):
     base = server_url()
     url = base + path
     local = is_local_site(base)
-    headers = {"Content-Type": "application/json", "User-Agent": f"PAC-ACARS/{VERSION}"}
+    headers = {"Content-Type": "application/json", "User-Agent": f"{E['agent']}/{VERSION}"}
     token = load_config().get("token")
     if token:
         headers["Authorization"] = f"Bearer {token}"  # signed in: the key the website gave this app
@@ -209,7 +211,7 @@ def server(method, path, body=None, timeout=10):
         raise err
 
 
-OPEN_PREFIX = "pacacars:"
+OPEN_PREFIX = E["scheme"] + ":"
 
 state = {"thread": None, "rec": None, "booking": None, "source": None, "hello": None, "server_ok": False,
          "server_error": None, "handed_over": False, "draft": None, "result": None, "last_push": 0, "acked": 0,
@@ -349,7 +351,7 @@ def fall_back_to_official():
         return False
     try:   # only switch to a site that really is PAC (not a captive portal or a proxy's error page)
         with urllib.request.urlopen(urllib.request.Request(home + "/api/acars/app/download",
-                                                           headers={"User-Agent": f"PAC-ACARS/{VERSION}"}), timeout=8) as r:
+                                                           headers={"User-Agent": f"{E['agent']}/{VERSION}"}), timeout=8) as r:
             if "version" not in json.loads(r.read() or b"{}"):
                 return False
     except Exception:
@@ -458,6 +460,8 @@ def si_flight_json():
 def si_sync():
     """Tell PAC the pilot's SayIntentions key, and when SayIntentions starts a new flight, so PAC can brief the
     pilot's AI dispatcher, crew and co-pilot. Quiet if SayIntentions isn't installed."""
+    if not E["features"]["sayintentions"]:
+        return                       # the PRA edition: PRA's website doesn't brief SayIntentions crews
     if time.time() - state.get("si_checked", 0) < 20 or not state.get("server_ok") or state.get("auth_needed"):
         return
     state["si_checked"] = time.time()
@@ -517,7 +521,34 @@ ui = Flask(__name__, static_folder=None)
 
 @ui.get("/")
 def index():
-    return send_from_directory(RES, "ui.html")
+    if E["key"] == "pac":
+        return send_from_directory(RES, "ui.html")
+    html = brand((RES / "ui.html").read_text(encoding="utf-8"))
+    css = ";".join(f"{k}:{v}" for k, v in (E.get("accent") or {}).items())
+    html = html.replace("</head>", f"<style>:root{{{css}}}</style></head>", 1) if css else html
+    html = html.replace("<script>", "<script>window.EDITION=" + json.dumps(public_edition()) + ";</script><script>", 1)
+    return html, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}
+
+
+@ui.get("/api/edition")
+def api_edition():
+    return jsonify(public_edition())
+
+
+def public_edition():
+    from edition import public
+    return public()
+
+
+@ui.after_request
+def edition_wording(resp):
+    """The PRA edition: the app's own messages say PRA, not PAC (the PAC edition is untouched)."""
+    if E["key"] != "pac" and resp.mimetype == "application/json" and not resp.direct_passthrough:
+        try:
+            resp.set_data(brand(resp.get_data(as_text=True)))
+        except Exception:
+            pass
+    return resp
 
 
 @ui.get("/static/<path:name>")
@@ -735,7 +766,7 @@ def _download_update(inst):
                 pass
         target = folder / Path(inst["file"]).name
         url = inst["url"] if inst["url"].startswith("http") else server_url() + inst["url"]
-        headers = {"User-Agent": f"PAC-ACARS/{VERSION}"}
+        headers = {"User-Agent": f"{E['agent']}/{VERSION}"}
         token = load_config().get("token")
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -868,8 +899,8 @@ class DiscordIPC:
 
 def discord_activity():
     rec, h = state.get("rec"), state.get("hello") or {}
-    base = {"assets": {"large_image": "pac", "large_text": "Pagani Air Cargo · pac-va.com"},
-            "buttons": [{"label": "Fly with Pagani Air Cargo", "url": OFFICIAL_SITE}]}
+    base = {"assets": {"large_image": E["discord_image"], "large_text": f"{E['airline']} · {OFFICIAL_SITE.split('//')[-1]}"},
+            "buttons": [{"label": E["slogan"], "url": OFFICIAL_SITE}]}
     PH = {"PREFLIGHT": "Preparing", "PUSHBACK": "Pushback", "TAXI_OUT": "Taxiing", "TAKEOFF": "Taking off", "INITIAL_CLIMB": "Climbing",
           "CLIMB": "Climbing", "CRUISE": "Cruising", "DESCENT": "Descending", "APPROACH": "On approach", "GO_AROUND": "Going around",
           "LANDING": "Landing", "TAXI_IN": "Taxiing in", "ARRIVED": "On block"}
@@ -930,7 +961,7 @@ def discord_presence():
 @ui.get("/api/ping")
 def api_ping():
     """Lets the PAC website see that PAC ACARS is running (read-only, no flight data)."""
-    resp = jsonify({"app": "PAC ACARS", "version": VERSION, "tracking": bool(state.get("thread") and state["thread"].is_alive()),
+    resp = jsonify({"app": E["app"], "edition": E["key"], "version": VERSION, "tracking": bool(state.get("thread") and state["thread"].is_alive()),
                     "window": state.get("win_mode"), "window_open": window_open(), "window_detached": bool(state.get("win_detached")),
                     "window_pid": state["win_proc"].pid if state.get("win_proc") else state.get("win_pid"),
                     "ui_age_s": round(time.time() - state["ui_seen"], 1) if state.get("ui_seen") else None,
@@ -1554,18 +1585,18 @@ def tray_status():
     bk = state.get("booking") or (state.get("hello") or {}).get("booking")
     flight = bk["flight_number"] if bk else "no flight"
     if state.get("result"):
-        return None, f"PAC ACARS · {state['result'].get('flight_number', '')} filed"
+        return None, f"{E['app']} · {state['result'].get('flight_number', '')} filed"
     if not rec:
-        return None, f"PAC ACARS · {flight}"
+        return None, f"{E['app']} · {flight}"
     if th and th.error:
-        return (230, 60, 60), f"PAC ACARS · {flight} · {th.error[:60]}"
+        return (230, 60, 60), f"{E['app']} · {flight} · {th.error[:60]}"
     if unread():
-        return (255, 200, 69), f"PAC ACARS · {flight} · new message"
+        return (255, 200, 69), f"{E['app']} · {flight} · new message"
     if rec.complete or state.get("handed_over"):
-        return (80, 160, 255), f"PAC ACARS · {flight} · on block"
+        return (80, 160, 255), f"{E['app']} · {flight} · on block"
     if th and th.is_alive():
-        return (75, 208, 127), f"PAC ACARS · {flight} · {rec.phase.replace('_', ' ').title()}"
-    return None, f"PAC ACARS · {flight}"
+        return (75, 208, 127), f"{E['app']} · {flight} · {rec.phase.replace('_', ' ').title()}"
+    return None, f"{E['app']} · {flight}"
 
 
 def shutdown():
@@ -1594,7 +1625,7 @@ def run_tray():
     except Exception as e:
         print("Tray icon unavailable:", e)
         return False
-    base = Image.open(RES / "assets" / "pac-acars.png").convert("RGBA").resize((64, 64))
+    base = Image.open(RES / "assets" / E["png"]).convert("RGBA").resize((64, 64))
 
     def image(dot):
         im = base.copy()
@@ -1611,12 +1642,12 @@ def run_tray():
         shutdown()
 
     menu = pystray.Menu(
-        pystray.MenuItem("Show PAC ACARS", lambda i, it: show_window(), default=True),
+        pystray.MenuItem("Show " + E["app"], lambda i, it: show_window(), default=True),
         pystray.MenuItem("Compact mode", lambda i, it: (show_window(), set_compact(not state.get("compact"))),
                          checked=lambda it: bool(state.get("compact"))),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit PAC ACARS", quit_app))
-    icon = pystray.Icon("PAC ACARS", image(None), "PAC ACARS", menu)
+        pystray.MenuItem("Quit " + E["app"], quit_app))
+    icon = pystray.Icon(E["app"], image(None), E["app"], menu)
     state["tray"] = icon
 
     def refresh(ic):
@@ -1644,11 +1675,12 @@ PID_FILE = USER_DIR / "pac-acars.pid"
 
 def ask(text):
     """Yes/No question on Windows; elsewhere, assume yes."""
+    text = brand(text)
     print(text)
     if sys.platform == "win32":
         try:
             import ctypes
-            return ctypes.windll.user32.MessageBoxW(0, text, "PAC ACARS", 0x4 | 0x20) == 6  # MB_YESNO | MB_ICONQUESTION
+            return ctypes.windll.user32.MessageBoxW(0, text, E["app"], 0x4 | 0x20) == 6  # MB_YESNO | MB_ICONQUESTION
         except Exception:
             return False
     return True
@@ -1826,7 +1858,7 @@ def window_closed(where, tracking):
         tray = state.get("tray")
         if tray:
             try:
-                tray.notify("PAC ACARS keeps tracking your flight. Click the tray icon to bring it back.", "PAC ACARS")
+                tray.notify(brand("PAC ACARS keeps tracking your flight. Click the tray icon to bring it back."), E["app"])
             except Exception:
                 pass
     else:
@@ -1980,11 +2012,12 @@ def port_free():
 
 def alert(text):
     """A small message box on Windows; the console elsewhere."""
+    text = brand(text)
     print(text)
     if sys.platform == "win32":
         try:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(0, text, "PAC ACARS", 0x40)
+            ctypes.windll.user32.MessageBoxW(0, text, E["app"], 0x40)
         except Exception:
             pass
 
@@ -2005,10 +2038,10 @@ def register_link_type():
             pyw = py.with_name("pythonw.exe")
             runner = pyw if pyw.exists() else py
             command = f'"{runner}" "{Path(__file__).resolve()}" "%1"'
-            icon = f'"{HERE / "assets" / "pac-acars.ico"}",0'
-        base = r"Software\Classes\pacacars"
+            icon = f'"{HERE / "assets" / E["icon"]}",0'
+        base = "Software\\Classes\\" + E["scheme"]
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base) as k:
-            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, "URL:PAC ACARS")
+            winreg.SetValueEx(k, None, 0, winreg.REG_SZ, "URL:" + E["app"])
             winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\DefaultIcon") as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, icon)
@@ -2026,7 +2059,7 @@ def run_window():
     if sys.platform == "win32":
         try:
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PaganiAirCargo.PACACARS")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(E["app_id"])
         except Exception:
             pass
     import webview
@@ -2058,7 +2091,7 @@ def run_window():
             win.on_top = bool(load_config().get("always_on_top")) or "full" in box
             return True
 
-    window = webview.create_window("PAC ACARS", url, width=max(380, w), height=max(420, h), min_size=(300, 200),
+    window = webview.create_window(E["app"], url, width=max(380, w), height=max(420, h), min_size=(300, 200),
                                    on_top=bool(cfg.get("always_on_top")), js_api=Api(), **place)
     box["w"] = window
 
@@ -2108,7 +2141,7 @@ def main():
     if sys.platform == "win32":
         try:  # our own taskbar identity, so the PAC icon shows instead of Python's
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PaganiAirCargo.PACACARS")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(E["app_id"])
         except Exception:
             pass
     if open_url:

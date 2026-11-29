@@ -265,6 +265,8 @@ html[data-design="loadsheet"] #map{border-radius:0}
   </details>
 </main>
 <script>
+/* which airline this copy flies for: the PRA edition's engine sets window.EDITION; without it, PAC */
+const ED = window.EDITION || { key: "pac", links: { missions: "/#missions", logbook: "/#logbook", report: "/#acars", dispatch: "/dispatch" }, features: { dispatch: true, ofp: true } };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US");
@@ -572,7 +574,7 @@ function render() {
   if (S.compact !== undefined && document.body.classList.contains("compact") !== !!S.compact) document.body.classList.toggle("compact", !!S.compact);
   // flight plan card (redrawn only when the plan changes, so the Route panel stays open)
   const oc = $("#ofpCard"), ok = bk ? JSON.stringify([bk.flight_number, bk.ofp?.request_id, !!bk.ofp, !!(st && st.tracking && st.phase !== "PREFLIGHT")]) : "";
-  oc.classList.toggle("hidden", !bk || !!S.result);
+  oc.classList.toggle("hidden", !bk || !!S.result || !ED.features.ofp);   // the PRA edition: PRA's website has no OFP import
   if (bk && ok !== lastOfpKey) { lastOfpKey = ok; oc.innerHTML = ofpCard(bk); const b = $("#ofpBtn"); if (b) { b.onclick = fetchOfp; b.disabled = !!(st && st.tracking && st.phase !== "PREFLIGHT"); } }
   // compact strip
   const l0 = st?.live || {};
@@ -630,7 +632,7 @@ function render() {
     const r = S.result;
     $("#flightCard").innerHTML = `${landingCard(r)}<div class="row" style="gap:14px"><div class="grade">${esc(r.grade || "")}</div><div><b style="font-size:17px">${esc(r.flight_number || "")} filed</b><br>
       <span class="muted small">${esc(r.score ?? "")}/100 · ${fmt(r.points)} points${r.paid ? ` · $${fmt(r.paid.total)} paid` : ""}${r.review_status === "Pending" ? " · waiting for staff review" : ""}</span></div></div>
-      <div class="row" style="margin-top:10px"><button class="btn" onclick="done()">Next flight</button><a class="btn ghost" href="${esc(cfg.server)}/#logbook" target="_blank" rel="noopener">Open logbook</a></div>`;
+      <div class="row" style="margin-top:10px"><button class="btn" onclick="done()">Next flight</button><a class="btn ghost" href="${esc(cfg.server + ED.links.logbook)}" target="_blank" rel="noopener">Open logbook</a></div>`;
   } else if (S.practice || st?.practice) {
     const n = (S.debriefs || []).length;
     $("#flightCard").innerHTML = `<div class="flight"><div><div class="fn">PRACTICE</div><div class="muted small">Landing practice${st?.practice_airport ? " at " + esc(st.practice_airport) : ""}</div></div>
@@ -638,12 +640,12 @@ function render() {
       <p class="muted small" style="margin:8px 0 0">Fly circuits or touch-and-goes. About 40 seconds after each touchdown you get a debrief below. Press Stop practice when you're done.</p>`;
   } else if (!bk) {
     $("#flightCard").innerHTML = `<b>No flight booked</b><p class="muted small" style="margin:6px 0 10px">Book a flight on the PAC website, then refresh here.</p>
-      <div class="row"><button class="btn ghost" onclick="refresh()">Refresh</button><a class="btn ghost" href="${esc(cfg.server)}/#missions" target="_blank" rel="noopener">Open mission board</a></div>`;
+      <div class="row"><button class="btn ghost" onclick="refresh()">Refresh</button><a class="btn ghost" href="${esc(cfg.server + ED.links.missions)}" target="_blank" rel="noopener">Open mission board</a></div>`;
   } else {
     const m = bk.mission, ac = h.aircraft || {};
     $("#flightCard").innerHTML = `<div class="flight"><div><div class="fn">${esc(bk.flight_number)}</div><div class="muted small">${esc(m.title)}</div></div>
       <div style="text-align:right"><div class="route">${esc(m.origin.icao)} → ${esc(m.destination.icao)}</div><div class="muted small">${esc(ac.name || bk.aircraft)}${bk.airframe ? " · " + esc(bk.airframe) : ""}${m.operator ? " · " + esc(m.operator.callsign) : ""}</div></div></div>
-      <div class="row small muted" style="margin-top:8px"><span>${fmt(m.payload_lbs)} lb ${esc(m.cargo || "")}</span><span style="flex:1"></span><a style="color:var(--cyan)" href="${esc(cfg.server)}/dispatch" target="_blank" rel="noopener">Dispatch release</a></div>`;
+      <div class="row small muted" style="margin-top:8px"><span>${fmt(m.payload_lbs)} lb ${esc(m.cargo || "")}</span><span style="flex:1"></span>${ED.features.dispatch ? `<a style="color:var(--cyan)" href="${esc(cfg.server + ED.links.dispatch)}" target="_blank" rel="noopener">Dispatch release</a>` : ""}</div>`;
   }
   const tracking = !!(st && st.tracking), have = !!st;
   const practicing = !!S.practice;
@@ -699,7 +701,7 @@ function render() {
       fc.dataset.shown = "1";
       fc.innerHTML = `<b>On block</b>${d ? `${landingCard(d)}<div class="row" style="gap:12px;margin:4px 0 8px"><span class="gbadge">${esc(d.grade)}</span><div class="small">${d.score}/100 · ${fmt(d.points)} points${d.pay ? ` · pay $${fmt(d.pay.total)}` : ""}<br><span class="muted">${esc(d.status)}${d.review_status === "Pending" ? " · will go to staff review" : ""}</span></div></div>` : `<p class="muted small">Sending the flight to the website…</p>`}
         <textarea id="remarks" rows="2" style="width:100%" placeholder="Remarks for dispatch (optional)"></textarea>
-        <div class="row" style="margin-top:8px"><button class="btn" id="fileBtn">File PIREP</button><button class="btn ghost" id="discardDraftBtn">Abort, discard draft</button><a class="btn ghost" href="${esc(cfg.server)}/#acars" target="_blank" rel="noopener">Full report on the website</a></div>`;
+        <div class="row" style="margin-top:8px"><button class="btn" id="fileBtn">File PIREP</button><button class="btn ghost" id="discardDraftBtn">Abort, discard draft</button><a class="btn ghost" href="${esc(cfg.server + ED.links.report)}" target="_blank" rel="noopener">Full report on the website</a></div>`;
       $("#fileBtn").onclick = filePirep;
       $("#discardDraftBtn").onclick = abortFlight;
     } else if (d && !fc.dataset.draft) { fc.dataset.shown = ""; fc.dataset.draft = "1"; render(); }
