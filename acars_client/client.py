@@ -1601,6 +1601,11 @@ def tray_status():
 
 def shutdown():
     """Ends PAC ACARS: the flight is saved first (it can be resumed)."""
+    # Whatever happens below (a window or tray icon that won't let go), the app is gone within a few seconds:
+    # pressing Quit must always quit.
+    t = threading.Timer(4, lambda: os._exit(0))
+    t.daemon = True
+    t.start()
     stop_thread()
     end_window(state.get("win_proc"))
     if state.get("win_detached"):
@@ -1673,16 +1678,26 @@ def run_tray():
 PID_FILE = USER_DIR / "pac-acars.pid"
 
 
+_asking = threading.Lock()
+
+
 def ask(text):
-    """Yes/No question on Windows; elsewhere, assume yes."""
+    """Yes/No question on Windows; elsewhere, assume yes. One question at a time, always on top: a question asked
+    while the window closed used to hide behind other windows, and a second one (from the tray's Quit) then stacked
+    on it, so Yes seemed to do nothing."""
     text = brand(text)
     print(text)
     if sys.platform == "win32":
+        if not _asking.acquire(blocking=False):
+            return True              # already asking (e.g. "keep tracking?"): a second request to quit just quits
         try:
             import ctypes
-            return ctypes.windll.user32.MessageBoxW(0, text, E["app"], 0x4 | 0x20) == 6  # MB_YESNO | MB_ICONQUESTION
+            # MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST
+            return ctypes.windll.user32.MessageBoxW(0, text, E["app"], 0x4 | 0x20 | 0x10000 | 0x40000) == 6
         except Exception:
             return False
+        finally:
+            _asking.release()
     return True
 
 
@@ -2047,7 +2062,7 @@ def register_link_type():
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, icon)
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\shell\open\command") as k:
             winreg.SetValueEx(k, None, 0, winreg.REG_SZ, command)
-        print("pacacars:// links open:", command)
+        print(f"{E['scheme']}:// links open:", command)
     except Exception as e:
         print("Could not register pacacars:// links:", e)
 
@@ -2158,7 +2173,7 @@ def main():
     url = f"http://127.0.0.1:{PORT}/"
     threading.Thread(target=lambda: ui.run(host="127.0.0.1", port=PORT, threaded=True, use_reloader=False), daemon=True).start()
     time.sleep(0.8)
-    print(f"PAC ACARS {VERSION} · {url} · website {load_config()['server']}")
+    print(f"{E['app']} {VERSION} · {url} · website {load_config()['server']}")
 
     # the window: its own process when the native window component is available, otherwise the browser
     mode = "browser" if ("--browser" in sys.argv or "--no-browser" in sys.argv) else choose_window_mode()

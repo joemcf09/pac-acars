@@ -68,5 +68,12 @@ check("the PRA installer has its own AppId (it never replaces PAC ACARS)",
 check("from source the app is PAC unless asked", "frozen" in (CLIENT / "edition.py").read_text())
 check("edition_build.py is never committed", "edition_build.py" in (ROOT / ".gitignore").read_text())
 
+# Quit always quits (a PRA test showed Yes doing nothing when two questions were stacked)
+src = (CLIENT / "client.py").read_text()
+sd = src[src.index("def shutdown():"):src.index("def run_tray():")]
+check("Quit has a hard stop, so it always ends the app", "threading.Timer(4" in sd and "os._exit(0)" in sd)
+ak = src[src.index("def ask(text):"):src.index("def ask(text):") + 1400]
+check("questions are one at a time and on top", "_asking.acquire(blocking=False)" in ak and "0x40000" in ak and "0x10000" in ak)
+
 print("\nACARS EDITION TESTS PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")
 sys.exit(1 if failures else 0)
