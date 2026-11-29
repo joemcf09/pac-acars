@@ -1790,7 +1790,7 @@ def import_ofp():
             match = next((a for a in mission.get("aircraft") or [] if FLEET.get(a) and ofp["aircraft_icao"] in (FLEET[a]["icao"], FLEET[a]["simbrief_type"])), None)
             if match:
                 ac_code = match
-    errors, warnings = validate_ofp(ofp, volume.booking_mission(mission, ac_code, FLEET, settings()), ac_code)
+    errors, warnings = validate_ofp(ofp, fit_mission(mission, ac_code), ac_code)
     return jsonify({"ofp": ofp, "errors": errors, "warnings": warnings, "aircraft": ac_code})
 
 
@@ -1817,7 +1817,7 @@ def create_booking():
     err, frame = va.check_booking(m, ac, (body.get("airframe") or "").upper() or None, settings())
     if err:
         return jsonify({"error": err}), 400
-    m = volume.booking_mission(m, ac, FLEET, settings())   # volumetric loading: only what fits in the hold
+    m = fit_mission(m, ac)   # volumetric loading: only what fits in the hold
     ofp = body.get("ofp")
     try:
         transfer_rows, _ = cargo_transfer_selection(body, m, ac, ofp)
@@ -2953,6 +2953,32 @@ def learned_dow(code):
     return out
 
 
+def fit_mission(m, code):
+    """The mission as this aircraft can really carry it: what fits in the hold (volume.booking_mission), then what
+    keeps the zero fuel weight inside the type's limit. The published max payload assumes a light aircraft; the load
+    sheet weighs the aircraft as PAC pilots' SimBrief plans do (learned_dow), and when that's heavier the full max
+    payload would put the flight over MZFW before a pound of fuel goes on. Returns `m` itself when nothing changes;
+    otherwise a copy with the payload cut and the reason under "weight_cap"."""
+    m = volume.booking_mission(m, code, FLEET, settings())
+    if not m or m.get("training") or m.get("category") in ("Ferry", "Checkride"):
+        return m
+    lim, learned = dispatch.LIMITS.get(code), learned_dow(code)
+    want = int(m.get("payload_lbs") or 0)
+    if not lim or not learned or want <= 0:
+        return m
+    import people
+    riders = people.total(people.aboard(m)) * people.STANDARD_LBS    # grooms, couriers, engineers count toward ZFW too
+    dow = round(learned["dow"], -2)                                   # as the load sheet rounds it
+    cap = int((lim[0] - dow - riders) // 100 * 100)
+    if cap <= 0 or want <= cap:
+        return m
+    out = dict(m)
+    out["payload_lbs"] = cap
+    out["weight_cap"] = {"from_lbs": want, "lbs": cap, "mzfw_lbs": lim[0], "dow_lbs": dow, "riders_lbs": riders,
+                         "flights": learned["flights"], "aircraft": code}
+    return out
+
+
 def manifest_seed_ok(seed):
     """A preliminary load sheet's seed, as handed back by the browser: short plain text only."""
     seed = str(seed or "")
@@ -3002,7 +3028,7 @@ def plan_loadsheet():
     ac = FLEET.get(ac_code)
     if not ac:
         return jsonify({"error": "Choose an aircraft."}), 400
-    m = volume.booking_mission(m, ac_code, FLEET, settings())   # volumetric loading: the preliminary sheet shows what fits
+    m = fit_mission(m, ac_code)   # volumetric loading: the preliminary sheet shows what fits
     est = plan_estimate(m, ac_code)
     f = est["fuel"]
     seed = manifest_seed_ok(b.get("seed")) or prelim_seed(m, ac_code)
@@ -3060,6 +3086,7 @@ def plan_loadsheet():
     out.update({"seed": seed, "mission_id": m["id"], "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
                 "min_release_fuel": paper["min_release_fuel"], "fuel": f, "cruise_fl": est["cruise_fl"],
                 "alternate": est["alternate"], "payload_requested": m.get("payload_lbs") or 0,
+                "weight_cap": m.get("weight_cap"),
                 "transfer_options": [{"id": item["id"], "awb": item["awb"], "destination": item["destination"],
                                       "shipper": item["shipper"], "consignee": item["consignee"],
                                       "commodity": item["commodity"], "pieces": item["pieces"],
@@ -3919,7 +3946,7 @@ def economics_estimate():
     if code not in FLEET:
         return jsonify({"error": "Unknown aircraft."}), 400
     dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
-    m = volume.booking_mission(m, code, FLEET, settings())
+    m = fit_mission(m, code)
     return jsonify({**economics.estimate(m, code, FLEET, settings(), dist), "volume_cap": m.get("volume_cap")})
 
 
@@ -3933,7 +3960,7 @@ def economics_estimate_post():
     code = (m["aircraft"][0] if m.get("charter") else b.get("aircraft")) or m["aircraft"][0]
     ofp = b.get("ofp") or {}
     dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
-    m = volume.booking_mission(m, code, FLEET, settings())   # volumetric loading: the payload this aircraft can fit
+    m = fit_mission(m, code)   # volumetric loading: the payload this aircraft can fit
     return jsonify({**economics.estimate(m, code, FLEET, settings(), dist, payload_lbs=ofp.get("payload_lbs"),
                                          block_min=ofp.get("est_block_min"), trip_fuel_lbs=ofp.get("trip_fuel_lbs")),
                     "volume_cap": m.get("volume_cap")})
