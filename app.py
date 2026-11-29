@@ -1833,6 +1833,8 @@ def create_booking():
         booking["conflict"] = zone
     # the preliminary load sheet the pilot reviewed: same units, positions and waybills on the release
     booking["manifest_seed"] = manifest_seed_ok(body.get("manifest_seed")) or prelim_seed(m, ac)
+    if offload_ids(body):
+        booking["offload_units"] = offload_ids(body)   # units the pilot left behind on the load sheet
     try:
         booking["dispatch"] = build_dispatch_with_transfers(booking, transfer_rows)
     except ValueError as e:
@@ -3004,6 +3006,12 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
     return selected, round(weight)
 
 
+def offload_ids(body):
+    """Units the pilot ticked to leave behind (load sheet or booking request): short plain strings only."""
+    raw = (body or {}).get("offload_units")
+    return [str(x)[:24] for x in raw[:60] if isinstance(x, str) and x.isprintable()] if isinstance(raw, list) else []
+
+
 def build_dispatch_with_transfers(booking, selected):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
     booking["cargo_transfer_weight_lbs"] = sum(float(item.get("gross_weight_lbs") or 0) for item in selected)
@@ -3011,6 +3019,7 @@ def build_dispatch_with_transfers(booking, selected):
     manifest = dispatch.generate(booking, FLEET, dispatch_pilot())
     shipments.route_through(manifest, ROUTES.values(), booking.get("manifest_seed") or booking["flight_number"])
     dispatch.attach_transfers(manifest, selected, booking)
+    dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
     return manifest
 
@@ -3054,6 +3063,7 @@ def plan_loadsheet():
         d = dispatch.generate(fake, FLEET, dispatch_pilot())
         shipments.route_through(d, ROUTES.values(), seed)
         dispatch.attach_transfers(d, transfer_rows, fake)
+        dispatch.offload(d, offload_ids(b))
         d["handling"] = shipments.timeline(d, None)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
@@ -3082,11 +3092,13 @@ def plan_loadsheet():
     keep = ("ferry", "aircraft", "aircraft_name", "icao", "tail", "origin", "destination", "deck", "positions", "dg", "shc",
             "totals", "shipments", "onward", "international", "block_min")
     out = {k: d.get(k) for k in keep}
+    transfer_awbs = {sh.get("awb") for sh in d.get("shipments") or [] if sh.get("transfer")}
+    out["positions"] = [dict(p, transfer=p.get("awb") in transfer_awbs, key=dispatch.unit_key(p)) for p in d.get("positions") or []]
     out["position_limits"] = wb.position_limits_lbs(ac_code) or {}
     out.update({"seed": seed, "mission_id": m["id"], "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
                 "min_release_fuel": paper["min_release_fuel"], "fuel": f, "cruise_fl": est["cruise_fl"],
                 "alternate": est["alternate"], "payload_requested": m.get("payload_lbs") or 0,
-                "weight_cap": m.get("weight_cap"),
+                "weight_cap": m.get("weight_cap"), "offloaded": d.get("offloaded") or [],
                 "transfer_options": [{"id": item["id"], "awb": item["awb"], "destination": item["destination"],
                                       "shipper": item["shipper"], "consignee": item["consignee"],
                                       "commodity": item["commodity"], "pieces": item["pieces"],

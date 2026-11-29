@@ -350,6 +350,66 @@ def _rebalance(d):
             sh["units"] = [plan.get(x, x) for x in sh["units"]]
 
 
+def offload(d, unit_ids):
+    """Leave chosen units behind: the pilot ticks them on the load sheet when the load is over a limit. Only this
+    flight's own cargo (transfer freight is chosen with its own boxes), and at least one unit stays aboard. Shipments,
+    the NOTOC and village freight follow; the rest of the load is balanced again. The weight left behind goes to the
+    warehouse as waiting freight when the flight is filed (cargo_network.create_volume_recovery). Unknown ids, which
+    happen when the load changed since the box was ticked, are ignored."""
+    want = {str(u) for u in unit_ids or [] if u}
+    positions = d.get("positions") or []
+    drop = [p for p in positions if unit_key(p) in want and not p.get("transfer") and not _is_transfer(d, p)]
+    if not drop or len(drop) >= len(positions):
+        d.pop("offloaded", None)
+        return d
+    gone = {p["pos"] for p in drop}
+    keep = [p for p in positions if p["pos"] not in gone]
+    d["positions"] = keep
+    d["dg"] = [g for g in d.get("dg") or [] if g.get("pos") not in gone]
+    if d.get("onward"):
+        last = keep[-1]
+        for it in d["onward"]:
+            if it.get("pos") in gone:
+                it["pos"], it["awb"] = last["pos"], last["awb"]
+    removed = {p["pos"]: p for p in drop}
+    ships = []
+    for sh in d.get("shipments") or []:
+        lost = [removed[u] for u in sh.get("units") or [] if u in removed]
+        if lost:
+            sh["units"] = [u for u in sh["units"] if u not in removed]
+            sh["weight_lbs"] = int(sh.get("weight_lbs") or 0) - sum(int(x["weight_lbs"]) for x in lost)
+            sh["pieces"] = int(sh.get("pieces") or 0) - sum(int(x["pieces"]) for x in lost)
+        if sh.get("units"):
+            ships.append(sh)
+    for i, sh in enumerate(ships):
+        sh["no"] = i + 1
+    d["shipments"] = ships
+    d["offloaded"] = [{"key": unit_key(p), "unit": p["unit"], "pos": p["pos"], "awb": p.get("awb"), "contents": p.get("contents"),
+                       "weight_lbs": int(p["weight_lbs"]), "pieces": int(p["pieces"])} for p in drop]
+    lbs = sum(x["weight_lbs"] for x in d["offloaded"])
+    w = d.setdefault("weights", {})
+    w["payload_lbs"] = sum(p["weight_lbs"] for p in keep)
+    for k in ("zfw_lbs", "tow_lbs", "ldw_lbs"):   # an OFP's weights included the cargo now left behind
+        if w.get(k):
+            w[k] = int(w[k]) - lbs
+    d["totals"] = {"units": len(keep), "pieces": sum(p["pieces"] for p in keep), "weight_lbs": sum(p["weight_lbs"] for p in keep),
+                   "main_lbs": sum(p["weight_lbs"] for p in keep if p["pos"].startswith("M")),
+                   "lower_lbs": sum(p["weight_lbs"] for p in keep if not p["pos"].startswith("M"))}
+    _rebalance(d)
+    return d
+
+
+def unit_key(p):
+    """How the load sheet names a unit the pilot can leave behind: its ULD number, or for bulk loads (all called
+    BULK) the hold they're in, which never moves."""
+    unit = str(p.get("unit") or "")
+    return f"BULK@{p.get('pos')}" if unit == "BULK" or not unit else unit
+
+
+def _is_transfer(d, p):
+    return any(sh.get("transfer") and p["pos"] in (sh.get("units") or []) for sh in d.get("shipments") or [])
+
+
 def attach_transfers(d, shipments, booking):
     """Put previously manifested warehouse shipments into free positions on this flight."""
     if not shipments:

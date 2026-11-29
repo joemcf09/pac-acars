@@ -348,3 +348,7 @@ html:not([data-design="loadsheet"]) .stat-band { width: calc(100vw - var(--sbw, 
   .bk-map{height:260px}
   .bk-sec{padding:10px 8px}
 }
+.ls-leave-hint { margin: 0 0 10px; font-size: 13px; color: var(--muted, #6b7280); }
+.ls-table tr.ls-left td { opacity: .62; }
+.ls-table tr.ls-left td:first-child { opacity: 1; }
+.ls-table input[data-leave] { width: 16px; height: 16px; cursor: pointer; }
