@@ -759,7 +759,7 @@ def _download_update(inst):
         UPDATE.update(state="downloading", progress=0, error=None, mb_got=0, mb_total=0, eta_s=None)
         folder = USER_DIR / "updates"
         folder.mkdir(exist_ok=True)
-        for old in folder.glob("PAC-ACARS-Setup-*.exe"):
+        for old in folder.glob(f"{E['agent']}-Setup-*.exe"):
             try:
                 old.unlink()
             except OSError:
