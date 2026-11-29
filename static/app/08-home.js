@@ -572,7 +572,7 @@ async function renderPraPassCard() {
   if (!p.enabled) { el.innerHTML = ""; return; }
   el.innerHTML = `<div class="journey-intro"><div><span class="kicker">Pagani Remote Aviation</span><h2>Fly the Kodiak to the villages</h2>
     <p>PRA takes PAC's Anchorage freight the last miles to bush strips like McGrath, Skwentna and Port Alsworth. As a PAC pilot you can fly for PRA too: no application, your PAC record comes with you.</p></div>
-    <div class="row">${p.eligible ? `<button class="btn" type="button" id="praGo">Fly for PRA ↗</button>` : `<span class="muted">${esc(p.why)}</span>`}</div></div>`;
+    <div class="row">${p.eligible ? `<button class="btn" type="button" id="praGo">Fly for PRA ↗</button>` : `<span class="muted">${esc(p.why)}</span>`}<a class="btn ghost" href="https://bridge.pac-va.com" target="_blank" rel="noopener">See the handovers ↗</a></div></div>`;
   const b = $("#praGo"); if (!b) return;
   b.onclick = async () => {
     b.disabled = true;
@@ -686,6 +686,7 @@ function siteFooter(site) {
       <div class="sf-brand"><img src="/static/pac-wordmark-white.png" alt="Pagani Air Cargo" width="120">
         <p>Pagani Air Cargo is a virtual airline for flight simulation. It is a free, non-commercial hobby community: it is not a real airline, carries no real cargo, and is not affiliated with any real-world airline or aviation company.</p></div>
       <div class="sf-links" role="navigation" aria-label="Pilots"><h3>Pilots</h3><a href="#apply" onclick="show('home');setTimeout(()=>$('#apply')?.scrollIntoView({behavior:'smooth'}),100);return false">Apply to fly</a><a href="#handbook" onclick="show('handbook');return false">Pilot handbook</a><a href="#fleet" onclick="show('fleet');return false">The fleet</a><a href="#gallery" onclick="show('gallery');return false">Gallery</a><a href="#roster" onclick="show('roster');return false">Roster &amp; flight log</a>${S.me ? `<a href="#downloads" onclick="show('downloads');return false">Downloads</a>` : ""}</div>
+      <div class="sf-links" role="navigation" aria-label="Group"><h3>Pagani Aviation Group</h3><a href="https://pra.pac-va.com" target="_blank" rel="noopener">Pagani Remote Aviation ↗</a><a href="https://bridge.pac-va.com" target="_blank" rel="noopener" title="Freight PAC hands to partner airlines, and where it is now">Interline Bridge: live handovers ↗</a></div>
       <div class="sf-links" role="navigation" aria-label="Contact"><h3>Contact</h3><a href="mailto:${mail}">${mail}</a>${discord ? `<a href="${esc(discord)}" target="_blank" rel="noopener">PAC on Discord</a>` : ""}<a href="#privacy" onclick="show('privacy');return false">Privacy policy</a><a href="#piracy" onclick="show('piracy');return false">Anti-piracy policy</a></div>
       <div class="sf-small"><h3>Credits</h3><p>Weather: NOAA Aviation Weather Center. Maps: &copy; OpenStreetMap contributors and Esri. Radar: RainViewer. Flight planning: SimBrief by Navigraph. Partner aircraft photos: Wikimedia Commons, credited on each card.</p></div>
     </div>
