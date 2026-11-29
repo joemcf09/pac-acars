@@ -495,3 +495,13 @@ def test_xplane_missing_engine_dataref_preserves_unknown():
     assert telemetry.eng2_running is False
     assert telemetry.eng3_running is None
     assert telemetry.eng4_running is None
+
+def test_expected_engines_single_engine_and_website_count():
+    # PRA's Kodiak is a single: no "loaded aircraft has 1 engines, the KODI has 2" warning
+    assert expected_engines({"aircraft": "KODI", "aircraft_info": {"icao": "KODI"}}) == 1
+    assert expected_engines({"aircraft": "C208"}) == 1
+    # the website's own count wins over the type code
+    assert expected_engines({"aircraft": "ZZZZ", "aircraft_info": {"icao": "ZZZZ", "engines": 1}}) == 1
+    assert expected_engines({"aircraft_info": {"icao": "DHC6", "engines": 2}}) == 2
+    assert expected_engines({"aircraft_info": {"icao": "B744", "engines": "nonsense"}}) == 4
+    assert expected_engines({"aircraft": "B738"}) == 2

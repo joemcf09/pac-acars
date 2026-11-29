@@ -31,9 +31,21 @@ ENGINES_BY_ICAO = {"B741": 4, "B742": 4, "B743": 4, "B744": 4, "B748": 4, "B74F"
                    "DC10": 3, "L101": 3, "A342": 4, "A343": 4, "A345": 4, "A346": 4, "A388": 4, "IL76": 4, "C17": 4}
 
 
+SINGLE_ENGINE_ICAO = {"KODI", "C208", "C08T", "C210", "C206", "C207", "C172", "C182", "PC12", "PC6T", "TBM7", "TBM8", "TBM9",
+                      "M600", "P46T", "DHC2", "DHC3", "BE35", "BE36", "SR22", "S22T", "GA8", "AN2", "PA18"}
+ENGINES_BY_ICAO.update({k: 1 for k in SINGLE_ENGINE_ICAO})
+
+
 def expected_engines(booking):
-    """How many engines the booked type has: 2 unless it's a known three- or four-engine type."""
+    """How many engines the booked type has: what the airline's website says, else from the type code (2 unless it's a
+    known single-, three- or four-engine type)."""
     info = booking.get("aircraft_info") or {}
+    try:
+        n = int(info.get("engines") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if 1 <= n <= 8:
+        return n
     code = str(info.get("icao") or booking.get("aircraft") or "").upper()[:4]
     if not code:
         return None
