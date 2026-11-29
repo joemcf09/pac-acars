@@ -272,6 +272,7 @@ def generate(booking, fleet, pilot, now=None):
 
     # load control plans the main deck for balance before the aircraft arrives (types with weight-and-balance data)
     import wb
+    load_control = None
     if positions and wb.supported(code) and code in LIMITS and ac.get("max_payload_lbs"):
         main_slots = [p for p in main if p != "M12"] if code == "B738F" else main
         dow_est = LIMITS[code][0] - ac["max_payload_lbs"]
@@ -279,6 +280,7 @@ def generate(booking, fleet, pilot, now=None):
         # mission-based fuel estimate (not the OFP), so the preliminary load sheet and the release keep the same positions
         trip_est = burn * max(.3, ((m.get("target_block_min") or 60) - 25) / 60)
         tof_est = trip_est * 1.6
+        load_control = {"dow": dow_est, "tof": tof_est, "trip": trip_est, "movable": main_slots}
         plan = wb.auto_assign(code, positions, dow_est, tof_est, trip_est, main_slots)
         if plan:
             for p in positions:
@@ -316,11 +318,36 @@ def generate(booking, fleet, pilot, now=None):
         "operator": m.get("operator"),
         "charter_customer": (m.get("customer") or {}).get("name", ""),
     }
+    if load_control:
+        d["load_control"] = load_control   # so transfer cargo added later is balanced with the rest (attach_transfers)
     import shipments  # shippers, consignees and the ground handling timeline
     d["shipment_seed"] = seed
     shipments.add(d)
     import group  # village freight for Pagani Remote Aviation on flights into Anchorage
     return group.add_onward(d, booking)
+
+
+def _rebalance(d):
+    """Load control again once transfer cargo is aboard: generate() balanced only its own units, and transfer units went
+    into whatever positions were left, which could leave the CG far forward or aft. Same estimates as generate(), so
+    the preliminary load sheet and the release agree. Moves positions only; weights and identities stay."""
+    lc = d.get("load_control")
+    if not lc or not d.get("positions"):
+        return
+    import wb
+    plan = wb.auto_assign(d["aircraft"], d["positions"], lc["dow"], lc["tof"], lc["trip"], lc["movable"])
+    if not plan or all(k == v for k, v in plan.items()) or len(set(plan.values())) != len(plan):
+        return
+    for p in d["positions"]:
+        p["pos"] = plan.get(p["pos"], p["pos"])
+    d["positions"].sort(key=lambda p: (not p["pos"].startswith("M"), p["pos"]))
+    for key in ("dg", "onward"):
+        for item in d.get(key) or []:
+            if item.get("pos"):
+                item["pos"] = plan.get(item["pos"], item["pos"])
+    for sh in d.get("shipments") or []:
+        if sh.get("units"):
+            sh["units"] = [plan.get(x, x) for x in sh["units"]]
 
 
 def attach_transfers(d, shipments, booking):
@@ -438,6 +465,7 @@ def attach_transfers(d, shipments, booking):
     }
     used = sorted({code for p in positions for code in p.get("shc") or []})
     d["shc"] = [{"code": code, "name": SHC_NAMES.get(code, code)} for code in used]
+    _rebalance(d)
     return d
 
 
