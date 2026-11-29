@@ -3791,6 +3791,16 @@ def file_pirep():
             WHERE m.pirep_id=? AND m.event_type='FLIGHT_ARRIVAL' AND m.pilot_id=?
             AND s.status IN ('AT_STATION','HELD_AT_STATION') AND s.current_station!=s.destination
             ORDER BY s.awb""", (pid, pid_)).fetchall()] if p.get("review_status") != "Rejected" else []
+        try:   # the debrief's Accounts section: how this flight moved each shipper's standing with PAC
+            import accounts
+            if p.get("debrief") is not None:
+                p["debrief"]["accounts"] = accounts.flight_effect(con, pid)
+                stored = json.loads(con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()[0] or "{}")
+                if isinstance(stored.get("debrief"), dict):   # only the one key changes (a filing retry keeps the first record)
+                    stored["debrief"]["accounts"] = p["debrief"]["accounts"]
+                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(stored), pid))
+        except Exception as e:
+            app.logger.exception("debrief accounts: %s", e)
         if p.get("conflict_note") and con.execute("SELECT review_note FROM pireps WHERE id=?", (pid,)).fetchone()[0] is None:
             con.execute("UPDATE pireps SET review_note=?, reviewed_at=? WHERE id=?", (p["conflict_note"], time.time(), pid))
     for ev_ in board_events:          # after the filing transaction, so the bot's event log isn't locked out
@@ -4191,6 +4201,25 @@ def lanes_api():
         st_w = wait.get(a["shipper"])
         a["station"], a["waiting"] = (st_w[0], st_w[1]) if st_w else (None, 0)
     return jsonify({"lanes": out, "base": lane_rep.BASE, "window_days": lane_rep.WINDOW_S // 86400, "accounts": acc[:60]})
+
+
+@app.post("/api/accounts/freight")
+def account_freight_api():
+    """Warehouses & lanes › Find their freight: one shipper's freight waiting at a station, and which of the board's
+    flights from there (the destinations the page sends) can carry it, so the board can show only those flights."""
+    if not auth.current():
+        return jsonify({"error": "Sign in to find freight."}), 401
+    body = request.get_json(silent=True) or {}
+    shipper, station = str(body.get("shipper") or "")[:200], str(body.get("station") or "").upper()[:8]
+    dests = body.get("destinations") if isinstance(body.get("destinations"), list) else []
+    if not shipper or not station:
+        return jsonify({"error": "Choose a shipper and a station."}), 400
+    import accounts
+    with db() as con:
+        found = cargo_network.shipper_freight(con, shipper, station, dests, ROUTES.values(), va.current_pilot_id())
+        acc = accounts.compute(con).get(shipper)
+    return jsonify({"shipper": shipper, "station": station, **found,
+                    "account": {k: acc[k] for k in ("score", "tier")} if acc else None})
 
 
 @app.get("/api/staff/cargo-stock")

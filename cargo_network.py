@@ -124,6 +124,40 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None):
     return available
 
 
+def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, now=None):
+    """One shipper's freight waiting at `station`, and which of `destinations` (where today's flights from the station go)
+    can carry each piece. Same rules as transfer_options, so anything listed here can go on the load sheet: not
+    reserved for a booking, and not claimed by another pilot."""
+    station = str(station or "").upper()
+    now = now or time.time()
+    dests = list(dict.fromkeys(str(d or "").upper() for d in destinations or [] if d))[:200]
+    routes = list(routes)
+    rows = con.execute("""SELECT id, awb, destination, commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until
+        FROM cargo_shipments WHERE shipper=? AND current_station=? AND status IN ('AT_STATION','HELD_AT_STATION')
+          AND reserved_booking_key IS NULL ORDER BY updated_at, awb""", (shipper, station)).fetchall()
+    out, held = [], 0
+    for row in rows:
+        mine = bool(pilot_id and row["claimed_by"] == pilot_id and (row["claimed_until"] or 0) >= now)
+        if row["claimed_by"] and (row["claimed_until"] or 0) >= now and not mine:
+            held += 1
+            continue
+        try:
+            data = json.loads(row["data"] or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        carry, truck = [], []
+        for d in dests:
+            ok, by_truck = reachable(routes, d, row["destination"])
+            if ok:
+                carry.append(d)
+                if by_truck:
+                    truck.append(d)
+        out.append({"id": row["id"], "awb": row["awb"], "destination": row["destination"], "commodity": row["commodity"],
+                    "pieces": row["pieces"], "weight_lbs": round(row["gross_weight_lbs"] or 0), "deadline": data.get("deadline"),
+                    "claimed_by_me": mine, "carry_to": carry, "truck_from": truck})
+    return {"shipments": out, "held_by_others": held}
+
+
 def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None):
     if not isinstance(shipment_ids, list) or len(shipment_ids) > 100:
         raise ValueError("Choose no more than 100 transfer shipments.")

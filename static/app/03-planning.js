@@ -264,6 +264,14 @@ async function loadLoadsheet(m) {
     wireLsTabs(el, ls);
   } catch (e) {
     S.cargoPending = null;
+    const pre = S.accountPreselected;
+    if (pre?.missionId === m.id && String(S.cargoTransferIds?.[m.id] || []) === String(pre.ids)) {
+      // the account freight Find their freight ticked doesn't fit this aircraft or plan: leave it off and say so
+      S.accountPreselected = null;
+      S.cargoTransferIds[m.id] = [];
+      toast(`${S.accountFocus?.shipper || "The account"}'s freight was taken off the load sheet: ${e.message}`, 9000);
+      return loadLoadsheet(m);
+    }
     updateDossierTabStatus(m);
     el.innerHTML = `<div class="notice">${esc(e.message)}${(S.cargoTransferIds?.[m.id] || []).length ? ' <button type="button" class="linkish" data-clear-transfers>Clear selected transfer cargo</button>' : ""}</div>`;
     el.querySelector("[data-clear-transfers]")?.addEventListener("click", () => {

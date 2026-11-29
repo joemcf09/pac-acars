@@ -479,16 +479,16 @@ async function loadCargo() {
         ${actionable.length ? `<div class="acct-grid">${actionable.map(a => `<article class="acct-card ${a.tier === "At risk" ? "risk" : "review"}" data-acct-station="${esc(a.station)}">
           <div class="acct-top"><b>${esc(a.shipper)}</b>${chip(a)}</div>
           <p class="muted">${a.waiting} shipment${a.waiting === 1 ? "" : "s"} waiting at <b>${esc(a.station)}</b></p>
-          <button type="button" class="btn small" data-acct-fly="${esc(a.station)}">Find their freight →</button></article>`).join("")}</div>
+          <button type="button" class="btn small" data-acct-fly="${esc(a.station)}" data-acct-shipper="${esc(a.shipper)}">Find their freight →</button></article>`).join("")}</div>
         <p class="muted acct-empty" hidden>No slipping accounts have freight waiting at that station right now.</p>` : `<p class="muted">None of the slipping accounts have freight waiting right now. Their cargo will be back on the boards as stations restock.</p>`}
         ${idle.length ? `<p class="muted" style="font-size:13px">${idle.length} more account${idle.length === 1 ? "" : "s"} slipping (${idle.slice(0, 5).map(a => esc(a.shipper)).join(", ")}${idle.length > 5 ? "…" : ""}) with no freight waiting from them right now.</p>` : ""}
         <p class="muted" style="font-size:12px">Company names are used for flight simulation only and imply no relationship with PAC.</p>`);
     } else if (acc.length) {
       el.insertAdjacentHTML("beforeend", `<h2>Customer accounts</h2><p class="muted">Every shipper is happy with PAC right now. Keep delivering on time to keep it that way.</p>`);
     }
-    el.querySelectorAll("[data-acct-fly]").forEach(b => b.onclick = () => {
-      resetMissionFilters(); Object.assign(S, { board: "all", parkedOrigin: b.dataset.acctFly, shipmentFilterTitle: `Freight waiting at ${b.dataset.acctFly}` });
-      show("missions");
+    el.querySelectorAll("[data-acct-fly]").forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await findAccountFreight(b.dataset.acctShipper, b.dataset.acctFly); } finally { b.disabled = false; }
     });
     el.querySelectorAll("[data-acct-filter]").forEach(btn => btn.onclick = () => {
       const f = btn.dataset.acctFilter;
