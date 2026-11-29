@@ -250,7 +250,7 @@ html[data-theme="dark"] .ls-wrap .kicker { color: #ff8f8f; }
 
 /* Home page footer */
 .site-foot { margin: 48px 0 0; padding: 32px 32px 22px; background: #16181c; color: #c9ced6; font-size: 14px; line-height: 1.55; }
-.site-foot .sf-grid { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1.4fr; gap: 28px; }
+.site-foot .sf-grid { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr 1.3fr; gap: 28px; }
 .site-foot h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #fff; }
 .site-foot .sf-links { display: block; }
 .site-foot .sf-links a { display: block; color: #c9ced6; text-decoration: none; padding: 2px 0; overflow-wrap: anywhere; }
