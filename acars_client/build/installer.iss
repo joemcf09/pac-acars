@@ -5,7 +5,7 @@
 #ifndef AppName
   #define AppName "PAC ACARS"
 #endif
-#define AppVersion "1.2.2"
+#define AppVersion "1.2.3"
 #ifndef Publisher
   #define Publisher "Pagani Air Cargo"
 #endif

@@ -1,6 +1,14 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.2.3 (November 2026)
+---------------------
+
+Fixed: wrong-aircraft warning on single-engine types
+- A single-engine aircraft such as the Kodiak 100 or Caravan no longer gets
+  "Loaded aircraft has 1 engines. The KODI has 2". The app uses the engine
+  count the airline's website sends, then a list of known single-engine types.
+
 1.2.2 (November 2026)
 ---------------------
 
