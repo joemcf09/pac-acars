@@ -50,6 +50,7 @@ acars_client/window-profile/
 static/downloads/
 *.exe
 site_url.py
+edition_build.py
 
 # ---- editors and operating systems ----
 .vscode/
@@ -58,3 +59,4 @@ site_url.py
 Thumbs.db
 desktop.ini
 ACARS_LANDING_RATE_INVESTIGATION.txt
+acars_client/edition_build.py

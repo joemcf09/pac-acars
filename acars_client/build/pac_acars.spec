@@ -14,7 +14,10 @@ datas = [
     (os.path.join(CLIENT, "assets"), "assets"),
     (os.path.join(ROOT, "data", "airports.json"), "data"),
 ]
-binaries, hiddenimports = [], ["acars_core", "tracker", "sim_sources", "weather", "online", "winctl", "stations", "site_url"]
+binaries, hiddenimports = [], ["acars_core", "tracker", "sim_sources", "weather", "online", "winctl", "stations", "site_url",
+                               "edition", "edition_build"]
+APP_NAME = os.environ.get("APP_NAME") or "PAC ACARS"          # build_acars.bat pra  ->  PRA ACARS
+APP_ICON = os.environ.get("APP_ICON") or "pac-acars.ico"
 for pkg in ("SimConnect", "webview", "pystray"):  # MSFS connection (with its SimConnect.dll), the native window, the tray icon
     try:
         d, b, h = collect_all(pkg)
@@ -35,10 +38,10 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="PAC ACARS",
-    icon=os.path.join(CLIENT, "assets", "pac-acars.ico"),
+    name=APP_NAME,
+    icon=os.path.join(CLIENT, "assets", APP_ICON),
     version=os.path.join(HERE, "version_info.txt") if sys.platform == "win32" else None,
     console=False,          # no black console window
     upx=False,              # UPX-packed files trip antivirus scanners
 )
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="PAC ACARS")
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name=APP_NAME)
