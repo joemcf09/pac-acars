@@ -46,5 +46,24 @@ print("   loadsheet:", r["loadsheet"]["dow"], "+", r["loadsheet"]["payload"], "=
 check("the load sheet stays under MZFW", zfw["ok"], zfw)
 if route.get("payload_lbs", 0) > mzfw - 87400:
     check("and says why the load was cut", r.get("weight_cap") and r["weight_cap"]["mzfw_lbs"] == mzfw, r.get("weight_cap"))
+
+# transfer cargo goes into leftover positions; the whole load is then balanced again (Rayman's forward-heavy 737)
+import copy, wb  # noqa: E402
+bk = {"mission": dict(route, payload_lbs=30000), "aircraft": CODE, "flight_number": "T1", "requested_at": 1, "manifest_seed": "PRE|t"}
+d = dispatch.generate(bk, A.FLEET, {"name": "T"})
+check("generate records the load-control figures", bool(d.get("load_control")), d.keys())
+lc = d["load_control"]
+mains = sorted(p["pos"] for p in d["positions"] if p["pos"] in lc["movable"])
+fwd = [s for s in lc["movable"]][:len(mains)]
+bad = copy.deepcopy(d); remap = dict(zip(mains, fwd))
+for p in bad["positions"]: p["pos"] = remap.get(p["pos"], p["pos"])
+for sh in bad.get("shipments") or []: sh["units"] = [remap.get(u, u) for u in sh.get("units") or []]
+cg = lambda x: wb.balance(CODE, x["positions"], lc["dow"], lc["tof"], lc["trip"])["phases"][1]["pct_mac"]
+before = cg(bad); dispatch._rebalance(bad); after = cg(bad)
+print(f"   takeoff CG: everything forward {before}% MAC -> rebalanced {after}% MAC")
+check("rebalancing moves a forward-heavy load toward the target", abs(after - 24) < abs(before - 24) or abs(after - 24) < 3, (before, after))
+check("no unit is lost or doubled up", sorted(p["weight_lbs"] for p in bad["positions"]) == sorted(p["weight_lbs"] for p in d["positions"])
+      and len({p["pos"] for p in bad["positions"]}) == len(bad["positions"]))
+check("shipments follow their units", all(set(sh.get("units") or []) <= {p["pos"] for p in bad["positions"]} for sh in bad.get("shipments") or []))
 print("\nPAYLOAD MZFW TEST " + ("PASSED" if not failures else f"FAILED: {failures}"))
 sys.exit(1 if failures else 0)
