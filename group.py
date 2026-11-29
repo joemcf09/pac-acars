@@ -32,13 +32,18 @@ FEED_PATH = "/api/group/v1/summary"
 METAR_PATH = "/api/group/v1/metar"
 METAR_MAX = 20
 
-# PRA's strips (ids match the PRA site's data.js)
+# The strips PRA flies to from Anchorage (PANC legs in the PRA site's src/legs.json, checked November 2026).
+# Village freight only goes where a PRA pilot can actually take it onward.
 PRA_STRIPS = {
-    "TYE": "Tyonek", "PASW": "Skwentna", "PATK": "Talkeetna", "PALJ": "Port Alsworth", "PANO": "Nondalton", "PAIL": "Iliamna",
-    "4K0": "Pedro Bay", "PFKK": "Kokhanok", "PAMC": "McGrath", "PAFS": "Nikolai", "PAKN": "King Salmon", "PADL": "Dillingham",
+    "PASW": "Skwentna", "PALJ": "Port Alsworth", "PAMC": "McGrath", "PAGA": "Galena", "PATK": "Talkeetna",
+    "PABE": "Bethel", "PADL": "Dillingham", "PAKN": "King Salmon", "PADQ": "Kodiak", "PAHO": "Homer",
+    "PAVD": "Valdez", "PAWD": "Seward",
 }
-VILLAGES = ["TYE", "PASW", "PALJ", "PANO", "4K0", "PFKK", "PAFS"]          # no shops of note: schools, clinics, stores
-HUBS = ["PAIL", "PAMC", "PADL", "PAKN", "PATK"]                             # towns with a power plant, boat yard, election board
+# Strips PAC sent freight to before November 2026; PRA has no leg to them, so old pieces are never handed on.
+RETIRED_STRIPS = {"TYE": "Tyonek", "PANO": "Nondalton", "PAIL": "Iliamna", "4K0": "Pedro Bay", "PFKK": "Kokhanok", "PAFS": "Nikolai"}
+VILLAGES = ["PASW", "PALJ", "PAMC", "PAGA"]                                  # small places: a school, a clinic, a store
+HUBS = ["PABE", "PADL", "PAKN", "PADQ", "PATK"]                             # towns with a power plant, boat yard, election board
+FISHING = ["PADL", "PAKN", "PADQ", "PAHO", "PAVD", "PAWD"]                  # boat harbours
 
 # (description, lb range, pcs range, shipper, consignee pattern, why, SHC, where it can go)
 VILLAGE_FREIGHT = [
@@ -55,15 +60,15 @@ VILLAGE_FREIGHT = [
     ("Store restock: dry goods", (200, 420), (4, 8), "Grocery wholesaler, Seattle", "{v} store",
      "The last barge has gone; anything else comes by air.", [], VILLAGES),
     ("Snowmachine track and parts", (90, 160), (1, 3), "Powersports dealer, Minneapolis", "{v} resident (store will call)",
-     "Freeze-up is coming and this is how people travel all winter.", [], VILLAGES + ["PAFS"]),
+     "Freeze-up is coming and this is how people travel all winter.", [], VILLAGES + ["PABE"]),
     ("Generator alternator", (180, 260), (1, 1), "Engine parts distributor", "{v} power plant",
      "A spare for the winter so one failure doesn't put the town in the dark.", ["HEA"], HUBS),
     ("Marine diesel injectors", (40, 80), (1, 2), "Engine parts distributor", "{v} boat yard",
-     "Gets a tender back in the water before freeze-up.", ["AOG"], ["PADL", "PAKN", "PAIL"]),
+     "Gets a tender back in the water before freeze-up.", ["AOG"], FISHING),
     ("Election equipment, sealed", (30, 50), (1, 1), "Division of Elections", "{v} election board",
-     "Replacement tabulator. Chain of custody: hand to the named official only.", ["SEC"], ["PAMC", "PADL", "PAIL", "PAFS"]),
+     "Replacement tabulator. Chain of custody: hand to the named official only.", ["SEC"], ["PAMC", "PADL", "PABE", "PAGA"]),
     ("Radio-collar telemetry kit", (35, 70), (1, 2), "Wildlife electronics maker, Minnesota", "Wildlife survey team, {v}",
-     "For the caribou count before the snow.", [], ["PAMC", "PALJ", "PAIL"]),
+     "For the caribou count before the snow.", [], ["PAMC", "PALJ", "PAGA", "PABE"]),
 ]
 
 
@@ -162,6 +167,29 @@ def _divisions(row, flown_types):
     return divs
 
 
+def gateway_handoffs(con, since):
+    """Accepted PAC flights into Anchorage since `since` and the village freight each carried for PRA."""
+    out = []
+    for r in con.execute("""SELECT id, filed_at, flight_number, aircraft, registration, airframe, dep, arr, pilot_id, detail FROM pireps
+                            WHERE demo=0 AND review_status='Accepted' AND arr=? AND filed_at>=? ORDER BY filed_at DESC""", (GATEWAY, since)):
+        d = json.loads(r["detail"] or "{}")
+        disp = d.get("dispatch") or {}
+        if disp.get("operator") or disp.get("ferry"):
+            continue  # partner crew hires and ferries carry nothing for PRA
+        cargo = disp.get("onward")
+        if cargo is None:  # booked before village freight existed: same pieces every time for this PIREP
+            cargo = onward_cargo(f"pirep-{r['id']}")
+        if not cargo:
+            continue
+        out.append({
+            "id": f"PAC-PIREP-{r['id']}", "pirep_id": r["id"], "flight": r["flight_number"], "pilot": r["pilot_id"],
+            "aircraft": _fleet_name(r["aircraft"]), "reg": r["airframe"] or r["registration"] or "", "from": r["dep"],
+            "arrived": dt.datetime.fromtimestamp(r["filed_at"], dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "cargo": [{k: c.get(k) for k in ("ref", "desc", "lb", "pcs", "dest", "shipper", "consignee", "why", "shc")} for c in cargo],
+        })
+    return out
+
+
 def build_feed():
     con = C["db"]()
     try:
@@ -187,30 +215,12 @@ def build_feed():
                             "aircraft": _fleet_name(r["aircraft"]), "block_min": round(r["block_min"] or 0),
                             "landing": round(r["landing_rate"]) if r["landing_rate"] is not None else None} for r in rows[:RECENT_N]],
             })
-        since = time.time() - HANDOFF_DAYS * 86400
-        handoffs = []
-        for r in con.execute("""SELECT id, filed_at, flight_number, aircraft, registration, airframe, dep, arr, pilot_id, detail FROM pireps
-                                WHERE demo=0 AND review_status='Accepted' AND arr=? AND filed_at>=? ORDER BY filed_at DESC""", (GATEWAY, since)):
-            d = json.loads(r["detail"] or "{}")
-            disp = d.get("dispatch") or {}
-            if disp.get("operator") or disp.get("ferry"):
-                continue  # partner crew hires and ferries carry nothing for PRA
-            cargo = disp.get("onward")
-            if cargo is None:  # booked before village freight existed: same pieces every time for this PIREP
-                cargo = onward_cargo(f"pirep-{r['id']}")
-            if not cargo:
-                continue
-            handoffs.append({
-                "id": f"PAC-PIREP-{r['id']}", "flight": r["flight_number"], "pilot": r["pilot_id"],
-                "aircraft": _fleet_name(r["aircraft"]), "reg": r["airframe"] or r["registration"] or "", "from": r["dep"],
-                "arrived": dt.datetime.fromtimestamp(r["filed_at"], dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-                "cargo": [{k: c.get(k) for k in ("ref", "desc", "lb", "pcs", "dest", "shipper", "consignee", "why", "shc")} for c in cargo],
-            })
+        handoffs = gateway_handoffs(con, time.time() - HANDOFF_DAYS * 86400)
     finally:
         con.close()
     return {"airline": {"code": "PAC", "name": "Pagani Air Cargo", "site": _base_url()},
             "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "version": 1, "pilots": out_pilots, "handoffs": handoffs}
+            "version": 1, "pilots": out_pilots, "handoffs": [{k: v for k, v in h.items() if k != "pirep_id"} for h in handoffs]}
 
 
 def _refuse():
@@ -281,3 +291,108 @@ def staff_group_save():
 
 def clear_cache():
     _cache.update(t=0, data=None)
+
+
+# ---------------------------------------------------------------- "Fly for PRA": a signed pass for current PAC pilots
+# A PAC pilot presses the button on their Career page and lands on PRA already vouched for, without applying.
+# The pass is short-lived and signed with a secret PAC and PRA share (PRA keeps it as the Worker secret
+# PAC_PASS_SECRET). It travels in the address's #fragment, which browsers never send to a server's logs.
+PASS_TTL_S = 600
+PASS_OK_STATUS = ("Active", "On leave")
+
+
+def _b64(b):
+    import base64
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def _pass_secret():
+    s = C["settings"]()
+    k = (s.get("pra_pass_secret") or "").strip()
+    if not k:
+        k = secrets.token_urlsafe(32)
+        s["pra_pass_secret"] = k
+        C["save_settings"](s)
+    return k
+
+
+def _pra_url():
+    return ((C["settings"]().get("pra_url") or "").strip() or "https://pra.pac-va.com").rstrip("/")
+
+
+def pass_eligibility(pid):
+    """(eligible, reason) for a PAC pilot asking for a PRA pass."""
+    con = C["db"]()
+    try:
+        row = con.execute("SELECT status, checkride FROM pilots WHERE id=?", (pid,)).fetchone()
+    finally:
+        con.close()
+    if not row:
+        return False, "Sign in with your PAC pilot account first."
+    if (row["status"] or "Active") not in PASS_OK_STATUS:
+        return False, "Only current PAC pilots can fly for PRA this way."
+    if (row["checkride"] or "") != "Passed":
+        return False, "Pass your PAC checkride first, then you can fly for PRA too."
+    return True, ""
+
+
+def make_pass(pid, now=None):
+    now = int(now or time.time())
+    car = C["career"](pid, None) if C.get("career") else {}
+    con = C["db"]()
+    try:
+        name = (con.execute("SELECT name FROM pilots WHERE id=?", (pid,)).fetchone() or {"name": ""})["name"]
+    finally:
+        con.close()
+    body = {"v": 1, "iss": "PAC", "sub": pid, "name": name, "rank": car.get("rank", ""), "hours": car.get("pac_hours", 0),
+            "iat": now, "exp": now + PASS_TTL_S, "jti": secrets.token_urlsafe(12)}
+    payload = _b64(json.dumps(body, separators=(",", ":")).encode())
+    sig = _b64(hmac.new(_pass_secret().encode(), payload.encode(), "sha256").digest())
+    return f"{payload}.{sig}", body
+
+
+@bp.get("/api/pra/pass")
+def pra_pass_info():
+    s = C["settings"]()
+    if not s.get("pra_pass_enabled"):
+        return jsonify({"enabled": False})
+    import auth
+    me = auth.current() or {}
+    ok, why = pass_eligibility(me.get("id"))
+    return jsonify({"enabled": True, "pra_url": _pra_url(), "eligible": ok, "why": why})
+
+
+@bp.post("/api/pra/pass")
+def pra_pass_issue():
+    if not C["settings"]().get("pra_pass_enabled"):
+        return jsonify({"error": "Flying for PRA isn't open yet."}), 404
+    import auth
+    me = auth.current() or {}
+    ok, why = pass_eligibility(me.get("id"))
+    if not ok:
+        return jsonify({"error": why}), 403
+    token, body = make_pass(me["id"])
+    return jsonify({"link": f"{_pra_url()}/join#pass={token}", "expires": body["exp"]})
+
+
+@bp.get("/api/staff/pra-pass")
+def staff_pra_pass():
+    s = C["settings"]()
+    return jsonify({"enabled": bool(s.get("pra_pass_enabled")), "pra_url": _pra_url(), "secret": _pass_secret()})
+
+
+@bp.post("/api/staff/pra-pass")
+def staff_pra_pass_save():
+    b = request.json or {}
+    s = C["settings"]()
+    if "enabled" in b:
+        s["pra_pass_enabled"] = bool(b["enabled"])
+    if "pra_url" in b:
+        u = str(b["pra_url"] or "").strip().rstrip("/")[:200]
+        if u and not u.startswith("https://"):
+            return jsonify({"error": "PRA's address must start with https://"}), 400
+        s["pra_url"] = u
+    if b.get("new_secret"):
+        s["pra_pass_secret"] = secrets.token_urlsafe(32)
+    C["save_settings"](s)
+    return staff_pra_pass()

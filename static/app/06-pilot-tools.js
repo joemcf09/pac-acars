@@ -152,12 +152,59 @@ async function renderGroupBox(g) {
     <div class="field" style="margin:0 0 8px"><label for="grpKey">Group key</label><input id="grpKey" readonly value="${esc(g.key)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
     <div class="row" style="gap:8px;margin:0 0 6px"><button class="btn small" type="button" id="grpCopy">Copy address and key</button>
       <button class="btn ghost small" type="button" id="grpNew" title="The old key stops working at once">New key</button></div>
-    <p class="muted" style="font-size:13px;margin:4px 0 0">In the hub, open <b>Settings</b> and paste both. Keep the key to people you'd show the roster to: anyone with it can see pilots' names and hours.</p>`;
+    <p class="muted" style="font-size:13px;margin:4px 0 0">In the hub, open <b>Settings</b> and paste both. Keep the key to people you'd show the roster to: anyone with it can see pilots' names and hours.</p>
+    <h3 style="margin:16px 0 6px;font-size:15px">Fly for PRA</h3><div id="praPassBox"><span class="muted" style="font-size:13px">Loading…</span></div>`;
+  renderPraPassBox();
   $("#grpOn").onchange = e => save({ enabled: e.target.checked }).then(() => toast(e.target.checked ? "Group feed on." : "Group feed off."));
   $("#grpNew").onclick = () => { if (confirm("Make a new group key? The hub stops reading PAC until you paste the new one into its Settings.")) save({ new_key: true }).then(() => toast("New key made.")); };
   $("#grpCopy").onclick = async () => {
     const text = `Feed address: ${g.url}\nGroup key: ${g.key}`;
     try { await navigator.clipboard.writeText(text); toast("Copied."); } catch (e) { $("#grpKey").select(); toast("Select and copy the key by hand."); }
+  };
+}
+async function renderPraPassBox(g) {
+  const box = $("#praPassBox"); if (!box) return;
+  try { g = g || await api("/api/staff/pra-pass"); } catch (e) { box.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; return; }
+  const save = async body => { try { renderPraPassBox(await api("/api/staff/pra-pass", { method: "POST", body })); return true; } catch (e) { toast(e.message); return false; } };
+  box.innerHTML = `<label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="ppOn" ${g.enabled ? "checked" : ""}><span><b>Show "Fly for PRA" on pilots' Career page</b><br><span class="muted" style="font-size:13px">Current PAC pilots who've passed their checkride get a signed pass that signs them in to PRA without applying. Switch on once PRA accepts passes.</span></span></label>
+    <div class="field" style="margin:0 0 8px"><label for="ppUrl">PRA's address</label><input id="ppUrl" value="${esc(g.pra_url)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
+    <div class="field" style="margin:0 0 8px"><label for="ppSecret">Pass secret (PRA keeps it as PAC_PASS_SECRET)</label><input id="ppSecret" readonly value="${esc(g.secret)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
+    <div class="row" style="gap:8px"><button class="btn small" type="button" id="ppSave">Save address</button><button class="btn ghost small" type="button" id="ppCopy">Copy secret</button>
+      <button class="btn ghost small" type="button" id="ppNew" title="Passes signed with the old secret stop working">New secret</button></div>`;
+  $("#ppOn").onchange = async e => { if (!(await save({ enabled: e.target.checked }))) e.target.checked = !e.target.checked; };
+  $("#ppSave").onclick = async () => { if (await save({ pra_url: $("#ppUrl").value.trim() })) toast("Saved."); };
+  $("#ppNew").onclick = () => { if (confirm("Make a new pass secret? PRA rejects passes until you paste the new one into its PAC_PASS_SECRET.")) save({ new_secret: true }).then(() => toast("New secret made.")); };
+  $("#ppCopy").onclick = async () => { try { await navigator.clipboard.writeText(g.secret); toast("Copied."); } catch (e) { $("#ppSecret").select(); toast("Select and copy it by hand."); } };
+}
+/* ================= Interline Bridge ================= */
+const BRIDGE_LABEL = { waiting: "Waiting at Anchorage", claimed: "On its way", delivered: "Delivered" };
+async function renderBridgeBox(g) {
+  const box = $("#bridgeBox"); if (!box) return;
+  try { g = g || await api("/api/staff/bridge"); } catch (e) { box.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; return; }
+  const save = async body => { try { renderBridgeBox(await api("/api/staff/bridge", { method: "POST", body })); return true; } catch (e) { toast(e.message); return false; } };
+  const st = g.status || {}, n = g.counts || {};
+  const when = t => t ? new Date(t * 1000).toLocaleString() : "never";
+  const health = !g.enabled ? `<span class="muted">Off.</span>`
+    : st.last_error ? `<span style="color:var(--red)"><b>Last try failed:</b> ${esc(st.last_error)}</span>`
+    : `<span style="color:var(--ok-ink)">Working. Last checked ${esc(when(st.last_ok))}.</span>`;
+  box.innerHTML = `<label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="brOn" ${g.enabled ? "checked" : ""}><span><b>Hand Anchorage freight to the Bridge</b><br><span class="muted" style="font-size:13px">${health}</span></span></label>
+    <div class="field" style="margin:0 0 8px"><label for="brUrl">Bridge address</label><input id="brUrl" value="${esc(g.url)}" placeholder="https://bridge.pac-va.com" style="width:100%;font-family:var(--mono);font-size:12px"></div>
+    <div class="field" style="margin:0 0 8px"><label for="brKey">PAC's member key</label><input id="brKey" type="password" autocomplete="off" placeholder="${g.has_key ? esc("Saved: " + g.key_hint + " (paste a new one to replace it)") : "ib_pac_…"}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
+    <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:wrap"><button class="btn small" type="button" id="brSave">Save</button>
+      <button class="btn ghost small" type="button" id="brSync" ${g.enabled ? "" : "disabled"}>Sync now</button></div>
+    <p class="muted" style="font-size:13px;margin:0 0 6px">${n.waiting || 0} waiting · ${n.claimed || 0} on their way · ${n.delivered || 0} delivered. PRA flies onward to ${Object.values(g.strips || {}).length} strips from ${esc(g.gateway)}.</p>
+    ${(g.recent || []).length ? `<div class="table-wrap"><table class="staff-table"><thead><tr><th>Piece</th><th>Arrived on</th><th>To</th><th>Status</th></tr></thead><tbody>
+      ${g.recent.map(r => `<tr><td>${esc(r.description)}<br><small class="muted">${esc(r.id)}</small></td><td>${esc(r.flight)}</td><td>${esc((g.strips || {})[r.dest] || r.dest)}</td>
+        <td>${esc(BRIDGE_LABEL[r.status] || r.status)}${r.carrier_va ? `<br><small class="muted">${esc(r.carrier_va)} ${esc(r.carrier_flight || "")}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  $("#brSave").onclick = async () => {
+    const body = { url: $("#brUrl").value.trim() }; const k = $("#brKey").value.trim(); if (k) body.key = k;
+    if (await save(body)) toast("Bridge settings saved.");
+  };
+  $("#brOn").onchange = async e => { if (!(await save({ enabled: e.target.checked }))) e.target.checked = !e.target.checked; else toast(e.target.checked ? "Bridge on." : "Bridge off."); };
+  $("#brSync").onclick = async e => {
+    e.target.disabled = true;
+    try { const r = await api("/api/staff/bridge/sync", { method: "POST", body: {} }); renderBridgeBox(r); toast(r.result && r.result.sent ? `Handed ${r.result.sent} piece${r.result.sent === 1 ? "" : "s"} to the Bridge.` : "Up to date."); }
+    catch (err) { toast(err.message); renderBridgeBox(); }
   };
 }
 async function renderZoneBox() {

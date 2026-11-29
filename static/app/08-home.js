@@ -561,9 +561,27 @@ function openTransferForm() {
 
 /* ================= Career ================= */
 async function loadCareer() {
-  try { const [c, , , wallet] = await Promise.all([api("/api/va/career"), refreshCore(), loadMe(), api("/api/pilot/wallet-transactions?page=1")]); S.careerData = c; S.walletData = wallet; renderCareer(c); S.statsData = null; fillCollection(); fillRatings(); fillCargoAwards(); fillTransfers(); } catch (e) {
+  try { const [c, , , wallet] = await Promise.all([api("/api/va/career"), refreshCore(), loadMe(), api("/api/pilot/wallet-transactions?page=1")]); S.careerData = c; S.walletData = wallet; renderCareer(c); renderPraPassCard(); S.statsData = null; fillCollection(); fillRatings(); fillCargoAwards(); fillTransfers(); } catch (e) {
     $('#careerRoot').innerHTML = '<div class="journey-intro"><div><h1>Career is temporarily unavailable</h1><p role="status">We could not load your career information. Your progress has not changed.</p></div><button class="btn" onclick="loadCareer()">Try again</button></div>';
   }
+}
+/* "Fly for PRA": a signed pass that signs a current PAC pilot in to Pagani Remote Aviation (shown once staff switch it on) */
+async function renderPraPassCard() {
+  const el = $("#praPassCard"); if (!el) return;
+  let p; try { p = await api("/api/pra/pass"); } catch (e) { return; }
+  if (!p.enabled) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="journey-intro"><div><span class="kicker">Pagani Remote Aviation</span><h2>Fly the Kodiak to the villages</h2>
+    <p>PRA takes PAC's Anchorage freight the last miles to bush strips like McGrath, Skwentna and Port Alsworth. As a PAC pilot you can fly for PRA too: no application, your PAC record comes with you.</p></div>
+    <div class="row">${p.eligible ? `<button class="btn" type="button" id="praGo">Fly for PRA ↗</button>` : `<span class="muted">${esc(p.why)}</span>`}</div></div>`;
+  const b = $("#praGo"); if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true;
+    const w = window.open("", "_blank");          // opened inside the click so pop-up blockers allow it
+    try { const r = await api("/api/pra/pass", { method: "POST", body: {} });
+      if (w) { w.opener = null; w.location.href = r.link; } else location.href = r.link; }
+    catch (e) { if (w) w.close(); toast(e.message); }
+    b.disabled = false;
+  };
 }
 function renderCareer(c) {
   const k = c.career, ranks = S.ranks, featured = c.featured.map(id => S.routes.find(r => r.id === id)).filter(Boolean);
@@ -608,6 +626,7 @@ function renderCareer(c) {
     </div>
   </article>
   <div id="transferPanel"></div>
+  <div id="praPassCard"></div>
   </section>
   <section data-career-pane="wallet" aria-label="Pay and wallet" hidden><div id="careerWallet">${walletPanel(S.me, S.walletData)}</div></section>
   <section data-career-pane="activities" aria-label="Events tours and rotations" hidden>
