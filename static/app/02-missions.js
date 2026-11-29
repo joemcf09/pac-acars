@@ -485,6 +485,7 @@ function selectMission(id) {
     if (matched) { S.aircraft = matched; S.airframe = defaultAirframe(m,matched); }
   }
   if (S.selected?.id !== id) applyPlanningDraft(m, readPlanningDraft());
+  if (S.selected?.id !== id) accountPreselect(m);
   S.selected = m;
   document.querySelectorAll(".waybill").forEach(b => b.setAttribute("aria-selected", b.dataset.id === id));
   renderDossier();

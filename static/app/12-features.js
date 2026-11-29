@@ -142,7 +142,7 @@ function setCareerSection(section, updateURL = true) {
   if (updateURL) location.hash = 'career/' + section;
 }
 function resetMissionFilters(render = true) {
-  Object.assign(S, {parkedOrigin:'',shipmentDestinations:[], shipmentFilterTitle:'', boardCampaignId:'', boardSearch:'', boardCargo:'', boardShortHeavy:false, boardQualifiedOnly:false, boardAvailableOnly:false, boardReadyOnly:false, boardPage:1, sortBy:'default', fromHere:false, simFilter:'', divFilter:'', acFilter:'', lenFilter:'any', netSearch:'', region:'All', filter:'All', partnerFilter:null, jobKind:'all', netLimit:40});
+  Object.assign(S, {parkedOrigin:'',shipmentDestinations:[], shipmentFilterTitle:'', accountFocus:null, boardCampaignId:'', boardSearch:'', boardCargo:'', boardShortHeavy:false, boardQualifiedOnly:false, boardAvailableOnly:false, boardReadyOnly:false, boardPage:1, sortBy:'default', fromHere:false, simFilter:'', divFilter:'', acFilter:'', lenFilter:'any', netSearch:'', region:'All', filter:'All', partnerFilter:null, jobKind:'all', netLimit:40});
   if (render) { renderPilotStrip(); renderMissions(); }
 }
 function travelGuideHTML() {
@@ -319,14 +319,80 @@ function boardCard(m) {
     <span class="mb-card-top"><span class="mb-work-label">${m.relief ? '<span class="relief-label">HUMANITARIAN RELIEF</span>' : m.urgent ? '<span class="mb-urgent-label">! URGENT</span>' : ''}${esc([...new Set([m.urgent && m.urgent_kind ? m.urgent_kind : boardSource(m), m.short_heavy ? "Short-haul heavies" : m.category || 'Cargo'])].join(" · "))}</span><span>${esc(m.id)}</span></span>
     <span class="mb-route"><span><b>${esc(m.origin.icao)}</b><small>${esc(m.origin.city || m.origin.name)}</small></span><span aria-hidden="true">→</span><span><b>${esc(m.destination.icao)}</b><small>${esc(m.destination.city || m.destination.name)}</small></span></span>
     <strong class="mb-title">${esc(m.title)}</strong><span class="mb-cargo">${esc(m.cargo)}</span>
-    <span class="mb-tags">${shedTag(m)}${laneTag(m)}${zoneTag(m)}${m.short_heavy ? `<span class="tag dark">${fmt(m.distance_nm)} NM · Routine delivery</span>` : ""}${boardCampaignLabels(m)}${bonusTags(m)}${freshTags(m)}${m.tour || m.rotation ? `<span class="tag dark">Leg ${esc(m.leg)}/${esc(m.legs)}</span>` : ''}${m.handling ? `<span class="tag grey">${esc(m.handling.label)}</span>` : ''}${m.challenge ? `<span class="tag amber">${esc(m.challenge.label)}</span>` : ''}${m.urgent ? `<span class="tag amber">URGENT ×1.5 · deliver by ${zulu(m.deliver_by)}</span><span>Offer: <span class="countdown" data-countdown="${Number(m.expires)}"></span></span>` : ''}</span>
+    <span class="mb-tags">${accountTag(m)}${shedTag(m)}${laneTag(m)}${zoneTag(m)}${m.short_heavy ? `<span class="tag dark">${fmt(m.distance_nm)} NM · Routine delivery</span>` : ""}${boardCampaignLabels(m)}${bonusTags(m)}${freshTags(m)}${m.tour || m.rotation ? `<span class="tag dark">Leg ${esc(m.leg)}/${esc(m.legs)}</span>` : ''}${m.handling ? `<span class="tag grey">${esc(m.handling.label)}</span>` : ''}${m.challenge ? `<span class="tag amber">${esc(m.challenge.label)}</span>` : ''}${m.urgent ? `<span class="tag amber">URGENT ×1.5 · deliver by ${zulu(m.deliver_by)}</span><span>Offer: <span class="countdown" data-countdown="${Number(m.expires)}"></span></span>` : ''}</span>
     <span class="mb-facts"><span>Estimated block<b>${hm(m.target_block_min)}</b></span><span>Recommended types<b>${(m.aircraft || []).map(a=>esc(S.fleet[a]?.icao || a)).join(', ')}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span></span>
     <span class="mb-status"><b>Next: ${esc(boardNextAction(m))}</b><small>${esc(boardStatus(m))}</small></span><span class="mb-card-bottom"><small>Final checks run when you request</small><b>Review flight →</b></span></button>`;
+}
+function boardCarriesFreight(m) {
+  // flights that carry cargo at all (no ferries, checkrides or empty legs), so they can take freight waiting at a station
+  return Number(m.payload_lbs) > 0 && !m.ferry && !m.type_checkride && m.id !== S.checkrideId && !["Ferry", "Checkride", "Type checkride"].includes(m.category) && m.job_kind !== "ferry";
+}
+// Warehouses & lanes › Accounts that need you › Find their freight: only the flights that can carry that shipper's freight
+async function findAccountFreight(shipper, station) {
+  const dests = [...new Set(missionBoardPool().filter(m => m.origin?.icao === station && boardCarriesFreight(m)).map(m => m.destination?.icao).filter(Boolean))];
+  let r;
+  try { r = await api("/api/accounts/freight", { method: "POST", body: { shipper, station, destinations: dests } }); }
+  catch (e) { toast(e.message); return null; }
+  const ships = r.shipments || [];
+  const carry = [...new Set(ships.flatMap(x => x.carry_to || []))];
+  resetMissionFilters(false);
+  S.board = "all";
+  if (!ships.length) {
+    toast(r.held_by_others ? `${shipper}'s freight at ${station} is held for other pilots' flights right now.` : `${shipper} has no freight waiting at ${station} any more.`);
+    return r;
+  }
+  S.parkedOrigin = station;
+  S.accountFocus = { shipper, station, shipments: ships, account: r.account };
+  if (carry.length) {
+    S.shipmentDestinations = carry;
+    S.shipmentFilterTitle = `${shipper}'s freight at ${station}`;
+  }
+  show("missions");
+  if (!carry.length) toast(`No flight on the board from ${station} can take ${shipper}'s freight right now (it's going to ${[...new Set(ships.map(x => x.destination))].join(", ")}). Showing every departure from ${station}.`, 9000);
+  return r;
+}
+function accountFocusNote() {
+  const f = S.accountFocus, n = f.shipments.length, dests = [...new Set(f.shipments.map(x => x.destination))];
+  const lbs = f.shipments.reduce((t, x) => t + Number(x.weight_lbs || 0), 0);
+  return `<div class="acct-focus" role="status"><p><b>${esc(f.shipper)}</b>${f.account ? ` <span class="muted">· ${esc(f.account.tier)}, ${esc(f.account.score)}</span>` : ""}: ${n} shipment${n === 1 ? "" : "s"} (${fmt(lbs)} lb) waiting at <b>${esc(f.station)}</b> for ${esc(dests.join(", "))}.
+    ${S.shipmentDestinations?.length ? `Only the flights that can carry ${n === 1 ? "it" : "them"} are shown, tagged <span class="tag acct-carry">Carries ${esc(f.shipper)}</span>. Open one and ${n === 1 ? "it's" : "they're"} ticked on the load sheet for you.` : `No flight on the board from ${esc(f.station)} can take ${n === 1 ? "it" : "them"} right now, so every departure is shown. Check back as the board changes.`}</p>
+    <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Show all flights</button></div>`;
+}
+function accountShipmentsFor(m) {
+  const f = S.accountFocus;
+  if (!f || m.origin?.icao !== f.station || !boardCarriesFreight(m)) return [];
+  return f.shipments.filter(x => (x.carry_to || []).includes(m.destination?.icao));
+}
+function accountTag(m) {
+  const list = accountShipmentsFor(m);
+  if (!list.length) return "";
+  const dests = [...new Set(list.map(x => x.destination))];
+  const lbs = list.reduce((t, x) => t + Number(x.weight_lbs || 0), 0);
+  const due = list.map(x => Number(x.deadline) || 0).filter(Boolean).sort((a, b) => a - b)[0];
+  const truck = list.some(x => (x.truck_from || []).includes(m.destination?.icao));
+  const when = due ? ` · due ${new Date(due * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
+  return `<span class="tag acct-carry" title="Picked from Warehouses &amp; lanes. It's ticked for you on the load sheet.">Carries ${esc(S.accountFocus.shipper)} · ${list.length} shipment${list.length === 1 ? "" : "s"} → ${esc(dests.join(", "))}${dests.includes(m.destination?.icao) ? "" : truck ? " (by truck)" : " (onward flight)"} · ${fmt(lbs)} lb${when}</span>`;
+}
+function accountPreselect(m) {
+  // the account's shipments that fit this flight go on the load sheet as transfer cargo; the pilot can untick them there
+  const list = accountShipmentsFor(m);
+  if (!list.length || (S.cargoTransferIds[m.id] || []).length) return;
+  const ac = m.charter ? m.aircraft[0] : S.aircraft;
+  const limit = Math.min(Number(m.payload_lbs || 0), Number(S.fleet[ac]?.max_payload_lbs || 0) || Infinity);
+  const ids = []; let w = 0;
+  for (const x of list.slice().sort((a, b) => (Number(a.deadline) || 9e12) - (Number(b.deadline) || 9e12))) {
+    if (w + Number(x.weight_lbs || 0) <= limit && ids.length < 50) { ids.push(x.id); w += Number(x.weight_lbs || 0); }
+  }
+  if (!ids.length) { toast(`${S.accountFocus.shipper}'s freight is heavier than this flight's ${fmt(limit)} lb payload plan.`); return; }
+  S.cargoTransferIds[m.id] = ids;
+  S.accountPreselected = { missionId: m.id, ids };
+  const what = ids.length === list.length ? `${S.accountFocus.shipper}'s ${ids.length === 1 ? "shipment" : `${ids.length} shipments`}` : `${ids.length} of ${S.accountFocus.shipper}'s ${list.length} shipments`;
+  toast(`${what} added to the load sheet as transfer cargo${ids.length < list.length ? ` (the rest didn't fit this flight's ${fmt(limit)} lb payload)` : ""}. Untick on the load sheet to leave ${ids.length === 1 ? "it" : "them"}.`, 8000);
 }
 function boardSearchList(list) {
   if(S.parkedOrigin) list=list.filter(m=>m.origin?.icao===S.parkedOrigin);
   const q = (S.boardSearch || '').trim().toLowerCase();
-  return list.filter(m => (!S.shipmentDestinations?.length || (Number(m.payload_lbs)>0 && !m.ferry && !m.type_checkride && m.id!==S.checkrideId && !["Ferry","Checkride","Type checkride"].includes(m.category) && m.job_kind!=="ferry" && S.shipmentDestinations.includes(m.destination.icao))) && boardCampaignFilter(m) && (!q || [m.id,m.title,m.cargo,m.category,m.origin.icao,m.origin.city,m.origin.name,m.destination.icao,m.destination.city,m.destination.name].some(x=>String(x || '').toLowerCase().includes(q))) &&
+  return list.filter(m => (!S.shipmentDestinations?.length || (boardCarriesFreight(m) && S.shipmentDestinations.includes(m.destination.icao))) && boardCampaignFilter(m) && (!q || [m.id,m.title,m.cargo,m.category,m.origin.icao,m.origin.city,m.origin.name,m.destination.icao,m.destination.city,m.destination.name].some(x=>String(x || '').toLowerCase().includes(q))) &&
     (!S.boardCargo || m.category === S.boardCargo) && (!S.boardShortHeavy || m.short_heavy === true) &&
     (!(S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly) || boardMatchTypes(m).length));
 }
@@ -334,7 +400,7 @@ function renderBoardTools() {
   const el = $('#missionBrowseTools'); if (!el) return;
   el.hidden = S.board === 'charter';
   const categories = [...new Set(missionBoardPool().map(m=>m.category).filter(Boolean))].sort();
-  el.innerHTML = `${S.parkedOrigin ? `<p><b>Departures from ${esc(S.parkedOrigin)}</b> · Use Reset filters to browse all airports.</p>` : ""}<div class="mb-search-row"><label>Find a flight<input type="search" id="boardSearch" placeholder="Airport, city, cargo or flight number" value="${esc(S.boardSearch || '')}"></label><label>Cargo work<select id="boardCargo"><option value="">All cargo types</option>${categories.map(c=>`<option ${S.boardCargo===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
+  el.innerHTML = `${S.accountFocus ? accountFocusNote() : S.parkedOrigin ? `<p><b>Departures from ${esc(S.parkedOrigin)}</b> · Use Reset filters to browse all airports.</p>` : ""}<div class="mb-search-row"><label>Find a flight<input type="search" id="boardSearch" placeholder="Airport, city, cargo or flight number" value="${esc(S.boardSearch || '')}"></label><label>Cargo work<select id="boardCargo"><option value="">All cargo types</option>${categories.map(c=>`<option ${S.boardCargo===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
     <div class="mb-quick"><button type="button" class="chip" data-mb-toggle="boardShortHeavy" aria-pressed="${!!S.boardShortHeavy}">Short-haul heavies · 100–300 NM</button><button type="button" class="chip" data-mb-toggle="boardQualifiedOnly" aria-pressed="${!!S.boardQualifiedOnly}">Qualified recommended types</button><button type="button" class="chip" data-mb-toggle="boardAvailableOnly" aria-pressed="${!!S.boardAvailableOnly}">Aircraft at departure / partner supplied</button><button type="button" class="chip" data-mb-toggle="boardReadyOnly" aria-pressed="${!!S.boardReadyOnly}">Ready from my station</button><button type="button" class="btn ghost small" id="boardReset">Reset filters</button></div>
     <p class="mb-note">Filters match the same recommended aircraft type. Availability and qualifications are checked again when booking.</p>`;
   $('#boardSearch').oninput = e => { S.boardSearch=e.target.value; clearTimeout(S._boardSearchTimer); S._boardSearchTimer=setTimeout(()=>{renderMissions();const input=$('#boardSearch');input.focus();input.setSelectionRange(input.value.length,input.value.length);},180); };
@@ -449,6 +515,7 @@ function renderFeaturedShipment() {
   $('#ceFindFlights').onclick=()=>{S.board='all';resetMissionFilters();S.shipmentDestinations=[...f.destinations];S.shipmentFilterTitle=f.title;renderMissions();$('#manifest').scrollIntoView({block:'start'});};
 }
 function shipmentFilterNote(){
+  if(S.accountFocus)return `<span class="ce-filter">Flights that can carry ${esc(S.accountFocus.shipper)}'s freight from ${esc(S.accountFocus.station)}${S.shipmentDestinations?.length ? `: to ${S.shipmentDestinations.map(esc).join(', ')}` : ' (none on the board right now: showing every departure)'} <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Clear</button></span>`;
   if(!S.shipmentDestinations?.length)return '';
   return `<span class="ce-filter">Featured destinations: ${S.shipmentDestinations.map(esc).join(', ')} <button type="button" class="btn ghost small" onclick="S.shipmentDestinations=[];renderMissions()">Clear</button></span>`;
 }
@@ -535,6 +602,7 @@ document.addEventListener('click',async e=>{
  catch(err){toast(err.message);b.disabled=false;}finally{patchSaving=false;}
 });
 const PAC_UPDATES=[
+ {"id": "20261128-account-freight", "date": "November 28, 2026", "kind": "Improvement", "title": "Find their freight shows the right flights", "body": "On Warehouses and lanes, Find their freight on a slipping account now shows only the flights that can carry that shipper's freight, not every departure from the station. Each one is tagged with the shipment it carries, where it's going and when it's due, and when you open the flight the freight is already ticked on the load sheet (untick it to leave it). If no flight on the board can take it, the page says so. Your flight debrief also has a new Accounts section: every shipper you flew for, delivered on time or late, their score before and after, their tier, and how many on-time deliveries they need for the next tier."},
  {"id": "20261128-booking-step", "date": "November 28, 2026", "kind": "Feature", "title": "New Mission & aircraft step", "body": "Planning a flight now starts with one screen instead of the Briefing and Aircraft tabs. You get the mission and its one rule that matters (deadline, special handling, conflict zone), every type with its range, so you can see which ones reach the destination with the load, the tail parked at your station, a load bar, and when you'd land or need to leave by. A map shades the chosen type's range from the departure airport. The Load sheet and SimBrief steps are unchanged.", "view": "missions", "label": "Plan a flight"},
  {"id": "20261128-landing-g-limits", "date": "November 28, 2026", "kind": "Change", "title": "Fairer hard-landing limits", "body": "A firm but normal landing no longer grounds your aircraft. The G limit for a hard-landing inspection goes from 2.0 to 2.5 G, and structural damage from 2.6 to 3.0 G, closer to real airline limits. The sim's G reading is spikier than a real aircraft's. The descent-rate limits stay at -600 fpm (inspection) and -1000 fpm (structural). Type checkrides and the PIREP review flag now allow up to 2.0 G.", "view": "handbook", "label": "Read the handbook"},
  {"id": "20261126-job-variety", "date": "November 26, 2026", "kind": "Improvement", "title": "Many more kinds of work on the job board", "body": "The job board now draws on more than 80 cargo stories, up from 26: hub overflow and rail strikes, launch-day consoles and a bestseller's first print run, fine wine, truffles and hypercars, sled dogs, dolphins and penguins, transplant flights and field hospitals, drought and winter relief, and tours for orchestras, circuses, esports finals and trade shows.", "view": "missions", "label": "Browse the job board"},
@@ -772,6 +840,7 @@ function pacDebrief(p, d = p) {
     ${pacLoadFactor(d.load_factors || p.load_factors)}
     ${pacAfterAction(p.debrief || d.debrief)}
     ${pacShipmentDebrief(p, d)}
+    ${pacAccountsDebrief((p.debrief || d.debrief || {}).accounts)}
     <details><summary>The evidence behind the feedback</summary>${list(facts) || '<p>No detailed measurements available for this report.</p>'}<p class="pd-note">The approach check looks at your speed spread below 1,000 ft and your descent rate below 500 ft.</p></details>
     <details><summary>How this relates to your score</summary><p>What added to or took away from your score:</p>${(d.breakdown || []).map(x => `<p>${e(pacScoreLabel(x[0]))}: <b>${e(x[1])}</b></p>`).join('')}</details></section>`;
 }
@@ -825,6 +894,29 @@ function pacShipmentDebrief(p, d) {
     : p.status === 'Diverted' ? 'Held at the diversion airport until it can be flown on.' : 'Not delivered on this flight.';
   return `<section class="pd-shipment" data-pd-section="Shipment"><small>SHIPMENT DEBRIEF</small><h3>${e(p.mission_title || 'Your cargo assignment')}</h3><p><b>${delivered ? 'Delivered' : e(p.status || 'Arrival not confirmed')}</b> · ${e(timing)}${n(weight) ? ` · ${e(weight.toLocaleString())} lb` : ''}${pending ? ' · Awaiting staff review' : ''}</p><p>${handover}</p>${risk ? `<p><b>Handling inspection requested</b>: the flight report flagged possible structural damage, so the ground team will check the freight.</p>` : ''}${comparison ? `<details><summary>Timing</summary><p>${e(comparison)}</p></details>` : ''}</section>`;
 }
+function pacAccountsDebrief(list) {
+  // How this flight moved each shipper's account (accounts.flight_effect, stored when the flight was filed)
+  if (!Array.isArray(list) || !list.length) return '';
+  const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const tierCls = t => ({Preferred: 'lane-pref', Good: 'lane-good', 'Under review': 'lane-review', 'At risk': 'lane-risk'}[t] || '');
+  const row = a => {
+    const counted = a.on_time + a.late + a.failed;
+    const result = [a.on_time ? `${a.on_time} on time` : '', a.late ? `${a.late} late` : '', a.failed ? `${a.failed} not delivered` : '', a.pending ? `${a.pending} still on the way` : ''].filter(Boolean).join(' · ');
+    const ch = a.change > 0 ? `<b class="acc-up">+${a.change}</b>` : a.change < 0 ? `<b class="acc-down">${a.change}</b>` : '<b class="muted">±0</b>';
+    const tier = a.tier_before !== a.tier_after
+      ? `<span class="tag ${tierCls(a.tier_before)}">${e(a.tier_before)}</span> → <span class="tag ${tierCls(a.tier_after)}">${e(a.tier_after)}</span>`
+      : `<span class="tag ${tierCls(a.tier_after)}">${e(a.tier_after)}</span>`;
+    const next = a.next_tier ? `${a.to_next} more on-time deliver${a.to_next === 1 ? 'y' : 'ies'} to reach ${e(a.next_tier)}` : 'Top tier: keep it there';
+    const awbs = (a.awbs || []).map(x => `${trackAwb(x.awb)} <small>→ ${e(x.destination)} · ${e(x.result)}</small>`).join('<br>');
+    return `<tr><td><b>${e(a.shipper)}</b>${a.new_account ? ' <small class="muted">· new account</small>' : ''}<br><small class="mono">${awbs}</small></td><td>${e(result)}</td>
+      <td class="r mono">${counted ? `${e(a.score_before)} → ${e(a.score_after)} ${ch}` : `${e(a.score_after)} <small class="muted">(no change yet)</small>`}</td><td>${tier}</td><td><small>${next}</small></td></tr>`;
+  };
+  const up = list.filter(a => a.change > 0).length, down = list.filter(a => a.change < 0).length;
+  const lead = down ? `${down} account${down > 1 ? 's' : ''} lost standing on this flight${up ? `, ${up} gained` : ''}.` : up ? `${up} account${up > 1 ? 's' : ''} gained standing on this flight.` : 'No account standing changed yet: the freight is still on its way.';
+  return `<section class="pd-accounts" data-pd-section="Accounts"><small>SHIPPER ACCOUNTS</small><h3>How this flight affected the accounts</h3><p>${e(lead)} An on-time delivery adds 3, a late one takes 6 off, a failed one 10. Freight left at a station on the way counts when it's delivered.</p>
+    <div class="aar-wrap"><table class="aar-table"><thead><tr><th>Shipper</th><th>This flight</th><th class="r">Score</th><th>Tier</th><th>Next</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>
+    <p class="pd-note">Scores as they stood when you filed. Warehouses &amp; lanes shows every account today.</p></section>`;
+}
 function pacScoreLabel(label) {
   const text = String(label ?? '');
   const speed = text.match(/250\s*kt.*fl100.*ias\s*(\d+)/i);
@@ -838,7 +930,7 @@ function pacReportNav(root) {
     if (['Landing','Takeoff','Replay'].includes(name)) {h.dataset.pdSection=name;sections.push(h);}
   }
   const nav=document.createElement('nav');nav.className='pd-nav';nav.setAttribute('aria-label','Flight report sections');
-  for (const name of ['Summary','Configuration','Timing','Load factor','Shipment','Landing','Takeoff','Replay']) {
+  for (const name of ['Summary','Configuration','Timing','Load factor','Shipment','Accounts','Landing','Takeoff','Replay']) {
     const target=sections.find(x=>x.dataset.pdSection===name);if(!target)continue;
     const b=document.createElement('button');b.type='button';b.textContent=name;
     b.onclick=()=>{target.scrollIntoView({block:'start',behavior:'auto'});target.tabIndex=-1;target.focus({preventScroll:true});};nav.appendChild(b);
@@ -846,7 +938,7 @@ function pacReportNav(root) {
   root.prepend(nav);
 }
 
-{const style=document.createElement("style");style.textContent=".pac-debrief{border:1px solid var(--line,#d8dce3);border-top:4px solid #c80000;border-radius:8px;background:var(--white,#fff);color:var(--ink,#20252b);padding:24px;margin:18px 0;font:15px/1.6 system-ui}.pd-head{display:flex;justify-content:space-between;gap:24px}.pd-head h2{font-size:30px;margin:5px 0}.pd-head p{margin:4px 0 18px}.pd-head small{font-weight:700;letter-spacing:1px;color:var(--ink,#20252b)}.pd-grade{display:flex;flex-direction:column;align-items:center;min-width:140px}.pd-grade strong{font-size:48px;line-height:1.2}.pd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.pd-metric{border:1px solid var(--line,#d8dce3);padding:16px;border-radius:6px;display:flex;flex-direction:column}.pd-metric strong{font-size:25px}.pd-metric strong span{font-size:13px;font-weight:400}.pd-columns{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin:20px 0}.pac-debrief h3{font-size:17px;margin:8px 0}.pac-debrief details{border-top:1px solid var(--line,#d8dce3);padding:14px 0}.pac-debrief summary{cursor:pointer;font-weight:700}.pd-note{color:var(--steel,#586575);font-size:13px}.pac-debrief p{max-width:85ch}@media(max-width:700px){.pd-grid{grid-template-columns:1fr 1fr}.pd-columns{grid-template-columns:1fr;gap:8px}.pd-head{flex-direction:column}.pd-grade{align-items:flex-start}.pac-debrief{padding:16px}}\n.pd-shipment{padding:22px;background:var(--paper,#f6f7f9);border-left:4px solid #c80000;margin:22px 0}.pd-shipment>small{font-weight:700;letter-spacing:1px;color:var(--ink,#20252b)}\n\n.pd-nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 20px}.pd-nav button{background:var(--white,#fff);color:var(--ink,#20252b);border:1px solid var(--line,#ddd);padding:9px 14px;cursor:pointer;border-radius:4px;font:inherit}.pd-nav button:hover,.pd-nav button:focus,.pd-nav button:focus-visible,.pd-nav button:active{outline:2px solid #c80000;color:var(--ink,#20252b)!important;background:var(--white,#fff)!important}.pd-shipment{padding:16px 20px}.pd-shipment details{padding-bottom:0}[data-pd-section]{scroll-margin-top:16px}.pd-configuration{border-top:1px solid var(--line,#d8dce3);padding-top:18px;margin:20px 0}.pd-configuration .pd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pd-configuration .pd-metric strong{font-size:19px}.pd-light-list{display:grid;gap:2px;margin-top:7px}.pd-light-list>div{display:flex;justify-content:space-between;gap:12px;font-size:13px}.pd-light-list b{font-weight:600}.pd-configuration .pd-note{margin:12px 0 0}@media(max-width:700px){.pd-configuration .pd-grid{grid-template-columns:1fr}}\n.pd-timing{border-top:1px solid var(--line,#d8dce3);padding-top:18px;margin:20px 0}.pd-timing h4{font-size:16px;margin:22px 0 8px}.pd-timing .pd-metric strong{font-size:21px}.pd-sub{font-size:13px;color:var(--steel,#586575)}.pd-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.pd-scroll{overflow-x:auto}.pd-checks{width:100%;border-collapse:collapse;margin-top:12px}.pd-checks td{padding:9px 10px;border-top:1px solid var(--line,#d8dce3);vertical-align:top;font-size:14px}.pd-checks td:first-child{font-weight:600;white-space:nowrap}.pd-checks td:last-child{text-align:right;white-space:nowrap}.pd-pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#e6f4ea;color:#17623a}.pd-pill.warn{background:#fff1dc;color:#8a4b00}.pd-pill.na{background:#eceff3;color:#586575}.pd-lf{display:block;height:6px;border-radius:3px;background:var(--line,#e3e6eb);margin:6px 0 4px;overflow:hidden}.pd-lf i{display:block;height:100%;background:#C80000}.pd-timing .pd-note{margin:12px 0 0}@media(max-width:700px){.pd-grid-3{grid-template-columns:1fr}}\n";document.head.appendChild(style);}
+{const style=document.createElement("style");style.textContent=".pac-debrief{border:1px solid var(--line,#d8dce3);border-top:4px solid #c80000;border-radius:8px;background:var(--white,#fff);color:var(--ink,#20252b);padding:24px;margin:18px 0;font:15px/1.6 system-ui}.pd-head{display:flex;justify-content:space-between;gap:24px}.pd-head h2{font-size:30px;margin:5px 0}.pd-head p{margin:4px 0 18px}.pd-head small{font-weight:700;letter-spacing:1px;color:var(--ink,#20252b)}.pd-grade{display:flex;flex-direction:column;align-items:center;min-width:140px}.pd-grade strong{font-size:48px;line-height:1.2}.pd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.pd-metric{border:1px solid var(--line,#d8dce3);padding:16px;border-radius:6px;display:flex;flex-direction:column}.pd-metric strong{font-size:25px}.pd-metric strong span{font-size:13px;font-weight:400}.pd-columns{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin:20px 0}.pac-debrief h3{font-size:17px;margin:8px 0}.pac-debrief details{border-top:1px solid var(--line,#d8dce3);padding:14px 0}.pac-debrief summary{cursor:pointer;font-weight:700}.pd-note{color:var(--steel,#586575);font-size:13px}.pac-debrief p{max-width:85ch}@media(max-width:700px){.pd-grid{grid-template-columns:1fr 1fr}.pd-columns{grid-template-columns:1fr;gap:8px}.pd-head{flex-direction:column}.pd-grade{align-items:flex-start}.pac-debrief{padding:16px}}\n.pd-shipment{padding:22px;background:var(--paper,#f6f7f9);border-left:4px solid #c80000;margin:22px 0}.acct-carry{background:#1f6feb;color:#fff}.acct-focus{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-left:4px solid #1f6feb;background:var(--paper,#f6f7f9);padding:10px 14px;margin:0 0 12px}.acct-focus p{margin:0;flex:1 1 380px}.pd-accounts{padding:22px;background:var(--paper,#f6f7f9);border-left:4px solid #1f6feb;margin:22px 0}.pd-accounts>small{font-weight:700;letter-spacing:1px}.pd-accounts h3{margin:4px 0}.pd-accounts td small{line-height:1.5}.pd-accounts table{min-width:620px}.pd-accounts td:first-child{min-width:220px}.pd-accounts td:nth-child(3){white-space:nowrap}.acc-up{color:#1a7f37}.acc-down{color:#c80000}.pd-shipment>small{font-weight:700;letter-spacing:1px;color:var(--ink,#20252b)}\n\n.pd-nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 20px}.pd-nav button{background:var(--white,#fff);color:var(--ink,#20252b);border:1px solid var(--line,#ddd);padding:9px 14px;cursor:pointer;border-radius:4px;font:inherit}.pd-nav button:hover,.pd-nav button:focus,.pd-nav button:focus-visible,.pd-nav button:active{outline:2px solid #c80000;color:var(--ink,#20252b)!important;background:var(--white,#fff)!important}.pd-shipment{padding:16px 20px}.pd-shipment details{padding-bottom:0}[data-pd-section]{scroll-margin-top:16px}.pd-configuration{border-top:1px solid var(--line,#d8dce3);padding-top:18px;margin:20px 0}.pd-configuration .pd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pd-configuration .pd-metric strong{font-size:19px}.pd-light-list{display:grid;gap:2px;margin-top:7px}.pd-light-list>div{display:flex;justify-content:space-between;gap:12px;font-size:13px}.pd-light-list b{font-weight:600}.pd-configuration .pd-note{margin:12px 0 0}@media(max-width:700px){.pd-configuration .pd-grid{grid-template-columns:1fr}}\n.pd-timing{border-top:1px solid var(--line,#d8dce3);padding-top:18px;margin:20px 0}.pd-timing h4{font-size:16px;margin:22px 0 8px}.pd-timing .pd-metric strong{font-size:21px}.pd-sub{font-size:13px;color:var(--steel,#586575)}.pd-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.pd-scroll{overflow-x:auto}.pd-checks{width:100%;border-collapse:collapse;margin-top:12px}.pd-checks td{padding:9px 10px;border-top:1px solid var(--line,#d8dce3);vertical-align:top;font-size:14px}.pd-checks td:first-child{font-weight:600;white-space:nowrap}.pd-checks td:last-child{text-align:right;white-space:nowrap}.pd-pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#e6f4ea;color:#17623a}.pd-pill.warn{background:#fff1dc;color:#8a4b00}.pd-pill.na{background:#eceff3;color:#586575}.pd-lf{display:block;height:6px;border-radius:3px;background:var(--line,#e3e6eb);margin:6px 0 4px;overflow:hidden}.pd-lf i{display:block;height:100%;background:#C80000}.pd-timing .pd-note{margin:12px 0 0}@media(max-width:700px){.pd-grid-3{grid-template-columns:1fr}}\n";document.head.appendChild(style);}
 
 function pacParkedInit() {
   if (document.getElementById('parkedControls')) return;
