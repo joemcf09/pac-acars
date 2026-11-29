@@ -72,13 +72,15 @@ def pieces_to_send(con):
     out = []
     for h in group.gateway_handoffs(con, time.time() - LOOKBACK_DAYS * 86400):
         for c in h["cargo"]:
-            if c.get("dest") not in group.PRA_STRIPS or not c.get("ref"):
+            gw = h.get("gateway") or group.GATEWAY
+            strips = (group.GATEWAYS.get(gw) or {}).get("strips") or {}
+            if c.get("dest") not in strips or not c.get("ref"):
                 continue      # bound for a strip PRA no longer flies to (booked before November 2026)
             bid = f"PAC-{c['ref']}"
             if bid in have:
                 continue
             out.append({"pirep_id": h["pirep_id"], "piece": {
-                "ref": c["ref"], "gateway": group.GATEWAY, "dest": c["dest"], "dest_name": group.PRA_STRIPS[c["dest"]],
+                "ref": c["ref"], "gateway": gw, "dest": c["dest"], "dest_name": strips[c["dest"]],
                 "description": c.get("desc") or "Village freight", "lb": c.get("lb") or 0, "pcs": c.get("pcs") or 1,
                 "shc": c.get("shc") or [], "shipper": c.get("shipper") or "", "consignee": c.get("consignee") or "",
                 "note": c.get("why") or "", "arrived_flight": h["flight"]}})
@@ -157,7 +159,8 @@ def _staff_view():
     finally:
         con.close()
     return {"enabled": on, "url": url, "has_key": bool(key), "key_hint": (key[:7] + "…" + key[-4:]) if len(key) > 14 else "",
-            "counts": counts, "recent": recent, "status": STATUS, "strips": group.PRA_STRIPS, "gateway": group.GATEWAY}
+            "counts": counts, "recent": recent, "status": STATUS, "strips": {k: v for g in group.GATEWAYS.values() for k, v in g["strips"].items()},
+            "gateway": group.GATEWAY, "gateways": {k: {"name": g["name"], "region": g["region"], "strips": len(g["strips"])} for k, g in group.GATEWAYS.items()}}
 
 
 @bp.get("/api/staff/bridge")

@@ -192,7 +192,7 @@ async function renderBridgeBox(g) {
     <div class="field" style="margin:0 0 8px"><label for="brKey">PAC's member key</label><input id="brKey" type="password" autocomplete="off" placeholder="${g.has_key ? esc("Saved: " + g.key_hint + " (paste a new one to replace it)") : "ib_pac_…"}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
     <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:wrap"><button class="btn small" type="button" id="brSave">Save</button>
       <button class="btn ghost small" type="button" id="brSync" ${g.enabled ? "" : "disabled"}>Sync now</button></div>
-    <p class="muted" style="font-size:13px;margin:0 0 6px">${n.waiting || 0} waiting · ${n.claimed || 0} on their way · ${n.delivered || 0} delivered. PRA flies onward to ${Object.values(g.strips || {}).length} strips from ${esc(g.gateway)}.</p>
+    <p class="muted" style="font-size:13px;margin:0 0 6px">${n.waiting || 0} waiting · ${n.claimed || 0} on their way · ${n.delivered || 0} delivered. PRA flies onward to ${Object.values(g.strips || {}).length} strips from ${g.gateways ? Object.values(g.gateways).map(x => esc(x.name)).join(", ") : esc(g.gateway)}.</p>
     ${(g.recent || []).length ? `<div class="table-wrap"><table class="staff-table"><thead><tr><th>Piece</th><th>Arrived on</th><th>To</th><th>Status</th></tr></thead><tbody>
       ${g.recent.map(r => `<tr><td>${esc(r.description)}<br><small class="muted">${esc(r.id)}</small></td><td>${esc(r.flight)}</td><td>${esc((g.strips || {})[r.dest] || r.dest)}</td>
         <td>${esc(BRIDGE_LABEL[r.status] || r.status)}${r.carrier_va ? `<br><small class="muted">${esc(r.carrier_va)} ${esc(r.carrier_flight || "")}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}`;

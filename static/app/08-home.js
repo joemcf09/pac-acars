@@ -571,7 +571,7 @@ async function renderPraPassCard() {
   let p; try { p = await api("/api/pra/pass"); } catch (e) { return; }
   if (!p.enabled) { el.innerHTML = ""; return; }
   el.innerHTML = `<div class="journey-intro"><div><span class="kicker">Pagani Remote Aviation</span><h2>Fly the Kodiak to the villages</h2>
-    <p>PRA takes PAC's Anchorage freight the last miles to bush strips like McGrath, Skwentna and Port Alsworth. As a PAC pilot you can fly for PRA too: no application, your PAC record comes with you.</p></div>
+    <p>PRA takes PAC's freight the last miles from Anchorage, Athens, Port Moresby, Boise and Keflavík to bush strips and islands like Skwentna, Milos, Mount Hagen, Big Creek and Grímsey. As a PAC pilot you can fly for PRA too: no application, your PAC record comes with you.</p></div>
     <div class="row">${p.eligible ? `<button class="btn" type="button" id="praGo">Fly for PRA ↗</button>` : `<span class="muted">${esc(p.why)}</span>`}<a class="btn ghost" href="https://bridge.pac-va.com" target="_blank" rel="noopener">See the handovers ↗</a></div></div>`;
   const b = $("#praGo"); if (!b) return;
   b.onclick = async () => {
