@@ -24,7 +24,7 @@ from flask import Blueprint, jsonify, request
 bp = Blueprint("group", __name__)
 C = {}  # shared context from app.py: db, settings, save_settings, FLEET, career
 
-GATEWAY = "PANC"                 # where PAC freight meets PRA
+GATEWAY = "PANC"                 # the first gateway (Anchorage); GATEWAYS below lists them all
 HANDOFF_DAYS = 14                # how far back the feed looks for handoffs
 FEED_CACHE_S = 60
 RECENT_N = 10
@@ -72,6 +72,81 @@ VILLAGE_FREIGHT = [
 ]
 
 
+# ---------------------------------------------------------------- the other gateways (November 2026)
+# PAC lands at each of these; PRA takes the freight on to its strips in that region. The strips are where PRA's legs
+# go (pra-site src/legs.json): straight from the gateway, by truck to PRA's base first (Boise to McCall), or with a
+# PRA hop on the way (Port Moresby to Mount Hagen, then on). Strips PAC flies to itself are left out (Heraklion).
+GREEK = {"LGSO": "Syros", "LGPL": "Astypalaia", "LGIK": "Ikaria", "LGML": "Milos", "LGNX": "Naxos", "LGSR": "Santorini",
+         "LGKC": "Kythira", "LGLE": "Leros"}
+PNG = {"AYMH": "Mount Hagen", "AYKM": "Kerema", "AYGN": "Alotau", "AYGA": "Goroka", "AYTA": "Tari", "AYNZ": "Nadzab (Lae)",
+       "AYWK": "Wewak", "AYKI": "Kiunga", "AYMD": "Madang", "AYMN": "Mendi"}
+IDAHO = {"KSMN": "Salmon", "KSUN": "Hailey (Sun Valley)", "3U2": "Johnson Creek", "U60": "Big Creek", "U79": "Chamberlain Basin",
+         "2U7": "Stanley", "KMSO": "Missoula"}
+ICELAND = {"BIIS": "Ísafjörður", "BIGJ": "Gjögur", "BIGR": "Grímsey", "BIVM": "Vestmannaeyjar", "BIHN": "Höfn", "BIVO": "Vopnafjörður"}
+
+REGION_FREIGHT = {
+    "LGAV": [
+        ("Pharmacy order, between ferries", (30, 70), (1, 3), "Pharmaceutical wholesaler, Athens", "{v} pharmacy",
+         "The ferry was cancelled in the meltemi; this can't wait for the next one.", ["PIL"], None),
+        ("Desalination plant membranes", (120, 220), (2, 4), "Water treatment supplier, Milan", "{v} water plant",
+         "Summer visitors double the water demand. The plant is down to one line.", ["AOG"], ["LGPL", "LGIK", "LGKC", "LGLE", "LGSO"]),
+        ("Health-centre supplies", (60, 140), (2, 4), "Medical distributor, Liège", "{v} health centre",
+         "Monthly order for the island doctor.", ["PIL"], None),
+        ("Fishing boat engine parts", (40, 90), (1, 2), "Marine engine dealer, Piraeus", "{v} harbour",
+         "The boat is tied up until the injectors arrive.", ["AOG"], ["LGPL", "LGIK", "LGKC", "LGLE"]),
+        ("School tablets and books", (80, 160), (2, 4), "Education supplier, Liège", "{v} school", "For the new term.", [], None),
+    ],
+    "AYPY": [
+        ("Malaria test kits and medicines", (40, 110), (1, 3), "Medical supplies wholesaler, Brisbane", "{v} health centre",
+         "The rainy season is starting and the clinic is almost out.", ["PIL"], None),
+        ("Vaccines, cold-chain box", (20, 45), (1, 1), "Pharmaceutical distributor, Brisbane", "{v} health centre",
+         "Must stay 2–8 °C. Hand to the nurse in charge.", ["PIL", "COL"], None),
+        ("Coffee pulper spare parts", (60, 140), (1, 3), "Agricultural machinery, Cairns", "{v} coffee growers' cooperative",
+         "The harvest is coming in and the pulper is down.", ["AOG"], ["AYMH", "AYGA", "AYMN", "AYTA"]),
+        ("Solar power kit", (120, 220), (2, 4), "Solar supplier, Brisbane", "{v} school",
+         "Lights and a fridge for the school's science room.", [], None),
+        ("School exercise books", (100, 200), (3, 6), "Education supplier, Cairns", "{v} school", "Next term's books.", [], None),
+    ],
+    "KBOI": [
+        ("Ranger station radio repeater", (30, 60), (1, 2), "Radio supplier, Cincinnati", "{v} ranger station",
+         "The station's repeater failed; the trail crews have no radio cover.", ["AOG"], ["U60", "U79", "3U2", "2U7"]),
+        ("Trail crew chainsaw parts", (40, 90), (1, 3), "Outdoor power dealer, Cincinnati", "Trail crew, {v}",
+         "Spring blowdown has closed the trails.", [], ["U60", "U79", "3U2", "2U7"]),
+        ("Raft repair kits and pumps", (60, 140), (2, 4), "River gear maker, Ohio", "{v} outfitters",
+         "Season opens next week.", [], ["KSMN", "3U2", "2U7"]),
+        ("Wildfire pump parts", (50, 120), (1, 3), "Fire equipment supplier, Cincinnati", "{v} fire crew",
+         "Fire season: the crew's pump is down to one engine.", ["AOG"], ["KSMN", "KMSO", "U79"]),
+        ("Lodge groceries", (150, 300), (3, 6), "Grocery wholesaler, Boise", "{v} lodge", "For the season's first guests.", [], ["3U2", "U60", "KSUN"]),
+    ],
+    "BIKF": [
+        ("Fish-plant conveyor parts", (60, 160), (1, 3), "Food machinery maker, Copenhagen", "{v} fish plant",
+         "The line is running slow until the parts arrive.", ["AOG"], ["BIIS", "BIVM", "BIHN", "BIVO", "BIGR"]),
+        ("Hospital supplies", (60, 140), (2, 4), "Medical distributor, Boston", "{v} health centre",
+         "Monthly order: the mountain road is closed.", ["PIL"], None),
+        ("Harbour crane hydraulic seals", (30, 70), (1, 2), "Hydraulics supplier, London", "{v} harbour",
+         "The crane can't lift until it's fixed.", ["AOG"], ["BIIS", "BIVM", "BIHN", "BIGR", "BIVO"]),
+        ("Store restock: dry goods", (150, 320), (3, 6), "Grocery wholesaler, New York", "{v} store",
+         "The road has been closed by snow all week.", [], ["BIGJ", "BIGR", "BIVO", "BIIS"]),
+        ("Seabird research tags", (15, 35), (1, 1), "Research supplier, Boston", "Seabird survey team, {v}",
+         "For the summer puffin count.", [], ["BIGR", "BIVM"]),
+    ],
+}
+for _rows in REGION_FREIGHT.values():
+    assert all(len(r) == 8 for r in _rows)
+
+GATEWAYS = {
+    "PANC": {"name": "Anchorage", "region": "Alaska", "strips": PRA_STRIPS},
+    "LGAV": {"name": "Athens", "region": "Greek Islands", "strips": GREEK},
+    "AYPY": {"name": "Port Moresby", "region": "Papua New Guinea", "strips": PNG},
+    "KBOI": {"name": "Boise", "region": "Idaho Backcountry", "strips": IDAHO},
+    "BIKF": {"name": "Keflavík", "region": "Iceland", "strips": ICELAND},
+}
+
+
+def strip_name(dest):
+    return next((g["strips"][dest] for g in GATEWAYS.values() if dest in g["strips"]), dest)
+
+
 def init(ctx):
     C.update(ctx)
 
@@ -83,10 +158,15 @@ def migrate(con):
 
 
 # ---------------------------------------------------------------- village freight on flights into Anchorage
-def onward_cargo(seed, payload_lbs=None):
-    """2–5 pieces, about 150–1,000 lb in all, for PRA strips. Deterministic for a seed so reprints match."""
-    rng = random.Random(f"{seed}|pra-onward")
-    picks = rng.sample(VILLAGE_FREIGHT, rng.randint(2, 4))
+def onward_cargo(seed, payload_lbs=None, gateway=GATEWAY):
+    """2–5 pieces, about 150–1,000 lb in all, for PRA strips beyond this gateway. Deterministic for a seed so
+    reprints match (Anchorage keeps the seed it always had)."""
+    if gateway not in GATEWAYS:
+        return []
+    rng = random.Random(f"{seed}|pra-onward" if gateway == GATEWAY else f"{seed}|pra-onward|{gateway}")
+    strips = GATEWAYS[gateway]["strips"]
+    catalog = VILLAGE_FREIGHT if gateway == GATEWAY else [r[:7] + (r[7] or sorted(strips),) for r in REGION_FREIGHT[gateway]]
+    picks = rng.sample(catalog, rng.randint(2, min(4, len(catalog))))
     out, total = [], 0
     for i, (desc, lb, pcs, shipper, consignee, why, shc, where) in enumerate(picks):
         w = rng.randint(*lb) // 5 * 5
@@ -95,17 +175,18 @@ def onward_cargo(seed, payload_lbs=None):
         dest = rng.choice(where)
         total += w
         out.append({"ref": f"PRA-{rng.randrange(10000, 99999)}-{i + 1}", "desc": desc, "lb": w, "pcs": rng.randint(*pcs),
-                    "dest": dest, "dest_name": PRA_STRIPS[dest], "shipper": shipper, "consignee": consignee.format(v=PRA_STRIPS[dest]),
+                    "dest": dest, "dest_name": strips[dest], "shipper": shipper, "consignee": consignee.format(v=strips[dest]),
                     "why": why, "shc": list(shc)})
     return out
 
 
 def add_onward(d, booking):
-    """Called from dispatch.generate: PAC flights into Anchorage carry village freight for PRA."""
+    """Called from dispatch.generate: PAC flights into a gateway carry freight for PRA's strips beyond it."""
     m = booking.get("mission") or {}
-    if d.get("ferry") or (d.get("destination") or {}).get("icao") != GATEWAY or m.get("contract") or not d.get("positions"):
+    gw = (d.get("destination") or {}).get("icao")
+    if d.get("ferry") or gw not in GATEWAYS or m.get("contract") or not d.get("positions"):
         return d
-    items = onward_cargo(f"{d['flight']}|{booking.get('requested_at')}")
+    items = onward_cargo(f"{d['flight']}|{booking.get('requested_at')}", gateway=gw)
     pos = d["positions"][-1]
     for it in items:
         it["pos"], it["awb"] = pos["pos"], pos["awb"]   # consolidated in the last unit loaded
@@ -168,21 +249,23 @@ def _divisions(row, flown_types):
 
 
 def gateway_handoffs(con, since):
-    """Accepted PAC flights into Anchorage since `since` and the village freight each carried for PRA."""
+    """Accepted PAC flights into a gateway since `since` and the freight each carried on for PRA."""
     out = []
-    for r in con.execute("""SELECT id, filed_at, flight_number, aircraft, registration, airframe, dep, arr, pilot_id, detail FROM pireps
-                            WHERE demo=0 AND review_status='Accepted' AND arr=? AND filed_at>=? ORDER BY filed_at DESC""", (GATEWAY, since)):
+    marks = ",".join("?" * len(GATEWAYS))
+    for r in con.execute(f"""SELECT id, filed_at, flight_number, aircraft, registration, airframe, dep, arr, pilot_id, detail FROM pireps
+                            WHERE demo=0 AND review_status='Accepted' AND arr IN ({marks}) AND filed_at>=? ORDER BY filed_at DESC""",
+                         (*GATEWAYS, since)):
         d = json.loads(r["detail"] or "{}")
         disp = d.get("dispatch") or {}
         if disp.get("operator") or disp.get("ferry"):
             continue  # partner crew hires and ferries carry nothing for PRA
         cargo = disp.get("onward")
-        if cargo is None:  # booked before village freight existed: same pieces every time for this PIREP
-            cargo = onward_cargo(f"pirep-{r['id']}")
+        if cargo is None:  # booked before village freight existed (Anchorage only): same pieces every time for this PIREP
+            cargo = onward_cargo(f"pirep-{r['id']}") if r["arr"] == GATEWAY else []
         if not cargo:
             continue
         out.append({
-            "id": f"PAC-PIREP-{r['id']}", "pirep_id": r["id"], "flight": r["flight_number"], "pilot": r["pilot_id"],
+            "id": f"PAC-PIREP-{r['id']}", "pirep_id": r["id"], "gateway": r["arr"], "flight": r["flight_number"], "pilot": r["pilot_id"],
             "aircraft": _fleet_name(r["aircraft"]), "reg": r["airframe"] or r["registration"] or "", "from": r["dep"],
             "arrived": dt.datetime.fromtimestamp(r["filed_at"], dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "cargo": [{k: c.get(k) for k in ("ref", "desc", "lb", "pcs", "dest", "shipper", "consignee", "why", "shc")} for c in cargo],

@@ -217,7 +217,7 @@ function render(d) {
       </tbody><tfoot><tr><td colspan="5">Total · main deck ${fmt(t.main_lbs)} lb · lower deck ${fmt(t.lower_lbs)} lb</td><td class="num">${fmt(t.pieces)}</td><td class="num">${fmt(t.weight_lbs)}</td><td class="num">${fmt(t.weight_lbs / 2.20462)}</td></tr></tfoot></table>
     <div class="legend">${d.shc.map(c => `<span><span class="shc">${esc(c.code)}</span> ${esc(c.name)}</span>`).join("")}</div>
     ${(d.onward || []).length ? `<h2>Onward to Pagani Remote Aviation</h2>
-    <p class="brief">Village freight consolidated in unit <b>${esc(d.onward[0].pos)}</b> (weight included above). Hand it to PRA at ${esc(d.destination.icao)}; it is trucked to Merrill Field and flown out on the Kodiak.</p>
+    <p class="brief">Freight for PRA's strips, consolidated in unit <b>${esc(d.onward[0].pos)}</b> (weight included above). It's handed to Pagani Remote Aviation at ${esc(d.destination.icao)} through the Interline Bridge, and PRA flies it on.</p>
     <table class="dense"><thead><tr><th>Ref</th><th>To</th><th>Contents</th><th>Consignee</th><th>SHC</th><th class="num">Pcs</th><th class="num">Weight lb</th></tr></thead><tbody>
       ${d.onward.map(x => `<tr><td class="mono">${esc(x.ref)}</td><td class="mono"><b>${esc(x.dest)}</b></td><td>${esc(x.desc)}<br><small>${esc(x.why)}</small></td><td>${esc(x.consignee)}</td>
         <td>${(x.shc || []).map(c => `<span class="shc">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(x.pcs)}</td><td class="num">${fmt(x.lb)}</td></tr>`).join("")}

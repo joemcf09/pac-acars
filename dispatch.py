@@ -323,7 +323,7 @@ def generate(booking, fleet, pilot, now=None):
     import shipments  # shippers, consignees and the ground handling timeline
     d["shipment_seed"] = seed
     shipments.add(d)
-    import group  # village freight for Pagani Remote Aviation on flights into Anchorage
+    import group  # freight for Pagani Remote Aviation on flights into its gateways (Anchorage, Athens, Port Moresby, Boise, Keflavík)
     return group.add_onward(d, booking)
 
 

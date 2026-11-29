@@ -487,10 +487,10 @@ function manifestLines(d) {
   out.push("<b>SPECIAL HANDLING CODES</b>");
   (d.shc || []).forEach(s => out.push(esc(L(s.code, 6) + U(s.name))));
   if (!(d.shc || []).length) out.push("NIL");
-  if ((d.onward || []).length) {            // village freight: handed to Pagani Remote Aviation at Anchorage
+  if ((d.onward || []).length) {            // freight PRA flies on from this gateway (Anchorage, Athens, Port Moresby, Boise, Keflavík)
     const lb = d.onward.reduce((a, x) => a + x.lb, 0);
     out.push("", `<b>${esc(`ONWARD - PAGANI REMOTE AVIATION VIA ${d.destination.icao}`)}</b>`);
-    out.push(esc(`TRANSFER ${d.onward.length} SHIPMENTS ${N(lb)} LBS TO PRA FOR TRUCK TO PAMR. INCLUDED IN UNIT ${d.onward[0].pos} WEIGHT.`));
+    out.push(esc(`TRANSFER ${d.onward.length} SHIPMENTS ${N(lb)} LBS TO PRA AT ${d.destination.icao} VIA THE INTERLINE BRIDGE. INCLUDED IN UNIT ${d.onward[0].pos} WEIGHT.`));
     out.push(`<b>${esc(L("REF", 15) + L("DEST", 6) + R("PCS", 4) + R("WT LBS", 8) + "  " + L("SHC", 8) + "CONTENTS")}</b>`);
     d.onward.forEach(x => {
       out.push(esc(L(x.ref, 15) + L(x.dest, 6) + R(x.pcs, 4) + R(N(x.lb), 8) + "  " + L((x.shc || []).join(" "), 8) + L(U(x.desc), W - 41)));
