@@ -2825,17 +2825,31 @@ def initial_course(a, b):
     return (math.degrees(math.atan2(y, x)) + 360) % 360
 
 
-def suggest_cruise(ac_code, dist, course):
+def weight_ceiling_fl(ceiling, tow_lbs, mtow_lbs):
+    """How high a jet can sensibly start the cruise at this take-off weight. The type's ceiling is for a light
+    aircraft; near max take-off weight the buffet margin closes in about 3,000-4,000 ft lower (a 737-800 at 163,000 lb
+    tops out around FL340-350, not FL370), so the first level is capped by weight. Step climbs come later as fuel burns."""
+    if not tow_lbs or not mtow_lbs:
+        return ceiling
+    f = tow_lbs / mtow_lbs
+    drop = 40 if f > 0.9 else 30 if f > 0.85 else 20 if f > 0.8 else 10 if f > 0.75 else 0
+    return ceiling - drop
+
+
+def suggest_cruise(ac_code, dist, course, tow_lbs=None):
     """Highest level for the direction of flight (odd levels eastbound, even westbound; ICAO RVSM),
-    no higher than suits the distance and the aircraft's ceiling."""
-    ceiling = FLEET.get(ac_code, {}).get("ceiling_fl") or CEILING_FL.get(ac_code, 370)
+    no higher than suits the distance, the aircraft's ceiling and (with tow_lbs) its take-off weight."""
+    top = FLEET.get(ac_code, {}).get("ceiling_fl") or CEILING_FL.get(ac_code, 370)
+    ceiling = weight_ceiling_fl(top, tow_lbs, FLEET.get(ac_code, {}).get("mtow_lbs"))
     cap = min(ceiling, int((100 + dist * 0.6) // 10 * 10))
     east = course < 180
     levels = [fl for fl in range(90, 420, 10) if (fl // 10) % 2 == (1 if east else 0)]
     cands = [fl for fl in levels if fl <= cap] or [levels[0]]
     fl = cands[-1]
     why = (f"{'eastbound' if east else 'westbound'} ({round(course):03d}°): {'odd' if east else 'even'} levels; "
-           f"the {FLEET.get(ac_code, {}).get('name', ac_code)} tops out around FL{ceiling}")
+           f"the {FLEET.get(ac_code, {}).get('name', ac_code)} tops out around FL{top}")
+    if ceiling < top:
+        why += f"; at about {round(tow_lbs, -3):,.0f} lb take-off weight it can't start higher than about FL{ceiling} (step climb later)"
     if cap < ceiling:
         why += f"; a {round(dist)} nm leg doesn't need more than about FL{cap}"
     if dist > 3000:
@@ -2898,7 +2912,7 @@ def plan_estimate(m, ac_code):
     o, d = m["origin"], m["destination"]
     dist = gc_distance_nm(o["lat"], o["lon"], d["lat"], d["lon"])
     course = initial_course(o, d)
-    fl, why = suggest_cruise(ac_code, dist, course)
+    fl, why = None, None      # set below, once the take-off weight is known
     altn = suggest_alternate(d, ac.get("min_rwy_ft") or 6000)
     block = economics.planned_block(ac, dist)
     burn = ac.get("fuel_burn_pph") or 5000
@@ -2909,7 +2923,19 @@ def plan_estimate(m, ac_code):
     taxi = round(burn * 0.08)
     fuel = {"trip": trip, "contingency": contingency, "alternate": altn_fuel, "final_reserve": reserve, "taxi": taxi,
             "block": trip + contingency + altn_fuel + reserve + taxi, "est_block_min": round(block)}
-    return {"distance": dist, "course": course, "cruise_fl": fl, "cruise_why": why, "alternate": altn, "fuel": fuel}
+    # take-off weight as this pilot's SimBrief airframe would weigh it (learned_dow), for the weight-capped cruise level
+    tow = None
+    if not m.get("training") and m.get("category") not in ("Ferry", "Checkride"):
+        try:
+            mzfw = (dispatch.LIMITS.get(ac_code) or (round((ac.get("mtow_lbs") or 150000) * .75, -2),))[0]
+            learned = learned_dow(ac_code)
+            dow = learned["dow"] if learned else mzfw - (ac.get("max_payload_lbs") or 0)
+            payload = min(int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0))
+            tow = dow + payload + fuel["block"] - taxi
+        except Exception:
+            tow = None
+    fl, why = suggest_cruise(ac_code, dist, course, tow)
+    return {"distance": dist, "course": course, "cruise_fl": fl, "cruise_why": why, "alternate": altn, "fuel": fuel, "est_tow_lbs": tow}
 
 
 def prelim_seed(m, ac_code):
@@ -2921,11 +2947,28 @@ def prelim_seed(m, ac_code):
 _DOW_CACHE = {}
 
 
-def learned_dow(code):
+def learned_dow(code, pilot_id=None):
     """The dry operating weight of this type in the SimBrief profiles PAC pilots actually fly: the median of
     (zero fuel weight - payload) over the last 25 filed flights with an OFP. Needs 3 flights; cached for 10 minutes.
-    Returns {"dow": lb, "flights": n} or None (then the published-limits estimate applies)."""
-    hit = _DOW_CACHE.get(code)
+    The pilot's own plans come first: once they have 3 on this type, their figure is used, because SimBrief airframes
+    differ by thousands of pounds (the PMDG 737-800BCF is about 4,500 lb heavier empty than SimBrief's generic 737-800).
+    pilot_id defaults to the signed-in pilot; pass "" for the fleet-wide figure only.
+    Returns {"dow": lb, "flights": n, "mine": bool} or None (then the published-limits estimate applies)."""
+    if pilot_id is None:
+        try:
+            pilot_id = va.current_pilot_id() or ""
+        except Exception:
+            pilot_id = ""
+    if pilot_id:
+        mine = _learned_dow(code, pilot_id)
+        if mine:
+            return mine
+    return _learned_dow(code, "")
+
+
+def _learned_dow(code, pilot_id):
+    key = (code, pilot_id)
+    hit = _DOW_CACHE.get(key)
     if hit and time.time() - hit[0] < 600:
         return hit[1]
     mtow = (FLEET.get(code) or {}).get("mtow_lbs") or 0
@@ -2933,7 +2976,8 @@ def learned_dow(code):
     try:
         with db() as con:
             rows = con.execute("SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw, json_extract(detail, '$.ofp.payload_lbs') AS pl "
-                               "FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL ORDER BY filed_at DESC LIMIT 60", (code,)).fetchall()
+                               "FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL" + (" AND pilot_id=?" if pilot_id else "") +
+                               " ORDER BY filed_at DESC LIMIT 60", (code, pilot_id) if pilot_id else (code,)).fetchall()
         for r in rows:
             try:
                 zfw, pl = float(r["zfw"] or 0), float(r["pl"] or 0)
@@ -2950,8 +2994,8 @@ def learned_dow(code):
     if len(vals) >= 3:
         vals.sort()
         mid = len(vals) // 2
-        out = {"dow": round(vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2), "flights": len(vals)}
-    _DOW_CACHE[code] = (time.time(), out)
+        out = {"dow": round(vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2), "flights": len(vals), "mine": bool(pilot_id)}
+    _DOW_CACHE[key] = (time.time(), out)
     return out
 
 
@@ -2977,7 +3021,7 @@ def fit_mission(m, code):
     out = dict(m)
     out["payload_lbs"] = cap
     out["weight_cap"] = {"from_lbs": want, "lbs": cap, "mzfw_lbs": lim[0], "dow_lbs": dow, "riders_lbs": riders,
-                         "flights": learned["flights"], "aircraft": code}
+                         "flights": learned["flights"], "mine": learned.get("mine", False), "aircraft": code}
     return out
 
 
@@ -3144,7 +3188,7 @@ def plan_loadsheet():
                 "cargo_transfer_ids": [item["id"] for item in transfer_rows],
                 "cargo_transfer_weight_lbs": transfer_weight, "cargo_room_lbs": transfer_room(m, ac_code),
                 "erg": paper["erg"], "ok": all(c["ok"] for c in checks),
-                "dow_source": {"kind": "learned", "flights": learned["flights"]} if learned else {"kind": "estimate"}})
+                "dow_source": {"kind": "learned", "flights": learned["flights"], "mine": learned.get("mine", False)} if learned else {"kind": "estimate"}})
     return jsonify(out)
 
 
