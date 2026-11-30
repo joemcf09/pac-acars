@@ -461,7 +461,7 @@ function renderProfile() {
   const p = S.profile, st = S.pstats || { totals: {}, by_aircraft: {}, recent: [] }, t = st.totals;
   const totalHours = (p.type_ratings || []).reduce((sum, r) => sum + (Number(r.prior_hours) || 0), 0) + (t.block_hours || 0);
   $("#profileRoot").innerHTML = `
-  <div class="profile-bar"><h1>Pilot profile</h1><div class="row"><button class="btn" id="openLicence">Pilot license</button><button class="btn ghost" id="editProfile">Edit profile</button></div></div>
+  <div class="profile-bar"><h1>Pilot profile</h1><div class="row"><button class="btn" id="openLicence">Pilot license</button><button class="btn ghost" id="goSbSetup">SimBrief setup</button><button class="btn ghost" id="editProfile">Edit profile</button></div></div>
   <article class="crew-card">
     <div class="crew-photo">
       <img src="${esc(p.photo)}" alt="Portrait of ${esc(displayName(p))}" class="${frameCls(p.flair)}">
@@ -532,8 +532,11 @@ function renderProfile() {
           : `<p class="panel-sub" style="padding-bottom:16px">No PIREPs filed yet. Your flights appear here once you file them.</p>`}
       </section>
     </div>
-  </div>`;
+  </div>
+  <section class="panel" id="sbSetup" style="margin-top:18px"><h2>My SimBrief setup</h2><p class="panel-sub">Loading…</p></section>`;
   wireBadge();
+  loadSbSetup();
+  $("#goSbSetup").onclick = () => $("#sbSetup").scrollIntoView({ behavior: "smooth", block: "start" });
   $("#openLicence").onclick = () => openLicence();
   $("#editProfile").onclick = () => { S.editingProfile = true; S.draft = JSON.parse(JSON.stringify(S.profile)); renderProfileEdit(); };
 }
@@ -663,3 +666,71 @@ ${isFounder() ? `      <section class="panel">
   };
 }
 
+
+
+/* Profile › My SimBrief setup: the airframe each type plans with, and what the pilot's latest plan showed about it */
+async function loadSbSetup() {
+  const box = $("#sbSetup"); if (!box) return;
+  let d; try { d = await api("/api/my/simbrief-setup"); } catch (e) { box.innerHTML = `<h2>My SimBrief setup</h2><p class="panel-sub">${esc(e.message)}</p>`; return; }
+  S.sbSetup = d; S.sbOpen = S.sbOpen || {};
+  renderSbSetup();
+  if (S.scrollSbSetup) { S.scrollSbSetup = false; setTimeout(() => $("#sbSetup")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); }
+}
+function sbStatus(c) {
+  if (!c || c.stale) return { cls: "", pill: "NOT CHECKED", dot: "–",
+    text: c?.stale ? "You've changed this airframe since your last plan. Checked again on your next one." : "Checked on your next plan for this type." };
+  const when = `${new Date(c.at * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short" })} · ${esc(c.route || "")}`;
+  if (c.status === "ok") return { cls: "ok", pill: "GOOD", dot: "✓", text: `Full ${fmt(c.carried)} lb load went through · ${when}` };
+  if (c.status === "capped") return { cls: "warn", pill: "CARGO CAPPED", dot: "!", text: `Last plan carried ${fmt(c.carried)} of ${fmt(c.requested)} lb · ${when}` };
+  if (c.status === "heavy") return { cls: "warn", pill: "TOO HEAVY", dot: "!", text: `Reached its max ZFW at ${fmt(c.carried)} of ${fmt(c.requested)} lb · ${when}` };
+  return { cls: "warn", pill: "SHORT", dot: "!", text: `Last plan carried ${fmt(c.carried)} of ${fmt(c.requested)} lb · ${when}` };
+}
+function renderSbSetup() {
+  const d = S.sbSetup, box = $("#sbSetup"); if (!d || !box) return;
+  const rows = [...d.rows, ...(S.sbAdded || []).filter(c => !d.rows.some(r => r.code === c)).map(c => ({ code: c, name: S.fleet[c]?.name || c, icao: S.fleet[c]?.icao,
+    flights: 0, sims: ["MSFS", "X-Plane"].filter(z => fliesIn(c, z)), airframes: {}, pac_airframe: S.fleet[c]?.simbrief_airframe || "", simbrief_type: S.fleet[c]?.simbrief_type || S.fleet[c]?.icao, spec: {}, check: null }))];
+  const warnN = rows.filter(r => sbStatus(r.check).cls === "warn").length, okN = rows.filter(r => sbStatus(r.check).cls === "ok").length;
+  const sbId = d.simbrief.username || d.simbrief.userid;
+  const uses = (r, z) => r.airframes[z] ? `<span class="sbs-id">${esc(r.airframes[z])}</span>` : r.pac_airframe ? "PAC's airframe" : `SimBrief's standard ${esc(r.simbrief_type || "")}`;
+  const row = r => {
+    const st = sbStatus(r.check), c = r.check, open = S.sbOpen[r.code];
+    const fix = c && !c.stale && (c.status === "capped" || c.status === "heavy") ? `<div class="sbs-fix"><div>
+        ${c.status === "capped" ? `<b>What happened:</b> on your ${esc(c.route)} plan the aircraft had ${fmt(c.room)} lb of room under its max zero fuel weight, but SimBrief stopped at ${fmt(c.carried)} lb. That's this airframe's <b>Max Cargo Weight</b>, so ${fmt(c.short)} lb was left behind.
+          <ol><li>In SimBrief, open Saved Airframes and edit ${esc(c.reg || "the airframe")}.</li><li>Set <b>Max Cargo Weight</b> to <b class="num">${fmt(c.suggest_max_cargo)}</b>${c.oew ? ` (max ZFW ${fmt(c.max_zfw)} − empty ${fmt(c.oew)})` : ""}.</li><li>Save Airframe, then generate your next plan. This row turns green on its own.</li></ol>`
+        : `<b>What happened:</b> on your ${esc(c.route)} plan the airframe reached its own max zero fuel weight (${fmt(c.max_zfw)} lb) with ${fmt(c.carried)} lb of cargo, so ${fmt(c.short)} lb didn't fit. Compare its <b>Empty Weight</b> and <b>Max Zero Fuel Weight</b> with PAC's figures: if your add-on really weighs that, the lighter load is right.`}
+        </div><div><dl><dt></dt><dd class="sbs-sub">yours · PAC's</dd>
+          <dt>Empty weight</dt><dd>${fmt(c.oew)} · ${r.spec?.oew_lbs ? fmt(r.spec.oew_lbs) : "–"}</dd>
+          <dt>Max zero fuel</dt><dd>${fmt(c.max_zfw)} · ${r.spec?.mzfw_lbs ? fmt(r.spec.mzfw_lbs) : "–"}</dd>
+          ${c.status === "capped" ? `<dt>Cargo cap</dt><dd><b>${fmt(c.carried)}</b> · none</dd>` : ""}</dl>
+          <div class="row"><a class="btn small" href="https://dispatch.simbrief.com/airframes" target="_blank" rel="noopener">Open SimBrief airframes ↗</a>${r.pac_airframe && Object.values(r.airframes).some(Boolean) ? `<button type="button" class="btn ghost small" data-sbs-pac="${esc(r.code)}">Use PAC's instead</button>` : ""}</div></div></div>` : "";
+    const edit = open ? `<div class="sbs-edit" data-sbs-edit="${esc(r.code)}">${r.sims.map(z => `<label>${esc(z)} airframe Internal ID<input data-sbs-sim="${z}" value="${esc(r.airframes[z] || "")}" placeholder="e.g. 277074_1793915409207" autocomplete="off"></label>`).join("")}
+        <button class="btn small" type="button" data-sbs-save="${esc(r.code)}">Save</button>${Object.values(r.airframes).some(Boolean) ? `<button class="btn ghost small" type="button" data-sbs-clear="${esc(r.code)}">Use ${r.pac_airframe ? "PAC's" : "SimBrief's standard"}</button>` : ""}
+        <small class="muted" style="flex-basis:100%">Must be a ${esc(r.icao || "")} airframe. Find the Internal ID at the top of the airframe in SimBrief.</small></div>` : "";
+    return `<div class="sbs-row ${st.cls === "warn" ? "warn" : ""}"><div class="sbs-dot ${st.cls}">${st.dot}</div>
+      <div><b>${esc(r.name)}</b><div class="sbs-sub">${esc(r.icao || "")}${r.flights ? ` · ${r.flights} ${r.flights === 1 ? "flight" : "flights"}` : ""}</div></div>
+      <div>${r.sims.map(z => `<div><span class="sbs-sub">${r.sims.length > 1 ? esc(z) : "Airframe"}</span><br>${uses(r, z)}</div>`).join("")}${c?.reg && !c.stale ? `<div class="sbs-sub">Last plan: ${esc(c.reg)}${c.name ? ` · ${esc(c.name)}` : ""}</div>` : ""}</div>
+      <div><span class="sbs-pill ${st.cls}">${st.pill}</span><div style="font-size:13px;margin-top:3px">${st.text}</div></div>
+      <button type="button" class="btn ghost small" data-sbs-toggle="${esc(r.code)}">${open ? "Close" : Object.values(r.airframes).some(Boolean) ? "Change" : "Use my own"}</button></div>${fix}${edit}`;
+  };
+  box.innerHTML = `<h2>My SimBrief setup</h2>
+    <p class="panel-sub">The SimBrief airframe each of your types plans with. Every plan you import is checked against your load sheet, so a problem with an airframe shows up here, with the fix.</p>
+    <div class="sbs-top"><div><span class="lbl">SimBrief ${d.simbrief.username ? "username" : "pilot ID"}</span><b class="num" style="font-size:17px">${sbId ? esc(sbId) : "Not set"}</b></div>
+      <button type="button" class="btn ghost small" id="sbsSettings">${sbId ? "Change" : "Add it in Settings"}</button>
+      <span class="muted" style="font-size:13px;flex:1;min-width:220px">${rows.length ? `${okN} good${warnN ? ` · <b>${warnN} ${warnN === 1 ? "needs" : "need"} a look</b>` : ""} · ${rows.length - okN - warnN} not checked yet` : "Fly or plan a type and it appears here."}</span></div>
+    ${rows.map(row).join("")}
+    <div class="sbs-row" style="grid-template-columns:1fr auto"><select id="sbsAddSel" style="max-width:340px;padding:7px 9px;border:1px solid var(--line);border-radius:3px"><option value="">Add another type…</option>${d.types.filter(t => !rows.some(r => r.code === t.code)).map(t => `<option value="${esc(t.code)}">${esc(t.name)}</option>`).join("")}</select>
+      <span class="muted" style="font-size:13px">PAC's weights and loading sheets for every type are in <a href="#downloads" onclick="show('downloads');return false">Downloads › SimBrief airframes</a>.</span></div>`;
+  $("#sbsSettings").onclick = () => $("#openSettings").click();
+  $("#sbsAddSel").onchange = e => { const c = e.target.value; if (!c) return; (S.sbAdded = S.sbAdded || []).push(c); S.sbOpen[c] = true; renderSbSetup(); };
+  box.querySelectorAll("[data-sbs-toggle]").forEach(b => b.onclick = () => { S.sbOpen[b.dataset.sbsToggle] = !S.sbOpen[b.dataset.sbsToggle]; renderSbSetup(); });
+  const save = async (code, v, msg) => {
+    try {
+      const r = await api("/api/my/airframes", { method: "POST", body: { type: code, airframes: v } });
+      S.settings.simbrief_airframes = r.simbrief_airframes; S.sbOpen[code] = false; toast(msg); loadSbSetup();
+    } catch (e) { toast(e.message); }
+  };
+  box.querySelectorAll("[data-sbs-save]").forEach(b => b.onclick = () => { const v = {};
+    box.querySelectorAll(`[data-sbs-edit="${b.dataset.sbsSave}"] [data-sbs-sim]`).forEach(i => v[i.dataset.sbsSim] = i.value.trim());
+    save(b.dataset.sbsSave, v, Object.values(v).some(Boolean) ? "Saved. PAC's Generate OFP button now plans with your airframe." : "Saved."); });
+  box.querySelectorAll("[data-sbs-clear],[data-sbs-pac]").forEach(b => b.onclick = () => save(b.dataset.sbsClear || b.dataset.sbsPac, {}, "Done. Your next plan for this type uses the standard airframe."));
+}
