@@ -1832,13 +1832,25 @@ def import_ofp():
             if match:
                 ac_code = match
     fitted = fit_mission(mission, ac_code)
+    transfer_lbs = 0
+    if body.get("cargo_transfer_ids"):      # ticked transfer freight rides on top: the plan should carry it too
+        try:
+            transfer_lbs = cargo_transfer_selection(body, fitted, ac_code, ofp)[1]
+        except ValueError:
+            transfer_lbs = 0                 # stale or too heavy: the booking checks it again and says why
+    if transfer_lbs:
+        fitted = dict(fitted, payload_lbs=int(fitted.get("payload_lbs") or 0) + transfer_lbs)
     errors, warnings = validate_ofp(ofp, fitted, ac_code)
     check = airframe_check(ofp, fitted, ac_code)
+    own = fitted.get("payload_lbs", 0) - transfer_lbs
+    if check and transfer_lbs and check["status"] != "ok" and abs(check["carried"] - own) <= max(200, own * 0.02):
+        # planned with the flight's own load only: the transfer freight was never sent to SimBrief, not an airframe limit
+        check = dict(check, status="no_transfer", transfer=transfer_lbs)
     if check:
         ofp["airframe_check"] = check
-        if check["status"] in ("capped", "heavy"):    # the OFP card explains these in full, with the fix
+        if check["status"] in ("capped", "heavy", "no_transfer"):    # the OFP card explains these in full, with the fix
             warnings = [w for w in warnings if not w.startswith("OFP payload ")]
-        if not errors:
+        if not errors and check["status"] != "no_transfer":
             remember_airframe_check(ac_code, check, ofp, body.get("sim"))
     return jsonify({"ofp": ofp, "errors": errors, "warnings": warnings, "aircraft": ac_code})
 

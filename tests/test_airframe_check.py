@@ -77,6 +77,20 @@ r = cl.post("/api/ofp/import", json={"mission_id": route_id, "aircraft": CODE, "
 row = next(x for x in cl.get("/api/my/simbrief-setup").get_json()["rows"] if x["code"] == CODE)
 check("after the fix the row turns good", row["check"]["status"] == "ok" and not row["check"].get("stale"), row["check"])
 
+# ticked transfer freight rides on top, so the plan should carry it too (captaincrazy, 30 Nov: the OFP only had the own load)
+real = A.cargo_transfer_selection
+A.cargo_transfer_selection = lambda body, m, ac, ofp=None, booking_key=None: ([{"id": "x"}], 5000)
+raw["weights"].update(payload=str(need + 5000), cargo=str(need + 5000), est_zfw=str(87375 + need + 5000))
+r = cl.post("/api/ofp/import", json={"mission_id": route_id, "aircraft": CODE, "sim": "MSFS", "raw": json.dumps(raw), "cargo_transfer_ids": ["x" * 32]}).get_json()
+check("own load plus transfer freight is a full plan", r["ofp"]["airframe_check"]["status"] == "ok" and r["ofp"]["airframe_check"]["requested"] == need + 5000, r["ofp"].get("airframe_check"))
+raw["weights"].update(payload=str(need), cargo=str(need), est_zfw=str(87375 + need))
+r = cl.post("/api/ofp/import", json={"mission_id": route_id, "aircraft": CODE, "sim": "MSFS", "raw": json.dumps(raw), "cargo_transfer_ids": ["x" * 32]}).get_json()
+c2 = r["ofp"]["airframe_check"]
+check("a plan without the transfer freight says so, not blaming the airframe", c2["status"] == "no_transfer" and c2["transfer"] == 5000 and c2["short"] == 5000, c2)
+row = next(x for x in cl.get("/api/my/simbrief-setup").get_json()["rows"] if x["code"] == CODE)
+check("and doesn't mark the airframe on the profile", row["check"]["status"] == "ok", row["check"])
+A.cargo_transfer_selection = real
+
 check("signed out, the setup isn't shown", A.app.test_client().get("/api/my/simbrief-setup").status_code == 401)
 
 print("\nFAILED: " + ", ".join(failures) if failures else "\nAll airframe check tests passed.")

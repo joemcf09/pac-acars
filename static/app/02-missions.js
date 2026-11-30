@@ -709,6 +709,9 @@ document.addEventListener("click", e => {
 });
 // volumetric loading: when the hold fills before the weight limit, the server sends the payload that fits (S.volCap)
 function planPayload(m, ac) {
+  // the load sheet is the load: its total includes ticked transfer freight and leaves out units left behind
+  const ls = typeof lsKey === "function" ? S.lsCache?.[lsKey(m)] : null;
+  if (ls && !ls.ferry && (m.charter ? m.aircraft[0] : S.aircraft) === ac && Number(ls.totals?.weight_lbs) > 0) return Number(ls.totals.weight_lbs);
   const vc = S.volCap?.[`${m.id}|${ac}`];
   return vc ? vc.lbs : Math.min(m.payload_lbs, S.fleet[ac]?.max_payload_lbs || m.payload_lbs);
 }
