@@ -141,8 +141,19 @@ async def ui_test():
         await pg.click("#sExpand")
         await pg.wait_for_timeout(1500)
         check("compact mode off", await pg.evaluate("!document.body.classList.contains('compact')"))
-        await pg.click("details.card summary")         # Settings
+        await pg.click("#settingsCard summary")        # Settings (1.3: in sections)
+        await pg.click('.stabs [data-st="alerts"]')
+        check("Settings opens one section at a time", await pg.is_visible("#testChime") and not await pg.is_visible("#cfgServer"))
         await pg.click("#testChime")
+        await pg.click('.stabs [data-st="look"]')       # 1.3: a theme applies the moment it's picked, and is saved
+        await pg.click('.theme-pick:has(input[value="light"])')
+        await pg.wait_for_timeout(800)
+        check("the light theme applies at once", await pg.evaluate("document.documentElement.dataset.theme") == "light")
+        await pg.wait_for_timeout(2500)                # a state poll must not switch it back
+        check("and stays after the next refresh", await pg.evaluate("document.documentElement.dataset.theme") == "light")
+        await pg.click('.theme-pick:has(input[value="dark"])')
+        await pg.wait_for_timeout(800)
+        check("back to dark", await pg.evaluate("document.documentElement.dataset.theme") == "dark")
         await pg.click("#cfgSave")
         await pg.evaluate("document.querySelector('#ofpCard details summary')?.click()")  # Route, if there's an OFP
         ofp = await pg.query_selector("#ofpBtn")
