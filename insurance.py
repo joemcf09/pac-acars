@@ -116,13 +116,20 @@ def settle_past(con, fleet):
     company.migrate(con)
     done = {r[0] for r in con.execute("SELECT ref FROM company_ledger WHERE kind='insurance_settlement'")}
     total = 0
-    # only accepted flights are claimed: a rejected or pending PIREP never cost the company anything
-    for r in con.execute("""SELECT id, filed_at, aircraft, flight_number, detail FROM pireps WHERE demo=0 AND review_status='Accepted'
-            AND detail LIKE '%repairs%'""").fetchall():
+    # only accepted flights are claimed: a rejected or pending PIREP never cost the company anything.
+    # This runs on every page load, so only the costs are read from each PIREP (json_extract), never its whole
+    # flight record: parsing ~80 full records took 0.5-0.8 s a request on the live site.
+    # A PIREP looked at once (settled, under the deductible or claimed in-flight) is remembered and never read again.
+    con.execute("CREATE TABLE IF NOT EXISTS insurance_checked (pirep_id INTEGER PRIMARY KEY)")
+    for r in con.execute("""SELECT id, filed_at, aircraft, flight_number, json_extract(detail, '$.economics.costs') AS costs,
+            instr(detail, ?) > 0 AS noted FROM pireps WHERE demo=0 AND review_status='Accepted'
+            AND id NOT IN (SELECT pirep_id FROM insurance_checked) AND detail LIKE '%repairs%'""",
+                         (CLAIM_NOTE,)).fetchall():
+        con.execute("INSERT OR IGNORE INTO insurance_checked (pirep_id) VALUES (?)", (r[0],))
         ref = f"settle-{r[0]}"
-        if ref in done or CLAIM_NOTE in (r[4] or ""):
+        if ref in done or r[5]:
             continue
-        costs = (json.loads(r[4] or "{}").get("economics") or {}).get("costs") or {}
+        costs = json.loads(r[4] or "{}") or {}
         insured = sum(costs.get(k, 0) for k in INSURED_COSTS)
         ded = deductible(economics.is_wide(r[2], fleet.get(r[2], {})))
         if insured > ded:

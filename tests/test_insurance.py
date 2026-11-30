@@ -37,5 +37,16 @@ with A.db() as con:
     check("claims raise the premium 10% each", p2["loading_pct"] == 20 and p2["monthly"] > pol["monthly"])
     st = company.statements(con, 1)[0]
     check("premiums show on the P&L", "Insurance premiums" in st["other"])
+    # it runs on every page load: a PIREP is read once, and a flight accepted later is still settled
+    late = con.execute("INSERT INTO pireps (filed_at, aircraft, flight_number, pilot_id, demo, review_status, detail) VALUES (?,?,?,?,0,'Pending',?)",
+                       (now, "B738F", "LATE1", "PAC0001", json.dumps({"economics": {"costs": {"damage_repairs": 400000}}}))).lastrowid
+    I.settle_past(con, A.FLEET)
+    check("a pending PIREP isn't claimed", not con.execute("SELECT 1 FROM company_ledger WHERE ref=?", (f"settle-{late}",)).fetchone())
+    con.execute("UPDATE pireps SET review_status='Accepted' WHERE id=?", (late,))
+    I.settle_past(con, A.FLEET)
+    check("once accepted, it's settled", con.execute("SELECT 1 FROM company_ledger WHERE ref=?", (f"settle-{late}",)).fetchone() is not None)
+    I.settle_past(con, A.FLEET)
+    check("and only once", con.execute("SELECT COUNT(*) FROM company_ledger WHERE ref=?", (f"settle-{late}",)).fetchone()[0] == 1)
+    check("checked PIREPs are remembered, so their records aren't read again", con.execute("SELECT 1 FROM insurance_checked WHERE pirep_id=?", (late,)).fetchone() is not None)
 print("\n" + ("All insurance checks passed." if not failures else f"{len(failures)} failed: {failures}"))
 sys.exit(1 if failures else 0)
