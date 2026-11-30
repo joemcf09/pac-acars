@@ -14,7 +14,8 @@ from flask import request, session
 
 CACHED = {"/api/bootstrap", "/api/va/home", "/api/va/board"}
 # ACARS sends these every few seconds while someone flies; they don't change bookings or pages, so they don't clear the cache
-LIVE = {"/api/acars/app/live", "/api/acars/app/checkpoint", "/api/acars/app/sayintentions"}
+LIVE = {"/api/acars/app/live", "/api/acars/app/checkpoint", "/api/acars/app/sayintentions",
+        "/api/usage"}   # the anonymous page-view count sent on every page change: it changes nothing anyone sees
 TTL_GUEST, TTL_PILOT = 60, 10
 _store, _lock = {}, threading.Lock()
 
