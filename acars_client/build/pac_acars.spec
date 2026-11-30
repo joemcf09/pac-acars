@@ -14,7 +14,7 @@ datas = [
     (os.path.join(CLIENT, "assets"), "assets"),
     (os.path.join(ROOT, "data", "airports.json"), "data"),
 ]
-binaries, hiddenimports = [], ["acars_core", "tracker", "sim_sources", "weather", "online", "winctl", "stations", "site_url",
+binaries, hiddenimports = [], ["acars_core", "tracker", "sim_sources", "msfs_frames", "aircraft_profiles", "weather", "online", "winctl", "stations", "site_url",
                                "edition", "edition_build"]
 APP_NAME = os.environ.get("APP_NAME") or "PAC ACARS"          # build_acars.bat pra  ->  PRA ACARS
 APP_ICON = os.environ.get("APP_ICON") or "pac-acars.ico"

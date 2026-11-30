@@ -92,7 +92,7 @@ import acars_core  # noqa: E402
 from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # noqa: E402
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
-VERSION = "1.2.3"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
+VERSION = "1.3.0"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = USER_DIR / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
@@ -113,7 +113,7 @@ SITE = (os.environ.get("PAC_SITE", "").strip().rstrip("/") or _built_site()
         or (OFFICIAL_SITE if FROZEN else "http://127.0.0.1:5050"))
 DEFAULTS = {"server": SITE, "source": "MSFS", "xplane_host": "127.0.0.1", "demo_speedup": 60, "always_on_top": True,
             "win_w": 460, "win_h": 640, "chime": True, "chime_volume": 0.5, "close_to_tray": True,
-            "sop_coach": True, "discord_status": True, "start_reminder": True, "auto_start": True}
+            "sop_coach": True, "discord_status": True, "start_reminder": True, "auto_start": True, "theme": "dark", "layout": "stacked"}
 # Discord Rich Presence: the PAC application's ID from discord.com/developers (public, not a secret).
 # The website can also send one (Staff settings: discord_app_id), which wins.
 DISCORD_APP_ID = ""
@@ -572,6 +572,10 @@ def api_state():
         status.update(connected=bool(th and th.connected), error=th.error if th else None, tracking=bool(th and th.is_alive()))
         last = getattr(th, "last_sample", None) if th else None
         status["data_age"] = round(time.time() - last, 1) if last else None      # seconds since the sim last sent data
+        src_ = getattr(th, "source", None) if th else None
+        status["feed"] = {"hz": getattr(rec, "feed_hz", None), "profile": getattr(rec, "aircraft_profile", None),
+                          "fallback": getattr(src_, "feed_error", None) if src_ is not None and getattr(src_, "name", "") == "MSFS" else None,
+                          "replay": bool(getattr(rec, "_in_replay", False))}   # 1.3: how PAC ACARS is reading the sim
         status["debriefs"] = state.get("debriefs") or []
         status["practice"] = bool(getattr(rec, "practice", False))
         if status["practice"]:
@@ -1111,9 +1115,13 @@ def api_config():
             cfg = load_config()
         b = {k: v for k, v in b.items() if k != "server"}
     for k in ("source", "xplane_host", "demo_speedup", "always_on_top", "chime", "chime_volume", "close_to_tray", "window_mode", "design",
-              "sop_coach", "discord_status", "start_reminder", "auto_start"):
+              "sop_coach", "discord_status", "start_reminder", "auto_start", "theme", "layout"):
         if k in b:
             cfg[k] = b[k]
+    if cfg.get("theme") not in (None, "dark", "light", "night", "system"):
+        cfg["theme"] = "dark"
+    if cfg.get("layout") not in (None, "stacked", "wide"):
+        cfg["layout"] = "stacked"
     save_config(cfg)
     refresh_hello()
     return jsonify({"ok": True, "config": {**load_config(), "server": server_url()}})

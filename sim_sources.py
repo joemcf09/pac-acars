@@ -35,6 +35,15 @@ def msfs_gear_down(handle, extended_pct):
     return True  # no reliable gear data: do not issue a false gear-up warning
 
 
+def msfs_flaps(handle, te_pct):
+    """1.3: the flap handle, unless it reads up while the flaps are visibly out (add-ons that run their own flap lever,
+    such as the PMDG and iFly 737s): then where the trailing-edge flaps really are."""
+    h = float(handle) if handle is not None else 0.0
+    if h <= 0.01 and te_pct is not None and float(te_pct) > 5:
+        return round(float(te_pct) / 100, 3)
+    return h
+
+
 @dataclass
 class Telemetry:
     t: float
@@ -74,6 +83,11 @@ class Telemetry:
     eng2_running: bool | None = None
     eng3_running: bool | None = None
     eng4_running: bool | None = None
+    # PAC ACARS 1.3
+    feed_hz: float | None = None      # MSFS frame data: frames a second (None = read value by value, as before 1.3)
+    contact: dict | None = None       # the wheels' first contact, frame-exact (MSFS frame data): ias, gs, pitch, bank, g_peak, td
+    replay: bool = False              # the sim is showing a replay: nothing is recorded
+    aircraft_profile: str | None = None   # an add-on PAC ACARS reads in its own way (aircraft_profiles.py)
 
     def to_dict(self):
         return asdict(self)
@@ -179,8 +193,9 @@ class MSFSSource:
         "taxi_lt": ("LIGHT TAXI", "bool"),
         "n_eng": ("NUMBER OF ENGINES", "number"),
         "cg": ("CG PERCENT", "percent"),          # 1.1.7: checked against the loadsheet at OUT
+        "flaps_te": ("TRAILING EDGE FLAPS LEFT PERCENT", "percent"),   # 1.3: where the flaps really are
     }
-    OPTIONAL = ("bank", "beacon", "landing_lt", "strobe", "nav_lt", "taxi_lt", "n_eng", "cg", "gear_extended")
+    OPTIONAL = ("bank", "beacon", "landing_lt", "strobe", "nav_lt", "taxi_lt", "n_eng", "cg", "gear_extended", "flaps_te")
     # Near the ground (landing) only these are re-read each sample; the rest reuse their last value. Each
     # SimConnect request costs ~20 ms, so reading all ~37 took ~0.8 s and the touchdown fell between samples.
     FAST = ("lat", "lon", "agl", "ias", "gs", "vs", "on_ground", "g", "td", "hdg", "pitch")
@@ -197,6 +212,10 @@ class MSFSSource:
         self._fresh_touchdown_time = None
         self.fast = False          # set by the tracker while landing
         self._missing = {}
+        self.feed = None           # 1.3: frame-by-frame data (msfs_frames.FrameFeed) when MSFS gives it
+        self.feed_error = None
+        self.profile = None        # 1.3: aircraft_profiles.Profile for add-ons with their own switches
+        self._title_t = 0
 
     def connect(self):
         try:
@@ -219,6 +238,49 @@ class MSFSSource:
             except Exception:
                 if k not in self.OPTIONAL:
                     raise
+        self._start_feed()
+        self._load_profile()
+
+    def _start_feed(self):
+        """1.3: subscribe to the frame-by-frame block; on any problem keep reading value by value, as in 1.2."""
+        self.feed, self.feed_error = None, None
+        try:
+            import msfs_frames
+            self.feed = msfs_frames.FrameFeed(self.sm).start()
+        except Exception as e:
+            self.feed, self.feed_error = None, str(e)
+
+    def _load_profile(self):
+        """1.3: the loaded aircraft's title, to read add-ons (Fenix, PMDG, iFly) the way they report their switches."""
+        import aircraft_profiles
+        self._title_t = time.time()
+        title = None
+        try:
+            from SimConnect import Request
+        except ImportError:
+            try:
+                from SimConnect.RequestList import Request
+            except ImportError:
+                Request = None
+        try:
+            if Request and self.sm:
+                if "title" not in self.req:
+                    self.req["title"] = Request((b"TITLE", b"string256"), self.sm, _time=5000)
+                title = self.req["title"].value
+                if isinstance(title, bytes):
+                    title = title.decode("utf-8", "replace")
+        except Exception:
+            title = None
+        prof = aircraft_profiles.match(title)
+        if prof and (not self.profile or prof.key != self.profile.key):
+            self.profile = prof.reader()
+            for k, (name, unit) in self.profile.lvars.items():
+                try:
+                    self.req[f"lv_{k}"] = Request((name.encode(), unit.encode()), self.sm, _time=1000)
+                except Exception:
+                    pass
+        elif not prof:
+            self.profile = None
 
     def _v(self, k, refresh=True):
         """Latest value, or the last good one if this read failed (up to 2 s old). With refresh=False
@@ -246,7 +308,26 @@ class MSFSSource:
 
     def read(self):
         fast = bool(self.fast)
-        v = {k: self._v(k, refresh=(not fast) or k in self.FAST) for k in self.VARS}
+        frame = None
+        if self.feed is not None:
+            if self.feed.alive():
+                frame = self.feed.state.take()
+            elif self.feed.failed or (self.feed.state.last_t and time.time() - self.feed.state.last_t > 5):
+                self.feed_error = self.feed.failed or "frame data stopped"
+                self.feed.stop()
+                self.feed = None          # back to value-by-value reads for the rest of the session
+        if frame:
+            # frame data covers the fast-changing values: read the rest value by value, slowly (they change seldom)
+            v = {k: (frame.get(k) if k in frame else self._v(k, refresh=not fast)) for k in self.VARS}
+        else:
+            v = {k: self._v(k, refresh=(not fast) or k in self.FAST) for k in self.VARS}
+        if time.time() - self._title_t > 30 and not fast:
+            try:
+                self._load_profile()      # the pilot may have loaded another aircraft
+            except Exception:
+                pass
+        if self.profile:
+            self.profile.apply(v, {k: self._v(f"lv_{k}", refresh=not fast) for k in self.profile.lvars})
         if any(v[k] is None for k in self.CORE):
             return None  # no fresh data for a core value; the tracker skips it
         num = lambda k, d=0.0: d if v[k] is None else float(v[k])
@@ -288,8 +369,12 @@ class MSFSSource:
             eng3_running=_flag(v["eng3"]), eng4_running=_flag(v["eng4"]),
             parking_brake=bool(v["pbrake"]), fuel_lbs=num("fuel"), weight_lbs=num("weight"),
             gear_down=msfs_gear_down(v["gear"], v["gear_extended"]),
-            flaps=num("flaps"), g=num("g", 1.0),
+            flaps=msfs_flaps(v["flaps"], v.get("flaps_te")),
+            g=float(frame["g_peak"]) if frame and frame.get("g_peak") is not None else num("g", 1.0),   # 1.3: peak since the last read
             touchdown_fpm=touchdown_fpm,
+            feed_hz=frame.get("hz") if frame else None,
+            contact=frame.get("contact") if frame else None,
+            aircraft_profile=self.profile.key if self.profile else None,
             slew=bool(v["slew"]),
             pitch=-num("pitch") if v["pitch"] is not None else None,
             sim_rate=num("rate", 1.0) or 1.0, paused=paused,
@@ -301,6 +386,8 @@ class MSFSSource:
         )
 
     def close(self):
+        if self.feed:
+            self.feed.stop()
         try:
             if self.sm:
                 self.sm.exit()
@@ -347,7 +434,9 @@ class XPlaneSource:
         ("taxi_lt", "sim/cockpit/electrical/taxi_light_on"),
         ("n_eng", "sim/aircraft/engine/acf_num_engines"),
         ("vy_ms", "sim/flightmodel/position/local_vy"),   # true vertical speed (m/s), no instrument lag
+        ("replay", "sim/time/is_in_replay"),              # 1.3: a replay is never recorded
     ]
+    G_WINDOW_S = 0.25   # 1.3: G is averaged over a quarter of a second (X-Plane's g_nrml spikes for single frames)
 
     def __init__(self, host="127.0.0.1", port=49000, freq=20):
         self.addr = (host, port)
@@ -358,6 +447,8 @@ class XPlaneSource:
         self.last_sub = 0.0
         self._air_vy = None          # last true vertical speed seen while airborne (fpm)
         self._td = None              # (fpm, time) captured at the moment the wheels touched
+        self._g_hist = []            # 1.3: (time, g) over the last G_WINDOW_S, for the averaged G
+        self._g_peak = None          # 1.3: highest averaged G since the tracker last read
 
     def _subscribe(self, freq):
         self.last_sub = time.time()
@@ -411,6 +502,15 @@ class XPlaneSource:
             # last half second. X-Plane's vertical speeds are against sea level, so on a runway that slopes (common in
             # X-Plane scenery) they read hundreds of fpm too hard. The sea-level rate is kept only as a fallback.
             vy, agl, now_rx = self.values.get("vy_ms"), self.values.get("agl_m"), time.time()
+            g_raw = self.values.get("g")
+            if g_raw is not None:
+                self._g_hist = [x for x in self._g_hist if now_rx - x[0] <= self.G_WINDOW_S] + [(now_rx, g_raw)]
+                g_avg = sum(x[1] for x in self._g_hist) / len(self._g_hist)
+                self._g_peak = g_avg if self._g_peak is None else max(self._g_peak, g_avg)
+            if self.values.get("replay", 0.0) > 0.5:
+                # 1.3: a replay's touchdowns are not real ones
+                self._air_vy, self._agl_hist, self._td = None, [], None
+                continue
             if self.values.get("on_ground", 1.0) <= 0.5:
                 if vy is not None:
                     self._air_vy = vy * 196.850394
@@ -433,8 +533,10 @@ class XPlaneSource:
         if now - self.last_rx > 5 or "lat" not in self.values:
             return None  # stale: the tracker skips this sample and reports a lost connection if it lasts
         v = self.values.get
+        g_peak, self._g_peak = self._g_peak, None
         return Telemetry(
             t=time.time(),
+            replay=v("replay", 0.0) > 0.5,
             lat=v("lat", 0.0), lon=v("lon", 0.0),
             alt_ft=altimeter_alt(v("ind_alt_ft", None), v("elev_m", 0.0) * M_TO_FT), agl_ft=v("agl_m", 0.0) * M_TO_FT,
             true_alt_ft=v("elev_m", 0.0) * M_TO_FT,
@@ -448,7 +550,7 @@ class XPlaneSource:
             # set only if both brake values say so: an aircraft with its own brake system can leave one stuck
             parking_brake=min(v("pbrake", 0.0), v("pbrake2", v("pbrake", 0.0))) > 0.5,
             fuel_lbs=v("fuel_kg", 0.0) * KG_TO_LB, weight_lbs=v("weight_kg", 0.0) * KG_TO_LB,
-            gear_down=v("gear", 1.0) > 0.5, flaps=v("flaps", 0.0), g=v("g", 1.0),
+            gear_down=v("gear", 1.0) > 0.5, flaps=v("flaps", 0.0), g=g_peak if g_peak is not None else v("g", 1.0),
             pitch=v("pitch", None), sim_rate=max(v("simspeed", 1.0) or 1.0, v("timeaccel", 1.0) or 1.0), paused=v("paused", 0.0) > 0.5,
             bank=v("bank", None), beacon=_flag(v("beacon", None)), landing_lights=_flag(v("landing_lt", None)),
             strobe=_flag(v("strobe", None)), nav_lights=_flag(v("nav_lt", None)), taxi_light=_flag(v("taxi_lt", None)),
