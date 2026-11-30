@@ -33,6 +33,11 @@ New: vertical profile
 Changed: the landing debrief shows pitch, bank and speed at the moment of
 contact (MSFS frame data).
 
+New: lead with G
+- If you choose G-force as your landing headline in Settings on the PAC
+  website, the landing debrief shows your G (and its verdict) big and the
+  vertical speed small.
+
 Fixed: false "POSITION JUMP" flags on long flights
 - When the sim froze for a few seconds (scenery loading on a long flight)
   and then caught up, the catch-up looked like a jump and cost 15 points.

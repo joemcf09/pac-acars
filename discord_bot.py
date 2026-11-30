@@ -82,7 +82,8 @@ def pirep_card(ev, site):
     fields = [("Route", f"{ev['dep']} → {ev['arr']}"), ("Aircraft", ev.get("aircraft_name") or ev.get("aircraft") or "–"),
               ("Block", hm(ev.get("block_min")))]
     if ev.get("landing_rate") is not None:
-        fields.append(("Landing", f"{int(ev['landing_rate'])} fpm"))
+        import discord_post   # both numbers, the pilot's chosen one first
+        fields.append(("Landing", discord_post.landing_text(int(ev["landing_rate"]), ev.get("landing_g"), ev.get("landing_headline") or "fpm")))
     if ev.get("score") is not None:
         fields.append(("Score", f"{ev['score']}{f' ({grade})' if grade else ''}"))
     if ev.get("points"):

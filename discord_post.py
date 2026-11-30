@@ -87,12 +87,31 @@ def departure_embed(b, st):
                         "color": RED, "fields": fields, "footer": _footer(), "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}]}
 
 
-def arrival_embed(p, pilot_name=None):
+def g_verdict(g):
+    """The landing in G, in words: the same bands PAC ACARS and the website use."""
+    if g is None:
+        return ""
+    g = float(g)
+    return "Smooth" if g < 1.3 else "Firm" if g < 1.6 else "Hard" if g < 2.0 else "Very hard" if g < 2.5 else "Inspection"
+
+
+def landing_text(rate, g, headline="fpm", fpm_verdict=""):
+    """Both numbers, the pilot's chosen one first (thunder175: G is the better measure of a landing)."""
+    fpm = f"{rate} fpm" if rate is not None else None
+    gt = f"{float(g):.2f} G" if g is not None else None
+    if headline == "g" and gt:
+        return " · ".join(x for x in (gt, fpm, g_verdict(g)) if x)
+    if fpm:
+        return " · ".join(x for x in (fpm, gt, fpm_verdict) if x)
+    return "—"
+
+
+def arrival_embed(p, pilot_name=None, headline="fpm"):
     la = p.get("landing_analysis") or {}
     rate = p.get("landing_rate")
     verdict = (la.get("verdict") or "").title()
     block = p.get("block_min") or 0
-    fields = [{"name": "Landing", "value": f"{rate} fpm{' · ' + verdict if verdict else ''}" if rate is not None else "—", "inline": True},
+    fields = [{"name": "Landing", "value": landing_text(rate, p.get("landing_g"), headline, verdict), "inline": True},
               {"name": "Grade", "value": f"{p.get('grade', '—')} · {p.get('score', '—')}/100", "inline": True},
               {"name": "Block time", "value": f"{int(block // 60)}h {int(block % 60):02d}m", "inline": True}]
     if la.get("runway"):

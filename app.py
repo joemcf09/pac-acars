@@ -170,7 +170,7 @@ def apply_divisions():
 apply_divisions()
 
 DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username": "", "simbrief_userid": "",
-                    "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "allow_ground_reposition": True,
+                    "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "require_release_signature": True,
@@ -249,7 +249,8 @@ SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_tok
 
 
 # Settings each pilot keeps for themselves; everything else in settings.json is the airline's, changed by staff.
-PERSONAL_SETTINGS = ("simbrief_username", "simbrief_userid", "vatsim_cid", "ivao_vid", "map_style")
+PERSONAL_SETTINGS = ("simbrief_username", "simbrief_userid", "vatsim_cid", "ivao_vid", "map_style",
+                     "landing_headline")   # "fpm" or "g": which number leads on the pilot's landing debriefs (thunder175)
 # ones that identify a person: another pilot never inherits the founder's
 PERSONAL_IDS = ("simbrief_username", "simbrief_userid", "vatsim_cid", "ivao_vid")
 
@@ -1722,6 +1723,8 @@ def save_settings():
                 v = re.sub(r"\D", "", v)
             if k == "map_style" and v not in ("dark", "light", "street", "satellite", "offline"):
                 v = "dark"
+            if k == "landing_headline" and v not in ("fpm", "g"):
+                v = "fpm"
             prefs[k] = v
         con.execute("UPDATE pilots SET prefs=? WHERE id=?", (json.dumps(prefs), pid))
         if "simbrief_username" in b:      # SimBrief is per pilot, so it lives on the pilot's record
@@ -3442,7 +3445,7 @@ def acars_download_info():
     return jsonify(acars_downloads() or {"version": None})
 
 
-ACARS_APP_SETTINGS = ("source", "xplane_host", "demo_speedup", "allow_ground_reposition", "vatsim_cid", "ivao_vid")
+ACARS_APP_SETTINGS = ("source", "xplane_host", "demo_speedup", "allow_ground_reposition", "vatsim_cid", "ivao_vid", "landing_headline")
 
 
 @app.get("/api/acars/app/hello")
@@ -3948,7 +3951,7 @@ def file_pirep():
     s_ = settings()
     if s_.get("discord_webhook") and s_.get("discord_arrivals", True) and not p.get("demo"):
         discord_post.post(s_["discord_webhook"], discord_post.arrival_embed({**p, "arr": p.get("arr") or booking["mission"]["destination"]["icao"]},
-                                                                            display_pilot_name()))
+                                                                            display_pilot_name(), pilot_settings().get("landing_headline")))
     return jsonify({"id": pid, **p})
 
 
