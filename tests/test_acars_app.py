@@ -141,6 +141,21 @@ async def ui_test():
         await pg.click("#sExpand")
         await pg.wait_for_timeout(1500)
         check("compact mode off", await pg.evaluate("!document.body.classList.contains('compact')"))
+        await pg.set_viewport_size({"width": 1280, "height": 800})   # 1.4: the Flight deck layout on a wide window
+        await pg.wait_for_timeout(1500)
+        deck = await pg.evaluate("""() => ({layout: document.documentElement.dataset.layout,
+            cols: getComputedStyle(document.querySelector('#deckCols')).gridTemplateColumns.split(' ').length,
+            scroll: document.scrollingElement.scrollHeight - innerHeight,
+            strip: !document.querySelector('#deckStrip').classList.contains('hidden'),
+            fuel: !document.querySelector('#fuelCard').classList.contains('hidden'),
+            mapH: document.querySelector('#map').offsetHeight})""")
+        check("the Flight deck is the default: three columns", deck["layout"] == "deck" and deck["cols"] == 3, deck)
+        check("everything fits the window (no page scroll)", deck["scroll"] <= 1, deck)
+        check("progress bar and fuel panel show while tracking", deck["strip"] and deck["fuel"], deck)
+        check("the map grows to fill the middle column", deck["mapH"] > 300, deck)
+        await pg.set_viewport_size({"width": 470, "height": 1000})
+        await pg.wait_for_timeout(800)
+        check("a narrow window falls back to one column", await pg.evaluate("getComputedStyle(document.querySelector('#deckCols')).display") == "contents")
         await pg.click("#settingsCard summary")        # Settings (1.3: in sections)
         await pg.click('.stabs [data-st="alerts"]')
         check("Settings opens one section at a time", await pg.is_visible("#testChime") and not await pg.is_visible("#cfgServer"))

@@ -3454,6 +3454,8 @@ def acars_app_hello():
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
                                  "mtow_lbs": ac.get("mtow_lbs"), "max_payload_lbs": ac.get("max_payload_lbs"),
+                                 "ceiling_fl": ac.get("ceiling_fl") or CEILING_FL.get((booking or {}).get("aircraft"), 370),   # 1.4: max altitude estimate
+                                 "mlw_lbs": (dispatch.LIMITS.get((booking or {}).get("aircraft")) or (None, None))[1],
                                  "engines": int(m.group(1)) if (m := re.match(r"\s*(\d)\s*[×x]", str(ac.get("engines") or ""))) else None} if booking else None,
                     "settings": {k: s.get(k) for k in ACARS_APP_SETTINGS}, "notams": [n["title"] for n in va.active_notams()[:3]],
                     "remote": state.get("remote"),

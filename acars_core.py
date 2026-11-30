@@ -308,6 +308,11 @@ def landing_debrief(rec, td, runways_dir, nearest_airport=None):
     out["n"] = td.get("n", 1)
     out["t"] = td["t"]
     out["z"] = zulu(td["t"])
+    fc = rec._frame_contact(t=td["t"]) if hasattr(rec, "_frame_contact") else None
+    if fc:   # 1.3 frame data: the instant of contact (shown on the window's touchdown card)
+        out["contact"] = {k: fc.get(k) for k in ("ias", "gs", "pitch", "bank", "g_peak")}
+        if fc.get("g_peak"):
+            out["g"] = max(out.get("g") or 0, fc["g_peak"])
     out["tips"] = landing_tips(out, getattr(rec, "bounces", 0))
     out["ok"] = out["rate_fpm"] >= -400 and out.get("stable") is not False and \
         (out.get("touchdown_ft") is None or 500 <= out["touchdown_ft"] <= 3000)

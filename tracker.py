@@ -965,6 +965,8 @@ class FlightRecorder:
             "events": self.events, "track": self.track[-2000:],
             "landing": self.landing, "complete": self.complete,
             "fuel_used": (self.fuel["out"] - s.fuel_lbs) if (s and self.fuel["out"] is not None) else 0,
+            "fuel_off": self.fuel.get("off"),        # 1.4: fuel at take-off, for fuel against the plan in the window
+            "max_alt_ft": round(max((p[2] for p in self.track if p[2] is not None), default=0)) if self.track else 0,
         }
 
 

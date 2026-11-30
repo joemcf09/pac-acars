@@ -92,7 +92,7 @@ import acars_core  # noqa: E402
 from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # noqa: E402
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
-VERSION = "1.3.0"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
+VERSION = "1.4.0"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = USER_DIR / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
@@ -113,7 +113,7 @@ SITE = (os.environ.get("PAC_SITE", "").strip().rstrip("/") or _built_site()
         or (OFFICIAL_SITE if FROZEN else "http://127.0.0.1:5050"))
 DEFAULTS = {"server": SITE, "source": "MSFS", "xplane_host": "127.0.0.1", "demo_speedup": 60, "always_on_top": True,
             "win_w": 460, "win_h": 640, "chime": True, "chime_volume": 0.5, "close_to_tray": True,
-            "sop_coach": True, "discord_status": True, "start_reminder": True, "auto_start": True, "theme": "dark", "layout": "stacked"}
+            "sop_coach": True, "discord_status": True, "start_reminder": True, "auto_start": True, "theme": "dark", "layout": "deck"}
 # Discord Rich Presence: the PAC application's ID from discord.com/developers (public, not a secret).
 # The website can also send one (Staff settings: discord_app_id), which wins.
 DISCORD_APP_ID = ""
@@ -138,9 +138,20 @@ def nearest_airport(lat, lon, within=4.0):
 
 def load_config():
     try:
-        return {**DEFAULTS, **json.loads(CONFIG_PATH.read_text(encoding="utf-8"))}
+        raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return dict(DEFAULTS)
+    if not raw.get("layout_v14"):
+        # 1.4: the Flight deck layout is the new default. 1.3 saved "stacked" with every Save settings, chosen or not,
+        # so move everyone onto the deck once; a pilot who prefers another layout picks it again and it sticks.
+        raw["layout_v14"] = True
+        if raw.get("layout") in (None, "stacked"):
+            raw["layout"] = "deck"
+        try:
+            save_config({**raw})
+        except OSError:
+            pass
+    return {**DEFAULTS, **raw}
 
 
 def save_config(cfg):
@@ -1120,8 +1131,8 @@ def api_config():
             cfg[k] = b[k]
     if cfg.get("theme") not in (None, "dark", "light", "night", "system"):
         cfg["theme"] = "dark"
-    if cfg.get("layout") not in (None, "stacked", "wide"):
-        cfg["layout"] = "stacked"
+    if cfg.get("layout") not in (None, "stacked", "wide", "deck"):
+        cfg["layout"] = "deck"
     save_config(cfg)
     refresh_hello()
     return jsonify({"ok": True, "config": {**load_config(), "server": server_url()}})

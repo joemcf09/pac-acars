@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-design="loadsheet" data-theme="dark" data-layout="stacked">
+<html lang="en" data-design="loadsheet" data-theme="dark" data-layout="deck">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -167,11 +167,64 @@ html[data-design="loadsheet"] .grid b,html[data-design="loadsheet"] .ofp b{font-
 .dbhist span{font:600 11.5px var(--mono);padding:3px 7px;background:var(--well);border:1px solid var(--line)}
 .streak{font-size:12.5px;margin-top:8px;color:var(--dim)}.streak b{color:var(--text)}
 /* ---------------- 1.3: layout, settings sections, theme picker ---------------- */
-.col-a,.col-b{display:contents}
+.col-a,.col-b,.col-m,#deckCols{display:contents}
+/* 1.4: progress strip, fuel against plan, envelope, vertical profile */
+#deckStrip{padding:10px 14px}
+.ds-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ds-phase{background:var(--green);color:var(--bg);font:700 11.5px var(--font);letter-spacing:.08em;padding:3px 9px;text-transform:uppercase}
+.ds-route{font:600 14px var(--mono);color:var(--strong)}
+.ds-kv{font:500 12px var(--mono);color:var(--dim)}.ds-kv b{color:var(--strong);font-weight:600}
+.ds-bar{position:relative;height:16px;margin:8px 0 4px}
+.ds-bar::before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:var(--line)}
+.ds-bar .ds-done{position:absolute;left:0;top:7px;height:2px;width:0;background:var(--red)}
+.ds-bar .ds-tod{position:absolute;top:0;height:16px;border-left:1px dashed var(--amber);display:none}
+.ds-bar .ds-tod span{position:absolute;left:4px;top:-2px;font:600 9px var(--mono);color:var(--amber)}
+.ds-bar .ds-ac{position:absolute;top:3px;width:10px;height:10px;margin-left:-5px;background:var(--strong);transform:rotate(45deg)}
+.ds-txt{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:500 11.5px var(--mono);color:var(--dim)}
+.ds-txt b{color:var(--strong);font-weight:600}
+.pc-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.pc-head b{font:600 20px var(--mono);letter-spacing:0;color:var(--strong);text-transform:none}
+.pc-row{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.fc-bar{position:relative;height:8px;background:var(--well);margin:6px 0 6px}
+.fc-bar i:first-child{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--green)}
+.fc-bar .fc-plan{position:absolute;top:-3px;bottom:-3px;border-left:2px solid var(--strong);display:none}
+.env{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;font-size:12px}
+.env span{color:var(--dim)}.env b{font:600 12.5px var(--mono);color:var(--strong)}
+.env-bar{height:5px;background:var(--well);position:relative}.env-bar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--green)}
+#envCard #evNote{margin-top:7px}
+#profSvg{display:block;width:100%;height:84px}
+.warnc{color:var(--amber)}.badc{color:var(--bad-text)}.okc{color:var(--green)}
+@media (min-width:1100px){
+  html[data-layout="deck"] body:not(.compact){height:100vh;overflow:hidden;display:flex;flex-direction:column}
+  html[data-layout="deck"] body:not(.compact) header{flex:none}
+  html[data-layout="deck"] body:not(.compact) main{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+  html[data-layout="deck"] body:not(.compact) #deckCols{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr) 360px;gap:12px}
+  html[data-layout="deck"] body:not(.compact) .col-a,html[data-layout="deck"] body:not(.compact) .col-m,html[data-layout="deck"] body:not(.compact) .col-b{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow:auto}
+  html[data-layout="deck"] body:not(.compact) .col-m{overflow:auto}
+  html[data-layout="deck"] body:not(.compact) #live .grid{grid-template-columns:repeat(2,1fr)}
+  html[data-layout="deck"] body:not(.compact) #mapCard:not(.hidden){flex:1;min-height:240px;display:flex;flex-direction:column}
+  html[data-layout="deck"] body:not(.compact) #map{flex:1;height:auto;min-height:200px}
+  html[data-layout="deck"] body:not(.compact) #debriefCard{order:-2}
+  html[data-layout="deck"] body:not(.compact) #fileCard{order:-1}
+  html[data-layout="deck"] body:not(.compact) #debriefCard:not(.hidden),html[data-layout="deck"] body:not(.compact) #fileCard:not(.hidden){flex:none;max-height:55%;overflow:auto}
+  html[data-layout="deck"] body:not(.compact) #logCard:not(.hidden){flex:1;min-height:200px;display:flex;flex-direction:column}
+  html[data-layout="deck"] body:not(.compact) #logCard .log{flex:1;max-height:none;min-height:0}
+  html[data-layout="deck"] body:not(.compact) #settingsCard{flex:none}
+  /* once under way, the live numbers lead the left column; the booking, plan and controls move below them */
+  html.underway[data-layout="deck"] body:not(.compact) #live{order:1}
+  html.underway[data-layout="deck"] body:not(.compact) #fuelCard{order:2}
+  html.underway[data-layout="deck"] body:not(.compact) #envCard{order:3}
+  html.underway[data-layout="deck"] body:not(.compact) #flightCard{order:4}
+  html.underway[data-layout="deck"] body:not(.compact) #controls{order:5}
+  html.underway[data-layout="deck"] body:not(.compact) #ofpCard{order:6}
+}
 @media (min-width:820px){
-  html[data-layout="wide"] main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start;column-gap:12px}
-  html[data-layout="wide"] main>:not(.col-a):not(.col-b){grid-column:1/-1}
-  html[data-layout="wide"] .col-a,html[data-layout="wide"] .col-b{display:flex;flex-direction:column;gap:12px;min-width:0}
+  html[data-layout="wide"] main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-auto-flow:row dense;align-items:start;column-gap:12px}
+  html[data-layout="wide"] main>:not(#deckCols){grid-column:1/-1}
+  html[data-layout="wide"] #deckCols{display:contents}
+  html[data-layout="wide"] .col-a,html[data-layout="wide"] .col-b,html[data-layout="wide"] .col-m{display:flex;flex-direction:column;gap:12px;min-width:0}
+  html[data-layout="wide"] .col-a,html[data-layout="wide"] .col-m{grid-column:1}
+  html[data-layout="wide"] .col-b{grid-column:2;grid-row:span 2}
   html[data-layout="wide"] .col-b{position:sticky;top:12px}
   html[data-layout="wide"] #live .grid{grid-template-columns:repeat(6,1fr)}
   html[data-layout="wide"] #map{height:420px}
@@ -247,6 +300,13 @@ html[data-design="loadsheet"] #map{border-radius:0}
   <div id="zoneNote"></div>
   <div id="msg"></div>
 
+  <section class="card hidden" id="deckStrip" aria-label="Flight progress">
+    <div class="ds-top"><span class="ds-phase" id="dsPhase">–</span><span class="ds-route" id="dsRoute"></span><span class="sp"></span><span class="ds-kv">BLOCK <b id="dsBlock">–</b></span><span class="ds-kv">ETA <b id="dsEta">–</b></span></div>
+    <div class="ds-bar" aria-hidden="true"><i class="ds-done" id="dsDone"></i><i class="ds-tod" id="dsTod"><span>TOD</span></i><i class="ds-ac" id="dsAc"></i></div>
+    <div class="ds-txt"><span id="dsLeft"></span><span id="dsMid"></span><span id="dsRight"></span></div>
+  </section>
+
+  <div id="deckCols">
   <div class="col-a">
   <section class="card" id="flightCard" aria-live="polite"></section>
 
@@ -274,6 +334,23 @@ html[data-design="loadsheet"] #map{border-radius:0}
     <div class="oooi" style="margin-top:8px"><div><span>Out</span><b id="o_out">––––</b></div><div><span>Off</span><b id="o_off">––––</b></div><div><span>On</span><b id="o_on">––––</b></div><div><span>In</span><b id="o_in">––––</b></div></div>
   </section>
 
+  <section class="card hidden" id="fuelCard" aria-label="Fuel against the plan">
+    <div class="pc-head"><span>Fuel on board</span><b id="fcFob">–</b></div>
+    <div class="fc-bar" aria-hidden="true"><i id="fcFill"></i><i class="fc-plan" id="fcPlan"></i></div>
+    <div class="pc-row"><span id="fcDiff"></span><span class="muted" id="fcPlanTxt"></span></div>
+    <div class="small muted" id="fcArr"></div>
+  </section>
+  <section class="card hidden" id="envCard" aria-label="Flight envelope">
+    <div class="pc-head"><span>Envelope</span></div>
+    <div class="env">
+      <span>Weight</span><div class="env-bar"><i id="evW"></i></div><b id="evWt">–</b>
+      <span>Max alt</span><div class="env-bar"><i id="evA"></i></div><b id="evAt">–</b>
+      <span>G</span><div class="env-bar"><i id="evG"></i></div><b id="evGt">–</b>
+    </div>
+    <div class="small" id="evNote"></div>
+  </section>
+  </div>
+  <div class="col-m">
   <section class="card hidden" id="mapCard" aria-label="Moving map">
     <div class="maphead"><b>Moving map</b><span class="row" style="gap:6px">
       <button class="hbtn" id="mapFollow" type="button" aria-pressed="true" title="Keep the aircraft in the middle of the map">Follow</button>
@@ -282,6 +359,15 @@ html[data-design="loadsheet"] #map{border-radius:0}
     <div class="mapinfo" id="mapInfo"></div>
   </section>
 
+  <section class="card hidden" id="profileCard" aria-label="Vertical profile">
+    <div class="pc-head"><span>Vertical profile</span><span class="small muted">planned · flown</span></div>
+    <svg id="profSvg" viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Altitude against distance: the planned climb, cruise and descent and the altitude flown so far">
+      <path id="profPlan" fill="none" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>
+      <path id="profFlown" fill="none" stroke="var(--red)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+      <line id="profTod" y1="0" y2="100" stroke="var(--amber)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+      <circle id="profAc" r="0" fill="var(--strong)"/>
+    </svg>
+  </section>
   <section class="card hidden" id="debriefCard" aria-live="polite"></section>
 
   <section class="card hidden" id="fileCard"></section>
@@ -322,7 +408,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
           <label class="theme-pick"><input type="radio" name="cfgTheme" value="night"><span class="sw sw-night" aria-hidden="true"><i></i><i></i><i></i></span><b>Night cockpit</b><small>Amber on black</small></label>
           <label class="theme-pick"><input type="radio" name="cfgTheme" value="system"><span class="sw sw-system" aria-hidden="true"><i></i><i></i><i></i></span><b>Follow Windows</b><small>Light or dark with Windows</small></label>
         </div></div>
-      <div><label for="cfgLayout">Layout</label><select id="cfgLayout"><option value="stacked">Stacked (one column)</option><option value="wide">Wide (two columns when the window is wide)</option></select></div>
+      <div><label for="cfgLayout">Layout</label><select id="cfgLayout"><option value="deck">Flight deck (three columns, everything on one screen)</option><option value="wide">Wide (two columns)</option><option value="stacked">Stacked (one column)</option></select></div>
       <div><label for="cfgDesign">Design</label><select id="cfgDesign"><option value="loadsheet">Load Sheet</option><option value="classic">Classic</option></select></div>
       <div class="full"><label for="cfgWin">Window (after a restart of PAC ACARS)</label><select id="cfgWin">
         <option value="auto">Automatic (recommended): Edge app window</option><option value="app">Edge or Chrome app window</option><option value="webview">Built-in window</option></select></div>
@@ -346,6 +432,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
     </div>
     <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><button class="btn ghost" id="cfgSave" type="button">Save settings</button><span class="small muted" id="ver"></span></div>
   </details>
+  </div>
   </div>
 </main>
 <script>
@@ -476,7 +563,7 @@ function applyTheme(pick) {
   const theme = want === "system" ? (DARK_Q && !DARK_Q.matches ? "light" : "dark") : want;
   const root = document.documentElement;
   if (root.dataset.theme !== theme) { root.dataset.theme = theme; mapTiles(); }
-  const layout = cfg.layout || "stacked";
+  const layout = cfg.layout || "deck";
   if (root.dataset.layout !== layout) { root.dataset.layout = layout; setTimeout(() => MAP.map?.invalidateSize(), 60); }
 }
 DARK_Q?.addEventListener?.("change", () => applyTheme());
@@ -547,6 +634,7 @@ function mapRoute(bk) {
 async function mapTrack() {
   try {
     const r = await api("/api/track"); let ref = MAP.refLon;
+    MAP.trackRaw = r.track;      // 1.4: also drawn as the vertical profile
     MAP.flown.setLatLngs(r.track.map(p => { const l = nearLon(p[1], ref); ref = l; return [p[0], l]; }));
     MAP.lastTrack = Date.now();
   } catch (e) { /* try again next time */ }
@@ -570,6 +658,104 @@ function mapUpdate(bk, st) {
   if (MAP.follow && card.offsetHeight) MAP.map.panTo(pos, { animate: false });
   const d = bk.mission.destination;
   $("#mapInfo").innerHTML = `<span>HDG ${String(Math.round(((l.hdg || 0) % 360 + 360) % 360)).padStart(3, "0")}°</span><span>GS ${fmt(l.gs)} KT</span><span>${l.alt_ft != null ? (l.alt_ft >= 18000 ? "FL" + String(Math.round(l.alt_ft / 100)).padStart(3, "0") : fmt(l.alt_ft) + " FT") : ""}</span><span>${st.dtg_nm != null ? fmt(st.dtg_nm) + " NM TO " + esc(d.icao) : ""}</span>`;
+}
+
+/* ---------------- 1.4: flight deck panels (progress, fuel against plan, envelope, vertical profile) ---------------- */
+function nmBetween(a, b) {   // great-circle nm between {lat,lon} points
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function maxAltFt(ceilingFl, weight, mtow) {   // the same rule the website uses for the suggested cruise level
+  if (!ceilingFl) return null;
+  const f = weight && mtow ? weight / mtow : 0;
+  return (ceilingFl - (f > .9 ? 40 : f > .85 ? 30 : f > .8 ? 20 : f > .75 ? 10 : 0)) * 100;
+}
+function deckGeometry(bk, st) {
+  const m = bk.mission, o = m.origin, d = m.destination, l = st.live || {};
+  const total = Math.max(1, nmBetween(o, d));
+  const dtg = st.dtg_nm != null ? st.dtg_nm : total;
+  const flown = Math.max(0, Math.min(total, total - dtg));
+  const cruise = bk.ofp?.cruise_ft || st.max_alt_ft || 0;
+  const todNm = cruise > 5000 ? cruise / 1000 * 3 : null;           // the 3-to-1 rule
+  const climbNm = cruise > 5000 ? cruise / 1000 * 2.4 : null;
+  return { o, d, l, total, dtg, flown, cruise, todNm, climbNm };
+}
+function paintDeck(bk, st) {
+  const show = !!(bk && st && !S.result);
+  document.documentElement.classList.toggle("underway", !!(show && st.tracking && (st.oooi || {}).out));
+  for (const id of ["deckStrip", "fuelCard", "envCard", "profileCard"]) $("#" + id).classList.toggle("hidden", !show || (id !== "deckStrip" && !!st?.practice));
+  if (!show) return;
+  const g = deckGeometry(bk, st), l = g.l, ac = S.hello?.aircraft || {};
+  const pct = x => Math.max(0, Math.min(100, x)) + "%";
+  // progress strip
+  const ph = $("#dsPhase"); ph.textContent = PHASES[st.phase] || st.phase || "–";
+  ph.style.background = st.phase === "CRUISE" ? "var(--green)" : ["TAXI_OUT", "TAXI_IN", "PREFLIGHT", "PUSHBACK"].includes(st.phase) ? "var(--cyan)" : "var(--amber)";
+  $("#dsRoute").textContent = `${g.o.icao} → ${g.d.icao}`;
+  $("#dsBlock").textContent = st.block_elapsed_s ? `${Math.floor(st.block_elapsed_s / 3600)}:${String(Math.floor(st.block_elapsed_s % 3600 / 60)).padStart(2, "0")}` : "–";
+  const airborne = (st.oooi || {}).off && !(st.oooi || {}).on;
+  const eta = airborne && l.gs > 80 ? Date.now() / 1000 + g.dtg / l.gs * 3600 : null;
+  $("#dsEta").textContent = eta ? zulu(eta) : "–";
+  const fr = g.flown / g.total * 100;
+  $("#dsDone").style.width = pct(fr); $("#dsAc").style.left = pct(fr);
+  const todAt = g.todNm ? (g.total - g.todNm) / g.total * 100 : null;
+  $("#dsTod").style.display = todAt && todAt > fr - 1 && todAt > 5 ? "block" : "none";
+  if (todAt) $("#dsTod").style.left = pct(todAt);
+  const o = st.oooi || {};
+  $("#dsLeft").textContent = [o.out && `OUT ${zulu(o.out)}`, o.off && `OFF ${zulu(o.off)}`, o.on && `ON ${zulu(o.on)}`].filter(Boolean).join(" · ") || "Not under way yet";
+  const todIn = todAt && airborne && l.gs > 80 && g.dtg > g.todNm ? Math.round((g.dtg - g.todNm) / l.gs * 60) : null;
+  $("#dsMid").innerHTML = `${fmt(g.flown)} nm flown · <b>${fmt(g.dtg)} nm to go</b>${todIn != null ? ` · TOD in ${todIn} min` : ""}`;
+  $("#dsRight").textContent = `${fmt(g.total)} nm${g.cruise ? ` · FL${Math.round(g.cruise / 100)}` : ""}`;
+  // fuel against the plan (the same plan figure dispatch's fuel check uses)
+  const ofp = bk.ofp || {}, fob = l.fuel_lbs;
+  $("#fcFob").innerHTML = fob != null ? `${fmt(fob)} <small class="muted" style="font-size:11px">lb</small>` : "–";
+  const block = ofp.block_fuel_lbs || st.fuel_off || fob || 1;
+  $("#fcFill").style.width = pct(fob / block * 100);
+  let diffTxt = "", planTxt = "", arrTxt = "";
+  if (ofp.trip_fuel_lbs && st.fuel_off != null && fob != null && airborne) {
+    const expected = st.fuel_off - ofp.trip_fuel_lbs * Math.min(1, g.flown / g.total), diff = fob - expected;
+    $("#fcPlan").style.display = "block"; $("#fcPlan").style.left = pct(expected / block * 100);
+    diffTxt = Math.abs(diff) < 500 ? `<span class="okc">On plan</span>` : `<span class="${diff < -1500 ? "badc" : "warnc"}">${fmt(Math.abs(diff))} lb ${diff > 0 ? "above" : "under"} plan</span>`;
+    planTxt = `plan here ${fmt(expected)}`;
+    const burnedSoFar = st.fuel_off - fob, plannedSoFar = ofp.trip_fuel_lbs * g.flown / g.total;
+    const ratio = g.flown > 60 && plannedSoFar > 0 ? Math.max(.7, Math.min(1.6, burnedSoFar / plannedSoFar)) : 1;
+    const atDest = fob - ofp.trip_fuel_lbs * (g.dtg / g.total) * ratio;
+    const res = ofp.reserve_fuel_lbs;
+    arrTxt = `At ${g.d.icao} ≈ <b class="${res && atDest < res ? "badc" : ""}">${fmt(Math.max(0, atDest))} lb</b>${res ? ` · reserves ${fmt(res)}` : ""}`;
+  } else {
+    $("#fcPlan").style.display = "none";
+    planTxt = ofp.trip_fuel_lbs ? `trip ${fmt(ofp.trip_fuel_lbs)} lb planned` : "No OFP: fetch one to compare with the plan";
+  }
+  $("#fcDiff").innerHTML = diffTxt; $("#fcPlanTxt").textContent = planTxt; $("#fcArr").innerHTML = arrTxt;
+  // envelope: weight, PAC's max-altitude estimate for this weight, G
+  const w = l.weight_lbs, mtow = ac.mtow_lbs, maxAlt = maxAltFt(ac.ceiling_fl, w, mtow);
+  $("#evW").style.width = pct(w && mtow ? w / mtow * 100 : 0); $("#evWt").textContent = w ? (w / 1000).toFixed(1) + "k" : "–";
+  $("#evW").style.background = w && mtow && w > mtow ? "var(--bad)" : "var(--green)";
+  const alt = l.alt_ft || 0;
+  $("#evA").style.width = pct(maxAlt ? alt / maxAlt * 100 : 0); $("#evAt").textContent = maxAlt ? "FL" + Math.round(maxAlt / 100) : "–";
+  const margin = maxAlt ? maxAlt - alt : null;
+  $("#evA").style.background = margin != null && margin < 0 ? "var(--bad)" : margin != null && margin < 1000 ? "var(--amber)" : "var(--green)";
+  const gv = l.g != null ? Number(l.g) : null;
+  $("#evG").style.width = pct(gv ? gv / 2.5 * 100 : 0); $("#evGt").textContent = gv != null ? gv.toFixed(2) : "–";
+  $("#evG").style.background = gv && gv > 1.8 ? "var(--amber)" : "var(--green)";
+  $("#evNote").innerHTML = margin == null || !airborne || alt < 18000 ? `<span class="muted">Max altitude is PAC's estimate for this weight.</span>`
+    : margin < 0 ? `<span class="badc">About ${fmt(-margin)} ft above PAC's estimated max altitude for this weight. Watch for buffet; check your FMC's max altitude.</span>`
+    : margin < 1000 ? `<span class="warnc">${fmt(margin)} ft below the max altitude for this weight.</span>`
+    : `<span class="muted">${fmt(margin)} ft below the max altitude for this weight.</span>`;
+  // vertical profile: planned climb, cruise and descent against what's been flown
+  const X = nm => Math.max(0, Math.min(1000, nm / g.total * 1000)), top = Math.max(g.cruise || 0, st.max_alt_ft || 0, alt, 10000) * 1.08;
+  const Y = ft => 96 - Math.max(0, ft) / top * 90;
+  if (g.cruise > 5000) {
+    const c = Math.min(g.climbNm, g.total * .45), dsc = Math.min(g.todNm, g.total * .45);
+    $("#profPlan").setAttribute("d", `M0 ${Y(0)} L${X(c)} ${Y(g.cruise)} L${X(g.total - dsc)} ${Y(g.cruise)} L1000 ${Y(0)}`);
+    $("#profTod").setAttribute("x1", X(g.total - dsc)); $("#profTod").setAttribute("x2", X(g.total - dsc));
+  } else { $("#profPlan").setAttribute("d", ""); $("#profTod").setAttribute("x1", -10); $("#profTod").setAttribute("x2", -10); }
+  const tr = (MAP.trackRaw || []).filter(p => p[0] != null);
+  const pts = tr.map(p => [X(Math.max(0, g.total - nmBetween({ lat: p[0], lon: p[1] }, g.d))), Y(p[2] || 0)]);
+  if (l.lat != null) pts.push([X(g.flown), Y(alt)]);
+  $("#profFlown").setAttribute("d", pts.length ? "M" + pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" L") : "");
+  const acp = pts[pts.length - 1]; const dot = $("#profAc");
+  if (acp) { dot.setAttribute("cx", acp[0]); dot.setAttribute("cy", acp[1]); dot.setAttribute("r", 3.5); } else dot.setAttribute("r", 0);
 }
 
 /* ---------------- 1.1: splash screen ---------------- */
@@ -650,7 +836,8 @@ function debriefHtml(d, big) {
       <span class="pass ${d.ok ? "ok" : "no"}">${d.ok ? "CHECKRIDE STANDARD" : "BELOW STANDARD"}</span><span class="small muted" style="margin-left:auto">Landing ${d.n} · ${esc(d.z || "")}</span></div>
     <div class="facts"><span>Runway <b>${esc(d.runway ? `${d.airport} ${d.runway}` : "–")}</b></span><span>Touchdown <b>${d.touchdown_ft != null ? fmt(d.touchdown_ft) + " ft" : "–"}</b></span>
       <span>Centerline <b>${side(d.centerline_ft)}</b></span><span>Float <b>${d.float_s != null ? d.float_s + " s" : "–"}</b></span>
-      <span>Approach <b>${d.stable === true ? "stable" : d.stable === false ? "unstable" : "–"}</b></span><span>G <b>${d.g != null ? Number(d.g).toFixed(2) : "–"}</b></span></div>
+      <span>Approach <b>${d.stable === true ? "stable" : d.stable === false ? "unstable" : "–"}</b></span><span>G <b>${d.g != null ? Number(d.g).toFixed(2) : "–"}</b></span>
+      ${d.contact ? `<span>Pitch <b>${d.contact.pitch != null ? Number(d.contact.pitch).toFixed(1) + "°" : "–"}</b></span><span>Bank <b>${d.contact.bank != null ? Math.abs(d.contact.bank).toFixed(1) + "° " + (d.contact.bank < 0 ? "L" : "R") : "–"}</b></span><span>Speed <b>${d.contact.ias != null ? fmt(d.contact.ias) + " kt" : "–"}</b></span>` : ""}</div>
     ${big ? `<ul>${(d.tips || []).map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</div>`;
 }
 function renderDebriefs() {
@@ -720,7 +907,7 @@ function render() {
   if (!cfgLoaded) { $("#cfgXp").value = cfg.xplane_host || ""; $("#cfgDemo").value = cfg.demo_speedup || 60; $("#cfgTop").checked = !!cfg.always_on_top; $("#source").value = cfg.source || "MSFS";
     $("#cfgWin").value = cfg.window_mode || "auto";
     $("#cfgDesign").value = cfg.design || "loadsheet";
-    $("#cfgLayout").value = cfg.layout || "stacked";
+    $("#cfgLayout").value = cfg.layout || "deck";
     document.querySelectorAll('input[name="cfgTheme"]').forEach(r => { r.checked = r.value === (cfg.theme || "dark"); });
     $("#cfgChime").checked = cfg.chime !== false; $("#cfgVol").value = cfg.chime_volume ?? 0.5; $("#cfgTray").checked = cfg.close_to_tray !== false; $("#cfgCoach").checked = cfg.sop_coach !== false; $("#cfgDiscord").checked = cfg.discord_status !== false; $("#cfgRemind").checked = cfg.start_reminder !== false; $("#cfgAuto").checked = cfg.auto_start !== false; $("#ver").textContent = `PAC ACARS ${verLabel(S.version)}`; cfgLoaded = true; }
   if (S.auth_needed && !st) {
@@ -809,6 +996,7 @@ function render() {
     }
   }
   try { mapUpdate(bk, st); } catch (e) { console.warn("map", e); }
+  try { paintDeck(bk, have ? st : null); } catch (e) { console.warn("deck", e); }
   const fc = $("#fileCard");
   if (st?.practice || S.practice) { fc.classList.add("hidden"); fc.dataset.shown = ""; }
   else if (have && (st.complete || S.handed_over) && !S.result) {
