@@ -33,6 +33,12 @@ New: vertical profile
 Changed: the landing debrief shows pitch, bank and speed at the moment of
 contact (MSFS frame data).
 
+Fixed: false "POSITION JUMP" flags on long flights
+- When the sim froze for a few seconds (scenery loading on a long flight)
+  and then caught up, the catch-up looked like a jump and cost 15 points.
+  PAC ACARS now measures from when the position last changed, so only a real
+  jump or slew is flagged.
+
 1.3.0 (November 2026)
 ---------------------
 
