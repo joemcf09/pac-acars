@@ -1656,7 +1656,8 @@ def refresh_mission_board(here=None):
             oc, dc = leg
             lkey = f"motorsport|{oc}|{dc}"
             ms = next((s for s in MG.SCENARIOS if s["key"] == "motorsport"), None)
-            if ms and oc in C["AIRPORTS"] and dc in C["AIRPORTS"] and not con.execute(
+            # once per race: after its 5 days on the board it doesn't come back within the no-repeat window
+            if ms and oc in C["AIRPORTS"] and dc in C["AIRPORTS"] and lkey not in recent and not con.execute(
                     "SELECT 1 FROM live_missions WHERE scenario_key=? AND status IN ('open','booked')", (lkey,)).fetchone():
                 rng2 = random.Random(f"ms|{oc}|{dc}")
                 fm = _scenario_mission(rng2, ms, con, here, recent, origin=oc, dest=dc)

@@ -177,8 +177,15 @@ if transfer_row:
                      if route["origin"]["icao"] == p["arr"] and route["destination"]["icao"] == transfer_row["destination"]
                      and route.get("category") == "Scheduled"]
     onward_routes = sorted(onward_routes, key=lambda route: (route.get("payload_lbs", 0), route["id"]), reverse=True)
+    # a flight that can lift it: the type's max payload and the route's own payload plan both have to cover it (the
+    # transfer weight depends on the day's consignment, so a fixed route made this test fail on some days)
+    def lifts(route, aircraft):
+        if min(A.FLEET.get(aircraft, {}).get("max_payload_lbs", 0), route.get("payload_lbs") or 10**9) < transfer_row["gross_weight_lbs"]:
+            return False
+        ls = c.post("/api/plan/loadsheet", json={"mission_id": route["id"], "aircraft": aircraft}).json or {}
+        return (ls.get("payload_requested") or 0) >= transfer_row["gross_weight_lbs"]   # after the hold and weight limits
     onward = next(((route, aircraft) for route in onward_routes for aircraft in route.get("aircraft", [])
-                   if A.FLEET.get(aircraft, {}).get("max_payload_lbs", 0) >= transfer_row["gross_weight_lbs"]), None)
+                   if aircraft in A.FLEET and lifts(route, aircraft)), None)
     check("the final destination has a scheduled onward route", onward is not None,
           (transfer_row["destination"], len(onward_routes)))
     if onward:
