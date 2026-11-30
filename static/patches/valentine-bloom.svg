@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<defs>
+ <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".45" stop-color="#d9a428"/><stop offset="1" stop-color="#8a5a10"/></linearGradient>
+ <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#3a1640"/><stop offset=".3" stop-color="#7a2a5c"/><stop offset=".52" stop-color="#d9577a"/>
+  <stop offset=".68" stop-color="#ffa48a"/><stop offset=".82" stop-color="#ffe0b0"/>
+ </linearGradient>
+ <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff0d0" stop-opacity=".85"/><stop offset="1" stop-color="#ffb3a0" stop-opacity="0"/></radialGradient>
+ <linearGradient id="heart" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6e6"/><stop offset=".6" stop-color="#ffd0b8"/><stop offset="1" stop-color="#ff9a8a"/></linearGradient>
+ <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd8c0" stop-opacity=".75"/><stop offset=".35" stop-color="#ffd8c0" stop-opacity="0"/></linearGradient>
+ <linearGradient id="uld" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c9ced6"/><stop offset=".5" stop-color="#eef1f5"/><stop offset="1" stop-color="#aab1bb"/></linearGradient>
+ <clipPath id="c"><circle cx="300" cy="300" r="196"/></clipPath>
+ <path id="top" d="M80,300 A220,220 0 0 1 520,300"/>
+ <path id="bot" d="M64,300 A236,236 0 0 0 536,300"/>
+</defs>
+
+<!-- frame (same as the Holiday Rush and Island Supply patches) -->
+<circle cx="300" cy="300" r="290" fill="url(#gold)"/>
+<circle cx="300" cy="300" r="272" fill="#14181f"/>
+<circle cx="300" cy="300" r="262" fill="none" stroke="url(#gold)" stroke-width="3"/>
+<circle cx="300" cy="300" r="204" fill="url(#gold)"/>
+
+<g clip-path="url(#c)">
+ <rect x="100" y="100" width="400" height="400" fill="url(#sky)"/>
+ <g fill="#fff" opacity=".8"><circle cx="210" cy="140" r="1.3"/><circle cx="398" cy="128" r="1.5"/><circle cx="452" cy="176" r="1"/><circle cx="160" cy="196" r="1.1"/></g>
+ <!-- heart sun rising over the fields -->
+ <circle cx="300" cy="318" r="96" fill="url(#glow)"/>
+ <path transform="translate(300 300) scale(1.5)" d="M0 26 C-30 6 -34 -14 -22 -22 C-12 -28 -3 -22 0 -14 C3 -22 12 -28 22 -22 C34 -14 30 6 0 26Z" fill="url(#heart)"/>
+ <!-- soft clouds -->
+ <g fill="#ffd6cf" opacity=".55"><path d="M118 238 q14 -12 30 -4 q12 -10 26 0 q14 -2 18 8 Z"/><path d="M402 250 q12 -10 26 -2 q12 -8 24 2 q12 0 16 8 Z"/></g>
+ <!-- Dutch windmill on the horizon -->
+ <g transform="translate(176 334)" fill="#4a1d3d">
+  <path d="M-10 0 L-7 -42 L7 -42 L10 0Z"/><path d="M-9 -42 L0 -52 L9 -42Z"/>
+  <g transform="translate(0 -44) rotate(18)" stroke="#4a1d3d" stroke-width="2.4"><path d="M0 0 V-34 M0 0 V34 M0 0 H-34 M0 0 H34"/></g>
+  <g transform="translate(0 -44) rotate(18)" opacity=".85"><rect x="2" y="-33" width="6" height="26"/><rect x="-8" y="7" width="6" height="26"/><rect x="-33" y="2" width="26" height="6"/><rect x="7" y="-8" width="26" height="6"/></g>
+  <rect x="-3" y="-12" width="6" height="12" fill="#ffd0a8" opacity=".6"/>
+ </g>
+ <path d="M96 334 q60 -6 120 -2 q90 -6 180 0 q60 -4 108 2 L504 338 L96 338Z" fill="#5b2a49" opacity=".55"/>
+
+ <!-- tulip and rose rows: Amsterdam's fields, Miami's roses -->
+ <g>
+  <path d="M-36.0 334 L-15.8 334 L-640 500 L-700 500Z" fill="#e2264d"/>
+  <path d="M-15.8 334 L4.3 334 L-580 500 L-640 500Z" fill="#3d7a3a"/>
+  <path d="M4.3 334 L24.5 334 L-520 500 L-580 500Z" fill="#f7a8c4"/>
+  <path d="M24.5 334 L44.6 334 L-460 500 L-520 500Z" fill="#3d7a3a"/>
+  <path d="M44.6 334 L64.8 334 L-400 500 L-460 500Z" fill="#ffffff"/>
+  <path d="M64.8 334 L85.0 334 L-340 500 L-400 500Z" fill="#3d7a3a"/>
+  <path d="M85.0 334 L105.1 334 L-280 500 L-340 500Z" fill="#ff7a59"/>
+  <path d="M105.1 334 L125.3 334 L-220 500 L-280 500Z" fill="#3d7a3a"/>
+  <path d="M125.3 334 L145.4 334 L-160 500 L-220 500Z" fill="#c2185b"/>
+  <path d="M145.4 334 L165.6 334 L-100 500 L-160 500Z" fill="#3d7a3a"/>
+  <path d="M165.6 334 L185.8 334 L-40 500 L-100 500Z" fill="#e2264d"/>
+  <path d="M185.8 334 L205.9 334 L20 500 L-40 500Z" fill="#3d7a3a"/>
+  <path d="M205.9 334 L226.1 334 L80 500 L20 500Z" fill="#f7a8c4"/>
+  <path d="M226.1 334 L246.2 334 L140 500 L80 500Z" fill="#3d7a3a"/>
+  <path d="M246.2 334 L266.4 334 L200 500 L140 500Z" fill="#ffffff"/>
+  <path d="M266.4 334 L286.6 334 L260 500 L200 500Z" fill="#3d7a3a"/>
+  <path d="M286.6 334 L306.7 334 L320 500 L260 500Z" fill="#ff7a59"/>
+  <path d="M306.7 334 L326.9 334 L380 500 L320 500Z" fill="#3d7a3a"/>
+  <path d="M326.9 334 L347.0 334 L440 500 L380 500Z" fill="#c2185b"/>
+  <path d="M347.0 334 L367.2 334 L500 500 L440 500Z" fill="#3d7a3a"/>
+  <path d="M367.2 334 L387.4 334 L560 500 L500 500Z" fill="#e2264d"/>
+  <path d="M387.4 334 L407.5 334 L620 500 L560 500Z" fill="#3d7a3a"/>
+  <path d="M407.5 334 L427.7 334 L680 500 L620 500Z" fill="#f7a8c4"/>
+  <path d="M427.7 334 L447.8 334 L740 500 L680 500Z" fill="#3d7a3a"/>
+  <path d="M447.8 334 L468.0 334 L800 500 L740 500Z" fill="#ffffff"/>
+  <path d="M468.0 334 L488.2 334 L860 500 L800 500Z" fill="#3d7a3a"/>
+  <path d="M488.2 334 L508.3 334 L920 500 L860 500Z" fill="#ff7a59"/>
+  <path d="M508.3 334 L528.5 334 L980 500 L920 500Z" fill="#3d7a3a"/>
+  <path d="M528.5 334 L548.6 334 L1040 500 L980 500Z" fill="#c2185b"/>
+  <path d="M548.6 334 L568.8 334 L1100 500 L1040 500Z" fill="#3d7a3a"/>
+  <path d="M568.8 334 L589.0 334 L1160 500 L1100 500Z" fill="#e2264d"/>
+  <path d="M589.0 334 L609.1 334 L1220 500 L1160 500Z" fill="#3d7a3a"/>
+  <path d="M609.1 334 L629.3 334 L1280 500 L1220 500Z" fill="#f7a8c4"/>
+ </g>
+ <rect x="96" y="334" width="408" height="80" fill="url(#haze)"/>
+
+ <!-- foreground blooms -->
+ <g transform="translate(122 350) scale(1.1)"><path d="M0 0 C-1 12 1 24 0 36" stroke="#2f6b2c" stroke-width="2.4" fill="none"/><path d="M0 30 C-10 24 -14 14 -12 6 C-6 12 -2 20 0 30Z" fill="#3f8a3a"/><path d="M-8 -14 C-9 -4 -5 2 0 2 C5 2 9 -4 8 -14 L4 -8 L0 -16 L-4 -8Z" fill="#e2264d"/></g><g transform="translate(140 360) scale(1.25)"><path d="M0 0 C-1 12 1 24 0 36" stroke="#2f6b2c" stroke-width="2.4" fill="none"/><path d="M0 30 C-10 24 -14 14 -12 6 C-6 12 -2 20 0 30Z" fill="#3f8a3a"/><path d="M-8 -14 C-9 -4 -5 2 0 2 C5 2 9 -4 8 -14 L4 -8 L0 -16 L-4 -8Z" fill="#f7a8c4"/></g><g transform="translate(108 368) scale(1.2)"><path d="M0 0 C-1 12 1 24 0 36" stroke="#2f6b2c" stroke-width="2.4" fill="none"/><path d="M0 30 C-10 24 -14 14 -12 6 C-6 12 -2 20 0 30Z" fill="#3f8a3a"/><path d="M-8 -14 C-9 -4 -5 2 0 2 C5 2 9 -4 8 -14 L4 -8 L0 -16 L-4 -8Z" fill="#ff7a59"/></g><g transform="translate(470 352) scale(1.1)"><path d="M0 0 C-1 12 1 24 0 36" stroke="#2f6b2c" stroke-width="2.4" fill="none"/><path d="M0 30 C-10 24 -14 14 -12 6 C-6 12 -2 20 0 30Z" fill="#3f8a3a"/><path d="M-8 -14 C-9 -4 -5 2 0 2 C5 2 9 -4 8 -14 L4 -8 L0 -16 L-4 -8Z" fill="#f7a8c4"/></g><g transform="translate(488 364) scale(1.25)"><path d="M0 0 C-1 12 1 24 0 36" stroke="#2f6b2c" stroke-width="2.4" fill="none"/><path d="M0 30 C-10 24 -14 14 -12 6 C-6 12 -2 20 0 30Z" fill="#3f8a3a"/><path d="M-8 -14 C-9 -4 -5 2 0 2 C5 2 9 -4 8 -14 L4 -8 L0 -16 L-4 -8Z" fill="#e2264d"/></g><g transform="translate(455 370) scale(1.2)"><path d="M0 0 C-1 12 1 24 0 36" stroke="#2f6b2c" stroke-width="2.4" fill="none"/><path d="M0 30 C-10 24 -14 14 -12 6 C-6 12 -2 20 0 30Z" fill="#3f8a3a"/><path d="M-8 -14 C-9 -4 -5 2 0 2 C5 2 9 -4 8 -14 L4 -8 L0 -16 L-4 -8Z" fill="#ffffff"/></g>
+
+ <!-- a flower-loaded AKE with a valentine on the side -->
+ <g transform="translate(404 364)">
+  <path d="M-22 -24 L18 -24 L26 -15 L26 12 L-22 12Z" fill="url(#uld)" stroke="#6c7480" stroke-width="1.6"/>
+  <path d="M-18 -24 C-14 -34 -6 -32 -4 -24 M-2 -24 C2 -36 10 -34 12 -24 M8 -24 C14 -32 22 -30 22 -20" fill="none" stroke="#3f8a3a" stroke-width="2"/>
+  <circle cx="-14" cy="-31" r="4.5" fill="#e2264d"/><circle cx="-4" cy="-34" r="5" fill="#f7a8c4"/><circle cx="7" cy="-35" r="4.5" fill="#e2264d"/><circle cx="18" cy="-30" r="4.2" fill="#ff7a59"/>
+  <path transform="translate(2 -6) scale(.5)" d="M0 26 C-30 6 -34 -14 -22 -22 C-12 -28 -3 -22 0 -14 C3 -22 12 -28 22 -22 C34 -14 30 6 0 26Z" fill="#e2264d"/>
+  <text x="-19" y="9" font-family="Arial Black,Arial,sans-serif" font-size="6.5" fill="#3a3f47">AKE</text>
+ </g>
+
+ <!-- the PAC freighter, heading out with the bloom -->
+ <g transform="translate(330 196) rotate(-6) scale(-.56 .56)" fill="#d7262f" stroke="#7a0f16" stroke-width="2">
+  <path d="M-120 0 C-110 -11 90 -11 112 -4 C124 0 124 4 112 6 C90 12 -110 12 -120 0Z"/>
+  <path d="M-10 -4 L-58 -62 L-38 -62 L28 -4Z"/><path d="M-10 6 L-40 52 L-24 52 L24 6Z"/>
+  <path d="M-110 -2 L-128 -36 L-116 -36 L-92 -4Z"/>
+  <rect x="-40" y="10" width="14" height="10" rx="5"/><rect x="-6" y="11" width="14" height="10" rx="5"/>
+  <circle cx="96" cy="-2" r="2.6" fill="#ffd34d" stroke="none"/>
+ </g>
+ <!-- contrail that curls into a heart -->
+ <path d="M398 182 C410 186 420 194 434 206 C420 196 414 184 422 179 C428 176 433 180 434 185 C435 180 440 176 446 179 C454 184 448 196 434 206 C446 202 462 198 478 196" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" opacity=".7"/>
+</g>
+<circle cx="300" cy="300" r="196" fill="none" stroke="#14181f" stroke-width="4"/>
+
+<text font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="30" letter-spacing="4" fill="url(#gold)"><textPath href="#top" startOffset="50%" text-anchor="middle">OPERATION VALENTINE BLOOM</textPath></text>
+<text font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="27" letter-spacing="6" fill="#ffd970"><textPath href="#bot" startOffset="50%" text-anchor="middle" dominant-baseline="middle">KMIA · EHAM</textPath></text>
+<g fill="url(#gold)"><path id="s" d="M0 -11 L3 -3 L11 -3 L5 2 L7 10 L0 5 L-7 10 L-5 2 L-11 -3 L-3 -3Z" transform="translate(70 318)"/><use href="#s" transform="translate(460 0)"/></g>
+<g transform="translate(300 418)">
+ <path d="M-150 -24 L-170 0 L-150 24 L150 24 L170 0 L150 -24Z" fill="#c8202e" stroke="url(#gold)" stroke-width="5"/>
+ <text y="9" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="24" letter-spacing="3" fill="#fff" text-anchor="middle">PAC · FEB 2027</text>
+</g>
+</svg>
