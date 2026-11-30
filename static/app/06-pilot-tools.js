@@ -38,19 +38,15 @@ async function loadDownloads() {
         <div class="dl-row"><div><b>KCVG station guide</b><p>Cincinnati in detail: runways, frequencies, cargo ramps, procedures and PAC's stands.</p></div><div class="dl-actions"><button class="btn ghost small" type="button" data-station="KCVG">Open to print</button></div></div>
         <div class="dl-row"><div><b>Unicom cheat sheet (no ATC online)</b><p>What to do and exactly what to say on VATSIM or IVAO Unicom 122.800 when there's no controller — phase by phase, with copy-paste text calls.</p></div><div class="dl-actions"><a class="btn ghost small" href="/unicom" target="_blank" rel="noopener">VATSIM / combined</a><a class="btn ghost small" href="/unicom/ivao" target="_blank" rel="noopener">IVAO</a><a class="btn small" href="/unicom/flight" target="_blank" rel="noopener">⚡ Generate for a flight</a></div></div>` : ""}</section>`).join("")}
     <section class="dl-sec"><h2>SimBrief airframes</h2>
-      <p class="muted" style="margin:0 0 10px">Set up a SimBrief airframe for each PAC aircraft so your plans use PAC's weights. Prefer your own (different engines, weights or equipment)? Paste its Internal ID under <b>My SimBrief airframe</b> and PAC's Generate OFP button will plan with it, as long as it's the same aircraft type. Where there's a ready-made PAC airframe, press <b>Add PAC's airframe to SimBrief</b>. Otherwise, in SimBrief: Account › Airframes › New airframe, choose the type and enter the values below. Plans made with PAC's Generate OFP button already use PAC's airframes.</p>
+      <p class="muted" style="margin:0 0 10px">PAC's weights for each aircraft, to set up a SimBrief airframe. Where there's a ready-made PAC airframe, press <b>Add PAC's airframe to SimBrief</b>. Otherwise, in SimBrief: Account › Airframes › New airframe, choose the type and enter the values below. On a freighter, set <b>Max Cargo Weight</b> to the max payload (max zero fuel weight minus empty weight), or SimBrief trims your cargo.${S.me ? ` Flying your own airframe? Paste its Internal ID on <a href="#profile" data-sb-setup>My SimBrief setup</a>, on your profile, which also checks every plan you import.` : ""}</p>
       <div class="sb-grid">${d.simbrief.map(x => `<div class="sb-card"><div class="sb-top"><b>${esc(x.name)}</b><span class="tag dark">${esc(x.simbrief_type)}</span></div>
         <dl><dt>Empty (OEW)</dt><dd>${fmt(x.oew_lbs)} lb</dd><dt>Max zero fuel</dt><dd>${fmt(x.mzfw_lbs)} lb</dd><dt>Max takeoff</dt><dd>${fmt(x.mtow_lbs)} lb</dd>
           <dt>Max landing</dt><dd>${fmt(x.mlw_lbs)} lb</dd><dt>Max payload</dt><dd>${fmt(x.max_payload_lbs)} lb</dd><dt>Callsign</dt><dd>${esc(x.airline)} / ${esc(x.callsign)}</dd></dl>
         <small class="muted">${x.registrations.length ? `PAC tails: ${x.registrations.slice(0, 6).map(esc).join(", ")}${x.registrations.length > 6 ? "…" : ""}` : "No PAC tails yet"}</small>
         ${x.simbrief_airframe ? `<a class="btn small" href="https://dispatch.simbrief.com/airframes/share/${encodeURIComponent(x.simbrief_airframe)}" target="_blank" rel="noopener" title="Adds PAC's ready-made airframe to your SimBrief fleet">Add PAC's airframe to SimBrief ↗</a>` : ""}
         <a class="btn ghost small" href="/api/downloads/simbrief/${encodeURIComponent(x.code)}.txt">Download sheet</a>
-        ${S.me ? (() => { const sims = ["MSFS", "X-Plane"].filter(z => fliesIn(x.code, z)), mine = myAirframes(x.code);
-          return `<div class="sb-mine" data-sb-type="${esc(x.code)}"><b style="font-size:13px">My SimBrief airframe <span class="muted" style="font-weight:400">(optional, must be a ${esc(x.icao)})</span></b>
-            ${sims.map(z => `<label>${sims.length > 1 ? esc(z) : `<span class="sr-only">${esc(z)}</span>`}<input data-sb-sim="${z}" value="${esc(mine[z] || "")}" placeholder="Internal ID, e.g. 277074_1793915409207" autocomplete="off"></label>`).join("")}
-            <div class="row"><button class="btn small" type="button" data-sb-save>Save</button>${Object.keys(mine).length ? `<button class="btn ghost small" type="button" data-sb-clear>Use PAC's</button>` : ""}</div>
-            <small class="muted">Plans use: ${sims.map(z => `${sims.length > 1 ? esc(z) + " " : ""}<b>${mine[z] ? "your airframe" : x.simbrief_airframe ? "PAC's airframe" : `SimBrief's standard ${esc(x.simbrief_type)}`}</b>`).join(" · ")}</small>
-            ${sims.length > 1 ? `<small class="muted">Fly this type in both sims with different add-ons? Save one for each, then pick the sim when you generate the OFP.</small>` : ""}</div>`; })() : ""}</div>`).join("")}</div></section>
+        ${S.me ? (() => { const mine = Object.values(myAirframes(x.code)).filter(Boolean).length;
+          return `<small class="muted">Your plans use: <b>${mine ? "your own airframe" : x.simbrief_airframe ? "PAC's airframe" : `SimBrief's standard ${esc(x.simbrief_type)}`}</b></small>`; })() : ""}</div>`).join("")}</div></section>
     ${staff ? `<section class="dl-sec dl-upload"><h2>Upload a file <span class="tag grey">Staff</span></h2>
       <form id="dlForm" class="dl-form">
         <div class="field"><label for="dlFile">File (zip, pdf, image, text; up to 2 GB)</label><input id="dlFile" name="file" type="file" required></div>
@@ -73,6 +69,7 @@ async function loadDownloads() {
     xhr.onerror = () => { $("#acarsUpMsg").textContent = ""; toast("Upload failed."); };
     xhr.open("POST", "/api/staff/acars/build"); xhr.send(fd);
   };
+  root.querySelectorAll("[data-sb-setup]").forEach(a => a.onclick = e => { e.preventDefault(); openSbSetup(); });
   document.querySelectorAll("[data-sb-type]").forEach(box => {
     const save = async v => {
       try {

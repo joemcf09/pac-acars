@@ -416,6 +416,10 @@ def parse_ofp(raw: dict) -> dict:
         "payload_lbs": round(num(wts.get("payload")) * k), "cargo_lbs": round(num(wts.get("cargo")) * k),
         "zfw_lbs": round(num(wts.get("est_zfw")) * k), "tow_lbs": round(num(wts.get("est_tow")) * k),
         "ldw_lbs": round(num(wts.get("est_ldw")) * k),
+        # the SimBrief airframe's own limits, as printed in the OFP: how PAC tells a cargo cap from a load that won't fit
+        "oew_lbs": round(num(wts.get("oew")) * k), "max_zfw_lbs": round(num(wts.get("max_zfw")) * k),
+        "max_tow_lbs": round(num(wts.get("max_tow")) * k), "max_ldw_lbs": round(num(wts.get("max_ldw")) * k),
+        "airframe_id": str(ac.get("internal_id") or "") if AIRFRAME_ID_RE.fullmatch(str(ac.get("internal_id") or "")) else "",
         "est_block_min": round(num(times.get("est_block")) / 60), "est_enroute_min": round(num(times.get("est_time_enroute")) / 60),
         "route_points": route_pts,
         "prefile": ofp_prefile(raw),
@@ -1703,6 +1707,40 @@ def save_my_airframe():
     return jsonify({"ok": True, "simbrief_airframes": mine})
 
 
+@app.get("/api/my/simbrief-setup")
+def my_simbrief_setup():
+    """My SimBrief setup on the pilot's profile: each type they fly or have set up, the airframe their plans use, and
+    what their latest imported plan showed about it (see airframe_check)."""
+    pid = va.current_pilot_id()
+    if not pid:
+        return jsonify({"error": "Sign in to see your SimBrief setup."}), 401
+    with db() as con:
+        _, prefs = _pilot_prefs(pid, con)
+        flown = {r["aircraft"]: r["n"] for r in con.execute(
+            "SELECT aircraft, COUNT(*) n FROM pireps WHERE pilot_id=? AND demo=0 GROUP BY aircraft", (pid,))}
+    mine = prefs.get("simbrief_airframes") if isinstance(prefs.get("simbrief_airframes"), dict) else {}
+    mine = {k: _airframe_map(v) for k, v in mine.items()}
+    checks = prefs.get("airframe_checks") if isinstance(prefs.get("airframe_checks"), dict) else {}
+    booking = load_booking() or {}
+    codes = [c for c in FLEET if c in flown or c in mine or c in checks or c == booking.get("aircraft")]
+    rows = []
+    for c in codes:
+        ac, sheet = FLEET[c], va.simbrief_sheet(c) or {}
+        chk = checks.get(c)
+        saved = mine.get(c) or {}
+        if chk and chk.get("airframe_id") and saved and chk["airframe_id"] not in saved.values():
+            chk = dict(chk, stale=True)      # planned with an airframe they've since replaced: check it again
+        rows.append({"code": c, "name": ac["name"], "icao": ac.get("icao"), "flights": flown.get(c, 0), "retired": bool(ac.get("retired")),
+                     "sims": [z for z in SIMS if z in (ac.get("sim") or "MSFS")], "airframes": saved,
+                     "pac_airframe": ac.get("simbrief_airframe") or "", "simbrief_type": ac.get("simbrief_type") or ac.get("icao"),
+                     "spec": {k: sheet.get(k) for k in ("oew_lbs", "mzfw_lbs", "max_payload_lbs")}, "check": chk})
+    order = {"capped": 0, "heavy": 1, "short": 2}
+    rows.sort(key=lambda r: (order.get((r["check"] or {}).get("status"), 3), -r["flights"], r["name"]))
+    ps = pilot_settings(pid=pid)
+    return jsonify({"simbrief": {"username": ps.get("simbrief_username") or "", "userid": ps.get("simbrief_userid") or ""},
+                    "rows": rows, "types": [{"code": c, "name": a["name"]} for c, a in FLEET.items() if not a.get("retired") and c not in codes]})
+
+
 @app.post("/api/settings")
 def save_settings():
     """A pilot's own settings go on their pilot record. The airline's settings (rules, economics, the founder's
@@ -1793,8 +1831,69 @@ def import_ofp():
             match = next((a for a in mission.get("aircraft") or [] if FLEET.get(a) and ofp["aircraft_icao"] in (FLEET[a]["icao"], FLEET[a]["simbrief_type"])), None)
             if match:
                 ac_code = match
-    errors, warnings = validate_ofp(ofp, fit_mission(mission, ac_code), ac_code)
+    fitted = fit_mission(mission, ac_code)
+    errors, warnings = validate_ofp(ofp, fitted, ac_code)
+    check = airframe_check(ofp, fitted, ac_code)
+    if check:
+        ofp["airframe_check"] = check
+        if check["status"] in ("capped", "heavy"):    # the OFP card explains these in full, with the fix
+            warnings = [w for w in warnings if not w.startswith("OFP payload ")]
+        if not errors:
+            remember_airframe_check(ac_code, check, ofp, body.get("sim"))
     return jsonify({"ofp": ofp, "errors": errors, "warnings": warnings, "aircraft": ac_code})
+
+
+def airframe_check(ofp, mission, code):
+    """Did this OFP carry the load sheet's cargo, and if not, why? SimBrief quietly trims freight to the airframe's
+    Max Cargo Weight, which airframes built from a passenger template set far below what a freighter carries (a 737-800
+    template stops at 39,985 lb, about 11,000 lb short). The OFP prints the airframe's zero fuel weight limit, so:
+      ok      the load went through (within 2% or 200 lb)
+      capped  short, yet the aircraft still had room under its max ZFW: the airframe's cargo limit stopped it
+      heavy   short because the airframe reached its max ZFW (its empty weight or ZFW limit differs from PAC's)
+      short   short, and the OFP doesn't print the limits to say why
+    Returns None when there's nothing to check (no cargo asked for, or none planned)."""
+    ac = FLEET.get(code) or {}
+    want = int(mission.get("payload_lbs") or 0)
+    if ac.get("max_payload_lbs"):
+        want = min(want, int(ac["max_payload_lbs"]))
+    got = int(ofp.get("payload_lbs") or 0)
+    if want <= 0 or got <= 0:
+        return None
+    zfw, max_zfw, oew = int(ofp.get("zfw_lbs") or 0), int(ofp.get("max_zfw_lbs") or 0), int(ofp.get("oew_lbs") or 0)
+    out = {"requested": want, "carried": got, "short": max(want - got, 0), "zfw": zfw, "max_zfw": max_zfw, "oew": oew,
+           "room": None, "suggest_max_cargo": None, "reg": ofp.get("registration") or "", "airframe_id": ofp.get("airframe_id") or ""}
+    if want - got <= max(200, want * 0.02):
+        out["status"] = "ok"
+        return out
+    if not (zfw and max_zfw):
+        out["status"] = "short"
+        return out
+    out["room"] = max_zfw - zfw
+    if out["room"] >= 1000:
+        out["status"] = "capped"
+        out["suggest_max_cargo"] = max(max_zfw - oew, want) if oew and max_zfw > oew else want
+    else:
+        out["status"] = "heavy"
+    return out
+
+
+def remember_airframe_check(code, check, ofp, sim=None):
+    """Keep the latest check per type on the pilot's record, for My SimBrief setup on their profile."""
+    pid = va.current_pilot_id()
+    if not pid or code not in FLEET:
+        return
+    rec = dict(check, at=int(time.time()), sim=sim if sim in SIMS else "",
+               route=f"{(ofp.get('origin') or {}).get('icao', '')}-{(ofp.get('destination') or {}).get('icao', '')}",
+               name=str(ofp.get("aircraft_name") or "")[:60])
+    try:
+        with db() as con:
+            _, prefs = _pilot_prefs(pid, con)
+            checks = prefs.get("airframe_checks") if isinstance(prefs.get("airframe_checks"), dict) else {}
+            checks[code] = rec
+            prefs["airframe_checks"] = checks
+            con.execute("UPDATE pilots SET prefs=? WHERE id=?", (json.dumps(prefs), pid))
+    except Exception:
+        pass      # a missed check is only a missed hint on the profile; never fail the import for it
 
 
 @app.post("/api/booking")
