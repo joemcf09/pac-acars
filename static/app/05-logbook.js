@@ -17,7 +17,7 @@ async function loadLogbook() {
   $("#lbBody").innerHTML = pireps.map(p => `<tr data-id="${p.id}">
     <td>${new Date(p.filed_at * 1000).toISOString().substr(0, 10)}</td><td><b>${esc(p.flight_number)}</b></td><td>${esc(p.mission_title)}</td>
     <td>${p.dep} – ${p.arr}</td><td>${esc(S.fleet[p.aircraft]?.icao || p.aircraft)}${divOf(p.aircraft) ? `<br><small class="muted">${esc(divShort(divOf(p.aircraft)))}</small>` : ""}</td><td>${hm(p.block_min)}</td>
-    <td>${p.landing_rate ?? "–"} fpm</td><td>${fmt(p.fuel_used_lbs)} lb</td><td>${p.source === "Manual" ? "Unscored · Manual" : `${p.score} (${p.grade})`}</td>
+    <td>${headlineG() && p.landing_g != null ? `${Number(p.landing_g).toFixed(2)} G <small class="muted">${p.landing_rate ?? "–"} fpm</small>` : `${p.landing_rate ?? "–"} fpm`}</td><td>${fmt(p.fuel_used_lbs)} lb</td><td>${p.source === "Manual" ? "Unscored · Manual" : `${p.score} (${p.grade})`}</td>
     <td><span class="badge b-${p.status.split(" ")[0]} ${p.status.includes("late") ? "late" : ""}">${esc(p.status)}</span>${p.demo ? '<span class="badge b-demo">Demo</span>' : ""}${p.checkride_result ? `<span class="tag ${p.checkride_result.passed ? "green" : ""} lb-ck" title="${esc(p.checkride_result.passed ? "All checkride standards met" : "Reason: " + p.checkride_result.reasons.join(", "))}">${p.checkride_result.kind === "type" ? esc(p.checkride_result.family || "Type") : "Line"} checkride ${p.checkride_result.passed ? "passed" : "not passed"}</span>` : ""}</td>
     <td>${p.demo ? "–" : `<span class="tag ${p.review_status === "Accepted" ? "green" : p.review_status === "Pending" ? "amber" : ""}" style="margin:0">${esc(p.review_status || "Accepted")}</span>`}</td>
     <td>${fmt(p.points)}</td></tr>`).join("")

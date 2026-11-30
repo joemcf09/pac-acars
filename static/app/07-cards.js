@@ -942,7 +942,8 @@ function bindTakeoffCard(id, c) {
   const cv = document.getElementById(id); if (!cv) return;
   drawTakeoffCard(cv, c);
   const dc = document.querySelector(`[data-dc-card="${id}"]`);
-  if (dc) dc.onclick = () => shareToDiscord(cv, `🛬 ${c.flight} ${c.dep}–${c.arr} · ${c.rate ?? "–"} fpm · grade ${c.grade}`, `${c.flight}-${c.dep}-${c.arr}-landing.png`, dc);
+  const lp = landingPair(c.rate, c.g);
+  if (dc) dc.onclick = () => shareToDiscord(cv, `🛬 ${c.flight} ${c.dep}–${c.arr} · ${lp.big}${lp.small ? ` (${lp.small})` : ""} · grade ${c.grade}`, `${c.flight}-${c.dep}-${c.arr}-landing.png`, dc);
   document.querySelector(`[data-dl-card="${id}"]`).onclick = () => cv.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `${c.flight}-${c.dep}-takeoff.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }, "image/png");
 }
 function integrityNote(integ) {
@@ -957,6 +958,16 @@ function integrityNote(integ) {
 function loadImg(src) { return new Promise(res => { if (!src) return res(null); const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
 const RATE_ZONES = [[100, "#4BD07F", "BUTTER"], [250, "#A6E05A", "SMOOTH"], [400, "#FFC845", "FIRM"], [600, "#FF8A3D", "HEAVY"], [1000, "#FF4D4D", "HARD"]];
 function rateVerdict(r) { if (r == null) return "–"; const a = Math.abs(r); return (RATE_ZONES.find(z => a <= z[0]) || RATE_ZONES[4])[2]; }
+/* Landing headline (thunder175): each pilot picks FPM or G in Settings; both are always shown, the chosen one big. */
+const G_ZONES = [[1.3, "#4BD07F", "SMOOTH"], [1.6, "#A6E05A", "FIRM"], [2.0, "#FFC845", "HARD"], [2.5, "#FF4D4D", "VERY HARD"], [9, "#FF4D4D", "INSPECTION"]];
+function gVerdict(g) { if (g == null || g === "") return "–"; return (G_ZONES.find(z => Number(g) < z[0]) || G_ZONES[4])[2]; }
+function gColor(g) { return g == null ? "inherit" : (G_ZONES.find(z => Number(g) < z[0]) || G_ZONES[4])[1]; }
+function headlineG(pilotPref) { return (pilotPref ?? S.settings?.landing_headline) === "g"; }
+function landingPair(rate, g, pref) {   // {big, small, verdict} as text, in the pilot's order
+  const f = rate != null ? `${rate} fpm` : null, gg = g != null && g !== "" ? `${Number(g).toFixed(2)} G` : null;
+  return headlineG(pref) && gg ? { big: gg, small: f, verdict: gVerdict(g), color: gColor(g), g: true }
+    : { big: f || "–", small: gg, verdict: rateVerdict(rate), color: (RATE_ZONES.find(z => Math.abs(rate ?? 9999) <= z[0]) || RATE_ZONES[4])[1], g: false };
+}
 function sideText(ft) { return ft == null ? "–" : Math.abs(ft) < 1 ? "On centerline" : `${fmt(Math.abs(ft))} ft ${ft > 0 ? "right" : "left"}`; }
 
 async function drawLandingCard(canvas, c) {
@@ -989,25 +1000,27 @@ async function drawLandingCard(canvas, c) {
   x.fillStyle = "#C80000"; x.fillRect(0, PH, W, 108);
   x.fillStyle = "#fff"; x.font = F(800, 70); x.fillText(`${c.dep}  →  ${c.arr}`, 52, PH + 80);
   if (la.runway) { x.textAlign = "right"; x.font = F(700, 40); x.fillText(`RWY ${la.runway}`, W - 52, PH + 72); x.textAlign = "left"; }
-  // gauge
-  const cx = 300, cy = 1030, R = 210, max = 1000;
-  const ang = v => Math.PI + Math.min(Math.abs(v), max) / max * Math.PI;
-  let from = 0;
-  RATE_ZONES.forEach(([lim, col]) => { x.beginPath(); x.strokeStyle = col; x.lineWidth = 34; x.arc(cx, cy, R, ang(from) + .01, ang(lim) - .01); x.stroke(); from = lim; });
+  // gauge: vertical speed (0-1,000 fpm) or, for a pilot who leads with G, G (1.0-2.5)
+  const useG = headlineG() && c.g != null;
+  const cx = 300, cy = 1030, R = 210, max = useG ? 1.5 : 1000;
+  const ang = v => Math.PI + Math.min(Math.max(0, useG ? v - 1 : Math.abs(v)), max) / max * Math.PI;
+  let from = useG ? 1 : 0;
+  (useG ? G_ZONES.slice(0, 4).map(z => [z[0], z[1]]) : RATE_ZONES).forEach(([lim, col]) => { x.beginPath(); x.strokeStyle = col; x.lineWidth = 34; x.arc(cx, cy, R, ang(from) + .01, ang(lim) - .01); x.stroke(); from = lim; });
   x.fillStyle = "rgba(255,255,255,.5)"; x.font = F(600, 22); x.textAlign = "center";
-  [0, 250, 500, 750, 1000].forEach(v => { const a = ang(v); x.fillText(String(v), cx + Math.cos(a) * (R - 58), cy + Math.sin(a) * (R - 58) + 8); });
-  if (c.rate != null) {
-    const a = ang(c.rate);
+  (useG ? [1, 1.3, 1.6, 2, 2.5] : [0, 250, 500, 750, 1000]).forEach(v => { const a = ang(v); x.fillText(useG ? v.toFixed(1) : String(v), cx + Math.cos(a) * (R - 58), cy + Math.sin(a) * (R - 58) + 8); });
+  const needle = useG ? Number(c.g) : c.rate;
+  if (needle != null) {
+    const a = ang(needle);
     x.strokeStyle = "#fff"; x.lineWidth = 10; x.lineCap = "round";
     x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * (R - 18), cy + Math.sin(a) * (R - 18)); x.stroke();
     x.fillStyle = "#fff"; x.beginPath(); x.arc(cx, cy, 16, 0, Math.PI * 2); x.fill();
   }
-  x.fillStyle = "#fff"; x.font = F(800, 92); x.fillText(c.rate != null ? String(c.rate) : "–", cx, cy + 98);
-  x.fillStyle = (RATE_ZONES.find(z => Math.abs(c.rate ?? 9999) <= z[0]) || RATE_ZONES[4])[1];
-  x.font = F(700, 30); x.fillText(`FPM  ·  ${rateVerdict(c.rate)}`, cx, cy + 142);
+  x.fillStyle = "#fff"; x.font = F(800, 92); x.fillText(useG ? Number(c.g).toFixed(2) : (c.rate != null ? String(c.rate) : "–"), cx, cy + 98);
+  x.fillStyle = useG ? gColor(c.g) : (RATE_ZONES.find(z => Math.abs(c.rate ?? 9999) <= z[0]) || RATE_ZONES[4])[1];
+  x.font = F(700, 30); x.fillText(useG ? `G  ·  ${gVerdict(c.g)}` : `FPM  ·  ${rateVerdict(c.rate)}`, cx, cy + 142);
   // stats column
   x.textAlign = "left";
-  const stats = [["LANDING LOAD", c.g != null ? `${Number(c.g).toFixed(2)} G` : "–"],
+  const stats = [useG ? ["VERTICAL SPEED", c.rate != null ? `${c.rate} fpm` : "–"] : ["LANDING LOAD", c.g != null ? `${Number(c.g).toFixed(2)} G` : "–"],
     ["TOUCHDOWN", la.touchdown_ft != null ? `${fmt(la.touchdown_ft)} ft` : "–"],
     ["CENTERLINE", la.centerline_ft != null ? sideText(la.centerline_ft).replace(" right", " R").replace(" left", " L") : "–"],
     ["FLOAT", la.float_s != null ? `${la.float_s} s` : "–"]];

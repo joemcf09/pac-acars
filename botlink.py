@@ -66,8 +66,15 @@ def emit(kind, data):
 
 
 def _pilot(con, pid):
-    r = con.execute("SELECT id, name, discord_id, rank_seen, staff FROM pilots WHERE id=?", (pid,)).fetchone()
-    return dict(r) if r else {"id": pid, "name": pid}
+    r = con.execute("SELECT id, name, discord_id, rank_seen, staff, prefs FROM pilots WHERE id=?", (pid,)).fetchone()
+    if not r:
+        return {"id": pid, "name": pid}
+    d = dict(r)
+    try:
+        d["landing_headline"] = (json.loads(d.pop("prefs") or "{}") or {}).get("landing_headline") or "fpm"
+    except (ValueError, TypeError):
+        d["landing_headline"] = "fpm"
+    return d
 
 
 def pirep_accepted(pirep_id):
@@ -95,7 +102,8 @@ def pirep_accepted(pirep_id):
     emit("pirep", {"pirep_id": r["id"], "flight": r["flight_number"], "dep": r["dep"], "arr": r["arr"],
                    "aircraft": ac.get("icao") or r["aircraft"], "aircraft_name": ac.get("name", ""),
                    "mission": r["mission_title"], "pilot_id": p["id"], "pilot": p["name"], "discord_id": p.get("discord_id"),
-                   "block_min": r["block_min"], "landing_rate": r["landing_rate"], "score": r["score"], "grade": r["grade"],
+                   "block_min": r["block_min"], "landing_rate": r["landing_rate"], "landing_g": r["landing_g"],
+                   "landing_headline": p.get("landing_headline", "fpm"), "score": r["score"], "grade": r["grade"],
                    "status": r["status"], "points": r["points"], "cargo_lbs": r["cargo_lbs"] if "cargo_lbs" in r.keys() else None})
     check_promotion(r["pilot_id"])
 

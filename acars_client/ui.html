@@ -513,6 +513,10 @@ let lastOfpKey = "";
 
 /* ---------------- landing card ---------------- */
 const VERDICT = r => r == null ? "" : r >= -100 ? "BUTTER" : r >= -250 ? "SMOOTH" : r >= -400 ? "FIRM" : r >= -600 ? "HEAVY" : "HARD";
+/* 1.4: the pilot's landing headline (website Settings): "g" puts G big and FPM small; grades don't change */
+const G_VERDICT = g => g == null ? "" : g < 1.3 ? "SMOOTH" : g < 1.6 ? "FIRM" : g < 2.0 ? "HARD" : g < 2.5 ? "VERY HARD" : "INSPECTION";
+const GCOL = g => g == null ? "var(--strong)" : g < 1.3 ? "var(--v-good)" : g < 1.6 ? "var(--v-ok)" : g < 2.0 ? "var(--v-firm)" : "var(--v-bad)";
+const headlineG = () => (S.hello?.settings?.landing_headline || S.config?.landing_headline) === "g";
 const VCOL = r => r == null ? "var(--strong)" : r >= -100 ? "var(--v-good)" : r >= -250 ? "var(--v-ok)" : r >= -400 ? "var(--v-firm)" : r >= -600 ? "var(--v-hard)" : "var(--v-bad)";
 function landingCard(d) {
   if (!d) return "";
@@ -832,7 +836,10 @@ async function updLater() { updForced = false; try { await api("/api/update/late
 /* ---------------- 1.1: landing debrief ---------------- */
 function debriefHtml(d, big) {
   const side = ft => ft == null ? "–" : Math.abs(ft) < 1 ? "on CL" : `${fmt(Math.abs(ft))} ft ${ft > 0 ? "R" : "L"}`;
-  return `<div class="dbf"><div class="top"><span class="rate" style="color:${VCOL(d.rate_fpm)}">${d.rate_fpm}</span><span class="verd" style="color:${VCOL(d.rate_fpm)}">FPM · ${VERDICT(d.rate_fpm)}</span>
+  const useG = headlineG() && d.g != null, gv = Number(d.g);
+  const head = useG ? `<span class="rate" style="color:${GCOL(gv)}">${gv.toFixed(2)}</span><span class="verd" style="color:${GCOL(gv)}">G · ${G_VERDICT(gv)}</span><span class="small" style="color:${VCOL(d.rate_fpm)}">${d.rate_fpm} fpm</span>`
+    : `<span class="rate" style="color:${VCOL(d.rate_fpm)}">${d.rate_fpm}</span><span class="verd" style="color:${VCOL(d.rate_fpm)}">FPM · ${VERDICT(d.rate_fpm)}</span>${d.g != null ? `<span class="small" style="color:${GCOL(gv)}">${gv.toFixed(2)} G</span>` : ""}`;
+  return `<div class="dbf"><div class="top">${head}
       <span class="pass ${d.ok ? "ok" : "no"}">${d.ok ? "CHECKRIDE STANDARD" : "BELOW STANDARD"}</span><span class="small muted" style="margin-left:auto">Landing ${d.n} · ${esc(d.z || "")}</span></div>
     <div class="facts"><span>Runway <b>${esc(d.runway ? `${d.airport} ${d.runway}` : "–")}</b></span><span>Touchdown <b>${d.touchdown_ft != null ? fmt(d.touchdown_ft) + " ft" : "–"}</b></span>
       <span>Centerline <b>${side(d.centerline_ft)}</b></span><span>Float <b>${d.float_s != null ? d.float_s + " s" : "–"}</b></span>

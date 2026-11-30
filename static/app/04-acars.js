@@ -463,8 +463,9 @@ function renderPirep() {
         <div><span>Block time</span><b>${hm(p.block_min)}</b></div>
         <div><span>Flight time</span><b>${hm(p.flight_min)}</b></div>
         <div><span>Planned block</span><b>${hm(p.target_block_min)}</b></div>
-        <div><span>Landing rate</span><b>${p.landing_rate ?? "–"} fpm</b></div>
-        <div><span>Landing load</span><b>${p.landing_g ?? "–"} G</b></div>
+        ${headlineG() && p.landing_g != null ? `<div><span>Landing load</span><b style="color:${gColor(p.landing_g)}">${p.landing_g} G · ${gVerdict(p.landing_g).toLowerCase()}</b></div>
+        <div><span>Landing rate</span><b>${p.landing_rate ?? "–"} fpm</b></div>` : `<div><span>Landing rate</span><b>${p.landing_rate ?? "–"} fpm</b></div>
+        <div><span>Landing load</span><b>${p.landing_g ?? "–"} G</b></div>`}
         <div><span>Fuel used</span><b>${fmt(p.fuel_used_lbs)} lb</b></div>
         <div><span>Trip burn / plan</span><b>${fmt(p.trip_burn_lbs)} / ${fmt(p.planned_trip_lbs)} lb</b></div>
         <div><span>Distance flown</span><b>${fmt(p.distance_nm)} nm</b></div>
