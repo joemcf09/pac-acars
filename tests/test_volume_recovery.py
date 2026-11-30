@@ -71,7 +71,14 @@ p2 = {"payload_lbs": next_booking["dispatch"]["totals"]["weight_lbs"], "block_mi
 actual = economics.flight_economics(p2, next_booking, A.FLEET, {}, 1000)
 without_recovery = dict(next_booking, dispatch={"shipments": []})
 full = economics.flight_economics(p2, without_recovery, A.FLEET, {}, 1000)
-assert actual["revenue"] < full["revenue"]
+# the recovery freight rides on top of the flight's own load (captaincrazy's idea), and isn't paid twice:
+# the flight earns for its own load only, the same as if it carried no recovery freight at all
+own = next_booking["dispatch"]["totals"]["weight_lbs"] - selected[0]["gross_weight_lbs"]
+assert abs(own - A.ROUTES["PAC2020"]["payload_lbs"]) <= 100, (own, A.ROUTES["PAC2020"]["payload_lbs"])
+paid_twice = economics.flight_economics(dict(p2, payload_lbs=own + 2 * selected[0]["gross_weight_lbs"]), without_recovery, A.FLEET, {}, 1000)
+assert actual["revenue"] == full["revenue"] and actual["revenue"] <= paid_twice["revenue"]
+p3 = dict(p2, payload_lbs=own // 2 + selected[0]["gross_weight_lbs"])   # a half-loaded flight: the prepaid part still doesn't count
+assert economics.flight_economics(p3, next_booking, A.FLEET, {}, 1000)["revenue"] < economics.flight_economics(p3, without_recovery, A.FLEET, {}, 1000)["revenue"]
 with A.db() as con:
     cargo_network.register_booking(con, next_booking, "PAC0001")
     cargo_network.record_flight(con, next_booking, {"arr": mission["destination"]["icao"],

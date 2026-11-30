@@ -79,5 +79,26 @@ for gw, on in sent.items():
     check(f"{gw}: every piece goes to the Bridge with its gateway and strip name",
           sorted(p["ref"] for p in got) == sorted(x["ref"] for x in on)
           and all(p["dest_name"] == group.GATEWAYS[gw]["strips"][p["dest"]] for p in got), (got, on))
+
+# the PAC pilot's report shows where the freight they flew into the gateway went
+print("Handed to PRA on the PAC flight report")
+with A.db() as con:
+    pid = con.execute("SELECT id FROM pireps WHERE arr='BIKF'").fetchone()["id"]
+    first = sent["BIKF"][0]
+    con.execute("""INSERT INTO bridge_pieces (id, pirep_id, ref, flight, dest, description, status, carrier_va, carrier_flight, delivered_at)
+                   VALUES (?,?,?,?,?,?,'delivered','PRA','PRA240','2026-11-20T12:00:00Z')""",
+                (f"PAC-{first['ref']}", pid, first["ref"], "X", first["dest"], first["desc"]))
+c = A.app.test_client()
+c.post("/api/auth/setup", json={"password": "Gateway-Test-1"})
+rep = c.get(f"/api/logbook/{pid}").json
+h = rep.get("handed_to_pra") or {}
+check("a flight into Keflavík lists every piece it brought for PRA", h.get("gateway") == "BIKF" and len(h.get("pieces", [])) == len(sent["BIKF"]), h)
+got = {x["ref"]: x for x in h.get("pieces", [])}
+check("a piece PRA delivered shows who flew it", got.get(first["ref"], {}).get("status") == "delivered" and got[first["ref"]]["carrier_flight"] == "PRA240", got)
+check("pieces not on the Bridge yet say so", all(x["status"] == "not_sent" for r_, x in got.items() if r_ != first["ref"]), got)
+with A.db() as con:
+    other = con.execute("SELECT id FROM pireps ORDER BY id LIMIT 1").fetchone()["id"]
+    con.execute("UPDATE pireps SET arr='KCVG' WHERE id=?", (other,))
+check("a flight that didn't end at a gateway has no such section", c.get(f"/api/logbook/{other}").json.get("handed_to_pra") is None)
 print("\nGATEWAY TESTS " + ("PASSED" if not failures else f"FAILED: {failures}"))
 sys.exit(1 if failures else 0)

@@ -970,6 +970,70 @@ def _ferry_job(rng, frame, used, con):
     return None
 
 
+BRING_HOME_BONUS = 250     # a stranded aircraft pays more than an ordinary ferry: it's earning nothing where it sits
+
+
+def stranded_airframes(con):
+    """Available PAC aircraft parked where no scheduled PAC flight for their type departs (N740PC at Basel after a
+    charter, say), and no open job leaves from there on that type either. Each comes with the nearest station that
+    does have flights for its type: [(frame, destination icao, nm)]."""
+    F = C["FLEET"]
+    departs = {}
+    for r in C["ROUTES"].values():
+        for t in r.get("aircraft") or []:
+            departs.setdefault(t, set()).add(r["origin"]["icao"])
+    leaving = set()
+    for (d_,) in con.execute("SELECT data FROM jobs WHERE status='open'"):
+        j = json.loads(d_)
+        for t in j.get("aircraft") or []:
+            leaving.add((j["origin"]["icao"], t))
+    out = []
+    for fr in [dict(r) for r in con.execute("SELECT reg, type, location FROM airframes WHERE status='Available' ORDER BY reg")]:
+        ac, here = F.get(fr["type"]), fr["location"]
+        if not ac or ac.get("retired") or here in departs.get(fr["type"], ()) or (here, fr["type"]) in leaving:
+            continue
+        o = C["airport_obj"](here)
+        if not o:
+            continue
+        best = None
+        for icao in departs.get(fr["type"], ()):
+            d = C["airport_obj"](icao)
+            if not d or (d.get("rwy_ft") or 99999) < (ac.get("min_rwy_ft") or 0):
+                continue
+            nm = C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"])
+            if best is None or nm < best[1]:
+                best = (icao, nm)
+        if best:
+            out.append((fr, best[0], best[1]))
+    return out
+
+
+def _bring_home_jobs(con, used, new=()):
+    """A "Bring it home" ferry for every stranded aircraft that doesn't already have one on the board: from where it
+    sits to the nearest station where PAC flies its type. Posted each day until someone flies it."""
+    F = C["FLEET"]
+    held = {j.get("fixed_airframe") for j in new}
+    for (d_,) in con.execute("SELECT data FROM jobs WHERE status IN ('open','booked')"):
+        held.add(json.loads(d_).get("fixed_airframe"))
+    jobs = []
+    for fr, dest, nm in stranded_airframes(con):
+        if fr["reg"] in held or len(jobs) >= 10:
+            continue
+        o, d, ac = C["airport_obj"](fr["location"]), C["airport_obj"](dest), F[fr["type"]]
+        far = nm > (ac.get("range_nm") or 9e9) * 0.95
+        jobs.append({"id": _next_job_id(con, used), "title": f"Bring {fr['reg']} home: {o['icao']} to {d.get('city') or dest}",
+                     "category": "Ferry", "priority": "High", "job": True, "job_kind": "ferry", "bring_home": True,
+                     "origin": o, "destination": d, "aircraft": [fr["type"]], "suggested_airframe": fr["reg"], "fixed_airframe": fr["reg"],
+                     "cargo": "Ferry flight (no cargo)", "payload_lbs": 0, "distance_nm": round(nm),
+                     "target_block_min": round(45 + nm / (ac.get("cruise_ktas") or 450) * 60 * 1.05), "expires": _day_end(),
+                     "reward": int(round(nm * 0.06 / 10) * 10) + 30, "ferry_bonus": BRING_HOME_BONUS,
+                     "briefing": (f"{fr['reg']} ({ac['name']}) is parked at {o['icao']}{' (' + o['city'] + ')' if o.get('city') else ''}, where no PAC "
+                                  f"{ac['name']} flights depart, so it's earning nothing. Bring it back to {dest}, the nearest station with "
+                                  f"{ac['name']} flights. No cargo. {round(nm):,} nm{' (beyond normal range: plan a fuel stop)' if far else ''}. "
+                                  f"Pays your hourly rate plus a ${BRING_HOME_BONUS} ferry bonus.")})
+    return jobs
+
+
 def _contract_job(rng, partner, regions, used, con, origin_icao=None, expires=None):
     """A partner is short of qualified crew for one rotation and hires a PAC captain to fly its aircraft under its callsign."""
     F = C["FLEET"]
@@ -1063,6 +1127,7 @@ def refresh_jobs_today(here=None):
                 j = o and _cargo_job(rng, o, stations, big, used, con)
                 if j:
                     new.append(j)
+        new.extend(_bring_home_jobs(con, used, new))
         # The existing worker generates/publishes these alongside normal jobs.
         import short_heavy_jobs
         new.extend(short_heavy_jobs.generate(C, con, day, here, used, _next_job_id, _day_end(), new))
@@ -1656,7 +1721,8 @@ def refresh_mission_board(here=None):
             oc, dc = leg
             lkey = f"motorsport|{oc}|{dc}"
             ms = next((s for s in MG.SCENARIOS if s["key"] == "motorsport"), None)
-            if ms and oc in C["AIRPORTS"] and dc in C["AIRPORTS"] and not con.execute(
+            # once per race: after its 5 days on the board it doesn't come back within the no-repeat window
+            if ms and oc in C["AIRPORTS"] and dc in C["AIRPORTS"] and lkey not in recent and not con.execute(
                     "SELECT 1 FROM live_missions WHERE scenario_key=? AND status IN ('open','booked')", (lkey,)).fetchone():
                 rng2 = random.Random(f"ms|{oc}|{dc}")
                 fm = _scenario_mission(rng2, ms, con, here, recent, origin=oc, dest=dc)
