@@ -291,6 +291,7 @@ function renderMissions() {
   if (!S.sortBy || S.sortBy === 'default') {
     const score = m => (m.origin.icao === S.me?.location?.icao ? 4 : 0) + (boardMatchTypes(m).some(a=>boardQualified(m,a)&&boardAvailable(m,a)) ? 2 : 0);
     list = [...list].sort((a,b)=>score(b)-score(a));
+    if (S.accountFocus) list = [...list].sort((a, b) => accountRoute(a).rank - accountRoute(b).rank);   // Find their freight: direct first
   }
   if (S.board === 'network' && !S.selected) drawNetwork(list);
   const shown = boardPage(list);

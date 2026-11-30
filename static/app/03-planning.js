@@ -288,7 +288,7 @@ function cargoChangeMessage(before, ls) {
   const transfer = Number(ls.cargo_transfer_weight_lbs || 0), payload = Number(ls.totals.weight_lbs || 0);
   const change = (label, delta) => `${label} ${delta > 0 ? "increased" : delta < 0 ? "decreased" : "stayed the same"}${delta ? ` by ${fmt(Math.abs(delta))} lb` : ""}`;
   const payloadDelta = payload - before.payload;
-  return `${change("Transfer cargo", transfer - before.transfer)}; ${change("other cargo", payload - transfer - (before.payload - before.transfer))}; ${change("total payload", payloadDelta)} at ${fmt(payload)} lb.${payloadDelta ? " The weight and limit bars have been recalculated." : " The weight bars can stay the same because the cargo mix changed, not the total weight."}`;
+  return `${change("Transfer cargo", transfer - before.transfer)}; ${change("other cargo", payload - transfer - (before.payload - before.transfer))}; ${change("total payload", payloadDelta)} at ${fmt(payload)} lb.${payloadDelta ? " The weight and limit bars have been recalculated." : " The weight bars can stay the same because the cargo mix changed, not the total weight."}${payloadDelta && S.ofp ? " Generate your OFP again so SimBrief plans the new payload." : ""}`;
 }
 function lsFocus(root, pos) {
   root.querySelectorAll(".on").forEach(x => x.classList.remove("on"));
@@ -341,7 +341,7 @@ function loadsheetHTML(ls, m) {
     <span class="ls-status ${ls.ok && !balanceIssue ? "ok" : "bad"}">${!ls.ok ? "Over a modeled weight limit" : balanceIssue ? "Balance needs review" : "Within modeled limits"}</span></div>
   <details class="ls-guide"><summary><span class="ls-guide-icon" aria-hidden="true">?</span><span><b>Why do these numbers look like this?</b><small>A quick guide to the cargo, fuel and weight checks on this flight</small></span></summary>
     <div class="ls-guide-grid">
-      <section><h4>1 · Cargo makes the payload</h4><p>${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo + ${fmt(transferWeight)} lb selected transfer cargo = <b>${fmt(totalPayload)} lb payload</b>. Checked transfer freight takes the place of other cargo within the planned load; it does not go on top.</p></section>
+      <section><h4>1 · Cargo makes the payload</h4><p>${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo + ${fmt(transferWeight)} lb selected transfer cargo = <b>${fmt(totalPayload)} lb payload</b>. Checked transfer freight rides on top of the flight's own cargo; the own cargo is trimmed only when the aircraft can't lift both.</p></section>
       <section><h4>2 · Build up the aircraft weight</h4><p>${fmt(L.dow)} lb dry operating weight + ${fmt(L.payload)} lb payload = <b>${fmt(L.zfw)} lb zero fuel weight</b>. Add ${fmt(L.tof)} lb takeoff fuel for <b>${fmt(L.tow)} lb at takeoff</b>.</p></section>
       <section><h4>3 · Fuel changes during the flight</h4><p>The ${fmt(f.block)} lb block fuel includes ${fmt(f.taxi)} lb for taxi. After taxi, ${fmt(L.tof)} lb remains for takeoff. Burning an estimated ${fmt(L.trip)} lb on the trip leaves an estimated <b>${fmt(L.law)} lb landing weight</b>.</p></section>
       <section><h4>4 · Read the green bars</h4><p>Each bar compares a planned weight with one aircraft limit. The margin is the gap to that limit. The smallest structural margin is <b>${fmt(L.underload)} lb</b>; that is not permission to add that much cargo. Check the separate MAX PL payload bar too.</p></section>
@@ -355,7 +355,7 @@ function loadsheetHTML(ls, m) {
   </div>` : ""}
   ${S.cargoChange ? `<p class="ls-change" role="status"><b>What changed?</b> ${esc(S.cargoChange)}</p>` : ""}
   ${transferOptions.length ? `<section class="ls-transfer"><h4>Choose transfer cargo at ${esc(ls.origin.icao)}</h4><p class="muted">Select freight already at this station and routed through ${esc(ls.destination.icao)}. It keeps its original AWB and is delivered only when it reaches its final destination.</p>
-    <p class="ls-transfer-breakdown"><b>Included in this load:</b> ${fmt(transferWeight)} lb selected transfer freight + ${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo = <b>${fmt(totalPayload)} lb total payload</b>. Checked freight replaces other cargo; it is not added on top. The green limit bars can stay the same when only the cargo mix changes.</p>
+    <p class="ls-transfer-breakdown"><b>Included in this load:</b> ${fmt(transferWeight)} lb selected transfer freight + ${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo = <b>${fmt(totalPayload)} lb total payload</b>. Checked freight goes on top of the flight's own cargo, up to ${fmt(ls.cargo_room_lbs || 0)} lb in all (the most this aircraft lifts on this leg with the fuel planned); past that the own cargo is trimmed. ${S.ofp ? "<b>You already have an OFP: generate it again so SimBrief plans the extra weight.</b>" : ""}</p>
     <div class="ls-transfer-list">${transferOptions.map(x => `<label><input type="checkbox" data-transfer-id="${esc(x.id)}" ${transferIds.has(x.id) ? "checked" : ""}><span><b>${esc(x.awb)}</b> · ${esc(x.commodity || "Cargo")} · ${fmt(x.gross_weight_lbs)} lb · ${fmt(x.pieces)} pcs · final ${esc(x.destination)}${x.recovery_for ? ` <span class="tag grey">Split load from ${esc(x.recovery_for)} · prepaid</span>` : ""}${x.claimed_by_me ? ` <span class="tag lane-pref">Held for you</span>` : ""}${x.truck_nm ? ` <span class="tag grey" title="PAC flies it to your destination; the last leg goes by road">last ${fmt(x.truck_nm)} nm by truck</span>` : ""}</span><small>${esc(x.shipper || "—")} → ${esc(x.consignee || "—")}</small>${(x.notes || []).map(n => `<small class="ls-note"><b>Handover note from ${esc(n.pilot)} at ${esc(n.station || "")}:</b> ${esc(n.text)}</small>`).join("")}</label>`).join("")}</div></section>` : ""}
   ${ls.weight_cap ? `<div class="notice">Loaded to its limit: the ${esc(ls.aircraft_name)} weighs about ${fmt(ls.weight_cap.dow_lbs)} lb empty (from ${fmt(ls.weight_cap.flights)} PAC SimBrief plans)${ls.weight_cap.riders_lbs ? ` plus ${fmt(ls.weight_cap.riders_lbs)} lb of people flying with the cargo` : ""}, so ${fmt(ls.weight_cap.lbs)} lb of cargo reaches its ${fmt(ls.weight_cap.mzfw_lbs)} lb max zero fuel weight. You'll take ${fmt(plannedLbs)} lb of the ${fmt(ls.weight_cap.from_lbs)} lb consignment; the rest waits at the station for another flight.</div>`
     : partial ? `<div class="notice">The ${esc(ls.aircraft_name)} carries up to ${fmt(ls.limits.max_payload)} lb, so you'll take ${fmt(plannedLbs)} lb of the ${fmt(ls.payload_requested)} lb consignment.</div>` : ""}
@@ -432,10 +432,10 @@ function wireTransferCargo(el, ls, m) {
   el.querySelectorAll("[data-transfer-id]").forEach(input => input.onchange = () => {
     const ids = [...el.querySelectorAll("[data-transfer-id]:checked")].map(x => x.dataset.transferId);
     const weight = ids.reduce((sum, id) => sum + Number(ls.transfer_options.find(x => x.id === id)?.gross_weight_lbs || 0), 0);
-    const limit = Math.min(Number(ls.payload_requested || 0), Number(ls.limits.max_payload || 0));
+    const limit = Number(ls.cargo_room_lbs || Math.min(Number(ls.payload_requested || 0), Number(ls.limits.max_payload || 0)));
     if (weight > limit) {
       input.checked = false;
-      toast(`Transfer cargo cannot exceed this flight's ${fmt(limit)} lb payload plan.`);
+      toast(`That's more than the ${ls.aircraft_name} can lift on this leg: ${fmt(limit)} lb with the fuel planned.`);
       return;
     }
     S.cargoPending = { missionId: m.id, transfer: Number(ls.cargo_transfer_weight_lbs || 0), payload: Number(ls.totals.weight_lbs || 0) };

@@ -200,7 +200,16 @@ def generate(booking, fleet, pilot, now=None):
     ferry = m.get("category") == "Ferry" or str(m.get("cargo", "")).startswith(("Ferry", "Positioning")) or "(no cargo)" in str(m.get("cargo", ""))
     payload_target = min(int(ofp.get("payload_lbs") or m.get("payload_lbs") or 0),
                          int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0))
-    payload = 0 if ferry else max(0, payload_target - int(booking.get("cargo_transfer_weight_lbs") or 0))
+    transfer = int(booking.get("cargo_transfer_weight_lbs") or 0)
+    if transfer and booking.get("cargo_room_lbs"):
+        # transfer freight rides on top: the flight keeps its own load as far as the aircraft can lift both. An OFP planned
+        # before the freight was added caps the total at its payload (the pilot regenerates it to carry the lot).
+        own = min(int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0), int(booking["cargo_room_lbs"]) - transfer)
+        if ofp.get("payload_lbs"):
+            own = min(own, int(ofp["payload_lbs"]) - transfer)
+        payload = 0 if ferry else max(0, own)
+    else:
+        payload = 0 if ferry else max(0, payload_target - transfer)
 
     # positions
     main = main_positions(code, deck)

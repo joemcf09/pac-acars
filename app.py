@@ -2987,6 +2987,36 @@ def manifest_seed_ok(seed):
     return seed if seed.startswith("PRE|") and len(seed) <= 120 and seed.isprintable() else None
 
 
+def transfer_room(m, code, ofp=None):
+    """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
+    payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
+    pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
+    ac = FLEET.get(code) or {}
+    max_pl = int(ac.get("max_payload_lbs") or 0)
+    if not max_pl:
+        return 0
+    mtow = ac.get("mtow_lbs") or 150000
+    mzfw, mlw = dispatch.LIMITS.get(code, (round(mtow * .75, -2), round(mtow * .8, -2)))
+    learned = learned_dow(code)
+    dow = round(learned["dow"], -2) if learned else round(mzfw - max_pl, -2)
+    import people
+    riders = people.total(people.aboard(m)) * people.STANDARD_LBS
+    ofp = ofp or {}
+    try:
+        f = plan_estimate(m, code)["fuel"] if not ofp.get("block_fuel_lbs") else {}
+    except Exception:
+        f = {}
+    block = int(ofp.get("block_fuel_lbs") or f.get("block") or 0)
+    taxi = int(ofp.get("taxi_fuel_lbs") or f.get("taxi") or 0)
+    trip = int(ofp.get("trip_fuel_lbs") or f.get("trip") or 0)
+    caps = [max_pl, mzfw - dow - riders]
+    if m.get("volume_cap"):      # the hold is already full by volume: transfer freight takes the place of the own load
+        caps.append(int(m.get("payload_lbs") or 0))
+    if block:
+        caps += [mtow - dow - riders - (block - taxi), mlw - dow - riders - max(0, block - taxi - trip)]
+    return max(0, int(min(caps) // 100 * 100))
+
+
 def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None):
     ids = body.get("cargo_transfer_ids") or []
     if not ids:
@@ -2998,11 +3028,10 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
     with db() as con:
         selected = cargo_network.selected_transfers(con, ids, origin, destination, ROUTES.values(), booking_key, va.current_pilot_id())
     weight = sum(float(item.get("gross_weight_lbs") or 0) for item in selected)
-    mission_payload = int(mission.get("payload_lbs") or 0)
-    target = min(int((ofp or {}).get("payload_lbs") or mission_payload or 0), mission_payload,
-                 int(FLEET.get(aircraft, {}).get("max_payload_lbs") or 0))
-    if weight > target:
-        raise ValueError(f"Selected transfer cargo weighs {round(weight):,} lb, over this flight's {target:,} lb payload plan.")
+    room = transfer_room(mission, aircraft, ofp)   # transfer freight rides on top of the flight's own load, up to here
+    if weight > room:
+        raise ValueError(f"Selected transfer cargo weighs {round(weight):,} lb, more than this aircraft can lift on this leg "
+                         f"({room:,} lb with the fuel planned).")
     return selected, round(weight)
 
 
@@ -3016,6 +3045,8 @@ def build_dispatch_with_transfers(booking, selected):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
     booking["cargo_transfer_weight_lbs"] = sum(float(item.get("gross_weight_lbs") or 0) for item in selected)
     booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
+    if selected:
+        booking["cargo_room_lbs"] = transfer_room(booking["mission"], booking["aircraft"], booking.get("ofp"))
     manifest = dispatch.generate(booking, FLEET, dispatch_pilot())
     shipments.route_through(manifest, ROUTES.values(), booking.get("manifest_seed") or booking["flight_number"])
     dispatch.attach_transfers(manifest, selected, booking)
@@ -3058,7 +3089,8 @@ def plan_loadsheet():
     fake = {"mission": m, "aircraft": ac_code, "ofp": None, "flight_number": m["id"], "requested_at": time.time(),
             "airframe": airframe, "manifest_seed": seed, "cargo_transfer_ids": [item["id"] for item in transfer_rows],
             "cargo_transfer_weight_lbs": transfer_weight,
-            "cargo_transfer_unit_count": dispatch.transfer_positions_needed(ac_code, FLEET, transfer_rows)}
+            "cargo_transfer_unit_count": dispatch.transfer_positions_needed(ac_code, FLEET, transfer_rows),
+            "cargo_room_lbs": transfer_room(m, ac_code) if transfer_rows else None}
     try:
         d = dispatch.generate(fake, FLEET, dispatch_pilot())
         shipments.route_through(d, ROUTES.values(), seed)
@@ -3110,7 +3142,7 @@ def plan_loadsheet():
                                                 for n in transfer_notes.get(item["id"], [])][-2:]}
                                      for item in transfer_options],
                 "cargo_transfer_ids": [item["id"] for item in transfer_rows],
-                "cargo_transfer_weight_lbs": transfer_weight,
+                "cargo_transfer_weight_lbs": transfer_weight, "cargo_room_lbs": transfer_room(m, ac_code),
                 "erg": paper["erg"], "ok": all(c["ok"] for c in checks),
                 "dow_source": {"kind": "learned", "flights": learned["flights"]} if learned else {"kind": "estimate"}})
     return jsonify(out)
@@ -4646,7 +4678,29 @@ def logbook_entry(pid):
     with db() as con:
         who = con.execute("SELECT name FROM pilots WHERE id=?", (pid_,)).fetchone()
     r["pilot_name"] = who["name"] if who else ("Former PAC pilot" if pid_.startswith("EX-") else "")
+    r["handed_to_pra"] = handed_to_pra(r)
     return jsonify(r)
+
+
+def handed_to_pra(r):
+    """For the report of a PAC flight into a PRA gateway: each piece it carried for PRA's strips and where it is now
+    (not handed over yet, waiting for a PRA pilot, on its way, or delivered), from the Bridge pieces PAC tracks."""
+    import bridge, group
+    if r.get("arr") not in group.GATEWAYS:
+        return None
+    onward = ((r.get("detail") or {}).get("dispatch") or {}).get("onward") or []
+    if not onward:
+        return None
+    with db() as con:
+        live = {x["ref"]: x for x in bridge.piece_status(con, r["id"])}
+    gw = group.GATEWAYS[r["arr"]]
+    out = []
+    for c in onward:
+        b = live.get(c.get("ref")) or {}
+        out.append({"ref": c.get("ref"), "description": c.get("desc") or c.get("description") or "Village freight", "pcs": c.get("pcs"), "lb": c.get("lb"), "dest": c.get("dest"),
+                    "dest_name": c.get("dest_name") or group.strip_name(c.get("dest")), "status": b.get("status") or "not_sent",
+                    "carrier": b.get("carrier_va") or "", "carrier_flight": b.get("carrier_flight") or "", "delivered_at": b.get("delivered_at") or ""})
+    return {"gateway": r["arr"], "gateway_name": gw["name"], "region": gw["region"], "review": r.get("review_status") or "", "pieces": out}
 
 
 @app.delete("/api/logbook/<int:pid>")
