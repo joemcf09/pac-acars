@@ -745,6 +745,8 @@ function ofpCard() {
 /* The OFP came back lighter than the load sheet: say why (the airframe's cargo cap, or its weight limit) and how to fix it */
 function capBox(o) {
   const c = o.airframe_check;
+  if (c?.status === "no_transfer") return `<div class="sb-cap" style="grid-template-columns:1fr"><div><b class="sb-cap-h">Your plan leaves out the ${fmt(c.transfer)} lb of transfer freight</b>
+      <p>This OFP carries the flight's own ${fmt(c.carried)} lb, but you've ticked ${fmt(c.transfer)} lb of transfer freight on the load sheet, ${fmt(c.requested)} lb in all. Press <b>Generate a new OFP</b> above: PAC now sends SimBrief the full load sheet.</p></div></div>`;
   if (!c || !["capped", "heavy"].includes(c.status)) return "";
   const reg = c.reg ? `<b>${esc(c.reg)}</b>` : "";
   const how = `<div class="sb-cap-why"><span class="sb-cap-k">How PAC knows</span><dl>
@@ -798,7 +800,7 @@ function startDossierWatch() {
     if (S.dWatch !== w) return;
     if (S.selected?.id !== w.sel || Date.now() > w.until || S.booking || $("#view-missions").hidden) { stopDossierWatch(); if (!$("#view-missions").hidden) renderDossier(); return; }
     try {
-      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft) } });
+      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [] } });
       const gen = Number(r.ofp?.generated || 0);
       if (S.dWatch === w && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
         const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
@@ -849,7 +851,7 @@ async function simbriefGenerate(m) {
 }
 async function importGenerated(id, tries) {   // the window can close a moment before SimBrief has saved the plan
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), ofp_id: id } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], ofp_id: id } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP generated and imported. Switched to the ${S.fleet[sw].name} to match it.` : "OFP generated and imported.");
@@ -860,7 +862,7 @@ async function importGenerated(id, tries) {   // the window can close a moment b
 }
 async function importOfp(raw, ofpId) {
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), raw, ofp_id: ofpId } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], raw, ofp_id: ofpId } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP imported. Switched to the ${S.fleet[sw].name} to match your plan.` : "OFP imported.");
