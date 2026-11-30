@@ -2,7 +2,7 @@
 title Build PAC ACARS / PRA ACARS
 cd /d "%~dp0"
 set "ROOT=%~dp0..\.."
-set "VERSION=1.3.0"
+set "VERSION=1.4.0"
 
 rem Which edition: "build_acars.bat" makes PAC ACARS; "build_acars.bat pra" makes PRA ACARS for Pagani Remote
 rem Aviation (same app, PRA's name, logo, colours and website).
