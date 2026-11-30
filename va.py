@@ -1717,6 +1717,7 @@ def refresh_mission_board(here=None):
         recent = {r[0] for r in con.execute("SELECT scenario_key FROM live_missions WHERE created > ?", (now - LIVE_NO_REPEAT_DAYS * 86400,))}
         # Grand Prix season: in the days after a race, make sure the flyaway leg to the next circuit is on the board.
         leg = _race_flyaway_leg(dt.datetime.now(dt.timezone.utc))
+        flyaway_added = False
         if leg:
             oc, dc = leg
             lkey = f"motorsport|{oc}|{dc}"
@@ -1727,13 +1728,6 @@ def refresh_mission_board(here=None):
                 rng2 = random.Random(f"ms|{oc}|{dc}")
                 fm = _scenario_mission(rng2, ms, con, here, recent, origin=oc, dest=dc)
                 fid = _new_live_id(con, rng2) if fm else None
-                if fid and len(open_) >= LIVE_BOARD_SIZE:
-                    # the board is full: the flyaway takes the place of the mission closest to expiring
-                    soon = min((r for r in open_ if not str(r.get("scenario_key", "")).startswith("motorsport|")),
-                               key=lambda r: r.get("expires") or 0, default=None)
-                    if soon and soon.get("id"):
-                        con.execute("UPDATE live_missions SET status='expired' WHERE id=? AND status='open'", (soon["id"],))
-                        open_.remove(soon)
                 if fid:
                     exp = now + 5 * 86400
                     fm.update(id=fid, live=True, created=now, expires=exp)
@@ -1741,6 +1735,18 @@ def refresh_mission_board(here=None):
                                 (fid, json.dumps(fm), lkey, now, exp))
                     recent.add(lkey)
                     open_.append({"data": json.dumps(fm), "scenario_key": lkey})
+                    flyaway_added = True
+        # When the flyaway was just added, keep room for the board's full set: it can push the board over its size, or take
+        # the slot that was due to a mission from where the pilot is. The missions closest to expiring (not from here) make way.
+        here_now = sum(1 for r in open_ if json.loads(r["data"])["origin"]["icao"] == here)
+        while flyaway_added and len(open_) > LIVE_BOARD_SIZE - max(0, LIVE_HERE_MIN - here_now):
+            soon = min((r for r in open_ if not str(r.get("scenario_key", "")).startswith("motorsport|")
+                        and json.loads(r["data"])["origin"]["icao"] != here and r.get("id")),
+                       key=lambda r: r.get("expires") or 0, default=None)
+            if not soon:
+                break
+            con.execute("UPDATE live_missions SET status='expired' WHERE id=? AND status='open'", (soon["id"],))
+            open_.remove(soon)
         need = LIVE_BOARD_SIZE - len(open_)
         if need > 0:
             rng = random.Random(f"{now // 600}|{len(open_)}|{here}")
