@@ -1,6 +1,42 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.3.0 (November 2026)
+---------------------
+
+New: MSFS is read on every frame
+- PAC ACARS now subscribes to MSFS once and gets the flight values on every
+  simulator frame (30 to 60 times a second), instead of asking for them one
+  at a time. Touchdown G, bounces and the moment of contact are measured far
+  more precisely. If frame data isn't available, it reads value by value as
+  before. Settings > Simulator shows which way it's reading.
+- The landing record now keeps the instant the wheels touched: speed, pitch,
+  bank and the peak G in the second after contact.
+
+New: add-on aircraft profiles (Fenix, PMDG, iFly)
+- Fenix A320: lights and the parking brake are read from the Fenix's own
+  switches.
+- PMDG and iFly: a light that hasn't moved this flight counts as "not
+  reported", so the SOP coach no longer warns about lights that are really on.
+- Flaps are read from where the flaps really are when an add-on's lever
+  doesn't drive the standard flap handle.
+
+New: X-Plane replay guard
+- Watching a replay in X-Plane is no longer recorded, so a replayed landing
+  can't count as a second touchdown. The ACARS log says "REPLAY NOT RECORDED".
+
+Changed: smoother G on X-Plane
+- X-Plane's G reading is averaged over a quarter of a second, so a spike that
+  lasts one frame no longer reads as a hard landing.
+
+New: themes and a wide layout
+- Settings > Appearance: Dark (the default), Light, Night cockpit (amber on
+  black, for night legs) or Follow Windows. The map follows the theme.
+- Layout: Wide puts the flight, live data and map on the left and dispatch
+  and messages on the right when the window is wide enough.
+- Settings is split into sections: Simulator, Appearance, Sounds & alerts,
+  Flight help and Account.
+
 1.2.3 (November 2026)
 ---------------------
 

@@ -193,6 +193,26 @@ class FlightRecorder:
     # ---------------------------------------------------------------- update
     def update(self, s: Telemetry):
         t = s.t
+        if getattr(s, "replay", False):
+            # 1.3: X-Plane is showing a replay. Nothing in it is real flying, so none of it is recorded; the flight
+            # carries on from where it was when the replay ends.
+            if not getattr(self, "_in_replay", False):
+                self._in_replay = True
+                self.replays = getattr(self, "replays", 0) + 1
+                if self.start_t is not None:
+                    self.msg(t, "REPLAY  NOT RECORDED", "warn")
+            return
+        if getattr(self, "_in_replay", False):
+            self._in_replay = False
+        if getattr(s, "feed_hz", None):
+            self.feed_hz = s.feed_hz          # 1.3: MSFS frame data rate, for the flight record
+        if getattr(s, "aircraft_profile", None):
+            self.aircraft_profile = s.aircraft_profile
+        c = getattr(s, "contact", None)
+        if c and c.get("t"):
+            # 1.3: frame-exact first contact (MSFS frame data); the newest copy of each contact wins (its peak G grows for 1 s)
+            fc = [x for x in getattr(self, "frame_contacts", []) if abs(x["t"] - c["t"]) > 0.01][-5:]
+            self.frame_contacts = fc + [dict(c)]
         if self.start_t is None:
             self.start_t = t
             self.fuel["start"] = s.fuel_lbs
@@ -790,6 +810,14 @@ class FlightRecorder:
         self._contact_gap = None
         return s.vs_fpm
 
+    def _frame_contact(self, lat=None, t=None, first=None):
+        """1.3: the frame-exact contact (MSFS frame data) that belongs to this touchdown: the first one within the 5 s
+        before confirmation (a bounce's first contact counts), or None without frame data."""
+        fc = getattr(self, "frame_contacts", None) or []
+        t0 = (first or {}).get("t") or t
+        near = [x for x in fc if t0 - 5 <= x["t"] <= (t or t0) + 1]
+        return min(near, key=lambda x: x["t"]) if near else None
+
     def _touchdown(self, t, s):
         pc = getattr(self, "pending_contact", None)
         self.pending_contact = None
@@ -830,10 +858,20 @@ class FlightRecorder:
             self.fuel["on"] = s.fuel_lbs
             self.weights["landing"] = s.weight_lbs
             dist_dest = gc_distance_nm(lat, lon, self.dest["lat"], self.dest["lon"])
+            fc = self._frame_contact(lat=lat, t=t, first=(forced or first))
+            if fc:
+                ias = fc["ias"] if fc.get("ias") is not None else ias
+                g_peak = max(g_peak, fc.get("g_peak") or 0)
             self.landing = {"rate_fpm": round(rate), "vs_rate_fpm": round(vs_rate),
                             "touchdown_fpm": round(touchdown_fpm) if touchdown_fpm is not None else None,
                             "rate_source": rate_source, "g": round(g_peak, 2), "contact_gap_s": getattr(self, "_contact_gap", None),
                             "ias": round(ias), "lat": lat, "lon": lon, "dist_dest_nm": round(dist_dest, 1)}
+            if fc:   # 1.3: the moment of contact, frame-exact
+                self.landing["contact"] = {k: (round(fc[k], 1) if isinstance(fc.get(k), float) else fc.get(k))
+                                           for k in ("ias", "gs", "pitch", "bank", "vs", "g_peak", "td")}
+                self.landing["contact"]["source"] = "frame"
+                if self.landing["contact"].get("g_peak") is not None:
+                    self.landing["contact"]["g_peak"] = round(fc["g_peak"], 2)
             if not hasattr(self, "touchdowns"):
                 self.touchdowns = []
             self.touchdowns.append({"t": t, "rate_fpm": round(rate), "ias": round(ias), "g": round(g_peak, 2), "lat": lat, "lon": lon,
