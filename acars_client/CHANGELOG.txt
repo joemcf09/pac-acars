@@ -1,6 +1,19 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.4.0 hotfix 1 (November 2026)
+------------------------------
+Fixed: the Flight deck's numbers during the climb
+- ETA: until top of climb it now uses your OFP's planned time airborne. It
+  was worked out from the climb ground speed and came out far too late.
+- Fuel against the plan is now compared from top of climb, using the same
+  estimate as the dispatch fuel checks. Right after take-off it showed you
+  under plan, because the climb burns fuel faster than the average for the
+  flight. During the climb the panel shows your planned landing fuel.
+- Max altitude is never shown below your planned cruise level, so it no
+  longer warns at the level SimBrief planned for you.
+- The distance shown is your route distance from the OFP.
+
 1.4.0 (November 2026)
 ---------------------
 
