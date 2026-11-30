@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+<defs>
+ <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".45" stop-color="#d9a428"/><stop offset="1" stop-color="#8a5a10"/></linearGradient>
+ <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#0a2140"/><stop offset=".38" stop-color="#1d4f7c"/><stop offset=".62" stop-color="#b7607a"/>
+  <stop offset=".8" stop-color="#f28d52"/><stop offset=".93" stop-color="#ffcf7d"/>
+ </linearGradient>
+ <radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0"/><stop offset=".55" stop-color="#ffe08a"/><stop offset="1" stop-color="#ff9f45"/></radialGradient>
+ <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd27a" stop-opacity=".75"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>
+ <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a7d95"/><stop offset=".5" stop-color="#155a78"/><stop offset="1" stop-color="#0b3854"/></linearGradient>
+ <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6dca3"/><stop offset="1" stop-color="#d4a865"/></linearGradient>
+ <linearGradient id="frond" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f8f5b"/><stop offset="1" stop-color="#0f4d36"/></linearGradient>
+ <linearGradient id="trunk" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4a2f19"/><stop offset=".5" stop-color="#7a5232"/><stop offset="1" stop-color="#4a2f19"/></linearGradient>
+ <clipPath id="c"><circle cx="300" cy="300" r="196"/></clipPath>
+ <path id="top" d="M80,300 A220,220 0 0 1 520,300"/>
+ <path id="bot" d="M64,300 A236,236 0 0 0 536,300"/>
+ <g id="frondL"><path d="M0 0 C-22 -10 -48 -6 -70 10 C-50 2 -30 4 -12 10 Z" fill="url(#frond)"/></g>
+</defs>
+
+<!-- frame (same as the Holiday Rush and Island Supply patches) -->
+<circle cx="300" cy="300" r="290" fill="url(#gold)"/>
+<circle cx="300" cy="300" r="272" fill="#14181f"/>
+<circle cx="300" cy="300" r="262" fill="none" stroke="url(#gold)" stroke-width="3"/>
+<circle cx="300" cy="300" r="204" fill="url(#gold)"/>
+
+<g clip-path="url(#c)">
+ <rect x="100" y="100" width="400" height="400" fill="url(#sky)"/>
+ <!-- first stars of the evening -->
+ <g fill="#fff"><circle cx="168" cy="150" r="1.6"/><circle cx="246" cy="126" r="1.2"/><circle cx="420" cy="140" r="1.5"/><circle cx="462" cy="182" r="1.1"/><circle cx="330" cy="118" r="1.1"/><circle cx="140" cy="200" r="1"/></g>
+ <!-- the star of the season -->
+ <g transform="translate(196 168)">
+  <circle r="20" fill="url(#glow)"/>
+  <path d="M0 -15 L3 -3 L15 0 L3 3 L0 15 L-3 3 L-15 0 L-3 -3Z" fill="#fff6cf"/>
+ </g>
+ <!-- setting sun -->
+ <circle cx="388" cy="338" r="80" fill="url(#glow)"/>
+ <circle cx="388" cy="338" r="40" fill="url(#sun)"/>
+ <!-- sea -->
+ <rect x="100" y="340" width="400" height="160" fill="url(#sea)"/>
+ <g fill="#ffd98c">
+  <rect x="356" y="346" width="64" height="3" rx="1.5" opacity=".9"/><rect x="364" y="354" width="48" height="2.5" rx="1.2" opacity=".8"/>
+  <rect x="370" y="362" width="36" height="2.5" rx="1.2" opacity=".7"/><rect x="377" y="370" width="22" height="2" rx="1" opacity=".6"/>
+  <rect x="382" y="377" width="12" height="2" rx="1" opacity=".5"/>
+ </g>
+ <g stroke="#9fd7e3" stroke-width="1.5" opacity=".45" fill="none"><path d="M140 362 q8 -3 16 0"/><path d="M196 384 q8 -3 16 0"/><path d="M450 386 q8 -3 16 0"/><path d="M300 372 q8 -3 16 0"/></g>
+ <!-- far island -->
+ <path d="M430 342 q22 -14 44 -4 q10 4 26 4 Z" fill="#6b3b5e" opacity=".75"/>
+
+ <!-- island -->
+ <path d="M96 352 C130 326 200 322 268 334 C292 338 300 346 304 356 L96 366Z" fill="url(#sand)"/>
+ <path d="M96 360 C150 350 230 350 304 356 L304 366 L96 372Z" fill="#b8894a" opacity=".85"/>
+ <!-- palm 1 (tall), wrapped in Christmas lights -->
+ <path d="M178 336 C176 300 182 262 204 226 L210 229 C190 264 186 300 188 336Z" fill="url(#trunk)"/>
+ <g transform="translate(207 226)">
+  <use href="#frondL" transform="rotate(-8)"/><use href="#frondL" transform="rotate(26)"/><use href="#frondL" transform="rotate(64)"/>
+  <use href="#frondL" transform="scale(-1 1) rotate(-6)"/><use href="#frondL" transform="scale(-1 1) rotate(28)"/><use href="#frondL" transform="scale(-1 1) rotate(70)"/>
+  <circle cx="-3" cy="5" r="4" fill="#5a3a1c"/><circle cx="4" cy="6" r="3.6" fill="#5a3a1c"/>
+ </g>
+ <path d="M181 330 C190 322 186 312 182 306 M183 300 C194 292 190 280 186 274 M189 268 C200 260 198 250 194 244" fill="none" stroke="#2b2b2b" stroke-width="1" opacity=".6"/>
+ <g>
+  <circle cx="184" cy="322" r="2.6" fill="#ff3b3b"/><circle cx="187" cy="312" r="2.6" fill="#ffd34d"/>
+  <circle cx="186" cy="296" r="2.6" fill="#4be08a"/><circle cx="190" cy="284" r="2.6" fill="#ff3b3b"/>
+  <circle cx="192" cy="266" r="2.6" fill="#ffd34d"/><circle cx="196" cy="254" r="2.6" fill="#6fc3ff"/>
+  <circle cx="200" cy="242" r="2.6" fill="#ff3b3b"/>
+ </g>
+ <!-- palm 2 (short) -->
+ <path d="M240 340 C240 318 248 298 264 280 L269 283 C255 300 248 320 248 340Z" fill="url(#trunk)"/>
+ <g transform="translate(266 280) scale(.75)">
+  <use href="#frondL" transform="rotate(-4)"/><use href="#frondL" transform="rotate(34)"/>
+  <use href="#frondL" transform="scale(-1 1) rotate(-2)"/><use href="#frondL" transform="scale(-1 1) rotate(36)"/><use href="#frondL" transform="scale(-1 1) rotate(72)"/>
+ </g>
+ <!-- the delivery: a gift-wrapped AKE on the beach -->
+ <g transform="translate(140 336)">
+  <path d="M-20 -22 L20 -22 L27 -14 L27 12 L-20 12Z" fill="#c8202e" stroke="#7a0f16" stroke-width="1.6"/>
+  <rect x="0" y="-22" width="7" height="34" fill="#f4d35e"/><rect x="-20" y="-6" width="47" height="6" fill="#f4d35e"/>
+  <path d="M3.5 -22 C-6 -34 -16 -28 -7 -23 Z M3.5 -22 C13 -34 23 -28 14 -23 Z" fill="#f4d35e" stroke="#b8870d" stroke-width="1.2"/>
+  <text x="-16" y="9" font-family="Arial Black,Arial,sans-serif" font-size="6.5" fill="#fff">AKE</text>
+ </g>
+
+ <!-- the PAC freighter on approach -->
+ <g transform="translate(352 214) rotate(-10) scale(-.56 .56)" fill="#d7262f" stroke="#7a0f16" stroke-width="2">
+  <path d="M-120 0 C-110 -11 90 -11 112 -4 C124 0 124 4 112 6 C90 12 -110 12 -120 0Z"/>
+  <path d="M-10 -4 L-58 -62 L-38 -62 L28 -4Z"/><path d="M-10 6 L-40 52 L-24 52 L24 6Z"/>
+  <path d="M-110 -2 L-128 -36 L-116 -36 L-92 -4Z"/>
+  <rect x="-40" y="10" width="14" height="10" rx="5"/><rect x="-6" y="11" width="14" height="10" rx="5"/>
+  <circle cx="96" cy="-2" r="2.6" fill="#ffd34d" stroke="none"/>
+ </g>
+ <path d="M424 202 C448 194 470 180 494 160" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-dasharray="2 6" opacity=".4"/>
+</g>
+<circle cx="300" cy="300" r="196" fill="none" stroke="#14181f" stroke-width="4"/>
+
+<text font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="30" letter-spacing="4" fill="url(#gold)"><textPath href="#top" startOffset="50%" text-anchor="middle">OPERATION PACIFIC CHRISTMAS</textPath></text>
+<text font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="24" letter-spacing="5" fill="#ffd970"><textPath href="#bot" startOffset="50%" text-anchor="middle" dominant-baseline="middle">FIJI · SAMOA · TONGA · GUAM</textPath></text>
+<g fill="url(#gold)"><path id="s" d="M0 -11 L3 -3 L11 -3 L5 2 L7 10 L0 5 L-7 10 L-5 2 L-11 -3 L-3 -3Z" transform="translate(70 318)"/><use href="#s" transform="translate(460 0)"/></g>
+<g transform="translate(300 418)">
+ <path d="M-150 -24 L-170 0 L-150 24 L150 24 L170 0 L150 -24Z" fill="#c8202e" stroke="url(#gold)" stroke-width="5"/>
+ <text y="9" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="24" letter-spacing="3" fill="#fff" text-anchor="middle">PAC · DEC 2026</text>
+</g>
+</svg>
