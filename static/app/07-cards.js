@@ -77,6 +77,12 @@ function openLive() {
   pollLive();
   clearInterval(S.liveTimer); S.liveTimer = setInterval(pollLive, 10000);
 }
+function liveTrack(f) {
+  // A track that crosses the date line (Anchorage to Hong Kong) would otherwise be drawn the long way round the world.
+  // Unwrap it, then shift it so it ends where the airplane is drawn.
+  const t = unwrap(f.track), last = t[t.length - 1], shift = Math.round((f.lon - last[1]) / 360) * 360;
+  return shift ? t.map(([la, lo]) => [la, lo + shift]) : t;
+}
 function closeLive() { clearInterval(S.liveTimer); S.liveTimer = null; }
 async function pollLive() {
   if (!S.live) return;
@@ -88,8 +94,8 @@ async function pollLive() {
   L_.layer.clearLayers(); L_.markers = {};
   flights.forEach(f => {
     const sel = L_.sel === f.flight;
-    if (f.track?.length > 1) L.polyline(f.track, { color: "#d4111e", weight: sel ? 3 : 2, opacity: sel ? .9 : .55 }).addTo(L_.layer);
-    if (sel && f.arr_pos) L.polyline([[f.lat, f.lon], f.arr_pos], { color: "#d4111e", weight: 1.5, dashArray: "5 6", opacity: .7 }).addTo(L_.layer);
+    if (f.track?.length > 1) L.polyline(liveTrack(f), { color: "#d4111e", weight: sel ? 3 : 2, opacity: sel ? .9 : .55 }).addTo(L_.layer);
+    if (sel && f.arr_pos) L.polyline(unwrap([[f.lat, f.lon], f.arr_pos]), { color: "#d4111e", weight: 1.5, dashArray: "5 6", opacity: .7 }).addTo(L_.layer);
     const mk = L.marker([f.lat, f.lon], { icon: planeIcon(f, sel), zIndexOffset: sel ? 1000 : 0 }).addTo(L_.layer);
     mk.bindTooltip(`<b>${esc(f.flight)}</b> ${esc(f.aircraft)}<br>${esc(f.dep || "")} → ${esc(f.arr || "")}`, { direction: "top", offset: [0, -12] });
     mk.on("click", () => { L_.sel = f.flight; pollLive(); });
