@@ -228,8 +228,14 @@ class FlightRecorder:
         # example a failed read that comes back as 0) is dropped. Only a new
         # position that holds for 3 samples counts as a real jump or slew.
         if prev:
-            step_dt = max(1e-3, t - prev.t)
             d = gc_distance_nm(prev.lat, prev.lon, s.lat, s.lon)
+            # Time since the position last CHANGED, not since the last sample: when the sim stalls for a few seconds
+            # (scenery loading on a long flight, a slow SimConnect read) the position repeats, then catches up in one
+            # step. 0.6 nm in one 1-second sample looks like 2,000 kt; over the 5 seconds it was frozen it's 430 kt.
+            moved = getattr(self, "_last_moved", None)
+            if moved is None or (prev.lat, prev.lon) != (moved[0], moved[1]):
+                moved = (prev.lat, prev.lon, prev.t)
+            step_dt = max(1e-3, t - min(prev.t, moved[2]))
             if d / (step_dt / 3600) > 1200 and d > 0.3:
                 pj = getattr(self, "pending_jump", [])
                 if pj and gc_distance_nm(pj[-1].lat, pj[-1].lon, s.lat, s.lon) / (max(1e-3, t - pj[-1].t) / 3600) > 1200:
@@ -248,6 +254,10 @@ class FlightRecorder:
             else:
                 self.pending_jump = []
                 self.distance_nm += d
+            if d > 0:
+                self._last_moved = (s.lat, s.lon, t)
+            elif getattr(self, "_last_moved", None) is None:
+                self._last_moved = (s.lat, s.lon, t)
         self.last = s
         if getattr(s, "slew", False) and not s.on_ground and not getattr(self, "slew_flagged", False) and self.oooi["off"]:
             self.slew_flagged = True
