@@ -2,7 +2,7 @@
 
     deploy.bat                      everything: check, package, upload, restart, verify
     deploy.bat --dry-run            build the package and stop, so you can see what would go up
-    deploy.bat --host pac-va.com --user root
+    deploy.bat --host 167.172.133.207 --user root   (the default: just double-click deploy.bat)
     deploy.bat --staging            the same, to the test copy at staging.pac-va.com (the live site isn't touched;
                                     the first time, it sets the test copy up and asks for its login password)
 
@@ -169,7 +169,7 @@ def run(cmd, what):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="pac-va.com")
+    ap.add_argument("--host", default="167.172.133.207")   # the droplet itself: pac-va.com goes through Cloudflare, which doesn't carry SSH
     ap.add_argument("--user", default="root")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--staging", action="store_true", help="deploy to the test copy (staging.pac-va.com) instead of the live site")
