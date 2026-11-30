@@ -698,7 +698,13 @@ function paintDeck(bk, st) {
   $("#dsRoute").textContent = `${g.o.icao} → ${g.d.icao}`;
   $("#dsBlock").textContent = st.block_elapsed_s ? `${Math.floor(st.block_elapsed_s / 3600)}:${String(Math.floor(st.block_elapsed_s % 3600 / 60)).padStart(2, "0")}` : "–";
   const airborne = (st.oooi || {}).off && !(st.oooi || {}).on;
-  const eta = airborne && l.gs > 80 ? Date.now() / 1000 + g.dtg / l.gs * 3600 : null;
+  const ofp = bk.ofp || {}, cruising = ["CRUISE", "DESCENT", "APPROACH"].includes(st.phase);
+  // In the climb the ground speed is far below cruise, so the ETA uses the OFP's planned time airborne until
+  // top of climb (then distance to go at the current ground speed).
+  const planSpd = ofp.est_enroute_min && ofp.distance_nm ? ofp.distance_nm / (ofp.est_enroute_min / 60) : null;
+  const spd = cruising || !planSpd ? l.gs : planSpd;
+  const eta = !airborne ? null : !cruising && ofp.est_enroute_min && (st.oooi || {}).off ? st.oooi.off + ofp.est_enroute_min * 60
+    : l.gs > 80 ? Date.now() / 1000 + g.dtg / l.gs * 3600 : null;
   $("#dsEta").textContent = eta ? zulu(eta) : "–";
   const fr = g.flown / g.total * 100;
   $("#dsDone").style.width = pct(fr); $("#dsAc").style.left = pct(fr);
@@ -707,32 +713,39 @@ function paintDeck(bk, st) {
   if (todAt) $("#dsTod").style.left = pct(todAt);
   const o = st.oooi || {};
   $("#dsLeft").textContent = [o.out && `OUT ${zulu(o.out)}`, o.off && `OFF ${zulu(o.off)}`, o.on && `ON ${zulu(o.on)}`].filter(Boolean).join(" · ") || "Not under way yet";
-  const todIn = todAt && airborne && l.gs > 80 && g.dtg > g.todNm ? Math.round((g.dtg - g.todNm) / l.gs * 60) : null;
+  const todIn = todAt && airborne && spd > 80 && g.dtg > g.todNm ? Math.round((g.dtg - g.todNm) / spd * 60) : null;
   $("#dsMid").innerHTML = `${fmt(g.flown)} nm flown · <b>${fmt(g.dtg)} nm to go</b>${todIn != null ? ` · TOD in ${todIn} min` : ""}`;
-  $("#dsRight").textContent = `${fmt(g.total)} nm${g.cruise ? ` · FL${Math.round(g.cruise / 100)}` : ""}`;
-  // fuel against the plan (the same plan figure dispatch's fuel check uses)
-  const ofp = bk.ofp || {}, fob = l.fuel_lbs;
+  $("#dsRight").textContent = `${fmt(ofp.distance_nm || g.total)} nm${ofp.distance_nm ? " route" : ""}${g.cruise ? ` · FL${Math.round(g.cruise / 100)}` : ""}`;
+  // fuel against the plan: the same estimate as dispatch's TOC and TOD fuel checks (fuel on board minus the trip
+  // fuel for the distance to go), compared from top of climb: the climb burns well above the average rate.
+  const fob = l.fuel_lbs;
   $("#fcFob").innerHTML = fob != null ? `${fmt(fob)} <small class="muted" style="font-size:11px">lb</small>` : "–";
   const block = ofp.block_fuel_lbs || st.fuel_off || fob || 1;
   $("#fcFill").style.width = pct(fob / block * 100);
   let diffTxt = "", planTxt = "", arrTxt = "";
-  if (ofp.trip_fuel_lbs && st.fuel_off != null && fob != null && airborne) {
-    const expected = st.fuel_off - ofp.trip_fuel_lbs * Math.min(1, g.flown / g.total), diff = fob - expected;
+  const planLand = ofp.block_fuel_lbs && ofp.trip_fuel_lbs ? ofp.block_fuel_lbs - ofp.trip_fuel_lbs - (ofp.taxi_fuel_lbs || 0) : null;
+  const res = ofp.reserve_fuel_lbs, routeNm = ofp.distance_nm || g.total;
+  if (planLand != null && fob != null && airborne && cruising) {
+    const atDest = fob - ofp.trip_fuel_lbs * Math.min(1, g.dtg / routeNm), diff = atDest - planLand;
+    const expected = planLand + ofp.trip_fuel_lbs * Math.min(1, g.dtg / routeNm);
     $("#fcPlan").style.display = "block"; $("#fcPlan").style.left = pct(expected / block * 100);
     diffTxt = Math.abs(diff) < 500 ? `<span class="okc">On plan</span>` : `<span class="${diff < -1500 ? "badc" : "warnc"}">${fmt(Math.abs(diff))} lb ${diff > 0 ? "above" : "under"} plan</span>`;
     planTxt = `plan here ${fmt(expected)}`;
-    const burnedSoFar = st.fuel_off - fob, plannedSoFar = ofp.trip_fuel_lbs * g.flown / g.total;
-    const ratio = g.flown > 60 && plannedSoFar > 0 ? Math.max(.7, Math.min(1.6, burnedSoFar / plannedSoFar)) : 1;
-    const atDest = fob - ofp.trip_fuel_lbs * (g.dtg / g.total) * ratio;
-    const res = ofp.reserve_fuel_lbs;
-    arrTxt = `At ${g.d.icao} ≈ <b class="${res && atDest < res ? "badc" : ""}">${fmt(Math.max(0, atDest))} lb</b>${res ? ` · reserves ${fmt(res)}` : ""}`;
+    arrTxt = `At ${g.d.icao} ≈ <b class="${res && atDest < res ? "badc" : ""}">${fmt(Math.max(0, atDest))} lb</b> · plan ${fmt(planLand)}${res ? ` · reserves ${fmt(res)}` : ""}`;
+  } else if (planLand != null && airborne) {
+    $("#fcPlan").style.display = "none";
+    planTxt = "compared from top of climb";
+    arrTxt = `Planned at ${g.d.icao}: <b>${fmt(planLand)} lb</b>${res ? ` · reserves ${fmt(res)}` : ""}`;
   } else {
     $("#fcPlan").style.display = "none";
     planTxt = ofp.trip_fuel_lbs ? `trip ${fmt(ofp.trip_fuel_lbs)} lb planned` : "No OFP: fetch one to compare with the plan";
   }
   $("#fcDiff").innerHTML = diffTxt; $("#fcPlanTxt").textContent = planTxt; $("#fcArr").innerHTML = arrTxt;
   // envelope: weight, PAC's max-altitude estimate for this weight, G
-  const w = l.weight_lbs, mtow = ac.mtow_lbs, maxAlt = maxAltFt(ac.ceiling_fl, w, mtow);
+  // PAC's rough estimate, but never below the level SimBrief planned with this aircraft's real performance
+  const w = l.weight_lbs, mtow = ac.mtow_lbs, est = maxAltFt(ac.ceiling_fl, w, mtow);
+  // (SimBrief keeps a buffet margin, so its planned level sits at least about 2,000 ft under the real ceiling)
+  const maxAlt = est != null && ofp.cruise_ft ? Math.max(est, ofp.cruise_ft + 2000) : est;
   $("#evW").style.width = pct(w && mtow ? w / mtow * 100 : 0); $("#evWt").textContent = w ? (w / 1000).toFixed(1) + "k" : "–";
   $("#evW").style.background = w && mtow && w > mtow ? "var(--bad)" : "var(--green)";
   const alt = l.alt_ft || 0;
