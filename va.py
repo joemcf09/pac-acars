@@ -1727,6 +1727,13 @@ def refresh_mission_board(here=None):
                 rng2 = random.Random(f"ms|{oc}|{dc}")
                 fm = _scenario_mission(rng2, ms, con, here, recent, origin=oc, dest=dc)
                 fid = _new_live_id(con, rng2) if fm else None
+                if fid and len(open_) >= LIVE_BOARD_SIZE:
+                    # the board is full: the flyaway takes the place of the mission closest to expiring
+                    soon = min((r for r in open_ if not str(r.get("scenario_key", "")).startswith("motorsport|")),
+                               key=lambda r: r.get("expires") or 0, default=None)
+                    if soon and soon.get("id"):
+                        con.execute("UPDATE live_missions SET status='expired' WHERE id=? AND status='open'", (soon["id"],))
+                        open_.remove(soon)
                 if fid:
                     exp = now + 5 * 86400
                     fm.update(id=fid, live=True, created=now, expires=exp)
