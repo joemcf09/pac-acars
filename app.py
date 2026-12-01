@@ -4846,21 +4846,21 @@ def handed_to_pra(r):
     """For the report of a PAC flight into a PRA gateway: each piece it carried for PRA's strips and where it is now
     (not handed over yet, waiting for a PRA pilot, on its way, or delivered), from the Bridge pieces PAC tracks."""
     import bridge, group
-    if r.get("arr") not in group.GATEWAYS:
-        return None
     onward = ((r.get("detail") or {}).get("dispatch") or {}).get("onward") or []
-    if not onward:
+    if not onward or (r.get("arr") not in group.GATEWAYS and not any(c.get("partner") for c in onward)):
         return None
     with db() as con:
         live = {x["ref"]: x for x in bridge.piece_status(con, r["id"])}
-    gw = group.GATEWAYS[r["arr"]]
+    gw = group.GATEWAYS.get(r["arr"]) or {"name": (AIRPORTS.get(r["arr"]) or {}).get("city") or r["arr"], "region": ""}
     out = []
     for c in onward:
         b = live.get(c.get("ref")) or {}
         out.append({"ref": c.get("ref"), "description": c.get("desc") or c.get("description") or "Village freight", "pcs": c.get("pcs"), "lb": c.get("lb"), "dest": c.get("dest"),
                     "dest_name": c.get("dest_name") or group.strip_name(c.get("dest")), "status": b.get("status") or "not_sent",
+                    "partner": c.get("partner") or "PRA", "partner_name": c.get("partner_name") or "Pagani Remote Aviation",
                     "carrier": b.get("carrier_va") or "", "carrier_flight": b.get("carrier_flight") or "", "delivered_at": b.get("delivered_at") or ""})
-    return {"gateway": r["arr"], "gateway_name": gw["name"], "region": gw["region"], "review": r.get("review_status") or "", "pieces": out}
+    return {"gateway": r["arr"], "gateway_name": gw["name"], "region": gw["region"], "review": r.get("review_status") or "", "pieces": out,
+            "partners": sorted({x["partner_name"] for x in out})}
 
 
 @app.delete("/api/logbook/<int:pid>")
@@ -4879,10 +4879,12 @@ va.init({"db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
 app.register_blueprint(va.bp)
 import group  # noqa: E402  (Pagani Aviation Group hub feed and PRA division)
-group.init({"db": db, "settings": settings, "save_settings": lambda s: save_json(SETTINGS_PATH, s), "FLEET": FLEET, "career": va.career, "site": va.site})
+group.init({"db": db, "settings": settings, "save_settings": lambda s: save_json(SETTINGS_PATH, s), "FLEET": FLEET, "career": va.career, "site": va.site,
+            "airport_name": lambda icao: (AIRPORTS.get(icao) or {}).get("city") or (AIRPORTS.get(icao) or {}).get("name")})
 app.register_blueprint(group.bp)
 import bridge  # noqa: E402  Interline Bridge: village freight handed on to PRA
-bridge.init({"db": db, "settings": settings, "save_settings": lambda s: save_json(SETTINGS_PATH, s)})
+bridge.init({"db": db, "settings": settings, "save_settings": lambda s: save_json(SETTINGS_PATH, s),
+             "routes": lambda: list(ROUTES.values()), "airports": AIRPORTS})
 app.register_blueprint(bridge.bp)
 import shop  # noqa: E402
 with db() as _con:
@@ -5060,6 +5062,7 @@ if __name__ == "__main__":
     restore_flight_state()
     threading.Thread(target=ofp_watcher, daemon=True).start()
     threading.Thread(target=hoppie_watcher, daemon=True).start()
+    bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once
     threading.Thread(target=bridge.watcher, daemon=True).start()
     port = int(os.environ.get("PAC_PORT", "5050"))
     host = os.environ.get("PAC_HOST", "127.0.0.1")

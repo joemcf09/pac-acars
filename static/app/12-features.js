@@ -616,6 +616,7 @@ document.addEventListener('click',async e=>{
  catch(err){toast(err.message);b.disabled=false;}finally{patchSaving=false;}
 });
 const PAC_UPDATES=[
+ {"id": "20261201-interline-network", "date": "December 1, 2026", "kind": "Feature", "title": "Interline freight beyond Alaska", "body": "Interline members now publish where they fly on the Interline Bridge. Fly a PAC flight into one of their gateways (Miami for Florida Air Express, Anchorage for Arctic Air, and more as members join) and your load carries a little freight they fly the rest of the way, listed on your load sheet and flight report. It works the other way too: freight members leave at PAC stations for airports PAC flies to now waits in PAC's warehouses as transfer cargo, so you can tick it on your load sheet and finish the journey."},
  {"id": "20261130-simbrief-setup", "date": "November 30, 2026", "kind": "Feature", "title": "My SimBrief setup, and no more quietly trimmed cargo", "body": "SimBrief trims your freight to your airframe's Max Cargo Weight without telling you, and airframes built from a passenger template stop well short (a 737-800 template at 39,985 lb). Every plan you import is now checked: if SimBrief left cargo behind while the aircraft still had room, the mission page says so and gives the exact Max Cargo Weight to set. Your airframes and those checks now live on your profile, under My SimBrief setup."},
  {"id": "20261130-landing-headline", "date": "November 30, 2026", "kind": "Feature", "title": "Lead with G instead of FPM", "body": "Vertical speed isn't the only way to judge a landing: G-force says how hard the aircraft actually hit, and it's what airlines use for hard-landing checks. In Settings you can now choose your landing headline: vertical speed (fpm) or G-force. Your choice leads on your flight debriefs, landing cards, logbook and in PAC ACARS 1.4, with its own verdict (under 1.3 G smooth, 1.3–1.6 firm, 1.6–2.0 hard, 2.0+ very hard). The other number is always shown too, and grades don't change. Discord arrival posts now show both. Thanks to thunder175 for the idea."},
  {"id": "20261130-acars-140", "date": "November 30, 2026", "kind": "Feature", "title": "PAC ACARS 1.4: the Flight deck layout", "body": "PAC ACARS 1.4 puts everything on one screen: live data on the left, the map in the middle and ACARS messages on the right, with no empty space and no scrolling on a wide window. There's also a progress bar with top of descent and ETA, live fuel against your OFP (including the fuel you'll land with), an envelope panel with PAC's estimate of the max altitude for your current weight, and a vertical profile under the map. After landing, the debrief shows pitch, bank and speed at the moment of contact. Update from inside PAC ACARS when it offers 1.4.0.", "view": "downloads", "label": "Open Downloads"},
@@ -922,22 +923,27 @@ function pacShipmentDebrief(p, d) {
   return `<section class="pd-shipment" data-pd-section="Shipment"><small>SHIPMENT DEBRIEF</small><h3>${e(p.mission_title || 'Your cargo assignment')}</h3><p><b>${delivered ? 'Delivered' : e(p.status || 'Arrival not confirmed')}</b> · ${e(timing)}${n(weight) ? ` · ${e(weight.toLocaleString())} lb` : ''}${pending ? ' · Awaiting staff review' : ''}</p><p>${handover}</p>${risk ? `<p><b>Handling inspection requested</b>: the flight report flagged possible structural damage, so the ground team will check the freight.</p>` : ''}${comparison ? `<details><summary>Timing</summary><p>${e(comparison)}</p></details>` : ''}</section>`;
 }
 function pacHandedToPra(h) {
-  // A PAC flight into a PRA gateway: where each piece it carried for PRA's strips is now (from the Interline Bridge)
+  // A PAC flight into an Interline gateway: where each piece it carried on for PRA, or another member, is now (from the Bridge)
   if (!h || !h.pieces?.length) return '';
   const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const day = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
-  const state = x => x.status === 'delivered' ? `<span class="tag green">Delivered</span> ${x.carrier_flight ? 'on ' + e(x.carrier_flight) : 'by ' + e(x.carrier || 'PRA')}${x.delivered_at ? ' · ' + e(day(x.delivered_at)) : ''}`
-    : x.status === 'claimed' ? `<span class="tag">On its way</span> with ${e(x.carrier || 'PRA')}${x.carrier_flight ? ' on ' + e(x.carrier_flight) : ''}`
-    : x.status === 'waiting' ? `<span class="tag grey">Waiting at ${e(h.gateway_name)}</span> for a PRA pilot`
+  const onlyPra = h.pieces.every(x => (x.partner || 'PRA') === 'PRA');
+  const who = x => onlyPra ? 'PRA' : (x.partner || 'PRA');
+  const state = x => x.status === 'delivered' ? `<span class="tag green">Delivered</span> ${x.carrier_flight ? 'on ' + e(x.carrier_flight) : 'by ' + e(x.carrier || who(x))}${x.delivered_at ? ' · ' + e(day(x.delivered_at)) : ''}`
+    : x.status === 'claimed' ? `<span class="tag">On its way</span> with ${e(x.carrier || who(x))}${x.carrier_flight ? ' on ' + e(x.carrier_flight) : ''}`
+    : x.status === 'waiting' ? `<span class="tag grey">Waiting at ${e(h.gateway_name)}</span> for a ${e(who(x))} pilot`
     : h.review === 'Rejected' ? '<span class="tag grey">Not handed over</span> (the flight was rejected)'
-    : h.review === 'Accepted' ? '<span class="tag grey">Handing over</span> to PRA with the next Bridge update'
-    : '<span class="tag grey">Not handed over yet</span>: it goes to PRA when staff accept this flight';
+    : h.review === 'Accepted' ? `<span class="tag grey">Handing over</span> to ${e(who(x))} with the next Bridge update`
+    : `<span class="tag grey">Not handed over yet</span>: it goes to ${e(who(x))} when staff accept this flight`;
   const done = h.pieces.filter(x => x.status === 'delivered').length;
-  const lead = done === h.pieces.length ? `All ${done} piece${done === 1 ? '' : 's'} reached ${done === 1 ? 'its' : 'their'} destination.` : done ? `${done} of ${h.pieces.length} delivered so far.` : `PRA flies ${h.pieces.length === 1 ? 'it' : 'them'} the rest of the way from ${e(h.gateway_name)}.`;
-  return `<section class="pd-accounts pd-handed" data-pd-section="Handed to PRA"><small>INTERLINE · PAGANI REMOTE AVIATION</small><h3>Freight you brought in for PRA</h3>
-    <p>You carried ${h.pieces.length} piece${h.pieces.length === 1 ? '' : 's'} into ${e(h.gateway_name)} for PRA's strips in ${e(h.region)}. ${lead}</p>
+  const names = (h.partners || []).join(' and ') || 'PRA';
+  const lead = done === h.pieces.length ? `All ${done} piece${done === 1 ? '' : 's'} reached ${done === 1 ? 'its' : 'their'} destination.` : done ? `${done} of ${h.pieces.length} delivered so far.` : `${onlyPra ? 'PRA flies' : e(names) + ' fly'} ${h.pieces.length === 1 ? 'it' : 'them'} the rest of the way from ${e(h.gateway_name)}.`;
+  const head = onlyPra ? ['INTERLINE · PAGANI REMOTE AVIATION', 'Freight you brought in for PRA', `for PRA's strips in ${e(h.region)}`]
+    : ['INTERLINE · ' + e(names.toUpperCase()), 'Freight you brought in for Interline partners', `for ${e(names)}`];
+  return `<section class="pd-accounts pd-handed" data-pd-section="Handed to PRA"><small>${head[0]}</small><h3>${head[1]}</h3>
+    <p>You carried ${h.pieces.length} piece${h.pieces.length === 1 ? '' : 's'} into ${e(h.gateway_name)} ${head[2]}. ${lead}</p>
     <div class="aar-wrap"><table class="aar-table"><thead><tr><th>Piece</th><th>For</th><th>Where it is now</th></tr></thead><tbody>
-    ${h.pieces.map(x => `<tr><td><b>${e(x.description)}</b><br><small class="muted">${e(x.pcs)} pc · ${e(x.lb)} lb</small></td><td>${e(x.dest_name)} <small class="muted mono">${e(x.dest)}</small></td><td>${state(x)}</td></tr>`).join('')}
+    ${h.pieces.map(x => `<tr><td><b>${e(x.description)}</b><br><small class="muted">${e(x.pcs)} pc · ${e(x.lb)} lb</small></td><td>${e(x.dest_name)} <small class="muted mono">${e(x.dest)}</small>${onlyPra ? '' : `<br><small class="muted">${e(x.partner_name)}</small>`}</td><td>${state(x)}</td></tr>`).join('')}
     </tbody></table></div><p class="pd-note">Follow every handover on the <a href="https://bridge.pac-va.com" target="_blank" rel="noopener">Interline Bridge ↗</a>.</p></section>`;
 }
 function pacAccountsDebrief(list) {

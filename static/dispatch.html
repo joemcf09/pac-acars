@@ -487,14 +487,18 @@ function manifestLines(d) {
   out.push("<b>SPECIAL HANDLING CODES</b>");
   (d.shc || []).forEach(s => out.push(esc(L(s.code, 6) + U(s.name))));
   if (!(d.shc || []).length) out.push("NIL");
-  if ((d.onward || []).length) {            // freight PRA flies on from this gateway (Anchorage, Athens, Port Moresby, Boise, Keflavík)
-    const lb = d.onward.reduce((a, x) => a + x.lb, 0);
-    out.push("", `<b>${esc(`ONWARD - PAGANI REMOTE AVIATION VIA ${d.destination.icao}`)}</b>`);
-    out.push(esc(`TRANSFER ${d.onward.length} SHIPMENTS ${N(lb)} LBS TO PRA AT ${d.destination.icao} VIA THE INTERLINE BRIDGE. INCLUDED IN UNIT ${d.onward[0].pos} WEIGHT.`));
-    out.push(`<b>${esc(L("REF", 15) + L("DEST", 6) + R("PCS", 4) + R("WT LBS", 8) + "  " + L("SHC", 8) + "CONTENTS")}</b>`);
-    d.onward.forEach(x => {
-      out.push(esc(L(x.ref, 15) + L(x.dest, 6) + R(x.pcs, 4) + R(N(x.lb), 8) + "  " + L((x.shc || []).join(" "), 8) + L(U(x.desc), W - 41)));
-      wrap(`FOR ${x.consignee} - ${x.why}`, W, 4).forEach(l => out.push(esc(U(l))));
+  if ((d.onward || []).length) {            // freight PRA, or another Interline member, flies on from this gateway
+    const groups = {};
+    d.onward.forEach(x => (groups[x.partner_name || "Pagani Remote Aviation"] ||= []).push(x));
+    Object.entries(groups).forEach(([who, list]) => {
+      const lb = list.reduce((a, x) => a + x.lb, 0), code = list[0].partner || "PRA";
+      out.push("", `<b>${esc(`ONWARD - ${U(who)} VIA ${d.destination.icao}`)}</b>`);
+      out.push(esc(`TRANSFER ${list.length} SHIPMENTS ${N(lb)} LBS TO ${code} AT ${d.destination.icao} VIA THE INTERLINE BRIDGE. INCLUDED IN UNIT ${list[0].pos} WEIGHT.`));
+      out.push(`<b>${esc(L("REF", 18) + L("DEST", 6) + R("PCS", 4) + R("WT LBS", 8) + "  " + L("SHC", 8) + "CONTENTS")}</b>`);
+      list.forEach(x => {
+        out.push(esc(L(x.ref, 18) + L(x.dest, 6) + R(x.pcs, 4) + R(N(x.lb), 8) + "  " + L((x.shc || []).join(" "), 8) + L(U(x.desc), W - 44)));
+        wrap(`FOR ${x.consignee} - ${x.why}`, W, 4).forEach(l => out.push(esc(U(l))));
+      });
     });
   }
   return out;

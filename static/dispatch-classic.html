@@ -216,10 +216,10 @@ function render(d) {
         <td>${p.shc.map(c => `<span class="shc ${c === p.dg ? "dg" : ""}">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(p.pieces)}</td><td class="num">${fmt(p.weight_lbs)}</td><td class="num">${fmt(p.weight_lbs / 2.20462)}</td></tr>`).join("")}
       </tbody><tfoot><tr><td colspan="5">Total · main deck ${fmt(t.main_lbs)} lb · lower deck ${fmt(t.lower_lbs)} lb</td><td class="num">${fmt(t.pieces)}</td><td class="num">${fmt(t.weight_lbs)}</td><td class="num">${fmt(t.weight_lbs / 2.20462)}</td></tr></tfoot></table>
     <div class="legend">${d.shc.map(c => `<span><span class="shc">${esc(c.code)}</span> ${esc(c.name)}</span>`).join("")}</div>
-    ${(d.onward || []).length ? `<h2>Onward to Pagani Remote Aviation</h2>
-    <p class="brief">Freight for PRA's strips, consolidated in unit <b>${esc(d.onward[0].pos)}</b> (weight included above). It's handed to Pagani Remote Aviation at ${esc(d.destination.icao)} through the Interline Bridge, and PRA flies it on.</p>
+    ${(d.onward || []).length ? `<h2>Onward to ${esc([...new Set(d.onward.map(x => x.partner_name || "Pagani Remote Aviation"))].join(" and "))}</h2>
+    <p class="brief">Freight for Interline partners, consolidated in unit <b>${esc(d.onward[0].pos)}</b> (weight included above). It's handed over at ${esc(d.destination.icao)} through the Interline Bridge, and the partner flies it on.</p>
     <table class="dense"><thead><tr><th>Ref</th><th>To</th><th>Contents</th><th>Consignee</th><th>SHC</th><th class="num">Pcs</th><th class="num">Weight lb</th></tr></thead><tbody>
-      ${d.onward.map(x => `<tr><td class="mono">${esc(x.ref)}</td><td class="mono"><b>${esc(x.dest)}</b></td><td>${esc(x.desc)}<br><small>${esc(x.why)}</small></td><td>${esc(x.consignee)}</td>
+      ${d.onward.map(x => `<tr><td class="mono">${esc(x.ref)}</td><td class="mono"><b>${esc(x.dest)}</b>${x.partner ? `<br><small>${esc(x.partner)}</small>` : ""}</td><td>${esc(x.desc)}<br><small>${esc(x.why)}</small></td><td>${esc(x.consignee)}</td>
         <td>${(x.shc || []).map(c => `<span class="shc">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(x.pcs)}</td><td class="num">${fmt(x.lb)}</td></tr>`).join("")}
     </tbody></table>` : ""}
     ${d.dg.length ? `<p class="brief" style="margin-top:4mm;border-color:var(--red)"><b>Dangerous goods on board.</b> See the NOTOC on the next page before departure.</p>` : `<p class="brief" style="margin-top:4mm">No dangerous goods on board.</p>`}`}
