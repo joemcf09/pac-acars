@@ -1841,8 +1841,16 @@ def import_ofp():
     if transfer_lbs:
         fitted = dict(fitted, payload_lbs=int(fitted.get("payload_lbs") or 0) + transfer_lbs)
     errors, warnings = validate_ofp(ofp, fitted, ac_code)
-    check = airframe_check(ofp, fitted, ac_code)
-    own = fitted.get("payload_lbs", 0) - transfer_lbs
+    # compare the plan with the load sheet the pilot actually has (its total includes ticked transfer freight and
+    # leaves out units that didn't fit), not the mission's headline load (Rayman, 1 Dec 2026: a 40,877 lb load sheet
+    # was checked against 52,800 lb, so the box said 12,815 lb was left behind instead of 892)
+    try:
+        sheet = int(float(body.get("loadsheet_lbs") or 0))
+    except (TypeError, ValueError):
+        sheet = 0
+    checked = dict(fitted, payload_lbs=sheet) if 0 < sheet <= int(fitted.get("payload_lbs") or 0) + 500 else fitted
+    check = airframe_check(ofp, checked, ac_code)
+    own = checked.get("payload_lbs", 0) - transfer_lbs
     if check and transfer_lbs and check["status"] != "ok" and abs(check["carried"] - own) <= max(200, own * 0.02):
         # planned with the flight's own load only: the transfer freight was never sent to SimBrief, not an airframe limit
         check = dict(check, status="no_transfer", transfer=transfer_lbs)
@@ -1883,7 +1891,12 @@ def airframe_check(ofp, mission, code):
     out["room"] = max_zfw - zfw
     if out["room"] >= 1000:
         out["status"] = "capped"
-        out["suggest_max_cargo"] = max(max_zfw - oew, want) if oew and max_zfw > oew else want
+        # the airframe's real limit is max ZFW minus its empty weight; never suggest more than that (Rayman, 1 Dec 2026:
+        # the box said 52,800 "= 138,300 - 87,375", which is 50,925). With a heavier empty weight than PAC's the full
+        # load won't fit even after the fix: say how much will.
+        out["suggest_max_cargo"] = max_zfw - oew if oew and max_zfw > oew else want
+        out["fits"] = min(want, got + out["room"])
+        out["still_short"] = want - out["fits"]
     else:
         out["status"] = "heavy"
     return out
