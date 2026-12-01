@@ -760,7 +760,8 @@ function capBox(o) {
       <div class="row"><a class="btn small" href="https://dispatch.simbrief.com/airframes" target="_blank" rel="noopener">Open SimBrief airframes ↗</a><a href="#profile" data-sb-setup class="muted" style="font-size:13px">My SimBrief setup</a></div></div>${how}</div>`;
   const pacOne = S.fleet[S.aircraft]?.simbrief_airframe && myAirframe(S.aircraft);
   return `<div class="sb-cap"><div><b class="sb-cap-h">SimBrief left ${fmt(c.short)} lb of your cargo behind</b>
-      <p>The aircraft had room for all ${fmt(c.requested)} lb, but your SimBrief airframe ${reg} caps cargo at <b class="num">${fmt(c.carried)} lb</b>. Raise its limit and generate again: about a minute.</p>
+      <p>${c.still_short > 0 ? `The aircraft had room for ${fmt(c.room)} lb more` : `The aircraft had room for all ${fmt(c.requested)} lb`}, but your SimBrief airframe ${reg} caps cargo at <b class="num">${fmt(c.carried)} lb</b>. Raise its limit and generate again: about a minute.</p>
+      ${c.still_short > 0 ? `<p>After the fix your plan carries <b class="num">${fmt(c.fits)} lb</b>. The last ${fmt(c.still_short)} lb still won't fit: your airframe weighs ${fmt(c.oew)} lb empty, heavier than PAC's figure, so it reaches its max zero fuel weight first. That's fine, and your release follows the plan.</p>` : ""}
       <ol><li>In SimBrief, open Saved Airframes, edit ${reg || "your airframe"} and set <b>Max Cargo Weight</b> to <b class="num">${fmt(c.suggest_max_cargo)}</b>${c.oew ? ` (max ZFW ${fmt(c.max_zfw)} − empty ${fmt(c.oew)})` : ""}.</li>
         <li>Save Airframe.</li><li>Press <b>Generate a new OFP</b> above. The new plan is imported automatically.</li></ol>
       <div class="row"><a class="btn small" href="https://dispatch.simbrief.com/airframes" target="_blank" rel="noopener">Open SimBrief airframes ↗</a>${pacOne ? `<button type="button" class="btn ghost small" data-sb-usepac>Plan with PAC's airframe instead</button>` : ""}</div>
@@ -783,7 +784,7 @@ function confirmCap(c, go) {
   const dlg = $("#zoneDlg");
   $("#zoneTitle").textContent = "Fly the lighter load?";
   $("#zoneBody").innerHTML = `<p style="margin:0">Your plan carries <b>${fmt(c.carried)} lb</b> of the <b>${fmt(c.requested)} lb</b> on your load sheet, because your SimBrief airframe caps cargo. Your release and pay follow the lighter plan.</p>
-    <p class="muted" style="margin:0">Fixing it takes about a minute: set Max Cargo Weight to ${fmt(c.suggest_max_cargo)} in the airframe, save, and generate a new OFP.</p>
+    <p class="muted" style="margin:0">Fixing it takes about a minute: set Max Cargo Weight to ${fmt(c.suggest_max_cargo)} in the airframe, save, and generate a new OFP${c.still_short > 0 ? `. It then carries ${fmt(c.fits)} lb, as much as the airframe's max zero fuel weight allows` : ""}.</p>
     <div class="row"><button class="btn" id="capFix">Fix it first</button><button class="btn ghost" id="capGo">Fly the lighter load</button></div>`;
   $("#capFix").onclick = () => dlg.close();
   dlg.querySelectorAll("[data-close]").forEach(b => b.onclick = () => dlg.close());

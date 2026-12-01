@@ -1883,7 +1883,12 @@ def airframe_check(ofp, mission, code):
     out["room"] = max_zfw - zfw
     if out["room"] >= 1000:
         out["status"] = "capped"
-        out["suggest_max_cargo"] = max(max_zfw - oew, want) if oew and max_zfw > oew else want
+        # the airframe's real limit is max ZFW minus its empty weight; never suggest more than that (Rayman, 1 Dec 2026:
+        # the box said 52,800 "= 138,300 - 87,375", which is 50,925). With a heavier empty weight than PAC's the full
+        # load won't fit even after the fix: say how much will.
+        out["suggest_max_cargo"] = max_zfw - oew if oew and max_zfw > oew else want
+        out["fits"] = min(want, got + out["room"])
+        out["still_short"] = want - out["fits"]
     else:
         out["status"] = "heavy"
     return out
