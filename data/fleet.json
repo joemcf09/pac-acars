@@ -3,6 +3,7 @@
     "name": "Boeing 737-800BCF / BDSF",
     "icao": "B738",
     "simbrief_type": "B738",
+    "simbrief_airframe": "277074_1796152462736",
     "max_payload_lbs": 47300,
     "mtow_lbs": 174200,
     "weights_source": "Boeing 737NG Airplane Characteristics for Airport Planning, D6-58325-7 Rev C (Oct 2025), 737-800BCF: MTOW 174,200, MLW 146,300, MZFW 138,300, OEW 85,500, max structural payload 47,300 lb",
