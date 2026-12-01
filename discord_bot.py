@@ -236,6 +236,30 @@ def site_news_card(ev, site):
             "fields": [("From", ev.get("author") or "PAC Operations")], "url": f"{site.rstrip('/')}/#home"}
 
 
+def letter_cards(ev, site, size=3900):
+    """The CEO's monthly letter for #announcements: the whole letter, split at paragraph breaks over as many posts as it needs."""
+    title = ev.get("title") or "A letter from the CEO"
+    head = f"✉️ {title}" + (" (updated)" if ev.get("updated") else "")
+    parts, cur = [], ""
+    for para in (ev.get("body") or "").strip().split("\n\n"):
+        while len(para) > size:                       # one very long paragraph: cut at a word
+            cut = para[:size].rsplit(" ", 1)[0] or para[:size]
+            if cur:
+                parts.append(cur); cur = ""
+            parts.append(cut); para = para[len(cut):].lstrip()
+        if cur and len(cur) + 2 + len(para) > size:
+            parts.append(cur); cur = para
+        else:
+            cur = f"{cur}\n\n{para}" if cur else para
+    if cur:
+        parts.append(cur)
+    url = f"{site.rstrip('/')}/#home"
+    cards = [{"title": head[:250] if i == 0 else f"{title} (continued, {i + 1} of {len(parts)})"[:250], "description": p,
+              "colour": PAC_RED, "url": url, "fields": []} for i, p in enumerate(parts or [""])]
+    cards[-1]["fields"] = [("From", ev.get("author") or "The CEO")]
+    return cards
+
+
 DISPATCH_COLOURS = {"urgent": PAC_RED, "freight": 0xD9A428, "partner": 0x2B6CB0, "Critical": 0xE06A00, "High": 0xE0A100}
 DISPATCH_ORDER = {"urgent": 0, "partner": 1, "mission": 2}      # when there's more than the hourly limit allows
 
@@ -505,6 +529,9 @@ def run(cfg):
             await post("news", shop_text(d))
         elif kind == "livery":
             await post("news", livery_text(d, site))
+        elif kind == "site_news" and d.get("letter"):
+            for card in letter_cards(d, site):
+                await post("news", card=card)
         elif kind == "site_news":
             key = "notams" if d.get("kind") == "notam" and channel("notams") else "news"
             await post(key, card=site_news_card(d, site))

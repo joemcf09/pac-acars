@@ -46,8 +46,11 @@ async function staffCeo() {
       <div class="row" style="gap:8px;margin-top:8px"><input id="hubIcao" placeholder="Or any airport ICAO" maxlength="4" style="max-width:170px;text-transform:uppercase"><button class="btn small" type="button" id="hubOpenBtn">Open hub</button></div>`; })()}
     <h3>Key accounts that need you</h3><div class="table-wrap"><table class="fin-table"><thead><tr><th>Shipper</th><th>Standing</th><th>Last 90 days</th><th>Visit</th></tr></thead><tbody>${acc}</tbody></table></div>
     <h3>Letter from the CEO <span class="muted">(${new Date(d.letter.month + "-02").toLocaleString("en-US", { month: "long", year: "numeric" })})</span></h3>
-    ${d.letter.posted ? `<p class="notice">Posted ${cDate(d.letter.posted)}. You can edit and post it again.</p>` : `<p class="muted">Drafted from last month's real numbers. Edit it to sound like you, then post it to the news feed.</p>`}
-    <textarea id="ceoLetter" rows="14" style="width:100%">${esc(d.letter.draft)}</textarea><p><button class="btn" id="ceoPost" type="button">Post to the news feed</button></p>
+    ${d.letter.posted ? `<p class="notice">Posted ${cDate(d.letter.posted)}${d.letter.discord_at ? ` and announced in Discord ${cDate(d.letter.discord_at)}` : ""}. This is the letter as you posted it: edit and post it again to replace it.${d.letter.fresh_draft ? ` <button class="btn ghost small" id="ceoFresh" type="button">Start over from a fresh draft</button>` : ""}</p>` : `<p class="muted">Drafted from last month's real numbers. Edit it to sound like you, then post it.</p>`}
+    <textarea id="ceoLetter" rows="18" style="width:100%">${esc(d.letter.draft)}</textarea>
+    <p class="row" style="align-items:center;gap:14px"><button class="btn" id="ceoPost" type="button">${d.letter.posted ? "Post the changes" : "Post the letter"}</button>
+      ${d.letter.discord_ready ? `<label><input type="checkbox" id="ceoDiscord"${d.letter.discord_at ? "" : " checked"}> Announce it in Discord${d.letter.discord_at ? " again" : ""}</label>` : `<span class="muted">Discord: the PAC bot isn't connected, so the letter goes on the site only.</span>`}</p>
+    <p class="muted" style="font-size:13px">A posted letter is pinned at the top of the home page for 3 weeks (pilots and visitors), and stays in Company news after that.</p>
     <h3>Pilot of the month</h3>${d.awards.length ? `<ul>${d.awards.map(a => `<li><b>${esc(new Date(a.month + "-02").toLocaleString("en-US", { month: "long", year: "numeric" }))}:</b> ${a.name ? `${esc(a.name)} · ${a.flights} flights, ${a.hours} h, ${a.smooth} smooth landings` : "nobody flew enough that month"}</li>`).join("")}</ul>` : `<p class="muted">Chosen automatically on the 1st of each month and announced in the news.</p>`}
     <h3>Recent visits</h3>${d.visits.length ? `<ul>${d.visits.map(v => `<li>${cDate(v.time)}: ${v.kind === "hub" ? `hub visit, ${esc(v.place)}` : `account visit to ${esc(v.shipper)} at ${esc(v.place)}`}</li>`).join("")}</ul>` : `<p class="muted">None yet.</p>`}`;
   const openHub = async icao => {
@@ -82,7 +85,13 @@ async function staffCeo() {
   api("/api/crew-rest").then(r => { const h = r.hq, el = $("#ceoRest"); if (el) el.innerHTML = `<h3>KCVG crew rest rooms <span class="muted">(${h.used} of ${h.rooms} beds in use${h.used ? ` · saving $${fmt(h.saved_per_night)} a night in hotels` : ""})</span></h3><p class="muted">${h.guests.length ? h.guests.map(g => esc(g.name || g.pilot_id)).join(", ") : "All rooms free tonight."}</p>`; }).catch(() => { });
   body.insertAdjacentHTML("beforeend", `<div id="growthBox"><p class="muted">Loading network and safety…</p></div>`);
   staffGrowth();
-  $("#ceoPost").onclick = async () => { try { await api("/api/staff/ceo/letter", { method: "POST", body: { month: d.letter.month, body: $("#ceoLetter").value } }); toast("Letter posted."); staffCeo(); } catch (e) { toast(e.message); } };
+  $("#ceoPost").onclick = async () => {
+    try {
+      const r = await api("/api/staff/ceo/letter", { method: "POST", body: { month: d.letter.month, body: $("#ceoLetter").value, discord: !!$("#ceoDiscord")?.checked } });
+      S.news = null; toast(r.discord ? "Letter posted on the home page and announced in Discord." : "Letter posted on the home page."); staffCeo();
+    } catch (e) { toast(e.message); }
+  };
+  if ($("#ceoFresh")) $("#ceoFresh").onclick = () => { $("#ceoLetter").value = d.letter.fresh_draft; };
 }
 async function staffGrowth() {
   const box = $("#growthBox"); if (!box) return;

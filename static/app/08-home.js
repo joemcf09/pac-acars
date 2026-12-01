@@ -322,7 +322,7 @@ async function renderHome(h, st) {
   </div></section>
   ${whyPacHTML()}
 
-  ${news.length ? `<div class="section-h"><div><div class="kicker">Company news</div><h2>What's happening at PAC</h2></div></div>${newsCards(news)}` : ""}
+  ${news.filter(n => n !== ceoLetterOf(news)).length ? `<div class="section-h"><div><div class="kicker">Company news</div><h2>What's happening at PAC</h2></div></div>${newsCards(news.filter(n => n !== ceoLetterOf(news)))}` : ""}
 
   ${shots.length ? `<div class="section-h"><div><div class="kicker">From the flight deck</div><h2>Gallery</h2></div><button class="btn ghost small" onclick="show('gallery')">See all screenshots</button></div>${shotTiles(shots.slice(0, 8), "home")}` : ""}
 
@@ -432,6 +432,8 @@ async function renderHome(h, st) {
   gfHomeStrip();
   const notices = news.filter(n => n.kind === 'notam');
   if (S.me && hero && notices.length) hero.insertAdjacentHTML('afterend', `<section class="home-notices" aria-label="Latest company notices"><div class="home-notices-heading"><b>Latest notices</b><span>${notices.length} company notice${notices.length===1?'':'s'} · Select a title to read</span></div>${notices.map(n=>`<details${n.important?' class="notice-important"':''}><summary>${n.important?'<span class="notice-priority">Important</span>':''}${esc(n.title)}</summary><div class="home-notice-body">${esc(n.body || 'No further details.')}<small>${esc(n.author || 'PAC Operations')}${n.time?' · '+new Date(n.time*1000).toLocaleDateString('en-US'):''}</small></div></details>`).join('')}</section>`);
+  const letter = ceoLetterOf(news);
+  if (hero && letter) hero.insertAdjacentHTML('afterend', ceoLetterHTML(letter));
   if (hero && S.me) hero.insertAdjacentHTML('afterend', `<section class="home-next" id="homeNext">${homeNextHTML(st)}</section>`);
   if (hero && S.me && !S.me.activity) loadMe().then(() => { const hn = $("#homeNext"); if (hn) hn.innerHTML = homeNextHTML(st); }).catch(() => {});
   if ($("#heroApply")) $("#heroApply").onclick = e => { e.preventDefault(); $("#apply").scrollIntoView({ behavior: "smooth" }); };

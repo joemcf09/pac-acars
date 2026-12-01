@@ -687,9 +687,25 @@ function notamBars(list) {
   const bar = n => `<div class="notam-bar ${n.important ? "important" : ""}"><b class="k">CO NOTAM</b><span><b>${esc(n.title)}</b>${n.body ? ` · <span style="white-space:pre-line">${esc(n.body)}</span>` : ""}</span></div>`;
   return `<details class="notam-fold"><summary class="notam-bar ${ns.some(n => n.important) ? "important" : ""}"><b class="k">CO NOTAM${ns.length > 1 ? "S" : ""}</b><span><b>${ns.length} company notice${ns.length === 1 ? "" : "s"}:</b> ${ns.map(n => esc(n.title)).join(" · ")}</span><i class="nf-more">Read</i></summary>${ns.map(bar).join("")}</details>`;
 }
+/* The CEO's monthly letter: pinned under the home page hero for 3 weeks after it's posted. */
+const isCeoLetter = n => n && (n.kind === "letter" || /^A letter from the CEO: /.test(n.title || ""));
+function ceoLetterOf(list) {
+  return (list || []).filter(isCeoLetter).sort((a, b) => b.time - a.time).find(n => Date.now() / 1000 - n.time < 21 * 86400) || null;
+}
+function ceoLetterHTML(n) {
+  const month = (n.title || "").replace(/^A letter from the CEO: /, "");
+  const paras = String(n.body || "").split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+  const lead = paras.find(p => !/^(team|hi|hello|dear)\b[^\n]{0,30},?$/i.test(p)) || "";
+  return `<section class="ceo-letter" aria-label="Letter from the CEO">
+    <div class="cl-head"><span class="cl-env" aria-hidden="true">✉</span><div><div class="kicker">Letter from the CEO</div><h2>${esc(month)}</h2></div>
+      <small>${esc(n.author || "The CEO")} · ${new Date(n.time * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })}</small></div>
+    <p class="cl-lead">${esc(lead)}</p>
+    <details class="cl-full"><summary>Read the full letter</summary><div class="cl-body">${esc(String(n.body || "").trim())}</div></details>
+  </section>`;
+}
 function newsCards(list) {
   return `<div class="news-grid">${(list || []).slice(0, 6).map(n => `<article class="news-card ${n.kind} ${n.important ? "important" : ""}">
-    <small>${n.kind === "notam" ? "Company NOTAM" : "News"} · ${new Date(n.time * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short" })} · ${esc(n.author || "PAC Operations")}</small>
+    <small>${n.kind === "notam" ? "Company NOTAM" : isCeoLetter(n) ? "Letter from the CEO" : "News"} · ${new Date(n.time * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short" })} · ${esc(n.author || "PAC Operations")}</small>
     <h3>${esc(n.title)}</h3>${n.body ? (n.body.length > 260 ? `<p class="news-preview">${esc(n.body.slice(0, 257).replace(/\s+\S*$/, ""))}…</p><details class="news-full"><summary>Read more<span class="sr-only">: ${esc(n.title)}</span></summary><p>${esc(n.body)}</p></details>` : `<p>${esc(n.body)}</p>`) : ""}${n.expires ? `<small>Valid until ${new Date(n.expires * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short" })}</small>` : ""}</article>`).join("")}</div>`;
 }
 function shotTiles(list, cls = "") {

@@ -21,3 +21,16 @@ html[data-design="loadsheet"] #homeRoot .hero{width:100%;margin:0;border-radius:
 .home-notice-body{padding:0 18px 18px;max-width:85ch;white-space:pre-wrap;line-height:1.65;overflow-wrap:anywhere}
 .home-notice-body small{display:block;color:var(--steel);margin-top:10px;font-size:12px}
 @media(max-width:800px){#homeRoot .hero{min-height:380px}#homeRoot .hero-in{padding:32px 22px}#homeRoot .stat-band-in{grid-template-columns:repeat(2,minmax(0,1fr))}#homeRoot .stat-band-in>div{border-bottom:1px solid #ffffff33}#homeRoot>.section-h{margin-top:28px}.home-notices-heading{align-items:flex-start;flex-direction:column}}
+
+/* the CEO's monthly letter, pinned under the hero */
+.ceo-letter{margin-top:20px;border:1px solid var(--line);border-top:4px solid var(--red);border-radius:5px;background:var(--white);padding:18px 22px}
+.ceo-letter .cl-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ceo-letter .cl-head h2{margin:2px 0 0;font-size:22px}
+.ceo-letter .cl-head small{margin-left:auto;color:var(--steel);font-size:13px}
+.ceo-letter .cl-env{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--red);color:#fff;font-size:20px;flex:none}
+.ceo-letter .cl-lead{margin:12px 0 6px;line-height:1.6;max-width:80ch}
+.ceo-letter .cl-full summary{cursor:pointer;font-weight:700;color:var(--red);padding:4px 0}
+.ceo-letter .cl-full summary:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.ceo-letter .cl-body{white-space:pre-line;line-height:1.6;max-width:80ch;margin-top:8px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+@media(max-width:800px){.ceo-letter{padding:16px}.ceo-letter .cl-head small{margin-left:0;width:100%}}
+.ceo-letter:has(.cl-full[open]) .cl-lead{display:none}
