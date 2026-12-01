@@ -96,6 +96,16 @@ row = next(x for x in cl.get("/api/my/simbrief-setup").get_json()["rows"] if x["
 check("and doesn't mark the airframe on the profile", row["check"]["status"] == "ok", row["check"])
 A.cargo_transfer_selection = real
 
+# the check compares against the pilot's real load sheet, not the mission's headline load (Rayman, 1 Dec 2026)
+raw["weights"].update(payload=str(cap), cargo=str(cap), est_zfw=str(87375 + cap))
+r = cl.post("/api/ofp/import", json={"mission_id": route_id, "aircraft": CODE, "sim": "MSFS", "raw": json.dumps(raw), "loadsheet_lbs": cap + 1500}).get_json()
+c3 = r["ofp"]["airframe_check"]
+check("a short plan is measured against the load sheet the pilot has", c3["requested"] == cap + 1500 and c3["short"] == 1500 and c3["status"] == "capped", c3)
+r = cl.post("/api/ofp/import", json={"mission_id": route_id, "aircraft": CODE, "sim": "MSFS", "raw": json.dumps(raw), "loadsheet_lbs": cap}).get_json()
+check("a plan that matches the load sheet is fine, whatever the mission's headline load", r["ofp"]["airframe_check"]["status"] == "ok", r["ofp"]["airframe_check"])
+r = cl.post("/api/ofp/import", json={"mission_id": route_id, "aircraft": CODE, "sim": "MSFS", "raw": json.dumps(raw), "loadsheet_lbs": need + 9000}).get_json()
+check("a load sheet heavier than the flight allows isn't trusted", r["ofp"]["airframe_check"]["requested"] == need, r["ofp"]["airframe_check"])
+
 check("signed out, the setup isn't shown", A.app.test_client().get("/api/my/simbrief-setup").status_code == 401)
 
 print("\nFAILED: " + ", ".join(failures) if failures else "\nAll airframe check tests passed.")

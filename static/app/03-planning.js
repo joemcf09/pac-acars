@@ -801,7 +801,7 @@ function startDossierWatch() {
     if (S.dWatch !== w) return;
     if (S.selected?.id !== w.sel || Date.now() > w.until || S.booking || $("#view-missions").hidden) { stopDossierWatch(); if (!$("#view-missions").hidden) renderDossier(); return; }
     try {
-      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [] } });
+      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], loadsheet_lbs: planPayload(S.selected, S.aircraft) } });
       const gen = Number(r.ofp?.generated || 0);
       if (S.dWatch === w && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
         const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
@@ -852,7 +852,7 @@ async function simbriefGenerate(m) {
 }
 async function importGenerated(id, tries) {   // the window can close a moment before SimBrief has saved the plan
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], ofp_id: id } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], loadsheet_lbs: planPayload(S.selected, S.aircraft), ofp_id: id } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP generated and imported. Switched to the ${S.fleet[sw].name} to match it.` : "OFP generated and imported.");
@@ -863,7 +863,7 @@ async function importGenerated(id, tries) {   // the window can close a moment b
 }
 async function importOfp(raw, ofpId) {
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], raw, ofp_id: ofpId } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, charter: S.selected.charter, aircraft: S.aircraft, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], loadsheet_lbs: planPayload(S.selected, S.aircraft), raw, ofp_id: ofpId } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP imported. Switched to the ${S.fleet[sw].name} to match your plan.` : "OFP imported.");
