@@ -15,7 +15,7 @@ AWB_PREFIX = "901"
 DECKS = {
     "B732F": {"main": 7, "uld": "PAG", "cap": 7000, "lower": 2, "luld": "BULK", "lcap": 3000},
     "B733F": {"main": 9, "uld": "AAY", "cap": 7000, "lower": 2, "luld": "BULK", "lcap": 3500},
-    "B738F": {"main": 11, "uld": "AAY", "cap": 8000, "lower": 2, "luld": "BULK", "lcap": 4500},
+    "B738F": {"main": 11, "uld": "AAY", "cap": 8000, "lower": 2, "luld": "BULK", "lcap": 9000},   # holds: W&B and SIM_LIMITS set the real figure
     "B722F": {"main": 12, "uld": "PAG", "cap": 7500, "lower": 2, "luld": "BULK", "lcap": 4000},
     "B752F": {"main": 15, "uld": "PAG", "cap": 8000, "lower": 2, "luld": "BULK", "lcap": 5000},
     "A306F": {"main": 20, "uld": "PMC", "cap": 11000, "lower": 8, "luld": "AKE", "lcap": 3500},
@@ -161,6 +161,23 @@ def pool_for(cargo, category):
     return pool or ([(what, ["GEN"], None)] if cargo and str(cargo).strip() else GENERAL)
 
 
+# What the simulator aircraft PAC pilots fly will actually load, where it's less than the real aircraft's structural
+# limits: a load sheet should never hold more than the pilot can put on board. PMDG 737-800BCF (MSFS) ground services
+# loader, tested 1 Dec 2026: "Reduced to capacity" at 34,960 lb on the main deck, 4,156 lb forward hold, 5,189 lb aft
+# hold (44,305 lb in all; PAC flies the type to 44,000).
+SIM_LIMITS = {"B738F": {"main_total": 34960, "FWD BULK": 4156, "AFT BULK": 5189}}
+
+
+def sim_cap(code, pos, cap):
+    """A position's limit, held to what the simulator's loader takes for that hold."""
+    lim = (SIM_LIMITS.get(code) or {}).get(pos)
+    return min(cap, lim) if lim else cap
+
+
+def main_deck_budget(code):
+    return (SIM_LIMITS.get(code) or {}).get("main_total")
+
+
 def main_positions(code, deck):
     if code == "B738F":   # the real 737-800SF/BCF: ten full positions (M1-M10) and the small P12 at the back (PAC's M12)
         return [f"M{i:02d}" for i in range(1, 11)] + ["M12"]
@@ -225,11 +242,32 @@ def generate(booking, fleet, pilot, now=None):
         reserve_main = min(deck["main"], int(booking.get("cargo_transfer_unit_count") or 0))
         n_main = max(1, min(deck["main"] - reserve_main, round(deck["main"] * fill)))
         n_low = min(len(lower), round(len(lower) * fill * 0.8))
-        slots = [(p, _unit_for_position(code, p, deck["uld"]), deck["cap"]) for p in main[:n_main]] + [(p, deck["luld"], deck["lcap"]) for p in lower[:n_low]]
         import wb  # documented per-position limits where PAC has the aircraft's weight-and-balance data
         caps = wb.position_limits_lbs(code)
-        if caps:
-            slots = [(p, u, min(c, caps.get(p, c))) for p, u, c in slots]
+        budget = main_deck_budget(code)
+
+        def build(n_main, n_low):
+            sl = [(p, _unit_for_position(code, p, deck["uld"]), deck["cap"]) for p in main[:n_main]] + [(p, deck["luld"], deck["lcap"]) for p in lower[:n_low]]
+            if caps:
+                sl = [(p, u, min(c, caps.get(p, c))) for p, u, c in sl]
+            sl = [(p, u, sim_cap(code, p, c)) for p, u, c in sl]
+            if budget:   # the main deck as a whole, less any transfer freight that will ride there
+                room = max(0, budget - transfer)
+                on_main = sum(c for p, _, c in sl if p in main)
+                if on_main > room:
+                    k = room / on_main
+                    sl = [(p, u, int(c * k) // 10 * 10 if p in main else c) for p, u, c in sl]
+            return sl
+        slots = build(n_main, n_low)
+        # open more positions until the load fits under every limit (holds first, then the rest of the main deck)
+        while sum(c for _, _, c in slots) < payload:
+            if n_low < len(lower):
+                n_low += 1
+            elif n_main < deck["main"] - reserve_main:
+                n_main += 1
+            else:
+                break
+            slots = build(n_main, n_low)
         # spread weight, then keep every unit under its limit
         raw = [rng.uniform(0.65, 1.35) * cap for _, _, cap in slots]
         scale = payload / sum(raw)
@@ -434,7 +472,12 @@ def attach_transfers(d, shipments, booking):
     for pos in deck["lower"]:
         if pos not in occupied:
             cap = int(deck["lcap"])
-            slots.append((pos, deck["luld"], min(cap, caps.get(pos, cap))))
+            slots.append((pos, deck["luld"], sim_cap(d["aircraft"], pos, min(cap, caps.get(pos, cap)))))
+    budget = main_deck_budget(d["aircraft"])
+    main_left = None if budget is None else budget - sum(int(p.get("weight_lbs") or 0) for p in d.get("positions") or [] if p["pos"] in deck["main"])
+
+    def fits(slot, w):
+        return slot[2] >= w and (main_left is None or slot[0] not in deck["main"] or main_left >= w)
 
     for item in shipments:
         shipment = dict(item["data"])
@@ -454,7 +497,7 @@ def attach_transfers(d, shipments, booking):
                 raise ValueError(f"Transfer shipment {item['awb']} has an invalid unit manifest.")
             chunks = []
             while weight:
-                cap = max((slot[2] for slot in slots), default=0)
+                cap = max((slot[2] if (main_left is None or slot[0] not in deck["main"]) else min(slot[2], max(0, main_left)) for slot in slots), default=0)
                 if cap <= 0:
                     raise ValueError(f"The {d['aircraft_name']} has no free positions for all selected transfer cargo.")
                 chunk = min(weight, cap)
@@ -465,10 +508,12 @@ def attach_transfers(d, shipments, booking):
             remaining_pieces = pieces
             remaining_weight = sum(chunks)
             for index, chunk in enumerate(chunks):
-                compatible = next((i for i, slot in enumerate(slots) if slot[2] >= chunk), None)
+                compatible = next((i for i, slot in enumerate(slots) if fits(slot, chunk)), None)
                 if compatible is None:
                     raise ValueError(f"The {d['aircraft_name']} has no compatible free ULD position for AWB {item['awb']}.")
                 pos, uld, _ = slots.pop(compatible)
+                if main_left is not None and pos in deck["main"]:
+                    main_left -= chunk
                 unit_pieces = (remaining_pieces if index == len(chunks) - 1 else
                                max(1, min(remaining_pieces - len(chunks[index + 1:]),
                                           round(pieces * chunk / remaining_weight))))

@@ -75,11 +75,24 @@ for n in range(6):
         break
 else:
     check("generated 737 manifests use M01-M10, M12 and the holds, each within its real limit", True)
+# every 737 load sheet must be loadable in the PMDG aircraft: its loader takes 34,960 lb main deck, 4,156 forward, 5,189 aft
+for n, want in enumerate((20000, 32000, 38000, 41500, 44000)):
+    b = dict(bk, flight_number=f"PAC95{n:02d}", mission=dict(mission, payload_lbs=want), ofp={"payload_lbs": want})
+    r = dispatch.generate(b, FLEET, "Test Pilot")
+    main_w = sum(p["weight_lbs"] for p in r["positions"] if p["pos"].startswith("M"))
+    hold = {p["pos"]: p["weight_lbs"] for p in r["positions"] if not p["pos"].startswith("M")}
+    tot = sum(p["weight_lbs"] for p in r["positions"])
+    if not (tot == min(want, FLEET["B738F"]["max_payload_lbs"]) and main_w <= 34960 and hold.get("FWD BULK", 0) <= 4156 and hold.get("AFT BULK", 0) <= 5189):
+        check(f"a {want:,} lb 737 load sheet fits the PMDG loader, compartment by compartment", False, (tot, main_w, hold))
+        break
+else:
+    check("737 load sheets fit the PMDG loader, compartment by compartment, up to 44,000 lb", True)
 check("737 main-deck ULD labels keep P12 distinct from full-size AAY bays",
       all(p["uld"] == ("COMPACT" if p["pos"] == "M12" else "AAY")
           for p in rel["positions"] if p["pos"].startswith("M")))
 full_bk = dict(bk, mission=dict(mission, payload_lbs=52800), ofp={"payload_lbs": 52800})
-full_rel = dispatch.generate(full_bk, FLEET, "Test Pilot")
+# a load big enough to reach P12 (labels only: the type's own limit is tested elsewhere)
+full_rel = dispatch.generate(full_bk, {"B738F": dict(FLEET["B738F"], max_payload_lbs=52800)}, "Test Pilot")
 generated_p12 = [p for p in full_rel["positions"] if p["pos"] == "M12"]
 check("generated P12 freight has a compact unit ID, not a full-size AAY ID",
       len(generated_p12) == 1 and generated_p12[0]["uld"] == "COMPACT"
