@@ -79,7 +79,8 @@ check("737 main-deck ULD labels keep P12 distinct from full-size AAY bays",
       all(p["uld"] == ("COMPACT" if p["pos"] == "M12" else "AAY")
           for p in rel["positions"] if p["pos"].startswith("M")))
 full_bk = dict(bk, mission=dict(mission, payload_lbs=52800), ofp={"payload_lbs": 52800})
-full_rel = dispatch.generate(full_bk, FLEET, "Test Pilot")
+# a load big enough to reach P12 (labels only: the type's own limit is tested elsewhere)
+full_rel = dispatch.generate(full_bk, {"B738F": dict(FLEET["B738F"], max_payload_lbs=52800)}, "Test Pilot")
 generated_p12 = [p for p in full_rel["positions"] if p["pos"] == "M12"]
 check("generated P12 freight has a compact unit ID, not a full-size AAY ID",
       len(generated_p12) == 1 and generated_p12[0]["uld"] == "COMPACT"

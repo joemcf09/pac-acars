@@ -1894,7 +1894,10 @@ def airframe_check(ofp, mission, code):
         # the airframe's real limit is max ZFW minus its empty weight; never suggest more than that (Rayman, 1 Dec 2026:
         # the box said 52,800 "= 138,300 - 87,375", which is 50,925). With a heavier empty weight than PAC's the full
         # load won't fit even after the fix: say how much will.
-        out["suggest_max_cargo"] = max_zfw - oew if oew and max_zfw > oew else want
+        # and never more than the type's published max payload (PAC's official limit; for the 737-800BCF that's Boeing's
+        # 47,300 lb max structural payload, below max ZFW minus a typical empty weight)
+        room_for = max_zfw - oew if oew and max_zfw > oew else want
+        out["suggest_max_cargo"] = min(room_for, int(ac["max_payload_lbs"])) if ac.get("max_payload_lbs") else room_for
         out["fits"] = min(want, got + out["room"])
         out["still_short"] = want - out["fits"]
     else:

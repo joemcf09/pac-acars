@@ -20,23 +20,27 @@ def check(name, cond, detail=""):
     if not cond: failures.append(name)
 
 CODE = "B738F"
-want = 48622
+LIM = A.FLEET[CODE]["max_payload_lbs"]      # PAC's official limit: Boeing's 47,300 lb max structural payload (Dec 2026)
+want = 45000
 
 # --- the check itself
 def ofp(payload, zfw, max_zfw=138300, oew=87375):
     return {"payload_lbs": payload, "zfw_lbs": zfw, "max_zfw_lbs": max_zfw, "oew_lbs": oew, "registration": "N738BS", "airframe_id": "277074_1793928552652"}
 mission = {"payload_lbs": want}
+check("the 737's official limit is Boeing's max structural payload", LIM == 47300, LIM)
 c = A.airframe_check(ofp(39985, 127360), mission, CODE)
-check("the founder's plan is a cargo cap", c["status"] == "capped", c)
-check("it says how much was left behind", c["short"] == 8637 and c["room"] == 10940, c)
-check("the fix is max ZFW minus empty weight", c["suggest_max_cargo"] == 50925, c)
+check("a 39,985 lb plan for a 45,000 lb load sheet is a cargo cap", c["status"] == "capped", c)
+check("it says how much was left behind", c["short"] == want - 39985 and c["room"] == 10940, c)
+check("the fix is the type's limit when that's below max ZFW minus empty weight", c["suggest_max_cargo"] == LIM, c)
 check("and the full load fits once it's raised", c["fits"] == want and c["still_short"] == 0, c)
-# Rayman, 1 Dec 2026: a 52,800 lb load on PMDG's 87,375 lb airframe. The box said "set 52,800 (138,300 - 87,375)".
+# Rayman, 1 Dec 2026: the box said "set 52,800 (138,300 - 87,375)". It never suggests more than either limit.
 r = A.airframe_check(ofp(39985, 127360), {"payload_lbs": 52800}, CODE)
-check("the fix never goes over max ZFW minus empty weight", r["status"] == "capped" and r["suggest_max_cargo"] == 50925, r)
-check("it says how much fits after the fix, and how much still won't", r["fits"] == 50925 and r["still_short"] == 1875, r)
-check("the full load is ok", A.airframe_check(ofp(48622, 135997), mission, CODE)["status"] == "ok")
-check("a few pounds short is still ok", A.airframe_check(ofp(48400, 135775), mission, CODE)["status"] == "ok")
+check("the load is held to the type's limit", r["requested"] == LIM and r["suggest_max_cargo"] == LIM and r["still_short"] == 0, r)
+r = A.airframe_check(ofp(39985, 92000 + 39985, oew=92000), {"payload_lbs": 52800}, CODE)
+check("a heavier airframe gets max ZFW minus its empty weight", r["status"] == "capped" and r["suggest_max_cargo"] == 46300, r)
+check("and is told how much fits and how much still won't", r["fits"] == 46300 and r["still_short"] == 1000, r)
+check("the full load is ok", A.airframe_check(ofp(want, 87375 + want), mission, CODE)["status"] == "ok")
+check("a few pounds short is still ok", A.airframe_check(ofp(want - 200, 87375 + want - 200), mission, CODE)["status"] == "ok")
 h = A.airframe_check(ofp(44000, 138000, oew=94000), mission, CODE)
 check("short at the airframe's max ZFW is a weight limit, not a cap", h["status"] == "heavy" and h["suggest_max_cargo"] is None, h)
 check("without the airframe's limits it only says short", A.airframe_check(ofp(39985, 127360, max_zfw=0), mission, CODE)["status"] == "short")
