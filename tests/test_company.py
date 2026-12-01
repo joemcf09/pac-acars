@@ -93,10 +93,17 @@ with A.db() as con:
     for i in range(3):
         con.execute("""INSERT INTO pireps (filed_at, pilot_id, demo, review_status, revenue, cost, profit, block_min, payload_lbs, status, landing_rate, arr)
             VALUES (?,?,0,'Accepted',1,1,0,120,20000,'Delivered',-120,'LIMC')""", (now, "PAC0002"))
+    con.execute("""INSERT INTO pireps (filed_at, pilot_id, demo, review_status, revenue, cost, profit, block_min, payload_lbs, status, landing_rate, arr)
+        VALUES (?,?,0,'Accepted',1,1,0,90,10000,'Delivered',-200,'EGNX')""", (now, "PAC0001"))
     best = ceo.pilot_of_month(con, month)
     check("pilot of the month goes to the standout pilot", best and best["pilot_id"] == "PAC0002" and best["flights"] == 4, best)
     letter = ceo.letter_draft(con, month, "Joseph Pagani")
     check("the CEO letter is drafted from the month's real numbers", "flights" in letter and "Alex B" in letter and "Joseph Pagani" in letter)
+    check("it ranks the top pilots, pilot of the month first", "TOP PILOTS THIS MONTH" in letter and "1. Alex B" in letter and "Pilot of the month" in letter, letter)
+    check("it explains why the CEO visits hubs, with each visited hub's numbers", "WHY I VISIT THE HUBS" in letter and "Cincinnati (KCVG):" in letter and "arrival" in letter, letter)
+    check("it names the account visits", "Andes Fresh" in letter)
+    check("it reports safety, ramp inspections, mentoring and growth", all(x in letter for x in ("SAFETY", "amp inspections", "MENTORING AND SENIORITY", "WHERE WE MIGHT GROW NEXT")), letter)
+    check("it's drafted the same with no visits or flights", "I didn't get to any hubs" in ceo.letter_draft(con, "2001-01", "J P"))
 
 c = A.app.test_client()
 check("the staff pages answer", all(c.get(u).status_code in (200, 401, 403, 302) for u in ("/api/staff/ceo", "/api/staff/market", "/api/staff/complaints", "/api/staff/roles")))
