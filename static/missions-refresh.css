@@ -25,3 +25,8 @@
 html[data-theme="dark"] #view-missions .mb-choice-actions .btn[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
 @media(max-width:650px){#view-missions .mb-choice-actions{width:100%}#view-missions .mb-choice-actions .btn{flex:1}#view-missions .mb-card:hover{transform:none}}
 @media(prefers-reduced-motion:reduce){#view-missions .mb-card{transition:none}}
+/* which recommended types have an aircraft at the departure, and where the nearest one is */
+#view-missions .mb-ac-here{color:var(--ok-ink);white-space:nowrap}
+#view-missions .mb-ac-away{color:var(--steel);font-weight:500}
+#view-missions .mb-nearest{color:var(--ink);font-weight:600}
+#view-missions .mb-campaign-ac{border-left:3px solid var(--line);padding-left:10px}
