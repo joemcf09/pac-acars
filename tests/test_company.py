@@ -67,6 +67,36 @@ with A.db() as con:
     FM.tick(con, lambda t, b: None, w["deliver_at"] + 1)
     FM.tick(con, lambda t, b: None, w["deliver_at"] + 15 * 86400)
     check("a wet lease goes back when it runs out", not con.execute("SELECT 1 FROM airframes WHERE reg='N798ZZ'").fetchone())
+    # a wet lease delivered where the work is (Operation Pacific Christmas, Dec 2026: no PAC aircraft near the Pacific)
+    w738 = next(o for o in offers if o["way"] == "wet" and o["aircraft"] == "B738F")
+    try:
+        FM.order(con, w738["id"], "N797ZZ", "PHNL", 3, 50_000_000, A.FLEET, A.app.static_folder, "PAC0001", now)
+        check("without the airport lookup, only hubs are allowed", False)
+    except ValueError:
+        check("without the airport lookup, only hubs are allowed", True)
+    before = company.ledger_total(con)
+    fee, near, nm = FM.positioning("PHNL", A.airport_obj, A.gc_distance_nm)
+    check("positioning to Honolulu is charged from the nearest hub (Anchorage)", near == "PANC" and 2000 < nm < 2600 and fee == FM.POSITION_PER_NM * nm, (near, nm, fee))
+    h = FM.order(con, w738["id"], "N797ZZ", "PHNL", 3, 50_000_000, A.FLEET, A.app.static_folder, "PAC0001", now, airport=A.airport_obj, gc=A.gc_distance_nm, rush=True)
+    check("a rush wet lease is ready at the airport in 24 hours", h["deliver_to"] == "PHNL" and h["deliver_at"] == now + 86400, h)
+    check("and costs the weeks, the positioning and the rush", round(before - company.ledger_total(con)) == round(3 * w738["weekly"] + fee + round(w738["weekly"] * FM.RUSH_SHARE)), (before - company.ledger_total(con)))
+    news = []
+    FM.tick(con, lambda t, b: news.append(b), h["deliver_at"] + 1)
+    row = dict(con.execute("SELECT location, status FROM airframes WHERE reg='N797ZZ'").fetchone())
+    check("it arrives at Honolulu, and the news says when it goes back, not to fly it home", row == {"location": "PHNL", "status": "Available"}
+          and news and "goes back to its operator" in news[-1] and "fly" not in news[-1].lower().split("goes back")[0][-40:] and "delivery flight home" not in news[-1], (row, news))
+    small = next((k for k, a in A.AIRPORTS.items() if 0 < (a.get("rwy_ft") or 0) < 4000), None)
+    if small:
+        try:
+            FM.order(con, w738["id"], "N796ZZ", small, 1, 50_000_000, A.FLEET, A.app.static_folder, "PAC0001", now, airport=A.airport_obj, gc=A.gc_distance_nm)
+            check("an airport whose runway is too short is refused", False)
+        except ValueError as e:
+            check("an airport whose runway is too short is refused", "runway" in str(e), str(e))
+    try:
+        FM.order(con, lease["id"], "N795ZZ", "PHNL", 0, 50_000_000, A.FLEET, A.app.static_folder, "PAC0001", now, airport=A.airport_obj, gc=A.gc_distance_nm)
+        check("a normal lease still goes to a hub", False)
+    except ValueError:
+        check("a normal lease still goes to a hub", True)
 
     # complaints and CEO visits lift a shipper's standing
     for i in range(4):
