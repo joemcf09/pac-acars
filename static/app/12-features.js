@@ -1609,7 +1609,7 @@ function fmtLbShort(n) { n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed
 function homeLayout() {
   const root = $("#homeRoot"); if (!root) return;
   const groups = [], byKey = {};
-  const solo = el => el.matches(".hero,.stat-band,.proof-band,.why-pac,.site-foot,#homeCampaigns,.home-notices,.gf-strip");
+  const solo = el => el.matches(".hero,.ceo-letter,.stat-band,.proof-band,.why-pac,.site-foot,#homeCampaigns,.home-notices,.gf-strip");
   let cur = null;
   [...root.children].forEach(el => {
     if (solo(el) || el.classList.contains("section-h") || !cur) {
@@ -1640,7 +1640,7 @@ function homeLayout() {
     groups.filter(g => gone.has(g.key)).forEach(g => g.els.forEach(el => el.remove()));
     const sb = byKey["stat-band"];
     if (sb) { const h = document.createElement("div"); h.className = "section-h"; h.innerHTML = `<div><div class="kicker">The airline</div><h2>PAC at a glance</h2></div>`; sb.els.unshift(h); }
-    const order = put(["hero", "campaigns", "needs a crew now", "on now", "live from the ops center", "company news", "from the flight deck",
+    const order = put(["hero", "ceo-letter", "campaigns", "needs a crew now", "on now", "live from the ops center", "company news", "from the flight deck",
       "online networks", "stat-band", "why-pac", "site-foot"]).filter(g => !gone.has(g.key));
     const fi = order.findIndex(g => g.key === "site-foot"); if (fi > -1) order.push(order.splice(fi, 1)[0]);
     order.forEach(g => g.els.forEach(el => root.append(el)));
@@ -1664,7 +1664,7 @@ function homeLayout() {
     row.innerHTML = fleetCodes().map(k => `<button type="button" onclick="show('fleet')">${esc(S.fleet[k].name.replace(/^(Boeing|Airbus|McDonnell Douglas) /, ""))}</button>`).join("");
     lgrid.replaceWith(row); liv.els[liv.els.indexOf(lgrid)] = row;
   }
-  const final = put(["hero", "proof-band", "why-pac", "live from the ops center", "the network", "online networks", "the liveries", "join",
+  const final = put(["hero", "ceo-letter", "proof-band", "why-pac", "live from the ops center", "the network", "online networks", "the liveries", "join",
     "our story", "career path", "partners", "community", "join the crew", "stat-band", "site-foot"]).filter(g => !drop.has(g.key));
   const footIdx = final.findIndex(g => g.key === "site-foot");
   if (footIdx > -1) final.push(final.splice(footIdx, 1)[0]);

@@ -30,6 +30,8 @@ def migrate(con):
         created REAL, status TEXT DEFAULT 'open', response TEXT, answered_by TEXT, answered REAL)""")
     con.execute("CREATE TABLE IF NOT EXISTS awards (month TEXT PRIMARY KEY, pilot_id TEXT, data TEXT, posted REAL)")
     con.execute("CREATE TABLE IF NOT EXISTS ceo_letters (month TEXT PRIMARY KEY, body TEXT, posted REAL, by_pilot TEXT)")
+    if "discord_at" not in {r[1] for r in con.execute("PRAGMA table_info(ceo_letters)")}:
+        con.execute("ALTER TABLE ceo_letters ADD COLUMN discord_at REAL")
     con.execute("""CREATE TABLE IF NOT EXISTS fleet_recs (id INTEGER PRIMARY KEY AUTOINCREMENT, by_pilot TEXT, created REAL,
         offer_id TEXT, aircraft TEXT, aircraft_name TEXT, way TEXT, reg TEXT, hub TEXT, weeks INTEGER, note TEXT,
         status TEXT DEFAULT 'pending', decided_by TEXT, decided_at REAL, decide_note TEXT)""")
@@ -331,6 +333,17 @@ def letter_draft(con, month, ceo_name, now=None):
 CHARTER_MID, CHARTER_LARGE = 5500, 9500          # dollars per flight hour: midsize jet, large-cabin jet
 
 
+LETTER_TITLE = "A letter from the CEO: "
+
+
+def _bot_ready(g):
+    try:
+        import botlink
+        return botlink.enabled()
+    except Exception:
+        return False
+
+
 def travel_options(frm, to, dist, pac_seat):
     long = dist >= 3000          # business class only on long-haul international trips
     fare = round(600 + 1.1 * dist, -1) if long else round(180 + 0.25 * dist, -1)
@@ -447,13 +460,15 @@ def register(app, g):
             visited = {r[0] for r in con.execute("SELECT DISTINCT place FROM ceo_visits WHERE kind='hub' AND time>=?", (q0,))}
             month = (dt.datetime.now(dt.timezone.utc).replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
             me = con.execute("SELECT name FROM pilots WHERE id=?", (pid(),)).fetchone()
-            letter = con.execute("SELECT posted FROM ceo_letters WHERE month=?", (month,)).fetchone()
+            letter = con.execute("SELECT posted, body, discord_at FROM ceo_letters WHERE month=?", (month,)).fetchone()
             return jsonify({"hubs": [dict(station_report(con, h, now), visited_this_quarter=h in visited) for h in HUBS],
                             "accounts": accounts_needing_visit(con), "visit_bonus": VISIT_BONUS, "visit_days": VISIT_DAYS,
                             "visits": [dict(zip(("kind", "place", "shipper", "time"), r)) for r in
                                        con.execute("SELECT kind, place, shipper, time FROM ceo_visits ORDER BY time DESC LIMIT 12")],
-                            "letter": {"month": month, "posted": letter[0] if letter else None,
-                                       "draft": letter_draft(con, month, (me[0] if me else "The CEO"))},
+                            "letter": {"month": month, "posted": letter[0] if letter else None, "discord_at": letter[2] if letter else None,
+                                       "draft": (letter[1] if letter and letter[1] else letter_draft(con, month, (me[0] if me else "The CEO"))),
+                                       "fresh_draft": letter_draft(con, month, (me[0] if me else "The CEO")) if letter else None,
+                                       "discord_ready": _bot_ready(g)},
                             "awards": [dict(month=r[0], **(json.loads(r[1]) if r[1] and r[1] != "null" else {})) for r in
                                        con.execute("SELECT month, data FROM awards ORDER BY month DESC LIMIT 6")],
                             "cash": cash(con), "location": g["va"].pilot_location(pid()),
@@ -472,10 +487,21 @@ def register(app, g):
                 return jsonify({"error": "The letter is empty."}), 400
             me = con.execute("SELECT name FROM pilots WHERE id=?", (pid(),)).fetchone()
             label = dt.datetime.strptime(month, "%Y-%m").strftime("%B %Y")
+            title, author = f"{LETTER_TITLE}{label}", (me[0] if me else "PAC") + ", CEO"
+            prev = con.execute("SELECT discord_at FROM ceo_letters WHERE month=?", (month,)).fetchone()
+            con.execute("DELETE FROM news WHERE title=?", (title,))      # posting again replaces the letter, never a second copy
             con.execute("INSERT INTO news (time, kind, title, body, important, expires, author) VALUES (?,?,?,?,?,?,?)",
-                        (time.time(), "news", f"A letter from the CEO: {label}", body, 0, None, (me[0] if me else "PAC") + ", CEO"))
-            con.execute("INSERT OR REPLACE INTO ceo_letters (month, body, posted, by_pilot) VALUES (?,?,?,?)", (month, body, time.time(), pid()))
-            return jsonify({"ok": True})
+                        (time.time(), "letter", title, body, 1, None, author))
+            to_discord = b.get("discord", not (prev and prev[0])) not in (False, "false", "0", "", None) and _bot_ready(g)
+            con.execute("""INSERT INTO ceo_letters (month, body, posted, by_pilot, discord_at) VALUES (?,?,?,?,?)
+                ON CONFLICT(month) DO UPDATE SET body=excluded.body, posted=excluded.posted, by_pilot=excluded.by_pilot,
+                discord_at=COALESCE(excluded.discord_at, ceo_letters.discord_at)""",
+                        (month, body, time.time(), pid(), time.time() if to_discord else None))
+        if to_discord:
+            import botlink
+            botlink.emit("site_news", {"kind": "news", "letter": True, "title": title, "body": body, "important": True,
+                                       "author": author, "updated": bool(prev and prev[0])})
+        return jsonify({"ok": True, "discord": to_discord})
 
     @app.get("/api/staff/complaints")
     def complaint_list():

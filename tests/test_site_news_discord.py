@@ -87,5 +87,26 @@ import app_bundle
 js = app_bundle.plain_source()
 check("the missions board shows the full NOTAM, not a cut-off preview", "n.body.slice(0, 257)" not in js.split("function notamBars")[1].split("function newsCards")[0])
 
+# the CEO's monthly letter: on the home page and announced in Discord, whole
+letter = "Team,\n\n" + "\n\n".join(f"Paragraph {i}: " + "freight moved on time. " * 30 for i in range(12)) + "\n\nJoseph Pagani"
+r = c.post("/api/staff/ceo/letter", json={"month": "2026-11", "body": letter}).json
+ev = events()
+check("posting the letter announces it in Discord", r.get("discord") is True and ev[-1].get("letter") and ev[-1]["body"] == letter, r)
+home = [n for n in c.get("/api/news").json if n["title"] == "A letter from the CEO: November 2026"]
+check("it's on the site as a pinned letter", len(home) == 1 and home[0]["kind"] == "letter" and home[0]["important"] == 1, home)
+cards = DB.letter_cards(ev[-1], "https://pac-va.com")
+check("a long letter goes to Discord whole, over several posts", len(cards) > 1 and all(len(x["description"]) <= 3900 for x in cards)
+      and "\n\n".join(x["description"] for x in cards) == letter, [len(x["description"]) for x in cards])
+check("the first post carries the title, the last who wrote it", cards[0]["title"].startswith("✉️ A letter from the CEO") and cards[-1]["fields"])
+n = len(events())
+c.post("/api/staff/ceo/letter", json={"month": "2026-11", "body": letter + " P.S. fixed a typo."})
+home = [x for x in c.get("/api/news").json if x["title"] == "A letter from the CEO: November 2026"]
+check("posting it again replaces it, and doesn't announce it twice", len(home) == 1 and home[0]["body"].endswith("typo.") and len(events()) == n)
+c.post("/api/staff/ceo/letter", json={"month": "2026-11", "body": letter, "discord": True})
+check("unless the CEO asks, marked as updated", len(events()) == n + 1 and events()[-1]["updated"])
+desk = c.get("/api/staff/ceo").json["letter"]
+check("the CEO desk shows the letter as posted, not a new draft", desk["month"] != "2026-11" or desk["draft"] == letter)
+check("the home page pins the CEO letter", "function ceoLetterHTML" in js and "ceoLetterOf(news)" in js)
+
 print("\nSITE NEWS DISCORD TEST", "PASSED" if not failures else f"FAILED ({len(failures)}): {failures}")
 sys.exit(1 if failures else 0)
