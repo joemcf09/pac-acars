@@ -228,6 +228,27 @@ function boardAvailable(m, a) {
   if (m.contract) return true;
   return (S.airframes || []).some(f => f.type === a && f.status === 'Available' && f.location === m.origin.icao && (!m.fixed_airframe || f.reg === m.fixed_airframe));
 }
+/* Where the aircraft are: the nearest available tails of a flight's recommended types (qualified ones first), for the
+   board cards and the campaign panel. Uses the fleet list already loaded; booking checks it again. */
+function boardNearest(m, n = 1) {
+  if (m.contract || !m.origin || m.origin.lat == null) return [];
+  const types = boardTypes(m), mine = types.filter(a => boardQualified(m, a)), want = new Set(mine.length ? mine : types);
+  return (S.airframes || []).filter(f => want.has(f.type) && f.status === 'Available' && f.lat != null && (!m.fixed_airframe || f.reg === m.fixed_airframe))
+    .map(f => ({ ...f, nm: f.location === m.origin.icao ? 0 : Math.round(gcnm(f, m.origin)) })).sort((a, b) => a.nm - b.nm).slice(0, n);
+}
+function boardNearestText(m) {
+  const f = boardNearest(m)[0];
+  if (!f) return 'No available tail of these types anywhere in the fleet right now.';
+  return f.nm === 0 ? '' : `Nearest: ${S.fleet[f.type]?.icao || f.type} ${f.reg} at ${f.location}, ${fmt(f.nm)} nm away. Ferry it in from the flight page.`;
+}
+function boardTypeList(m) {
+  const strict = S.settings?.enforce_airframes !== false;
+  return (m.aircraft || []).map(a => {
+    const name = esc(S.fleet[a]?.icao || a);
+    if (m.contract || !strict) return name;
+    return boardAvailable(m, a) ? `<span class="mb-ac-here" title="An available ${name} is parked at ${esc(m.origin.icao)}">✓ ${name}</span>` : `<span class="mb-ac-away" title="No available ${name} at ${esc(m.origin.icao)}">${name}</span>`;
+  }).join(', ');
+}
 function boardMatchTypes(m) {
   return boardTypes(m).filter(a => (!S.boardQualifiedOnly || boardQualified(m,a)) && (!S.boardAvailableOnly || boardAvailable(m,a)));
 }
@@ -320,8 +341,8 @@ function boardCard(m) {
     <span class="mb-route"><span><b>${esc(m.origin.icao)}</b><small>${esc(m.origin.city || m.origin.name)}</small></span><span aria-hidden="true">→</span><span><b>${esc(m.destination.icao)}</b><small>${esc(m.destination.city || m.destination.name)}</small></span></span>
     <strong class="mb-title">${esc(m.title)}</strong><span class="mb-cargo">${esc(m.cargo)}</span>
     <span class="mb-tags">${accountTag(m)}${shedTag(m)}${laneTag(m)}${zoneTag(m)}${m.short_heavy ? `<span class="tag dark">${fmt(m.distance_nm)} NM · Routine delivery</span>` : ""}${boardCampaignLabels(m)}${bonusTags(m)}${freshTags(m)}${m.tour || m.rotation ? `<span class="tag dark">Leg ${esc(m.leg)}/${esc(m.legs)}</span>` : ''}${m.handling ? `<span class="tag grey">${esc(m.handling.label)}</span>` : ''}${m.challenge ? `<span class="tag amber">${esc(m.challenge.label)}</span>` : ''}${m.urgent ? `<span class="tag amber">URGENT ×1.5 · deliver by ${zulu(m.deliver_by)}</span><span>Offer: <span class="countdown" data-countdown="${Number(m.expires)}"></span></span>` : ''}</span>
-    <span class="mb-facts"><span>Estimated block<b>${hm(m.target_block_min)}</b></span><span>Recommended types<b>${(m.aircraft || []).map(a=>esc(S.fleet[a]?.icao || a)).join(', ')}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span></span>
-    <span class="mb-status"><b>Next: ${esc(boardNextAction(m))}</b><small>${esc(boardStatus(m))}</small></span><span class="mb-card-bottom"><small>Final checks run when you request</small><b>Review flight →</b></span></button>`;
+    <span class="mb-facts"><span>Estimated block<b>${hm(m.target_block_min)}</b></span><span>Recommended types<b>${boardTypeList(m)}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span></span>
+    <span class="mb-status"><b>Next: ${esc(boardNextAction(m))}</b><small>${esc(boardStatus(m))}</small>${boardNextAction(m) === 'Arrange an aircraft' || boardStatus(m).startsWith('Aircraft positioning') ? `<small class="mb-nearest">${esc(boardNearestText(m))}</small>` : ''}</span><span class="mb-card-bottom"><small>Final checks run when you request</small><b>Review flight →</b></span></button>`;
 }
 function boardCarriesFreight(m) {
   // flights that carry cargo at all (no ferries, checkrides or empty legs), so they can take freight waiting at a station
@@ -451,6 +472,15 @@ function boardCampaignMatches(m) {
 function boardCampaignLabels(m) {
   return boardCampaignMatches(m).map(c=>`<span class="tag mb-campaign-tag" title="Potential contribution. File within the campaign dates; the cargo report must qualify and be accepted.">Campaign · ${esc(c.title)}</span>`).join('');
 }
+function campaignAircraftNote(c) {
+  if (S.settings?.enforce_airframes === false || !S.me) return '';
+  const flights = missionBoardPool().filter(m => boardCampaignMatches(m).some(x => x.id === c.id));
+  if (!flights.length) return '';
+  const ready = flights.filter(m => m.contract || boardTypes(m).some(a => boardAvailable(m, a)));
+  if (ready.length) return `<p class="mb-note mb-campaign-ac"><b>${ready.length} of ${flights.length} campaign flights have an aircraft at the departure</b> (ticked types on each card). <button type="button" class="btn ghost small" id="campaignReadyOnly">Show only those</button></p>`;
+  const seen = new Set(), near = flights.map(m => ({ m, f: boardNearest(m)[0] })).filter(x => x.f).sort((a, b) => a.f.nm - b.f.nm).filter(x => !seen.has(x.f.reg) && seen.add(x.f.reg)).slice(0, 3);
+  return `<p class="mb-note mb-campaign-ac"><b>No aircraft is parked at any campaign departure right now.</b> ${near.length ? 'Closest: ' + near.map(({ m, f }) => `${esc(S.fleet[f.type]?.icao || f.type)} ${esc(f.reg)} at ${esc(f.location)}, ${fmt(f.nm)} nm from ${esc(m.origin.icao)} (${esc(m.id)})`).join('; ') + '. Open the flight and press “Fly it to…” to ferry it in, or fly a cargo leg that ends at a campaign departure.' : ''}</p>`;
+}
 function boardCampaignFilter(m) {
   return !S.boardCampaignId || boardCampaignMatches(m).some(c=>String(c.id)===String(S.boardCampaignId));
 }
@@ -492,6 +522,7 @@ function renderBoardCampaigns() {
   const pct=Math.min(100,Math.max(0,Number(campaign.pct)||0));
   el.innerHTML=`<div class="mb-campaign-heading"><div><span class="kicker">Fly toward a shared goal</span>${list.length>1?`<label class="mb-note">Active campaign <select id="boardCampaignChoice">${list.map(c=>`<option value="${Number(c.id)}" ${c.id===campaign.id?'selected':''}>${esc(c.title)}</option>`).join('')}</select></label>`:`<h2>${esc(campaign.title)}</h2>`}<p>${(campaign.destinations || []).map(esc).join(' · ')} · ${fmt(campaign.cargo_lbs)} / ${fmt(campaign.target_lbs)} lb delivered · ${pct}%</p></div><div class="row"><button type="button" class="btn small" id="findCampaignFlights">Find campaign flights →</button><button type="button" class="btn ghost small" id="viewCampaignProgress">View progress</button></div></div>
     <progress max="100" value="${pct}" aria-label="${esc(campaign.title)} progress" title="Cargo arrivals at these destinations may contribute. File during the campaign dates; credit follows an accepted, qualifying report.">${pct}%</progress>
+    ${campaignAircraftNote(campaign)}
     ${S.boardCampaignId?`<p class="mb-note">Cargo arrivals at these destinations may contribute. <b>Campaign filter active: ${esc(list.find(c=>String(c.id)===String(S.boardCampaignId))?.title || 'previous campaign')}.</b> <button type="button" class="btn ghost small" id="clearCampaignFilter">Clear campaign filter</button></p>`:''}`;
   const choice=$('#boardCampaignChoice');if(choice)choice.onchange=()=>{S.boardFeaturedCampaign=choice.value;S.boardCampaignId='';renderMissions();};
   $('#findCampaignFlights').onclick=()=>{
@@ -499,6 +530,7 @@ function renderBoardCampaigns() {
   };
   $('#viewCampaignProgress').onclick=()=>{S.statsTab='campaigns';show('stats');};
   const clear=$('#clearCampaignFilter');if(clear)clear.onclick=()=>{S.boardCampaignId='';renderMissions();};
+  const readyOnly=$('#campaignReadyOnly');if(readyOnly)readyOnly.onclick=()=>{S.board='all';resetMissionFilters(false);S.boardCampaignId=String(campaign.id);S.boardAvailableOnly=true;renderMissions();$('#manifest').scrollIntoView({block:'start'});};
 }
 
 function cargoAwardArt(a) {
