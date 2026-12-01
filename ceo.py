@@ -163,21 +163,27 @@ def _month_bounds(month):
     return a.timestamp(), b.timestamp()
 
 
-def pilot_of_month(con, month):
-    """The month's standout pilot: hours flown, flights, smooth landings and on-time deliveries (at least 3 flights)."""
+def top_pilots(con, month, n=3):
+    """The month's standout pilots, best first: hours flown, flights, smooth landings and on-time deliveries (at least 3 flights)."""
     a, b = _month_bounds(month)
     rows = con.execute("""SELECT p.pilot_id, n.name, COUNT(*) flights, SUM(p.block_min)/60.0 hours,
             SUM(CASE WHEN p.landing_rate >= -300 AND p.landing_rate < 0 THEN 1 ELSE 0 END) smooth,
             SUM(CASE WHEN p.status='Delivered' THEN 1 ELSE 0 END) on_time, AVG(p.landing_rate) avg_rate
         FROM pireps p LEFT JOIN pilots n ON n.id=p.pilot_id WHERE p.demo=0 AND p.review_status='Accepted' AND p.filed_at>=? AND p.filed_at<?
         GROUP BY p.pilot_id HAVING flights>=3""", (a, b)).fetchall()
-    best = None
+    out = []
     for r in rows:
         score = (r[3] or 0) + 2 * r[2] + 3 * (r[4] or 0) + 2 * (r[5] or 0)
-        if not best or score > best["score"]:
-            best = {"pilot_id": r[0], "name": r[1] or r[0], "flights": r[2], "hours": round(r[3] or 0, 1), "smooth": r[4] or 0,
-                    "on_time": r[5] or 0, "avg_rate": round(r[6]) if r[6] is not None else None, "score": round(score, 1)}
-    return best
+        out.append({"pilot_id": r[0], "name": r[1] or r[0], "flights": r[2], "hours": round(r[3] or 0, 1), "smooth": r[4] or 0,
+                    "on_time": r[5] or 0, "avg_rate": round(r[6]) if r[6] is not None else None, "score": round(score, 1)})
+    out.sort(key=lambda x: -x["score"])
+    return out[:n]
+
+
+def pilot_of_month(con, month):
+    """The month's standout pilot (the first of top_pilots), or None."""
+    top = top_pilots(con, month, 1)
+    return top[0] if top else None
 
 
 def tick(con, news, now=None):
@@ -200,33 +206,122 @@ def tick(con, news, now=None):
 
 
 # ----------------------------------------------------------------------------------------------- letter from the CEO
-def letter_draft(con, month, ceo_name):
+def _n(k, word):
+    return f"{k} {word}{'' if k == 1 or word == 'aircraft' else 's'}"
+
+
+def letter_draft(con, month, ceo_name, now=None):
+    """The CEO's monthly letter, drafted from the month's real numbers for the CEO to edit before posting."""
+    import growth
+    growth.migrate(con)
     a, b = _month_bounds(month)
+    now = min(now or time.time(), b)
     label = dt.datetime.strptime(month, "%Y-%m").strftime("%B")
-    f = con.execute("""SELECT COUNT(*), COALESCE(SUM(payload_lbs),0), COALESCE(SUM(block_min),0)/60.0,
+    q = """SELECT COUNT(*), COALESCE(SUM(payload_lbs),0), COALESCE(SUM(block_min),0)/60.0,
             SUM(CASE WHEN status='Delivered' THEN 1 ELSE 0 END), COUNT(DISTINCT pilot_id)
-        FROM pireps WHERE demo=0 AND review_status='Accepted' AND filed_at>=? AND filed_at<?""", (a, b)).fetchone()
-    flights, lbs, hours, on_time, pilots = f[0], f[1], f[2], f[3] or 0, f[4]
+        FROM pireps WHERE demo=0 AND review_status='Accepted' AND filed_at>=? AND filed_at<?"""
+    flights, lbs, hours, on_time, pilots = con.execute(q, (a, b)).fetchone()
+    on_time = on_time or 0
+    pa = _month_bounds((dt.datetime.fromtimestamp(a, dt.timezone.utc) - dt.timedelta(days=1)).strftime("%Y-%m"))
+    prev = con.execute(q, pa).fetchone()[0]
     st = next((s for s in company.statements(con, 24) if s["month"] == month), None)
     aw = con.execute("SELECT data FROM awards WHERE month=?", (month,)).fetchone()
-    pom = json.loads(aw[0]) if aw and aw[0] else pilot_of_month(con, month)
+    pom = json.loads(aw[0]) if aw and aw[0] else None
+    top = top_pilots(con, month, 3)
+    if pom:   # the posted award stays first, whatever happened since
+        top = [pom] + [t for t in top if t["pilot_id"] != pom.get("pilot_id")][:2]
     new_ac = [r[0] for r in con.execute("""SELECT description FROM company_ledger WHERE kind IN ('aircraft_purchase','conversion','lease','wet_lease')
         AND time>=? AND time<? AND description NOT LIKE 'Monthly lease%'""", (a, b))]
     hubs = sorted({r[0] for r in con.execute("SELECT place FROM ceo_visits WHERE kind='hub' AND time>=? AND time<?", (a, b))})
-    lines = [f"Team,", "",
-             f"{label} is in the books. {pilots} pilot{'s' if pilots != 1 else ''} flew {flights} flight{'s' if flights != 1 else ''} for PAC, "
+    shippers = sorted({r[0] for r in con.execute("SELECT shipper FROM ceo_visits WHERE kind='account' AND time>=? AND time<? AND shipper IS NOT NULL", (a, b))})
+    joined = [r[0] for r in con.execute("""SELECT COALESCE(name, id) FROM pilots WHERE joined>=? AND joined<?
+        AND COALESCE(status,'Active') NOT IN ('Suspended','Removed') ORDER BY joined""", (a, b)) if r[0] != ceo_name]
+
+    L = ["Team,", ""]
+    trend = ""
+    if prev and flights != prev:
+        trend = f" ({'up' if flights > prev else 'down'} from {prev} in {dt.datetime.fromtimestamp(pa[0], dt.timezone.utc).strftime('%B')})"
+    L.append(f"{label} is in the books. {_n(pilots, 'pilot')} flew {_n(flights, 'flight')} for PAC{trend}, "
              f"moving {lbs / 2204.62:,.0f} tonnes of freight in {hours:,.0f} block hours"
-             + (f", with {round(100 * on_time / flights)}% delivered on time." if flights else ".")]
+             + (f", with {round(100 * on_time / flights)}% delivered on time." if flights else "."))
     if st:
-        lines.append(f"Revenue came to ${st['revenue']:,.0f} and the company {'made' if st['net'] >= 0 else 'lost'} ${abs(st['net']):,.0f} after all costs.")
-    if pom:
-        lines += ["", f"Pilot of the month is {pom['name']}: {pom['flights']} flights, {pom['hours']} hours and {pom['smooth']} smooth landings. Thank you."]
-    if new_ac:
-        lines += ["", "Fleet news: " + "; ".join(new_ac) + "."]
+        L.append(f"Revenue came to ${st['revenue']:,.0f} and the company {'made' if st['net'] >= 0 else 'lost'} ${abs(st['net']):,.0f} after all costs.")
+
+    if top:
+        L += ["", "TOP PILOTS THIS MONTH"]
+        for i, t in enumerate(top):
+            extra = f", averaging {t['avg_rate']} fpm on touchdown" if t.get("avg_rate") is not None else ""
+            L.append(f"{i + 1}. {t['name']}: {_n(t['flights'], 'flight')}, {t['hours']} hours, {t['smooth']} smooth landings{extra}"
+                     + (". Pilot of the month." if i == 0 else "."))
+        L.append("The ranking counts hours, flights, smooth landings and on-time deliveries. Thank you all.")
+    if joined:
+        L += ["", "Welcome aboard to " + ", ".join(joined) + ". If you haven't flown your first trip yet, ask in Discord for a mentor."]
+
+    L += ["", "WHY I VISIT THE HUBS"]
+    L.append("When I fly into a hub I go through its station report: freight waiting in the warehouse, aircraft on the ground and "
+             "parked for maintenance, and how many of the last 30 days' arrivals were on time. It is how I find stuck freight and "
+             "stations that need more flights before our shippers notice. When I land where a shipper is unhappy with us, that counts "
+             f"as an account visit, and it lifts their standing with PAC for {VISIT_DAYS} days.")
     if hubs:
-        lines += ["", "I visited " + ", ".join(f"{HUBS[h]} ({h})" for h in hubs) + " this month. Thank you to everyone who keeps those stations moving."]
-    lines += ["", "Fly safe and keep the freight moving.", "", f"{ceo_name}", "Chief Executive Officer, Pagani Air Cargo"]
-    return "\n".join(lines)
+        L.append("This month I visited:")
+        for h in hubs:
+            r = station_report(con, h, now)
+            parked = sum(v for k, v in r["aircraft"].items() if k not in ("Available", "Booked", "In Flight"))
+            bits = [f"{_n(r['arrivals_30d'], 'arrival')} in the last 30 days" + (f", {r['on_time_pct']}% on time" if r["on_time_pct"] is not None else ""),
+                    f"{_n(r['waiting'], 'shipment')} waiting ({r['waiting_lbs']:,} lb)" if r["waiting"] else "no freight waiting",
+                    f"{_n(sum(r['aircraft'].values()), 'aircraft')} on the ground" + (f", {parked} in maintenance" if parked else "") if r["aircraft"] else "no aircraft on the ground"]
+            L.append(f"- {HUBS[h]} ({h}): " + "; ".join(bits) + ".")
+    else:
+        L.append("I didn't get to any hubs this month.")
+    missed = [h for h in HUBS if h not in hubs]
+    if missed and hubs:
+        L.append("Next on my list: " + ", ".join(f"{HUBS[h]} ({h})" for h in missed[:3]) + ".")
+    if shippers:
+        L.append("Account visits: " + ", ".join(shippers) + ". Thank you to the crews who get their freight there on time.")
+
+    audit = growth.safety_audit(con, now)
+    ramp = [(r[0], json.loads(r[1] or "[]")) for r in con.execute("SELECT station, findings FROM ramp_checks WHERE time>=? AND time<?", (a, b))]
+    L += ["", "SAFETY"]
+    if audit["flights"] < 10:
+        L.append(f"The yearly safety audit needs 10 flights before it grades us; we have {audit['flights']} so far.")
+    else:
+        L.append(f"Over the last 12 months: {audit['flights']} flights, average touchdown {audit['avg_rate']} fpm, {audit['hard_pct']}% hard landings"
+                 + (f", {audit['on_time']}% on time" if audit["on_time"] is not None else "") + f". The safety audit {'PASSED' if audit['passed'] else 'needs work'}.")
+        failed = [c["text"] for c in audit["checks"] if not c["ok"]]
+        if failed:
+            L.append("Where we fell short: " + "; ".join(failed) + ".")
+    if ramp:
+        found = [(stn, f) for stn, f in ramp if f]
+        L.append(f"Ramp inspections: {_n(len(ramp), 'inspection')} this month" + (f" at {', '.join(sorted({s for s, _ in ramp}))}" if len(ramp) <= 6 else "")
+                 + (f", {len(found)} with findings: " + "; ".join(" ".join(f) for _, f in found[:3]) + "." if found else ", all clean. Well done."))
+    else:
+        L.append(f"No ramp inspections this month. About one arrival in {growth.RAMP_ONE_IN} gets one, so keep the paperwork tidy.")
+
+    try:
+        mentors = con.execute("""SELECT COALESCE(a.name, m.mentor), COALESCE(b.name, m.mentee), m.status, m.flights, m.finished FROM mentorships m
+            LEFT JOIN pilots a ON a.id=m.mentor LEFT JOIN pilots b ON b.id=m.mentee WHERE m.status='active' OR (m.finished>=? AND m.finished<?)""", (a, b)).fetchall()
+    except Exception:
+        mentors = []
+    L += ["", "MENTORING AND SENIORITY"]
+    done = [f"{m[0]} and {m[1]}" for m in mentors if m[2] == "done"]
+    going = [f"{m[0]} with {m[1]} ({m[3]} of {growth.MENTOR_FLIGHTS} flights)" for m in mentors if m[2] == "active"]
+    if done:
+        L.append("Mentoring completed: " + "; ".join(done) + f". Both pilots earn ${growth.MENTOR_BONUS}.")
+    if going:
+        L.append("Mentoring under way: " + "; ".join(going) + ".")
+    L.append(f"Experienced pilots: pair up with a new pilot for their first {growth.MENTOR_FLIGHTS} flights and you both earn ${growth.MENTOR_BONUS}. "
+             f"Seniority goes by join date, and senior pilots get first pick on new trips for {growth.SENIOR_WINDOW_H} hours.")
+
+    cands = growth.hub_candidates(con, now, 3)
+    if cands:
+        L += ["", "WHERE WE MIGHT GROW NEXT"]
+        L.append("Our busiest stations that aren't hubs yet, over the last 90 days: "
+                 + "; ".join(f"{c['icao']} ({_n(c['arrivals_90d'], 'arrival')} by {_n(c['pilots'], 'pilot')})" for c in cands)
+                 + ". Keep flying there and one of them could become our next hub.")
+    if new_ac:
+        L += ["", "FLEET NEWS", "; ".join(new_ac) + "."]
+    L += ["", "Fly safe and keep the freight moving.", "", f"{ceo_name}", "Chief Executive Officer, Pagani Air Cargo"]
+    return "\n".join(L)
 
 
 # --------------------------------------------------------------------------------------------------------- the API
