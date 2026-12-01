@@ -646,7 +646,31 @@ def register(app, g):
             companies = {k: {"name": v[0], "kind": v[1], "country": v[2], "logo": fleet_market.logo(k, app.static_folder),
                              "note": fleet_market.NOTES.get(k)} for k, v in fleet_market.COMPANIES.items()}
             return jsonify({"offers": fleet_market.offers(g["FLEET"], app.static_folder), "companies": companies, "cash": cash(con),
-                            "fleet": fleet_market.fleet_rows(con, g["FLEET"]), "hubs": list(fleet_market.HUBS), "disclaimer": fleet_market.DISCLAIMER})
+                            "fleet": fleet_market.fleet_rows(con, g["FLEET"]), "hubs": list(fleet_market.HUBS), "disclaimer": fleet_market.DISCLAIMER,
+                            "campaign_airports": _campaign_airports(con),
+                            "positioning": {"per_nm": fleet_market.POSITION_PER_NM, "min": fleet_market.POSITION_MIN, "rush_share": fleet_market.RUSH_SHARE}})
+
+    @app.get("/api/staff/market/positioning")
+    def market_positioning():
+        icao = (request.args.get("to") or "").strip().upper()
+        with g["db"]() as con:
+            if (r := deny(con, "fleet_market")):
+                return r
+        if icao in fleet_market.HUBS:
+            return jsonify({"to": icao, "fee": 0, "hub": True})
+        a = g["airport_obj"](icao)
+        if not a:
+            return jsonify({"error": f"{icao or 'That'} isn't an airport PAC knows."}), 404
+        fee, near, nm = fleet_market.positioning(icao, g["airport_obj"], g["gc_distance_nm"])
+        return jsonify({"to": icao, "name": a["name"], "rwy_ft": a["rwy_ft"], "fee": fee, "from": near, "nm": nm})
+
+    def _campaign_airports(con):
+        """Airports in live or upcoming cargo campaigns: the places a wet lease is most often wanted."""
+        try:
+            rows = con.execute("SELECT title, destinations FROM cargo_campaigns WHERE state='published' AND ends>?", (time.time(),)).fetchall()
+        except Exception:
+            return []
+        return [{"icao": i, "campaign": r[0]} for r in rows for i in json.loads(r[1] or "[]")]
 
     def _unretire(offer_id):
         """Buying or leasing a type PAC had sold off brings the type back into the fleet."""
@@ -663,7 +687,8 @@ def register(app, g):
                 if (r := deny(con, "fleet_market")):
                     return r
                 out = fleet_market.order(con, b.get("offer"), b.get("reg"), b.get("hub"), b.get("weeks"), cash(con),
-                                         g["FLEET"], app.static_folder, pid())
+                                         g["FLEET"], app.static_folder, pid(), airport=g["airport_obj"], gc=g["gc_distance_nm"],
+                                         rush=bool(b.get("rush")))
             _unretire(str(b.get("offer") or ""))
             return jsonify(out)
         except ValueError as e:

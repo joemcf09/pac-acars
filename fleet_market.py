@@ -130,7 +130,21 @@ def offers(fleet, static_dir, now=None):
 REG_RE = re.compile(r"^[A-Z0-9]{1,2}-?[A-Z0-9]{2,5}$")
 
 
-def order(con, offer_id, reg, hub, weeks, cash, fleet, static_dir, by, now=None):
+POSITION_PER_NM = 20          # a wet lease delivered away from a PAC hub: the operator's positioning flight, per nm from the nearest hub
+POSITION_MIN = 10000
+RUSH_SHARE = 0.15             # rush (24 h instead of 2 days): 15% of one week's rate on top
+
+
+def positioning(icao, airport, gc):
+    """What the operator charges to bring a wet-leased aircraft to `icao` instead of a hub, and from which hub."""
+    a = airport(icao)
+    d = lambda h: gc(airport(h)["lat"], airport(h)["lon"], a["lat"], a["lon"])
+    near = min(HUBS, key=d)
+    nm = round(d(near))
+    return max(POSITION_MIN, POSITION_PER_NM * nm), near, nm
+
+
+def order(con, offer_id, reg, hub, weeks, cash, fleet, static_dir, by, now=None, airport=None, gc=None, rush=False):
     now = now or time.time()
     migrate(con)
     o = next((x for x in offers(fleet, static_dir, now) if x["id"] == offer_id), None)
@@ -141,20 +155,35 @@ def order(con, offer_id, reg, hub, weeks, cash, fleet, static_dir, by, now=None)
         raise ValueError("Enter a registration like N306PC.")
     if con.execute("SELECT 1 FROM airframes WHERE reg=?", (reg,)).fetchone():
         raise ValueError(f"{reg} is already in the fleet.")
-    if hub not in HUBS:
-        raise ValueError("Choose a PAC hub for the aircraft.")
+    hub = (hub or "").strip().upper()
     way, ac, c = o["way"], o["aircraft"], o["company"]
+    extra, extra_label = 0, ""
+    if hub not in HUBS:
+        # an ACMI operator flies its aircraft to where the work is; owned and leased aircraft are delivered to a hub
+        if way != "wet" or not airport or not gc:
+            raise ValueError("Choose a PAC hub for the aircraft." if way != "wet" else "Choose a PAC hub or an airport for the aircraft.")
+        a = airport(hub)
+        if not a:
+            raise ValueError(f"{hub or 'That'} isn't an airport PAC knows. Enter its ICAO code, like PHNL.")
+        need = (fleet.get(ac) or {}).get("min_rwy_ft") or 0
+        if (a.get("rwy_ft") or 0) < need:
+            raise ValueError(f"{hub}'s longest runway is {a.get('rwy_ft') or 0:,} ft; the {o['aircraft_name']} needs {need:,} ft.")
+        extra, near, nm = positioning(hub, airport, gc)
+        extra_label = f", positioned to {hub} ({nm:,} nm from {near})"
+    if way == "wet" and rush:
+        extra += round((o.get("weekly") or 0) * RUSH_SHARE)
+        extra_label += ", rush delivery"
     who = o.get("company_name") or "the second-hand market"
     up_front = {"new": o.get("price"), "conversion": o.get("price"), "used": o.get("price"),
-                "lease": o.get("monthly"), "wet": (o.get("weekly") or 0) * max(1, min(12, int(weeks or 1)))}[way]
+                "lease": o.get("monthly"), "wet": (o.get("weekly") or 0) * max(1, min(12, int(weeks or 1)))}[way] + extra
     if up_front > cash:
         raise ValueError(f"PAC has ${cash:,.0f} in the bank and this needs ${up_front:,.0f} now. Lease instead, or wait for more cash.")
-    deliver_at = now + o["lead_days"] * 86400
+    deliver_at = now + (1 if way == "wet" and rush else o["lead_days"]) * 86400
     deliver_to = DELIVERY_CENTER.get(c, hub) if way == "new" else hub
     kind = {"new": "aircraft_purchase", "conversion": "conversion", "used": "aircraft_purchase", "lease": "lease", "wet": "wet_lease"}[way]
     label = {"new": f"New {o['aircraft_name']} {reg} from {who}", "conversion": f"{o['aircraft_name']} {reg}: purchase and conversion by {who}",
              "used": f"Used {o['aircraft_name']} {reg}", "lease": f"First month's lease, {o['aircraft_name']} {reg} from {who}",
-             "wet": f"Wet lease, {o['aircraft_name']} {reg} from {who}, {max(1, min(12, int(weeks or 1)))} week(s)"}[way]
+             "wet": f"Wet lease, {o['aircraft_name']} {reg} from {who}, {max(1, min(12, int(weeks or 1)))} week(s){extra_label}"}[way]
     company.post(con, kind, -up_front, label, reg, by, now)
     own = {"new": "owned", "conversion": "owned", "used": "owned", "lease": "leased", "wet": "wet_lease"}[way]
     until = deliver_at + max(1, min(12, int(weeks or 1))) * 7 * 86400 if way == "wet" else None
@@ -167,7 +196,7 @@ def order(con, offer_id, reg, hub, weeks, cash, fleet, static_dir, by, now=None)
     if way in ("used", "lease", "wet", "conversion"):
         import heavy_check
         con.execute("UPDATE airframes SET hours_since_heavy=? WHERE reg=?", (heavy_check.seed_hours(reg), reg))
-    return {"reg": reg, "deliver_at": deliver_at, "deliver_to": deliver_to, "paid": up_front, "way": way}
+    return {"reg": reg, "deliver_at": deliver_at, "deliver_to": deliver_to, "paid": up_front, "way": way, "extra": extra}
 
 
 def sale_value(typ, fleet=None):
@@ -214,7 +243,8 @@ def tick(con, news, now=None):
         how = {"owned": "joins the fleet", "leased": "joins the fleet on lease", "wet_lease": "arrives on a wet lease"}.get(r["ownership"], "joins the fleet")
         who = COMPANIES.get(r.get("owner_company") or "", (None,))[0]
         news(f"{r['reg']} {how}", f"PAC's new {r['type']} {r['reg']}{' from ' + who if who else ''} is ready at {r['deliver_to']}."
-             + (" Book the delivery flight home from the mission board." if r["deliver_to"] not in HUBS else ""))
+             + (" Book the delivery flight home from the mission board." if r["deliver_to"] not in HUBS and r["ownership"] != "wet_lease" else "")
+             + (f" It goes back to its operator on {time.strftime('%b %d', time.gmtime(r['lease_until']))}." if r["ownership"] == "wet_lease" and r.get("lease_until") else ""))
     for r in con.execute("SELECT * FROM airframes WHERE ownership='leased' AND next_payment<=?", (now,)).fetchall():
         r = dict(r)
         company.post(con, "lease", -(r["lease_rate"] or 0), f"Monthly lease, {r['type']} {r['reg']}", r["reg"], None, now)

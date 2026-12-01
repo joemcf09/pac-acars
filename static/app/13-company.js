@@ -146,13 +146,27 @@ async function staffMarket() {
     const o = d.offers.find(x => x.id === b.dataset.offer);
     $("#mktForm").innerHTML = `<section class="panel mkt-order"><h3>${esc(WAY[o.way])}: ${esc(o.aircraft_name)}${o.company_name ? " from " + esc(o.company_name) : ""}</h3>
       <label>Registration <input id="mktReg" placeholder="N306PC" maxlength="8"></label>
-      <label>Based at <select id="mktHub">${d.hubs.map(h => `<option>${h}</option>`).join("")}</select></label>
-      ${o.way === "wet" ? `<label>Weeks <input id="mktWeeks" type="number" min="1" max="12" value="4"></label>` : ""}
-      <p class="muted">${o.way === "new" ? "Delivered at the factory: you fly it home." : `Delivered at your chosen hub in ${o.lead_days} days.`}</p>
+      ${o.way === "wet" ? `<label>Deliver to <input id="mktHub" list="mktPlaces" value="${esc((d.campaign_airports || [])[0]?.icao || d.hubs[0])}" maxlength="4" style="text-transform:uppercase;width:7em"></label>
+        <datalist id="mktPlaces">${(d.campaign_airports || []).map(a => `<option value="${esc(a.icao)}">${esc(a.campaign)}</option>`).join("")}${d.hubs.map(h => `<option value="${h}">PAC hub</option>`).join("")}</datalist>
+        <label>Weeks <input id="mktWeeks" type="number" min="1" max="12" value="4"></label>
+        <label><input type="checkbox" id="mktRush"> Rush: ready in 24 hours (+${money(Math.round(o.weekly * d.positioning.rush_share))})</label>
+        <p class="muted" id="mktCost"></p>
+        <p class="muted">The operator flies it to any airport with a long enough runway: a PAC hub, or where the work is (campaign airports are suggested). Away from a hub there is a positioning fee. It goes back to the operator from wherever it is when the lease ends.</p>`
+      : `<label>Based at <select id="mktHub">${d.hubs.map(h => `<option>${h}</option>`).join("")}</select></label>
+      <p class="muted">${o.way === "new" ? "Delivered at the factory: you fly it home." : `Delivered at your chosen hub in ${o.lead_days} days.`}</p>`}
       <button class="btn" id="mktGo" type="button">Confirm</button> <button class="btn ghost" id="mktX" type="button">Cancel</button></section>`;
     $("#mktForm").scrollIntoView({ behavior: "smooth" });
     $("#mktX").onclick = () => { $("#mktForm").innerHTML = ""; };
-    $("#mktGo").onclick = async () => { try { const r = await api("/api/staff/market/order", { method: "POST", body: { offer: o.id, reg: $("#mktReg").value, hub: $("#mktHub").value, weeks: $("#mktWeeks")?.value } });
+    const cost = async () => {
+      const el = $("#mktCost"); if (!el) return;
+      const to = $("#mktHub").value.trim().toUpperCase(), wk = Math.max(1, Math.min(12, +$("#mktWeeks").value || 1)), rush = $("#mktRush").checked;
+      let pos = 0, where = "";
+      if (to.length === 4) { try { const p = await api(`/api/staff/market/positioning?to=${encodeURIComponent(to)}`); pos = p.fee; where = p.hub ? ` at the ${to} hub` : ` at ${to} (${esc(p.name)}, ${fmt(p.rwy_ft)} ft runway), positioned ${fmt(p.nm)} nm from ${p.from} for ${money(p.fee)}`; } catch (e) { el.textContent = e.message; return; } }
+      const total = o.weekly * wk + pos + (rush ? Math.round(o.weekly * d.positioning.rush_share) : 0);
+      el.innerHTML = `<b>${money(total)} now</b> for ${wk} ${wk === 1 ? "week" : "weeks"}${where}. Ready ${rush ? "in 24 hours" : `in ${o.lead_days} days`}.`;
+    };
+    if (o.way === "wet") { ["#mktHub", "#mktWeeks", "#mktRush"].forEach(id => $(id).addEventListener(id === "#mktRush" ? "change" : "input", () => { clearTimeout(S._mktT); S._mktT = setTimeout(cost, 250); })); cost(); }
+    $("#mktGo").onclick = async () => { try { const r = await api("/api/staff/market/order", { method: "POST", body: { offer: o.id, reg: $("#mktReg").value, hub: $("#mktHub").value, weeks: $("#mktWeeks")?.value, rush: !!$("#mktRush")?.checked } });
       toast(`${r.reg} ordered: ready at ${r.deliver_to} on ${cDate(r.deliver_at)}.`); staffMarket(); } catch (e) { toast(e.message); } };
   });
 }
