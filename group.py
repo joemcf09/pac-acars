@@ -180,13 +180,74 @@ def onward_cargo(seed, payload_lbs=None, gateway=GATEWAY):
     return out
 
 
+# ---------------------------------------------------------------- freight for other Interline members
+# Members publish on the Bridge where they take freight on from (gateways) and to (their airports). PAC flights into
+# one of those gateways carry a little freight for that member's airports, handed over like PRA's (bridge.py).
+PARTNERS = {"members": [], "at": 0}       # filled by bridge.py from the Bridge's /api/public/networks
+NOT_PARTNERS = {"PAC", "PRA"}             # PAC itself, and PRA (its freight is the village freight above)
+
+PARTNER_FREIGHT = [   # (contents, lb range, pieces, shipper, consignee, note, shc)
+    ("Medical supplies, boxed", (40, 220), (2, 8), "Regional medical distributor", "{v} clinic", "Restock for the clinic's next month.", ("GEN",)),
+    ("Vaccines, insulated shipper", (20, 60), (1, 2), "Pharmaceutical wholesaler", "{v} health center", "Must stay 2–8 °C.", ("PIL", "COL")),
+    ("Aircraft spares, crated", (60, 400), (1, 3), "Parts distributor", "Maintenance shop, {v}", "An aircraft is waiting on these.", ("AOG",)),
+    ("E-commerce parcels", (150, 600), (6, 30), "Online retailer fulfilment center", "Delivery depot, {v}", "Next-day promise to the customer.", ("GEN",)),
+    ("Mail sacks", (100, 500), (4, 20), "Postal sorting center", "Post office, {v}", "Regular mail run.", ("MAL",)),
+    ("Machine parts, palletized", (200, 800), (1, 4), "Industrial supplier", "Plant engineering, {v}", "Scheduled maintenance part.", ("GEN",)),
+    ("Fresh seafood, iced", (150, 500), (4, 12), "Seafood exporter", "Fish market, {v}", "Perishable: fly it today.", ("PER", "PES")),
+    ("Electronics, high value", (40, 200), (2, 6), "Electronics distributor", "Retail store, {v}", "Keep secure and signed for.", ("VAL",)),
+    ("Spare tires and wheel assemblies", (120, 450), (2, 8), "Tire distributor", "Ground equipment shop, {v}", "Ground equipment is down without them.", ("GEN",)),
+    ("Lab samples, chilled", (10, 40), (1, 3), "Hospital laboratory", "Reference lab, {v}", "Results are waiting on these.", ("PIL", "COL")),
+]
+
+
+def partners_at(gateway):
+    """Members (not PAC or PRA) that take freight on from this gateway, with the airports they fly on to."""
+    out = []
+    for m in PARTNERS.get("members") or []:
+        if m.get("code") in NOT_PARTNERS:
+            continue
+        dests = ((m.get("gateways") or {}).get(gateway))
+        if dests:          # a member must name its airports: PAC never guesses another airline's routes
+            out.append({"code": m["code"], "name": m.get("name") or m["code"], "dests": [x for x in dests if x != gateway]})
+    return [p for p in out if p["dests"]]
+
+
+def partner_cargo(seed, gateway, airport_name=None):
+    """1–2 pieces (up to about 800 lb) for each member that flies on from this gateway, to that member's airports."""
+    out = []
+    for p in partners_at(gateway):
+        rng = random.Random(f"{seed}|interline|{gateway}|{p['code']}")
+        total = 0
+        for i, (desc, lb, pcs, shipper, consignee, why, shc) in enumerate(rng.sample(PARTNER_FREIGHT, rng.randint(1, 2))):
+            w = rng.randint(*lb) // 5 * 5
+            if total + w > 800:
+                continue
+            total += w
+            dest = rng.choice(p["dests"])
+            name = (airport_name(dest) if airport_name else None) or dest
+            out.append({"ref": f"IL-{p['code']}-{rng.randrange(10000, 99999)}-{i + 1}", "desc": desc, "lb": w, "pcs": rng.randint(*pcs),
+                        "dest": dest, "dest_name": name, "shipper": shipper, "consignee": consignee.format(v=name), "why": why,
+                        "shc": list(shc), "partner": p["code"], "partner_name": p["name"]})
+    return out
+
+
 def add_onward(d, booking):
-    """Called from dispatch.generate: PAC flights into a gateway carry freight for PRA's strips beyond it."""
+    """Called from dispatch.generate: PAC flights into a gateway carry freight for PRA's strips beyond it, and for any
+    other Interline member that flies on from there."""
     m = booking.get("mission") or {}
     gw = (d.get("destination") or {}).get("icao")
-    if d.get("ferry") or gw not in GATEWAYS or m.get("contract") or not d.get("positions"):
+    if d.get("ferry") or m.get("contract") or not d.get("positions") or m.get("training"):
         return d
-    items = onward_cargo(f"{d['flight']}|{booking.get('requested_at')}", gateway=gw)
+    if not PARTNERS.get("at"):
+        try:
+            import bridge
+            bridge.load_partners()      # first dispatch since start: members' networks from the last Bridge sync
+        except Exception:
+            pass
+    seed = f"{d['flight']}|{booking.get('requested_at')}"
+    items = (onward_cargo(seed, gateway=gw) if gw in GATEWAYS else []) + partner_cargo(seed, gw, C.get("airport_name"))
+    if not items:
+        return d
     pos = d["positions"][-1]
     for it in items:
         it["pos"], it["awb"] = pos["pos"], pos["awb"]   # consolidated in the last unit loaded
@@ -248,13 +309,15 @@ def _divisions(row, flown_types):
     return divs
 
 
-def gateway_handoffs(con, since):
-    """Accepted PAC flights into a gateway since `since` and the freight each carried on for PRA."""
+def gateway_handoffs(con, since, partners=False):
+    """Accepted PAC flights into a gateway since `since` and the freight each carried on for PRA. With partners=True
+    (the Bridge), also flights into other members' gateways and the freight for those members."""
     out = []
-    marks = ",".join("?" * len(GATEWAYS))
+    gws = set(GATEWAYS) | ({g for m in PARTNERS.get("members") or [] if m.get("code") not in NOT_PARTNERS for g in (m.get("gateways") or {})} if partners else set())
+    marks = ",".join("?" * len(gws))
     for r in con.execute(f"""SELECT id, filed_at, flight_number, aircraft, registration, airframe, dep, arr, pilot_id, detail FROM pireps
                             WHERE demo=0 AND review_status='Accepted' AND arr IN ({marks}) AND filed_at>=? ORDER BY filed_at DESC""",
-                         (*GATEWAYS, since)):
+                         (*gws, since)):
         d = json.loads(r["detail"] or "{}")
         disp = d.get("dispatch") or {}
         if disp.get("operator") or disp.get("ferry"):
@@ -262,13 +325,16 @@ def gateway_handoffs(con, since):
         cargo = disp.get("onward")
         if cargo is None:  # booked before village freight existed (Anchorage only): same pieces every time for this PIREP
             cargo = onward_cargo(f"pirep-{r['id']}") if r["arr"] == GATEWAY else []
+        if not partners:
+            cargo = [c for c in cargo if not c.get("partner")]     # PRA's feed: only PRA's freight
         if not cargo:
             continue
         out.append({
             "id": f"PAC-PIREP-{r['id']}", "pirep_id": r["id"], "gateway": r["arr"], "flight": r["flight_number"], "pilot": r["pilot_id"],
             "aircraft": _fleet_name(r["aircraft"]), "reg": r["airframe"] or r["registration"] or "", "from": r["dep"],
             "arrived": dt.datetime.fromtimestamp(r["filed_at"], dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "cargo": [{k: c.get(k) for k in ("ref", "desc", "lb", "pcs", "dest", "shipper", "consignee", "why", "shc")} for c in cargo],
+            "cargo": [{k: c.get(k) for k in ("ref", "desc", "lb", "pcs", "dest", "dest_name", "shipper", "consignee", "why", "shc", "partner", "partner_name")
+                       if k not in ("dest_name", "partner", "partner_name") or (partners and c.get(k))} for c in cargo],
         })
     return out
 
