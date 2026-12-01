@@ -21,13 +21,13 @@ def check(name, cond, detail=""):
 
 CODE = "B738F"
 LIM = A.FLEET[CODE]["max_payload_lbs"]      # PAC's official limit: Boeing's 47,300 lb max structural payload (Dec 2026)
-want = 45000
+want = 42000
 
 # --- the check itself
 def ofp(payload, zfw, max_zfw=138300, oew=87375):
     return {"payload_lbs": payload, "zfw_lbs": zfw, "max_zfw_lbs": max_zfw, "oew_lbs": oew, "registration": "N738BS", "airframe_id": "277074_1793928552652"}
 mission = {"payload_lbs": want}
-check("the 737's official limit is Boeing's max structural payload", LIM == 47300, LIM)
+check("the 737's official limit is what the PMDG loader takes", LIM == 44000, LIM)
 c = A.airframe_check(ofp(39985, 127360), mission, CODE)
 check("a 39,985 lb plan for a 45,000 lb load sheet is a cargo cap", c["status"] == "capped", c)
 check("it says how much was left behind", c["short"] == want - 39985 and c["room"] == 10940, c)
@@ -36,12 +36,12 @@ check("and the full load fits once it's raised", c["fits"] == want and c["still_
 # Rayman, 1 Dec 2026: the box said "set 52,800 (138,300 - 87,375)". It never suggests more than either limit.
 r = A.airframe_check(ofp(39985, 127360), {"payload_lbs": 52800}, CODE)
 check("the load is held to the type's limit", r["requested"] == LIM and r["suggest_max_cargo"] == LIM and r["still_short"] == 0, r)
-r = A.airframe_check(ofp(39985, 92000 + 39985, oew=92000), {"payload_lbs": 52800}, CODE)
-check("a heavier airframe gets max ZFW minus its empty weight", r["status"] == "capped" and r["suggest_max_cargo"] == 46300, r)
-check("and is told how much fits and how much still won't", r["fits"] == 46300 and r["still_short"] == 1000, r)
+r = A.airframe_check(ofp(39985, 96000 + 39985, oew=96000), {"payload_lbs": 52800}, CODE)
+check("a heavier airframe gets max ZFW minus its empty weight", r["status"] == "capped" and r["suggest_max_cargo"] == 42300, r)
+check("and is told how much fits and how much still won't", r["fits"] == 42300 and r["still_short"] == 1700, r)
 check("the full load is ok", A.airframe_check(ofp(want, 87375 + want), mission, CODE)["status"] == "ok")
 check("a few pounds short is still ok", A.airframe_check(ofp(want - 200, 87375 + want - 200), mission, CODE)["status"] == "ok")
-h = A.airframe_check(ofp(44000, 138000, oew=94000), mission, CODE)
+h = A.airframe_check(ofp(40000, 138000, oew=98000), mission, CODE)
 check("short at the airframe's max ZFW is a weight limit, not a cap", h["status"] == "heavy" and h["suggest_max_cargo"] is None, h)
 check("without the airframe's limits it only says short", A.airframe_check(ofp(39985, 127360, max_zfw=0), mission, CODE)["status"] == "short")
 check("a ferry (no cargo) isn't checked", A.airframe_check(ofp(0, 87375), {"payload_lbs": 0}, CODE) is None)
@@ -55,7 +55,7 @@ cl.post("/api/settings", json={"enforce_pilot_location": False, "enforce_airfram
                                "require_type_ratings": False, "cargo_orders_enabled": False})
 A._DOW_CACHE[(CODE, "")] = (9e12, None)
 route_id, route = next((k, r) for k, r in A.ROUTES.items() if CODE in r.get("aircraft", []) and r.get("category") == "Scheduled"
-                       and 30000 < r.get("payload_lbs", 0) <= A.FLEET[CODE]["max_payload_lbs"])
+                       and 30000 < r.get("payload_lbs", 0) <= A.FLEET[CODE]["max_payload_lbs"] - 6000)
 need = A.fit_mission(route, CODE)["payload_lbs"]
 cap = need - 8000
 raw = {"params": {"units": "lbs", "request_id": "1"}, "general": {"route": "DCT", "initial_altitude": "34000", "route_distance": "500"},
