@@ -688,10 +688,10 @@ function sbStatus(c) {
 function renderSbSetup() {
   const d = S.sbSetup, box = $("#sbSetup"); if (!d || !box) return;
   const rows = [...d.rows, ...(S.sbAdded || []).filter(c => !d.rows.some(r => r.code === c)).map(c => ({ code: c, name: S.fleet[c]?.name || c, icao: S.fleet[c]?.icao,
-    flights: 0, sims: ["MSFS", "X-Plane"].filter(z => fliesIn(c, z)), airframes: {}, pac_airframe: S.fleet[c]?.simbrief_airframe || "", simbrief_type: S.fleet[c]?.simbrief_type || S.fleet[c]?.icao, spec: {}, check: null }))];
+    flights: 0, sims: ["MSFS", "X-Plane"].filter(z => fliesIn(c, z)), airframes: {}, pac_airframe: S.fleet[c]?.simbrief_airframe || "", pac_airframe_xp: S.fleet[c]?.simbrief_airframe_xp || "", simbrief_type: S.fleet[c]?.simbrief_type || S.fleet[c]?.icao, spec: {}, check: null }))];
   const warnN = rows.filter(r => sbStatus(r.check).cls === "warn").length, okN = rows.filter(r => sbStatus(r.check).cls === "ok").length;
   const sbId = d.simbrief.username || d.simbrief.userid;
-  const uses = (r, z) => r.airframes[z] ? `<span class="sbs-id">${esc(r.airframes[z])}</span>` : r.pac_airframe ? "PAC's airframe" : `SimBrief's standard ${esc(r.simbrief_type || "")}`;
+  const uses = (r, z) => r.airframes[z] ? `<span class="sbs-id">${esc(r.airframes[z])}</span>` : (z === "X-Plane" && r.pac_airframe_xp) ? "PAC's X-Plane airframe" : r.pac_airframe ? "PAC's airframe" : `SimBrief's standard ${esc(r.simbrief_type || "")}`;
   const row = r => {
     const st = sbStatus(r.check), c = r.check, open = S.sbOpen[r.code];
     const fix = c && !c.stale && (c.status === "capped" || c.status === "heavy") ? `<div class="sbs-fix"><div>

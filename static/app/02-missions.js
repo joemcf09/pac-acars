@@ -694,12 +694,14 @@ function planSim(ac) {
 }
 function myAirframes(ac) { return (S.settings?.simbrief_airframes || {})[ac] || {}; }
 function myAirframe(ac, sim) { return myAirframes(ac)[sim || planSim(ac)] || ""; }
+/* PAC's own airframe for a type: an X-Plane one where the type has it, otherwise the one airframe for both sims */
+function pacAirframe(ac, sim) { const f = S.fleet[ac] || {}; return ((sim || planSim(ac)) === "X-Plane" && f.simbrief_airframe_xp) || f.simbrief_airframe || ""; }
 function simPicker(ac) {   // only for aircraft flown in both sims when the pilot has their own airframe saved
-  if (!dualSim(ac) || !Object.keys(myAirframes(ac)).length) return "";
+  if (!dualSim(ac) || (!Object.keys(myAirframes(ac)).length && !S.fleet[ac]?.simbrief_airframe_xp)) return "";
   const cur = planSim(ac);
   return `<div class="sim-pick" role="group" aria-label="Simulator you're planning for"><span>Planning for</span>${["MSFS", "X-Plane"].map(x =>
     `<button type="button" data-psim="${x}" class="${x === cur ? "on" : ""}" aria-pressed="${x === cur}">${x}</button>`).join("")}
-    <small class="muted">uses ${myAirframe(ac, cur) ? "your" : S.fleet[ac]?.simbrief_airframe ? "PAC's" : "SimBrief's standard"} ${esc(cur)} airframe</small></div>`;
+    <small class="muted">uses ${myAirframe(ac, cur) ? "your" : pacAirframe(ac, cur) ? "PAC's" : "SimBrief's standard"} ${esc(cur)} airframe</small></div>`;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-psim]"); if (!b) return;
@@ -723,7 +725,7 @@ function simbriefUrl(m, ac) {
   const fl = S.fleet[ac];
   const num = m.id.replace(/\D/g, "");
   const al = m.operator?.code || filingIcao();      // PAC flights are filed as PGI on the networks: PAC is Polar Air Cargo's code
-  const p = new URLSearchParams({ airline: al, fltnum: num, orig: m.origin.icao, dest: m.destination.icao, type: myAirframe(ac) || fl.simbrief_airframe || fl.simbrief_type,   // the pilot's own airframe, then PAC's, then SimBrief's default
+  const p = new URLSearchParams({ airline: al, fltnum: num, orig: m.origin.icao, dest: m.destination.icao, type: myAirframe(ac) || pacAirframe(ac) || fl.simbrief_type,   // the pilot's own airframe, then PAC's, then SimBrief's default
     cargo: (planPayload(m, ac) / 1000).toFixed(1), pax: "0", units: "LBS", callsign: al + num,
     manualrmk: simbriefRemarks(m) });
   if (S.airframe && (S.airframes || []).some(a => a.reg === S.airframe && a.type === ac)) p.set("reg", S.airframe);

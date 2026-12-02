@@ -120,7 +120,7 @@ FLEET = json.loads((RESOURCE_DATA / "fleet.json").read_text(encoding="utf-8"))
 FLEET_CUSTOM_PATH = DATA / "fleet_custom.json"   # your edits, kept apart so updates don't overwrite them
 FLEET_PHOTO_DIR = DATA / "fleet_photos"
 FLEET_TEXT = ("role", "division", "description", "engines", "crew", "main_deck", "sim", "sim_model", "name", "icao", "simbrief_type",
-              "unlock_rank", "simbrief_airframe", "volume_source")
+              "unlock_rank", "simbrief_airframe", "simbrief_airframe_xp", "volume_source")
 FLEET_NUM = ("max_payload_lbs", "mtow_lbs", "range_nm", "min_rwy_ft", "cruise_ktas", "mach", "tailstrike_pitch", "fuel_burn_pph",
              "maint_per_bh", "ownership_per_bh", "entered_service", "cargo_volume_ft3")
 FLEET_EDITABLE = FLEET_TEXT + FLEET_NUM + ("registrations", "photo", "thumb", "retired", "volume_provisional")
@@ -128,7 +128,8 @@ FLEET_BASE_CODES = set(FLEET)
 TYPE_DEFAULTS = {"sim": "MSFS", "sim_model": "", "role": "", "division": "PAC", "description": "", "engines": "", "crew": "2 (Captain, First Officer)",
                  "main_deck": "", "mach": 0.8, "entered_service": None, "registrations": [], "photo": "/static/pac-logo.png",
                  "thumb": "/static/pac-logo.png", "tailstrike_pitch": 11.0, "retired": False,
-                 "simbrief_airframe": ""}   # a shared SimBrief custom airframe ID (e.g. 277074_1793915409207): plans use its weights
+                 "simbrief_airframe": "",    # a shared SimBrief custom airframe ID (e.g. 277074_1793915409207): plans use its weights
+                 "simbrief_airframe_xp": ""}  # PAC's X-Plane airframe for a type flown in both sims (empty: the one above for both)
 for _code, _edits in (json.loads(FLEET_CUSTOM_PATH.read_text(encoding="utf-8")) if FLEET_CUSTOM_PATH.exists() else {}).items():
     if _edits.get("deleted"):
         FLEET.pop(_code, None)
@@ -1732,7 +1733,7 @@ def my_simbrief_setup():
             chk = dict(chk, stale=True)      # planned with an airframe they've since replaced: check it again
         rows.append({"code": c, "name": ac["name"], "icao": ac.get("icao"), "flights": flown.get(c, 0), "retired": bool(ac.get("retired")),
                      "sims": [z for z in SIMS if z in (ac.get("sim") or "MSFS")], "airframes": saved,
-                     "pac_airframe": ac.get("simbrief_airframe") or "", "simbrief_type": ac.get("simbrief_type") or ac.get("icao"),
+                     "pac_airframe": ac.get("simbrief_airframe") or "", "pac_airframe_xp": ac.get("simbrief_airframe_xp") or "", "simbrief_type": ac.get("simbrief_type") or ac.get("icao"),
                      "spec": {k: sheet.get(k) for k in ("oew_lbs", "mzfw_lbs", "max_payload_lbs")}, "check": chk})
     order = {"capped": 0, "heavy": 1, "short": 2}
     rows.sort(key=lambda r: (order.get((r["check"] or {}).get("status"), 3), -r["flights"], r["name"]))

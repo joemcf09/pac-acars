@@ -245,9 +245,23 @@ def generate(booking, fleet, pilot, now=None):
         import wb  # documented per-position limits where PAC has the aircraft's weight-and-balance data
         caps = wb.position_limits_lbs(code)
         budget = main_deck_budget(code)
+        own_lower = lower
+        if budget and transfer > budget:
+            # transfer freight heavier than the main deck takes: keep whole holds free for the rest of it, and carry
+            # only as much of the flight's own load as still fits
+            hold_cap = {p: sim_cap(code, p, min(int(deck["lcap"]), (caps or {}).get(p, int(deck["lcap"])))) for p in lower}
+            need, keep = transfer - budget, []
+            for p in sorted(lower, key=lambda x: -hold_cap[x]):
+                if need <= 0:
+                    break
+                keep.append(p)
+                need -= hold_cap[p]
+            own_lower = [p for p in lower if p not in keep]
+            payload = min(payload, sum(hold_cap[p] for p in own_lower))
+            n_low = min(n_low, len(own_lower))
 
         def build(n_main, n_low):
-            sl = [(p, _unit_for_position(code, p, deck["uld"]), deck["cap"]) for p in main[:n_main]] + [(p, deck["luld"], deck["lcap"]) for p in lower[:n_low]]
+            sl = [(p, _unit_for_position(code, p, deck["uld"]), deck["cap"]) for p in main[:n_main]] + [(p, deck["luld"], deck["lcap"]) for p in own_lower[:n_low]]
             if caps:
                 sl = [(p, u, min(c, caps.get(p, c))) for p, u, c in sl]
             sl = [(p, u, sim_cap(code, p, c)) for p, u, c in sl]
@@ -257,11 +271,11 @@ def generate(booking, fleet, pilot, now=None):
                 if on_main > room:
                     k = room / on_main
                     sl = [(p, u, int(c * k) // 10 * 10 if p in main else c) for p, u, c in sl]
-            return sl
+            return [x for x in sl if x[2] > 0]      # no empty units where the deck has no room left
         slots = build(n_main, n_low)
         # open more positions until the load fits under every limit (holds first, then the rest of the main deck)
         while sum(c for _, _, c in slots) < payload:
-            if n_low < len(lower):
+            if n_low < len(own_lower):
                 n_low += 1
             elif n_main < deck["main"] - reserve_main:
                 n_main += 1
@@ -270,7 +284,7 @@ def generate(booking, fleet, pilot, now=None):
             slots = build(n_main, n_low)
         # spread weight, then keep every unit under its limit
         raw = [rng.uniform(0.65, 1.35) * cap for _, _, cap in slots]
-        scale = payload / sum(raw)
+        scale = payload / sum(raw) if sum(raw) else 0
         wts = [min(cap, round(r * scale / 10) * 10) for r, (_, _, cap) in zip(raw, slots)]
         short = payload - sum(wts)
         for i in range(len(wts)):
