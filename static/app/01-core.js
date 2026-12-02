@@ -79,6 +79,7 @@ function show(view) {
   if (view === "pilots") loadPilots(S.pilotOpen);
   if (view === "stations") loadStations();
   if (view === "cargo") loadCargo();
+  if (view === "interline") loadInterline();
   if (view === "downloads") loadDownloads();
   if (view === "handbook") loadHandbook();
   if (view === "cargoguide") renderCargoGuide();

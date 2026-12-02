@@ -487,6 +487,7 @@ function selectMission(id) {
   }
   if (S.selected?.id !== id) applyPlanningDraft(m, readPlanningDraft());
   if (S.selected?.id !== id) accountPreselect(m);
+  if (S.selected?.id !== id) interlinePreselect(m);
   S.selected = m;
   document.querySelectorAll(".waybill").forEach(b => b.setAttribute("aria-selected", b.dataset.id === id));
   renderDossier();

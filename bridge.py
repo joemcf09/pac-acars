@@ -398,3 +398,120 @@ def staff_bridge_sync():
         return jsonify({**_staff_view(), "error": str(e)}), 502
     res = sync()
     return jsonify({**_staff_view(), "result": res, "member": me})
+
+
+# ---------------------------------------------------------------- the pilots' Interline page
+def _short_name(name, pid):
+    parts = str(name or "").split()
+    return f"{parts[0][0]}. {' '.join(parts[1:])}" if len(parts) > 1 else (name or pid or "")
+
+
+def _members_for(gateway, dest):
+    """Which Interline members fly on from `gateway` to `dest` (PRA for its strips)."""
+    out = ["PRA"] if dest in (group.GATEWAYS.get(gateway) or {}).get("strips", {}) else []
+    for m in group.PARTNERS.get("members") or []:
+        if m.get("code") not in ("PAC", "PRA") and dest in ((m.get("gateways") or {}).get(gateway) or []):
+            out.append(m.get("code"))
+    return out
+
+
+def _onward_route(routes, station, dest):
+    """A scheduled PAC flight from `station` that takes freight toward `dest`: straight there, or to an airport PAC
+    flies on from. (route, via) or (None, None)."""
+    sched = [r for r in routes if r.get("category") == "Scheduled" and (r.get("origin") or {}).get("icao") == station]
+    direct = next((r for r in sched if (r.get("destination") or {}).get("icao") == dest), None)
+    if direct:
+        return direct, None
+    into = {(r.get("origin") or {}).get("icao") for r in routes
+            if r.get("category") == "Scheduled" and (r.get("destination") or {}).get("icao") == dest}
+    hop = next((r for r in sched if (r.get("destination") or {}).get("icao") in into), None)
+    return (hop, hop["destination"]["icao"]) if hop else (None, None)
+
+
+def interline_view(con, me_id=None, now=None):
+    now = now or time.time()
+    routes = C["routes"]()
+    city = lambda i: ((C.get("airports") or {}).get(i) or {}).get("city") or group.strip_name(i)
+    names = {m.get("code"): m.get("name") for m in group.PARTNERS.get("members") or []}
+    names.setdefault("PRA", "Pagani Remote Aviation")
+
+    waiting = []
+    for b in con.execute("""SELECT i.bridge_id, i.shipment_id, i.from_va, i.gateway, i.dest, i.taken_at, s.current_station, s.status AS ship_status,
+                               s.reserved_booking_key, s.commodity, s.pieces, s.gross_weight_lbs, s.data
+                            FROM bridge_inbound i JOIN cargo_shipments s ON s.id = i.shipment_id
+                            WHERE i.status='taken' AND s.status IN ('AT_STATION','HELD_AT_STATION') ORDER BY i.taken_at""").fetchall():
+        try:
+            data = json.loads(b["data"] or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        at = b["current_station"] or b["gateway"]
+        route, via = _onward_route(routes, at, b["dest"])
+        left = INBOUND_MAX_DAYS * 86400 - (now - (b["taken_at"] or now)) if at == b["gateway"] else None
+        waiting.append({"id": b["shipment_id"], "description": b["commodity"] or b["bridge_id"], "pcs": b["pieces"], "lb": round(b["gross_weight_lbs"] or 0),
+                        "shc": [x for x in data.get("shc") or [] if x != "GEN"], "at": at, "at_name": city(at), "dest": b["dest"],
+                        "dest_name": (data.get("destination") or {}).get("city") or city(b["dest"]), "from_va": b["from_va"],
+                        "from_name": names.get(b["from_va"]) or b["from_va"], "arrived_flight": (data.get("interline") or {}).get("arrived_flight") or "",
+                        "waiting_s": max(0, now - (b["taken_at"] or now)), "giveback_s": max(0, left) if left is not None else None,
+                        "booked": bool(b["reserved_booking_key"]),
+                        "route": {"id": route["id"], "from": at, "to": route["destination"]["icao"], "via": via} if route else None})
+
+    pieces = con.execute("""SELECT b.*, p.flight_number, p.filed_at, p.dep, p.arr, p.pilot_id,
+                                json_extract(p.detail, '$.dispatch.onward') AS onward
+                            FROM bridge_pieces b LEFT JOIN pireps p ON p.id = b.pirep_id
+                            WHERE b.sent_at > ? ORDER BY b.sent_at DESC LIMIT 60""", (now - 45 * 86400,)).fetchall()
+    pids = {r["pilot_id"] for r in pieces if r["pilot_id"]}
+    pilot_names = {r["id"]: r["name"] for r in con.execute(
+        f"SELECT id, name FROM pilots WHERE id IN ({','.join('?' * len(pids))})", tuple(pids))} if pids else {}
+    outbound = []
+    for r in pieces:
+        try:
+            info = next((c for c in json.loads(r["onward"] or "[]") if c.get("ref") == r["ref"]), {})
+        except (TypeError, ValueError):
+            info = {}
+        status = r["status"] or "waiting"
+        gw = r["arr"] or ""
+        partner = info.get("partner") or ("PRA" if r["dest"] in (group.GATEWAYS.get(gw) or {}).get("strips", {}) else "")
+        outbound.append({"ref": r["ref"], "description": r["description"] or info.get("desc") or "Freight", "pcs": info.get("pcs"), "lb": info.get("lb"),
+                         "shc": [x for x in info.get("shc") or [] if x != "GEN"], "gateway": gw, "dest": r["dest"],
+                         "dest_name": info.get("dest_name") or group.strip_name(r["dest"]), "flight": r["flight_number"] or r["flight"],
+                         "flown_at": r["filed_at"] or r["sent_at"], "pilot": _short_name(pilot_names.get(r["pilot_id"]), r["pilot_id"]),
+                         "mine": bool(me_id and r["pilot_id"] == me_id),
+                         "status": "delivered" if status == "delivered" else "on_way" if status == "claimed" else "waiting",
+                         "carrier": r["carrier_va"] or "", "carrier_name": names.get(r["carrier_va"]) or r["carrier_va"] or "",
+                         "carrier_flight": r["carrier_flight"] or "", "delivered_at": r["delivered_at"] or "",
+                         "updated": r["updated"] or r["sent_at"],
+                         "fly_there": _members_for(gw, r["dest"]) or ([partner] if partner else [])})
+
+    month = time.strftime("%Y-%m", time.gmtime(now))
+    month_start = calendar.timegm(time.strptime(month + "-01", "%Y-%m-%d"))
+    delivered = con.execute("SELECT COUNT(*) FROM bridge_pieces WHERE status='delivered' AND delivered_at LIKE ?", (month + "%",)).fetchone()[0] \
+        + con.execute("SELECT COUNT(*) FROM bridge_inbound WHERE status='delivered' AND delivered_at >= ?", (month_start,)).fetchone()[0]
+    moving = con.execute("SELECT COUNT(*) FROM bridge_pieces WHERE status != 'delivered' AND status != 'released'").fetchone()[0] + len(waiting)
+
+    members = []
+    for m in group.PARTNERS.get("members") or []:
+        gws = m.get("gateways") or {}
+        if m.get("code") == "PAC":
+            continue
+        members.append({"code": m.get("code"), "name": m.get("name") or m.get("code"), "site": m.get("site") or "",
+                        "gateways": [{"icao": g, "name": city(g), "dests": list(d or [])[:12], "more": max(0, len(d or []) - 12)}
+                                     for g, d in sorted(gws.items(), key=lambda kv: -len(kv[1] or []))][:6]})
+    if not any(m["code"] == "PRA" for m in members):
+        members.insert(0, {"code": "PRA", "name": "Pagani Remote Aviation", "site": "",
+                           "gateways": [{"icao": g, "name": x["region"], "dests": [], "more": 0} for g, x in group.GATEWAYS.items()]})
+    on, url, _ = _cfg()
+    return {"enabled": on, "bridge_url": url, "stats": {"delivered_month": delivered, "moving": moving, "members": len(members) + 1},
+            "waiting": waiting, "outbound": outbound, "members": members, "updated": STATUS.get("last_ok")}
+
+
+@bp.get("/api/interline")
+def interline_page():
+    import auth
+    me = auth.current()
+    if not me:
+        return jsonify({"error": "Sign in to see Interline freight."}), 401
+    con = C["db"]()
+    try:
+        return jsonify(interline_view(con, me.get("id")))
+    finally:
+        con.close()
