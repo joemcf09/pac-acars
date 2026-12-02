@@ -136,7 +136,8 @@ def load_partners(con=None):
 
 
 def refresh_networks(con, force=False):
-    """Read every member's gateways and airports (public), and publish PAC's: its hubs, flying on anywhere it can."""
+    """Read every member's gateways and airports (public), and publish PAC's: each hub with the airports PAC's schedule
+    flies to from it, so other members' automatic freight and alerts know where PAC takes freight on to."""
     last = (_meta(con, "networks", {}) or {}).get("at") or 0
     if not force and time.time() - last < NETWORK_EVERY_S:
         return
@@ -150,7 +151,9 @@ def refresh_networks(con, force=False):
     group.PARTNERS.update(members=members, at=time.time())
     try:
         import hubs
-        mine = {h: [] for h in hubs.codes()}
+        sched = [r for r in C["routes"]() if r.get("category") == "Scheduled"]
+        mine = {h: sorted({(r.get("destination") or {}).get("icao") for r in sched if (r.get("origin") or {}).get("icao") == h} - {h, None})
+                for h in hubs.codes()}
         if mine and (_meta(con, "published", {}) or {}).get("gateways") != mine:
             _call("POST", "/api/v1/network", {"gateways": mine})
             _set_meta(con, "published", {"gateways": mine})

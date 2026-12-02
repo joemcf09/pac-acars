@@ -131,5 +131,19 @@ with A.db() as con:
     st = con.execute("SELECT b.status, s.status AS s FROM bridge_inbound b JOIN cargo_shipments s ON s.id=b.shipment_id WHERE b.bridge_id='FAE-T2'").fetchone()
 check("freight PAC never moved goes back to the Bridge after 10 days", ("POST", "/api/v1/shipments/FAE-T2/release", None) in calls and st["status"] == "released" and st["s"] == "WITHDRAWN", (calls, dict(st)))
 
+print("What PAC tells the Bridge")
+calls.clear()
+bridge._call = lambda m, path, body=None: (calls.append((m, path, body)) or ({"members": []} if path == "/api/public/networks" else {"ok": True}))
+with A.db() as con:
+    con.execute("DELETE FROM bridge_meta WHERE key='published'") if con.execute("SELECT name FROM sqlite_master WHERE name='bridge_meta'").fetchone() else None
+    bridge.refresh_networks(con, force=True)
+pub = next((b for m_, p_, b in calls if p_ == "/api/v1/network"), None)
+import hubs
+sched = [r for r in routes]
+want = {h: sorted({r["destination"]["icao"] for r in sched if r["origin"]["icao"] == h} - {h}) for h in hubs.codes()}
+check("PAC publishes each hub with the airports its schedule flies to from there", pub and pub["gateways"] == want
+      and all(pub["gateways"][h] for h in hubs.codes()), pub and {k: len(v) for k, v in pub["gateways"].items()})
+check("never more airports per gateway than the Bridge keeps", pub and all(len(v) <= 300 for v in pub["gateways"].values()))
+
 print("\nINTERLINE NETWORK TESTS " + ("PASSED" if not failures else f"FAILED: {failures}"))
 sys.exit(1 if failures else 0)

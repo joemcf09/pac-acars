@@ -179,6 +179,12 @@ html[data-theme="dark"] .linkish { color: #ff8f8f; }
 .ls-vs th { font-size: 11.5px; color: var(--steel); text-align: left; font-weight: 600; }
 .ls-vs td, .ls-vs th { padding: 3px 8px 3px 0; }
 .ls-vs .r { text-align: right; }
+.ls-vs { overflow-x: auto; }
+.ls-vs table { max-width: 640px; }
+.ls-vs .lsvs-tag { font-size: 11.5px; font-weight: 600; white-space: nowrap; padding-left: 10px; }
+.ls-vs tr.ok .lsvs-tag { color: var(--ok-ink, #1D6B35); }
+.ls-vs tr.warn .lsvs-tag { color: var(--warn-ink, #8A5300); }
+.ls-vs tr.lsvs-est td { color: var(--steel); }
 .ls-vs tr.warn td { color: var(--warn-ink); font-weight: 700; }
 
 /* ---------- narrow screens ---------- */
@@ -352,3 +358,4 @@ html:not([data-design="loadsheet"]) .stat-band { width: calc(100vw - var(--sbw, 
 .ls-table tr.ls-left td { opacity: .62; }
 .ls-table tr.ls-left td:first-child { opacity: 1; }
 .ls-table input[data-leave] { width: 16px; height: 16px; cursor: pointer; }
+@media (max-width: 560px) { .ls-vs th:last-child, .ls-vs .lsvs-tag { display: none; } }

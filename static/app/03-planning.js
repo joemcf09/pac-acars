@@ -561,11 +561,17 @@ function planVsLoad(m) {
   const el = $("#planVsLoad"), ls = (S.lsCache || {})[lsKey(m)], o = S.ofp;
   if (ls && !ls.ferry && $("#sbCargo")) $("#sbCargo").innerHTML = `<b>${fmt(ls.totals.weight_lbs)} lb</b> of cargo from your load sheet`;
   if (!el || !ls || !o) return;
-  const rows = [["Payload", ls.loadsheet.payload, o.payload_lbs], ["Zero fuel weight", ls.loadsheet.zfw, o.zfw_lbs], ["Block fuel", ls.fuel.block, o.block_fuel_lbs], ["Take-off weight", ls.loadsheet.tow, o.tow_lbs]];
-  el.innerHTML = `<div class="ls-vs"><b>Load sheet vs. your OFP</b><table><thead><tr><th></th><th class="r">Load sheet</th><th class="r">OFP</th><th class="r">Diff</th></tr></thead><tbody>${rows.map(([k, a, b]) => {
-    const dlt = b == null ? null : b - a, big = dlt != null && k === "Payload" && Math.abs(dlt) > 500;
-    return `<tr class="${big ? "warn" : ""}"><td>${k}</td><td class="r">${fmt(a)}</td><td class="r">${fmt(b)}</td><td class="r">${dlt == null ? "–" : (dlt > 0 ? "+" : "") + fmt(dlt)}</td></tr>`; }).join("")}</tbody></table>
-    <small class="muted">${Math.abs((o.payload_lbs || 0) - ls.loadsheet.payload) > 500 ? "Your OFP payload differs from the load sheet: the release re-weighs the units to match SimBrief." : "The release takes SimBrief's fuel and weights."}</small></div>`;
+  // Payload is the only line that has to match: the rest of the load sheet column is PAC's early estimate (its own empty
+  // weight and fuel rules), and the release uses SimBrief's numbers. Rayman, 1 Dec 2026: the table looked like a list
+  // of mismatches, so pilots tuned their SimBrief reserves to chase it.
+  const pd = o.payload_lbs == null ? null : o.payload_lbs - ls.loadsheet.payload, off = pd != null && Math.abs(pd) > 500;
+  const est = [["Zero fuel weight", ls.loadsheet.zfw, o.zfw_lbs], ["Block fuel", ls.fuel.block, o.block_fuel_lbs], ["Take-off weight", ls.loadsheet.tow, o.tow_lbs]];
+  const sign = (d) => d == null ? "–" : (d > 0 ? "+" : "") + fmt(d);
+  el.innerHTML = `<div class="ls-vs"><b>Load sheet vs. your OFP</b><table><thead><tr><th></th><th class="r">Load sheet</th><th class="r">OFP</th><th class="r">Diff</th><th></th></tr></thead><tbody>
+    <tr class="${off ? "warn" : "ok"}"><td><b>Payload</b></td><td class="r">${fmt(ls.loadsheet.payload)}</td><td class="r">${fmt(o.payload_lbs)}</td><td class="r">${sign(pd)}</td>
+      <td class="lsvs-tag">${pd == null ? "" : off ? "Check this" : "✓ Matches"}</td></tr>
+    ${est.map(([k, a, b]) => `<tr class="lsvs-est"><td>${k}</td><td class="r">${fmt(a)}</td><td class="r">${fmt(b)}</td><td class="r">${sign(b == null ? null : b - a)}</td><td class="lsvs-tag">PAC estimate</td></tr>`).join("")}</tbody></table>
+    <small class="muted">${off ? "Your OFP's payload is different from the load sheet, so the release re-weighs the units to match SimBrief. If you didn't mean to change the load, generate the OFP again. " : "Payload matches, which is the line that counts. "}The other rows compare PAC's early estimate (its own empty weight and fuel rules) with your plan, so they'll rarely match exactly, and they don't need to: the release uses your OFP's fuel and weights. No need to change your SimBrief settings to chase them.</small></div>`;
 }
 async function loadDossierEcon(m) {
   const el = $("#econPanel"), chip = $("#payChip");
