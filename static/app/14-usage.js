@@ -45,7 +45,7 @@ window.addEventListener("load", () => setTimeout(() => {
 /* Staff › Operations › Usage */
 const USAGE_NAMES = { home: "Home", dashboard: "Dashboard", missions: "Missions", acars: "ACARS", logbook: "Logbook", stats: "My stats",
   career: "Career", finance: "Finance", shop: "Shop", live: "Live map", network: "Network map", track: "Shipment tracking",
-  fleet: "Fleet", pilots: "Pilots", roster: "Roster", stations: "Stations", cargo: "Cargo", downloads: "Downloads",
+  fleet: "Fleet", pilots: "Pilots", roster: "Roster", stations: "Stations", cargo: "Cargo", interline: "Interline", downloads: "Downloads",
   handbook: "Handbook", cargoguide: "Cargo guide", gallery: "Gallery", bids: "Bids", messages: "Messages", profile: "Profile",
   staff: "Staff", reports: "Problem reports", updates: "What's new", crewplans: "Crew plans", groupflight: "Group flight",
   privacy: "Privacy policy", piracy: "Piracy", academy: "Academy", liverylib: "Livery library", creative: "Media",

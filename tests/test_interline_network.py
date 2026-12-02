@@ -145,5 +145,38 @@ check("PAC publishes each hub with the airports its schedule flies to from there
       and all(pub["gateways"][h] for h in hubs.codes()), pub and {k: len(v) for k, v in pub["gateways"].items()})
 check("never more airports per gateway than the Bridge keeps", pub and all(len(v) <= 300 for v in pub["gateways"].values()))
 
+print("The pilots' Interline page")
+group.PARTNERS.update(at=time.time(), members=[
+    {"code": "PAC", "name": "Pagani Air Cargo", "gateways": {"KCVG": [dest]}},
+    {"code": "FAE", "name": "Florida Air Express", "gateways": {"KMIA": ["MYNN", "TNCM", "MYEH"]}},
+    {"code": "ARC", "name": "Arctic Air", "gateways": {"PANC": ["PAYA", "PAOT"]}},
+])
+waiting[:] = [dict(waiting[0], id="FAE-T3", handed_at=iso(now))]
+bridge._call = fake_call
+with A.db() as con:
+    bridge.take_inbound(con)
+    mia = con.execute("SELECT id FROM pireps WHERE arr='KMIA'").fetchone()["id"]
+    for i, x in enumerate(on):
+        st_, va_, when_ = (("delivered", "FAE", time.strftime("%Y-%m-%dT%H:%M:%SZ")), ("claimed", "FAE", ""), ("waiting", "", ""))[min(i, 2)]
+        con.execute("""INSERT OR REPLACE INTO bridge_pieces (id, pirep_id, ref, flight, dest, description, status, carrier_va, carrier_flight, sent_at, delivered_at, updated)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", (f"PAC-{x['ref']}", mia, x["ref"], r_mia["id"], x["dest"], x["desc"], st_, va_, "FAE7" if va_ else "", now, when_, now))
+    v = bridge.interline_view(con, "PAC0002")
+    other = bridge.interline_view(con, "PAC0009")
+w = next((x for x in v["waiting"] if x["from_va"] == "FAE" and x["description"] == "Seafood, iced"), None)
+check("partner freight in PAC's warehouse is listed with where it is and where it goes", w and w["at"] == gw and w["dest"] == dest and w["lb"] == 300 and w["shc"] == ["PER"], w)
+check("it names the PAC flight that carries it there", w and w["route"] and w["route"]["from"] == gw and w["route"]["to"] == dest and w["route"]["id"] in A.ROUTES, w and w["route"])
+check("and how long before it goes back to the Bridge", w and 9 * 86400 < w["giveback_s"] <= 10 * 86400, w and w["giveback_s"])
+mine = [x for x in v["outbound"] if x["flight"] == r_mia["id"]]
+check("freight PAC handed on is listed with its PAC flight and pilot", len(mine) == len(on) and all(x["gateway"] == "KMIA" and x["lb"] for x in mine), mine)
+check("the pilot who flew it sees it as theirs; others don't", all(x["mine"] for x in mine) and not any(x["mine"] for x in other["outbound"]))
+check("status reads Delivered / On its way / Waiting", [x["status"] for x in sorted(mine, key=lambda x: x["ref"])][:1] and {x["status"] for x in mine} <= {"delivered", "on_way", "waiting"}
+      and any(x["status"] == "delivered" and x["carrier"] == "FAE" and x["carrier_name"] == "Florida Air Express" for x in mine))
+check("a waiting piece says who flies there", all(x["fly_there"] == ["FAE"] for x in mine if x["status"] == "waiting"), [x["fly_there"] for x in mine])
+check("stats count this month's deliveries and what's moving", v["stats"]["delivered_month"] >= 1 and v["stats"]["moving"] >= 1 and v["stats"]["members"] == 4, v["stats"])
+check("the network shows the other members, not PAC, and PRA's gateways", [m["code"] for m in v["members"]] == ["PRA", "FAE", "ARC"]
+      and v["members"][1]["gateways"][0]["dests"] == ["MYNN", "TNCM", "MYEH"], [m["code"] for m in v["members"]])
+check("the page is for signed-in pilots", A.app.test_client().get("/api/interline").status_code == 401)
+check("a signed-in pilot gets it", c.get("/api/interline").status_code == 200 and "waiting" in c.get("/api/interline").json)
+
 print("\nINTERLINE NETWORK TESTS " + ("PASSED" if not failures else f"FAILED: {failures}"))
 sys.exit(1 if failures else 0)
