@@ -1317,7 +1317,7 @@ def simbrief_sheet(code):
     with C["db"]() as con:
         regs = [r["reg"] for r in con.execute("SELECT reg FROM airframes WHERE type=? AND status!='Retired' ORDER BY reg", (code,))]
     return {"code": code, "name": ac["name"], "icao": ac.get("icao"), "simbrief_type": ac.get("simbrief_type") or ac.get("icao"),
-            "simbrief_airframe": ac.get("simbrief_airframe") or "", "sim": ac.get("sim"), "airline": _filing_icao(), "callsign": "PAGANI", "oew_lbs": oew, "mzfw_lbs": int(mzfw), "mtow_lbs": int(mtow),
+            "simbrief_airframe": ac.get("simbrief_airframe") or "", "simbrief_airframe_xp": ac.get("simbrief_airframe_xp") or "", "sim": ac.get("sim"), "airline": _filing_icao(), "callsign": "PAGANI", "oew_lbs": oew, "mzfw_lbs": int(mzfw), "mtow_lbs": int(mtow),
             "mlw_lbs": int(mlw), "max_payload_lbs": int(max_pl), "fuel_burn_pph": ac.get("fuel_burn_pph"), "cruise_ktas": ac.get("cruise_ktas"),
             "range_nm": ac.get("range_nm"), "registrations": regs}
 
@@ -1352,7 +1352,8 @@ def downloads_simbrief(code):
     f = lambda v: f"{v:,} lb" if isinstance(v, int) else str(v)
     lines = ["PAGANI AIR CARGO - SIMBRIEF AIRFRAME SHEET", f"{sh['name']} ({sh['icao']})", "=" * 48,
              f"SimBrief aircraft type   {sh['simbrief_type']}",
-             f"SimBrief airframe ID     {sh['simbrief_airframe']}  (PAC's shared airframe: paste it as the aircraft type)" if sh.get("simbrief_airframe") else "",
+             f"SimBrief airframe ID     {sh['simbrief_airframe']}  (PAC's shared airframe{' for MSFS' if sh.get('simbrief_airframe_xp') else ''}: paste it as the aircraft type)" if sh.get("simbrief_airframe") else "",
+             f"X-Plane airframe ID      {sh['simbrief_airframe_xp']}  (PAC's shared airframe for X-Plane)" if sh.get("simbrief_airframe_xp") else "",
              f"Airline code             {sh['airline']}", f"Callsign                 {sh['callsign']}",
              f"Empty weight (OEW)       {f(sh['oew_lbs'])}", f"Max zero fuel weight     {f(sh['mzfw_lbs'])}", f"Max takeoff weight       {f(sh['mtow_lbs'])}",
              f"Max landing weight       {f(sh['mlw_lbs'])}", f"Max payload              {f(sh['max_payload_lbs'])}",
@@ -1589,7 +1590,8 @@ def _recommend(lead, fits, n=3):
     size = lambda k: abs(math.log(F[k]["max_payload_lbs"] / F[lead]["max_payload_lbs"]))  # noqa: E731
     others = sorted((k for k in fits if k != lead), key=size)
     out = [lead]
-    other_sim = next((k for k in others if F[k].get("sim") != F[lead].get("sim")), None)
+    sims = lambda k: {z for z in ("MSFS", "X-Plane") if z in (F[k].get("sim") or "MSFS")}  # noqa: E731
+    other_sim = None if sims(lead) == {"MSFS", "X-Plane"} else next((k for k in others if sims(k) - sims(lead)), None)
     if other_sim:
         out.append(other_sim)
     out += [k for k in others if k not in out]

@@ -82,7 +82,8 @@ check("a factory delivery is only offered for types built there", dl and all(set
 st = made.get("ferry_storage", [])
 check("only older types go to desert storage", st and all(m["aircraft"][0] in ("B722F", "B732F", "B742F", "A306F", "B733F", "MD11F") for m in st))
 mixed = [m for ms in made.values() for m in ms if len(m["aircraft"]) >= 2]
-both = sum(1 for m in mixed if len({F[k]["sim"] for k in m["aircraft"]}) == 2)
+sims = lambda ks: {z for k in ks for z in ("MSFS", "X-Plane") if z in F[k]["sim"]}   # a type can be flown in both (the 737)
+both = sum(1 for m in mixed if len(sims(m["aircraft"])) == 2)
 check("recommendations mix MSFS and X-Plane types where both fit", both >= 0.8 * len(mixed), f"{both}/{len(mixed)}")
 check("place names read properly", not [m["briefing"] for m in made.get("challenge_himalaya", []) if "Shannan" in m["briefing"]])
 err, _ = va.check_booking(dl[0], "B738F", None, A.settings())
@@ -96,7 +97,7 @@ boot = c.get("/api/bootstrap").json
 rots = {r["id"]: r for r in boot["rotations"]}
 check("rotations are offered", len(rots) >= 15, len(rots))
 check("each can be flown by at least one type", all(r["aircraft"] for r in rots.values()), [k for k, r in rots.items() if not r["aircraft"]])
-check("most can be flown on either simulator", sum(1 for r in rots.values() if len({F[k]["sim"] for k in r["aircraft"]}) == 2) >= 0.75 * len(rots))
+check("most can be flown on either simulator", sum(1 for r in rots.values() if len(sims(r["aircraft"])) == 2) >= 0.75 * len(rots))
 legs = {l["id"]: l for l in boot["tour_legs"] if l.get("rotation")}
 check("rotation legs are listed with the tour legs", len(legs) >= 60, len(legs))
 check("rotation numbers don't clash with jobs, routes or live missions",

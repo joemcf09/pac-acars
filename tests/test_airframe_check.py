@@ -110,6 +110,16 @@ check("a plan that matches the load sheet is fine, whatever the mission's headli
 r = cl.post("/api/ofp/import", json={"mission_id": route_id, "aircraft": CODE, "sim": "MSFS", "raw": json.dumps(raw), "loadsheet_lbs": need + 9000}).get_json()
 check("a load sheet heavier than the flight allows isn't trusted", r["ofp"]["airframe_check"]["requested"] == need, r["ofp"]["airframe_check"])
 
+# the 737 is flown in both sims: PAC has an official airframe for each (PMDG for MSFS, LevelUp BCF for X-Plane)
+row = next(x for x in cl.get("/api/my/simbrief-setup").get_json()["rows"] if x["code"] == CODE)
+check("the 737 shows both sims, each with PAC's airframe", row["sims"] == ["MSFS", "X-Plane"] and row["pac_airframe"] == "277074_1796155903155"
+      and row["pac_airframe_xp"] == "277074_1796176546866", row)
+sheet = cl.get(f"/api/downloads/simbrief/{CODE}.txt").get_data(as_text=True)
+check("the downloads sheet lists both airframes", "277074_1796155903155" in sheet and "X-Plane airframe ID      277074_1796176546866" in sheet, sheet[:600])
+import app_bundle
+js = app_bundle.plain_source()
+check("plans pick PAC's airframe for the sim being planned", "pacAirframe(ac) || fl.simbrief_type" in js and 'f.simbrief_airframe_xp) || f.simbrief_airframe' in js)
+
 check("signed out, the setup isn't shown", A.app.test_client().get("/api/my/simbrief-setup").status_code == 401)
 
 print("\nFAILED: " + ", ".join(failures) if failures else "\nAll airframe check tests passed.")

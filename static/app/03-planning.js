@@ -758,7 +758,7 @@ function capBox(o) {
       <p>Your airframe ${reg} reaches its max zero fuel weight of ${fmt(c.max_zfw)} lb with ${fmt(c.carried)} lb of cargo, so ${fmt(c.short)} lb won't fit. It weighs ${fmt(c.oew)} lb empty.</p>
       <p>If that's right for your add-on, the lighter load is correct and your release follows it. If it isn't, correct <b>Empty Weight</b> or <b>Max Zero Fuel Weight</b> in the airframe and generate again.</p>
       <div class="row"><a class="btn small" href="https://dispatch.simbrief.com/airframes" target="_blank" rel="noopener">Open SimBrief airframes ↗</a><a href="#profile" data-sb-setup class="muted" style="font-size:13px">My SimBrief setup</a></div></div>${how}</div>`;
-  const pacOne = S.fleet[S.aircraft]?.simbrief_airframe && myAirframe(S.aircraft);
+  const pacOne = pacAirframe(S.aircraft) && myAirframe(S.aircraft);
   return `<div class="sb-cap"><div><b class="sb-cap-h">SimBrief left ${fmt(c.short)} lb of your cargo behind</b>
       <p>${c.still_short > 0 ? `The aircraft had room for ${fmt(c.room)} lb more` : `The aircraft had room for all ${fmt(c.requested)} lb`}, but your SimBrief airframe ${reg} caps cargo at <b class="num">${fmt(c.carried)} lb</b>. Raise its limit and generate again: about a minute.</p>
       ${c.still_short > 0 ? `<p>After the fix your plan carries <b class="num">${fmt(c.fits)} lb</b>. The last ${fmt(c.still_short)} lb still won't fit: your airframe weighs ${fmt(c.oew)} lb empty, heavier than PAC's figure, so it reaches its max zero fuel weight first. That's fine, and your release follows the plan.</p>` : ""}
