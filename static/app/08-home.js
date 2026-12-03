@@ -64,6 +64,7 @@ function paperNote(b) {
     ${b.aircraft === 'B738F' ? '<a class="btn" style="color:#8b0000;background:#fff;border:2px solid #8b0000" href="/load-planner" target="_blank" rel="noopener">737 load planner</a>' : ''}
     ${b.aircraft === 'B722F' ? '<a class="btn" style="color:#8b0000;background:#fff;border:2px solid #8b0000" href="/load-planner-727" target="_blank" rel="noopener">727 load planner</a>' : ''}
     ${!['B738F', 'B722F'].includes(b.aircraft) && !(b.dispatch || {}).ferry ? '<a class="btn" style="color:#8b0000;background:#fff;border:2px solid #8b0000" href="/load-planner-all" target="_blank" rel="noopener">Load planner</a>' : ''}
+    ${!(b.dispatch || {}).ferry && (b.dispatch || {}).positions?.length ? '<button class="btn" style="color:#8b0000;background:#fff;border:2px solid #8b0000" type="button" onclick="openLoadPlan()" title="Each position and its weight, sized for a phone next to the sim: scan the QR code on it">Load plan for your phone</button>' : ''}
     <button class="btn" style="color:#8b0000;background:#fff;border:2px solid #8b0000" type="button" onclick="sendToSayIntentions(this)">Send to SayIntentions</button>
   </section>`;
 }
@@ -1059,3 +1060,12 @@ async function openCompose(to, subject) {
   };
 }
 
+
+async function openLoadPlan() {
+  // open the window first (inside the click) so the browser doesn't block it, then point it at the signed link
+  const w = window.open("about:blank", "_blank");
+  try {
+    const r = await api("/api/loadplan/link");
+    if (w) w.location = r.url; else location.href = r.url;
+  } catch (e) { if (w) w.close(); toast(e.message); }
+}

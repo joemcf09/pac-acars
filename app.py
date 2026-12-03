@@ -13,6 +13,9 @@ import unicodedata
 import pickle
 import sqlite3
 import time
+import hmac
+import hashlib
+from html import escape as html_escape
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,7 +23,7 @@ import xml.etree.ElementTree as ET
 from performance_import import import_briefing
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory
 
 from sim_sources import Telemetry, gc_distance_nm
 from tracker import FlightRecorder, PHASES, zulu, expected_engines
@@ -2174,6 +2177,103 @@ def load_planner_727_page():
     return send_from_directory(app.static_folder, 'load-planner-727.html')
 
 
+def loadplan_token(pid, booking):
+    """A read-only link to this booking's load plan, for a phone next to the sim: changes with every new booking."""
+    msg = f"loadplan|{pid}|{booking.get('requested_at')}|{booking.get('flight_number')}".encode()
+    key = app.secret_key if isinstance(app.secret_key, bytes) else str(app.secret_key).encode()
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()[:24]
+
+
+def loadplan_url(pid, booking):
+    if not booking or not (booking.get("dispatch") or {}).get("positions"):
+        return None
+    try:
+        root = request.url_root.rstrip("/")
+    except RuntimeError:
+        root = ""
+    return f"{root}/loadplan/{pid}/{loadplan_token(pid, booking)}"
+
+
+@app.get("/api/loadplan/link")
+def loadplan_link():
+    pid = va.current_pilot_id()
+    url = loadplan_url(pid, load_booking(pid))
+    return jsonify({"url": url}) if url else (jsonify({"error": "Book a flight with cargo first."}), 404)
+
+
+@app.get("/loadplan/<pid>/<tok>")
+def loadplan_page(pid, tok):
+    import load_planner
+    pid = re.sub(r"[^A-Za-z0-9_-]", "", pid)[:20]
+    booking = load_booking(pid)
+    if not booking or not hmac.compare_digest(loadplan_token(pid, booking), str(tok)[:24]):
+        return Response(LOADPLAN_GONE, status=404, mimetype="text/html")
+    d = booking.get("dispatch") or {}
+    units = load_planner.ordered_positions(booking)
+    e = lambda v: html_escape("" if v is None else str(v))
+    main = [u for u in units if str(u.get("pos", "")).startswith("M")]
+    lower = [u for u in units if u not in main]
+    total = sum(int(u.get("weight_lbs") or 0) for u in units)
+    row = lambda u: (f'<tr><td class="pos">{e(u.get("pos"))}</td><td class="wt">{int(u.get("weight_lbs") or 0):,}</td>'
+                     f'<td><b>{e(u.get("uld"))}</b> <span class="mono dim">{e(u.get("unit")) if u.get("unit") != u.get("uld") else ""}</span><div class="dim">{e(u.get("contents"))}'
+                     f'{" · " + e(" ".join(x for x in (u.get("shc") or []) if x != "GEN")) if [x for x in (u.get("shc") or []) if x != "GEN"] else ""}'
+                     f' · {int(u.get("pieces") or 0)} pcs</div></td></tr>')
+    section = lambda name, rows: (f'<h2>{name} <span>{sum(int(u.get("weight_lbs") or 0) for u in rows):,} lb</span></h2>'
+                                  f'<table><thead><tr><th>Pos</th><th class="wt">lb</th><th>Unit and contents</th></tr></thead><tbody>'
+                                  f'{"".join(row(u) for u in rows)}</tbody></table>') if rows else ""
+    dg = "".join(f'<li><b>{e(g.get("un"))}</b> {e(g.get("name"))} · class {e(g.get("cls"))} · <span class="mono">{e(g.get("pos"))}</span></li>' for g in d.get("dg") or [])
+    m = booking.get("mission") or {}
+    page = LOADPLAN_PAGE.format(
+        title=e(booking.get("flight_number")), flight=e(booking.get("flight_number")),
+        route=f'{e((m.get("origin") or {}).get("icao"))} → {e((m.get("destination") or {}).get("icao"))}',
+        aircraft=e(d.get("aircraft_name") or booking.get("aircraft")), tail=e(t if (t := booking.get("airframe") or d.get("tail") or "") not in ("—", "-") else ""),
+        total=f"{total:,}", count=len(units), main=section("Main deck", main), lower=section("Lower holds", lower),
+        dg=f'<div class="dg"><h2>Dangerous goods</h2><ul>{dg}</ul></div>' if dg else "",
+        signed="Release signed" if booking.get("signed") else "Release not signed yet: the positions can still change")
+    resp = Response(page, mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+LOADPLAN_GONE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Load plan</title>
+<body style="font:16px system-ui,sans-serif;margin:0;padding:24px 16px;background:#F3F4F6;color:#1E2126"><h1 style="font-size:20px">This load plan has expired</h1>
+<p>Load plan links change with every booking. Open the new one from My bids or PAC ACARS.</p></body>"""
+
+LOADPLAN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>{title} load plan</title>
+<style>
+:root{{--bg:#F3F4F6;--card:#fff;--ink:#1E2126;--dim:#5E6470;--line:#E1E4E8;--red:#C80000;color-scheme:light}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#111316;--card:#1B1E23;--ink:#ECEEF1;--dim:#9AA2AD;--line:#2C3138;--red:#FF5A4F;color-scheme:dark}}}}
+*{{box-sizing:border-box}}html{{background:var(--bg)}}body{{max-width:760px;margin:0 auto;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
+padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 24px max(14px,env(safe-area-inset-left))}}
+.top{{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}}.top>div:first-child{{flex:1;min-width:0}}
+.k{{font-size:11px;letter-spacing:.1em;font-weight:700;color:var(--red);text-transform:uppercase}}
+h1{{margin:2px 0;font-size:24px}}.sub{{color:var(--dim);font-size:13px}}
+.tot{{display:flex;gap:8px;margin:12px 0}}.tot div{{flex:1;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:8px 10px}}
+.tot span{{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}}.tot b{{font-size:20px}}
+h2{{font-size:15px;margin:16px 0 6px;display:flex;justify-content:space-between}}h2 span{{color:var(--dim);font-weight:600}}
+table{{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:4px}}
+th{{font-size:11px;color:var(--dim);text-align:left;text-transform:uppercase;letter-spacing:.06em;padding:6px 8px;border-bottom:1px solid var(--line)}}
+td{{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}}tr:last-child td{{border-bottom:0}}
+th:first-child,.pos{{width:1%}}th.wt,.wt{{width:1%}}.pos{{font:700 20px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}}.wt{{text-align:right;font:700 20px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}}
+th.wt{{font:inherit;font-size:11px}}.mono{{font-family:ui-monospace,Menlo,Consolas,monospace}}.dim{{color:var(--dim);font-size:13px}}
+.dg{{margin-top:14px;border-left:4px solid var(--red);background:var(--card);padding:6px 12px}}.dg h2{{margin:6px 0}}.dg ul{{margin:0 0 8px;padding-left:18px}}
+.qr{{background:#fff;padding:8px;border-radius:4px;text-align:center;font-size:11px;color:#5E6470}}.qr img{{display:block;width:150px;height:150px;image-rendering:pixelated}}
+@media (max-width:640px){{.qr{{display:none}}}}
+.foot{{margin-top:14px;color:var(--dim);font-size:12px}}a{{color:var(--red)}}
+</style></head><body>
+<div class="top"><div><div class="k">Pagani Air Cargo · load plan</div><h1>{flight} · {route}</h1>
+<div class="sub">{aircraft} {tail} · {signed}</div></div>
+<div class="qr" id="qr"><div id="qri"></div>Scan to open on your phone</div></div>
+<div class="tot"><div><span>Payload</span><b>{total}</b> lb</div><div><span>Units</span><b>{count}</b></div></div>
+{main}{lower}{dg}
+<p class="foot">Copy each position's weight into your aircraft's loader. If you rearrange units in the load planner, <a href="">refresh</a> this page.</p>
+<script src="/static/vendor/qrcode/qrcode.js"></script>
+<script>try{{var q=qrcode(0,"M");q.addData(location.href);q.make();document.getElementById("qri").innerHTML=q.createImgTag(4,0);}}catch(e){{document.getElementById("qr").style.display="none";}}</script>
+</body></html>"""
+
+
 @app.route('/api/load-plan', methods=['GET', 'POST'])
 @releases.serialized
 def load_plan_api():
@@ -3594,7 +3694,8 @@ def acars_app_hello():
                     "discord_app_id": str(va.site().get("discord_app_id") or "").strip() or None,
                     "checkpoint": checkpoint_meta(booking),
                     "conflict": flight_zone(booking["mission"], booking.get("ofp")) if booking and booking.get("mission") else None,
-                    "ofp_watch": ofp_watch_status()})
+                    "ofp_watch": ofp_watch_status(),
+                    "load_plan_url": loadplan_url(va.current_pilot_id(), booking)})
 
 
 @app.post("/api/acars/app/start")

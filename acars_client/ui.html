@@ -39,6 +39,11 @@ header .sp{flex:1}
 .dot.ok{background:var(--green)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--amber)}
 main{padding:12px 14px;display:flex;flex-direction:column;gap:12px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:12px}
+#loadCard summary{cursor:pointer;display:flex;gap:8px;align-items:baseline;list-style:none}#loadCard summary::-webkit-details-marker{display:none}
+#loadCard summary::before{content:"▸";color:var(--dim)}#loadCard[open] summary::before{content:"▾"}
+.lp{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}.lp th{color:var(--dim);font-weight:600;text-align:left;font-size:10.5px;letter-spacing:.06em;padding:3px 6px;border-bottom:1px solid var(--line)}
+.lp td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}.lp .p{width:1%;font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:14px;white-space:nowrap}
+.lp .w{width:1%;padding-right:12px;text-align:right;font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:14px;white-space:nowrap}.lp .sec td{color:var(--dim);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;padding-top:9px}
 .flight{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
 .fn{font-size:26px;font-weight:800;font-stretch:120%;line-height:1}
 .route{font-size:18px;font-weight:700;font-stretch:115%}
@@ -312,6 +317,8 @@ html[data-design="loadsheet"] #map{border-radius:0}
 
   <section class="card hidden" id="ofpCard"></section>
 
+  <details class="card hidden" id="loadCard"></details>
+
   <section class="card" id="controls">
     <div class="row">
       <select id="source" aria-label="Simulator"><option>MSFS</option><option>X-Plane</option><option>Demo</option></select>
@@ -509,7 +516,23 @@ async function fetchOfp() {
   try { const r = await api("/api/ofp", {}); note("OFP imported." + (r.warnings?.length ? " " + esc(r.warnings.join(" ")) : ""), r.warnings?.length ? "" : "ok"); lastOfpKey = ""; refresh(); }
   catch (e) { note(esc(e.message), "err"); if (b) { b.disabled = false; b.textContent = "Fetch OFP from SimBrief"; } }
 }
-let lastOfpKey = "";
+let lastOfpKey = "", lastLoadKey = "";
+// 1.4.1: the load plan, position by position, to copy into the aircraft's own loader without leaving the sim
+function loadCardHtml(bk, url) {
+  const units = ((bk.dispatch || {}).positions || []).slice();
+  const lower = { FWD: 0, "FWD BULK": 0, MID: 1, AFT: 2, "AFT BULK": 2, BULK: 3 };
+  const num = p => parseInt(String(p).replace(/\D/g, ""), 10) || 0;
+  units.sort((a, b) => { const am = String(a.pos).startsWith("M"), bm = String(b.pos).startsWith("M");
+    return am !== bm ? (am ? -1 : 1) : am ? num(a.pos) - num(b.pos) : (lower[String(a.pos).toUpperCase()] ?? 9) - (lower[String(b.pos).toUpperCase()] ?? 9); });
+  const main = units.filter(u => String(u.pos).startsWith("M")), low = units.filter(u => !String(u.pos).startsWith("M"));
+  const sum = l => l.reduce((t, u) => t + Number(u.weight_lbs || 0), 0);
+  const row = u => { const shc = (u.shc || []).filter(x => x !== "GEN").join(" ");
+    return `<tr><td class="p">${esc(u.pos)}</td><td class="w">${fmt(u.weight_lbs)}</td><td>${esc(u.uld || "")} <span class="muted">${u.unit && u.unit !== u.uld ? esc(u.unit) : ""}</span><div class="muted small">${esc(u.contents || "")}${shc ? " · " + esc(shc) : ""}</div></td></tr>`; };
+  const sec = (name, l) => l.length ? `<tr class="sec"><td colspan="2">${name}</td><td style="text-align:right">${fmt(sum(l))} lb</td></tr>${l.map(row).join("")}` : "";
+  return `<summary><b>Load plan</b><span class="muted small">${units.length} units · ${fmt(sum(units))} lb</span><span style="flex:1"></span>${url ? `<a class="small" style="color:var(--cyan)" href="${esc(url)}" target="_blank" rel="noopener">On your phone</a>` : ""}</summary>
+    <table class="lp"><thead><tr><th>POS</th><th style="text-align:right">LB</th><th>UNIT AND CONTENTS</th></tr></thead><tbody>${sec("Main deck", main)}${sec("Lower holds", low)}</tbody></table>
+    <p class="muted small" style="margin:6px 0 0">Copy each position's weight into your aircraft's loader. Rearranged in the load planner? Refresh the flight.</p>`;
+}
 
 /* ---------------- landing card ---------------- */
 const VERDICT = r => r == null ? "" : r >= -100 ? "BUTTER" : r >= -250 ? "SMOOTH" : r >= -400 ? "FIRM" : r >= -600 ? "HEAVY" : "HARD";
@@ -898,6 +921,10 @@ function render() {
   const oc = $("#ofpCard"), ok = bk ? JSON.stringify([bk.flight_number, bk.ofp?.request_id, !!bk.ofp, !!(st && st.tracking && st.phase !== "PREFLIGHT")]) : "";
   oc.classList.toggle("hidden", !bk || !!S.result || !ED.features.ofp);   // the PRA edition: PRA's website has no OFP import
   if (bk && ok !== lastOfpKey) { lastOfpKey = ok; oc.innerHTML = ofpCard(bk); const b = $("#ofpBtn"); if (b) { b.onclick = fetchOfp; b.disabled = !!(st && st.tracking && st.phase !== "PREFLIGHT"); } }
+  const lc = $("#loadCard"), lpos = (bk?.dispatch || {}).positions || [];
+  lc.classList.toggle("hidden", !bk || !lpos.length || !!S.result || !!(bk.dispatch || {}).ferry);
+  const lk = bk ? JSON.stringify([bk.flight_number, bk.requested_at, lpos.map(u => [u.pos, u.weight_lbs, u.unit]), h.load_plan_url]) : "";
+  if (bk && lpos.length && lk !== lastLoadKey) { const wasOpen = lc.open; lastLoadKey = lk; lc.innerHTML = loadCardHtml(bk, h.load_plan_url); lc.open = wasOpen; }
   // compact strip
   const l0 = st?.live || {};
   $("#sFn").textContent = bk ? bk.flight_number : "PAC ACARS";
