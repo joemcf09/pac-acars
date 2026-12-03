@@ -466,7 +466,8 @@ def _plain(t):
 def enrich(d):
     """Add the air waybill, acceptance record and tracking history to every shipment. Safe to call again."""
     sh = d.get("shipments") or []
-    if not sh or all(s.get("awb_doc") for s in sh):
+    full = lambda s: (s.get("awb_doc") or {}).get("vol_m3") is not None     # a stub (interline freight's terms only) is filled in
+    if not sh or all(full(s) for s in sh):
         return d
     try:
         day = dt.datetime.strptime(d["date"], "%d %b %Y").replace(tzinfo=dt.timezone.utc)
@@ -485,8 +486,9 @@ def enrich(d):
     code = (op.get("code") or "PAC").upper()
     stamp = lambda t: t.strftime("%d%b %H%MZ").upper()  # noqa: E731
     for s in sh:
-        if s.get("awb_doc"):
+        if full(s):
             continue
+        stub = dict(s.get("awb_doc") or {})
         final = (s.get("destination") or {}).get("icao") or de
         dcity, dctry = place(final)
         intl = bool(octry and dctry and octry != dctry)
@@ -577,4 +579,7 @@ def enrich(d):
             # IATA Cargo-IMP status codes, planned against the schedule; the debrief shows what happened
             "track": track,
         }
+        if stub.get("terms"):          # interline freight keeps its partner's charges terms
+            s["awb_doc"]["terms"] = "PP"
+            s["awb_doc"]["charges_note"] = _plain(stub["terms"])
     return d

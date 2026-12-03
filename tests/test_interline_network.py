@@ -137,6 +137,11 @@ try:
     man = A.build_dispatch_with_transfers(bk, sel)
     loaded = sum(int(p_["weight_lbs"]) for p_ in man["positions"] if p_.get("awb") == heavy["awb"])
     check("it loads on a 737 as transfer cargo, split across positions", sel and loaded == 11023, loaded)
+    import shipments
+    shipments.enrich(man)
+    il = next(x for x in man["shipments"] if x.get("awb") == heavy["awb"])
+    check("its air waybill is filled in for the release (volume, dimensions), keeping the partner's terms",
+          il["awb_doc"].get("vol_m3") is not None and il["awb_doc"].get("dims") and "INTERLINE" in il["awb_doc"].get("charges_note", ""), il.get("awb_doc"))
 except ValueError as e:
     check("it loads on a 737 as transfer cargo, split across positions", False, str(e))
 waiting[:] = saved_waiting
