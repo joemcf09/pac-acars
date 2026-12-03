@@ -244,7 +244,8 @@ def add_onward(d, booking):
             bridge.load_partners()      # first dispatch since start: members' networks from the last Bridge sync
         except Exception:
             pass
-    seed = f"{d['flight']}|{booking.get('requested_at')}"
+    # the load sheet's own seed when there is one, so the pieces on the preliminary load sheet are the ones the release carries
+    seed = f"{d['flight']}|{booking.get('manifest_seed') or booking.get('requested_at')}"
     items = (onward_cargo(seed, gateway=gw) if gw in GATEWAYS else []) + partner_cargo(seed, gw, C.get("airport_name"))
     if not items:
         return d

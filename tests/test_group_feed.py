@@ -54,6 +54,9 @@ check("the retired strips are no longer picked",
 check("onward freight stays under 1,000 lb", sum(x["lb"] for x in on) <= 1000)
 check("it is loaded in a real unit on this flight", all(x["pos"] in {p["pos"] for p in d["positions"]} for x in on))
 check("the same booking prints the same pieces", dispatch.generate(booking, A.FLEET, pilot_info)["onward"] == on)
+pre = dispatch.generate(dict(booking, manifest_seed="ls-42", requested_at=1767225000), A.FLEET, pilot_info)["onward"]
+rel = dispatch.generate(dict(booking, manifest_seed="ls-42", requested_at=1767229999), A.FLEET, pilot_info)["onward"]
+check("the load sheet preview and the release carry the same onward pieces (same load sheet seed)", pre and pre == rel, (pre, rel))
 other = dict(booking, mission=dict(mission, destination=orig, origin=dest))
 check("flights elsewhere carry none", "onward" not in dispatch.generate(other, A.FLEET, pilot_info))
 partner = dict(booking, mission=dict(mission, contract=True, operator={"code": "XYZ", "name": "Partner"}))
