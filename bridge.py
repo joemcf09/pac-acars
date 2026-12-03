@@ -152,8 +152,8 @@ def refresh_networks(con, force=False):
     try:
         import hubs
         sched = [r for r in C["routes"]() if r.get("category") == "Scheduled"]
-        mine = {h: sorted({(r.get("destination") or {}).get("icao") for r in sched if (r.get("origin") or {}).get("icao") == h} - {h, None})
-                for h in hubs.codes()}
+        mine = {g: sorted({(r.get("destination") or {}).get("icao") for r in sched if (r.get("origin") or {}).get("icao") == g} - {g, None})
+                for g in publish_gateways(sched, hubs.codes(), members)}
         if mine and (_meta(con, "published", {}) or {}).get("gateways") != mine:
             _call("POST", "/api/v1/network", {"gateways": mine})
             _set_meta(con, "published", {"gateways": mine})
@@ -163,6 +163,29 @@ def refresh_networks(con, force=False):
 
 
 # ---------------------------------------------------------------- freight from other members, into PAC's warehouses
+GATEWAY_LIMIT = 20     # the Bridge keeps 20 gateways per member
+
+
+def publish_gateways(sched, hub_codes, members):
+    """Where PAC tells the Bridge it takes freight on from: every hub, then the PAC stations other members fly to or
+    from (their gateways and onward airports, where their landings can leave freight for PAC), busiest first."""
+    count = {}
+    for r in sched:
+        o = (r.get("origin") or {}).get("icao")
+        if o:
+            count[o] = count.get(o, 0) + 1
+    theirs = set()
+    for m in members or []:
+        if m.get("code") == "PAC":
+            continue
+        for gw, dests in (m.get("gateways") or {}).items():
+            theirs.add(gw)
+            theirs.update(dests or [])
+    out = [h for h in hub_codes if count.get(h)]
+    out += sorted((s for s in theirs if count.get(s) and s not in out), key=lambda s: (-count[s], s))
+    return out[:GATEWAY_LIMIT]
+
+
 def _pac_can_fly(routes, gateway, dest):
     """PAC flies it there from the gateway: a scheduled route straight there, or one stop on PAC's network."""
     sched = [r for r in routes if r.get("category") == "Scheduled"]
