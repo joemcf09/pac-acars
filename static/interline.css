@@ -37,6 +37,8 @@
 .il-member{border:1px solid var(--line);padding:12px 14px;min-width:0}
 .il-member-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .il-member .il-mono{color:var(--ink)}
+.il-gap{margin-top:8px;padding:6px 8px;font-size:12px;background:#FFF1D6;color:#8A5300;border-radius:2px}
+html[data-theme="dark"] .il-gap{background:rgba(232,155,0,.16);color:#F2C062}
 .il-invite{border-style:dashed;display:flex;align-items:center;gap:4px;color:var(--steel);font-size:13px;flex-wrap:wrap}
 .il-invite a{color:var(--red)}
 @media (max-width:700px){.il-table{min-width:680px}.il-stats{margin-left:0}.il-stats>div{min-width:0;flex:1 1 30%}}
