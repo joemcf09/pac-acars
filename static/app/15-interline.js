@@ -69,7 +69,9 @@ function renderInterline() {
         ${d.bridge_url ? `<a class="btn ghost small" href="${esc(d.bridge_url)}" target="_blank" rel="noopener">Interline Bridge ↗</a>` : ""}</div>
       <div class="il-net">
         ${(d.members || []).map(m => `<div class="il-member"><div class="il-member-h">${ilBadge(m.code)}<b>${esc(m.name)}</b></div>
-          <div class="il-sub">${(m.gateways || []).map(g => `<b class="il-mono">${esc(g.icao)}</b> ${g.dests.length ? `→ ${esc(g.dests.join(" "))}${g.more ? ` +${g.more}` : ""}` : esc(g.name || "")}`).join(" · ") || "No gateways listed yet"}</div></div>`).join("")}
+          <div class="il-sub">${(m.gateways || []).map(g => `<b class="il-mono">${esc(g.icao)}</b> ${g.dests.length ? `→ ${esc(g.dests.join(" "))}${g.more ? ` +${g.more}` : ""}` : esc(g.name || "")}`).join(" · ") || "No gateways listed yet"}</div>
+          ${m.code !== "PRA" && !(m.gateways || []).some(g => g.dests.length) ? `<div class="il-gap">No onward airports listed yet, so PAC flights can't carry anything on for ${esc(m.name)}. They add them on their Bridge Network page, after each gateway.</div>`
+            : m.code !== "PRA" && (m.gateways || []).some(g => !g.dests.length) ? `<div class="il-gap">${esc((m.gateways || []).filter(g => !g.dests.length).map(g => g.icao).join(", "))}: no onward airports listed yet.</div>` : ""}</div>`).join("")}
         <div class="il-member il-invite">Know a cargo VA? ${d.bridge_url ? `<a href="${esc(d.bridge_url)}" target="_blank" rel="noopener">Tell them about Interline</a>` : "Tell them about Interline"}</div>
       </div>
     </section>`;
