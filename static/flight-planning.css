@@ -359,3 +359,8 @@ html:not([data-design="loadsheet"]) .stat-band { width: calc(100vw - var(--sbw, 
 .ls-table tr.ls-left td:first-child { opacity: 1; }
 .ls-table input[data-leave] { width: 16px; height: 16px; cursor: pointer; }
 @media (max-width: 560px) { .ls-vs th:last-child, .ls-vs .lsvs-tag { display: none; } }
+.ls-onward { border: 1px solid var(--line); border-left: 4px solid #0B6E7A; padding: 10px 14px; margin-top: 12px; }
+.ls-onward h4 { margin: 0 0 4px; }
+.ls-onward p { margin: 0 0 6px; font-size: 13px; }
+.ls-onward ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.ls-onward li { margin: 3px 0; }
