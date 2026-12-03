@@ -1,0 +1,74 @@
+"""The load plan for a phone or the ACARS app: every unit position by position (main deck front to back, then the lower
+holds), on a read-only signed link that changes with every booking, and in the ACARS app's hello.
+Run from the PAC folder: python tests/test_load_plan_view.py"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+if len(sys.argv) == 1:
+    with tempfile.TemporaryDirectory(prefix="pac-lpv-") as temp:
+        data = Path(temp) / "data"; data.mkdir()
+        shutil.copy2(ROOT / "data" / "runways.json", data / "runways.json")
+        sys.exit(subprocess.run([sys.executable, __file__, "--isolated"], cwd=ROOT, env=dict(os.environ, PAC_DATA_DIR=str(data))).returncode)
+sys.path.insert(0, str(ROOT))
+import app as A  # noqa: E402
+import load_planner  # noqa: E402
+
+failures = []
+def check(name, cond, detail=""):
+    print(("  ok  " if cond else "  FAIL ") + name + ("" if cond else f" · {detail}"))
+    if not cond: failures.append(name)
+
+c = A.app.test_client()
+c.post("/api/auth/setup", json={"password": "Load-Plan-1"})
+pid = A.founder_pid()
+route = next(r for r in A.ROUTES.values() if r.get("category") == "Scheduled" and "B738F" in r["aircraft"])
+units = [{"pos": p, "uld": "AAY" if p.startswith("M") else "BULK", "unit": f"AAY{i:05}PC", "awb": "901-1", "contents": f"Freight {p}",
+          "shc": ["GEN"] if i % 2 else ["PER"], "pieces": 3, "weight_lbs": 1000 + i * 10, "dg": None}
+         for i, p in enumerate(["AFT", "M10", "M02", "FWD", "M01"])]
+units[1]["contents"] = "<script>alert(1)</script>"
+booking = {"mission": route, "aircraft": "B738F", "flight_number": route["id"], "requested_at": time.time(),
+           "dispatch": {"positions": units, "aircraft_name": "Boeing 737-800BCF", "dg": [{"un": "UN3480", "name": "Lithium ion batteries", "cls": "9", "pos": "M02"}]}}
+A.save_booking(booking, pid, notify=False)
+
+order = [u["pos"] for u in load_planner.ordered_positions(A.load_booking(pid))]
+check("positions read main deck front to back, then forward and aft holds", order == ["M01", "M02", "M10", "FWD", "AFT"], order)
+
+link = c.get("/api/loadplan/link")
+url = (link.json or {}).get("url") or ""
+check("a signed-in pilot gets the link for the booked flight", link.status_code == 200 and f"/loadplan/{pid}/" in url, link.json)
+path = url[url.index("/loadplan/"):] if "/loadplan/" in url else "/loadplan/x/y"
+page = A.app.test_client().get(path)          # a phone: not signed in
+html = page.get_data(as_text=True)
+check("the page opens on a phone without signing in", page.status_code == 200 and "text/html" in page.content_type, page.status_code)
+check("it lists every position with its weight, in loading order",
+      all(f">{u['pos']}<" in html for u in units) and html.index(">M01<") < html.index(">M02<") < html.index(">M10<") < html.index(">FWD<") < html.index(">AFT<"))
+check("weights and the payload total are shown", "1,040" in html and f"{sum(u['weight_lbs'] for u in units):,}" in html)
+check("special handling codes show (not GEN) and dangerous goods are listed", "PER" in html and " GEN" not in html and "UN3480" in html)
+check("it carries a QR code of its own address for a phone", "qrcode.js" in html and "location.href" in html)
+check("it isn't cached or indexed", page.headers.get("Cache-Control") == "no-store" and "noindex" in page.headers.get("X-Robots-Tag", ""))
+check("a wrong token gets nothing", A.app.test_client().get(f"/loadplan/{pid}/{'0' * 24}").status_code == 404)
+check("names and contents are escaped", "<script>alert" not in html and "&lt;script&gt;alert(1)" in html)
+
+hello = c.get("/api/acars/app/hello").json
+check("PAC ACARS gets the link with the booking", (hello.get("load_plan_url") or "").endswith(path), hello.get("load_plan_url"))
+
+booking2 = dict(A.load_booking(pid), requested_at=time.time() + 5)
+A.save_booking(booking2, pid, notify=False)
+check("a new booking makes the old link expire", A.app.test_client().get(path).status_code == 404)
+
+ferry = dict(booking2, dispatch={"ferry": True, "positions": []})
+A.save_booking(ferry, pid, notify=False)
+check("a flight with no cargo has no load plan link", c.get("/api/loadplan/link").status_code == 404 and c.get("/api/acars/app/hello").json.get("load_plan_url") is None)
+
+ui = (ROOT / "acars_client" / "ui.html").read_text(encoding="utf-8")
+check("PAC ACARS has the Load plan panel", 'id="loadCard"' in ui and "function loadCardHtml" in ui and "load_plan_url" in ui)
+check("PAC ACARS is 1.4.1 with its changelog", 'VERSION = "1.4.1"' in (ROOT / "acars_client" / "client.py").read_text(encoding="utf-8")
+      and (ROOT / "acars_client" / "CHANGELOG.txt").read_text(encoding="utf-8").split("\n")[3].startswith("1.4.1 ("))
+
+print("\nLOAD PLAN VIEW TESTS " + ("PASSED" if not failures else f"FAILED: {len(failures)}"))
+sys.exit(1 if failures else 0)

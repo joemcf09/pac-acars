@@ -57,3 +57,21 @@ def rearrange(booking, assignments):
     d['load_plan'] = {'saved_at': time.time(), 'preset': PRESET_NAMES.get(aircraft, f'{aircraft} main-deck plan'),
                       'note': 'Position allocation only. CG, trim, contour, restraint, floor loading and DG segregation are not verified.'}
     return d
+
+
+def ordered_positions(booking):
+    """The units in loading order for a pilot copying them into an aircraft's own loader: main deck front to back
+    (M01, M02…), then the lower holds forward to aft."""
+    units = list(((booking or {}).get('dispatch') or {}).get('positions') or [])
+    main = main_positions(booking or {})
+    rank = {p: i for i, p in enumerate(main)}
+    lower = {'FWD': 0, 'FWD BULK': 0, 'MID': 1, 'AFT': 2, 'AFT BULK': 2, 'BULK': 3}
+
+    def key(u):
+        pos = str(u.get('pos') or '')
+        if pos in rank:
+            return (0, rank[pos], pos)
+        if pos.startswith('M'):
+            return (0, len(rank) + int(''.join(c for c in pos if c.isdigit()) or 0), pos)
+        return (1, lower.get(pos.upper(), 9), pos)
+    return sorted(units, key=key)
