@@ -195,9 +195,37 @@ def _pac_can_fly(routes, gateway, dest):
     return any((r.get("origin") or {}).get("icao") == gateway and (r.get("destination") or {}).get("icao") in out for r in sched)
 
 
+INBOUND_PIECE_LB = 2000    # a member's "1 piece, 33,069 lb" is a consolidation: PAC handles it as pieces of at most this
+
+
+def handling_pieces(lb, pcs):
+    """The pieces PAC handles a member's consignment as. Members often send a whole load as 1 piece; one piece can't be
+    split between positions, so a 33,069 lb "piece" fits no PAC aircraft. Broken into pieces of at most 2,000 lb it
+    loads like PAC's own freight."""
+    return max(int(pcs or 1), -(-int(lb or 0) // INBOUND_PIECE_LB), 1)
+
+
+def fix_inbound_pieces(con):
+    """Partner freight already in PAC's warehouses as one huge piece (taken before handling_pieces): break it down."""
+    for r in con.execute("""SELECT s.id, s.pieces, s.gross_weight_lbs, s.data FROM bridge_inbound i JOIN cargo_shipments s ON s.id = i.shipment_id
+                            WHERE i.status='taken' AND s.status IN ('AT_STATION','HELD_AT_STATION')""").fetchall():
+        want = handling_pieces(r["gross_weight_lbs"], r["pieces"])
+        if want == int(r["pieces"] or 0):
+            continue
+        try:
+            data = json.loads(r["data"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        data["pieces"] = want
+        for u in data.get("unit_details") or []:
+            u["pieces"] = max(int(u.get("pieces") or 1), handling_pieces(u.get("weight_lbs"), u.get("pieces")))
+        con.execute("UPDATE cargo_shipments SET pieces=?, data=?, updated_at=? WHERE id=?", (want, json.dumps(data), time.time(), r["id"]))
+
+
 def take_inbound(con):
     """Claim pieces other members left at PAC stations for airports PAC flies to, and put each in the warehouse as
     waiting transfer freight. A piece whose airport another member's network names is left to that member for a day."""
+    fix_inbound_pieces(con)
     import cargo_network
     routes = C["routes"]()
     stations = {(r.get("origin") or {}).get("icao") for r in routes if r.get("category") == "Scheduled"}
@@ -230,11 +258,12 @@ def take_inbound(con):
             continue           # someone else just took it
         sid, awb, now = uuid.uuid4().hex, cargo_network._next_awb(con, set()), time.time()
         lb, pcs = max(1, int(x.get("lb") or 1)), max(1, int(x.get("pcs") or 1))
+        pcs = handling_pieces(lb, pcs)
         shc = list(x.get("shc") or []) or ["GEN"]
         from_name = next((m.get("name") for m in group.PARTNERS.get("members") or [] if m.get("code") == x.get("from_va")), x.get("from_va"))
         city = lambda i: ((C.get("airports") or {}).get(i) or {}).get("city") or i
         data = {"awb": awb, "shipment_id": sid, "cargo_source_awb": x["id"], "contents": x.get("description") or "Interline freight",
-                "pieces": pcs, "weight_lbs": lb, "service": "GENERAL", "shc": shc, "handling": [],
+                "pieces": pcs, "weight_lbs": lb, "service": "GENERAL", "shc": shc, "handling": [], "deliver_h": 6,
                 "shipper": {"name": x.get("shipper") or f"{from_name} (interline)", "city": city(gw)},
                 "consignee": {"name": x.get("consignee") or f"Consignee, {x.get('dest_name') or city(dest)}", "city": x.get("dest_name") or city(dest)},
                 "destination": {"icao": dest, "city": x.get("dest_name") or city(dest)},

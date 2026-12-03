@@ -327,12 +327,12 @@ def timeline(d, rng):
         arr.append((75 if wide else 55, "BREAKDOWN", "UNITS BROKEN DOWN AND CHECKED AGAINST THE MANIFEST"))
         if d.get("international"):
             arr.append((60, "CUSTOMS", "PLANNED CUSTOMS PROCESSING; RELEASE SUBJECT TO CLEARANCE"))
-        for s in sorted(d["shipments"], key=lambda s: s["deliver_h"])[:6]:
+        for s in sorted(d["shipments"], key=lambda s: s.get("deliver_h") or 6)[:6]:
             final = (s.get("destination") or {}).get("icao") or de
             if final != de:
                 arr.append((45 if wide else 30, "TRANSFER " + s["awb"], f"SECURE FOR ONWARD FLIGHT TO {final}"))
             else:
-                arr.append((round(s["deliver_h"] * 60), "PLANNED RELEASE " + s["awb"], f"TO {s['consignee']['name']}".upper()))
+                arr.append((round((s.get("deliver_h") or 6) * 60), "PLANNED RELEASE " + s["awb"], f"TO {s['consignee']['name']}".upper()))
     arr.sort(key=lambda x: x[0])
     return {"dep": [{"t": a, "what": b, "note": c} for a, b, c in dep], "arr": [{"t": _t(sta, a), "what": b, "note": c} for a, b, c in arr],
             "dep_station": o, "arr_station": de}
