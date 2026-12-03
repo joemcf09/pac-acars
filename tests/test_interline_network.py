@@ -114,6 +114,33 @@ with A.db() as con:
     bridge.take_inbound(con)
 check("taken once only", not any(c_[1].endswith("/claim") for c_ in calls))
 
+print("A member's whole load sent as one piece")
+check("one 33,069 lb piece is handled as pieces of at most 2,000 lb", bridge.handling_pieces(33069, 1) == 17 and bridge.handling_pieces(300, 6) == 6)
+b738_hop = next((r for r in routes if "B738F" in r["aircraft"] and r["origin"]["icao"] not in group.GATEWAYS), None)
+saved_waiting = list(waiting)
+waiting[:] = [{"id": "FAE-H1", "from_va": "FAE", "gateway": b738_hop["origin"]["icao"], "dest": b738_hop["destination"]["icao"],
+               "description": "Express Parcels", "lb": 11023, "pcs": 1, "handed_at": iso(time.time())}]
+with A.db() as con:
+    bridge.take_inbound(con)
+    heavy = con.execute("SELECT * FROM cargo_shipments WHERE booking_key='INTERLINE:FAE-H1'").fetchone()
+check("taken in as 6 pieces, not one", heavy and heavy["pieces"] == 6 and json.loads(heavy["data"])["unit_details"][0]["pieces"] == 6, heavy and heavy["pieces"])
+with A.db() as con:     # one taken before this change, still one huge piece in the warehouse
+    d0 = json.loads(heavy["data"]); d0["pieces"] = 1; d0["unit_details"][0]["pieces"] = 1
+    con.execute("UPDATE cargo_shipments SET pieces=1, data=? WHERE id=?", (json.dumps(d0), heavy["id"]))
+    bridge.fix_inbound_pieces(con)
+    heavy = con.execute("SELECT * FROM cargo_shipments WHERE id=?", (heavy["id"],)).fetchone()
+check("one already in the warehouse as a single piece is broken down too", heavy["pieces"] == 6 and json.loads(heavy["data"])["unit_details"][0]["pieces"] == 6)
+with A.db() as con:
+    sel = [o for o in cargo_network.transfer_options(con, b738_hop["origin"]["icao"], b738_hop["destination"]["icao"], list(A.ROUTES.values())) if o["id"] == heavy["id"]]
+bk = {"mission": dict(b738_hop, payload_lbs=20000), "aircraft": "B738F", "flight_number": b738_hop["id"], "requested_at": time.time(), "ofp": None}
+try:
+    man = A.build_dispatch_with_transfers(bk, sel)
+    loaded = sum(int(p_["weight_lbs"]) for p_ in man["positions"] if p_.get("awb") == heavy["awb"])
+    check("it loads on a 737 as transfer cargo, split across positions", sel and loaded == 11023, loaded)
+except ValueError as e:
+    check("it loads on a 737 as transfer cargo, split across positions", False, str(e))
+waiting[:] = saved_waiting
+
 print("Delivered back, or given back")
 with A.db() as con:
     con.execute("UPDATE cargo_shipments SET status='DELIVERED', current_station=? WHERE id=?", (dest, row["id"]))
