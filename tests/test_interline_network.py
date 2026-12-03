@@ -141,9 +141,15 @@ pub = next((b for m_, p_, b in calls if p_ == "/api/v1/network"), None)
 import hubs
 sched = [r for r in routes]
 want = {h: sorted({r["destination"]["icao"] for r in sched if r["origin"]["icao"] == h} - {h}) for h in hubs.codes()}
-check("PAC publishes each hub with the airports its schedule flies to from there", pub and pub["gateways"] == want
+check("PAC publishes each hub with the airports its schedule flies to from there", pub and all(pub["gateways"].get(h) == v for h, v in want.items())
       and all(pub["gateways"][h] for h in hubs.codes()), pub and {k: len(v) for k, v in pub["gateways"].items()})
 check("never more airports per gateway than the Bridge keeps", pub and all(len(v) <= 300 for v in pub["gateways"].values()))
+check("with no other members, only the hubs", pub and set(pub["gateways"]) == set(hubs.codes()), pub and list(pub["gateways"]))
+other = next(r["origin"]["icao"] for r in routes if r["origin"]["icao"] not in hubs.codes())
+gws = bridge.publish_gateways(routes, hubs.codes(), [{"code": "FAE", "gateways": {other: ["KLAL"], "KJAX": []}}, {"code": "PAC", "gateways": {"ZZZZ": []}}])
+check("a PAC station another member lands at is published too, after the hubs", gws[:len(hubs.codes())] == hubs.codes() and other in gws and "KJAX" not in gws, gws)
+many = [{"code": "X", "gateways": {r["origin"]["icao"]: [] for r in routes}}]
+check("never more gateways than the Bridge keeps", len(bridge.publish_gateways(routes, hubs.codes(), many)) <= 20)
 
 print("The pilots' Interline page")
 group.PARTNERS.update(at=time.time(), members=[
