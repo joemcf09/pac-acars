@@ -582,8 +582,8 @@ function awbLines(d, s, n) {
   out.push("<b>RATING</b>");
   out.push(`<b>${esc(R("PCS", 4) + R("GROSS KG", 12) + "  " + L("RC", 4) + R("CHARGEABLE KG", 14) + R("RATE/KG", 10) + R("TOTAL " + a.currency, 16))}</b>`);
   out.push(esc(R(s.pieces, 4) + R(C1(a.kg), 12) + "  " + L(a.rate_class, 4) + R(C1(a.chg_kg), 14) + R(C2(a.rate), 10) + R(C2(a.freight), 16)));
-  out.push(esc(L("VOLUME", 20) + L(`${a.vol_m3.toFixed(3)} M3`, 18) + `VOLUMETRIC WEIGHT ${C1(a.vol_kg)} KG (6,000 CM3/KG)`));
-  a.dims.forEach((g, j) => out.push(esc(L(j ? "" : "DIMENSIONS", 20) + `${g.n} X ${g.l} X ${g.w} X ${g.h} CM`)));
+  out.push(esc(L("VOLUME", 20) + L(`${Number(a.vol_m3 || 0).toFixed(3)} M3`, 18) + `VOLUMETRIC WEIGHT ${C1(a.vol_kg)} KG (6,000 CM3/KG)`));
+  (a.dims || []).forEach((g, j) => out.push(esc(L(j ? "" : "DIMENSIONS", 20) + `${g.n} X ${g.l} X ${g.w} X ${g.h} CM`)));
   out.push(rule("-"));
   out.push("<b>NATURE AND QUANTITY OF GOODS</b>");
   out.push(...kv("GOODS", s.contents), ...kv("CUSTOMS DESCRIPTION", a.hs_desc), ...kv("HARMONIZED CODE", a.hs || "NOT APPLICABLE (POSTAL)"));
