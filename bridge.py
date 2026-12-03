@@ -438,17 +438,27 @@ def _members_for(gateway, dest):
     return out
 
 
-def _onward_route(routes, station, dest):
+def _onward_route(routes, station, dest, lb=0):
     """A scheduled PAC flight from `station` that takes freight toward `dest`: straight there, or to an airport PAC
-    flies on from. (route, via) or (None, None)."""
+    flies on from. Prefers a flight whose aircraft can lift the piece (a 55,000 lb piece doesn't go on a 737 leg).
+    (route, via) or (None, None)."""
+    fleet = C.get("fleet") or {}
+    lift = lambda r: max([(fleet.get(a) or {}).get("max_payload_lbs") or 0 for a in r.get("aircraft") or []] or [0])
+    fits = lambda r: not lb or not fleet or lift(r) >= lb
     sched = [r for r in routes if r.get("category") == "Scheduled" and (r.get("origin") or {}).get("icao") == station]
-    direct = next((r for r in sched if (r.get("destination") or {}).get("icao") == dest), None)
-    if direct:
-        return direct, None
-    into = {(r.get("origin") or {}).get("icao") for r in routes
-            if r.get("category") == "Scheduled" and (r.get("destination") or {}).get("icao") == dest}
-    hop = next((r for r in sched if (r.get("destination") or {}).get("icao") in into), None)
-    return (hop, hop["destination"]["icao"]) if hop else (None, None)
+    into = {}
+    for r in routes:
+        if r.get("category") == "Scheduled" and (r.get("destination") or {}).get("icao") == dest:
+            o = (r.get("origin") or {}).get("icao")
+            into[o] = max(into.get(o, 0), lift(r))
+    direct = [r for r in sched if (r.get("destination") or {}).get("icao") == dest]
+    hops = [r for r in sched if (r.get("destination") or {}).get("icao") in into]
+    hop_fits = lambda r: fits(r) and (not lb or not fleet or into[r["destination"]["icao"]] >= lb)
+    for pick in ([r for r in direct if fits(r)], [r for r in hops if hop_fits(r)], direct, hops):
+        if pick:
+            r = min(pick, key=lambda r: (r.get("distance_nm") or 0, r["id"]))
+            return r, (None if r in direct else r["destination"]["icao"])
+    return None, None
 
 
 def interline_view(con, me_id=None, now=None):
@@ -468,7 +478,7 @@ def interline_view(con, me_id=None, now=None):
         except (TypeError, ValueError):
             data = {}
         at = b["current_station"] or b["gateway"]
-        route, via = _onward_route(routes, at, b["dest"])
+        route, via = _onward_route(routes, at, b["dest"], b["gross_weight_lbs"] or 0)
         left = INBOUND_MAX_DAYS * 86400 - (now - (b["taken_at"] or now)) if at == b["gateway"] else None
         waiting.append({"id": b["shipment_id"], "description": b["commodity"] or b["bridge_id"], "pcs": b["pieces"], "lb": round(b["gross_weight_lbs"] or 0),
                         "shc": [x for x in data.get("shc") or [] if x != "GEN"], "at": at, "at_name": city(at), "dest": b["dest"],
@@ -519,6 +529,7 @@ def interline_view(con, me_id=None, now=None):
         members.append({"code": m.get("code"), "name": m.get("name") or m.get("code"), "site": m.get("site") or "",
                         "gateways": [{"icao": g, "name": city(g), "dests": list(d or [])[:12], "more": max(0, len(d or []) - 12)}
                                      for g, d in sorted(gws.items(), key=lambda kv: -len(kv[1] or []))][:6]})
+    members = [m for m in members if not (m["code"] == "PRA" and not m["gateways"])]   # PRA without a Bridge network: its strips below
     if not any(m["code"] == "PRA" for m in members):
         members.insert(0, {"code": "PRA", "name": "Pagani Remote Aviation", "site": "",
                            "gateways": [{"icao": g, "name": x["region"], "dests": [], "more": 0} for g, x in group.GATEWAYS.items()]})
