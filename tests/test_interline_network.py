@@ -181,6 +181,17 @@ check("a waiting piece says who flies there", all(x["fly_there"] == ["FAE"] for 
 check("stats count this month's deliveries and what's moving", v["stats"]["delivered_month"] >= 1 and v["stats"]["moving"] >= 1 and v["stats"]["members"] == 4, v["stats"])
 check("the network shows the other members, not PAC, and PRA's gateways", [m["code"] for m in v["members"]] == ["PRA", "FAE", "ARC"]
       and v["members"][1]["gateways"][0]["dests"] == ["MYNN", "TNCM", "MYEH"], [m["code"] for m in v["members"]])
+heavy = [r for r in A.ROUTES.values() if r.get("category") == "Scheduled"]
+big_from = next(r["origin"]["icao"] for r in heavy if any(A.FLEET[a]["max_payload_lbs"] < 60000 for a in r["aircraft"])
+                and any(A.FLEET[a]["max_payload_lbs"] >= 100000 for a in r["aircraft"]))
+rt, _ = bridge._onward_route(heavy, big_from, next(r["destination"]["icao"] for r in heavy if r["origin"]["icao"] == big_from), 0)
+check("a light piece gets the nearest PAC flight", rt is not None)
+for r0 in [r for r in heavy if r["origin"]["icao"] == big_from][:6]:
+    pick, via = bridge._onward_route(heavy, big_from, r0["destination"]["icao"], 90000)
+    if pick:
+        check(f"a 90,000 lb piece from {big_from} goes on a flight whose aircraft lift it ({pick['id']})",
+              max(A.FLEET[a]["max_payload_lbs"] for a in pick["aircraft"]) >= 90000 or not any(
+                  max(A.FLEET[a]["max_payload_lbs"] for a in r["aircraft"]) >= 90000 for r in heavy if r["origin"]["icao"] == big_from))
 check("the page is for signed-in pilots", A.app.test_client().get("/api/interline").status_code == 401)
 check("a signed-in pilot gets it", c.get("/api/interline").status_code == 200 and "waiting" in c.get("/api/interline").json)
 

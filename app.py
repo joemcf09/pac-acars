@@ -4901,7 +4901,7 @@ group.init({"db": db, "settings": settings, "save_settings": lambda s: save_json
 app.register_blueprint(group.bp)
 import bridge  # noqa: E402  Interline Bridge: village freight handed on to PRA
 bridge.init({"db": db, "settings": settings, "save_settings": lambda s: save_json(SETTINGS_PATH, s),
-             "routes": lambda: list(ROUTES.values()), "airports": AIRPORTS})
+             "routes": lambda: list(ROUTES.values()), "airports": AIRPORTS, "fleet": FLEET})
 app.register_blueprint(bridge.bp)
 import shop  # noqa: E402
 with db() as _con:
