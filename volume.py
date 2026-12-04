@@ -78,11 +78,9 @@ def mission_density(m):
     """Typical density of a mission's freight, kg per m3, from the same commodity pool the load sheet draws from.
     The leading commodity weighs most (the load sheet picks it about six times in ten)."""
     import dispatch, shipments
-    pool = dispatch.pool_for(m.get("cargo", ""), m.get("category", ""))
+    pool = dispatch.pool_for(m.get("cargo", ""), m.get("category", ""), m)
     if not pool:
         return CHARGEABLE_KG_PER_M3
-    words = set(str(m.get("cargo", "")).lower().replace(",", " ").split())
-    pool = sorted(pool, key=lambda it: -len(words & set(it[0].lower().replace(",", " ").split())))
     dens = [shipments._goods(it[0])[3] or CHARGEABLE_KG_PER_M3 for it in pool]
     inv = 0.6 / dens[0] + 0.4 * sum(1 / d for d in dens) / len(dens)   # volume per kg, mixed by weight
     return round(1 / inv)

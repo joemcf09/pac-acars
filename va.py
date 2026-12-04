@@ -911,16 +911,37 @@ def _next_job_id(con, used):
     return None
 
 
-def _cargo_job(rng, o, stations_all, big_airports, used, con):
+def _cargo_job(rng, o, stations_all, big_airports, used, con, now=None):
+    """One job-board cargo flight from o. Its theme decides where it can go (mission_places): a circus tours towns,
+    Grand Prix freight goes to a circuit, refugee shelter to where the camps are. Themes whose freight starts in
+    particular places (roses, fine wine, live lobsters) are only offered from those places."""
+    import mission_places
+    full = lambda icao: C["AIRPORTS"].get(icao) or {}
+    themes = [t for t in JOB_TEMPLATES if mission_places.origin_fits(t[0], full(o["icao"]))]
+    reach = max(f["range_nm"] for f in C["FLEET"].values() if not f.get("retired"))
+    def near(i):
+        a = full(i)
+        return i != o["icao"] and a and 150 <= C["gc_distance_nm"](o["lat"], o["lon"], a["lat"], a["lon"]) <= reach
+    stations_all = [i for i in stations_all if near(i)]
+    big_airports = [i for i in big_airports if near(i)]
+    for _ in range(8):                   # a theme with nowhere to go from here gives way to another
+        t = rng.choice(themes or JOB_TEMPLATES)
+        fit = lambda pool: [i for i in pool if mission_places.dest_fits(t[0], full(i), now)]
+        j = _cargo_job_to(rng, o, t, fit(stations_all), fit(big_airports), used, con)
+        if j:
+            return j
+    return None
+
+
+def _cargo_job_to(rng, o, t, near_stations, near_big, used, con):
     F = C["FLEET"]
-    t = rng.choice(JOB_TEMPLATES)
     kind, cat, prio, cargo, title, brief, frac, heavy = t
     for _ in range(12):
-        pool = big_airports if rng.random() < 0.4 else stations_all
+        pool = near_big if (rng.random() < 0.4 and near_big) or not near_stations else near_stations
+        if not pool:
+            return None
         d = C["airport_obj"](rng.choice(pool))
         if not d or d["icao"] == o["icao"]:
-            continue
-        if kind == "Polar" and abs(d["lat"]) < 55:
             continue
         dist = C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"])
         if dist < 150:
@@ -1257,23 +1278,14 @@ URGENT_RACING = {"LIMC", "EBLG", "LHBP", "LOWW", "EHAM", "LEBL", "CYUL", "KMIA",
 
 def urgent_fits(kind, a, now=None):
     """Whether an urgent request of this kind makes sense at airport a (now: for seasonal ones)."""
+    import mission_places
+    a = {**(C["AIRPORTS"].get(a.get("icao")) or {}), **a}
     w = kind.get("where")
-    if not w:
-        return True
-    icao, lat = a.get("icao"), a.get("lat") or 0
-    if w == "port":
-        return icao in URGENT_PORTS
     if w == "racing":
-        return icao in URGENT_RACING
-    if w == "tropics":
-        return abs(lat) <= 25
-    if w == "team":
-        import missiongen
-        return icao in missiongen.TEAM_CITY or icao in missiongen.VENUE_CITY
-    if w == "fire":
-        mo = dt.datetime.fromtimestamp(now or time.time(), dt.timezone.utc).month
-        return icao in URGENT_FIRE and (mo in (6, 7, 8, 9, 10) if lat > 0 else mo in (11, 12, 1, 2, 3))
-    return True
+        return a.get("icao") in URGENT_RACING
+    if not w and kind.get("kind") in mission_places.URGENT_CITY:
+        w = "town"                       # a hospital, a city grid, a data center, a collapsed building: a real city
+    return mission_places.fits(w, a, now)
 
 
 def _stations():

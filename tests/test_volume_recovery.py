@@ -52,7 +52,8 @@ with A.db() as con:
                for r in rows)
     options = cargo_network.transfer_options(con, mission["origin"]["icao"],
                                              mission["destination"]["icao"], A.ROUTES.values(), "PAC0001")
-    selected = [x for x in options if x["awb"] == awbs[0]]
+    # the smallest recovery waybill: it rides on top of a full load (a bigger one would trim the flight's own freight)
+    selected = sorted([x for x in options if x["awb"] in awbs], key=lambda x: x["gross_weight_lbs"])[:1]
     assert selected and selected[0]["data"]["recovery_for"] == "PAC2020"
     assert selected[0]["data"]["recovery_source_awbs"]
     source = con.execute("SELECT data FROM cargo_shipments WHERE booking_key=? LIMIT 1",
@@ -64,7 +65,7 @@ next_booking = {"mission": A.ROUTES["PAC2020"], "aircraft": "B752F", "ofp": None
                 "cargo_transfer_weight_lbs": selected[0]["gross_weight_lbs"]}
 next_booking["dispatch"] = A.build_dispatch_with_transfers(next_booking, selected)
 recovered = [s for s in next_booking["dispatch"]["shipments"] if s.get("transfer")]
-assert len(recovered) == 1 and recovered[0]["awb"] == awbs[0]
+assert len(recovered) == 1 and recovered[0]["awb"] == selected[0]["awb"]
 assert recovered[0]["recovery_prepaid_lbs"] == recovered[0]["weight_lbs"]
 p2 = {"payload_lbs": next_booking["dispatch"]["totals"]["weight_lbs"], "block_min": 60,
       "fuel_used_lbs": 9000, "status": "Delivered", "landing_rate": -200}
