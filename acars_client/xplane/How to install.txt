@@ -1,0 +1,23 @@
+PAC ACARS banner for X-Plane
+============================
+
+Shows important PAC messages at the top of the X-Plane screen with a chime: the loadsheet when you start
+tracking, stand or gate changes, reroutes and diversions. Click the banner to read the whole message.
+Everything else stays in the Company printer panel of the PAC ACARS app.
+
+You need FlyWithLua NG for X-Plane 11 or 12 (free, from the X-Plane.org forums).
+
+The PAC ACARS installer offers to add the banner when it finds FlyWithLua. To install it by hand:
+
+  1. Copy PAC_ACARS_Banner.lua and pac_chime.wav from this folder into
+        X-Plane 12\Resources\plugins\FlyWithLua\Scripts\
+  2. In X-Plane: Plugins > FlyWithLua > Reload all Lua script files (or restart X-Plane).
+
+That's it. Start PAC ACARS as usual; the banner only talks to PAC ACARS on this PC and does nothing while
+it isn't running.
+
+  Turn it off for a flight:  Plugins > FlyWithLua > FlyWithLua Macros > PAC ACARS: banner on/off
+  Read the latest message:   the same menu, or bind the command PAC/ACARS/read_latest to a key or button
+  Remove it:                 delete the two files from the Scripts folder
+
+When PAC ACARS updates itself, it refreshes the script wherever you installed it.

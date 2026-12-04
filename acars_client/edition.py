@@ -18,7 +18,7 @@ EDITIONS = {
         "agent": "PAC-ACARS", "icon": "pac-acars.ico", "png": "pac-acars.png", "wordmark": "pac-wordmark-white.png",
         "accent": None, "discord_image": "pac", "slogan": "Fly with Pagani Air Cargo",
         "links": {"missions": "/#missions", "logbook": "/#logbook", "report": "/#acars", "dispatch": "/dispatch"},
-        "features": {"dispatch": True, "ofp": True, "sayintentions": True},
+        "features": {"dispatch": True, "ofp": True, "sayintentions": True, "printer": True},
     },
     "pra": {
         "key": "pra", "app": "PRA ACARS", "airline": "Pagani Remote Aviation", "short": "PRA", "site": "https://pra.pac-va.com",
@@ -27,7 +27,7 @@ EDITIONS = {
         "accent": {"--red": "#D51F1F", "--bg": "#0F1A33", "--panel": "#16244A", "--line": "#2A3A63", "--cyan": "#8FB8FF"},
         "discord_image": "pra", "slogan": "Fly with Pagani Remote Aviation",
         "links": {"missions": "/missions", "logbook": "/pireps", "report": "/pireps", "dispatch": "/dispatch"},
-        "features": {"dispatch": False, "ofp": False, "sayintentions": False},
+        "features": {"dispatch": False, "ofp": False, "sayintentions": False, "printer": False},
     },
 }
 

@@ -3897,7 +3897,8 @@ def acars_app_live():
     state.update(remote_status=st, remote_seen=time.time())
     discord_departure(st)
     hoppie_oooi(st)
-    return jsonify({"ok": True})
+    ups = (load_booking() or {}).get("uplinks") or []
+    return jsonify({"ok": True, "uplinks_last": ups[-1]["id"] if ups else None})   # 1.4.2: the app fetches new printer items
 
 
 def hoppie_oooi(st):

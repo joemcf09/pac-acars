@@ -1,6 +1,24 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.4.2 (December 2026)
+---------------------
+New: the company printer
+- A Company printer panel collects everything PAC sends to your flight
+  deck: the loadsheet (each new edition), PAC's departure and arrival
+  reports, and the company and weather messages of the flight. Hoppie isn't
+  needed, so it works in every aircraft, including ones without ACARS of
+  their own (the SSG 747, for example).
+- New messages show a count and chime. Click a message to read all of it;
+  important ones (loadsheet, stand or gate, reroutes, diversions) are marked.
+
+New: the PAC banner for X-Plane
+- With FlyWithLua NG installed, important messages pop up at the top of the
+  X-Plane screen with a chime. Click the banner to read the whole message.
+- The installer offers to add it when it finds FlyWithLua. The files are
+  also in the PAC ACARS folder (X-Plane banner) with the two steps to
+  install by hand; the printer panel has a link that opens that folder.
+
 1.4.1 (December 2026)
 ---------------------
 New: your load plan in PAC ACARS

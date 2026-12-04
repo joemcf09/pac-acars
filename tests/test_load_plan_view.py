@@ -82,6 +82,12 @@ check("the printer feed needs the right link", A.app.test_client().get(f"/loadpl
 
 hello = c.get("/api/acars/app/hello").json
 check("PAC ACARS gets the link with the booking", (hello.get("load_plan_url") or "").endswith(path), hello.get("load_plan_url"))
+check("PAC ACARS gets the printer items with the booking", (hello.get("booking") or {}).get("uplinks", [{}])[-1].get("title") == "LOADSHEET FINAL EDNO 1")
+A.SESSIONS[pid]["remote"] = {"source": "Demo", "flight": bk["flight_number"]}
+live = c.post("/api/acars/app/live", json={"status": {"flight": bk["flight_number"], "messages": []}}).json or {}
+check("each live update tells PAC ACARS the newest printer item, so it fetches new ones", live.get("ok") and
+      live.get("uplinks_last") == A.load_booking(pid)["uplinks"][-1]["id"], live)
+A.SESSIONS[pid].pop("remote", None)
 
 booking2 = dict(A.load_booking(pid), requested_at=time.time() + 5)
 A.save_booking(booking2, pid, notify=False)
@@ -93,8 +99,7 @@ check("a flight with no cargo has no load plan link", c.get("/api/loadplan/link"
 
 ui = (ROOT / "acars_client" / "ui.html").read_text(encoding="utf-8")
 check("PAC ACARS has the Load plan panel", 'id="loadCard"' in ui and "function loadCardHtml" in ui and "load_plan_url" in ui)
-check("PAC ACARS is 1.4.1 with its changelog", 'VERSION = "1.4.1"' in (ROOT / "acars_client" / "client.py").read_text(encoding="utf-8")
-      and (ROOT / "acars_client" / "CHANGELOG.txt").read_text(encoding="utf-8").split("\n")[3].startswith("1.4.1 ("))
+check("the load plan panel is in the changelog (1.4.1)", "\n1.4.1 (" in (ROOT / "acars_client" / "CHANGELOG.txt").read_text(encoding="utf-8"))
 
 print("\nLOAD PLAN VIEW TESTS " + ("PASSED" if not failures else f"FAILED: {len(failures)}"))
 sys.exit(1 if failures else 0)
