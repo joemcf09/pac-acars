@@ -1,4 +1,4 @@
-"""The Airbus A330-200P2F (A332F): it has to be a complete fleet type, show up in the fleet market as a used aircraft
+"""The Airbus A330-300P2F (fleet code A332F, kept from when it was listed as a -200): it has to be a complete fleet type, show up in the fleet market as a used aircraft
 (and on lease), unlock at a rank, and carry the dispatch data the other freighters have.
 Run from the PAC folder: python tests/test_a330_p2f.py"""
 import os, shutil, subprocess, sys, tempfile, time
@@ -19,7 +19,10 @@ def check(name, cond, detail=""):
 
 T = "A332F"
 ac = A.FLEET.get(T) or {}
-check("the A330-200P2F is in the fleet data", ac.get("name") == "Airbus A330-200P2F" and ac.get("icao") == "A332")
+check("the A330-300P2F is in the fleet data", ac.get("name") == "Airbus A330-300P2F" and ac.get("icao") == "A333" and ac.get("simbrief_type") == "A333")
+check("it has Airbus's A330-300P2F limits (MTOW 233 t, MLW 187 t, MZFW 175 t, 62 t payload)", ac["mtow_lbs"] == 513700 and
+      dispatch.LIMITS[T] == (385800, 412300) and ac["max_payload_lbs"] == 136700, (ac["mtow_lbs"], dispatch.LIMITS[T], ac["max_payload_lbs"]))
+check("its main deck takes 26 pallets", dispatch.DECKS[T]["main"] == 26)
 check("it has every field the other freighters have", not (set(A.FLEET["A306F"]) - set(ac)), set(A.FLEET["A306F"]) - set(ac))
 check("it is not retired and has sensible weights", not ac.get("retired") and 100_000 < ac["max_payload_lbs"] < ac["mtow_lbs"] < 700_000)
 
@@ -48,5 +51,5 @@ check("it parks at a Code E stand", stations.AIRCRAFT_CODE.get(T) == "E")
 check("the twin and widebody lists include it", T in ops_rules.TWINS and T in aog.WIDE and T in economics.WIDEBODIES)
 check("the flight planner knows its ceiling", A.CEILING_FL.get(T))
 
-print("\nA330-200P2F TESTS PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")
+print("\nA330-300P2F TESTS PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")
 sys.exit(1 if failures else 0)
