@@ -53,7 +53,7 @@ bad = [r["id"] for r in R.values() if r["distance_nm"] <= longest for k in r["ai
                                                                                   A.AIRPORTS[r["destination"]["icao"]]["rwy_ft"] or 99999)
                                                          and not gravel_kit(r, k))]
 check("every recommended aircraft can fly its route (a few long legacy sectors need a tech stop)", not bad, bad[:10])
-sims = {s: sum(1 for r in R.values() if any(F[k]["sim"] == s for k in r["aircraft"])) for s in ("MSFS", "X-Plane")}
+sims = {s: sum(1 for r in R.values() if any(s in F[k]["sim"] for k in r["aircraft"])) for s in ("MSFS", "X-Plane")}
 check("MSFS and X-Plane pilots both have most of the network", min(sims.values()) >= 0.85 * len(R), sims)
 check("every station has a proper name", all(r[e]["city"] for r in R.values() for e in ("origin", "destination")))
 check("no city name is left as an airport-data oddity", not [r["title"] for r in R.values() if "Ciudad de la Costa" in r["title"] or "Matoury" in r["title"]])
