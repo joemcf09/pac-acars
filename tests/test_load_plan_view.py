@@ -54,6 +54,32 @@ check("it isn't cached or indexed", page.headers.get("Cache-Control") == "no-sto
 check("a wrong token gets nothing", A.app.test_client().get(f"/loadplan/{pid}/{'0' * 24}").status_code == 404)
 check("names and contents are escaped", "<script>alert" not in html and "&lt;script&gt;alert(1)" in html)
 
+print("Company ACARS printer")
+check("before the flight starts the printer says so", "Nothing yet" in html)
+b3 = {"mission": route, "aircraft": "B738F", "flight_number": route["id"], "requested_at": time.time() + 2}
+b3["dispatch"] = A.build_dispatch_with_transfers(b3, [])
+A.save_booking(b3, pid, notify=False)
+url = c.get("/api/loadplan/link").json["url"]
+path = url[url.index("/loadplan/"):]
+with A.app.test_request_context():
+    why, edno, text = A.uplink_loadsheet(A.load_booking(pid), "PGI1234", pid, send_hoppie=False)
+check("a loadsheet edition is issued to the printer without Hoppie", why is None and edno == 1 and "LOADSHEET" in text)
+bk = A.load_booking(pid)
+check("it's kept with the booking, marked important, with no Hoppie result", bk["uplinks"][-1]["title"] == "LOADSHEET FINAL EDNO 1"
+      and bk["uplinks"][-1]["important"] and bk["uplinks"][-1]["hoppie"] is None and bk.get("hoppie_edno") == 1)
+A.SESSIONS.setdefault(pid, dict(A.SESSION_BLANK))["remote_status"] = {"flight": bk["flight_number"], "messages": [
+    {"t": time.time(), "text": "PAC OCC  ARRIVAL KORD CARGO RAMP, STAND C12. HANDLING READY.", "kind": "ul"},
+    {"t": time.time(), "text": "TAKEOFF ROLL FOB 9,000LB", "kind": "info"}]}
+pj = A.app.test_client().get(path + "/printer.json")
+items = (pj.json or {}).get("items") or []
+check("the printer feed lists the loadsheet and company messages, not the flight log", pj.status_code == 200
+      and any(i["title"] == "LOADSHEET FINAL EDNO 1" for i in items) and any("STAND C12" in i["text"] for i in items)
+      and not any("TAKEOFF ROLL" in i["text"] for i in items), items)
+check("a stand message is important, for the in-sim banner", next(i for i in items if "STAND C12" in i["text"])["important"])
+page2 = A.app.test_client().get(path).get_data(as_text=True)
+check("the phone page prints the loadsheet telex", "LOADSHEET FINAL EDNO 1" in page2 and "<pre>" in page2 and "printer.json" in page2)
+check("the printer feed needs the right link", A.app.test_client().get(f"/loadplan/{pid}/{'0' * 24}/printer.json").status_code == 404)
+
 hello = c.get("/api/acars/app/hello").json
 check("PAC ACARS gets the link with the booking", (hello.get("load_plan_url") or "").endswith(path), hello.get("load_plan_url"))
 

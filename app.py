@@ -2201,6 +2201,35 @@ def loadplan_link():
     return jsonify({"url": url}) if url else (jsonify({"error": "Book a flight with cargo first."}), 404)
 
 
+def printer_feed(pid, booking):
+    """Everything PAC has sent to this flight deck, newest first: loadsheet editions and reports kept in the booking,
+    plus the company messages PAC ACARS has received in flight (stand, weather, reminders)."""
+    items = [dict(u, source="company") for u in booking.get("uplinks") or []]
+    st = (SESSIONS.get(pid) or {}).get("remote_status") or {}
+    if (st.get("flight") in (None, booking.get("flight_number"))):
+        for m in st.get("messages") or []:
+            if m.get("kind") in ("ul", "wx"):
+                txt = str(m.get("text") or "")
+                body = re.sub(r"^PAC OCC\s+", "", txt)
+                items.append({"id": f"m{m.get('t')}", "at": m.get("t"), "kind": "ops" if m.get("kind") == "ul" else "wx",
+                              "from": "PAC OCC" if m.get("kind") == "ul" else "WX", "title": "", "text": body,
+                              "important": uplink_important(txt), "source": "acars"})
+    items.sort(key=lambda u: u.get("at") or 0, reverse=True)
+    return items[:60]
+
+
+@app.get("/loadplan/<pid>/<tok>/printer.json")
+def loadplan_printer(pid, tok):
+    pid = re.sub(r"[^A-Za-z0-9_-]", "", pid)[:20]
+    booking = load_booking(pid)
+    if not booking or not hmac.compare_digest(loadplan_token(pid, booking), str(tok)[:24]):
+        return jsonify({"error": "This link has expired."}), 404
+    resp = jsonify({"flight": booking.get("flight_number"), "items": printer_feed(pid, booking)})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+
 @app.get("/loadplan/<pid>/<tok>")
 def loadplan_page(pid, tok):
     import load_planner
@@ -2229,11 +2258,24 @@ def loadplan_page(pid, tok):
         aircraft=e(d.get("aircraft_name") or booking.get("aircraft")), tail=e(t if (t := booking.get("airframe") or d.get("tail") or "") not in ("—", "-") else ""),
         total=f"{total:,}", count=len(units), main=section("Main deck", main), lower=section("Lower holds", lower),
         dg=f'<div class="dg"><h2>Dangerous goods</h2><ul>{dg}</ul></div>' if dg else "",
+        printer=printer_html(printer_feed(pid, booking)),
         signed="Release signed" if booking.get("signed") else "Release not signed yet: the positions can still change")
     resp = Response(page, mimetype="text/html")
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["X-Robots-Tag"] = "noindex"
     return resp
+
+
+def printer_html(items):
+    e = lambda v: html_escape("" if v is None else str(v))
+    z = lambda t: time.strftime("%H%MZ", time.gmtime(t)) if t else ""
+    if not items:
+        return ('<p class="dim" id="prn-empty">Nothing yet. The loadsheet prints here when you start the flight in PAC ACARS, '
+                'along with company messages during the flight.</p>')
+    return "".join(f'<div class="prn{" imp" if u.get("important") else ""}"><div class="prn-h"><b>{e(u.get("from"))}</b> '
+                   f'<span>{e(u.get("title"))}</span><span class="dim">{z(u.get("at"))}</span></div>'
+                   f'{"<pre>" + e(u.get("text")) + "</pre>" if u.get("kind") in ("loadsheet", "oooi") else "<div>" + e(u.get("text")) + "</div>"}</div>'
+                   for u in items)
 
 
 LOADPLAN_GONE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Load plan</title>
@@ -2262,15 +2304,29 @@ th.wt{{font:inherit;font-size:11px}}.mono{{font-family:ui-monospace,Menlo,Consol
 .qr{{background:#fff;padding:8px;border-radius:4px;text-align:center;font-size:11px;color:#5E6470}}.qr img{{display:block;width:150px;height:150px;image-rendering:pixelated}}
 @media (max-width:640px){{.qr{{display:none}}}}
 .foot{{margin-top:14px;color:var(--dim);font-size:12px}}a{{color:var(--red)}}
+.prn{{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:8px 10px;margin-bottom:8px}}.prn.imp{{border-left:4px solid var(--red)}}
+.prn-h{{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;font-size:13px;margin-bottom:4px}}.prn-h span:last-child{{margin-left:auto}}
+.prn pre{{margin:0;font:12.5px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}}
 </style></head><body>
 <div class="top"><div><div class="k">Pagani Air Cargo · load plan</div><h1>{flight} · {route}</h1>
 <div class="sub">{aircraft} {tail} · {signed}</div></div>
 <div class="qr" id="qr"><div id="qri"></div>Scan to open on your phone</div></div>
 <div class="tot"><div><span>Payload</span><b>{total}</b> lb</div><div><span>Units</span><b>{count}</b></div></div>
+<h2 id="prn-top">Company ACARS printer <span id="prn-age"></span></h2><div id="prn">{printer}</div>
 {main}{lower}{dg}
 <p class="foot">Copy each position's weight into your aircraft's loader. If you rearrange units in the load planner, <a href="">refresh</a> this page.</p>
 <script src="/static/vendor/qrcode/qrcode.js"></script>
-<script>try{{var q=qrcode(0,"M");q.addData(location.href);q.make();document.getElementById("qri").innerHTML=q.createImgTag(4,0);}}catch(e){{document.getElementById("qr").style.display="none";}}</script>
+<script>
+(function(){{var box=document.getElementById("prn"),n=box.children.length;
+function tick(){{fetch(location.pathname.replace(/\\/$/,"")+"/printer.json",{{cache:"no-store"}}).then(function(r){{return r.ok?r.json():null}}).then(function(d){{
+ if(!d)return;var esc=function(v){{return String(v==null?"":v).replace(/[&<>"]/g,function(c){{return{{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}}[c]}})}};
+ var z=function(t){{if(!t)return"";var x=new Date(t*1000);return("0"+x.getUTCHours()).slice(-2)+("0"+x.getUTCMinutes()).slice(-2)+"Z"}};
+ if(!d.items.length)return;box.innerHTML=d.items.map(function(u){{var pre=u.kind==="loadsheet"||u.kind==="oooi";
+  return'<div class="prn'+(u.important?" imp":"")+'"><div class="prn-h"><b>'+esc(u.from)+'</b> <span>'+esc(u.title)+'</span><span class="dim">'+z(u.at)+'</span></div>'+(pre?'<pre>'+esc(u.text)+'</pre>':'<div>'+esc(u.text)+'</div>')+'</div>'}}).join("");
+ if(d.items.length>n&&navigator.vibrate){{try{{navigator.vibrate(150)}}catch(e){{}}}}n=d.items.length;
+ document.getElementById("prn-age").textContent="updated "+z(Date.now()/1000);}}).catch(function(){{}});}}
+setInterval(tick,30000);}})();
+try{{var q=qrcode(0,"M");q.addData(location.href);q.make();document.getElementById("qri").innerHTML=q.createImgTag(4,0);}}catch(e){{document.getElementById("qr").style.display="none";}}</script>
 </body></html>"""
 
 
@@ -2398,8 +2454,28 @@ def dispatch_hoppie():
     return jsonify({"ok": True, "callsign": cs, "edno": edno, "text": text})
 
 
-def hoppie_send_loadsheet(booking, cs, pid=None):
-    """Builds and sends the next loadsheet edition. Returns (error or None, edition, text)."""
+IMPORTANT_WORDS = ("LOADSHEET", "STAND", "GATE", "REROUTE", "RE-ROUTE", "DIVERT", "RETURN TO", "HOLD AT", "AOG", "CANCEL")
+
+
+def uplink_important(text):
+    """The company messages worth a banner in the sim (loadsheet editions, stand and gate changes, reroutes); everything
+    else stays in the printer."""
+    t = str(text or "").upper()
+    return any(w in t for w in IMPORTANT_WORDS)
+
+
+def record_uplink(booking, kind, frm, title, text, hoppie_result=None):
+    """Keeps what PAC sends to the flight deck in the booking: the company ACARS printer for every pilot, Hoppie or not
+    (the ACARS app, the phone page and the in-sim banner read it)."""
+    ups = booking.setdefault("uplinks", [])
+    ups.append({"id": f"{int(time.time() * 1000)}-{len(ups)}", "at": time.time(), "kind": kind, "from": frm, "title": title,
+                "text": text, "important": kind == "loadsheet" or uplink_important(title), "hoppie": hoppie_result})
+    del ups[:-40]
+
+
+def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True):
+    """Issues the next loadsheet edition to the company printer, and over Hoppie when asked. Returns (error or None,
+    edition, text). The edition counts editions issued, delivered over Hoppie or not."""
     import hoppie
     pid = pid or va.current_pilot_id()
     d = dict(booking["dispatch"])
@@ -2409,13 +2485,20 @@ def hoppie_send_loadsheet(booking, cs, pid=None):
         paper = (booking["dispatch"].get("signed_snapshot") or {}).get("paper") or paper
     edno = int(booking.get("hoppie_edno") or 0) + 1
     text = hoppie.telex(d, paper, cs, edno)
-    why = hoppie.send(hoppie.logon(DATA), cs, text)
-    if not why:
-        booking["hoppie_edno"] = edno
-    # record the result either way, so the pilot can see what was sent, to which callsign, and any failure reason
-    booking["hoppie_last"] = {"edno": edno, "callsign": cs, "ok": not why, "why": why, "at": time.time()}
+    why = hoppie.send(hoppie.logon(DATA), cs, text) if send_hoppie else None
+    if send_hoppie:
+        # record the result either way, so the pilot can see what was sent, to which callsign, and any failure reason
+        booking["hoppie_last"] = {"edno": edno, "callsign": cs, "ok": not why, "why": why, "at": time.time()}
+    booking["hoppie_edno"] = edno
+    record_uplink(booking, "loadsheet", hoppie.STATION, f"LOADSHEET FINAL EDNO {edno}", text,
+                  hoppie_result=None if not send_hoppie else ("sent" if not why else why))
     save_booking(booking, pid, notify=False)
     return why, edno, text
+
+
+def hoppie_send_loadsheet(booking, cs, pid=None):
+    """Builds the next loadsheet edition and sends it over Hoppie (it also goes in the company printer)."""
+    return uplink_loadsheet(booking, cs, pid, send_hoppie=True)
 
 
 def hoppie_watcher():
@@ -2458,18 +2541,21 @@ def hoppie_auto_pref(pid=None):
 
 
 def hoppie_auto_send(booking, pid=None):
-    """Automatic uplink (the pilot's choice): sends the loadsheet in the background so ACARS and signing never wait on Hoppie."""
+    """The final loadsheet as the crew starts up (and after a re-sign at the gate). It always goes in the company printer
+    (ACARS app, phone, in-sim banner); over Hoppie too when the pilot turned on automatic uplink. Runs in the background
+    so ACARS and signing never wait on Hoppie."""
     import hoppie
     pid = pid or va.current_pilot_id()
-    on, cs = hoppie_auto_pref(pid)
-    if not (on and hoppie.logon(DATA) and booking and booking.get("dispatch")):
+    if not (booking and booking.get("dispatch")):
         return
+    on, cs = hoppie_auto_pref(pid)
+    hop = bool(on and hoppie.logon(DATA))
     cs = re.sub(r"[^A-Z0-9]", "", (cs or atc_callsign(booking)).upper())[:8]
     def go():
         try:
             b = load_booking(pid)
-            if b and b.get("requested_at") == booking.get("requested_at"):
-                why, _, _ = hoppie_send_loadsheet(b, cs, pid)
+            if b and b.get("requested_at") == booking.get("requested_at") and b.get("dispatch"):
+                why, _, _ = uplink_loadsheet(b, cs, pid, send_hoppie=hop)
                 if why:
                     print("hoppie auto:", why)
         except Exception as e:
@@ -3831,15 +3917,16 @@ def hoppie_oooi(st):
         return
     state[key] = booking.get("requested_at")
     on, cs = hoppie_auto_pref()
-    code = hoppie.logon(DATA)
-    if not (on and code):
-        return
+    code = hoppie.logon(DATA) if on else ""
     m = booking.get("mission") or {}
     cs = re.sub(r"[^A-Z0-9]", "", (cs or atc_callsign(booking)).upper())[:8]
     ete = (booking.get("ofp") or {}).get("est_enroute_min") or max(20, (m.get("target_block_min") or 60) - 20)
     text = hoppie.oooi_report(kind, cs, (m.get("origin") or {}).get("icao"), (m.get("destination") or {}).get("icao"), o,
                               eta=(o.get("off") or now) + ete * 60, city=(m.get("destination") or {}).get("city"))
-    threading.Thread(target=lambda: hoppie.send(code, cs, text, station=hoppie.OPS), daemon=True).start()
+    record_uplink(booking, "oooi", hoppie.OPS, f"{'OFF' if kind == 'off' else 'IN'} REPORT ACK", text, hoppie_result="sent" if code else None)
+    save_booking(booking, notify=False)
+    if code:
+        threading.Thread(target=lambda: hoppie.send(code, cs, text, station=hoppie.OPS), daemon=True).start()
 
 
 def discord_departure(st):
