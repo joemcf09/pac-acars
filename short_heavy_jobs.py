@@ -45,118 +45,123 @@ MAX_PER_STORY = 3          # per day, so no single story fills the board
 
 # Each story: key, title, cargo, story ({oc}/{dc} = the two cities), handling label and notes.
 # Optional: category (the board's Cargo work filter, default Heavy lift), months (when it runs), regions (destination
-# prefixes), weight (how often, default 2).
+# prefixes), weight (how often, default 2). "lbs": the load range a story really fills (a store opening is not 110,000 lb
+# of stock); "to" / "from": a place rule (mission_places) for the destination / origin. Each story's freight is written
+# out in cargo_themes.SHORT, with its own shippers and consignees where the sector lists don't fit.
 SCENARIOS = [
     # ---- the original four, now part of a larger mix
-    {"key": "factory", "title": "Factory restart", "cargo": "Crated generator components and production-line spares",
+    {"key": "factory", "lbs": (65000, 110000), "title": "Factory restart", "cargo": "Crated generator components and production-line spares",
      "story": "A factory near {dc} is preparing a maintenance restart. This consolidated shipment brings replacement generator components and line spares together on one regional freighter sector.",
      "notes": ["Keep the numbered crates together for the receiving maintenance team."], "weight": 1},
-    {"key": "maintenance", "title": "Maintenance supply run", "cargo": "Crated engine modules, tooling and maintenance spares",
+    {"key": "maintenance", "lbs": (45000, 90000), "title": "Maintenance supply run", "cargo": "Crated engine modules, tooling and maintenance spares",
      "story": "A maintenance station at {dc} is consolidating its next work package. Engine modules, tooling and spares travel together so the team receives everything in one delivery.",
      "notes": ["Protect transport cradles and keep tooling cases secured separately from components."], "weight": 1},
-    {"key": "power", "title": "Power restoration supplies", "cargo": "Crated electrical components, cable and repair equipment",
+    {"key": "power", "lbs": (60000, 110000), "title": "Power restoration supplies", "cargo": "Crated electrical components, cable and repair equipment",
      "story": "A regional repair depot is staging equipment for power-restoration work around {dc}. A short air transfer moves a consolidated load to the receiving team.",
      "notes": ["Distribute dense cable and equipment crates across suitable load positions."], "weight": 1},
-    {"key": "machinery", "title": "Industrial transfer", "cargo": "Crated machinery subassemblies and industrial spares",
+    {"key": "machinery", "lbs": (65000, 110000), "title": "Industrial transfer", "cargo": "Crated machinery subassemblies and industrial spares",
      "story": "An onward transport team needs a consolidated machinery shipment at {dc}. PAC carries the air leg; the receiving team handles the final road transfer.",
      "notes": ["Check crate identification and keep matching subassemblies on the same manifest."], "weight": 1},
 
     # ---- everyday freight with a twist
-    {"key": "sort_overflow", "category": "Express", "title": "Sort-center overflow", "cargo": "Sorted parcels in containers",
+    {"key": "sort_overflow", "lbs": (70000, 110000), "category": "Express", "title": "Sort-center overflow", "cargo": "Sorted parcels in containers",
      "story": "Tonight's sort at {oc} can't keep up with volume, so a full widebody of already-sorted parcels goes across to the {dc} hub to catch the morning trucks.",
      "label": "Express parcels", "notes": ["A quick turn matters more than anything else: have the paperwork ready before the doors close."]},
-    {"key": "road_closed", "category": "Express", "title": "Road closed, freight flies", "cargo": "Truckload freight rerouted by air",
+    {"key": "road_closed", "lbs": (65000, 110000), "category": "Express", "title": "Road closed, freight flies", "cargo": "Truckload freight rerouted by air",
      "story": "Snow and ice have closed the highway between {oc} and {dc}. Freight that would normally go by truck is being flown across instead.",
      "label": "Winter operations", "months": [11, 12, 1, 2, 3], "regions": US + CANADA + EUROPE + ALASKA,
      "notes": ["Check the runway condition reports at both ends and plan for de-icing on departure."]},
-    {"key": "port_bridge", "category": "Express", "title": "Port congestion air bridge", "cargo": "Urgent containerized freight from a delayed ship",
+    {"key": "port_bridge", "lbs": (65000, 110000), "category": "Express", "title": "Port congestion air bridge", "cargo": "Urgent containerized freight from a delayed ship",
      "story": "A container ship is waiting days for a berth. The consignees' most urgent boxes have been unpacked and are being flown from {oc} to {dc}.",
      "label": "Consolidated freight", "notes": ["Mixed consignments: check every ULD against the manifest before departure."]},
-    {"key": "car_plant", "category": "Express", "title": "Car plant line feed", "cargo": "Seats, dashboards and wiring looms",
+    {"key": "car_plant", "lbs": (40000, 80000), "to": "auto_plant", "category": "Express", "title": "Car plant line feed", "cargo": "Seats, dashboards and wiring looms",
      "story": "An assembly plant near {dc} holds only a few hours of parts stock. A supplier delay means today's seats and dashboards fly in from {oc}.",
      "label": "Production parts", "regions": US + CANADA + EUROPE + ASIA,
      "notes": ["Parts are sequenced to the assembly line: keep the racks in loading order."]},
-    {"key": "store_opening", "category": "Express", "title": "Flagship store opening", "cargo": "Retail stock and shop fittings",
+    {"key": "store_opening", "lbs": (20000, 45000), "to": "metro", "category": "Express", "title": "Flagship store opening", "cargo": "Retail stock and shop fittings",
      "story": "A department store opens its new flagship in {dc} this weekend. The last of the stock and the display fittings are flying from {oc}.",
      "label": "Retail", "notes": ["Display fittings are fragile: keep them on the upper positions, away from dense crates."]},
-    {"key": "brewery", "title": "Brewery tank swap", "cargo": "Stainless fermentation tanks and fittings",
+    {"key": "brewery", "lbs": (15000, 35000), "title": "Brewery tank swap", "cargo": "Stainless fermentation tanks and fittings",
      "story": "A craft brewery in {dc} is expanding before the holiday rush. New fermentation tanks are flying from the fabricator at {oc}.",
      "label": "Bulky load", "notes": ["Light for their size: check that the volume, not the weight, is your limit."], "weight": 1},
 
     # ---- seasonal
-    {"key": "xmas_trees", "category": "Express", "title": "Christmas trees", "cargo": "Fresh-cut Christmas trees",
+    {"key": "xmas_trees", "lbs": (40000, 80000), "category": "Express", "title": "Christmas trees", "cargo": "Fresh-cut Christmas trees",
      "story": "Fresh-cut trees for the city markets in {dc}, grown on farms near {oc}. They have to arrive green and smelling of pine.",
      "label": "Seasonal · Keep cool", "months": [11, 12], "regions": US + CANADA + EUROPE,
      "notes": ["Keep the hold cool and the ground time short: warm air dries the needles."], "weight": 3},
-    {"key": "xmas_market", "category": "Express", "title": "Christmas market stock", "cargo": "Crafts, decorations and market stalls",
+    {"key": "xmas_market", "lbs": (25000, 55000), "to": "town", "category": "Express", "title": "Christmas market stock", "cargo": "Crafts, decorations and market stalls",
      "story": "The Christmas market in {dc} opens this weekend. Stallholders' crafts, decorations and the stalls themselves are flying in from {oc}.",
      "label": "Seasonal", "months": [11, 12], "regions": EUROPE, "notes": ["Glass ornaments aboard: a smooth landing, please."], "weight": 3},
-    {"key": "black_friday", "category": "Express", "title": "Black Friday restock", "cargo": "Electronics and retail stock",
+    {"key": "black_friday", "lbs": (60000, 110000), "category": "Express", "title": "Black Friday restock", "cargo": "Electronics and retail stock",
      "story": "Stores around {dc} sold through faster than planned. A restock of electronics and toys flies overnight from the distribution center at {oc}.",
      "label": "Seasonal · High value", "months": [11], "regions": US + CANADA, "notes": ["High-value consumer electronics: the ramp is secured at both ends."], "weight": 3},
-    {"key": "toy_drive", "category": "Humanitarian", "title": "Holiday toy drive", "cargo": "Donated toys and gifts",
+    {"key": "toy_drive", "lbs": (20000, 50000), "category": "Humanitarian", "title": "Holiday toy drive", "cargo": "Donated toys and gifts",
      "story": "A charity toy drive collected far more than expected at {oc}. The surplus is flying to families in {dc} in time for the holidays.",
      "label": "Seasonal · Charity", "months": [12], "notes": ["Volunteers meet the aircraft: a friendly crew on the ramp."], "weight": 2},
-    {"key": "lunar_flowers", "category": "Premium", "title": "Lunar New Year blossoms", "cargo": "Peach blossom, orchids and kumquat trees",
+    {"key": "lunar_flowers", "lbs": (40000, 90000), "category": "Premium", "title": "Lunar New Year blossoms", "cargo": "Peach blossom, orchids and kumquat trees",
      "story": "Peach blossom, orchids and potted kumquat trees for the Lunar New Year markets in {dc}, grown near {oc}.",
      "label": "Seasonal · Keep cold", "months": [1, 2], "regions": ASIA, "notes": ["Keep the hold cool and short of freezing; flowers bruise in a hard landing."], "weight": 3},
-    {"key": "ramadan_dates", "category": "Premium", "title": "Ramadan dates", "cargo": "Premium dates and sweets",
+    {"key": "ramadan_dates", "lbs": (60000, 110000), "category": "Premium", "title": "Ramadan dates", "cargo": "Premium dates and sweets",
      "story": "Premium dates and sweets for the start of Ramadan in {dc}, packed at {oc}.",
      "label": "Seasonal · Food", "months": [1, 2, 3], "regions": GULF, "notes": ["Food cargo: keep it away from anything with a strong smell."], "weight": 3},
-    {"key": "snowmaking", "title": "Snowmaking equipment", "cargo": "Snow guns, pumps and compressors",
+    {"key": "snowmaking", "lbs": (35000, 75000), "title": "Snowmaking equipment", "cargo": "Snow guns, pumps and compressors",
      "story": "A ski resort near {dc} needs its new snowmaking system before opening day. The equipment flies from the importer at {oc}.",
      "label": "Seasonal", "months": [9, 10, 11], "regions": EUROPE + CANADA + US, "notes": ["Heavy compressors: the loadmaster will brief the restraint."]},
-    {"key": "harvest_grapes", "title": "Harvest crew equipment", "cargo": "Grape presses and harvest bins",
+    {"key": "harvest_grapes", "lbs": (25000, 55000), "title": "Harvest crew equipment", "cargo": "Grape presses and harvest bins",
      "story": "The grape harvest around {dc} is early this year. A cooperative is flying in extra presses and bins from {oc}.",
      "label": "Seasonal", "months": [8, 9, 10], "regions": EUROPE + US, "notes": ["Bulky, light machinery: check volume before weight."], "weight": 1},
-    {"key": "salmon_season", "category": "Express", "title": "Salmon season", "cargo": "Fresh salmon on ice",
+    {"key": "salmon_season", "lbs": (60000, 110000), "from": "salmon", "category": "Express", "title": "Salmon season", "cargo": "Fresh salmon on ice",
      "story": "The salmon run is on. Fresh fish from the processors at {oc} flies to {dc} for export the same night.",
      "label": "Seasonal · Keep cold", "months": [6, 7, 8], "regions": ALASKA + CANADA, "notes": ["Keep the hold cold; melting ice means a wet floor, so watch the drains."], "weight": 3},
-    {"key": "hotel_restock", "category": "Express", "title": "Resort restock", "cargo": "Food, linens and hotel supplies",
+    {"key": "hotel_restock", "lbs": (50000, 95000), "category": "Express", "title": "Resort restock", "cargo": "Food, linens and hotel supplies",
      "story": "The cruise and resort season is starting. Hotels around {dc} are restocking food, linens and supplies from {oc}.",
      "label": "Seasonal · Mixed load", "months": [11, 12, 1, 2, 3], "regions": CARIB, "notes": ["Part of the load is chilled food: keep it cool on the ramp."], "weight": 3},
 
     # ---- special handling
-    {"key": "banknotes", "category": "Special cargo", "title": "Banknotes for the central bank", "cargo": "Banknotes from the printer",
+    {"key": "banknotes", "lbs": (30000, 80000), "to": "central_bank", "category": "Special cargo", "title": "Banknotes for the central bank", "cargo": "Banknotes from the printer",
      "story": "A new series of banknotes travels from the printer at {oc} to the central bank's vaults at {dc}, with an armed escort at both ends.",
      "label": "Valuable cargo · Secure handling", "notes": ["Security meets the aircraft: no one approaches the hold without the escort.",
                                                             "Call company before any diversion: the escort has to be arranged at the new field."], "weight": 1},
-    {"key": "exhibition", "category": "Special cargo", "title": "Museum exhibition on tour", "cargo": "A touring exhibition with its display cases",
+    {"key": "exhibition", "lbs": (15000, 40000), "to": "metro", "category": "Special cargo", "title": "Museum exhibition on tour", "cargo": "A touring exhibition with its display cases",
      "story": "A touring museum exhibition moves from {oc} to its next gallery in {dc}: sculptures, paintings and their climate-controlled display cases, with the lender's courier aboard.",
      "label": "Fragile · Courier aboard", "notes": ["No hard landing: the crates carry shock loggers that the gallery reads on arrival.",
                                                    "Keep the hold temperature steady; the courier may ask you to adjust it."], "weight": 1},
-    {"key": "clinical_trial", "category": "Medical", "title": "Clinical trial supplies", "cargo": "Temperature-logged clinical trial kits",
-     "story": "Clinical trial kits for hospitals around {dc}, from the pharma depot at {oc}. Every box carries a temperature logger.",
-     "label": "Pharma · Keep cold", "notes": ["Keep the hold between 2 and 8 °C and the ramp time short."]},
-    {"key": "hatching_eggs", "category": "Special cargo", "title": "Hatching eggs", "cargo": "Hatching eggs in ventilated trays",
+    {"key": "hatching_eggs", "lbs": (30000, 70000), "to": "town", "category": "Special cargo", "title": "Hatching eggs", "cargo": "Hatching eggs in ventilated trays",
      "story": "Hatching eggs for poultry farms near {dc}, from the breeder at {oc}. They are alive: keep them warm, calm and on time.",
      "label": "Live cargo", "notes": ["Gentle climb and descent, and keep the hold between 15 and 20 °C."], "weight": 1},
-    {"key": "concert_rig", "category": "Sports & events", "title": "Concert tour overnight", "cargo": "Stage, lighting and sound for a stadium show",
+    {"key": "concert_rig", "lbs": (70000, 110000), "to": "metro", "from": "metro", "category": "Sports & events", "title": "Concert tour overnight", "cargo": "Stage, lighting and sound for a stadium show",
      "story": "A stadium tour played {oc} last night and opens in {dc} tomorrow. The stage, lighting and sound rig fly overnight to make the morning load-in.",
      "label": "Tour freight", "notes": ["Road cases are heavy for their size: follow the load plan exactly."]},
-    {"key": "film_kit", "category": "Special cargo", "title": "Film production move", "cargo": "Cameras, lighting and grip equipment",
+    {"key": "film_kit", "lbs": (15000, 40000), "category": "Special cargo", "title": "Film production move", "cargo": "Cameras, lighting and grip equipment",
      "story": "A film production is moving its shoot from {oc} to locations around {dc}. Cameras, lighting and grip gear fly with the crew's own handlers.",
      "label": "High value · Fragile", "notes": ["Camera cases are fragile and expensive: a smooth landing, please."], "weight": 1},
-    {"key": "wind_gearbox", "title": "Wind farm gearbox", "cargo": "A wind turbine gearbox and bearings",
+    {"key": "wind_gearbox", "lbs": (55000, 95000), "to": "town", "title": "Wind farm gearbox", "cargo": "A wind turbine gearbox and bearings",
      "story": "A turbine at a wind farm near {dc} is stopped until its gearbox is replaced. The new one flies from the manufacturer at {oc}.",
      "label": "Heavy piece", "notes": ["One dense, heavy piece: the loadmaster will brief the restraint and the floor loading."], "weight": 1},
-    {"key": "f1_kit", "category": "Sports & events", "title": "Race freight between rounds", "cargo": "Race team garage and spares",
+    {"key": "f1_kit", "lbs": (60000, 100000), "to": "grand_prix", "from": "grand_prix", "category": "Sports & events", "title": "Race freight between rounds", "cargo": "Race team garage and spares",
      "story": "Two races on back-to-back weekends: the team garages and spares fly from {oc} to {dc} as soon as the last car is packed.",
      "label": "Motorsport", "regions": GULF + EUROPE + ASIA, "notes": ["Irreplaceable equipment: gentle handling and a smooth landing."], "weight": 1},
-    {"key": "telecom", "category": "Special cargo", "title": "Mobile network rebuild", "cargo": "Cell towers, antennas and batteries",
+    {"key": "telecom", "lbs": (40000, 85000), "category": "Special cargo", "title": "Mobile network rebuild", "cargo": "Cell towers, antennas and batteries",
      "story": "A storm took down mobile coverage around {dc}. Replacement tower sections, antennas and batteries fly from the depot at {oc}.",
      "label": "Dangerous goods · Batteries", "notes": ["Backup batteries travel as dangerous goods: check the NOTOC before you sign."], "weight": 1},
 ]
 
 
-def _stories(day, dest_icao, counts):
-    """Stories that fit this day's month and the destination, minus any already used MAX_PER_STORY times today."""
+def _stories(day, dest_icao, counts, airports=None, origin_icao=None):
+    """Stories that fit this day's month, the destination and the origin, minus any already used MAX_PER_STORY times today."""
+    import mission_places
     month = int(day[5:7])
+    a = lambda icao: (airports or {}).get(icao) or {"icao": icao}
     out = []
     for s in SCENARIOS:
         if s.get("months") and month not in s["months"]:
             continue
         if s.get("regions") and not dest_icao.startswith(s["regions"]):
+            continue
+        if s.get("to") and not mission_places.fits(s["to"], a(dest_icao)):
+            continue
+        if s.get("from") and origin_icao and not mission_places.fits(s["from"], a(origin_icao)):
             continue
         if counts.get(s["key"], 0) >= (MAX_PER_STORY if s.get("weight", 2) >= 2 else MAX_PER_STORY - 1):   # rarer stories: fewer
             continue
@@ -164,8 +169,8 @@ def _stories(day, dest_icao, counts):
     return out or [s for s in SCENARIOS[:4]]   # the general four always fit
 
 
-def _pick(rng, day, dest_icao, counts):
-    pool = _stories(day, dest_icao, counts)
+def _pick(rng, day, dest_icao, counts, airports=None, origin_icao=None):
+    pool = _stories(day, dest_icao, counts, airports, origin_icao)
     return rng.choices(pool, weights=[s.get("weight", 2) for s in pool])[0]
 
 
@@ -229,14 +234,15 @@ def generate(ctx, con, day, here, used, next_id, day_end, pending=()):
                     continue
                 seen.add(route)
                 lead=next(k for k in fits if k in origins[o['icao']])
-                payload=min(110000,int(heavy[lead]['max_payload_lbs']*.7/500)*500)
-                payload=max(65000,payload)
-                fits=[k for k in fits if heavy[k]['max_payload_lbs']>=payload]
                 # Always include the type that is actually present; no arbitrary top-four truncation.
                 counts={}
                 for j in existing+jobs:
                     counts[j.get('scenario')]=counts.get(j.get('scenario'),0)+1
-                sc=_pick(rng,day,d['icao'],counts)
+                sc=_pick(rng,day,d['icao'],counts,ctx['AIRPORTS'],o['icao'])
+                lo,hi=sc.get('lbs',(65000,110000))
+                payload=int(round(rng.uniform(lo,hi)/500)*500)
+                payload=min(payload,int(heavy[lead]['max_payload_lbs']*.95/500)*500)
+                fits=[k for k in fits if heavy[k]['max_payload_lbs']>=payload]
                 oc,dc=o.get('city') or o['icao'],d.get('city') or d['icao']
                 key,title,cargo=sc['key'],sc['title'],sc['cargo']
                 story=sc['story'].format(oc=oc,dc=dc)

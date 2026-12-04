@@ -43,7 +43,7 @@ SHC_NAMES = {
     "ICE": "Dry ice", "ELI": "Lithium ion batteries (Section II)", "RLI": "Lithium ion batteries (fully regulated)", "HEA": "Heavy cargo",
     "VAL": "Valuable cargo", "AVI": "Live animals", "EAT": "Foodstuffs", "MAL": "Mail", "COU": "Courier / express", "RMD": "Miscellaneous dangerous goods",
     "RNG": "Non-flammable gas", "RCM": "Corrosive", "AOG": "Aircraft on ground spares", "HUM": "Human remains", "PEF": "Flowers",
-    "PES": "Fish and seafood", "BIG": "Outsized", "LHO": "Living human organs", "RXG": "Explosives 1.4G", "ECC": "E-commerce", "RFL": "Flammable liquid", "RRY": "Radioactive material",
+    "PES": "Fish and seafood", "BIG": "Outsized", "LHO": "Living human organs", "RXG": "Explosives 1.4G", "HEG": "Hatching eggs", "ECC": "E-commerce", "RFL": "Flammable liquid", "RRY": "Radioactive material",
 }
 
 # (keywords, contents, SHC codes, dangerous goods entry or None)

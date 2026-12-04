@@ -39,7 +39,7 @@ print("Every theme has its own manifest")
 kinds, urgent = {t[0] for t in va.JOB_TEMPLATES}, {u["kind"] for u in va.URGENT_KINDS}
 check("every job-board theme has one", kinds == set(T.JOB), kinds ^ set(T.JOB))
 check("every urgent request has one", urgent == set(T.URGENT), urgent ^ set(T.URGENT))
-items = [(k, t, it) for table in (T.JOB, T.URGENT) for k, t in table.items() for it in t["items"]]
+items = [(k, t, it) for table in (T.JOB, T.URGENT, T.SHORT) for k, t in table.items() for it in t["items"]]
 check("handling codes are real", all(c in dispatch.SHC_NAMES for _, _, it in items for c in it[1]),
       [(k, it[1]) for k, _, it in items if any(c not in dispatch.SHC_NAMES for c in it[1])])
 check("dangerous goods are on the NOTOC list", all(it[2] is None or it[2] in dispatch.DG for _, _, it in items))
@@ -74,6 +74,55 @@ docs = [s.get("awb_doc") or {} for s in d["shipments"]]
 check("the air waybills declare circus goods to customs", any("CIRCUS TENT CANVAS" in json.dumps(x) for x in docs) or
       any("TENT POLES" in json.dumps(x) for x in docs) or any("COSTUMES" in json.dumps(x) for x in docs),
       [x.get("goods") or x.get("nature") for x in docs][:3])
+
+print("Shippers and consignees are the right businesses, in the right city")
+check("every short regional widebody story has its own manifest", {sc["key"] for sc in __import__("short_heavy_jobs").SCENARIOS} == set(T.SHORT))
+check("every theme company list is for a real theme", all(T.by_key(k) for k in T.COMPANIES), [k for k in T.COMPANIES if not T.by_key(k)])
+check("every theme company list has a fallback for anywhere", all(any("*" in w for _, w in rows) for v in T.COMPANIES.values() for rows in v.values()))
+SITES = ("tour", "art", "zoo", "racehorses", "space", "semis", "mining", "polar", "valuables", "showcars", "automotive")
+NETWORKS = {"Kenya Wildlife Service", "Japan Racing Association"}
+loose = [(sec, n) for sec in SITES for n, w in companies.CONSIGNEES[sec]
+         if "{city}" not in n and n not in NETWORKS and not all(len(x) == 4 and x.isalpha() and x.isupper() for x in w)]
+check("single-site consignees (arenas, museums, zoos, plants, banks...) only appear at their own airports", not loose, loose[:8])
+tags = [x for tb in (companies.CONSIGNEES, companies.SHIPPERS) for rows in tb.values() for _, w in rows for x in w] + \
+       [x for v in T.COMPANIES.values() for rows in v.values() for _, w in rows for x in w]
+bad = sorted({x for x in tags if len(x) == 4 and x.isalpha() and x.isupper() and x not in A.AIRPORTS})
+check("every airport a company is tagged with is one PAC knows", not bad, bad)
+
+def paperwork(m, o, de, ac="B752F", lbs=51000):
+    mm = dict(route, id="PAC9" + str(abs(hash((o, de, str(m)))) % 999), title="t", payload_lbs=lbs, origin=A.airport_obj(o), destination=A.airport_obj(de), **m)
+    dd = A.build_dispatch_with_transfers({"mission": mm, "aircraft": ac, "flight_number": mm["id"], "requested_at": 1_790_000_000, "ofp": None}, [])
+    shipments.add(dd)
+    return dd["shipments"]
+sh = paperwork({"job": True, "job_type": "Circus", "category": "Sports & events", "cargo": "A circus tent, rigging and props"}, "KLAX", "PABR")
+check("a circus is shipped by a circus, to a venue in the town it plays", all(s["shipper"]["name"] in ("Ringling Bros. and Barnum & Bailey", "Big Apple Circus", "Cirque du Soleil")
+      and "Utqiaġvik" in s["consignee"]["name"] for s in sh), [(s["shipper"]["name"], s["consignee"]["name"]) for s in sh])
+sh = paperwork({"job": True, "job_type": "Circus", "category": "Sports & events", "cargo": "x"}, "EDDM", "LSZH")
+check("a German circus leaves from Germany", all(s["shipper"]["name"] in ("Circus Krone", "Circus Roncalli", "Cirque du Soleil") for s in sh), [s["shipper"]["name"] for s in sh])
+sh = paperwork({"job": True, "job_type": "Short-haul heavies", "short_heavy": True, "scenario": "hatching_eggs", "category": "Special cargo",
+                "cargo": "Hatching eggs in ventilated trays"}, "KSLC", "KBOI", "B748F", 50000)
+check("hatching eggs come from a poultry breeder and go to a hatchery, as hatching eggs (HEG)",
+      all(s["shipper"]["name"] in ("Aviagen", "Cobb-Vantress", "Hy-Line International", "Hendrix Genetics") and "hatchery" in s["consignee"]["name"].lower()
+          and "HEG" in s["shc"] for s in sh), [(s["shipper"]["name"], s["consignee"]["name"], s["shc"]) for s in sh])
+sh = paperwork({"job": True, "job_type": "Concert", "category": "Express", "cargo": "x"}, "KORD", "KDEN")
+check("a concert rig goes to a venue in Denver, not Madison Square Garden", all(s["consignee"]["name"] in ("Empower Field at Mile High",) or "Denver" in s["consignee"]["name"]
+      for s in sh), [s["consignee"]["name"] for s in sh])
+sh = paperwork({"job": True, "job_type": "Telescope", "category": "Heavy lift", "cargo": "x"}, "KTUS", "PHTO")
+check("a telescope mirror goes from a mirror lab to an observatory", all("Mauna Kea" in s["consignee"]["name"] and "Mirror Lab" in s["shipper"]["name"] for s in sh),
+      [(s["shipper"]["name"], s["consignee"]["name"]) for s in sh])
+general = {n for n, _ in companies.SHIPPERS["general"]} | {n for n, _ in companies.CONSIGNEES["general"]}
+leaks = []
+for key, v in T.COMPANIES.items():
+    kind, _, name = key.partition(":")
+    m = {"urgent": {"urgent": True, "urgent_kind": name}, "job": {"job": True, "job_type": name},
+         "short": {"job": True, "job_type": "Short-haul heavies", "short_heavy": True, "scenario": name}}[kind]
+    for o, de in (("KLAX", "KDEN"), ("EDDF", "LFPG"), ("RJTT", "WSSS")):
+        for s in paperwork(dict(m, category="x", cargo="x"), o, de, "B77F", 60000):
+            for side in ("shippers", "consignees"):
+                who = s["shipper" if side == "shippers" else "consignee"]["name"]
+                if v.get(side) and who in general and who not in {n.replace("{city}", "") for n, _ in v[side]}:
+                    leaks.append((key, side, o, de))
+check("a theme with its own businesses never falls back to the general list", not leaks, leaks[:6])
 
 print("Words, not word fragments")
 hit = dispatch.keyword_hit

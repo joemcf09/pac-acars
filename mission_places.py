@@ -140,6 +140,14 @@ def fits(rule, a, now=None):
     if rule == "team":
         import missiongen
         return icao in missiongen.TEAM_CITY or icao in missiongen.VENUE_CITY
+    if rule == "central_bank":           # a central bank (or Federal Reserve) vault city
+        import companies
+        return any(icao in w for _, w in companies.CONSIGNEES["valuables"])
+    if rule == "auto_plant":             # a car assembly plant
+        import companies
+        return any(icao in w for _, w in companies.CONSIGNEES["automotive"])
+    if rule == "salmon":                 # salmon processors: Alaska and British Columbia
+        return icao.startswith("PA") or icao in ("CYVR", "CYYJ", "CYPR", "CYXT", "CYZT", "CYAZ")
     if rule == "fire":
         import va
         mo = dt.datetime.fromtimestamp(now or time.time(), dt.timezone.utc).month
