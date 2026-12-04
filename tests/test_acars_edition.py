@@ -51,7 +51,7 @@ check("its own port, link type and settings folder, so both apps can be installe
 check("its window says PRA and has PRA's logo and colours",
       pra["pac_in_page"] == 0 and pra["pra_in_page"] > 5 and pra["wordmark"] and pra["accent"] and pra["edition_js"])
 check("its messages say PRA, but PAC's freight stays PAC's", pra["msg"] == "Book a flight on the PRA website. PRA ACARS carries PAC freight.")
-check("PAC-only parts are switched off", pra["edition"]["features"] == {"dispatch": False, "ofp": False, "sayintentions": False})
+check("PAC-only parts are switched off", pra["edition"]["features"] == {"dispatch": False, "ofp": False, "sayintentions": False, "printer": False})
 check("its links go to PRA's pages", pra["edition"]["links"]["missions"] == "/missions" and pra["edition"]["links"]["logbook"] == "/pireps")
 
 # JSON answers from the app's own interface are reworded too

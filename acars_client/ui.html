@@ -41,6 +41,15 @@ main{padding:12px 14px;display:flex;flex-direction:column;gap:12px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:12px}
 #loadCard summary{cursor:pointer;display:flex;gap:8px;align-items:baseline;list-style:none}#loadCard summary::-webkit-details-marker{display:none}
 #loadCard summary::before{content:"▸";color:var(--dim)}#loadCard[open] summary::before{content:"▾"}
+#printerCard summary{cursor:pointer;display:flex;gap:8px;align-items:baseline;list-style:none}#printerCard summary::-webkit-details-marker{display:none}
+#printerCard summary::before{content:"▸";color:var(--dim)}#printerCard[open] summary::before{content:"▾"}
+.pr-badge{background:var(--amber);color:#111;border-radius:9px;padding:0 7px;font-size:11px;font-weight:700}
+.pr-list{display:flex;flex-direction:column;gap:8px;margin-top:8px;max-height:420px;overflow:auto}
+.pr-item{border:1px solid var(--line);border-left:3px solid var(--line);border-radius:3px;padding:6px 8px;cursor:pointer}
+.pr-item.imp{border-left-color:var(--amber)}.pr-item.new{background:color-mix(in srgb,var(--amber) 7%,transparent)}
+.pr-head{display:flex;gap:8px;font-size:11px;color:var(--dim);letter-spacing:.04em}.pr-item.new .pr-head b{color:var(--text)}
+.pr-text{font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;margin:4px 0 0;max-height:4.6em;overflow:hidden}
+.pr-item.open .pr-text{max-height:none}
 .lp{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}.lp th{color:var(--dim);font-weight:600;text-align:left;font-size:10.5px;letter-spacing:.06em;padding:3px 6px;border-bottom:1px solid var(--line)}
 .lp td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}.lp .p{width:1%;font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:14px;white-space:nowrap}
 .lp .w{width:1%;padding-right:12px;text-align:right;font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:14px;white-space:nowrap}.lp .sec td{color:var(--dim);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;padding-top:9px}
@@ -319,6 +328,8 @@ html[data-design="loadsheet"] #map{border-radius:0}
 
   <details class="card hidden" id="loadCard"></details>
 
+  <details class="card hidden" id="printerCard"><summary><b>Company printer</b><span class="muted small" id="prSub"></span><span class="pr-badge hidden" id="prBadge"></span><span style="flex:1"></span><a href="#" class="small hidden" id="prAll" style="color:var(--cyan)">Mark all read</a></summary><div class="pr-list" id="prList"></div><p class="muted small hidden" id="prXp" style="margin:8px 0 0">Flying X-Plane? Important messages can pop up in the sim with a chime. <a href="#" id="prXpOpen" style="color:var(--cyan)">Get the X-Plane banner</a></p></details>
+
   <section class="card" id="controls">
     <div class="row">
       <select id="source" aria-label="Simulator"><option>MSFS</option><option>X-Plane</option><option>Demo</option></select>
@@ -444,7 +455,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
 </main>
 <script>
 /* which airline this copy flies for: the PRA edition's engine sets window.EDITION; without it, PAC */
-const ED = window.EDITION || { key: "pac", links: { missions: "/#missions", logbook: "/#logbook", report: "/#acars", dispatch: "/dispatch" }, features: { dispatch: true, ofp: true } };
+const ED = window.EDITION || { key: "pac", links: { missions: "/#missions", logbook: "/#logbook", report: "/#acars", dispatch: "/dispatch" }, features: { dispatch: true, ofp: true, printer: true } };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US");
@@ -533,6 +544,31 @@ function loadCardHtml(bk, url) {
     <table class="lp"><thead><tr><th>POS</th><th style="text-align:right">LB</th><th>UNIT AND CONTENTS</th></tr></thead><tbody>${sec("Main deck", main)}${sec("Lower holds", low)}</tbody></table>
     <p class="muted small" style="margin:6px 0 0">Copy each position's weight into your aircraft's loader. Rearranged in the load planner? Refresh the flight.</p>`;
 }
+
+/* ---------------- 1.4.2: company ACARS printer ---------------- */
+// Loadsheet editions and OFF/IN reports from the PAC website plus the company and weather messages of this flight.
+let prKey = "", prItems = [], prOpen = new Set(), prSeen = null;
+async function loadPrinter() {
+  try { const r = await api("/api/printer"); prItems = r.items || []; } catch (e) { return; }
+  const fresh = prItems.filter(u => !u.read && !u.id.startsWith("m"));   // in-flight messages chime on their own already
+  if (prSeen !== null && fresh.some(u => !prSeen.has(u.id))) chime();
+  prSeen = new Set(prItems.map(u => u.id));
+  paintPrinter();
+}
+function paintPrinter() {
+  const unread = prItems.filter(u => !u.read).length;
+  $("#prBadge").textContent = unread; $("#prBadge").classList.toggle("hidden", !unread); $("#prAll").classList.toggle("hidden", !unread);
+  $("#prSub").textContent = prItems.length ? `${prItems.length} ${prItems.length === 1 ? "message" : "messages"}` : "nothing printed yet";
+  $("#prList").innerHTML = prItems.length ? prItems.map(u => `<div class="pr-item${u.important ? " imp" : ""}${u.read ? "" : " new"}${prOpen.has(u.id) ? " open" : ""}" data-id="${esc(u.id)}">
+      <div class="pr-head"><b>${esc(u.z || "")}</b><span>${esc(u.from || "")}</span><span>${esc(u.title || "")}</span>${u.important ? `<span style="color:var(--amber)">IMPORTANT</span>` : ""}</div>
+      <pre class="pr-text">${esc(u.text || "")}</pre></div>`).join("")
+    : `<p class="muted small" style="margin:4px 0">The loadsheet prints here when you start tracking, with PAC's departure and arrival reports and company messages. Hoppie isn't needed.</p>`;
+}
+async function printerRead(ids) { try { await api("/api/printer/read", ids ? { ids } : {}); } catch (e) { } prItems.forEach(u => { if (!ids || ids.includes(u.id)) u.read = true; }); paintPrinter(); }
+$("#prList").addEventListener("click", e => { const el = e.target.closest(".pr-item"); if (!el) return; const id = el.dataset.id;
+  prOpen.has(id) ? prOpen.delete(id) : prOpen.add(id); const u = prItems.find(x => x.id === id); if (u && !u.read) printerRead([id]); else paintPrinter(); });
+$("#prXpOpen").addEventListener("click", async e => { e.preventDefault(); try { await api("/api/printer/xplane", {}); note("Opened the X-Plane banner folder. The How to install file has the two steps.", "ok"); } catch (err) { note(esc(err.message), "err"); } });
+$("#prAll").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); printerRead(null); });
 
 /* ---------------- landing card ---------------- */
 const VERDICT = r => r == null ? "" : r >= -100 ? "BUTTER" : r >= -250 ? "SMOOTH" : r >= -400 ? "FIRM" : r >= -600 ? "HEAVY" : "HARD";
@@ -925,6 +961,10 @@ function render() {
   lc.classList.toggle("hidden", !bk || !lpos.length || !!S.result || !!(bk.dispatch || {}).ferry);
   const lk = bk ? JSON.stringify([bk.flight_number, bk.requested_at, lpos.map(u => [u.pos, u.weight_lbs, u.unit]), h.load_plan_url]) : "";
   if (bk && lpos.length && lk !== lastLoadKey) { const wasOpen = lc.open; lastLoadKey = lk; lc.innerHTML = loadCardHtml(bk, h.load_plan_url); lc.open = wasOpen; }
+  const pc = $("#printerCard"), pk = S.printer?.key || "";
+  pc.classList.toggle("hidden", !bk || !!S.result || !ED.features.printer);
+  if (bk && ED.features.printer && pk !== prKey) { prKey = pk; loadPrinter(); }
+  $("#prXp").classList.toggle("hidden", !S.printer?.xplane_banner);
   // compact strip
   const l0 = st?.live || {};
   $("#sFn").textContent = bk ? bk.flight_number : "PAC ACARS";

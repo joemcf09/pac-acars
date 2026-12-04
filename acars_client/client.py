@@ -92,7 +92,7 @@ import acars_core  # noqa: E402
 from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # noqa: E402
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
-VERSION = "1.4.1"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
+VERSION = "1.4.2"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = USER_DIR / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
@@ -510,8 +510,11 @@ def pusher():
             with lock():
                 st = json.loads(json.dumps(rec.status()))
             st.update(connected=bool(th.connected), error=th.error)
-            server("POST", "/api/acars/app/live", {"status": st}, timeout=6)
+            live = server("POST", "/api/acars/app/live", {"status": st}, timeout=6) or {}
             state.update(server_ok=True, server_error=None)
+            have = (((state.get("hello") or {}).get("booking") or {}).get("uplinks") or [{}])[-1].get("id")
+            if live.get("uplinks_last") and live["uplinks_last"] != have:
+                refresh_hello()          # 1.4.2: a new loadsheet edition or OFF/IN report for the company printer
             if rec.start_t and not rec.complete and (time.time() - state.get("last_checkpoint", 0) > 60 or rec.phase != state.get("checkpoint_phase")):
                 record = snapshot(rec)
                 server("POST", "/api/acars/app/checkpoint", {"record": record, "requested_at": (state.get("booking") or {}).get("requested_at"),
@@ -607,7 +610,7 @@ def api_state():
                     "draft": state.get("draft"), "result": state.get("result"), "resumable": resumable, "saved": saved_info,
                     "suggested_source": sug, "suggested_why": why, "detected_sims": state.get("detected_sims") or [],
                     "auth_needed": bool(state.get("auth_needed")), "signed_in_as": load_config().get("pilot"),
-                    "unread": unread(), "compact": state.get("compact"), "native": bool(state.get("native")), "tray": bool(state.get("tray")),
+                    "unread": unread(), "printer": printer_summary(), "compact": state.get("compact"), "native": bool(state.get("native")), "tray": bool(state.get("tray")),
                     "win_cmd": state.get("win_cmd"), "window_restarts": state.get("window_restarts", 0),
                     "practice": bool(state.get("practice")), "debriefs": state.get("debriefs") or [],
                     "update": update_info(), "whats_new": whats_new(), "start_reminder": state.get("start_reminder"), "pending_send": state.get("pending_send")})
@@ -1018,6 +1021,121 @@ def uplinks():
 
 def unread():
     return max(0, uplinks() - state.get("acked", 0))
+
+
+# ---------------------------------------------------------------- 1.4.2: the company ACARS printer
+# Everything PAC sends to the flight deck in one list: loadsheet editions and OFF/IN reports the website keeps with the
+# booking (for every pilot, Hoppie or not) plus the company and weather messages received during the flight. The app's
+# Printer panel and the X-Plane banner script (PAC_ACARS_Banner.lua, over 127.0.0.1) both read it.
+IMPORTANT_WORDS = ("LOADSHEET", "STAND", "GATE", "REROUTE", "RE-ROUTE", "DIVERT", "RETURN TO", "HOLD AT", "AOG", "CANCEL")
+
+
+def uplink_important(text):
+    t = str(text or "").upper()
+    return any(w in t for w in IMPORTANT_WORDS)
+
+
+def printer_items():
+    """Newest first, at most 40."""
+    items = []
+    bk = (state.get("hello") or {}).get("booking") or {}
+    for u in bk.get("uplinks") or []:
+        items.append({"id": str(u.get("id")), "at": u.get("at") or 0, "kind": u.get("kind") or "company",
+                      "from": u.get("from") or "PAC", "title": u.get("title") or "", "text": u.get("text") or "",
+                      "important": bool(u.get("important"))})
+    rec = state.get("rec")
+    if rec and not getattr(rec, "practice", False):
+        try:
+            with TimedLock(1.0):
+                msgs = [m for m in rec.messages if m.get("kind") in UPLINK_KINDS]
+        except Busy:
+            msgs = []
+        for m in msgs:
+            txt = str(m.get("text") or "")
+            ops = m.get("kind") == "ul"
+            body = re.sub(r"^PAC OCC\s+", "", txt) if ops else txt
+            frm = "PAC OCC" if txt.startswith("PAC OCC") else ("ATC" if txt.startswith("SAYINTENTIONS") else "PAC OCC" if ops else "WX")
+            items.append({"id": f"m{int((m.get('t') or 0) * 1000)}", "at": m.get("t") or 0, "kind": "ops" if ops else "wx",
+                          "from": frm, "title": "", "text": body, "important": uplink_important(txt)})
+    items.sort(key=lambda u: u["at"], reverse=True)
+    items = items[:40]
+    seen = set(load_config().get("printer_seen") or [])
+    for u in items:
+        u["z"] = time.strftime("%H%MZ", time.gmtime(u["at"])) if u["at"] else ""
+        u["read"] = u["id"] in seen
+    return items
+
+
+def printer_summary():
+    """For the window's poll: a key that changes whenever the printer does, so the panel only fetches when needed."""
+    if not E["features"].get("printer"):
+        return None
+    items = printer_items()
+    return {"key": "|".join(f"{u['id']}{'r' if u['read'] else ''}" for u in items),
+            "unread": sum(1 for u in items if not u["read"]), "xplane_banner": XP_BANNER_DIR.is_dir()}
+
+
+# the X-Plane banner files the installer keeps with the app, for installing by hand
+XP_BANNER_DIR = (Path(sys.executable).parent / "X-Plane banner") if FROZEN else (Path(__file__).parent / "xplane")
+
+
+@ui.post("/api/printer/xplane")
+def api_printer_xplane():
+    """Opens the folder with the X-Plane banner script and its install steps."""
+    if not XP_BANNER_DIR.is_dir():
+        return jsonify({"error": "The X-Plane banner files aren't here. Reinstall PAC ACARS 1.4.2 or later."}), 404
+    try:
+        os.startfile(str(XP_BANNER_DIR))  # type: ignore[attr-defined]  (Windows)
+    except Exception as e:
+        return jsonify({"error": f"Couldn't open the folder: {e}"}), 500
+    return jsonify({"ok": True})
+
+
+def printer_mark_read(ids=None):
+    """Marks the given printer items (all when None) as read. Kept in settings, so a restart doesn't ring them again."""
+    ids = [u["id"] for u in printer_items()] if ids is None else [str(i) for i in ids]
+    cfg = load_config()
+    seen = [i for i in (cfg.get("printer_seen") or []) if i not in ids] + ids
+    cfg["printer_seen"] = seen[-120:]
+    save_config(cfg)
+
+
+def _local_cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@ui.get("/api/printer")
+def api_printer():
+    """The company ACARS printer as JSON (the app window). Read-only."""
+    items = printer_items()
+    return _local_cors(jsonify({"flight": ((state.get("hello") or {}).get("booking") or {}).get("flight_number"), "items": items,
+                                "unread": sum(1 for u in items if not u["read"]),
+                                "important_unread": sum(1 for u in items if not u["read"] and u["important"])}))
+
+
+@ui.get("/api/printer.txt")
+def api_printer_txt():
+    """The same feed as plain text for the X-Plane banner script (FlyWithLua has no JSON reader). One block per item:
+    a header line '@@ id|important|read|time|from|title' then the message text. Newest first, at most 20."""
+    clean = lambda s: str(s or "").replace("|", "/").replace("\r", "").replace("\n", " ")
+    out = []
+    for u in printer_items()[:20]:
+        body = str(u["text"] or "").replace("\r", "").replace("\n@@", "\n @@")
+        out.append(f"@@ {clean(u['id'])}|{int(u['important'])}|{int(u['read'])}|{u['z']}|{clean(u['from'])}|{clean(u['title'])}\n{body}")
+    resp = ui.response_class("\n".join(out) + ("\n" if out else ""), mimetype="text/plain")
+    return _local_cors(resp)
+
+
+@ui.post("/api/printer/read")
+def api_printer_read():
+    """Marks printer items read: {"ids": [...]} or everything when no ids are given. The banner script sends ?id=."""
+    ids = (request.get_json(silent=True) or {}).get("ids")
+    if ids is None and request.args.get("id"):
+        ids = [request.args["id"]]
+    printer_mark_read(ids)
+    return _local_cors(jsonify({"ok": True}))
 
 
 @ui.post("/api/login")
