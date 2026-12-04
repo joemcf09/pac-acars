@@ -70,15 +70,15 @@ KEYS = [
     ("pharma", ("pharma", "vaccine", "insulin", "biologic", "clinical", "medical consumables")),
     ("fire", ("fire retardant", "firefighting")),
     ("automotive", ("automotive", "engine control", "wiring")),
-    ("aog", ("aog", "engine", "aircraft spares", "aircraft spare", "landing gear", "avionics", "engine change")),
-    ("semis", ("wafer", "semiconductor", "fab")),
+    ("aog", ("aog", "spare engine", "aircraft engine", "aircraft spares", "aircraft spare", "landing gear", "avionics", "engine change")),
+    ("semis", ("wafer", "semiconductor", "chip fab")),
     ("electronics", ("consumer electronics", "electronic", "smartphone", "satellite phones")),
     ("ecommerce", ("e-commerce", "online orders", "peak-season")), ("mail", ("mail",)), ("express", ("express", "parcel", "courier", "documents")),
     ("flowers", ("flower", "rose", "carnation")), ("seafood", ("seafood", "salmon", "fish", "lobster", "shrimp")),
-    ("wine", ("beaujolais", "wine")), ("produce", ("produce", "fruit", "cherries", "asparagus", "avocado", "blueberr", "vegetable", "meat and dairy")),
-    ("energy", ("oil and gas", "wellhead", "drilling", "transformer", "turbine", "power")), ("mining", ("mining", "tyre", "tire")),
+    ("wine", ("beaujolais", "wine")), ("produce", ("produce", "fruit", "cherries", "asparagus", "avocado", "blueberry", "blueberries", "vegetable", "meat and dairy")),
+    ("energy", ("oil and gas", "wellhead", "drilling", "transformer", "turbine", "power plant", "power generation")), ("mining", ("mining", "tyre", "tire")),
     ("helicopter", ("helicopter",)), ("batteries", ("lithium-ion batteries", "lithium ion batteries", "battery packs")),
-    ("valuables", ("bullion", "banknote", "gold", "diamond", "jewelry", "precious metal")), ("livestock", ("cattle", "heifer", "sheep", "goat", "chick", "bee")), ("zoo", ("rhino", "zoo", "tortoise", "wildlife")),
+    ("valuables", ("bullion", "banknote", "gold", "diamond", "jewelry", "precious metal")), ("livestock", ("cattle", "heifer", "sheep", "goat", "chick", "honeybee", "bee")), ("zoo", ("rhino", "zoo", "tortoise", "wildlife")),
     ("tour", ("stage, lighting", "touring", "tour's")),
     ("showcars", ("show car",)),
     ("fashion", ("garment", "luxury", "retail", "apparel")), ("racehorses", ("racehorse", "live animals", "thoroughbred", "horse", "equine")),
@@ -133,6 +133,8 @@ HANDLING = {
     "ELI": "LITHIUM BATTERIES IN EQUIPMENT (SECTION II). HANDLE WITH CARE.",
     "MAL": "MAIL. KEEP IN SECURE AREA. HAND TO POSTAL OPERATOR ONLY.",
     "COU": "COURIER. PRIORITY BREAKDOWN ON ARRIVAL.",
+    "LHO": "LIVING HUMAN ORGAN. LOAD LAST, OFFLOAD FIRST. MEDICAL TEAM ACCOMPANIES. DO NOT X-RAY.",
+    "RXG": "EXPLOSIVES 1.4G. CARGO AIRCRAFT ONLY. KEEP AWAY FROM HEAT. SEE NOTOC.",
 }
 
 FAKE_NAMES = ["A. RAMIREZ", "D. MBEKI", "L. JOHANSSON", "H. TANAKA", "P. O'BRIEN", "M. ROSSI", "S. KAPOOR", "C. NGUYEN", "F. HADDAD",
@@ -140,9 +142,14 @@ FAKE_NAMES = ["A. RAMIREZ", "D. MBEKI", "L. JOHANSSON", "H. TANAKA", "P. O'BRIEN
 
 
 def sector_for(text):
+    import cargo_themes
+    from dispatch import keyword_hit
+    g = cargo_themes.goods(text)
+    if g:
+        return g[4]                      # a themed mission's own item: its sector is written down
     t = (text or "").lower()
     for key, words in KEYS:
-        if any(w in t for w in words):
+        if any(keyword_hit(w, t) for w in words):
             return key
     return "general"
 
@@ -161,11 +168,15 @@ def add(d):
     dcity, dctry = place(de)
     owhere, dwhere = {oreg, "c:" + octry}, {dreg, "c:" + dctry}
     scen = d.get("scenario") or ""
-    ms = SCENARIO.get(scen) or sector_for(f"{d.get('cargo', '')} {d.get('mission_title', '')}")
+    import cargo_themes
+    th = cargo_themes.by_key(d.get("theme"))
+    ms = (th or {}).get("sector") or SCENARIO.get(scen) or sector_for(f"{d.get('cargo', '')} {d.get('mission_title', '')}")
     if scen.startswith("challenge_") and ms not in ("pharma", "humanitarian", "mining", "energy", "polar"):
         ms = "resupply"
     cat = d.get("category") or ""
-    if cat == "Humanitarian" and ms not in ("nutrition", "fire", "pharma"):
+    if th:
+        pass                             # a themed mission's customer is written down: the category doesn't override it
+    elif cat == "Humanitarian" and ms not in ("nutrition", "fire", "pharma"):
         ms = "humanitarian"
     elif cat == "Medical" and ms not in ("plasma", "isotope"):
         ms = "pharma"
@@ -374,6 +385,8 @@ GOODS = [
     (("show car",), "8703.80", "MOTOR CARS, ELECTRIC, FOR EXHIBITION", "CLIMATE-CONTROLLED CAR CRATES, BATTERY ISOLATED", 120),
     (("garments",), "6204.43", "GARMENTS, WOMEN'S DRESSES", "GARMENTS ON HANGERS IN WARDROBE BOXES", 80),
     (("luxury",), "4202.21", "HANDBAGS AND LEATHER GOODS", "SEALED CARTONS, TAMPER TAPE", 150),
+    (("apparel inputs",), "6217.10", "CUT GARMENT PANELS, TRIMS AND PACKAGING FOR ASSEMBLY", "CARTONS ON PALLETS", 95),
+    (("textiles and fabric",), "5208.52", "WOVEN COTTON FABRICS AND TRIMS", "ROLLS AND CARTONS ON PALLETS", 220),
     (("retail stock",), "6109.10", "COTTON T-SHIRTS AND RETAIL STOCK", "CARTONS ON PALLETS", 200),
     (("live animals",), "0102.29", "LIVE ANIMALS", "IATA LAR-COMPLIANT CONTAINERS / STALLS", 250),
     (("lithium ion batteries",), "8507.60", "LITHIUM-ION ACCUMULATORS", "UN-SPECIFICATION FIBERBOARD BOXES", 450),
@@ -416,9 +429,14 @@ SCREEN = [("AVI", "VCK", "VISUAL CHECK OF CONTAINERS (LIVE ANIMALS EXEMPT FROM X
 
 
 def _goods(contents):
+    import cargo_themes
+    from dispatch import keyword_hit
+    g = cargo_themes.goods(contents)
+    if g:
+        return g[:4]
     t = (contents or "").lower()
     for keys, hs, desc, pack, dens in GOODS:
-        if any(k in t for k in keys):
+        if any(keyword_hit(k, t) for k in keys):
             return hs, desc, pack, dens
     return GENERAL_GOODS
 
