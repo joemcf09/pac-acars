@@ -351,20 +351,13 @@ URGENT = {
 # fmt: on
 
 
-def theme(m):
-    """The theme of a mission (job board or urgent request), or None."""
-    m = m or {}
-    if m.get("urgent_kind") in URGENT:
-        return URGENT[m["urgent_kind"]]
-    if m.get("job_type") in JOB:
-        return JOB[m["job_type"]]
-    return None
-
-
 def theme_key(m):
+    """"job:Circus", "urgent:AOG", "short:hatching_eggs"... or None for a mission without a written theme."""
     m = m or {}
     if m.get("urgent_kind") in URGENT:
         return "urgent:" + m["urgent_kind"]
+    if m.get("short_heavy") and m.get("scenario") in SHORT:
+        return "short:" + m["scenario"]
     if m.get("job_type") in JOB:
         return "job:" + m["job_type"]
     return None
@@ -374,7 +367,12 @@ def by_key(key):
     if not key:
         return None
     kind, _, name = key.partition(":")
-    return (URGENT if kind == "urgent" else JOB if kind == "job" else {}).get(name)
+    return {"urgent": URGENT, "job": JOB, "short": SHORT}.get(kind, {}).get(name)
+
+
+def theme(m):
+    """The theme of a mission (job board, urgent request, short regional widebody story), or None."""
+    return by_key(theme_key(m))
 
 
 def pool(t):
@@ -382,7 +380,329 @@ def pool(t):
     return [(it[0], list(it[1]), it[2]) + ((it[3],) if it[3] else ()) for it in t["items"]]
 
 
-GOODS = {it[0]: (it[4], it[5], it[6], it[7], t["sector"]) for table in (JOB, URGENT) for t in table.values() for it in t["items"]}
+
+
+# ---------------------------------------------------------------- the short regional widebody stories (short_heavy_jobs)
+SHORT = {
+    "factory": {"sector": "general", "items": [
+        ("Crated generator components", ["HEA"], None, None, "8503.00", "PARTS OF ELECTRIC GENERATORS", "NUMBERED WOODEN CRATES", 450),
+        ("Production-line spares", ["GEN"], None, None, "8487.90", "MACHINERY SPARE PARTS", "CRATES", 350)]},
+    "maintenance": {"sector": "aog", "items": [
+        ("Engine modules in transport cradles", ["HEA"], None, None, "8411.91", "PARTS OF TURBOJETS: ENGINE MODULES", "TRANSPORT CRADLES, COVERED", 400),
+        ("Maintenance tooling cases", ["GEN"], None, None, "8205.59", "AIRCRAFT MAINTENANCE TOOLING", "ATA 300 CASES", 300),
+        ("Maintenance spares", ["GEN"], None, None, "8803.30", "PARTS OF AIRPLANES", "WOODEN CRATES", 250)]},
+    "power": {"sector": "energy", "items": [
+        ("Crated switchgear and electrical components", ["HEA"], None, None, "8535.29", "SWITCHGEAR AND ELECTRICAL COMPONENTS", "CRATES", 450),
+        ("Power cable on drums", ["HEA"], None, None, "8544.60", "MEDIUM-VOLTAGE POWER CABLE", "STEEL DRUMS", 900),
+        ("Line repair equipment", ["GEN"], None, None, "8425.39", "LINE REPAIR TOOLS AND WINCHES", "CRATES", 400)]},
+    "machinery": {"sector": "general", "items": [
+        ("Crated machinery subassemblies", ["HEA"], None, None, "8479.90", "PARTS OF MACHINERY: SUBASSEMBLIES", "SEAWORTHY CRATES, SKIDDED", 400),
+        ("Industrial spares", ["GEN"], None, None, "8487.90", "MACHINERY SPARE PARTS", "CRATES", 350)]},
+    "sort_overflow": {"sector": "express", "items": [
+        ("Sorted express parcels in containers", ["COU"], None, None, "9999.00", "CONSOLIDATION AS PER ATTACHED MANIFEST", "PARCELS IN CONTAINERS", 160)]},
+    "road_closed": {"sector": "general", "items": [
+        ("Palletized truckload freight", ["GEN"], None, None, "9999.00", "CONSUMER GOODS AS PER ATTACHED INVOICES", "SHRINK-WRAPPED PALLETS", 250),
+        ("Packaged food and groceries", ["EAT"], None, None, "2106.90", "PACKAGED FOODSTUFFS", "CARTONS ON PALLETS", 350)]},
+    "port_bridge": {"sector": "general", "items": [
+        ("Urgent container freight, unpacked from the ship", ["GEN"], None, None, "9999.00", "CONSOLIDATED FREIGHT AS PER ATTACHED INVOICES", "PALLETS AND CRATES", 250)]},
+    "car_plant": {"sector": "automotive", "items": [
+        ("Car seats in sequenced racks", ["GEN"], None, None, "9401.20", "SEATS FOR MOTOR VEHICLES", "RETURNABLE SEQUENCED RACKS", 150),
+        ("Dashboard modules in sequenced racks", ["GEN"], None, None, "8708.29", "BODY PARTS: INSTRUMENT PANELS", "RETURNABLE SEQUENCED RACKS", 140),
+        ("Wiring looms", ["GEN"], None, None, "8544.30", "WIRING HARNESSES FOR VEHICLES", "STILLAGES", 300)]},
+    "store_opening": {"sector": "fashion", "items": [
+        ("Retail stock for a store opening", ["GEN"], None, None, "6109.10", "CLOTHING AND RETAIL STOCK", "CARTONS ON PALLETS", 180),
+        ("Shop fittings and display units", ["GEN"], None, None, "9403.60", "SHOP FITTINGS AND DISPLAY FURNITURE", "CRATES", 150)]},
+    "brewery": {"sector": "general", "items": [
+        ("Stainless fermentation tanks", ["BIG"], None, None, "7309.00", "STAINLESS STEEL FERMENTATION TANKS", "ON SKIDS, BLANKED AND WRAPPED", 60),
+        ("Brewery fittings and valves", ["GEN"], None, None, "8481.80", "VALVES AND FITTINGS", "CRATES", 400)]},
+    "xmas_trees": {"sector": "produce", "items": [
+        ("Fresh-cut Christmas trees, netted", ["PER"], None, None, "0604.20", "CHRISTMAS TREES, FRESH CUT", "NETTED, BULK ON PALLETS", 180)]},
+    "xmas_market": {"sector": "general", "items": [
+        ("Christmas market stalls, flat-packed", ["BIG"], None, None, "9406.10", "PREFABRICATED WOODEN MARKET STALLS", "FLAT-PACKED ON PALLETS", 250),
+        ("Crafts and glass decorations", ["GEN"], None, None, "9505.10", "CHRISTMAS DECORATIONS AND CRAFTS", "CARTONS ON PALLETS", 120)]},
+    "black_friday": {"sector": "electronics", "items": [
+        ("Consumer electronics restock", ["ELI", "VAL"], "rli", None, "8528.72", "TELEVISIONS AND CONSUMER ELECTRONICS", "RETAIL CARTONS ON PALLETS", 170),
+        ("Toys and games restock", ["GEN"], None, None, "9503.00", "TOYS AND GAMES", "CARTONS ON PALLETS", 140)]},
+    "toy_drive": {"sector": "humanitarian", "items": [
+        ("Donated toys and gifts", ["GEN"], None, None, "9503.00", "DONATED TOYS (NO COMMERCIAL VALUE)", "GAYLORD BOXES ON PALLETS", 120)]},
+    "lunar_flowers": {"sector": "flowers", "items": [
+        ("Peach blossom branches", ["PEF", "PER", "COL"], None, None, "0604.20", "CUT BRANCHES WITH FLOWER BUDS", "VENTILATED BOXES", 100),
+        ("Potted orchids and kumquat trees", ["PEF", "PER"], None, None, "0602.90", "LIVE PLANTS IN POTS", "PLANT TROLLEYS, WRAPPED", 150)]},
+    "ramadan_dates": {"sector": "produce", "items": [
+        ("Premium dates", ["EAT"], None, None, "0804.10", "DATES, FRESH OR DRIED", "GIFT CARTONS ON PALLETS", 500),
+        ("Sweets and maamoul", ["EAT"], None, None, "1905.31", "SWEET BISCUITS AND PASTRIES", "CARTONS ON PALLETS", 350)]},
+    "snowmaking": {"sector": "general", "items": [
+        ("Snow guns and fan guns", ["BIG"], None, None, "8424.89", "SNOWMAKING MACHINES", "CRATES", 250),
+        ("Snowmaking pumps and compressors", ["HEA"], None, None, "8414.80", "AIR COMPRESSORS AND PUMPS", "SKID-MOUNTED, STRAPPED", 700)]},
+    "harvest_grapes": {"sector": "general", "items": [
+        ("Pneumatic grape presses", ["BIG"], None, None, "8435.10", "PRESSES FOR WINE MAKING", "ON SKIDS", 200),
+        ("Harvest bins", ["GEN"], None, None, "3923.10", "PLASTIC HARVEST BINS", "NESTED ON PALLETS", 120)]},
+    "salmon_season": {"sector": "seafood", "items": [
+        ("Fresh salmon on ice", ["PES", "PER", "COL"], "ice", None, "0302.13", "FRESH PACIFIC SALMON, CHILLED", "INSULATED FISH TOTES WITH GEL ICE / DRY ICE", 450)]},
+    "hotel_restock": {"sector": "resupply", "items": [
+        ("Chilled and frozen food for resorts", ["PER", "EAT", "COL"], "ice", None, "0202.30", "CHILLED AND FROZEN FOODSTUFFS", "INSULATED PALLETS", 450),
+        ("Linens and hotel supplies", ["GEN"], None, None, "6302.31", "BED AND BATH LINEN, HOTEL SUPPLIES", "CARTONS ON PALLETS", 200)]},
+    "banknotes": {"sector": "valuables", "items": [
+        ("Banknotes in sealed cages, under escort", ["VAL"], None, None, "4907.00", "BANKNOTES", "SEALED CAGES UNDER ESCORT", 700)]},
+    "exhibition": {"sector": "art", "items": [
+        ("Sculptures and paintings in shock-logged crates", ["VAL", "CRT"], None, None, "9701.10", "WORKS OF ART ON LOAN (TOURING EXHIBITION)", "CLIMATE-CONTROLLED CRATES WITH SHOCK LOGGERS", 150),
+        ("Climate-controlled display cases", ["GEN"], None, None, "9403.20", "MUSEUM DISPLAY CASES", "CRATES", 200)]},
+    "hatching_eggs": {"sector": "livestock", "items": [
+        ("Hatching eggs in ventilated trays", ["HEG"], None, None, "0407.11", "FERTILIZED EGGS FOR INCUBATION (HATCHING EGGS)", "VENTILATED TRAYS IN EGG TROLLEYS", 330)]},
+    "concert_rig": {"sector": "tour", "items": [
+        ("Stage lighting rig in road cases", ["GEN"], None, None, "9405.42", "STAGE LIGHTING AND TOURING EQUIPMENT", "ROAD CASES ON WHEELS", 220),
+        ("PA system: line arrays and amplifiers", ["GEN"], None, None, "8518.22", "LOUDSPEAKERS AND AMPLIFIERS", "ROAD CASES ON WHEELS", 260),
+        ("Stage set, video wall panels and backline", ["ELI"], None, None, "8528.59", "LED VIDEO PANELS AND MUSICAL INSTRUMENTS", "ROAD CASES ON WHEELS", 240)]},
+    "film_kit": {"sector": "tour", "items": [
+        ("Camera packages and lenses in flight cases", ["VAL", "ELI"], None, 2, "8525.89", "DIGITAL CINEMA CAMERAS AND LENSES", "FLIGHT CASES", 200),
+        ("Film lighting and grip equipment", ["GEN"], None, None, "9405.42", "FILM LIGHTING AND GRIP EQUIPMENT", "ROAD CASES AND CARTS", 240)]},
+    "wind_gearbox": {"sector": "energy", "items": [
+        ("Wind turbine gearbox", ["HEA", "BIG"], None, 1, "8483.40", "GEARBOX FOR WIND TURBINE", "STEEL SKID, SEA-FASTENED", 1500),
+        ("Main bearings and turbine spares", ["HEA"], None, None, "8482.10", "BEARINGS FOR WIND TURBINES", "CRATES", 900)]},
+    "f1_kit": {"sector": "tour", "items": [
+        ("Pit wall, garage and paddock equipment", ["GEN"], None, None, "9406.90", "GARAGE PANELS, PIT EQUIPMENT", "FLIGHT CASES ON PALLETS", 200),
+        ("Tyres, drained fuel cells and car spares", ["GEN"], None, None, "4011.10", "RACING TYRES AND CAR SPARES", "TYRE RACKS AND CASES", 300)]},
+    "telecom": {"sector": "electronics", "items": [
+        ("Cell tower sections", ["BIG", "HEA"], None, None, "7308.20", "STEEL TOWER SECTIONS", "BUNDLES ON SPREADERS", 500),
+        ("Antennas and radio units", ["GEN"], None, None, "8517.71", "ANTENNAS AND RADIO EQUIPMENT", "CRATES", 200),
+        ("Tower backup batteries (wet, acid)", ["GEN"], "acid", None, "8507.20", "LEAD-ACID ACCUMULATORS", "UN-SPECIFICATION CRATES", 900)]},
+}
+
+
+# ---------------------------------------------------------------- who ships and who receives, where the sector list doesn't fit
+# Same shape as companies.py: (name, places). Places are airports (ICAO), countries, regions (@EU...) or "*". "{city}" is
+# the airport's city. A theme's own list replaces the sector's for that side of the waybill.
+_NY, _LON, _PAR = ("KJFK", "KLGA", "KEWR"), ("EGLL", "EGKK", "EGSS", "EGLC", "EGGW"), ("LFPG", "LFPO")
+_VENUES = [("{city} Fairgrounds", ("US", "CA")), ("{city} Showground", ("GB", "IE", "AU", "NZ")), ("{city} Arena", ("*",)),
+           ("{city} Exhibition Centre", ("*",)), ("{city} Civic Center", ("US",))]
+_GP = [("Albert Park Circuit", ("YMML",)), ("Shanghai International Circuit", ("ZSPD", "ZSSS")), ("Suzuka Circuit", ("RJGG", "RJBB")),
+       ("Bahrain International Circuit", ("OBBI",)), ("Jeddah Corniche Circuit", ("OEJN",)), ("Miami International Autodrome", ("KMIA", "KFLL")),
+       ("Circuit de Barcelona-Catalunya", ("LEBL",)), ("Circuit Gilles Villeneuve", ("CYUL",)), ("Red Bull Ring", ("LOWG", "LOWW")),
+       ("Silverstone Circuit", ("EGSS", "EGBB", "EGLL")), ("Hungaroring", ("LHBP",)), ("Circuit de Spa-Francorchamps", ("EBLG",)),
+       ("Circuit Zandvoort", ("EHAM",)), ("Autodromo Nazionale Monza", ("LIMC", "LIML")), ("Baku City Circuit", ("UBBB",)),
+       ("Marina Bay Street Circuit", ("WSSS",)), ("Circuit of the Americas", ("KAUS",)), ("Autódromo Hermanos Rodríguez", ("MMMX",)),
+       ("Autódromo José Carlos Pace (Interlagos)", ("SBGR", "SBSP")), ("Las Vegas Strip Circuit", ("KLAS",)), ("Lusail International Circuit", ("OTHH",)),
+       ("Yas Marina Circuit", ("OMAA",)), ("Indianapolis Motor Speedway", ("KIND",)), ("Charlotte Motor Speedway", ("KCLT",)),
+       ("Sepang International Circuit", ("WMKK",)), ("Race circuit paddock, {city}", ("*",))]
+_TEAMS_F1 = [("Scuderia Ferrari", ("IT", "*")), ("Mercedes-AMG Petronas F1 Team", ("GB", "*")), ("Oracle Red Bull Racing", ("GB", "*")),
+             ("McLaren F1 Team", ("GB", "*")), ("Aston Martin Aramco F1 Team", ("GB", "*")), ("Formula One Management", ("GB", "*"))]
+_HOSP = [("{city} General Hospital", ("US", "CA")), ("{city} University Hospital", ("*",)), ("Regional medical center, {city}", ("*",))]
+_PLANT = [("Plant maintenance team, {city}", ("*",)), ("Industrial park receiving, {city}", ("*",))]
+_UTILITY = [("Con Edison", _NY), ("Pacific Gas and Electric", ("KSFO", "KOAK", "KSJC", "KSMF")), ("Southern California Edison", ("KLAX", "KONT", "KBUR")),
+            ("Florida Power & Light", ("KMIA", "KFLL", "KRSW")), ("Duke Energy", ("KCLT", "KRDU", "KCVG", "KGSO")), ("Georgia Power", ("KATL", "KSAV")),
+            ("ComEd", ("KORD", "KMDW")), ("Oncor", ("KDFW", "KDAL")), ("CenterPoint Energy", ("KIAH", "KHOU")), ("Xcel Energy", ("KDEN", "KMSP")),
+            ("Hydro-Québec", ("CYUL", "CYQB")), ("Hydro One", ("CYYZ", "CYOW")), ("UK Power Networks", _LON), ("Enedis", ("FR",)), ("E.ON", ("DE",)),
+            ("Enel", ("IT",)), ("Iberdrola", ("ES",)), ("Electric utility, {city}", ("*",))]
+
+COMPANIES = {
+    "job:Circus": {
+        "shippers": [("Ringling Bros. and Barnum & Bailey", ("US",)), ("Big Apple Circus", ("US",)), ("Cirque du Soleil", ("CA", "US", "*")),
+                     ("Circus Knie", ("CH",)), ("Circus Krone", ("DE", "AT")), ("Circus Roncalli", ("DE", "AT")), ("Moscow State Circus", ("GB", "IE", "@EU")),
+                     ("Zippos Circus", ("GB",)), ("Cirque Pinder", ("FR",)), ("Great Moscow Circus", ("AU", "NZ"))],
+        "consignees": _VENUES},
+    "job:Rodeo": {
+        "shippers": [("Professional Bull Riders (PBR)", ("US", "BR", "AU")), ("Frontier Rodeo Company", ("US",)), ("Calgary Stampede", ("CA",)),
+                     ("Professional Rodeo Cowboys Association stock contractor", ("US",)), ("Rodeo stock contractor, {city}", ("*",))],
+        "consignees": [("Calgary Stampede", ("CYYC",)), ("Cheyenne Frontier Days", ("KCYS",)), ("National Western Stock Show", ("KDEN",)),
+                       ("Houston Livestock Show and Rodeo", ("KIAH", "KHOU")), ("Fort Worth Stock Show & Rodeo", ("KDFW", "KAFW")),
+                       ("Barretos Rodeo (Festa do Peão)", ("SBRP", "SBGR"))] + _VENUES},
+    "job:Motorsport": {"shippers": _TEAMS_F1, "consignees": _GP},
+    "short:f1_kit": {"shippers": _TEAMS_F1, "consignees": _GP},
+    "urgent:Racing": {"shippers": _TEAMS_F1 + [("Team Penske", ("US",)), ("Hendrick Motorsports", ("US",))], "consignees": _GP},
+    "job:Film": {
+        "shippers": [("Panavision", ("US", "GB", "*")), ("ARRI Rental", ("DE", "GB", "US")), ("Keslow Camera", ("US",)), ("Cinelease", ("US",))],
+        "consignees": [("Trilith Studios", ("KATL",)), ("Pinewood Studios", _LON), ("Warner Bros. Studios Leavesden", _LON),
+                       ("Pinewood Toronto Studios", ("CYYZ",)), ("Film production unit base, {city}", ("*",))]},
+    "job:Olympics": {
+        "shippers": [("Olympic Broadcasting Services", ("ES", "CH", "*")), ("NBC Sports", ("US",)), ("BBC Sport", ("GB",)), ("NEP Group", ("US", "GB", "AU", "*"))],
+        "consignees": [("International Broadcast Centre, {city}", ("*",))]},
+    "job:Golf": {
+        "shippers": [("PGA Tour", ("US", "CA")), ("DP World Tour", ("GB", "AE", "@EU", "*")), ("LPGA", ("US",))],
+        "consignees": [("Augusta National Golf Club", ("KAGS",)), ("Pebble Beach Golf Links", ("KMRY",)), ("TPC Sawgrass", ("KJAX",)),
+                       ("Tournament operations, {city} golf course", ("*",))]},
+    "job:Tennis": {
+        "shippers": [("ATP Tour", ("GB", "US", "*")), ("WTA", ("US", "*")), ("International Tennis Federation", ("GB", "*"))],
+        "consignees": [("USTA Billie Jean King National Tennis Center", _NY), ("All England Lawn Tennis Club", _LON), ("Roland-Garros (FFT)", _PAR),
+                       ("Melbourne Park (Tennis Australia)", ("YMML",)), ("Indian Wells Tennis Garden", ("KPSP",)), ("Tournament office, {city} tennis center", ("*",))]},
+    "job:Cycling": {
+        "shippers": [("UAE Team Emirates", ("AE", "*")), ("Team Visma–Lease a Bike", ("NL", "*")), ("INEOS Grenadiers", ("GB", "*")),
+                     ("Soudal Quick-Step", ("BE", "*")), ("Lidl-Trek", ("US", "DE", "*"))],
+        "consignees": [("Amaury Sport Organisation (A.S.O.), {city} stage start", ("FR",)), ("RCS Sport, {city} stage start", ("IT",)),
+                       ("Unipublic, {city} stage start", ("ES",)), ("Stage race organiser, {city}", ("*",))]},
+    "job:Esports": {
+        "shippers": [("Riot Games", ("US", "*")), ("ESL FACEIT Group", ("DE", "GB", "*")), ("Blizzard Entertainment", ("US",))],
+        "consignees": [("{city} Arena", ("*",)), ("{city} Convention Center", ("US", "CA"))]},
+    "job:Expo": {
+        "shippers": [("Exhibitor freight consolidated by Freeman", ("US", "CA")), ("Exhibitor freight consolidated by GES", ("US", "GB", "AE")),
+                     ("Exhibitor freight consolidated by Kuehne+Nagel Fairs & Events", ("*",))],
+        "consignees": [("Las Vegas Convention Center", ("KLAS",)), ("Javits Center", _NY), ("McCormick Place", ("KORD", "KMDW")), ("Messe Frankfurt", ("EDDF",)),
+                       ("Messe München", ("EDDM",)), ("ExCeL London", _LON), ("Fira Barcelona", ("LEBL",)), ("Dubai World Trade Centre", ("OMDB", "OMDW")),
+                       ("{city} Convention Center", ("US", "CA")), ("{city} Exhibition Centre", ("*",))]},
+    "job:Fashion": {
+        "consignees": [("New York Fashion Week show producer", _NY), ("British Fashion Council (London Fashion Week)", _LON),
+                       ("Fédération de la Haute Couture et de la Mode", _PAR), ("Camera Nazionale della Moda Italiana", ("LIMC", "LIML")),
+                       ("Fashion week show venue, {city}", ("*",))]},
+    "job:Violins": {
+        "shippers": [("London Symphony Orchestra", ("*",)), ("Berliner Philharmoniker", ("*",)), ("Vienna Philharmonic", ("*",)),
+                     ("New York Philharmonic", ("*",)), ("Chicago Symphony Orchestra", ("*",)), ("Royal Concertgebouw Orchestra", ("*",))],
+        "consignees": [("Carnegie Hall", _NY), ("Walt Disney Concert Hall", ("KLAX", "KBUR")), ("Symphony Center", ("KORD", "KMDW")), ("Royal Albert Hall", _LON),
+                       ("Philharmonie de Paris", _PAR), ("Elbphilharmonie", ("EDDH",)), ("Musikverein", ("LOWW",)), ("Suntory Hall", ("RJTT", "RJAA")),
+                       ("Sydney Opera House", ("YSSY",)), ("{city} concert hall", ("*",))]},
+    "job:Fossils": {
+        "shippers": [("Natural History Museum, London", _LON), ("Smithsonian National Museum of Natural History", ("KIAD", "KDCA")),
+                     ("American Museum of Natural History", _NY), ("Field Museum", ("KORD", "KMDW")), ("Royal Tyrrell Museum", ("CYYC",)),
+                     ("Museum für Naturkunde", ("EDDB",)), ("Natural history museum, {city}", ("*",))],
+        "consignees": [("Natural History Museum, London", _LON), ("American Museum of Natural History", _NY), ("Field Museum", ("KORD", "KMDW")),
+                       ("Natural History Museum of Los Angeles County", ("KLAX", "KBUR")), ("Museum of Natural Sciences, {city}", ("*",))]},
+    "job:Organ": {
+        "shippers": [("Rieger Orgelbau", ("AT", "*")), ("Orgelbau Klais", ("DE", "*")), ("Harrison & Harrison", ("GB",)), ("Casavant Frères", ("CA",)),
+                     ("C.B. Fisk", ("US",)), ("Orgues Létourneau", ("CA",))],
+        "consignees": [("{city} Cathedral", ("*",))]},
+    "job:Coins": {
+        "shippers": [("United States Mint", ("KPHL", "KDEN", "US")), ("Royal Canadian Mint", ("CA",)), ("The Royal Mint", ("GB",)), ("Monnaie de Paris", ("FR",)),
+                     ("Royal Australian Mint", ("AU",)), ("The Perth Mint", ("AU",)), ("South African Mint", ("ZA",)), ("Casa de Moneda de México", ("MX",)),
+                     ("Bayerisches Hauptmünzamt", ("DE",)), ("State mint, {city}", ("*",))],
+        "consignees": [("Central bank currency vault, {city}", ("*",))]},
+    "job:Diplomatic": {
+        "shippers": [("US Department of State Diplomatic Pouch and Mail", ("US",)), ("Foreign, Commonwealth & Development Office", ("GB",)),
+                     ("Auswärtiges Amt", ("DE",)), ("Ministère de l'Europe et des Affaires étrangères", ("FR",)), ("Global Affairs Canada", ("CA",)),
+                     ("Ministry of Foreign Affairs diplomatic courier service", ("*",))],
+        "consignees": [("Diplomatic mission, {city}", ("*",))]},
+    "job:Supercar": {"consignees": [("H.R. Owen", _LON), ("Ferrari of Beverly Hills", ("KLAX", "KBUR")), ("Manhattan Motorcars", _NY),
+                                    ("Al Tayer Motors", ("OMDB", "OMDW")), ("Exotic car dealership, {city}", ("*",))]},
+    "job:Classic": {
+        "shippers": [("RM Sotheby's", ("US", "CA", "GB", "*")), ("Bonhams", ("GB", "US")), ("Gooding Christie's", ("US",)), ("Classic car collection, {city}", ("*",))]},
+    "job:Turbine": {"consignees": [("Ørsted", ("DK", "GB")), ("NextEra Energy Resources", ("US",)), ("Iberdrola Renovables", ("ES",)), ("RWE Renewables", ("DE",)),
+                                   ("EDF Renewables", ("FR",)), ("Wind farm site office, {city}", ("*",))]},
+    "short:wind_gearbox": {"consignees": [("Ørsted", ("DK", "GB")), ("NextEra Energy Resources", ("US",)), ("Iberdrola Renovables", ("ES",)),
+                                          ("RWE Renewables", ("DE",)), ("Wind farm site office, {city}", ("*",))]},
+    "job:Solar": {
+        "shippers": [("First Solar", ("US",)), ("Canadian Solar", ("CA", "CN")), ("JinkoSolar", ("CN",)), ("LONGi Green Energy", ("CN",)),
+                     ("SMA Solar Technology", ("DE",)), ("Solar module distributor, {city}", ("*",))],
+        "consignees": [("NextEra Energy Resources", ("US",)), ("Enel Green Power", ("IT", "@SA")), ("Masdar", ("AE",)), ("Solar farm construction site, {city}", ("*",))]},
+    "job:Rail": {
+        "shippers": [("Siemens Mobility", ("DE", "*")), ("Alstom", ("FR", "*")), ("Stadler Rail", ("CH",)), ("Hitachi Rail", ("JP", "IT", "GB")),
+                     ("CRRC", ("CN",)), ("Wabtec", ("US",))],
+        "consignees": [("MTA New York City Transit", _NY), ("Transport for London", _LON), ("RATP", _PAR), ("BVG Berlin", ("EDDB",)), ("MTR Corporation", ("VHHH",)),
+                       ("SMRT Trains", ("WSSS",)), ("Chicago Transit Authority", ("KORD", "KMDW")), ("WMATA", ("KIAD", "KDCA")), ("Metro operator, {city}", ("*",))]},
+    "job:Yacht": {
+        "shippers": [("North Sails", ("US", "NZ", "*")), ("Emirates Team New Zealand", ("NZ",)), ("INEOS Britannia", ("GB",)), ("Racing yacht team, {city}", ("*",))],
+        "consignees": [("Regatta village, {city}", ("*",)), ("{city} Yacht Club", ("*",))]},
+    "job:Bridge": {
+        "shippers": [("Mabey Bridge", ("GB", "*")), ("Acrow Bridge", ("US", "*")), ("Nucor", ("US",)), ("ArcelorMittal", ("LU", "@EU", "*"))],
+        "consignees": [("State Department of Transportation, {city} district", ("US",)), ("Highways authority, {city}", ("*",))]},
+    "job:Telescope": {
+        "shippers": [("Richard F. Caris Mirror Lab (University of Arizona)", ("KTUS",)), ("Safran Reosc", ("FR",)), ("Schott", ("DE",)), ("Corning", ("US",)), ("Optics manufacturer, {city}", ("*",))],
+        "consignees": [("Mauna Kea Observatories", ("PHTO", "PHKO")), ("European Southern Observatory (Paranal)", ("SCFA",)),
+                       ("Vera C. Rubin Observatory (Cerro Pachón)", ("SCSE",)), ("Roque de los Muchachos Observatory", ("GCLA",)),
+                       ("Teide Observatory", ("GCXO", "GCTS")), ("Southern African Large Telescope", ("FACT",)), ("Kitt Peak National Observatory", ("KTUS",)),
+                       ("Siding Spring Observatory", ("YSDU",)), ("Observatory, {city}", ("*",))]},
+    "job:Aerospace": {
+        "shippers": [("Spirit AeroSystems", ("KICT", "US")), ("Leonardo Aerostrutture", ("LIBG", "LIRN", "IT")), ("Kawasaki Heavy Industries", ("JP",)),
+                     ("Mitsubishi Heavy Industries", ("JP",)), ("Airbus Hamburg", ("EDHI", "EDDH")), ("Airbus Saint-Nazaire", ("LFRS",)),
+                     ("Aerostructures plant, {city}", ("*",))],
+        "consignees": [("Boeing Everett Factory", ("KPAE",)), ("Boeing South Carolina", ("KCHS",)), ("Airbus Toulouse final assembly", ("LFBO",)),
+                       ("Airbus Hamburg final assembly", ("EDHI", "EDDH")), ("Airbus Mobile final assembly", ("KMOB",)), ("Airbus Tianjin final assembly", ("ZBTJ",)),
+                       ("Airbus Canada (Mirabel)", ("CYMX",)), ("Embraer São José dos Campos", ("SBSJ",)), ("Aircraft assembly line, {city}", ("*",))]},
+    "job:Robots": {
+        "shippers": [("Symbotic", ("US",)), ("Locus Robotics", ("US",)), ("AutoStore", ("NO", "*")), ("Ocado Technology", ("GB",)), ("Geek+", ("CN", "*"))],
+        "consignees": [("Amazon fulfillment center {city}", ("US", "DE", "GB", "JP", "CA")), ("Walmart distribution center, {city}", ("US",)),
+                       ("Automated warehouse, {city}", ("*",))]},
+    "job:Recall": {"consignees": [("Dealer parts distribution center, {city}", ("*",))]},
+    "job:Launch": {"shippers": [("Sony Interactive Entertainment", ("JP", "US", "*")), ("Nintendo", ("JP", "*")), ("Microsoft Xbox", ("US", "*"))]},
+    "job:Books": {
+        "shippers": [("Penguin Random House", ("US", "GB", "*")), ("HarperCollins", ("US", "GB")), ("Hachette Book Group", ("US", "FR")), ("Bloomsbury", ("GB",)),
+                     ("Simon & Schuster", ("US",))],
+        "consignees": [("Ingram Content Group", ("US",)), ("Amazon fulfillment center {city}", ("US", "GB", "DE", "CA")), ("Gardners Books", ("GB",)),
+                       ("Book distribution center, {city}", ("*",))]},
+    "job:Newspapers": {
+        "shippers": [("Resolute Forest Products", ("CA", "US")), ("Norske Skog", ("NO", "*")), ("UPM Communication Papers", ("FI", "DE")),
+                     ("Stora Enso", ("FI", "SE"))],
+        "consignees": [("Newspaper printing plant, {city}", ("*",))]},
+    "job:Uniforms": {
+        "shippers": [("Cintas", ("US",)), ("Safran Cabin", ("FR", "US")), ("Collins Aerospace (galley equipment)", ("US", "DE")), ("Jamco", ("JP",)), ("Uniform and cabin supplier, {city}", ("*",))],
+        "consignees": [("Airline launch team, {city}", ("*",))]},
+    "job:Chocolate": {
+        "shippers": [("Lindt & Sprüngli", ("CH", "US", "DE")), ("Barry Callebaut", ("BE", "CH", "*")), ("Ferrero", ("IT", "DE")), ("Godiva", ("BE",)),
+                     ("Neuhaus", ("BE",)), ("Hershey", ("US",)), ("Mars Wrigley", ("US", "GB"))]},
+    "job:Cheese": {
+        "shippers": [("Consorzio del Formaggio Parmigiano Reggiano", ("IT",)), ("Lactalis", ("FR", "IT")), ("Emmi", ("CH",)), ("FrieslandCampina", ("NL",)),
+                     ("Arla Foods", ("DK", "SE", "GB")), ("Tillamook County Creamery Association", ("US",)), ("Cabot Creamery", ("US",)),
+                     ("Saputo", ("CA",)), ("Fonterra", ("NZ",)), ("Cheese exporter, {city}", ("*",))]},
+    "job:Truffles": {
+        "shippers": [("Urbani Tartufi", ("IT", "US")), ("Sabatino Tartufi", ("IT", "US")), ("Tartufi Morra", ("IT",)), ("Plantin", ("FR",)), ("Truffle Hill", ("AU",)), ("Truffle merchant, {city}", ("*",))],
+        "consignees": [("Fine-food importer, {city}", ("*",))]},
+    "job:Wine": {"consignees": [("Christie's Wine", _NY + _LON + ("VHHH",)), ("Sotheby's Wine", _NY + _LON + ("VHHH",)), ("Zachys", _NY),
+                                ("Acker Wines", _NY + ("VHHH",)), ("Baghera Wines", ("LSGG",)), ("Wine auction house, {city}", ("*",))]},
+    "job:MRI": {"shippers": [("Siemens Healthineers", ("DE", "US", "*")), ("GE HealthCare", ("US", "*")), ("Philips Healthcare", ("NL", "US")),
+                             ("Canon Medical Systems", ("JP",))], "consignees": _HOSP},
+    "job:Organs": {"shippers": [("Organ procurement organization, {city}", ("*",))], "consignees": [("Transplant center, {city}", ("*",))]},
+    "job:Ventilators": {"shippers": [("Philips Respironics", ("US", "NL")), ("Medtronic", ("US", "IE", "*")), ("ResMed", ("AU", "US", "SG")),
+                                     ("Drägerwerk", ("DE",)), ("Hamilton Medical", ("CH",))], "consignees": _HOSP},
+    "job:Vaccine2": {"shippers": [("Zoetis", ("US", "*")), ("Boehringer Ingelheim Animal Health", ("DE", "FR")), ("MSD Animal Health", ("US", "NL")),
+                                  ("Ceva Santé Animale", ("FR",))], "consignees": [("State veterinary service, {city}", ("*",))]},
+    "job:Dialysis": {"shippers": [("Fresenius Medical Care", ("DE", "US", "*")), ("Baxter", ("US",)), ("B. Braun", ("DE",))],
+                     "consignees": [("DaVita", ("US",)), ("Dialysis clinic network, {city}", ("*",))]},
+    "job:Election": {"shippers": [("UNDP electoral assistance", ("*",)), ("International Foundation for Electoral Systems (IFES)", ("US", "*"))],
+                     "consignees": [("National electoral commission, {city}", ("*",))]},
+    "job:Search": {"shippers": [("USAID Urban Search and Rescue (Fairfax County)", ("US",)), ("UK International Search and Rescue", ("GB",)),
+                                ("I.S.A.R. Germany", ("DE",)), ("Urban search and rescue team, {city}", ("*",))],
+                   "consignees": [("Emergency operations center, {city}", ("*",))]},
+    "urgent:Rescue": {"shippers": [("USAID Urban Search and Rescue (Fairfax County)", ("US",)), ("UK International Search and Rescue", ("GB",)),
+                                   ("I.S.A.R. Germany", ("DE",)), ("Urban search and rescue team, {city}", ("*",))],
+                      "consignees": [("Emergency operations center, {city}", ("*",))]},
+    "job:Dogs": {"shippers": [("Sled-dog kennel, {city}", ("*",))],
+                 "consignees": [("Iditarod Trail Committee", ("PANC", "PAOM")), ("Yukon Quest", ("CYXY", "PAFA")), ("Finnmarksløpet", ("ENAT",)),
+                                ("Sled-dog race organiser, {city}", ("*",))]},
+    "job:Bees": {"shippers": [("Olivarez Honey Bees", ("US",)), ("Koehnen & Sons", ("US",)), ("Arataki Honey", ("NZ",)), ("Apiary, {city}", ("*",))],
+                 "consignees": [("Blue Diamond Growers", ("US",)), ("Orchard pollination contractor, {city}", ("*",))]},
+    "job:Dolphins": {"consignees": [("SeaWorld Orlando", ("KMCO",)), ("SeaWorld San Diego", ("KSAN",)), ("Georgia Aquarium", ("KATL",)),
+                                    ("Marine sanctuary, {city}", ("*",))]},
+    "job:Penguins": {"consignees": [("Georgia Aquarium", ("KATL",)), ("Monterey Bay Aquarium", ("KMRY", "KSJC")), ("SEA LIFE London Aquarium", _LON),
+                                    ("Oceanogràfic Valencia", ("LEVC",)), ("{city} Aquarium", ("*",))]},
+    "job:Teamkit": {"consignees": [("Team stadium equipment staff, {city}", ("*",))]},
+    "urgent:Sports": {"consignees": [("Team stadium equipment staff, {city}", ("*",))]},
+    "urgent:Data": {"shippers": [("Dell Technologies", ("US", "IE", "MY", "*")), ("Hewlett Packard Enterprise", ("US",)), ("Supermicro", ("US", "TW", "NL")),
+                                 ("Lenovo", ("CN", "HU"))],
+                    "consignees": [("Equinix {city} data center", ("*",)), ("Digital Realty, {city}", ("US", "GB", "NL", "SG"))]},
+    "urgent:Marine": {"shippers": [("Wärtsilä", ("FI", "*")), ("MAN Energy Solutions", ("DE", "*")), ("ABB Turbocharging", ("CH", "*"))],
+                      "consignees": [("Ship's agent, port of {city}", ("*",))]},
+    "urgent:Power": {"consignees": _UTILITY},
+    "short:power": {"consignees": _UTILITY},
+    "urgent:Medical": {"consignees": _HOSP},
+    "short:factory": {"consignees": _PLANT},
+    "short:machinery": {"consignees": _PLANT},
+    "short:brewery": {"shippers": [("Paul Mueller Company", ("US",)), ("JV Northwest", ("US",)), ("Krones", ("DE",)), ("GEA Brewery Systems", ("DE", "*"))],
+                      "consignees": [("Craft brewery, {city}", ("*",))]},
+    "short:xmas_trees": {"shippers": [("Holiday Tree Farms", ("US",)), ("Noble Mountain Tree Farm", ("US",)), ("Christmas tree grower, {city}", ("*",))],
+                         "consignees": [("Home Depot", ("US",)), ("Lowe's", ("US", "CA")), ("Christmas tree market, {city}", ("*",))]},
+    "short:xmas_market": {"shippers": [("Market stallholders' cooperative, {city}", ("*",))], "consignees": [("{city} Christmas market", ("*",))]},
+    "short:toy_drive": {"shippers": [("Toys for Tots (US Marine Corps Reserve)", ("US",)), ("The Salvation Army", ("*",))],
+                        "consignees": [("The Salvation Army, {city}", ("*",)), ("Toy drive warehouse, {city}", ("*",))]},
+    "short:ramadan_dates": {"shippers": [("Bateel", ("AE", "SA")), ("Al Barakah Dates", ("AE",)), ("Date packing house, {city}", ("*",))]},
+    "short:snowmaking": {"shippers": [("TechnoAlpin", ("IT", "AT", "*")), ("DemacLenko", ("IT",)), ("SMI Snowmakers", ("US",)), ("HKD Snowmakers", ("US",))],
+                         "consignees": [("Vail Resorts", ("US",)), ("Compagnie des Alpes", ("FR",)), ("Ski resort operations, {city}", ("*",))]},
+    "short:harvest_grapes": {"shippers": [("Della Toffola", ("IT", "*")), ("Bucher Vaslin", ("FR", "US")), ("Scharfenberger", ("DE",))],
+                             "consignees": [("Winery cooperative, {city}", ("*",))]},
+    "short:hotel_restock": {"consignees": [("Resort receiving, {city}", ("*",))]},
+    "short:banknotes": {"shippers": [("Bureau of Engraving and Printing", ("KIAD", "KDCA", "KDFW", "KAFW", "US")), ("Crane Currency", ("US",)),
+                                     ("De La Rue", ("GB",)), ("Giesecke+Devrient Currency Technology", ("DE",)), ("Banknote printer, {city}", ("*",))]},
+    "short:hatching_eggs": {"shippers": [("Aviagen", ("US", "GB")), ("Cobb-Vantress", ("US",)), ("Hy-Line International", ("US",)), ("Hendrix Genetics", ("NL", "*"))],
+                            "consignees": [("Tyson Foods hatchery", ("US",)), ("Pilgrim's Pride hatchery", ("US",)), ("Poultry hatchery, {city}", ("*",))]},
+    "short:film_kit": {"shippers": [("Panavision", ("US", "GB", "*")), ("ARRI Rental", ("DE", "GB", "US"))],
+                       "consignees": [("Film production unit base, {city}", ("*",))]},
+    "short:telecom": {"shippers": [("Ericsson", ("SE", "US", "*")), ("Nokia", ("FI", "US", "*")), ("Samsung Networks", ("KR", "US"))],
+                      "consignees": [("Verizon", ("US",)), ("AT&T", ("US",)), ("Vodafone", ("GB", "DE", "IT", "ES")), ("Mobile network operator, {city}", ("*",))]},
+    "short:maintenance": {"consignees": [("Line maintenance station {city}", ("*",))]},
+}
+
+
+def companies_for(key, side):
+    """A theme's own shippers or consignees ("shippers" / "consignees"), or None to use the sector's."""
+    return (COMPANIES.get(key) or {}).get(side)
+
+
+GOODS = {it[0]: (it[4], it[5], it[6], it[7], t["sector"]) for table in (JOB, URGENT, SHORT) for t in table.values() for it in t["items"]}
 
 
 def goods(contents):

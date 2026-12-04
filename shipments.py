@@ -135,6 +135,7 @@ HANDLING = {
     "COU": "COURIER. PRIORITY BREAKDOWN ON ARRIVAL.",
     "LHO": "LIVING HUMAN ORGAN. LOAD LAST, OFFLOAD FIRST. MEDICAL TEAM ACCOMPANIES. DO NOT X-RAY.",
     "RXG": "EXPLOSIVES 1.4G. CARGO AIRCRAFT ONLY. KEEP AWAY FROM HEAT. SEE NOTOC.",
+    "HEG": "HATCHING EGGS. KEEP +15 TO +20 C. NO JOLTS, DO NOT STACK ABOVE MARKED HEIGHT. LOAD LAST, OFFLOAD FIRST.",
 }
 
 FAKE_NAMES = ["A. RAMIREZ", "D. MBEKI", "L. JOHANSSON", "H. TANAKA", "P. O'BRIEN", "M. ROSSI", "S. KAPOOR", "C. NGUYEN", "F. HADDAD",
@@ -206,13 +207,21 @@ def add(d):
         elif sec in ONE_CUSTOMER and sec in customer:
             shipper, consignee = customer[sec]
         else:
-            shipper = companies.pick(companies.SHIPPERS, sec, octry, oreg, rng, used_shippers, ocity, o)
+            ship_table, cons_table = companies.SHIPPERS, companies.CONSIGNEES
+            if th:                       # a theme's own businesses: circuses ship circuses, observatories receive mirrors
+                own_s = cargo_themes.companies_for(d.get("theme"), "shippers")
+                own_c = cargo_themes.companies_for(d.get("theme"), "consignees")
+                if own_s:
+                    ship_table = {**companies.SHIPPERS, sec: own_s}
+                if own_c:
+                    cons_table = {**companies.CONSIGNEES, sec: own_c}
+            shipper = companies.pick(ship_table, sec, octry, oreg, rng, used_shippers, ocity, o)
             if sec == "express":         # an express network flies its own freight: the same company receives it
                 consignee = companies.express_consignee(shipper, dcity, bool(octry and dctry and octry != dctry))
             else:
-                consignee = companies.pick(companies.CONSIGNEES, sec, dctry, dreg, rng, (), dcity, de)
+                consignee = companies.pick(cons_table, sec, dctry, dreg, rng, (), dcity, de)
                 if consignee == shipper and sec not in ("mail", "ecommerce", "automotive", "semis", "zoo", "valuables"):
-                    consignee = companies.pick(companies.CONSIGNEES, sec, dctry, dreg, rng, (shipper,), dcity, de)
+                    consignee = companies.pick(cons_table, sec, dctry, dreg, rng, (shipper,), dcity, de)
             customer[sec] = (shipper, consignee)
         used_shippers.add(shipper)
         fwd = companies.forwarder(sec, rng, (oreg, dreg))
@@ -416,7 +425,7 @@ RATE = {"AOG": (9.5, 16.0, "S"), "CRITICAL": (11.0, 18.0, "S"), "EMERGENCY": (3.
         "OUTSIZE": (4.5, 7.2, "Q"), "DANGEROUS GOODS": (5.0, 7.8, "S"), "PRIORITY": (3.6, 5.4, "Q")}
 DEFAULT_RATE = (2.6, 4.2, "Q")
 
-TEMPS = [("PIL", "+2 C TO +8 C (ACTIVE CONTROL)"), ("PES", "0 C TO +4 C (CHILLED)"),
+TEMPS = [("HEG", "+15 C TO +20 C (HATCHING EGGS)"), ("PIL", "+2 C TO +8 C (ACTIVE CONTROL)"), ("PES", "0 C TO +4 C (CHILLED)"),
          ("PEF", "+1 C TO +4 C (PRE-COOLED)"), ("COL", "+2 C TO +8 C"), ("CRT", "+15 C TO +25 C"), ("AVI", "+10 C TO +24 C HOLD, VENTILATED")]
 
 # who screens what: real methods in the electronic consignment security declaration (e-CSD)

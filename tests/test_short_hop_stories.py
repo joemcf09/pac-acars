@@ -29,7 +29,10 @@ check("but not in July", "xmas_trees" not in keys_for("2027-07-05", "KBOS"))
 check("Christmas markets only in Europe", "xmas_market" in keys_for("2026-12-05", "EDDM") and "xmas_market" not in keys_for("2026-12-05", "KBOS"))
 check("salmon season in Alaska in summer", "salmon_season" in keys_for("2027-07-05", "PANC") and "salmon_season" not in keys_for("2027-07-05", "EDDM"))
 check("Lunar New Year blossoms in Asia", "lunar_flowers" in keys_for("2027-02-01", "VHHH") and "lunar_flowers" not in keys_for("2027-02-01", "KJFK"))
-check("year-round stories appear everywhere", {"sort_overflow", "banknotes", "concert_rig"} <= keys_for("2027-05-05", "LIMC"))
+check("year-round stories appear everywhere", {"sort_overflow", "concert_rig"} <= keys_for("2027-05-05", "LIMC"))
+check("banknotes only go to a central bank's city", "banknotes" in keys_for("2027-05-05", "LIRF") and "banknotes" not in keys_for("2027-05-05", "LIMC"))
+check("the clinical trial story is gone (a few boxes never fill a widebody)", not any(s["key"] == "clinical_trial" for s in S.SCENARIOS))
+check("a store opening isn't a full widebody", max(dict((s["key"], s) for s in S.SCENARIOS)["store_opening"]["lbs"]) <= 50000)
 
 for day, dest in (("2026-12-03", "KBOS"), ("2027-05-10", "EDDF"), ("2027-02-01", "VHHH")):
     rng, counts, got = random.Random(day), {}, []

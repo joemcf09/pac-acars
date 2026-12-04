@@ -297,7 +297,7 @@ function lsFocus(root, pos) {
   const row = root.querySelector(`tr[data-pos="${CSS.escape(pos)}"]`);
   if (row) { const box = row.closest(".ls-table-wrap"); if (box) box.scrollTop = row.offsetTop - box.clientHeight / 2; }
 }
-const LS_CLASS = p => p.dg ? "dg" : p.shc.some(c => ["PER", "PIL", "COL", "PES", "PEF", "CRT", "EAT"].includes(c)) ? "cool" : p.shc.includes("VAL") ? "val" : p.shc.some(c => ["AOG", "HEA", "BIG"].includes(c)) ? "heavy" : p.shc.some(c => ["AVI", "LHO"].includes(c)) ? "avi" : "gen";
+const LS_CLASS = p => p.dg ? "dg" : p.shc.some(c => ["PER", "PIL", "COL", "PES", "PEF", "CRT", "EAT"].includes(c)) ? "cool" : p.shc.includes("VAL") ? "val" : p.shc.some(c => ["AOG", "HEA", "BIG"].includes(c)) ? "heavy" : p.shc.some(c => ["AVI", "LHO", "HEG"].includes(c)) ? "avi" : "gen";
 function deckRow(list, byPos, cap, label, positionLimits = {}) {
   return `<div class="ls-deck-row"><span class="ls-deck-label">${label}</span><div class="ls-cells">${list.map(pos => {
     const p = byPos[pos], limit = Math.min(cap, Number(positionLimits[pos]) || cap);
@@ -460,7 +460,7 @@ const cf1 = v => Number(v || 0).toLocaleString("en-US", { minimumFractionDigits:
 const CF_SHC = { GEN: "General cargo", HUM: "Human remains", PER: "Perishable", PIL: "Pharmaceuticals", COL: "Cool goods", PES: "Fish and seafood", PEF: "Flowers",
   ICE: "Dry ice", AVI: "Live animals", VAL: "Valuable cargo", AOG: "Aircraft on ground (parts)", HEA: "Heavy cargo (150 kg or more per piece)", BIG: "Outsize cargo",
   RLI: "Lithium-ion batteries", RCM: "Corrosive", RNG: "Non-flammable gas", RFL: "Flammable liquid", RMD: "Miscellaneous dangerous goods", CAO: "Cargo aircraft only",
-  EAT: "Foodstuffs", CRT: "Controlled room temperature", LHO: "Living human organs", RXG: "Explosives 1.4G", RRY: "Radioactive material", MAL: "Mail", XPS: "Express", ELI: "Lithium-ion batteries in equipment", ELM: "Lithium metal batteries in equipment",
+  EAT: "Foodstuffs", CRT: "Controlled room temperature", LHO: "Living human organs", HEG: "Hatching eggs", RXG: "Explosives 1.4G", RRY: "Radioactive material", MAL: "Mail", XPS: "Express", ELI: "Lithium-ion batteries in equipment", ELM: "Lithium metal batteries in equipment",
   SPX: "Special handling", FRO: "Frozen goods", PEM: "Meat", HUM_: "" };
 const cfDims = a => a.dims.map(g => `${g.n} X ${g.l} X ${g.w} X ${g.h} CM`).join("\n");
 function cfAwb(ls, s) {
