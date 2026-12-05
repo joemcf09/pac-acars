@@ -1,6 +1,16 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.4.3 (December 2026)
+---------------------
+Fixed: the X-Plane banner no longer makes the sim stutter
+- With the PAC banner installed, X-Plane paused for about half a second
+  every 3 seconds while the banner checked for new messages. The banner now
+  checks in the background, so the sim never waits for it.
+- PAC ACARS also answers the banner instantly, even while it's busy
+  reading the sim.
+- Installing this update refreshes the banner script in X-Plane by itself.
+
 1.4.2 (December 2026)
 ---------------------
 New: the company printer

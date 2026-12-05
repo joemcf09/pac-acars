@@ -38,6 +38,15 @@ c = client.ui.test_client()
 out = {}
 p = c.get('/api/printer'); out['json'] = p.get_json(); out['cors'] = p.headers.get('Access-Control-Allow-Origin')
 out['txt'] = c.get('/api/printer.txt').get_data(as_text=True)
+import threading
+held = threading.Event(); release = threading.Event()
+def hold():
+    with client.lock():
+        held.set(); release.wait(3)
+threading.Thread(target=hold, daemon=True).start(); held.wait(2)
+t0 = time.time(); busy_txt = c.get('/api/printer.txt').get_data(as_text=True); out['busy_s'] = time.time() - t0
+release.set()
+out['busy_same'] = busy_txt == out['txt']
 out['state1'] = client.printer_summary()
 c.post('/api/printer/read?id=1764799000000-0')
 out['after_one'] = c.get('/api/printer').get_json()
@@ -70,6 +79,8 @@ check("all three are unread to start with", o["json"]["unread"] == 3 and o["json
 check("the local feed answers the banner script (CORS)", o["cors"] == "*")
 
 print("Plain-text feed for the X-Plane banner")
+check("it answers at once even while the tracker is busy (no freeze in the sim)", o["busy_s"] < 0.2, round(o["busy_s"], 3))
+check("and still lists the flight's messages from the last answer", o["busy_same"])
 txt = o["txt"]
 check("one header line per item with id, important, read, time, sender and title",
       "@@ 1764799000000-0|1|0|2156Z|PACLD|LOADSHEET FINAL EDNO 1\nLOADSHEET FINAL 1412 EDNO 1" in txt, txt)
@@ -86,22 +97,50 @@ check("read marks are kept in settings, so a restart doesn't ring them again", l
 
 print("X-Plane banner script")
 lua = (CLIENT / "xplane" / "PAC_ACARS_Banner.lua").read_text(encoding="utf-8")
-check("it reads PAC ACARS on this PC only", "http://127.0.0.1:5070/api/printer.txt" in lua
-      and lua.count("http://") == lua.count("http://127.0.0.1:5070"))
-check("it never holds X-Plane up waiting for an answer", "http.TIMEOUT = 0.3" in lua)
+check("it reads PAC ACARS on this PC only", 'HOST, PORT = "127.0.0.1", 5070' in lua and "http://" not in lua.split("-- Install")[1])
+check("it never makes X-Plane wait (1.4.2 froze the sim every 3 seconds)", "socket.http" not in lua and "c:settimeout(0)" in lua
+      and "socket.select(nil, { r.conn }, 0)" in lua and 'do_every_frame("pac_banner_frame()")' in lua)
 check("banners only important unread messages, with the chime", "it.important and not it.read and not shown[it.id]" in lua
       and "play_sound(chime)" in lua and (CLIENT / "xplane" / "pac_chime.wav").stat().st_size > 1000)
 try:
     import lupa   # optional: runs the script against a fake X-Plane when lupa is installed
     L = lupa.LuaRuntime(unpack_returned_tuples=True)
-    calls = []
-    L.globals().py_req = lambda url, body=None: (calls.append((url, body)) or (txt, 200))
+    sent = []
+    reply = ("HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n" + txt)
+    L.globals().py_sent = lambda data: sent.append(data)
+    L.globals().py_reply = reply
     L.execute(r'''
-package.preload["socket.http"] = function() return { request = function(u, b) return py_req(u, b) end } end
+-- a non-blocking socket: connect is "in progress", it becomes writable a frame later, and the answer arrives in
+-- small pieces over several frames before the server closes the connection
+waits = 0
+package.preload["socket"] = function()
+  local S = {}
+  function S.tcp()
+    local c = { pos = 1, frames = 0 }
+    function c:settimeout(t) self.t = t end
+    function c:connect(h, p) self.h, self.p = h, p; return nil, "timeout" end
+    function c:send(d) py_sent(d); self.req = d; return #d end
+    function c:receive(n)
+      if self.t ~= 0 then waits = waits + 1 end
+      if self.req and self.req:match("^POST") then return nil, "closed", "HTTP/1.0 200 OK\r\n\r\n{}" end
+      self.frames = self.frames + 1
+      if self.frames % 2 == 1 then return nil, "timeout", "" end
+      local piece = py_reply:sub(self.pos, self.pos + 40)
+      self.pos = self.pos + 41
+      if self.pos > #py_reply then return nil, "closed", piece end
+      return nil, "timeout", piece
+    end
+    function c:close() self.closed = true end
+    return c
+  end
+  function S.select(r, w, t) if t ~= 0 then waits = waits + 1 end; return {}, w end
+  return S
+end
 SCREEN_WIDTH, SCREEN_HIGHT, SCRIPT_DIRECTORY = 1920, 1080, "/nonexistent/"
 draws, cbs = {}, {}
 function logMsg() end
 function do_often(s) cbs.often = s end
+function do_every_frame(s) cbs.frame = s end
 function do_every_draw(s) cbs.draw = s end
 function do_on_mouse_click(s) cbs.click = s end
 function add_macro() end
@@ -119,14 +158,26 @@ imgui = { TextUnformatted = function(t) wtext = t end }
     g = L.globals()
     for _ in range(3):
         L.execute(g.cbs.often)
-    L.execute(g.cbs.draw)
-    shown = list(g.draws.values())
-    check("in a fake X-Plane the banner shows the newest important message", "ARRIVAL KJFK STAND 7B, HANDLING READY" in shown, shown)
+    frames = 0
+    while frames < 400:
+        L.execute(g.cbs.frame)
+        frames += 1
+        L.execute("draws = {}")
+        L.execute(g.cbs.draw)
+        if "ARRIVAL KJFK STAND 7B, HANDLING READY" in list(g.draws.values()):
+            break
+    check("in a fake X-Plane the banner shows the newest important message, read a little each frame",
+          "ARRIVAL KJFK STAND 7B, HANDLING READY" in list(g.draws.values()) and frames > 10, frames)
+    check("it asks over plain HTTP for the printer feed", sent and sent[0].startswith("GET /api/printer.txt HTTP/1.0"), sent[:1])
+    check("no network call ever waits", g.waits == 0, g.waits)
     g.MOUSE_X, g.MOUSE_Y, g.MOUSE_STATUS = 960, 1080 - 90, "down"
     L.execute(g.cbs.click)
     L.execute("pac_banner_window()")
+    for _ in range(6):
+        L.execute(g.cbs.frame)
     check("clicking it opens the whole message and marks it read in PAC ACARS",
-          "STAND 7B" in (g.wtext or "") and calls[-1][0].endswith("/api/printer/read?id=m1764800000000") and g.RESUME_MOUSE_CLICK)
+          "STAND 7B" in (g.wtext or "") and sent[-1].startswith("POST /api/printer/read?id=m1764800000000 HTTP/1.0") and g.RESUME_MOUSE_CLICK,
+          sent[-1:])
 except ImportError:
     print("  (lupa not installed: skipped running the script in a fake X-Plane)")
 
@@ -140,9 +191,9 @@ check("a copy and the install steps are kept with the app", 'DestDir: "{app}\\X-
       and (CLIENT / "xplane" / "How to install.txt").exists())
 ui = (CLIENT / "ui.html").read_text(encoding="utf-8")
 check("PAC ACARS has the Company printer panel", 'id="printerCard"' in ui and "function loadPrinter" in ui and "/api/printer/read" in ui)
-check("PAC ACARS is 1.4.2 with its changelog", 'VERSION = "1.4.2"' in (CLIENT / "client.py").read_text(encoding="utf-8")
-      and (CLIENT / "CHANGELOG.txt").read_text(encoding="utf-8").split("\n")[3].startswith("1.4.2 (")
-      and '#define AppVersion "1.4.2"' in iss)
+check("PAC ACARS is 1.4.3 with its changelog", 'VERSION = "1.4.3"' in (CLIENT / "client.py").read_text(encoding="utf-8")
+      and (CLIENT / "CHANGELOG.txt").read_text(encoding="utf-8").split("\n")[3].startswith("1.4.3 (")
+      and '#define AppVersion "1.4.3"' in iss)
 
 print()
 if failures:

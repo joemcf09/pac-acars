@@ -92,7 +92,7 @@ import acars_core  # noqa: E402
 from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # noqa: E402
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
-VERSION = "1.4.2"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
+VERSION = "1.4.3"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = USER_DIR / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
@@ -1035,6 +1035,21 @@ def uplink_important(text):
     return any(w in t for w in IMPORTANT_WORDS)
 
 
+_PRINTER_CACHE = {}
+
+
+def printer_seen():
+    """The read marks, kept in memory and only reread when the settings file changes (no file read per request)."""
+    try:
+        mtime = CONFIG_PATH.stat().st_mtime
+    except OSError:
+        mtime = None
+    if _PRINTER_CACHE.get("seen_mtime") != mtime or "seen" not in _PRINTER_CACHE:
+        _PRINTER_CACHE["seen"] = set(load_config().get("printer_seen") or [])
+        _PRINTER_CACHE["seen_mtime"] = mtime
+    return _PRINTER_CACHE["seen"]
+
+
 def printer_items():
     """Newest first, at most 40."""
     items = []
@@ -1045,11 +1060,14 @@ def printer_items():
                       "important": bool(u.get("important"))})
     rec = state.get("rec")
     if rec and not getattr(rec, "practice", False):
+        # 1.4.3: never wait on the tracker. The X-Plane banner asks every few seconds; a wait here showed up as a
+        # half-second freeze in the sim. If the tracker is busy, use the messages from the last answer.
         try:
-            with TimedLock(1.0):
+            with TimedLock(0.05):
                 msgs = [m for m in rec.messages if m.get("kind") in UPLINK_KINDS]
+            _PRINTER_CACHE["msgs"] = msgs
         except Busy:
-            msgs = []
+            msgs = _PRINTER_CACHE.get("msgs") or []
         for m in msgs:
             txt = str(m.get("text") or "")
             ops = m.get("kind") == "ul"
@@ -1059,7 +1077,7 @@ def printer_items():
                           "from": frm, "title": "", "text": body, "important": uplink_important(txt)})
     items.sort(key=lambda u: u["at"], reverse=True)
     items = items[:40]
-    seen = set(load_config().get("printer_seen") or [])
+    seen = printer_seen()
     for u in items:
         u["z"] = time.strftime("%H%MZ", time.gmtime(u["at"])) if u["at"] else ""
         u["read"] = u["id"] in seen
@@ -1098,6 +1116,7 @@ def printer_mark_read(ids=None):
     seen = [i for i in (cfg.get("printer_seen") or []) if i not in ids] + ids
     cfg["printer_seen"] = seen[-120:]
     save_config(cfg)
+    _PRINTER_CACHE.pop("seen", None)
 
 
 def _local_cors(resp):

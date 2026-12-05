@@ -1,4 +1,4 @@
--- PAC ACARS banner for X-Plane (FlyWithLua NG)                                       PAC ACARS 1.4.2
+-- PAC ACARS banner for X-Plane (FlyWithLua NG)                                       PAC ACARS 1.4.3
 --
 -- Shows important messages from the PAC company ACARS printer at the top of the X-Plane screen, with a chime:
 -- the loadsheet when you start tracking, stand or gate changes, reroutes and diversions. Click the banner to read the
@@ -7,21 +7,25 @@
 -- It only talks to PAC ACARS on this PC (http://127.0.0.1:5070). Nothing is sent anywhere else, and it does nothing
 -- while PAC ACARS isn't running.
 --
+-- X-Plane never waits for it: each check is sent and read a little at a time, a few microseconds per frame, so the
+-- sim never pauses (1.4.2 waited for the answer and froze X-Plane for a moment every 3 seconds).
+--
 -- Install: put this file and pac_chime.wav in  X-Plane\Resources\plugins\FlyWithLua\Scripts\
 -- Turn it off: FlyWithLua > Macros > "PAC ACARS: banner on/off", or delete the file.
 
-local URL   = "http://127.0.0.1:5070/api/printer.txt"
-local READ  = "http://127.0.0.1:5070/api/printer/read?id="
+local HOST, PORT = "127.0.0.1", 5070
+local FEED  = "/api/printer.txt"
+local READ  = "/api/printer/read?id="
 local POLL_S = 3          -- how often to ask PAC ACARS
+local GIVE_UP_S = 2       -- a check that hasn't finished by then is dropped (the next one starts on time)
 local SHOW_S = 25         -- how long a banner stays up if you don't click it
 local W, H  = 560, 54     -- banner size in pixels
 
-local ok_http, http = pcall(require, "socket.http")
-if not ok_http then
+local ok_socket, socket = pcall(require, "socket")
+if not ok_socket or not socket.tcp then
     logMsg("PAC ACARS banner: FlyWithLua's network module isn't available, so the banner can't run.")
     return
 end
-http.TIMEOUT = 0.3        -- PAC ACARS is on this PC: never hold up X-Plane waiting for it
 
 local chime = nil
 if load_WAV_file then
@@ -58,12 +62,58 @@ local function headline(it)
     return t
 end
 
-function pac_banner_poll()
-    if not pac_banner_on then return end
-    tick = tick + 1
-    if tick % POLL_S ~= 0 then return end
-    local body, code = http.request(URL)
-    if code ~= 200 or not body then return end
+-- ---------------------------------------------------------------- talking to PAC ACARS without ever waiting
+-- One request at a time. Every call below uses a zero timeout: it does what it can right now and returns, and the
+-- next frame carries on. Plain HTTP/1.0, so PAC ACARS closes the connection when the answer is complete.
+local queue, req = {}, nil
+
+local function finish(r, ok, body)
+    if r.conn then pcall(function() r.conn:close() end) end
+    req = nil
+    if ok and r.done then r.done(body) end
+end
+
+local function start(r)
+    local c = socket.tcp()
+    c:settimeout(0)
+    local res, err = c:connect(HOST, PORT)
+    if not res and err ~= "timeout" and err ~= "Operation already in progress" then
+        pcall(function() c:close() end)            -- PAC ACARS isn't running: try again at the next check
+        return
+    end
+    r.conn, r.sent, r.buf, r.began = c, false, {}, os.clock()
+    req = r
+end
+
+local function step()
+    if not req then
+        if #queue > 0 then start(table.remove(queue, 1)) end
+        return
+    end
+    local r = req
+    if os.clock() - r.began > GIVE_UP_S then return finish(r, false) end
+    if not r.sent then
+        local _, writable = socket.select(nil, { r.conn }, 0)
+        if not writable or #writable == 0 then return end
+        local n, err = r.conn:send(r.method .. " " .. r.path .. " HTTP/1.0\r\nHost: " .. HOST .. "\r\nContent-Length: 0\r\n\r\n")
+        if not n then return finish(r, false) end
+        r.sent = true
+        return
+    end
+    local data, err, partial = r.conn:receive(8192)
+    local got = data or partial
+    if got and #got > 0 then r.buf[#r.buf + 1] = got end
+    if err == "closed" then
+        local raw = table.concat(r.buf)
+        local code = tonumber(raw:match("^HTTP/%d%.%d (%d%d%d)"))
+        local body = raw:match("\r\n\r\n(.*)$") or ""
+        return finish(r, code == 200, body)
+    elseif err and err ~= "timeout" then
+        return finish(r, false)
+    end
+end
+
+local function on_feed(body)
     last_items = parse(body)
     if banner and os.time() < banner_until then return end
     -- newest first: the newest important message not read yet and not already shown in this X-Plane session
@@ -75,6 +125,17 @@ function pac_banner_poll()
             return
         end
     end
+end
+
+function pac_banner_poll()
+    if not pac_banner_on then return end
+    tick = tick + 1
+    if tick % POLL_S ~= 0 or req or #queue > 0 then return end
+    queue[#queue + 1] = { method = "GET", path = FEED, done = on_feed }
+end
+
+function pac_banner_frame()
+    step()
 end
 
 local function box()
@@ -111,7 +172,7 @@ end
 
 local function open_item(it)
     if not it then return end
-    pcall(http.request, READ .. it.id, "")         -- marked read in PAC ACARS too
+    table.insert(queue, 1, { method = "POST", path = READ .. it.id })   -- marked read in PAC ACARS too
     it.read = true
     wnd_item = it
     if float_wnd_create then
@@ -148,6 +209,7 @@ function pac_banner_set(on)
 end
 
 do_often("pac_banner_poll()")
+do_every_frame("pac_banner_frame()")
 do_every_draw("pac_banner_draw()")
 do_on_mouse_click("pac_banner_click()")
 add_macro("PAC ACARS: banner on/off", "pac_banner_set(true)", "pac_banner_set(false)", "activate")
