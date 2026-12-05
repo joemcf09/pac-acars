@@ -883,7 +883,8 @@ function pacDebrief(p, d = p) {
   if (n(la.float_s) && la.float_s > 8) tips.push(`You floated ${la.float_s} seconds from 50 ft to touchdown. Cross the threshold at Vref + 5 kt and close the thrust by 20 ft.`);
   if (n(la.touchdown_ft) && la.touchdown_ft > 3000) tips.push(`Long landing: ${la.touchdown_ft.toLocaleString()} ft past the threshold. Aim for the touchdown zone markers, 1,000 to 2,000 ft down the runway.`);
   else if (n(la.touchdown_ft) && la.touchdown_ft < 500) tips.push(`Short: you touched down ${la.touchdown_ft.toLocaleString()} ft past the threshold. Keep the aiming point steady until the flare.`);
-  if (n(la.centerline_ft) && Math.abs(la.centerline_ft) > 15) tips.push(`${Math.abs(la.centerline_ft)} ft ${la.centerline_ft > 0 ? 'right' : 'left'} of the centerline. Small rudder inputs in the flare keep you lined up.`);
+  if (la.centerline_outside_runway) tips.push("Recorded position is outside the mapped runway width. Check scenery or landing position before using the centerline reading.");
+  else if (n(la.centerline_ft) && Math.abs(la.centerline_ft) > 15) tips.push(`${Math.abs(la.centerline_ft)} ft ${la.centerline_ft > 0 ? 'right' : 'left'} of the centerline. Small rudder inputs in the flare keep you lined up.`);
   focus.push(...tips);
   if (!tips.length && n(la.touchdown_ft)) good.push(`Touched down in the zone, ${la.touchdown_ft.toLocaleString()} ft past the threshold${n(la.rate_fpm) ? `, at ${la.rate_fpm} fpm` : ''}.`);
   if (n(ta.climb_fpm)) facts.push(`Initial climb averaged ${Math.round(ta.climb_fpm).toLocaleString()} fpm between 50 and 1,000 ft.`);

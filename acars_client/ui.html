@@ -583,7 +583,7 @@ function landingCard(d) {
   const side = ft => ft == null ? "–" : Math.abs(ft) < 1 ? "on centerline" : `${fmt(Math.abs(ft))} ft ${ft > 0 ? "R" : "L"}`;
   return `<div class="lcard"><div><div class="lrate" style="color:${VCOL(d.landing_rate)}">${d.landing_rate ?? "–"}</div><div class="lverdict" style="color:${VCOL(d.landing_rate)}">FPM · ${VERDICT(d.landing_rate)}</div></div>
       <div class="lfacts"><span>G <b>${d.landing_g != null ? Number(d.landing_g).toFixed(2) : "–"}</b></span><span>Runway <b>${esc(la.runway ? `${la.airport} ${la.runway}` : "–")}</b></span>
-        <span>Touchdown <b>${la.touchdown_ft != null ? fmt(la.touchdown_ft) + " ft" : "–"}</b></span><span>Centerline <b>${side(la.centerline_ft)}</b></span>
+        <span>Touchdown <b>${la.touchdown_ft != null ? fmt(la.touchdown_ft) + " ft" : "–"}</b></span><span>Centerline <b>${side(la.centerline_ft)}</b>${la.centerline_outside_runway ? " (check runway map)" : ""}</span>
         <span>Float <b>${la.float_s != null ? la.float_s + " s" : "–"}</b></span><span>Approach <b>${la.stable === true ? "stable" : la.stable === false ? "unstable" : "–"}</b></span>
         ${w.text ? `<span style="grid-column:1/-1">Wind <b>${esc(w.text)}</b>${w.cross_kt != null ? ` · ${w.cross_kt} kt crosswind ${esc(w.cross_from || "")}` : ""}</span>` : ""}
         ${ta.rotate_ias ? `<span style="grid-column:1/-1">Takeoff <b>${esc(ta.runway ? ta.airport + " " + ta.runway : "")}</b> rotate ${ta.rotate_ias} kt · ${ta.rotation_rate}°/s · liftoff ${ta.liftoff_pitch}°</span>` : ""}</div></div>`;
@@ -914,7 +914,7 @@ function debriefHtml(d, big) {
   return `<div class="dbf"><div class="top">${head}
       <span class="pass ${d.ok ? "ok" : "no"}">${d.ok ? "CHECKRIDE STANDARD" : "BELOW STANDARD"}</span><span class="small muted" style="margin-left:auto">Landing ${d.n} · ${esc(d.z || "")}</span></div>
     <div class="facts"><span>Runway <b>${esc(d.runway ? `${d.airport} ${d.runway}` : "–")}</b></span><span>Touchdown <b>${d.touchdown_ft != null ? fmt(d.touchdown_ft) + " ft" : "–"}</b></span>
-      <span>Centerline <b>${side(d.centerline_ft)}</b></span><span>Float <b>${d.float_s != null ? d.float_s + " s" : "–"}</b></span>
+      <span>Centerline <b>${side(d.centerline_ft)}</b>${d.centerline_outside_runway ? " (check runway map)" : ""}</span><span>Float <b>${d.float_s != null ? d.float_s + " s" : "–"}</b></span>
       <span>Approach <b>${d.stable === true ? "stable" : d.stable === false ? "unstable" : "–"}</b></span><span>G <b>${d.g != null ? Number(d.g).toFixed(2) : "–"}</b></span>
       ${d.contact ? `<span>Pitch <b>${d.contact.pitch != null ? Number(d.contact.pitch).toFixed(1) + "°" : "–"}</b></span><span>Bank <b>${d.contact.bank != null ? Math.abs(d.contact.bank).toFixed(1) + "° " + (d.contact.bank < 0 ? "L" : "R") : "–"}</b></span><span>Speed <b>${d.contact.ias != null ? fmt(d.contact.ias) + " kt" : "–"}</b></span>` : ""}</div>
     ${big ? `<ul>${(d.tips || []).map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</div>`;

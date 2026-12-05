@@ -335,7 +335,9 @@ def landing_tips(d, bounces=0):
         tips.append(f"Long landing: {tdz:,} ft past the threshold. Aim for the touchdown zone markers, 1,000 to 2,000 ft down the runway.")
     elif tdz is not None and tdz < 500:
         tips.append(f"Short: you touched down {tdz:,} ft past the threshold. Keep the aiming point steady until the flare.")
-    if cl is not None and abs(cl) > 15:
+    if d.get("centerline_outside_runway"):
+        tips.append("The recorded touchdown is outside the mapped runway width. Check the airport scenery and landing position before using this centerline reading.")
+    elif cl is not None and abs(cl) > 15:
         tips.append(f"{abs(cl)} ft {'right' if cl > 0 else 'left'} of the centerline. Small rudder inputs in the flare keep you lined up, especially in a crosswind.")
     if d.get("stable") is False:
         spread = (app.get("ias_max") or 0) - (app.get("ias_min") or 0)

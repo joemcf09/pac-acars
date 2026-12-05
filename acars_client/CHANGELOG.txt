@@ -1,6 +1,16 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.4.4 (December 2026)
+---------------------
+Fixed: runway centerline readings at NFTF and NZAA
+
+- Updated runway positions to match X-Plane 12 scenery. Some landings at
+  NFTF 11 and NZAA 23L appeared much farther left of centerline than they were.
+- If a recorded position falls outside the mapped runway width, ACARS now
+  flags the reading for review instead of giving normal centerline coaching.
+- Touchdown rate measurement is unchanged.
+
 1.4.3 (December 2026)
 ---------------------
 Fixed: the X-Plane banner no longer makes the sim stutter
