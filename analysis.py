@@ -111,6 +111,7 @@ def analyze_landing(series, td_t, rate, g, airports_to_try, data_dir, gc_distanc
         if m:
             out.update(airport=icao, runway=m["runway"], runway_length_ft=m["length_ft"], runway_width_ft=m["width_ft"],
                        touchdown_ft=round(m["along_m"] * FT_PER_M), centerline_ft=round(m["cross_m"] * FT_PER_M),
+                       centerline_outside_runway=bool(m["width_ft"] and abs(m["cross_m"] * FT_PER_M) > m["width_ft"] / 2),
                        runway_heading=m["heading"], threshold=m["threshold"])
             break
 

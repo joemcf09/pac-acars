@@ -63,8 +63,30 @@ for r in csv.DictReader(open(runways_csv, encoding="utf-8")):
     rw.setdefault(icao, []).append([r["le_ident"], round(la1, 6), round(lo1, 6), round(brg(la1, lo1, la2, lo2), 1), f("le_displaced_threshold_ft"),
                                     r["he_ident"], round(la2, 6), round(lo2, 6), round(brg(la2, lo2, la1, lo1), 1), f("he_displaced_threshold_ft"),
                                     f("length_ft"), f("width_ft")])
+# OurAirports runway endpoints at these two airports do not match X-Plane 12's
+# Global Airports scenery. The offset produced false centerline readings of
+# roughly 110 ft at NFTF 11 and 58 ft at NZAA 23L. Source: X-Plane 12
+# Global Scenery/Global Airports/Earth nav data/apt.dat, runway 100 records.
+# Keep these corrections when rebuilding data/runways.json from OurAirports.
+SCENERY_RUNWAY_CORRECTIONS = {
+    "NFTF": ("11", -21.2344675, -175.1609178, 0,
+             "29", -21.2472465, -175.1390756, 0, 8779, 148),
+    "NZAA": ("05R", -37.0170350, 174.7681715, 801,
+             "23L", -37.0066293, 174.8057608, 0, 11602, 152),
+}
+for icao, (a, la1, lo1, disp1, b, la2, lo2, disp2, length, width) in SCENERY_RUNWAY_CORRECTIONS.items():
+    matches = [i for i, row in enumerate(rw[icao]) if {row[0], row[5]} == {a, b}]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one {icao} {a}/{b} runway, found {len(matches)}")
+    rw[icao][matches[0]] = [a, la1, lo1, round(brg(la1, lo1, la2, lo2), 1), disp1,
+                            b, la2, lo2, round(brg(la2, lo2, la1, lo1), 1), disp2,
+                            length, width]
+
 rdest = Path(__file__).resolve().parent.parent / "data" / "runways.json"
 rdest.write_text(json.dumps(rw, separators=(",", ":")), encoding="utf-8")
+# The installed desktop app reads its own bundled copy of the same runway table.
+client_dest = rdest.parent.parent / "acars_client" / "assets" / "runways.json"
+client_dest.write_bytes(rdest.read_bytes())
 print(sum(len(v) for v in rw.values()), "runways ->", rdest, rdest.stat().st_size // 1024, "KB")
 dest = Path(__file__).resolve().parent.parent / "data" / "airports.json"
 dest.write_text(json.dumps({"fields": ["icao", "iata", "name", "city", "country", "continent", "lat", "lon", "elev_ft", "rwy_ft", "size"], "rows": rows}, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")

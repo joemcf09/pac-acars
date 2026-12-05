@@ -1176,7 +1176,7 @@ function landingFacts(la, rate, g) {
     ["Landing load", g != null ? `${Number(g).toFixed(2)} G` : "–", ""],
     ["Runway", la?.runway ? `${la.airport} ${la.runway}` : "–", la?.runway_length_ft ? `${fmt(la.runway_length_ft)} ft long` : ""],
     ["Touchdown point", la?.touchdown_ft != null ? `${fmt(la.touchdown_ft)} ft` : "–", la?.touchdown_ft != null ? "past the threshold" : ""],
-    ["Centerline", la?.centerline_ft != null ? sideText(la.centerline_ft) : "–", ""],
+    ["Centerline", la?.centerline_ft != null ? sideText(la.centerline_ft) : "–", la?.centerline_outside_runway ? "Outside mapped runway width. Check scenery or landing position." : ""],
     ["Float", la?.float_s != null ? `${la.float_s} s` : "–", "from 50 ft to touchdown"],
     ["Approach", la?.stable === true ? "Stable" : la?.stable === false ? "Unstable" : "–", [la?.stability_note && la.stable === false ? la.stability_note : a.ias_min != null ? `${a.ias_min}–${a.ias_max} kt below 1,000 ft` : "", a.vs_500 != null ? `${a.vs_500} fpm at 500 ft` : ""].filter(Boolean).join(" · ")],
     ["Wind", la?.wind ? la.wind.text : "–", la?.wind ? (la.wind.cross_kt != null ? `${la.wind.cross_kt} kt crosswind from the ${la.wind.cross_from}${la.wind.gust_cross_kt ? ` (${la.wind.gust_cross_kt} in gusts)` : ""} · ${la.wind.head_kt >= 0 ? la.wind.head_kt + " kt headwind" : Math.abs(la.wind.head_kt) + " kt tailwind"}` : `${la.wind.station} METAR`) : "recorded at touchdown"],
