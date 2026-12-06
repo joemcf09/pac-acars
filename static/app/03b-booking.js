@@ -47,7 +47,7 @@ function bookLoad(m) {
   const r = bookReach(m, S.aircraft);
   if (!r.cap) return "";
   const pct = Math.min(100, Math.round(m.payload_lbs / r.cap * 100));
-  return `<div class="bk-load"><div class="bk-loadh"><span>Load <b>${pct}%</b>${r.partial ? ` <span class="bk-tag amber">partial load</span>` : ""}</span><span>${fmt(Math.min(m.payload_lbs, r.cap))} of ${fmt(r.cap)} lb</span></div>
+  return `<div class="bk-load"><div class="bk-loadh"><span>Weight-only fit <b>${pct}%</b>${r.partial ? ` <span class="bk-tag amber">partial load</span>` : ""}</span><span>${fmt(Math.min(m.payload_lbs, r.cap))} of ${fmt(r.cap)} lb</span></div>
     <div class="bk-bar"><i style="width:${pct}%"></i></div>
     <p class="muted bk-small">${esc(S.fleet[S.aircraft]?.name || S.aircraft)} · max payload ${fmt(r.cap)} lb. The Load sheet step checks weights, balance and fuel exactly.</p></div>`;
 }

@@ -122,6 +122,7 @@ function dossierHeader(m) {
       <button type="button" class="dp-crew" onclick="planSelectedWithCrew()">Plan with crew →</button></div>
     <h2>${esc(m.title)}</h2>
     <div class="dp-route">${stn(m.origin, "From")}<span class="dp-arrow" aria-hidden="true"><i></i></span>${stn(m.destination, "To")}</div>
+    ${missionLoadEstimate(m, m.charter ? m.aircraft[0] : S.aircraft)}
     <div class="dp-chips">${chips.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join("")}<div id="payChip" class="dp-pay"><span>Your pay</span><b>…</b></div></div>
   </div>`;
 }

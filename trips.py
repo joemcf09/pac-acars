@@ -209,15 +209,23 @@ def settle(con, pilot_id, mission, p, add_tx, pirep_id=None):
 
 def register(app, g):
     from flask import jsonify, request
+    from volume import with_mission_load_estimate
 
     def _pid():
         return g["va"].current_pilot_id()
+
+    def board_response(con):
+        result = board(con, _pid())
+        rules = g["settings"]()
+        for trip in result["open"] + ([result["mine"]] if result["mine"] else []):
+            trip["legs"] = [with_mission_load_estimate(m, rules) for m in trip["legs"]]
+        return jsonify(result)
 
     @app.get("/api/trips")
     def trips_board():
         with g["db"]() as con:
             refresh(con, g["ROUTES"].values(), g["FLEET"])
-            return jsonify(board(con, _pid()))
+            return board_response(con)
 
     @app.post("/api/trips/<tid>/<action>")
     def trips_action(tid, action):
@@ -229,6 +237,6 @@ def register(app, g):
                     drop(con, tid, _pid())
                 else:
                     return jsonify({"error": "Unknown action."}), 400
-                return jsonify(board(con, _pid()))
+                return board_response(con)
         except ValueError as e:
             return jsonify({"error": str(e)}), 400

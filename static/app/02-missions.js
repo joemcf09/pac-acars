@@ -129,6 +129,16 @@ async function fillZoneBrief(m) {
 }
 async function loadZones() { try { S.zones = await api("/api/conflict-zones"); } catch (e) { S.zones = null; } }
 
+function missionLoadEstimate(m, code) {
+  const ac = S.fleet[code];
+  if (!ac?.max_payload_lbs || !(m.estimated_cargo_m3 > 0)) return "";
+  const weight = `${Math.round(100 * m.payload_lbs / ac.max_payload_lbs)}%`;
+  const usable = ac.usable_cargo_m3 > 0 ? `${Math.round(100 * m.estimated_cargo_m3 / ac.usable_cargo_m3)}%` : "Unavailable";
+  return `<span class="mission-load-estimate" data-estimated-load title="Full offered cargo. See the dispatch release for the manifested load.">
+    <span>Est. full mission load · ${esc(ac.icao || code)}</span><span>Weight <b>${weight}</b> · Usable volume <b>${usable}</b></span>
+  </span>`;
+}
+
 function waybillHtml(m) {
   const dist = m.distance_nm || gcnm(m.origin, m.destination);
   return `<button class="waybill${zoneFor(m)?.level === "restricted" ? " wb-restricted" : ""}" role="option" data-id="${esc(m.id)}" data-priority="${m.priority}" data-kind="${m.charter ? "charter" : ""}" aria-selected="${S.selected?.id === m.id}">

@@ -336,12 +336,13 @@ async function loadLanes(force) {
   return S.laneList || [];
 }
 function boardCard(m) {
+  const estimateType = boardMatchTypes(m)[0] || boardTypes(m)[0] || m.aircraft?.find(a => S.fleet[a] && !S.fleet[a].retired);
   return `<button type="button" class="waybill mb-card mb-accent-${boardAccent(m)}${zoneFor(m)?.level === "restricted" ? " wb-restricted" : ""}" data-id="${esc(m.id)}" aria-pressed="${S.selected?.id === m.id}">
     <span class="mb-card-top"><span class="mb-work-label">${m.relief ? '<span class="relief-label">HUMANITARIAN RELIEF</span>' : m.urgent ? '<span class="mb-urgent-label">! URGENT</span>' : ''}${esc([...new Set([m.urgent && m.urgent_kind ? m.urgent_kind : boardSource(m), m.short_heavy ? "Short-haul heavies" : m.category || 'Cargo'])].join(" · "))}</span><span>${esc(m.id)}</span></span>
     <span class="mb-route"><span><b>${esc(m.origin.icao)}</b><small>${esc(m.origin.city || m.origin.name)}</small></span><span aria-hidden="true">→</span><span><b>${esc(m.destination.icao)}</b><small>${esc(m.destination.city || m.destination.name)}</small></span></span>
     <strong class="mb-title">${esc(m.title)}</strong><span class="mb-cargo">${esc(m.cargo)}</span>
     <span class="mb-tags">${accountTag(m)}${shedTag(m)}${laneTag(m)}${zoneTag(m)}${m.short_heavy ? `<span class="tag dark">${fmt(m.distance_nm)} NM · Routine delivery</span>` : ""}${boardCampaignLabels(m)}${bonusTags(m)}${freshTags(m)}${m.tour || m.rotation ? `<span class="tag dark">Leg ${esc(m.leg)}/${esc(m.legs)}</span>` : ''}${m.handling ? `<span class="tag grey">${esc(m.handling.label)}</span>` : ''}${m.challenge ? `<span class="tag amber">${esc(m.challenge.label)}</span>` : ''}${m.urgent ? `<span class="tag amber">URGENT ×1.5 · deliver by ${zulu(m.deliver_by)}</span><span>Offer: <span class="countdown" data-countdown="${Number(m.expires)}"></span></span>` : ''}</span>
-    <span class="mb-facts"><span>Estimated block<b>${hm(m.target_block_min)}</b></span><span>Recommended types<b>${boardTypeList(m)}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span></span>
+    <span class="mb-facts"><span>Estimated block<b>${hm(m.target_block_min)}</b></span><span>Recommended types<b>${boardTypeList(m)}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span>${missionLoadEstimate(m, estimateType)}</span>
     <span class="mb-status"><b>Next: ${esc(boardNextAction(m))}</b><small>${esc(boardStatus(m))}</small>${boardNextAction(m) === 'Arrange an aircraft' || boardStatus(m).startsWith('Aircraft positioning') ? `<small class="mb-nearest">${esc(boardNearestText(m))}</small>` : ''}</span><span class="mb-card-bottom"><small>Final checks run when you request</small><b>Review flight →</b></span></button>`;
 }
 function boardCarriesFreight(m) {
@@ -849,15 +850,15 @@ function pacLoadFactor(lf) {
     <span class="pd-lf"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></span><span class="pd-sub">${sub}</span></div>`;
   const pill = lf.over_volume ? ['Over the hold volume', 'warn'] : lf.limited_by === 'volume' ? ['Volume limited', ''] : ['Weight limited', ''];
   const why = lf.over_volume
-    ? `As planned, this freight would take more space than the hold has. PAC plans loads by weight today; capping them by volume comes in a later update.`
+    ? `The manifested freight is estimated to exceed the aircraft's rated cargo volume.`
     : lf.limited_by === 'volume'
       ? `The hold fills before the weight limit: this freight averages ${n(lf.load_density)} kg/m³, lighter than the ${n(lf.design_density)} kg/m³ at which this aircraft fills by weight and space together.`
       : `This freight averages ${n(lf.load_density)} kg/m³, denser than the ${n(lf.design_density)} kg/m³ at which this aircraft fills by weight and space together, so weight runs out first.`;
   return `<section class="pd-timing" data-pd-section="Load factor">
-    <h3>Load factor</h3>
+    <h3>Manifest load factor</h3>
     <div class="pd-grid pd-grid-3">
       ${bar('By weight', lf.weight_pct, `${n(lf.payload_lbs)} of ${n(lf.max_payload_lbs)} lb`)}
-      ${bar('By volume', lf.volume_pct, `${n(lf.volume_ft3)} of ${n(lf.capacity_ft3)} ft³`)}
+      ${bar('By rated volume', lf.volume_pct, `${n(lf.volume_ft3)} of ${n(lf.capacity_ft3)} ft³`)}
       <div class="pd-metric"><small>Limited by</small><strong>${lf.limited_by === 'volume' ? 'Volume' : 'Weight'}</strong><span class="pd-sub"><span class="pd-pill ${pill[1]}">${pill[0]}</span></span></div>
     </div>
     <p class="pd-note">${why}${lf.provisional ? ' This aircraft\'s cargo volume is a provisional figure.' : ''} Shown for information: it does not change the grade, pay or revenue.</p>

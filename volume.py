@@ -98,6 +98,19 @@ def density_plan(mission, rng=None):
     return {"kg_m3": round(_mixed_density(dens), 2), "items": items}
 
 
+def with_mission_load_estimate(mission, settings):
+    """Copy an offer for display with the estimated cube of the full consignment."""
+    payload = mission.get("payload_lbs") or 0
+    if (payload <= 0 or mission.get("ferry") or mission.get("training")
+            or mission.get("category") in ("Ferry", "Checkride", "Type checkride")):
+        return mission
+    if enabled(settings) and not mission.get("cargo_density") and not mission.get("contract"):
+        density = density_plan(mission)["kg_m3"]
+    else:
+        density = mission_density(mission)
+    return dict(mission, estimated_cargo_m3=payload / LB_PER_KG / density)
+
+
 def prepare_mission(m, ac, settings, *, wet_lease=False):
     """Use new pack profiles only for newly planned commercial freight under the switch."""
     if not m:

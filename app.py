@@ -972,7 +972,7 @@ def charter_quote():
         m, warnings = build_charter(request.json or {})
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
-    return jsonify({"mission": m, "warnings": warnings})
+    return jsonify({"mission": volume.with_mission_load_estimate(m, settings()), "warnings": warnings})
 
 
 @app.get("/api/airports/search")
@@ -1662,11 +1662,17 @@ def bootstrap():
             failed.append(name)
             return default
 
-    out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", va.mission_board, []),
-           "partners": PARTNERS, "fleet": FLEET, "divisions": DIVISIONS, "settings": public_settings(), "phases": PHASES, "hubs": __import__("hubs").names(),
-           "booking": part("booking", load_booking, None), "routes": list(ROUTES.values()), "cargo_types": CARGO_TYPES,
+    rules = public_settings()
+
+    def load_estimates(missions):
+        return [volume.with_mission_load_estimate(m, rules) for m in missions]
+
+    fleet = {code: dict(ac, usable_cargo_m3=volume.effective_capacity_m3(ac)) for code, ac in FLEET.items()}
+    out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
+           "partners": PARTNERS, "fleet": fleet, "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
+           "booking": part("booking", load_booking, None), "routes": part("routes", lambda: load_estimates(ROUTES.values()), []), "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),
-           "tour_legs": list(va.TOUR_LEGS.values()), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
+           "tour_legs": part("tour legs", lambda: load_estimates(va.TOUR_LEGS.values()), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
            "active_events": part("events", va.active_events, []), "career": part("career", lambda: va.career(pid), {}),
            "ranks": va.ranks_effective(), "checkride_id": va.CHECKRIDE_ID,
            "tour_progress": part("tours", lambda: va.tour_progress(pid), {}),
@@ -4387,12 +4393,14 @@ def airframe_history(reg):
 
 @app.get("/api/jobs")
 def jobs_list():
-    return jsonify(va.jobs_today())
+    rules = settings()
+    return jsonify([volume.with_mission_load_estimate(m, rules) for m in va.jobs_today()])
 
 
 @app.get("/api/urgent")
 def urgent_list():
-    return jsonify(va.urgent_missions())
+    rules = settings()
+    return jsonify([volume.with_mission_load_estimate(m, rules) for m in va.urgent_missions()])
 
 
 @app.get("/api/economics/estimate")
