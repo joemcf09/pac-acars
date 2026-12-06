@@ -6,11 +6,13 @@ few days, with seasonal work appearing in its season. Airports are real ICAO cod
 data, or can't be reached by the fleet, are simply skipped.
 
 max_lbs caps the load where real shipments are small (isotopes, art, AOG parts), whatever the aircraft.
+With volumetric loading enabled, load targets a fraction of usable cargo volume for eligible scenarios.
 Placeholders in titles and briefings: {o} {d} origin/destination ICAO, {oc} {dc} cities, {cargo} ({Cargo} capitalized),
 {month}, and {challenge}: what makes the airport hard (CHALLENGES).
 
 Optional scenario fields: "ferry" (no cargo, pays the ferry bonus), "types" (only these aircraft), "challenge" (the
-airport note goes into the briefing and the dossier) and "handling" (special-cargo handling notes for the dossier).
+airport note goes into the briefing and the dossier), "handling" (special-cargo handling notes for the dossier) and
+"fixed_consignment" (keep weight-based loading for dedicated shipments, live animals and outsize work).
 """
 
 ANY = "*"  # "from wherever the pilot is" (or a hub): generic work
@@ -73,7 +75,7 @@ SCENARIOS = [
      "cargo": ["Routine childhood vaccines in temperature-controlled containers", "Insulin and biologics, 2 to 8 °C"],
      "load": (0.3, 0.6), "titles": ["Cold chain: {cargo_short} to {dc}", "Vaccines for {dc}"],
      "briefs": ["A national immunization campaign around {dc} needs {cargo}. Every container is logged; a temperature excursion spoils the shipment."]},
-    {"key": "isotopes", "max_lbs": 6000, "category": "Medical", "priority": "Critical", "months": None, "weight": 1, "size": "small",
+    {"key": "isotopes", "fixed_consignment": True, "max_lbs": 6000, "category": "Medical", "priority": "Critical", "months": None, "weight": 1, "size": "small",
      "from": ["EHAM", "EBBR"], "to": ["LIMC", "EDDF", "LEMD", "EGLL", "LFPG", "LOWW"],
      "cargo": ["Medical isotopes in shielded containers"], "load": (0.1, 0.3),
      "titles": ["Medical isotopes to {dc}", "Half-life run: {oc} to {dc}"],
@@ -114,7 +116,7 @@ SCENARIOS = [
      "titles": ["Beaujolais Nouveau to {dc}"],
      "briefs": ["The new Beaujolais is released on the third Thursday of November, and importers in {dc} want it on the shelves that morning. "
                 "Fragile, high-value cargo: handle with care."]},
-    {"key": "lobster", "category": "Premium", "priority": "High", "months": [12, 1, 2, 3, 4, 5], "weight": 1, "size": "medium",
+    {"key": "lobster", "fixed_consignment": True, "category": "Premium", "priority": "High", "months": [12, 1, 2, 3, 4, 5], "weight": 1, "size": "medium",
      "from": ["CYHZ"], "to": ["LFPG", "EHAM", "EDDF", "LIMC"],
      "cargo": ["Live lobsters in chilled boxes"], "load": (0.5, 0.85),
      "titles": ["Live lobsters: {oc} to {dc}"],
@@ -131,13 +133,13 @@ SCENARIOS = [
      "briefs": ["Peru supplies the US with asparagus and blueberries all year. Pre-cooled pallets are ready at {oc}; Miami inspection is booked."]},
 
     # ------------------------------------------------------------------ industry, heavy lift and time-critical
-    {"key": "aog_engine", "max_lbs": 45000, "category": "Heavy lift", "priority": "Critical", "months": None, "weight": 2, "size": "heavy",
+    {"key": "aog_engine", "fixed_consignment": True, "max_lbs": 45000, "category": "Heavy lift", "priority": "Critical", "months": None, "weight": 2, "size": "heavy",
      "from": ["KCVG", "LIMC", "OMDW", "VHHH", "KMIA", "PANC"], "to": ANY,
      "cargo": ["A replacement engine on its transport stand", "A spare engine and tooling for an AOG airliner"], "load": (0.25, 0.5),
      "titles": ["AOG: replacement engine to {dc}", "Engine change: {oc} to {dc}"],
      "briefs": ["An airliner is grounded at {dc} with an engine failure: aircraft on ground. The spare engine and its stand are waiting at {oc}. "
                 "Every hour on the ground costs the operator dearly. The engine is outsized: main deck only."]},
-    {"key": "semiconductor", "max_lbs": 60000, "category": "Express", "priority": "Critical", "months": None, "weight": 2, "size": "medium",
+    {"key": "semiconductor", "fixed_consignment": True, "max_lbs": 60000, "category": "Express", "priority": "Critical", "months": None, "weight": 2, "size": "medium",
      "from": ["RCTP", "RKSI", "WSSS"], "to": ["WMKP", "VTBS", "RJAA", "RCTP", "ZSPD"],
      "cargo": ["Wafer-fab tooling and spare parts", "Semiconductor production equipment"], "load": (0.4, 0.75),
      "titles": ["Chip line down: tooling to {dc}", "Wafer-fab parts: {oc} to {dc}"],
@@ -147,18 +149,18 @@ SCENARIOS = [
      "cargo": ["Just-in-time automotive parts", "Engine control units and wiring harnesses"], "load": (0.5, 0.85),
      "titles": ["Line-side parts to {dc}", "Automotive just-in-time: {oc} to {dc}"],
      "briefs": ["A car plant near {dc} runs on just-in-time parts and its stock is down to hours. If these {cargo_low} don't arrive, the line stops."]},
-    {"key": "satellite", "max_lbs": 55000, "category": "Heavy lift", "priority": "Critical", "months": None, "weight": 1, "size": "heavy",
+    {"key": "satellite", "fixed_consignment": True, "max_lbs": 55000, "category": "Heavy lift", "priority": "Critical", "months": None, "weight": 1, "size": "heavy",
      "from": ["LFBO", "KLAX", "EDDM"], "to": ["SOCA", "KMLB"],
      "cargo": ["A communications satellite in its climate-controlled container"], "load": (0.3, 0.55),
      "titles": ["Satellite to the launch site: {dc}", "Launch campaign: {oc} to {dc}"],
      "briefs": ["A satellite is going to the launch site near {dc}. The container is temperature and humidity controlled and fitted with shock sensors: "
                 "the gentlest landing you can make."]},
-    {"key": "oil_gas", "category": "Heavy lift", "priority": "High", "months": None, "weight": 1, "size": "heavy",
+    {"key": "oil_gas", "fixed_consignment": True, "category": "Heavy lift", "priority": "High", "months": None, "weight": 1, "size": "heavy",
      "from": ["KIAH", "EGPD", "OMAA"], "to": ["OMAA", "SBGL", "DNPO", "EGPD", "OTHH", "UATG"],
      "cargo": ["Wellhead and drilling equipment", "Replacement pumps and spares for an offshore platform"], "load": (0.6, 0.9),
      "titles": ["Oilfield equipment to {dc}", "Heavy lift: {oc} to {dc}"],
      "briefs": ["A production platform supplied from {dc} is shut in until {cargo_low} arrives. Heavy, dense pieces: check the floor loading and the load sheet carefully."]},
-    {"key": "power", "category": "Heavy lift", "priority": "High", "months": None, "weight": 1, "size": "heavy",
+    {"key": "power", "fixed_consignment": True, "category": "Heavy lift", "priority": "High", "months": None, "weight": 1, "size": "heavy",
      "from": ["EDDP", "LIMC", "KCVG"], "to": ["OMAA", "OEJN", "HECA", "LTFM", "MMMX"],
      "cargo": ["A power transformer core for a desalination plant", "Turbine components for a power station"], "load": (0.6, 0.9),
      "titles": ["Power plant parts to {dc}"],
@@ -168,7 +170,7 @@ SCENARIOS = [
      "cargo": ["Antarctic program supplies and science equipment"], "load": (0.6, 0.9),
      "titles": ["Antarctic season: supplies to Christchurch"],
      "briefs": ["Christchurch is the gateway to the Antarctic research stations. This season's science equipment and supplies are staged there for the ice flights."]},
-    {"key": "motorsport", "category": "Premium", "priority": "High", "months": [3, 4, 5, 6, 7, 8, 9, 10, 11], "weight": 2, "size": "heavy",
+    {"key": "motorsport", "fixed_consignment": True, "category": "Premium", "priority": "High", "months": [3, 4, 5, 6, 7, 8, 9, 10, 11], "weight": 2, "size": "heavy",
      "from": ["OBBI", "OEJN", "YMML", "RJGG", "ZSPD", "CYUL", "KMIA", "KAUS", "MMMX", "SBGR", "KLAS", "OTHH", "OMAA"],
      "to": ["OBBI", "OEJN", "YMML", "RJGG", "ZSPD", "CYUL", "KMIA", "KAUS", "MMMX", "SBGR", "KLAS", "OTHH", "OMAA"],
      "cargo": ["Formula 1 race cars, pit wall and garage freight", "A Grand Prix team's cars, pit gear and paddock freight"], "load": (0.35, 0.6),
@@ -179,18 +181,18 @@ SCENARIOS = [
                 "Mercedes-AMG Petronas is on a flyaway round at {dc}, their cars and garage flying in from {oc}. Irreplaceable outsized pieces: gentle handling and a smooth landing."]},
 
     # ------------------------------------------------------------------ premium and special
-    {"key": "racehorses", "max_lbs": 40000, "category": "Premium", "priority": "High", "months": [2, 3, 5, 6, 10, 11], "weight": 1, "size": "heavy",
+    {"key": "racehorses", "fixed_consignment": True, "max_lbs": 40000, "category": "Premium", "priority": "High", "months": [2, 3, 5, 6, 10, 11], "weight": 1, "size": "heavy",
      "from": ["EIDW", "EGLL", "KJFK", "OMDW"], "to": ["OMDB", "EGLL", "KJFK", "EIDW"],
      "cargo": ["Thoroughbred racehorses in jet stalls, with grooms"], "load": (0.3, 0.5),
      "titles": ["Racehorses to {dc}", "Equine charter: {oc} to {dc}"],
      "briefs": ["Thoroughbreds heading to a big race meeting near {dc}, traveling in jet stalls with their grooms. Smooth climbs and descents, "
                 "gentle braking, and a careful eye on the hold temperature."]},
-    {"key": "supercars", "max_lbs": 55000, "category": "Premium", "priority": "Standard", "months": None, "weight": 1, "size": "heavy",
+    {"key": "supercars", "fixed_consignment": True, "max_lbs": 55000, "category": "Premium", "priority": "Standard", "months": None, "weight": 1, "size": "heavy",
      "from": ["LIPE", "LIMC", "EDDS"], "to": ["OMDW", "KJFK", "KLAX", "VHHH"],
      "cargo": ["Show cars for an international motor show"], "load": (0.4, 0.7),
      "titles": ["Motor show cars to {dc}"],
      "briefs": ["Hand-built show cars for a motor show near {dc}. They're irreplaceable: gentle handling, no hard landing."]},
-    {"key": "art", "max_lbs": 25000, "category": "Premium", "priority": "High", "months": None, "weight": 1, "size": "medium",
+    {"key": "art", "fixed_consignment": True, "max_lbs": 25000, "category": "Premium", "priority": "High", "months": None, "weight": 1, "size": "medium",
      "from": ["LIRF", "LFPG", "EGLL", "EHAM"], "to": ["KJFK", "OMDW", "VHHH", "RJAA"],
      "cargo": ["Paintings and sculpture in climate-controlled crates, with a courier"], "load": (0.2, 0.4),
      "titles": ["Exhibition loan to {dc}", "Fine art: {oc} to {dc}"],
@@ -212,7 +214,7 @@ SCENARIOS = [
      "cargo": ["Temperature-controlled pharmaceuticals", "Clinical trial supplies, 2 to 8 °C"], "load": (0.3, 0.65),
      "titles": ["Cold chain: {oc} to {dc}", "Pharma consignment to {dc}"],
      "briefs": ["A pharmaceutical consignment for distributors around {dc}. Temperature-controlled containers: keep ground time short and the hold cool."]},
-    {"key": "aog_parts", "max_lbs": 15000, "category": "Express", "priority": "Critical", "months": None, "weight": 2, "size": "small",
+    {"key": "aog_parts", "fixed_consignment": True, "max_lbs": 15000, "category": "Express", "priority": "Critical", "months": None, "weight": 2, "size": "small",
      "from": ANY, "to": ANY,
      "cargo": ["Aircraft spare parts for an AOG repair", "A landing gear actuator and avionics for an AOG airliner"], "load": (0.15, 0.4),
      "titles": ["AOG parts to {dc}", "Aircraft on ground: parts to {dc}"],
@@ -275,7 +277,7 @@ SCENARIOS = [
                             "No smoking, no naked flames near the hold, and report any leak or smell at once.",
                             "Ground crew need the NOTOC on arrival before they open the doors."]},
      "briefs": ["{Cargo} for industry around {dc}. It travels as declared dangerous goods, so the paperwork matters as much as the flying."]},
-    {"key": "live_cattle", "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "heavy",
+    {"key": "live_cattle", "fixed_consignment": True, "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "heavy",
      "from": ["YMML", "NZCH", "KORD", "EINN", "LIMC"], "to": ["ZBAA", "OPKC", "OERK", "VTBS", "LTFM"],
      "cargo": ["Pregnant dairy heifers in livestock pens", "Breeding cattle with stockmen aboard", "Breeding sheep and goats"],
      "load": (0.45, 0.7), "titles": ["Livestock flight to {dc}", "Breeding stock: {oc} to {dc}"],
@@ -284,7 +286,7 @@ SCENARIOS = [
                             "Gentle climbs, descents and braking. Stockmen ride along and may ask you to adjust the temperature.",
                             "Plan the shortest sensible ground time; animals can't wait on a hot ramp."]},
      "briefs": ["{Cargo} for a farming program near {dc}. Livestock flights are flown gently and kept cool."]},
-    {"key": "zoo_transfer", "max_lbs": 30000, "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "medium",
+    {"key": "zoo_transfer", "fixed_consignment": True, "max_lbs": 30000, "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "medium",
      "from": ["FAOR", "HKJK", "EHAM", "KMIA", "YSSY"], "to": ["LIMC", "EGSS", "KCVG", "ZSPD", "OMDW", "WSSS"],
      "cargo": ["A rhino in a reinforced crate", "Zoo animals for a breeding program", "Endangered tortoises and birds"],
      "load": (0.1, 0.3), "titles": ["Zoo transfer to {dc}", "Conservation flight: {oc} to {dc}"],
@@ -293,7 +295,7 @@ SCENARIOS = [
                             "Hold temperature as briefed, and keep the engines quiet on the ramp where you can.",
                             "Expect a vet to meet the aircraft on arrival."]},
      "briefs": ["{Cargo}, traveling with their keepers to a conservation center near {dc}. A stressed animal is a sick animal: fly it as smoothly as you can."]},
-    {"key": "valuables", "max_lbs": 20000, "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "small",
+    {"key": "valuables", "fixed_consignment": True, "max_lbs": 20000, "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "small",
      "from": ["LSZH", "EGLL", "OMDW", "FAOR", "KJFK"], "to": ["VHHH", "WSSS", "OMDW", "LSZH", "VABB", "EGLL"],
      "cargo": ["Gold bullion", "Banknotes from the printer", "Cut diamonds and jewelry", "Precious metals"],
      "load": (0.05, 0.2), "titles": ["Secure consignment to {dc}", "Valuables: {oc} to {dc}"],
@@ -302,7 +304,7 @@ SCENARIOS = [
                             "Don't discuss the load on frequency: it's 'valuable cargo' on the radio, nothing more.",
                             "No diversion without telling the company: security has to follow you."]},
      "briefs": ["{Cargo}, consigned to a client in {dc}. The load is small and worth more than the aircraft."]},
-    {"key": "outsize", "category": "Special cargo", "priority": "Standard", "months": None, "weight": 1, "size": "heavy",
+    {"key": "outsize", "fixed_consignment": True, "category": "Special cargo", "priority": "Standard", "months": None, "weight": 1, "size": "heavy",
      "from": ["KIAH", "LIMC", "EDDF", "PANC", "YPPH"], "to": ["SCEL", "FAOR", "YPPH", "OERK", "SBGR", "CYEG"],
      "cargo": ["Giant mining-truck tires", "A helicopter with its rotor blades removed", "Drilling equipment on oversize pallets", "Industrial turbine sections"],
      "load": (0.55, 0.85), "titles": ["Outsize load to {dc}", "Heavy and awkward: {cargo_short} to {dc}"],
@@ -311,7 +313,7 @@ SCENARIOS = [
                             "The loadmaster will brief the restraint. Avoid hard braking and abrupt pitch changes.",
                             "Main-deck pieces only: the loaders need the nose or side cargo door."]},
      "briefs": ["{Cargo} for a project near {dc}. It's one of those loads that takes longer to tie down than to fly."]},
-    {"key": "tour_gear", "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "heavy",
+    {"key": "tour_gear", "fixed_consignment": True, "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "heavy",
      "from": ["EGSS", "KLAX", "KJFK", "LIMC", "YSSY"], "to": ["SBGR", "MMMX", "RJAA", "LEMD", "SAEZ", "EDDF"],
      "cargo": ["A stadium tour's stage, lighting and sound rig", "Touring motorsport freight and spare engines", "Broadcast equipment for a world sporting event"],
      "load": (0.6, 0.9), "titles": ["Tour freight to {dc}", "The show must go on: {oc} to {dc}"],
@@ -374,7 +376,7 @@ SCENARIOS = [
      "titles": ["Sashimi-grade tuna to {dc}", "Tuna run: {oc} to {dc}"],
      "briefs": ["{Cargo}. Each fish is graded and sold within hours of landing at {dc}, so the price depends on how fresh it arrives. "
                 "Ice and fresh fish are declared on the manifest; keep the hold cold."]},
-    {"key": "king_crab", "category": "Premium", "priority": "High", "months": [10, 11, 12, 1], "weight": 2, "size": "heavy",
+    {"key": "king_crab", "fixed_consignment": True, "category": "Premium", "priority": "High", "months": [10, 11, 12, 1], "weight": 2, "size": "heavy",
      "from": ["PANC", "PADQ"], "to": ["RJAA", "RKSI", "VHHH", "ZSPD"],
      "cargo": ["Live king crab in chilled, oxygenated tanks", "Snow crab and king crab on ice"], "load": (0.45, 0.8),
      "titles": ["King crab season: {oc} to {dc}", "Bering Sea crab to {dc}"],
@@ -399,7 +401,7 @@ SCENARIOS = [
      "briefs": ["A new smartphone goes on sale worldwide this week and the stock is flying straight from the factories. {Cargo} for {dc}. "
                 "High-value and under embargo: security escorts the pallets on and off, and nobody talks about what's inside."]},
     # industry and logistics
-    {"key": "ship_aog", "max_lbs": 30000, "category": "Express", "priority": "Critical", "months": None, "weight": 2, "size": "medium",
+    {"key": "ship_aog", "fixed_consignment": True, "max_lbs": 30000, "category": "Express", "priority": "Critical", "months": None, "weight": 2, "size": "medium",
      "from": ["EHAM", "EDDF", "KCVG", "WSSS", "RKSI"], "to": ["WSSS", "EHRD", "MPTO", "OMDB", "SBGL", "FACT", "ZSPD"],
      "cargo": ["A ship's turbocharger and engine spares", "A replacement propeller-shaft seal kit and tools"], "load": (0.15, 0.4),
      "titles": ["Ship on hold: spares to {dc}", "Marine AOG: {oc} to {dc}"],
@@ -411,13 +413,13 @@ SCENARIOS = [
      "titles": ["Data-center build: {oc} to {dc}", "Server racks to {dc}"],
      "briefs": ["A new data center near {dc} goes live as soon as these racks are installed. {Cargo}: high value and shock-sensitive, "
                 "so a smooth flight and the softest landing you can manage."]},
-    {"key": "mining_africa", "category": "Heavy lift", "priority": "High", "months": None, "weight": 1, "size": "heavy",
+    {"key": "mining_africa", "fixed_consignment": True, "category": "Heavy lift", "priority": "High", "months": None, "weight": 1, "size": "heavy",
      "from": ["FAOR", "OMDW", "EHAM"], "to": ["FLKK", "FZQA", "FBSK", "FYWH", "HTKJ"],
      "cargo": ["Haul-truck tires and drive motors", "Crusher spares and drilling tools for a copper mine"], "load": (0.6, 0.9),
      "titles": ["Mine spares to {dc}", "Mining heavy lift: {oc} to {dc}"],
      "briefs": ["A mine supplied through {dc} has trucks parked for want of {cargo_low}. Dense, awkward pieces: check the floor loading. "
                 "Hot afternoons and some high airfields: watch the take-off performance."]},
-    {"key": "motorsport_flyaway", "max_lbs": 90000, "category": "Premium", "priority": "High", "months": [3, 4, 9, 10, 11, 12], "weight": 1, "size": "heavy",
+    {"key": "motorsport_flyaway", "fixed_consignment": True, "max_lbs": 90000, "category": "Premium", "priority": "High", "months": [3, 4, 9, 10, 11, 12], "weight": 1, "size": "heavy",
      "from": ["EGLL", "LIMC", "EDDP"], "to": ["OBBI", "OEJN", "YMML", "WSSS", "KAUS", "MMMX", "SBGR", "KLAS", "OMAA"],
      "cargo": ["Race cars, garage equipment and team spares", "Formula team freight: cars, tools and pit equipment"], "load": (0.55, 0.9),
      "titles": ["Race weekend: team freight to {dc}", "Flyaway race: {oc} to {dc}"],
@@ -436,14 +438,14 @@ SCENARIOS = [
      "titles": ["Eruption response: supplies to {dc}", "Volcanic ash relief for {dc}"],
      "briefs": ["A volcano near {dc} is erupting and nearby towns are being evacuated. {Cargo} for the response. "
                 "Check the volcanic ash advisories before you go and plan a route that stays clear of the plume."]},
-    {"key": "mobile_lab", "max_lbs": 40000, "category": "Medical", "priority": "Critical", "months": None, "weight": 1, "size": "medium",
+    {"key": "mobile_lab", "fixed_consignment": True, "max_lbs": 40000, "category": "Medical", "priority": "Critical", "months": None, "weight": 1, "size": "medium",
      "from": ["EBBR", "LFPG", "KATL"], "to": ["FZAA", "HUEN", "GOBD", "DNKN", "HSSK", "HKJK"],
      "cargo": ["A containerized field laboratory and test reagents", "Outbreak testing equipment and protective gear"], "load": (0.3, 0.6),
      "titles": ["Field laboratory to {dc}", "Outbreak testing: {oc} to {dc}"],
      "briefs": ["Health teams near {dc} need to confirm cases quickly, and the nearest lab is days away. {Cargo}; some reagents are "
                 "temperature-controlled and declared on the NOTOC."]},
     # live animals: handling the pilot has to plan for
-    {"key": "rhino", "max_lbs": 20000, "category": "Special cargo", "priority": "High", "months": [5, 6, 7, 8, 9], "weight": 1, "size": "medium",
+    {"key": "rhino", "fixed_consignment": True, "max_lbs": 20000, "category": "Special cargo", "priority": "High", "months": [5, 6, 7, 8, 9], "weight": 1, "size": "medium",
      "from": ["FAOR", "FACT"], "to": ["HRYR", "FTTJ", "FWKI", "HUEN"],
      "cargo": ["Rhinos in individual crates for a conservation reintroduction", "Translocated wildlife with veterinary escort"], "load": (0.1, 0.25),
      "titles": ["Conservation flight: rhinos to {dc}", "Wildlife translocation: {oc} to {dc}"],
@@ -453,7 +455,7 @@ SCENARIOS = [
                             "The vet may ask for a change of level: be ready to accommodate."]},
      "briefs": ["{Cargo}, rebuilding a population in a protected reserve near {dc}. Rangers and a vet fly with the crates. "
                 "One of the most rewarding flights PAC flies: make it a gentle one."]},
-    {"key": "honeybees", "max_lbs": 25000, "category": "Special cargo", "priority": "High", "months": [3, 4, 5], "weight": 1, "size": "medium",
+    {"key": "honeybees", "fixed_consignment": True, "max_lbs": 25000, "category": "Special cargo", "priority": "High", "months": [3, 4, 5], "weight": 1, "size": "medium",
      "from": ["CYVR"], "to": ["CYYC", "CYEG", "CYWG", "CYXE", "CYQR"],
      "cargo": ["Package honeybees for spring pollination", "Live queen bees and bee packages in ventilated cartons"], "load": (0.15, 0.35),
      "titles": ["Bees for spring: {oc} to {dc}", "Pollination season: honeybees to {dc}"],
@@ -464,7 +466,7 @@ SCENARIOS = [
      "briefs": ["Beekeepers near {dc} lost hives over the winter and need new colonies in time for spring pollination. "
                 "{Cargo}, raised through the New Zealand summer, landed overnight at {oc} on the flight from Auckland. "
                 "PAC flies the last leg to the prairies before the colonies overheat or run short of feed."]},
-    {"key": "day_old_chicks", "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "medium",
+    {"key": "day_old_chicks", "fixed_consignment": True, "category": "Special cargo", "priority": "High", "months": None, "weight": 1, "size": "medium",
      "from": ["EHAM", "LFPG", "EDDF"], "to": ["HECA", "OEJN", "OMDW", "HKJK", "DNMM", "OJAI"],
      "cargo": ["Day-old breeder chicks in ventilated boxes", "Hatching eggs and day-old chicks for poultry farms"], "load": (0.3, 0.6),
      "titles": ["Day-old chicks to {dc}", "Live poultry: {oc} to {dc}"],
@@ -473,7 +475,7 @@ SCENARIOS = [
                             "Load last, offload first.", "A smooth flight: boxes are stacked high."]},
      "briefs": ["Breeding stock for poultry farms around {dc}. {Cargo}, hatched yesterday and due at the farms within 72 hours."]},
     # ------------------------------------------------------------------ sports and events: teams, races and tours on the road
-    {"key": "football_abroad", "max_lbs": 70000, "category": "Sports & events", "priority": "High", "months": [9, 10, 11], "weight": 2, "size": "heavy",
+    {"key": "football_abroad", "fixed_consignment": True, "max_lbs": 70000, "category": "Sports & events", "priority": "High", "months": [9, 10, 11], "weight": 2, "size": "heavy",
      "from": ["KCVG", "KIND", "KMIA", "KATL", "KJFK", "KDFW", "KMSP", "KDEN", "KSEA", "KBOS", "KORD", "KMCI", "KPHL", "KPIT", "KDTW", "KTPA"],
      "to": ["EGLL", "EGSS", "EDDM", "EDDF", "EDDB", "LEMD", "EIDW", "MMMX", "SBGR"],
      "cargo": ["An American football team's equipment: helmets, pads, sideline gear and medical kit",
@@ -486,7 +488,7 @@ SCENARIOS = [
                             "Road cases and medical gear: smooth flight and a gentle landing."]},
      "briefs": ["{team}'s pro football team is playing a regular-season game in {dcity}, and its equipment flies separately from the players. "
                 "{Cargo}: 30 tons of road cases, from helmets to the sideline heaters. The equipment staff need a full day to set up the locker room."]},
-    {"key": "basketball_abroad", "max_lbs": 25000, "category": "Sports & events", "priority": "High", "months": [10, 11, 12, 1], "weight": 1, "size": "heavy",
+    {"key": "basketball_abroad", "fixed_consignment": True, "max_lbs": 25000, "category": "Sports & events", "priority": "High", "months": [10, 11, 12, 1], "weight": 1, "size": "heavy",
      "from": ["KJFK", "KBOS", "KMIA", "KORD", "KLAX", "KSFO", "KDFW", "KATL", "KDEN"], "to": ["LFPG", "EGLL", "MMMX", "OMAA", "EDDB"],
      "cargo": ["A basketball team's equipment, training gear and medical kit", "Team equipment and broadcast kit for a game abroad"], "load": (0.15, 0.35),
      "teams": {"KSFO": "the Bay Area", "KDFW": "Dallas", "KJFK": "New York"},
@@ -496,7 +498,7 @@ SCENARIOS = [
                             "Equipment managers meet the aircraft and want an accurate on-block time from dispatch.",
                             "Road cases and medical gear: smooth flight and a gentle landing."]},
      "briefs": ["{team}'s pro basketball team is playing a regular-season game abroad in {dcity}. {Cargo}, flying ahead of the players so the locker room is ready."]},
-    {"key": "baseball_abroad", "max_lbs": 35000, "category": "Sports & events", "priority": "High", "months": [3, 4, 6], "weight": 1, "size": "heavy",
+    {"key": "baseball_abroad", "fixed_consignment": True, "max_lbs": 35000, "category": "Sports & events", "priority": "High", "months": [3, 4, 6], "weight": 1, "size": "heavy",
      "from": ["KLAX", "KSFO", "KSEA", "KJFK", "KBOS", "KCVG", "KORD"], "to": ["RJTT", "RJAA", "RKSI", "EGLL", "MMMX"],
      "cargo": ["Baseball team equipment: bats, gloves, catcher's gear and training-room supplies", "Team equipment and spare uniforms for a series abroad"],
      "load": (0.2, 0.4), "teams": {"KSFO": "San Francisco", "KJFK": "New York"},
@@ -506,7 +508,7 @@ SCENARIOS = [
                             "Equipment managers meet the aircraft and want an accurate on-block time from dispatch.",
                             "Road cases and medical gear: smooth flight and a gentle landing."]},
      "briefs": ["{team}'s pro baseball team is opening a series in {dcity}. {Cargo}, plus the clubhouse staff's kit, all on one flight."]},
-    {"key": "hockey_abroad", "max_lbs": 35000, "category": "Sports & events", "priority": "High", "months": [10, 11, 1, 2, 3], "weight": 1, "size": "heavy",
+    {"key": "hockey_abroad", "fixed_consignment": True, "max_lbs": 35000, "category": "Sports & events", "priority": "High", "months": [10, 11, 1, 2, 3], "weight": 1, "size": "heavy",
      "from": ["CYYZ", "CYUL", "CYVR", "KBOS", "KDTW", "KPIT", "KMSP"], "to": ["ESSA", "EFHK", "LKPR", "EDDB", "EGLL"],
      "cargo": ["Ice hockey team equipment: sticks, skates, pads and the skate-sharpening machine", "Hockey team gear and medical kit"],
      "load": (0.15, 0.35), "teams": {"KMSP": "Minnesota"},
@@ -516,7 +518,7 @@ SCENARIOS = [
                             "Equipment managers meet the aircraft and want an accurate on-block time from dispatch.",
                             "Road cases and medical gear: smooth flight and a gentle landing."]},
      "briefs": ["{team}'s pro hockey team is playing regular-season games in {dcity}. {Cargo}; the equipment managers travel with it."]},
-    {"key": "soccer_tour", "max_lbs": 30000, "category": "Sports & events", "priority": "High", "months": [7, 8], "weight": 2, "size": "heavy",
+    {"key": "soccer_tour", "fixed_consignment": True, "max_lbs": 30000, "category": "Sports & events", "priority": "High", "months": [7, 8], "weight": 2, "size": "heavy",
      "from": ["EGLL", "LEMD", "LEBL", "LIMC", "EDDM", "LFPG"], "to": ["KJFK", "KLAX", "KMIA", "KATL", "WSSS", "RJAA", "VHHH", "YMML", "RKSI"],
      "cargo": ["A European football club's summer-tour kit, training equipment and medical gear", "Club kit, merchandise and recovery equipment for a pre-season tour"],
      "load": (0.2, 0.45), "titles": ["Pre-season tour: a {team} club's kit to {dcity}", "Summer tour: {team} to {dcity}"],
@@ -525,7 +527,7 @@ SCENARIOS = [
                             "Equipment managers meet the aircraft and want an accurate on-block time from dispatch.",
                             "Road cases and medical gear: smooth flight and a gentle landing."]},
      "briefs": ["One of {team}'s top football clubs is starting its pre-season tour in {dcity}. {Cargo}: the kit men need it in the stadium before the first open training."]},
-    {"key": "nascar_abroad", "max_lbs": 120000, "category": "Sports & events", "priority": "High", "months": [5, 6], "weight": 1, "size": "heavy",
+    {"key": "nascar_abroad", "fixed_consignment": True, "max_lbs": 120000, "category": "Sports & events", "priority": "High", "months": [5, 6], "weight": 1, "size": "heavy",
      "from": ["KCLT"], "to": ["MMMX"],
      "cargo": ["Stock cars, spare engines and pit equipment for a race abroad", "Race teams' cars, tools and garage equipment"], "load": (0.5, 0.85),
      "titles": ["Stock cars to {dc}", "Race abroad: the field flies from {oc} to {dc}"],
@@ -535,7 +537,7 @@ SCENARIOS = [
                             "The race weekend can't move: plan fuel to avoid a stop."]},
      "briefs": ["Stock car teams usually travel by road from the Charlotte shops, but this race is abroad, in {dc}, so the whole field flies. "
                 "{Cargo}, loaded the night after the last race."]},
-    {"key": "motorbike_flyaway", "max_lbs": 110000, "category": "Sports & events", "priority": "High", "months": [2, 3, 4, 9, 10, 11], "weight": 1, "size": "heavy",
+    {"key": "motorbike_flyaway", "fixed_consignment": True, "max_lbs": 110000, "category": "Sports & events", "priority": "High", "months": [2, 3, 4, 9, 10, 11], "weight": 1, "size": "heavy",
      "from": ["LIMC", "LEBL", "LIRF"], "to": ["OTHH", "WMKK", "YMML", "RJAA", "VTUO", "SBGR", "LEVC"],
      "cargo": ["Grand prix motorcycles, spare engines and team garage equipment", "Motorcycle racing freight and hospitality kit"], "load": (0.5, 0.85),
      "titles": ["Bike racing flyaway: {oc} to {dc}", "Grand prix bikes to {dc}"],
@@ -544,7 +546,7 @@ SCENARIOS = [
                             "Equipment managers meet the aircraft and want an accurate on-block time from dispatch.",
                             "Road cases and medical gear: smooth flight and a gentle landing."]},
      "briefs": ["Motorcycle grand prix racing goes to {dc} next. {Cargo} for the paddock, due before the teams arrive to build the garages."]},
-    {"key": "winter_sports", "max_lbs": 25000, "category": "Sports & events", "priority": "High", "months": [11, 12, 1, 2, 3], "weight": 1, "size": "medium",
+    {"key": "winter_sports", "fixed_consignment": True, "max_lbs": 25000, "category": "Sports & events", "priority": "High", "months": [11, 12, 1, 2, 3], "weight": 1, "size": "medium",
      "from": ["LSZH", "LOWW", "EDDM", "ENGM", "LIMC"], "to": ["CYVR", "KSLC", "KALB", "RKSI", "ZBAA", "ENGM", "LSZH"],
      "cargo": ["Bobsleds, luge sleds and ski racing equipment", "National ski team equipment, waxing kits and timing gear"], "load": (0.15, 0.35),
      "titles": ["World Cup circuit: sleds and skis to {dc}", "Winter sports freight: {oc} to {dc}"],
@@ -552,7 +554,7 @@ SCENARIOS = [
                   "notes": ["Bobsleds are long, light and expensive: main deck only, no stacking.",
                             "Cold-weather destination: de-ice before departure and plan for snow on arrival."]},
      "briefs": ["The winter World Cup circuit moves to {dc}. {Cargo} for the national teams, who arrive the day after."]},
-    {"key": "showjumping", "max_lbs": 45000, "category": "Sports & events", "priority": "High", "months": [1, 2, 3, 4, 10, 11, 12], "weight": 1, "size": "heavy",
+    {"key": "showjumping", "fixed_consignment": True, "max_lbs": 45000, "category": "Sports & events", "priority": "High", "months": [1, 2, 3, 4, 10, 11, 12], "weight": 1, "size": "heavy",
      "from": ["EHAM", "EBLG", "LFPG", "EGLL"], "to": ["OMDB", "KMIA", "OERK", "KJFK", "LEMD"],
      "cargo": ["Show-jumping horses in jet stalls, with grooms and a vet", "International show horses and tack"], "load": (0.25, 0.45),
      "titles": ["Show horses to {dc}", "Equestrian tour: {oc} to {dc}"],
@@ -561,7 +563,7 @@ SCENARIOS = [
                             "Keep the hold temperature steady and avoid long ground holds.",
                             "Grooms may ask for a change of level: be ready to accommodate."]},
      "briefs": ["The international show-jumping tour moves to {dc}. {Cargo}; each horse is worth more than the aircraft's engines."]},
-    {"key": "stadium_tour", "category": "Sports & events", "priority": "High", "months": None, "weight": 2, "size": "heavy",
+    {"key": "stadium_tour", "fixed_consignment": True, "category": "Sports & events", "priority": "High", "months": None, "weight": 2, "size": "heavy",
      "from": ["KLAX", "EGSS", "KJFK", "EHAM", "YSSY"], "to": ["RJAA", "YSSY", "YMML", "NZAA", "SBGR", "SAEZ", "SCEL", "MMMX", "WSSS", "RKSI", "OMDB", "FAOR"],
      "cargo": ["A stadium tour's stage, video screens, lighting and sound", "Concert production: staging, rigging and backline"], "load": (0.65, 0.95),
      "titles": ["World tour: the show flies to {dc}", "Stadium tour: {oc} to {dc}"],

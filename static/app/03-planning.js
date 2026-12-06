@@ -427,7 +427,7 @@ function wireLeaveUnits(el, ls, m) {
     delete S.lsCache?.[lsKey(m)];
     updateDossierTabStatus(m);
     el.querySelectorAll("[data-leave]").forEach(x => x.disabled = true);
-    loadLoadsheet(m);
+    loadLoadsheet(m).then(() => loadDossierEcon(m));
   });
 }
 function wireTransferCargo(el, ls, m) {
@@ -449,7 +449,7 @@ function wireTransferCargo(el, ls, m) {
     el.querySelectorAll("[data-transfer-id]").forEach(x => x.disabled = true);
     el.querySelector(".ls-change")?.remove();
     el.querySelector(".ls-payload-summary")?.insertAdjacentHTML("afterend", `<p class="ls-change" role="status">Recalculating the cargo mix and weight limits…</p>`);
-    loadLoadsheet(m);
+    loadLoadsheet(m).then(() => loadDossierEcon(m));
   });
 }
 /* The cargo folder: the full air waybill, special handling, warehouse acceptance and tracking for each shipment */
@@ -580,15 +580,19 @@ async function loadDossierEcon(m) {
   const setChip = (v, t) => { const c = $("#payChip"); if (c) { c.querySelector("b").textContent = v; if (t) c.title = t; } };
   if (m.training) { if (el) el.innerHTML = "<p>Company-funded checkride: $0 cost to you. Accepted reports earn standard flight pay and applicable skill or gear bonuses; no profit share, reward points or commercial cargo credit.</p>"; setChip("Checkride", "Company-funded: standard flight pay if accepted"); return; }
   const ac = m.charter ? m.aircraft[0] : S.aircraft, ofp = S.ofp && !S.ofpErrors?.length ? S.ofp : null;
-  const key = `${m.id}|${ac}|${ofp?.request_id || ""}`;
+  const loadKey = lsKey(m), seed = S.lsCache?.[loadKey]?.seed;
+  const key = `${loadKey}|${ofp?.request_id || ""}|${seed || ""}`;
   try {
     S.econCache ||= {};
-    const e = S.econCache[key] || await api("/api/economics/estimate", { method: "POST", body: { mission_id: m.id, charter: m.charter, aircraft: ac, ofp } });
+    const e = S.econCache[key] || await api("/api/economics/estimate", { method: "POST", body: {
+      mission_id: m.id, charter: m.charter, aircraft: ac, ofp, airframe: S.airframe, manifest_seed: seed,
+      cargo_transfer_ids: S.cargoTransferIds?.[m.id] || [], offload_units: S.offloadUnits?.[m.id] || [],
+    } });
     S.econCache[key] = e;
     S.volCap ||= {};
     const vk = `${m.id}|${ac}`, had = JSON.stringify(S.volCap[vk] || null);
     if (e.volume_cap) S.volCap[vk] = e.volume_cap; else delete S.volCap[vk];
-    if (S.selected?.id !== m.id) return;
+    if (S.selected?.id !== m.id || lsKey(m) !== loadKey) return;
     if (had !== JSON.stringify(S.volCap[vk] || null)) {   // the payload that fits changed: refresh the note and the SimBrief link
       const vn = $("#volNote"); if (vn) vn.innerHTML = volNoteHtml(S.volCap[vk], m);
       const sb = $("#sbPlan"); if (sb) sb.href = simbriefUrl(m, ac);

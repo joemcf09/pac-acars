@@ -1622,7 +1622,11 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
     """One mission from a scenario, or None if no leg works (unknown airport, out of range, repeated route).
     A forced origin/dest (e.g. a calendar-driven race flyaway) pins the route and skips the repeat check."""
     import missiongen as MG
+    import volume
     A, F = C["AIRPORTS"], C["FLEET"]
+    by_volume = (not scen.get("fixed_consignment") and not scen.get("ferry") and not scen.get("training")
+                 and scen["category"] not in ("Ferry", "Checkride", "Type checkride")
+                 and volume.enabled(C["settings"]()))
     big = [i for i, a in A.items() if a.get("size") == "L" and (a.get("rwy_ft") or 0) >= 8000]
     for _ in range(14):
         oc = origin or (rng.choice([here] + LIVE_HUBS) if scen["from"] == MG.ANY else rng.choice(scen["from"]))
@@ -1652,9 +1656,27 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
         if not lead:
             continue
         ferry = bool(scen.get("ferry"))
-        payload = 0 if ferry else max(2000, int(round(min(F[lead]["max_payload_lbs"] * rng.uniform(*scen["load"]),
-                                                          scen.get("max_lbs", 10 ** 9) * rng.uniform(0.6, 1.0)) / 500) * 500))
+        max_payload = F[lead]["max_payload_lbs"]
+        shipment_limit = scen.get("max_lbs", 10 ** 9)
+        capacity = volume.effective_capacity_m3(F[lead]) if by_volume else None
+        if capacity:
+            cargo = rng.choice(scen["cargo"])
+            density = volume.mission_density({"cargo": cargo, "category": scen["category"], "scenario": scen["key"]})
+            target_factor = rng.uniform(*scen["load"])
+            target_payload = capacity * target_factor * density * volume.LB_PER_KG
+            consignment_limit = shipment_limit * rng.uniform(0.6, 1.0)
+            binding_limit, payload_limit = min(
+                (("volume", target_payload), ("weight", max_payload), ("consignment", consignment_limit)),
+                key=lambda limit: limit[1])
+            payload = int(payload_limit // 500 * 500)
+            if not payload:
+                continue
+        else:
+            payload = 0 if ferry else max(2000, int(round(min(max_payload * rng.uniform(*scen["load"]),
+                                                              shipment_limit * rng.uniform(0.6, 1.0)) / 500) * 500))
         types = _fit_types(o, d, payload, dist, allowed)
+        if capacity:
+            types = [code for code in types if (cap := volume.volume_cap_lbs(F[code], density)) is None or cap >= payload]
         if not types:
             continue
         types = _recommend(lead, types)
@@ -1664,7 +1686,8 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
             if at:
                 label, note = MG.CHALLENGES[at]
                 challenge = {"icao": at, "label": label, "note": note}
-        cargo = rng.choice(scen["cargo"])
+        if not capacity:
+            cargo = rng.choice(scen["cargo"])
         kw = {"o": oc, "d": dc, "team": (scen.get("teams") or {}).get(oc) or MG.TEAM_CITY.get(oc) or MG.PLACE.get(oc) or o.get("city") or o["name"],
               "oc": MG.PLACE.get(oc) or o.get("city") or o["name"],
               "dcity": MG.VENUE_CITY.get(dc) or MG.TEAM_CITY.get(dc) or MG.PLACE.get(dc) or d.get("city") or d["name"], "dc": MG.PLACE.get(dc) or d.get("city") or d["name"],
@@ -1678,6 +1701,11 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
         m = {"title": title, "category": scen["category"], "priority": scen["priority"], "briefing": " ".join(_fill(rng.choice(scen["briefs"]), **kw).split()),
              "cargo": cargo, "origin": o, "destination": d, "payload_lbs": payload, "aircraft": types, "reward": reward,
              "target_block_min": block, "distance_nm": round(dist), "scenario": scen["key"], "region": "Live"}
+        if capacity:
+            occupied = payload / volume.LB_PER_KG / density
+            m["volume_plan"] = {"density_kg_m3": density, "target_volume_factor": target_factor,
+                                "volume_m3": occupied, "volume_factor": occupied / capacity,
+                                "weight_factor": payload / max_payload, "limited_by": binding_limit}
         if ferry:
             m.update(ferry=True, ferry_bonus=FERRY_BONUS)
         if challenge:

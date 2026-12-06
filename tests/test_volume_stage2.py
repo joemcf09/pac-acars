@@ -50,8 +50,9 @@ check("and it reads as volume limited, close to a full hold", lf["limited_by"] =
 # ---------------------------------------------------------------- pay: chargeable weight
 dist = 1500
 price_on, _ = economics.contract(capped, A.FLEET, ON, dist)
-price_actual, _ = economics.contract(dict(capped, volume_cap=None), A.FLEET, OFF, dist)
-check("a cubed-out flight is priced on chargeable weight, above its actual weight", price_on > price_actual, (price_on, price_actual))
+kg = capped["payload_lbs"] / volume.LB_PER_KG
+rate = economics.freight_rate(capped, A.FLEET[capped["aircraft"][0]], ON, dist)
+check("a cubed-out flight is priced above actual weight at the same freight tariff", price_on > round(kg * rate), (price_on, kg, rate))
 est = economics.estimate(capped, "B752F", A.FLEET, ON, dist)
 check("the capped flight delivers its whole (capped) load, so revenue is the full contract", est["revenue"] == est["contract_price"], est)
 

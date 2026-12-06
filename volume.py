@@ -1,13 +1,8 @@
-"""Volumetric loading, stage 1: how full the aircraft is by weight AND by volume.
+"""Aircraft cargo capacity, planned commodity density, and manifested load factors.
 
-Freighters usually fill their holds before they reach their weight limit ("cube out"), above all with light, bulky
-freight such as e-commerce parcels. This module only measures that. It does not change the payload, pay, scores or
-PAC's economics: the load is still planned by weight, and these figures are shown beside it on the loadsheet and
-in the debrief.
-
-Each fleet type carries its usable cargo volume in data/fleet.json ("cargo_volume_ft3", main deck plus lower holds).
-The consignment's volume comes from the air waybills (shipments.py works each one out from the commodity's typical
-density), or from the same densities when the waybills have not been written yet."""
+Fleet volumes cover the main deck and lower holds. Manifested volume comes from the air waybills or, before
+they are written, from the same commodity densities used to plan the consignment.
+"""
 from __future__ import annotations
 
 FT3_PER_M3 = 35.3147
@@ -61,11 +56,6 @@ def load_factors(d, ac):
             "provisional": bool((ac or {}).get("volume_provisional"))}
 
 
-# ---------------------------------------------------------------------------------------------- stage 2
-# With the "volumetric_loading" setting on, a booking carries only what physically fits in the hold: the mission's
-# freight has a typical density, and the aircraft's usable volume times that density is the most it can load. Light,
-# bulky freight then "cubes out" below the weight limit, as real freighters do. PAC's contract price is then worked out
-# on chargeable weight (the higher of actual and volumetric weight), so a full hold of light freight still pays.
 UTILISATION = 0.90             # share of the rated volume a real load fills (pallet build-up and contour losses)
 CHARGEABLE_KG_PER_M3 = 166.67  # IATA volumetric divisor, 6,000 cm3 per kg
 
@@ -86,9 +76,18 @@ def mission_density(m):
     return round(1 / inv)
 
 
-def volume_cap_lbs(ac, density):
+def effective_capacity_m3(ac):
     cap = capacity_m3(ac)
-    return int(cap * UTILISATION * density * LB_PER_KG // 500 * 500) if cap and density else None
+    return cap * UTILISATION if cap else None
+
+
+def volume_cap_lbs(ac, density):
+    cap = effective_capacity_m3(ac)
+    return int(cap * density * LB_PER_KG // 500 * 500) if cap and density else None
+
+
+def chargeable_kg(actual_kg, volume_m3):
+    return max(actual_kg, volume_m3 * CHARGEABLE_KG_PER_M3)
 
 
 def chargeable_factor(density):

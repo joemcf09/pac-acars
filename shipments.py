@@ -155,6 +155,12 @@ def sector_for(text):
     return "general"
 
 
+def service_for(sector, priority):
+    if sector == "general" and priority in ("Urgent", "High"):
+        return "PRIORITY"
+    return SERVICE.get(sector, "GENERAL")
+
+
 def handler(icao, rng):
     return companies.handler(icao, (airports().get(icao) or {}).get("name"))
 
@@ -233,9 +239,7 @@ def add(d):
             story = f"{shipper} is rushing {contents[0].lower() + contents[1:]} to {consignee} in {dcity} to get a grounded aircraft back in service."
         elif sec in ("humanitarian", "nutrition"):
             story = f"{shipper} is moving {contents[0].lower() + contents[1:]} from {ocity} to {consignee} for distribution in and around {dcity}."
-        service = SERVICE.get(sec, "GENERAL")
-        if sec == "general" and d.get("priority") in ("Urgent", "High"):
-            service = "PRIORITY"
+        service = service_for(sec, d.get("priority"))
         shc = sorted({c for u in units for c in u.get("shc", [])})
         handling = [HANDLING[c] for c in shc if c in HANDLING]
         awb = units[0]["awb"]

@@ -1,18 +1,14 @@
 """Pagani Air Cargo airline economics.
 
-Every flight is a contract. The customer pays a fixed price for the job, set
-from the cost of the most expensive recommended aircraft that can carry the load
-over the planned block time, plus a markup for the kind of work. The airline's
-costs come from what was actually flown: fuel burned, block hours, fees and
-handling, plus any incidents.
-
-So flying a recommended aircraft makes money; a right-sized, efficient one makes
-more; flying well (fuel on plan, on time) adds to it; and incidents, diversions,
-lateness or an oversized aircraft eat into it.
+Eligible cargo bookings earn a lane tariff per chargeable kilogram. Older bookings
+and operations outside freight pricing use the cost-plus contract. Operating costs
+use physical payload, fuel, block hours, fees and any incidents.
 """
 from __future__ import annotations
 
 import math
+
+import volume
 
 DEFAULT_FUEL_PRICE = 2.85        # USD per US gallon of Jet-A
 DEFAULT_START_CAPITAL = 100_000_000
@@ -63,17 +59,83 @@ def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_pric
     }
 
 
+def freight_rate(mission, ac, settings, distance_nm, *, wet_lease=False):
+    """PAC's consolidated line-haul USD per chargeable kg. Save the rate when booking."""
+    if (not volume.enabled(settings) or not volume.capacity_m3(ac) or wet_lease
+            or not mission.get("payload_lbs") or mission.get("contract") or mission.get("training")
+            or mission.get("ferry") or mission.get("category") in ("Ferry", "Checkride", "Type checkride")):
+        return None
+    import shipments
+
+    service = shipments.service_for(shipments.sector_for(mission.get("cargo")), mission.get("priority"))
+    low, high, _ = shipments.RATE.get(service, shipments.DEFAULT_RATE)
+    # Calibrated line-haul tariff. Compress retail service premiums for consolidated loads, and
+    # increase the distance component on long-haul sectors. See the paired simulation in tools/.
+    service_factor = math.sqrt((low + high) / sum(shipments.DEFAULT_RATE[:2]))
+    base_rate = 1.20 + 0.00057 * distance_nm + 0.00040 * max(0, distance_nm - 2500)
+    return round(base_rate * service_factor, 4)
+
+
+def _active_shipments(booking):
+    booking = booking or {}
+    released = set(booking.get("cargo_released_ids") or [])
+    return [s for s in (booking.get("dispatch") or {}).get("shipments") or []
+            if s.get("shipment_id") not in released]
+
+
+def manifested_payload_lbs(booking, fallback):
+    """Physical payload on the release, less any transfer freight returned to the warehouse."""
+    if booking.get("cargo_released_ids"):
+        return sum(s.get("weight_lbs") or 0 for s in _active_shipments(booking))
+    manifest = booking.get("dispatch") or {}
+    return (manifest.get("totals") or {}).get("weight_lbs", fallback)
+
+
+def _freight_revenue(mission, booking, delivered_lbs, rate):
+    """Full quote, earned revenue and carried chargeable kg. A short delivery prorates the manifested mix."""
+    import shipments
+
+    billable = chargeable = transferred = 0.0
+    for shipment in _active_shipments(booking):
+        weight = shipment.get("weight_lbs") or 0
+        if weight <= 0:
+            continue
+        # An existing AWB rides on this leg without another sale of the same freight.
+        if shipment.get("transfer"):
+            transferred += weight
+            continue
+        kg = weight / volume.LB_PER_KG
+        cubic_m = (shipment.get("awb_doc") or {}).get("vol_m3")
+        if not cubic_m:
+            cubic_m = kg / shipments._goods(shipment.get("contents"))[3]
+        billable += weight
+        chargeable += volume.chargeable_kg(kg, cubic_m)
+    if not billable and not transferred:
+        billable = mission.get("payload_lbs") or 0
+        kg = billable / volume.LB_PER_KG
+        chargeable = volume.chargeable_kg(kg, kg / volume.mission_density(mission)) if kg else 0.0
+    share = min(1.0, max(0.0, delivered_lbs - transferred) / billable) if billable else 0.0
+    return round(chargeable * rate), chargeable * share * rate, chargeable * share
+
+
 def contract(mission, fleet, settings, distance_nm):
-    """The price the customer pays for the whole job, and the aircraft it was priced on."""
+    """Unmanifested quote for the whole job, using the lead aircraft for eligibility."""
+    lead = next((c for c in mission.get("aircraft", []) if c in fleet and not fleet[c].get("retired")), None)
+    rate = freight_rate(mission, fleet.get(lead), settings, distance_nm)
+    if rate is not None:
+        price, _, _ = _freight_revenue(mission, None, mission["payload_lbs"], rate)
+        return price, lead
+    return _legacy_contract(mission, fleet, settings, distance_nm)
+
+
+def _legacy_contract(mission, fleet, settings, distance_nm):
     fuel_price = float(settings.get("fuel_price_gal") or DEFAULT_FUEL_PRICE)
     payload = mission.get("payload_lbs") or 0
     live = {k: v for k, v in fleet.items() if not v.get("retired")}
     cands = [c for c in mission.get("aircraft", []) if c in live]
     fits = [c for c in cands if live[c].get("max_payload_lbs", 0) >= payload * 0.95]
     cands = fits or cands or list(live)[:1]
-    # volumetric loading: the customer is charged on chargeable weight, the higher of actual and volumetric weight,
-    # so bulky freight that fills the hold before the weight limit still prices like a full load
-    import volume
+    # Preserve the cost-plus quote for pre-existing bookings, including its handling adjustment.
     fac = (mission.get("volume_cap") or {}).get("chargeable_factor") or (
         volume.chargeable_factor(volume.mission_density(mission)) if volume.enabled(settings) and payload else 1.0)
     best = None
@@ -81,7 +143,7 @@ def contract(mission, fleet, settings, distance_nm):
         ac = live[c]
         blk = planned_block(ac, distance_nm)
         carried = min(payload, ac.get("max_payload_lbs", payload))
-        cost = sum(cost_lines(c, ac, distance_nm, blk, planned_fuel(ac, blk), carried / 2.20462 * fac, fuel_price).values())
+        cost = sum(cost_lines(c, ac, distance_nm, blk, planned_fuel(ac, blk), carried / volume.LB_PER_KG * fac, fuel_price).values())
         if best is None or cost > best[1]:
             best = (c, cost)
     price = best[1] * markup(mission) if mission.get("category") != "Ferry" else 0.0
@@ -109,16 +171,25 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
         fee = crew_fee(code, ac, p.get("block_min") or 0)
         return _result(fee, {}, [f"Crew contract for {m['operator']['name']}: they pay for the aircraft, fuel and fees. PAC earns a crew placement fee."],
                        0, {"contract_price": fee, "priced_on": code})
-    price, basis = contract(m, fleet, settings, distance_nm)
     ferry = m.get("category") == "Ferry"
     delivered = 0 if ferry else (p.get("payload_lbs") or 0)
     wanted = m.get("payload_lbs") or delivered or 1
-    notes = [f"Contract priced on the {fleet.get(basis, {}).get('icao', basis)}"] if not ferry else ["Positioning flight: no revenue"]
-    revenue = price * min(1.0, delivered / wanted) if not ferry else 0.0
-    prepaid = sum(int(s.get("recovery_prepaid_lbs") or 0)
-                  for s in (booking.get("dispatch") or {}).get("shipments") or [] if s.get("transfer"))
+    tariff = booking.get("freight_rate")
+    extra = {}
+    if tariff is not None and not ferry:
+        price, revenue, chargeable = _freight_revenue(m, booking, delivered, tariff)
+        basis = code
+        notes = [f"Freight rate {tariff:.4f} USD per chargeable kg"]
+        extra = {"freight_rate": tariff, "chargeable_weight_kg": round(chargeable, 1)}
+    else:
+        price, basis = _legacy_contract(m, fleet, settings, distance_nm)
+        notes = [f"Contract priced on the {fleet.get(basis, {}).get('icao', basis)}"] if not ferry else ["Positioning flight: no revenue"]
+        revenue = price * min(1.0, delivered / wanted) if not ferry else 0.0
+    shipments = _active_shipments(booking) if tariff is not None else (booking.get("dispatch") or {}).get("shipments") or []
+    prepaid = sum(int(s.get("recovery_prepaid_lbs") or 0) for s in shipments if s.get("transfer"))
     if prepaid and not ferry:
-        revenue = price * min(1.0, max(0, delivered - prepaid) / wanted)
+        if tariff is None:
+            revenue = price * min(1.0, max(0, delivered - prepaid) / wanted)
         notes.append(f"{prepaid:,} lb of split-load recovery freight was paid on its original charter")
     if delivered < wanted * 0.98 and not ferry:
         notes.append(f"Carried {delivered / wanted:.0%} of the contracted load")
@@ -134,7 +205,7 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
     if m.get("urgent") and p.get("urgent_on_time") is False:
         revenue *= 0.5
         notes.append("Urgent deadline missed: 50% of revenue refunded")
-    kg = delivered / 2.20462
+    kg = delivered / volume.LB_PER_KG
     costs = cost_lines(code, ac, distance_nm, p.get("block_min") or 0, p.get("fuel_used_lbs") or 0, kg, fuel_price)
     rate = p.get("landing_rate")
     wide = is_wide(code, ac)
@@ -149,7 +220,7 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
     import insurance
     insurance.apply(costs, wide, notes)          # repairs above the deductible go to the insurer
     return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_price": fuel_price,
-                                                "distance_nm": round(distance_nm)})
+                                                "distance_nm": round(distance_nm), **extra})
 
 
 def crew_fee(code, ac, block_min):
@@ -157,7 +228,7 @@ def crew_fee(code, ac, block_min):
     return round(max(0.5, block_min / 60) * (1400 if is_wide(code, ac) else 900))
 
 
-def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, block_min=None, trip_fuel_lbs=None):
+def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, block_min=None, trip_fuel_lbs=None, *, booking=None):
     """Planned economics before the flight, for the aircraft the pilot has chosen."""
     ac = fleet.get(code, {})
     if mission.get("contract"):
@@ -166,16 +237,26 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
         return _result(fee, {}, [f"Crew contract for {mission['operator']['name']}: they pay for the aircraft, fuel and fees."], 0,
                        {"contract_price": fee, "priced_on": code, "block_min": blk})
     fuel_price = float(settings.get("fuel_price_gal") or DEFAULT_FUEL_PRICE)
-    price, basis = contract(mission, fleet, settings, distance_nm)
     ferry = mission.get("category") == "Ferry"
     wanted = mission.get("payload_lbs") or 0
     carried = 0 if ferry else min(payload_lbs if payload_lbs is not None else wanted, ac.get("max_payload_lbs", wanted), wanted or 10 ** 9)
     block = block_min or round(planned_block(ac, distance_nm))
     fuel = trip_fuel_lbs or planned_fuel(ac, block)
-    revenue = 0.0 if ferry else price * (min(1.0, carried / wanted) if wanted else 1.0)
-    notes = ["Positioning flight: no revenue"] if ferry else [f"Contract priced on the {fleet.get(basis, {}).get('icao', basis)}"]
+    tariff = booking.get("freight_rate") if booking is not None else freight_rate(mission, ac, settings, distance_nm)
+    extra = {}
+    if tariff is not None and not ferry:
+        carried = manifested_payload_lbs(booking or {}, carried)
+        price, revenue, chargeable = _freight_revenue(mission, booking, carried, tariff)
+        basis = code
+        notes = [f"Freight rate {tariff:.4f} USD per chargeable kg"]
+        extra = {"freight_rate": tariff, "chargeable_weight_kg": round(chargeable, 1)}
+    else:
+        price, basis = _legacy_contract(mission, fleet, settings, distance_nm)
+        revenue = 0.0 if ferry else price * (min(1.0, carried / wanted) if wanted else 1.0)
+        notes = ["Positioning flight: no revenue"] if ferry else [f"Contract priced on the {fleet.get(basis, {}).get('icao', basis)}"]
     if not ferry and wanted and carried < wanted * 0.98:
         notes.append(f"This aircraft carries {carried / wanted:.0%} of the contracted load")
-    costs = cost_lines(code, ac, distance_nm, block, fuel, carried / 2.20462, fuel_price)
-    return _result(revenue, costs, notes, carried / 2.20462, {"contract_price": price, "priced_on": basis, "fuel_lbs": round(fuel),
-                                                               "block_min": block, "payload_lbs": round(carried)})
+    kg = carried / volume.LB_PER_KG
+    costs = cost_lines(code, ac, distance_nm, block, fuel, kg, fuel_price)
+    return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_lbs": round(fuel),
+                                               "block_min": block, "payload_lbs": round(carried), **extra})
