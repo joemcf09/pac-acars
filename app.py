@@ -508,6 +508,15 @@ def fetch_simbrief_ofp_id(ofp_id) -> dict:
         raise ValueError(f"Could not reach SimBrief: {e.reason}")
 
 
+def ofp_takeoff_weight_error(ofp):
+    tow = num((ofp or {}).get("tow_lbs"))
+    limit = num((ofp or {}).get("max_tow_lbs"))
+    if limit > 0 and tow > limit:
+        return (f"Your SimBrief plan is {tow - limit:,.0f} lb over its take-off weight limit "
+                f"({tow:,.0f} lb planned, {limit:,.0f} lb allowed). Revise the load or fuel plan and generate a new OFP.")
+    return None
+
+
 def validate_ofp(ofp, mission, aircraft_code):
     errors, warnings = [], []
     if not ofp.get("origin") or not ofp.get("destination"):
@@ -517,6 +526,9 @@ def validate_ofp(ofp, mission, aircraft_code):
         errors.append(f"Your SimBrief plan departs {ofp['origin']['icao']}, but this flight departs {mission['origin']['icao']}. Plan it again with \"Open SimBrief with this mission\".")
     if ofp["destination"]["icao"] != mission["destination"]["icao"]:
         errors.append(f"Your SimBrief plan arrives at {ofp['destination']['icao']}, but this flight goes to {mission['destination']['icao']}. Plan it again with \"Open SimBrief with this mission\".")
+    takeoff_error = ofp_takeoff_weight_error(ofp)
+    if takeoff_error:
+        errors.append(takeoff_error)
     ac = FLEET.get(aircraft_code)
     if ac:
         if ofp.get("aircraft_icao") and ofp["aircraft_icao"] not in (ac["icao"], ac["simbrief_type"]):
@@ -1972,6 +1984,9 @@ def create_booking():
     wet_lease = (frame or {}).get("ownership") == "wet_lease"
     m = fit_mission(m, ac, rules=rules, wet_lease=wet_lease)
     ofp = body.get("ofp")
+    takeoff_error = ofp_takeoff_weight_error(ofp)
+    if takeoff_error:
+        return jsonify({"error": takeoff_error}), 400
     try:
         transfer_rows, _ = cargo_transfer_selection(body, m, ac, ofp)
     except ValueError as e:

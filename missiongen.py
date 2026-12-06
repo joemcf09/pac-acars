@@ -577,7 +577,7 @@ SCENARIOS = [
     # one more set of challenging airports
     {"key": "challenge_africa", "challenge": True, "category": "Challenge", "priority": "High", "months": None, "weight": 2, "size": "small",
      "from": ["FAOR", "FACT", "HKJK", "HAAB", "FYWH"], "to": ["FHSH", "HAAB", "FXMM", "FYWH"],
-     "cargo": ["Island resupply: food, medicine and mail", "Mining and construction spares", "Hospital supplies", "Fresh produce and parcels"],
+     "cargo": ["Regional resupply: food, medicine and mail", "Mining and construction spares", "Hospital supplies", "Fresh produce and parcels"],
      "load": (0.35, 0.7), "titles": ["Hot and high: {cargo_short} to {dc}", "Africa challenge: {oc} to {dc}"],
      "briefs": ["{Cargo} for {dc}. {challenge}"]},
 ]
