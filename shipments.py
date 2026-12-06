@@ -454,7 +454,44 @@ def _goods(contents):
     return GENERAL_GOODS
 
 
-def _dims(rng, pieces, vol_m3, big):
+PACKAGED_ALIASES = {
+    "Human plasma and blood products, frozen": "Frozen plasma on dry ice",
+    "Firefighting pumps and hoses": "Fire pumps and hoses",
+    "Semiconductor production equipment": "Lithography tool modules in shock-isolated crates",
+    "Mining machinery spares": "Industrial machinery",
+}
+
+
+def packaged_goods(contents, cargo, rng=None):
+    """Resolve a pack for new volume plans. Freeze the result with the mission."""
+    from dispatch import keyword_hit
+
+    text = (cargo or "").lower()
+    classification = PACKAGED_ALIASES.get(contents, contents)
+    if contents == "Servers and storage arrays" and keyword_hit("rack*", text):
+        classification = "Replacement servers in racks"
+    if (contents == "Valuable cargo, escorted" and keyword_hit("banknote*", text)
+            and not any(keyword_hit(k, text) for k in ("gold", "bullion"))):
+        classification = "Banknotes in sealed cages, under escort"
+    goods = _goods(classification)
+    hs, desc, pack, nominal = goods
+    low, high = (nominal, nominal) if goods is GENERAL_GOODS else (nominal * 0.9, nominal * 1.1)
+    if contents == "Bottled drinking water":
+        hs, desc = "2201.10", "BOTTLED DRINKING WATER"
+        # Deeside 24 × 500 mL PET cases and full pallets, plus the NHS bottled-water case specification.
+        pallet = re.search(r"pallet(?:i[sz]ed|s of)?\s+(?:bottled )?(?:drinking )?water|water\s+(?:on|in)\s+pallets", text)
+        pack, low, high = ("LOADED PET WATER PALLETS", 477, 482) if pallet else ("PET BOTTLES IN SHIPPING CASES", 565, 587)
+    elif contents in ("Fresh-cut flowers", "Fresh-cut roses") and any(keyword_hit(k, text) for k in ("rose", "carnation")):
+        # Eagle-Link's two export box formats, measured at the carton boundary.
+        low, high = 150, 167
+    elif contents == "Fresh seafood on ice":
+        # The cited Australian 20 kg salmon carton is about 326 kg/m³ at its nominal load.
+        low, high = 300, 340
+    density = rng.uniform(low, high) if rng and low != high else (low + high) / 2
+    return {"kg_m3": round(density, 2), "hs": hs, "description": desc, "packaging": pack}
+
+
+def _dims(rng, pieces, vol_m3, big, *, preserve_volume=False):
     """Piece dimensions in cm: up to three size groups that add up to the shipment's volume."""
     pieces = max(1, pieces)
     groups = [pieces] if pieces < 4 else [pieces - pieces // 3 - pieces // 6, pieces // 3, pieces // 6]
@@ -471,7 +508,11 @@ def _dims(rng, pieces, vol_m3, big):
         if h < 0.12:                                  # small parcels: scale every side down together
             k = (v / (l * w * 0.5)) ** (1 / 3)
             l, w, h = l * k, w * k, 0.5 * k
-        h = min(h, 2.95 if big else 1.6)
+        ceiling = 2.95 if big else 1.6
+        if h > ceiling and preserve_volume:
+            scale = (h / ceiling) ** 0.5
+            l, w = l * scale, w * scale
+        h = min(h, ceiling)
         out.append({"n": g, "l": max(15, round(l * 100)), "w": max(10, round(w * 100)), "h": max(8, round(h * 100))})
     return out
 
@@ -524,12 +565,19 @@ def enrich(d):
         dcity, dctry = place(final)
         intl = bool(octry and dctry and octry != dctry)
         rng = random.Random(f"{d.get('shipment_seed', d.get('release_no', ''))}|awb|{s['awb']}")
-        hs, desc, pack, dens = _goods(s["contents"])
+        cargo_pack = (d.get("cargo_density") or {}).get("items", {}).get(s["contents"]) if not s.get("transfer") else None
+        if cargo_pack:
+            hs, desc, pack, dens = (cargo_pack[key] for key in ("hs", "description", "packaging", "kg_m3"))
+        else:
+            hs, desc, pack, dens = _goods(s["contents"])
         kg = round(s["weight_lbs"] * 0.45359237, 1)
         big = bool({"BIG", "HEA"} & set(s.get("shc") or []))
-        vol = round(kg / dens * rng.uniform(0.9, 1.15), 3)
-        dims = _dims(rng, s["pieces"], vol, big)
-        vol = round(sum(g["n"] * g["l"] * g["w"] * g["h"] for g in dims) / 1e6, 3)
+        jitter = rng.uniform(0.9, 1.15)
+        vol = round(s["weight_lbs"] * 0.45359237 / dens, 3) if cargo_pack else round(kg / dens * jitter, 3)
+        dims = _dims(rng, s["pieces"], vol, big, preserve_volume=bool(cargo_pack))
+        # New quotes use the frozen pack cube. Rounded illustrative dimensions cannot shrink a consignment.
+        if not cargo_pack:
+            vol = round(sum(g["n"] * g["l"] * g["w"] * g["h"] for g in dims) / 1e6, 3)
         vol_kg = round(vol * 1e6 / 6000, 1)                         # IATA volumetric divisor 6,000 cm3 per kg
         chg = max(kg, vol_kg)
         chg = float(int(chg * 2 + (1 if (chg * 2) % 1 else 0))) / 2  # rounded up to the next half kilo
@@ -613,4 +661,6 @@ def enrich(d):
         if stub.get("terms"):          # interline freight keeps its partner's charges terms
             s["awb_doc"]["terms"] = "PP"
             s["awb_doc"]["charges_note"] = _plain(stub["terms"])
+        if cargo_pack:
+            s["awb_doc"]["density_kg_m3"] = dens
     return d

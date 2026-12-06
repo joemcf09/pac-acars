@@ -933,6 +933,7 @@ function staffSite() {
       <div class="grid2" style="margin:6px 0 10px">
         <div class="field"><label for="ec_fuel">Jet fuel price (USD per gallon)</label><input id="ec_fuel" type="number" step="0.01" min="0.5" max="10" value="${S.settings.fuel_price_gal ?? 2.85}"></div>
         <div class="field"><label for="ec_cap">Starting capital (USD)</label><input id="ec_cap" type="number" step="100000" min="0" value="${S.settings.starting_capital ?? 25000000}"></div>
+        <div class="field"><label for="ec_reservation">Dedicated charter floor (% of planned aircraft cost)</label><input id="ec_reservation" type="number" step="any" min="0" value="${esc(Number(((S.settings.charter_reservation_factor ?? 0.95) * 100).toFixed(4)))}"></div>
       </div>
       <button class="btn small" type="button" id="ecSave">Save economics</button>
       <h2 style="padding:14px 0 0">Flying online</h2>
@@ -1080,8 +1081,11 @@ function staffSite() {
     catch (e) { toast(e.message); }
   };
   $("#ecSave").onclick = async () => {
-    S.settings = await api("/api/settings", { method: "POST", body: { fuel_price_gal: Number($("#ec_fuel").value) || 2.85, starting_capital: Number($("#ec_cap").value) || 0 } });
-    toast("Economics saved. New prices apply to flights filed from now on.");
+    try {
+      S.settings = await api("/api/settings", { method: "POST", body: { fuel_price_gal: Number($("#ec_fuel").value) || 2.85,
+        starting_capital: Number($("#ec_cap").value) || 0, charter_reservation_factor: $("#ec_reservation").valueAsNumber / 100 } });
+      toast("Economics saved.");
+    } catch (e) { toast(e.message); }
   };
   $("#backupNow").onclick = async () => { try { const r = await api("/api/staff/backups", { method: "POST" }); showBackups(r); toast("Backup saved."); } catch (e) { toast(e.message); } };
   const hoppieBox = async () => {

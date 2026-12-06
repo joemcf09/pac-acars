@@ -404,6 +404,7 @@ function renderCharterForm() {
         <input id="ch_cargo_other" placeholder="Describe the cargo" value="${knownCargo ? "" : esc(c.cargo)}" style="margin-top:6px" ${knownCargo ? "hidden" : ""}></div>
       <div class="field"><label for="ch_pr">Priority</label><select id="ch_pr">${["Standard", "High", "Critical"].map(p => `<option ${p === c.priority ? "selected" : ""}>${p}</option>`).join("")}</select></div>
     </div>
+    ${S.settings.volumetric_loading ? `<div class="field"><label for="ch_capacity">Freight arrangement</label><select id="ch_capacity"><option value="consolidated">Consolidated freight</option><option value="dedicated" ${c.dedicated_aircraft ? "selected" : ""}>Dedicated aircraft reservation</option></select></div>` : ""}
     <div class="field"><label for="ch_fn">Flight number (optional)</label><input id="ch_fn" value="${esc(c.flight_number)}" placeholder="Leave blank for an automatic PAC8xxx number" maxlength="7"></div>
     <div class="row"><button class="btn" type="submit">Build charter</button><span class="muted" style="font-size:13px">You'll plan it in SimBrief next, like any mission.</span></div>
   </form>`;
@@ -415,11 +416,13 @@ function renderCharterForm() {
   $("#ch_cargo_other").oninput = e => c.cargo = e.target.value;
   $("#ch_pr").onchange = e => c.priority = e.target.value;
   $("#ch_fn").oninput = e => c.flight_number = e.target.value;
+  if ($("#ch_capacity")) $("#ch_capacity").onchange = e => c.dedicated_aircraft = e.target.value === "dedicated";
   $("#charterForm").onsubmit = async e => {
     e.preventDefault();
     try {
       const r = await api("/api/charter/quote", { method: "POST", body: { origin: c.origin, destination: c.destination, aircraft: c.aircraft,
-        payload_lbs: Number(c.payload_lbs), cargo: c.cargo, priority: c.priority, flight_number: c.flight_number, customer_id: c.customer_id || "", shipment_id: c.shipment_id || "" } });
+        payload_lbs: Number(c.payload_lbs), cargo: c.cargo, priority: c.priority, flight_number: c.flight_number, customer_id: c.customer_id || "", shipment_id: c.shipment_id || "",
+        dedicated_aircraft: Boolean(S.settings.volumetric_loading && c.dedicated_aircraft) } });
       c.flight_number = r.mission.charter.flight_number;
       S.charterMission = r.mission; S.charterWarnings = r.warnings;
       S.selected = null; selectMission(r.mission.id);

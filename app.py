@@ -5,6 +5,7 @@ Run:  python app.py      then open http://localhost:5050
 from __future__ import annotations
 
 import json
+import math
 import threading
 import os
 import re
@@ -177,6 +178,7 @@ DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username"
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
+                    "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "require_release_signature": True,
                     "discord_webhook": "", "discord_departures": True, "discord_arrivals": True,
                     "mail_from": "", "mail_from_name": "Pagani Air Cargo", "mail_reply_to": "", "smtp_host": "", "smtp_port": 587,
@@ -938,6 +940,8 @@ def build_charter(spec):
             warnings.append(f"{a['icao']}'s longest runway is {a['rwy_ft']:,} ft; the {ac['name']} normally needs {ac['min_rwy_ft']:,} ft. Check performance.")
     spec_out = {"origin": o["icao"], "destination": d["icao"], "aircraft": ac_code, "payload_lbs": payload,
                 "cargo": cargo, "priority": prio, "flight_number": fn}
+    if not ferry and spec.get("dedicated_aircraft") is True:
+        spec_out["dedicated_aircraft"] = True
     mission = {
         "id": fn, "title": f"{'Ferry' if ferry else 'Charter'} {o['city'] or o['icao']} to {d['city'] or d['icao']}", "category": "Ferry" if ferry else "Charter",
         "priority": prio, "origin": o, "destination": d, "aircraft": [ac_code], "cargo": cargo, "payload_lbs": payload,
@@ -1758,6 +1762,14 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
+    if "charter_reservation_factor" in airline:
+        try:
+            factor = float(b["charter_reservation_factor"])
+            if not math.isfinite(factor) or factor < 0:
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            return jsonify({"error": "Use a finite, nonnegative charter reservation factor."}), 400
+        b["charter_reservation_factor"] = factor
     with db() as con:
         _, prefs = _pilot_prefs(pid, con)
         for k in PERSONAL_SETTINGS:
@@ -1838,7 +1850,9 @@ def import_ofp():
             match = next((a for a in mission.get("aircraft") or [] if FLEET.get(a) and ofp["aircraft_icao"] in (FLEET[a]["icao"], FLEET[a]["simbrief_type"])), None)
             if match:
                 ac_code = match
-    fitted = fit_mission(mission, ac_code)
+    rules = settings()
+    wet_lease = volume.enabled(rules) and wet_lease_airframe(ac_code, body.get("airframe"))
+    fitted = fit_mission(mission, ac_code, rules=rules, wet_lease=wet_lease)
     transfer_lbs = 0
     if body.get("cargo_transfer_ids"):      # ticked transfer freight rides on top: the plan should carry it too
         try:
@@ -1955,7 +1969,8 @@ def create_booking():
     err, frame = va.check_booking(m, ac, (body.get("airframe") or "").upper() or None, rules)
     if err:
         return jsonify({"error": err}), 400
-    m = fit_mission(m, ac)   # volumetric loading: only what fits in the hold
+    wet_lease = (frame or {}).get("ownership") == "wet_lease"
+    m = fit_mission(m, ac, rules=rules, wet_lease=wet_lease)
     ofp = body.get("ofp")
     try:
         transfer_rows, _ = cargo_transfer_selection(body, m, ac, ofp)
@@ -1969,9 +1984,10 @@ def create_booking():
                "airframe": frame["reg"] if frame else None, "partner_reg": partner_tail(m, ac)}
     if volume.enabled(rules):
         dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
-        tariff = economics.freight_rate(m, FLEET[ac], rules, dist, wet_lease=(frame or {}).get("ownership") == "wet_lease")
-        if tariff is not None:
-            booking["freight_rate"] = tariff
+        try:
+            booking.update(economics.freight_terms(m, ac, FLEET, rules, dist, wet_lease=wet_lease))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
     if zone:
         booking["conflict"] = zone
     # the preliminary load sheet the pilot reviewed: same units, positions and waybills on the release
@@ -3325,13 +3341,23 @@ def _learned_dow(code, pilot_id):
     return out
 
 
-def fit_mission(m, code):
+def wet_lease_airframe(code, reg):
+    if not reg:
+        return False
+    with db() as con:
+        return bool(con.execute("SELECT 1 FROM airframes WHERE reg=? AND type=? AND ownership='wet_lease'",
+                                (str(reg).upper(), code)).fetchone())
+
+
+def fit_mission(m, code, *, rules=None, wet_lease=False):
     """The mission as this aircraft can really carry it: what fits in the hold (volume.booking_mission), then what
     keeps the zero fuel weight inside the type's limit. The published max payload assumes a light aircraft; the load
     sheet weighs the aircraft as PAC pilots' SimBrief plans do (learned_dow), and when that's heavier the full max
     payload would put the flight over MZFW before a pound of fuel goes on. Returns `m` itself when nothing changes;
     otherwise a copy with the payload cut and the reason under "weight_cap"."""
-    m = volume.booking_mission(m, code, FLEET, settings())
+    rules = settings() if rules is None else rules
+    m = volume.prepare_mission(m, FLEET.get(code), rules, wet_lease=wet_lease)
+    m = volume.booking_mission(m, code, FLEET, rules)
     if not m or m.get("training") or m.get("category") in ("Ferry", "Checkride"):
         return m
     lim, learned = dispatch.LIMITS.get(code), learned_dow(code)
@@ -3438,7 +3464,9 @@ def plan_loadsheet():
     ac = FLEET.get(ac_code)
     if not ac:
         return jsonify({"error": "Choose an aircraft."}), 400
-    m = fit_mission(m, ac_code)   # volumetric loading: the preliminary sheet shows what fits
+    rules = settings()
+    wet_lease = volume.enabled(rules) and wet_lease_airframe(ac_code, b.get("airframe"))
+    m = fit_mission(m, ac_code, rules=rules, wet_lease=wet_lease)
     est = plan_estimate(m, ac_code)
     f = est["fuel"]
     seed = manifest_seed_ok(b.get("seed")) or prelim_seed(m, ac_code)
@@ -4387,16 +4415,10 @@ def estimate_mission(m, body):
         m = booking["mission"]
         ofp = booking.get("ofp") or ofp
     else:
-        m = fit_mission(m, code)
-        tariff = economics.freight_rate(m, FLEET[code], rules, dist)
-        if tariff is not None and body.get("airframe"):
-            with db() as con:
-                wet = con.execute("SELECT 1 FROM airframes WHERE reg=? AND type=? AND ownership='wet_lease'",
-                                  (str(body["airframe"]).upper(), code)).fetchone()
-            if wet:
-                tariff = None
-        booking = {"freight_rate": tariff}
-        if tariff is not None:
+        wet_lease = volume.enabled(rules) and wet_lease_airframe(code, body.get("airframe"))
+        m = fit_mission(m, code, rules=rules, wet_lease=wet_lease)
+        booking = economics.freight_terms(m, code, FLEET, rules, dist, wet_lease=wet_lease)
+        if booking.get("freight_rate") is not None:
             selected, _ = cargo_transfer_selection(body, m, code, ofp)
             booking.update(mission=m, aircraft=code, ofp=ofp, flight_number=site_flight_number(ofp, m["id"]),
                            requested_at=time.time(), offload_units=offload_ids(body),

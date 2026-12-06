@@ -1621,6 +1621,7 @@ def _fill(text, **kw):
 def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
     """One mission from a scenario, or None if no leg works (unknown airport, out of range, repeated route).
     A forced origin/dest (e.g. a calendar-driven race flyaway) pins the route and skips the repeat check."""
+    import random
     import missiongen as MG
     import volume
     A, F = C["AIRPORTS"], C["FLEET"]
@@ -1661,10 +1662,13 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
         capacity = volume.effective_capacity_m3(F[lead]) if by_volume else None
         if capacity:
             cargo = rng.choice(scen["cargo"])
-            density = volume.mission_density({"cargo": cargo, "category": scen["category"], "scenario": scen["key"]})
             target_factor = rng.uniform(*scen["load"])
-            target_payload = capacity * target_factor * density * volume.LB_PER_KG
             consignment_limit = shipment_limit * rng.uniform(0.6, 1.0)
+            # The pack draw is independent of the target fraction and consignment draw.
+            cargo_density = volume.density_plan({"cargo": cargo, "category": scen["category"], "scenario": scen["key"]},
+                                                random.Random(rng.getrandbits(64)))
+            density = cargo_density["kg_m3"]
+            target_payload = capacity * target_factor * density * volume.LB_PER_KG
             binding_limit, payload_limit = min(
                 (("volume", target_payload), ("weight", max_payload), ("consignment", consignment_limit)),
                 key=lambda limit: limit[1])
@@ -1703,6 +1707,7 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
              "target_block_min": block, "distance_nm": round(dist), "scenario": scen["key"], "region": "Live"}
         if capacity:
             occupied = payload / volume.LB_PER_KG / density
+            m["cargo_density"] = cargo_density
             m["volume_plan"] = {"density_kg_m3": density, "target_volume_factor": target_factor,
                                 "volume_m3": occupied, "volume_factor": occupied / capacity,
                                 "weight_factor": payload / max_payload, "limited_by": binding_limit}

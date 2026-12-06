@@ -27,7 +27,8 @@ def consignment(d):
     weight = vol = 0.0
     for p in (d or {}).get("positions") or []:   # before the waybills exist: the commodity's typical density
         kg = (p.get("weight_lbs") or 0) / LB_PER_KG
-        dens = shipments._goods(p.get("contents"))[3] or 167
+        item = ((d or {}).get("cargo_density") or {}).get("items", {}).get(p.get("contents")) or {}
+        dens = item.get("kg_m3") or shipments._goods(p.get("contents"))[3] or 167
         weight += p.get("weight_lbs") or 0
         vol += kg / dens
     return weight, vol
@@ -56,7 +57,7 @@ def load_factors(d, ac):
             "provisional": bool((ac or {}).get("volume_provisional"))}
 
 
-UTILISATION = 0.90             # share of the rated volume a real load fills (pallet build-up and contour losses)
+UTILISATION = 0.90             # aircraft-level space allowance beyond the measured package or pallet envelope
 CHARGEABLE_KG_PER_M3 = 166.67  # IATA volumetric divisor, 6,000 cm3 per kg
 
 
@@ -67,13 +68,45 @@ def enabled(settings):
 def mission_density(m):
     """Typical density of a mission's freight, kg per m3, from the same commodity pool the load sheet draws from.
     The leading commodity weighs most (the load sheet picks it about six times in ten)."""
+    if m.get("cargo_density"):
+        return m["cargo_density"]["kg_m3"]
     import dispatch, shipments
     pool = dispatch.pool_for(m.get("cargo", ""), m.get("category", ""), m)
     if not pool:
         return CHARGEABLE_KG_PER_M3
     dens = [shipments._goods(it[0])[3] or CHARGEABLE_KG_PER_M3 for it in pool]
+    return round(_mixed_density(dens))
+
+
+def _mixed_density(dens):
     inv = 0.6 / dens[0] + 0.4 * sum(1 / d for d in dens) / len(dens)   # volume per kg, mixed by weight
-    return round(1 / inv)
+    return 1 / inv
+
+
+def density_plan(mission, rng=None):
+    """Freeze packaged cargo characteristics across planning, dispatch and billing."""
+    import dispatch, shipments
+
+    cargo = mission.get("cargo", "")
+    pool = (dispatch.aog_pool(cargo) if mission.get("aog_case")
+            else dispatch.pool_for(cargo, mission.get("category", ""), mission))
+    items = {name: shipments.packaged_goods(name, cargo, rng)
+             for name in dict.fromkeys(it[0] for it in pool)}
+    if "General cargo" not in items:
+        items["General cargo"] = shipments.packaged_goods("General cargo", cargo)
+    dens = [items[it[0]]["kg_m3"] for it in pool] or [shipments.GENERAL_GOODS[3]]
+    return {"kg_m3": round(_mixed_density(dens), 2), "items": items}
+
+
+def prepare_mission(m, ac, settings, *, wet_lease=False):
+    """Use new pack profiles only for newly planned commercial freight under the switch."""
+    if not m:
+        return m
+    if (not enabled(settings) or not capacity_m3(ac) or wet_lease or not m.get("payload_lbs")
+            or m.get("training") or m.get("contract") or m.get("ferry")
+            or m.get("category") in ("Ferry", "Checkride", "Type checkride")):
+        return {key: value for key, value in m.items() if key != "cargo_density"} if m.get("cargo_density") else m
+    return m if m.get("cargo_density") else dict(m, cargo_density=density_plan(m))
 
 
 def effective_capacity_m3(ac):

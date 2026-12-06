@@ -11,6 +11,7 @@ import math
 import volume
 
 DEFAULT_FUEL_PRICE = 2.85        # USD per US gallon of Jet-A
+DEFAULT_CHARTER_RESERVATION_FACTOR = 0.95
 DEFAULT_START_CAPITAL = 100_000_000
 LB_PER_GAL = 6.7
 WIDEBODIES = {"A306F", "A332F", "B763F", "MD11F", "B77F", "B742F", "B744F", "B748F"}
@@ -76,6 +77,25 @@ def freight_rate(mission, ac, settings, distance_nm, *, wet_lease=False):
     return round(base_rate * service_factor, 4)
 
 
+def freight_terms(mission, code, fleet, settings, distance_nm, *, wet_lease=False):
+    """Quote terms to freeze in booking JSON. The reservation buys a specific aircraft class."""
+    ac = fleet.get(code, {})
+    rate = freight_rate(mission, ac, settings, distance_nm, wet_lease=wet_lease)
+    if rate is None:
+        return {}
+    terms = {"freight_rate": rate}
+    if (mission.get("charter") or {}).get("dedicated_aircraft") is True:
+        factor = float(settings.get("charter_reservation_factor", DEFAULT_CHARTER_RESERVATION_FACTOR))
+        block = round(planned_block(ac, distance_nm))
+        fuel_price = float(settings.get("fuel_price_gal") or DEFAULT_FUEL_PRICE)
+        aircraft_cost = sum(cost_lines(code, ac, distance_nm, block, planned_fuel(ac, block), 0, fuel_price).values())
+        floor = aircraft_cost * factor
+        if not math.isfinite(floor) or floor < 0:
+            raise ValueError("The charter reservation factor must produce a finite, nonnegative charge.")
+        terms.update(reservation_floor_usd=round(floor), charter_reservation_factor=factor)
+    return terms
+
+
 def _active_shipments(booking):
     booking = booking or {}
     released = set(booking.get("cargo_released_ids") or [])
@@ -107,7 +127,8 @@ def _freight_revenue(mission, booking, delivered_lbs, rate):
         kg = weight / volume.LB_PER_KG
         cubic_m = (shipment.get("awb_doc") or {}).get("vol_m3")
         if not cubic_m:
-            cubic_m = kg / shipments._goods(shipment.get("contents"))[3]
+            item = (mission.get("cargo_density") or {}).get("items", {}).get(shipment.get("contents")) or {}
+            cubic_m = kg / (item.get("kg_m3") or shipments._goods(shipment.get("contents"))[3])
         billable += weight
         chargeable += volume.chargeable_kg(kg, cubic_m)
     if not billable and not transferred:
@@ -115,15 +136,30 @@ def _freight_revenue(mission, booking, delivered_lbs, rate):
         kg = billable / volume.LB_PER_KG
         chargeable = volume.chargeable_kg(kg, kg / volume.mission_density(mission)) if kg else 0.0
     share = min(1.0, max(0.0, delivered_lbs - transferred) / billable) if billable else 0.0
-    return round(chargeable * rate), chargeable * share * rate, chargeable * share
+    floor = (booking or {}).get("reservation_floor_usd", 0)
+    quoted = max(chargeable * rate, floor) if chargeable else 0.0
+    carried = chargeable * share
+    earned = max(carried * rate, floor) if carried else 0.0
+    return round(quoted), earned, carried
+
+
+def _freight_details(booking, rate, chargeable):
+    notes = [f"Freight rate {rate:.4f} USD per chargeable kg"]
+    details = {"freight_rate": rate, "chargeable_weight_kg": round(chargeable, 1)}
+    floor = (booking or {}).get("reservation_floor_usd")
+    if floor is not None:
+        notes.append(f"Dedicated aircraft reservation minimum {floor:,} USD")
+        details["reservation_floor_usd"] = floor
+    return notes, details
 
 
 def contract(mission, fleet, settings, distance_nm):
     """Unmanifested quote for the whole job, using the lead aircraft for eligibility."""
     lead = next((c for c in mission.get("aircraft", []) if c in fleet and not fleet[c].get("retired")), None)
-    rate = freight_rate(mission, fleet.get(lead), settings, distance_nm)
+    terms = freight_terms(mission, lead, fleet, settings, distance_nm)
+    rate = terms.get("freight_rate")
     if rate is not None:
-        price, _, _ = _freight_revenue(mission, None, mission["payload_lbs"], rate)
+        price, _, _ = _freight_revenue(mission, terms, mission["payload_lbs"], rate)
         return price, lead
     return _legacy_contract(mission, fleet, settings, distance_nm)
 
@@ -179,8 +215,7 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
     if tariff is not None and not ferry:
         price, revenue, chargeable = _freight_revenue(m, booking, delivered, tariff)
         basis = code
-        notes = [f"Freight rate {tariff:.4f} USD per chargeable kg"]
-        extra = {"freight_rate": tariff, "chargeable_weight_kg": round(chargeable, 1)}
+        notes, extra = _freight_details(booking, tariff, chargeable)
     else:
         price, basis = _legacy_contract(m, fleet, settings, distance_nm)
         notes = [f"Contract priced on the {fleet.get(basis, {}).get('icao', basis)}"] if not ferry else ["Positioning flight: no revenue"]
@@ -242,14 +277,15 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
     carried = 0 if ferry else min(payload_lbs if payload_lbs is not None else wanted, ac.get("max_payload_lbs", wanted), wanted or 10 ** 9)
     block = block_min or round(planned_block(ac, distance_nm))
     fuel = trip_fuel_lbs or planned_fuel(ac, block)
-    tariff = booking.get("freight_rate") if booking is not None else freight_rate(mission, ac, settings, distance_nm)
+    if booking is None:
+        booking = freight_terms(mission, code, fleet, settings, distance_nm)
+    tariff = booking.get("freight_rate")
     extra = {}
     if tariff is not None and not ferry:
-        carried = manifested_payload_lbs(booking or {}, carried)
+        carried = manifested_payload_lbs(booking, carried)
         price, revenue, chargeable = _freight_revenue(mission, booking, carried, tariff)
         basis = code
-        notes = [f"Freight rate {tariff:.4f} USD per chargeable kg"]
-        extra = {"freight_rate": tariff, "chargeable_weight_kg": round(chargeable, 1)}
+        notes, extra = _freight_details(booking, tariff, chargeable)
     else:
         price, basis = _legacy_contract(mission, fleet, settings, distance_nm)
         revenue = 0.0 if ferry else price * (min(1.0, carried / wanted) if wanted else 1.0)
