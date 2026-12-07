@@ -77,6 +77,21 @@ def freight_rate(mission, ac, settings, distance_nm, *, wet_lease=False):
     return round(base_rate * service_factor, 4)
 
 
+_SPECIALIST = None
+
+
+def specialist(mission):
+    """A whole-aircraft job from the mission board (AOG, satellite, racehorses, F1 freight, live animals, outsize...):
+    the scenario's fixed_consignment flag. These are chartered by the aircraft, not sold by the kilo."""
+    global _SPECIALIST
+    if mission.get("fixed_consignment"):
+        return True
+    if _SPECIALIST is None:
+        import missiongen
+        _SPECIALIST = {s["key"] for s in missiongen.SCENARIOS if s.get("fixed_consignment")}
+    return mission.get("scenario") in _SPECIALIST
+
+
 def freight_terms(mission, code, fleet, settings, distance_nm, *, wet_lease=False):
     """Quote terms to freeze in booking JSON. The reservation buys a specific aircraft class."""
     ac = fleet.get(code, {})
@@ -93,6 +108,12 @@ def freight_terms(mission, code, fleet, settings, distance_nm, *, wet_lease=Fals
         if not math.isfinite(floor) or floor < 0:
             raise ValueError("The charter reservation factor must produce a finite, nonnegative charge.")
         terms.update(reservation_floor_usd=round(floor), charter_reservation_factor=factor)
+    elif specialist(mission):
+        # the specialist job's old cost-plus price, on the most expensive recommended aircraft (so an oversized
+        # choice still eats the margin) with the category markup; per-kilo pricing still wins when it is higher
+        floor, _ = _legacy_contract(mission, fleet, settings, distance_nm)
+        if math.isfinite(floor) and floor > 0:
+            terms.update(reservation_floor_usd=round(floor), reservation_basis="specialist")
     return terms
 
 
@@ -148,7 +169,8 @@ def _freight_details(booking, rate, chargeable):
     details = {"freight_rate": rate, "chargeable_weight_kg": round(chargeable, 1)}
     floor = (booking or {}).get("reservation_floor_usd")
     if floor is not None:
-        notes.append(f"Dedicated aircraft reservation minimum {floor:,} USD")
+        notes.append(f"Specialist charter minimum {floor:,} USD" if (booking or {}).get("reservation_basis") == "specialist"
+                     else f"Dedicated aircraft reservation minimum {floor:,} USD")
         details["reservation_floor_usd"] = floor
     return notes, details
 

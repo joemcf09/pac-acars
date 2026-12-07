@@ -78,7 +78,8 @@ def test_dedicated_terms_are_explicit_locked_and_apply_existing_credits():
                                             0, economics.DEFAULT_FUEL_PRICE).values())
     assert floor == round(0.95 * aircraft_cost)
     assert economics.freight_terms(m, CODE, A.FLEET, dict(ON, charter_reservation_factor=0.5), 1400)["reservation_floor_usd"] == round(0.5 * aircraft_cost)
-    assert "reservation_floor_usd" not in economics.freight_terms(dict(m, charter={}, fixed_consignment=True), CODE, A.FLEET, ON, 1400)
+    assert economics.freight_terms(dict(m, charter={}, fixed_consignment=True), CODE, A.FLEET, ON, 1400)["reservation_basis"] == "specialist"
+    assert "reservation_floor_usd" not in economics.freight_terms(dict(m, charter={}), CODE, A.FLEET, ON, 1400)
     assert not economics.freight_terms(m, CODE, A.FLEET, ON, 1400, wet_lease=True)
     assert not economics.freight_terms(m, CODE, A.FLEET, {}, 1400)
     assert not economics.freight_terms(dict(m, category="Ferry"), CODE, A.FLEET, ON, 1400)
