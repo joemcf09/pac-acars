@@ -41,3 +41,15 @@ def test_ordinary_freight_keeps_the_per_kilo_price():
     m = dict(_mission("aog_engine", 30000, [code]), scenario="ecommerce", category="Express")
     assert "reservation_floor_usd" not in economics.freight_terms(m, code, A.FLEET, ON, 2000)
     assert not economics.freight_terms(_mission("aog_engine", 12000, [code]), code, A.FLEET, {}, 2000), "switch off: old pricing"
+
+
+def test_job_board_urgent_and_short_hop_jobs_are_charters_too():
+    code = next(c for c in ("B738F", "B38M") if c in A.FLEET)
+    dolphins = {"title": "Dolphin transfer to Colombo", "category": "Special cargo", "priority": "High", "job_type": "Dolphins",
+                "cargo": "Dolphins in water tanks", "payload_lbs": 26500, "aircraft": [code], "origin": {}, "destination": {}}
+    assert economics.specialist(dolphins)
+    terms = economics.freight_terms(dolphins, code, A.FLEET, ON, 1773)
+    est = economics.estimate(dolphins, code, A.FLEET, ON, 1773, booking=terms)
+    assert terms.get("reservation_basis") == "specialist" and est["profit"] > 0, est
+    assert economics.specialist({"urgent_kind": "AOG"})
+    assert not economics.specialist({"category": "Scheduled", "cargo": "General cargo"})
