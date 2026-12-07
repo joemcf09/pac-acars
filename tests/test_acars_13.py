@@ -140,7 +140,7 @@ def msfs_with(feed_vals, extra=None, title="Boeing 737-800"):
     base = {"lat": 39.0, "lon": -84.6, "alt": 900, "ind_alt": 900, "agl": 40, "ias": 150, "gs": 150, "vs": -600, "hdg": 270,
             "on_ground": 0, "eng1": 1, "eng2": 1, "eng3": 0, "eng4": 0, "pbrake": 0, "fuel": 9000, "weight": 140000, "gear": 1,
             "gear_extended": 100, "flaps": 0.75, "g": 1.0, "td": 0, "slew": 0, "pitch": -3, "rate": 1, "abstime": 1000,
-            "bank": 0, "beacon": 1, "landing_lt": 1, "strobe": 1, "nav_lt": 1, "taxi_lt": 0, "n_eng": 2, "cg": 25, "flaps_te": 30}
+            "bank": 0, "beacon": 1, "landing_lt": 1, "strobe": 1, "nav_lt": 1, "taxi_lt": 0, "n_eng": 2, "cg": 25, "flaps_te": 30, "gear_c": 1, "gear_l": 1, "gear_r": 1}
     base.update(extra or {})
     src.req = {k: Req(base[k]) for k in SS.MSFSSource.VARS}
     src._title_t = time.time() + 1e9

@@ -311,7 +311,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
   </div>
   <div id="update"></div>
   <div id="siteNotice"></div>
-  <div id="zoneNote"></div>
+  <div id="weightNote"></div><div id="zoneNote"></div>
   <div id="msg"></div>
 
   <section class="card hidden" id="deckStrip" aria-label="Flight progress">
@@ -982,6 +982,12 @@ function render() {
   if (cfg.server !== shownServer && document.activeElement !== $("#cfgServer")) { $("#cfgServer").value = cfg.server || ""; shownServer = cfg.server; }
   const nonDefault = S.default_server && cfg.server !== S.default_server;
   $("#cfgServerHint").innerHTML = nonDefault ? `PAC's website is ${esc(S.default_server)}. <a href="#" style="color:var(--cyan)" onclick="useDefaultSite();return false">Use it</a>` : "";
+  // 1.4.5: the aircraft in the sim heavier than the loadsheet (or over a limit) before take-off
+  const wa = st?.weight_alarm, waKey = wa ? JSON.stringify([wa.kind, Math.round((wa.over || 0) / 500)]) : "";
+  if ($("#weightNote").dataset.key !== waKey) {
+    $("#weightNote").dataset.key = waKey;
+    $("#weightNote").innerHTML = !wa ? "" : `<div class="notice" role="alert" style="border-left-color:var(--bad);border-left-width:6px"><b style="color:var(--bad-text)">CHECK THE WEIGHT BEFORE PUSHBACK.</b> ${esc(wa.text)}</div>`;
+  }
   // conflict zones: the website's assessment of this flight (restricted airspace or a caution area)
   const cz = h.conflict || bk?.conflict, czKey = cz ? JSON.stringify([bk?.flight_number, cz.level, cz.text]) : "";
   if ($("#zoneNote").dataset.key !== czKey) {

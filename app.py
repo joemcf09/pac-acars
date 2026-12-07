@@ -399,6 +399,9 @@ def parse_ofp(raw: dict) -> dict:
     if isinstance(fixes, dict):
         fixes = [fixes]
     route_pts = [[num(f.get("pos_lat")), num(f.get("pos_long")), f.get("ident", "")] for f in fixes if f.get("pos_lat")]
+    # planned fuel on board at each fix, for PAC ACARS's fuel checks (1.4.5): actual against plan at the same point
+    fuel_plan = [[num(f.get("pos_lat")), num(f.get("pos_long")), round(num(f.get("fuel_plan_onboard")) * k)]
+                 for f in fixes if f.get("pos_lat") and f.get("fuel_plan_onboard") not in (None, "")]
     times = raw.get("times", {})
     ac = raw.get("aircraft", {})
     atc = raw.get("atc", {})
@@ -417,6 +420,7 @@ def parse_ofp(raw: dict) -> dict:
         "equipment": ac.get("equip", ""), "equipment_category": ac.get("equip_category", ""),
         "equipment_navigation": ac.get("equip_navigation", ""), "equipment_transponder": ac.get("equip_transponder", ""),
         "units": units,
+        "fuel_plan": fuel_plan,
         "block_fuel_lbs": round(num(fuel.get("plan_ramp")) * k), "trip_fuel_lbs": round(num(fuel.get("enroute_burn")) * k),
         "reserve_fuel_lbs": round(num(fuel.get("reserve")) * k), "taxi_fuel_lbs": round(num(fuel.get("taxi")) * k),
         "payload_lbs": round(num(wts.get("payload")) * k), "cargo_lbs": round(num(wts.get("cargo")) * k),
@@ -2500,7 +2504,7 @@ def dispatch_hoppie():
     return jsonify({"ok": True, "callsign": cs, "edno": edno, "text": text})
 
 
-IMPORTANT_WORDS = ("LOADSHEET", "STAND", "GATE", "REROUTE", "RE-ROUTE", "DIVERT", "RETURN TO", "HOLD AT", "AOG", "CANCEL")
+IMPORTANT_WORDS = ("LOADSHEET", "WEIGHT CHECK", "STAND", "GATE", "REROUTE", "RE-ROUTE", "DIVERT", "RETURN TO", "HOLD AT", "AOG", "CANCEL")
 
 
 def uplink_important(text):
@@ -3831,6 +3835,7 @@ def acars_app_hello():
                                  "mtow_lbs": ac.get("mtow_lbs"), "max_payload_lbs": ac.get("max_payload_lbs"),
                                  "ceiling_fl": ac.get("ceiling_fl") or CEILING_FL.get((booking or {}).get("aircraft"), 370),   # 1.4: max altitude estimate
                                  "mlw_lbs": (dispatch.LIMITS.get((booking or {}).get("aircraft")) or (None, None))[1],
+                                 "mzfw_lbs": (dispatch.LIMITS.get((booking or {}).get("aircraft")) or (None, None))[0],   # 1.4.5 weight check
                                  "engines": int(m.group(1)) if (m := re.match(r"\s*(\d)\s*[×x]", str(ac.get("engines") or ""))) else None} if booking else None,
                     "settings": {k: s.get(k) for k in ACARS_APP_SETTINGS}, "notams": [n["title"] for n in va.active_notams()[:3]],
                     "remote": state.get("remote"),
