@@ -28,6 +28,7 @@
 .dp-chips span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; opacity: .65; }
 .dp-chips b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dp-chips .dp-pay b { color: #7fe0a6; }
+.dp-head .mission-load-estimate { margin-top: 12px; }
 html[data-design="loadsheet"] .dp-stn b { font-family: var(--stencil); font-weight: 800; font-size: 36px; }
 
 /* ---------- tabs ---------- */

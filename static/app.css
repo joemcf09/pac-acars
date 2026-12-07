@@ -1441,6 +1441,9 @@ html[data-theme="dark"] :is(.journey-dialog,.journey-welcome,.journey-intro,.jou
 #view-missions .mb-tags{padding:0 18px 12px;font-size:12px}
 #view-missions .mb-facts{margin:auto 18px 0;padding:14px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid var(--line);font-size:12px;color:var(--steel)}
 #view-missions .mb-facts b{display:block;color:var(--ink);font-size:13px}
+.mission-load-estimate{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;font-size:12px;font-variant-numeric:tabular-nums}
+#view-missions .mb-facts .mission-load-estimate{grid-column:1/-1}
+#view-missions .mb-facts .mission-load-estimate b{display:inline;font-size:inherit}
 #view-missions .mb-status{display:block;width:100%;background:var(--paper);padding:10px 18px;font-size:12px;border-top:1px solid var(--line)}
 #view-missions .mb-card-bottom{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;width:100%;font-size:12px}
 #view-missions .mb-card-bottom b{color:var(--red)}

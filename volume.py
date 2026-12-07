@@ -1,13 +1,8 @@
-"""Volumetric loading, stage 1: how full the aircraft is by weight AND by volume.
+"""Aircraft cargo capacity, planned commodity density, and manifested load factors.
 
-Freighters usually fill their holds before they reach their weight limit ("cube out"), above all with light, bulky
-freight such as e-commerce parcels. This module only measures that. It does not change the payload, pay, scores or
-PAC's economics: the load is still planned by weight, and these figures are shown beside it on the loadsheet and
-in the debrief.
-
-Each fleet type carries its usable cargo volume in data/fleet.json ("cargo_volume_ft3", main deck plus lower holds).
-The consignment's volume comes from the air waybills (shipments.py works each one out from the commodity's typical
-density), or from the same densities when the waybills have not been written yet."""
+Fleet volumes cover the main deck and lower holds. Manifested volume comes from the air waybills or, before
+they are written, from the same commodity densities used to plan the consignment.
+"""
 from __future__ import annotations
 
 FT3_PER_M3 = 35.3147
@@ -32,7 +27,8 @@ def consignment(d):
     weight = vol = 0.0
     for p in (d or {}).get("positions") or []:   # before the waybills exist: the commodity's typical density
         kg = (p.get("weight_lbs") or 0) / LB_PER_KG
-        dens = shipments._goods(p.get("contents"))[3] or 167
+        item = ((d or {}).get("cargo_density") or {}).get("items", {}).get(p.get("contents")) or {}
+        dens = item.get("kg_m3") or shipments._goods(p.get("contents"))[3] or 167
         weight += p.get("weight_lbs") or 0
         vol += kg / dens
     return weight, vol
@@ -61,12 +57,7 @@ def load_factors(d, ac):
             "provisional": bool((ac or {}).get("volume_provisional"))}
 
 
-# ---------------------------------------------------------------------------------------------- stage 2
-# With the "volumetric_loading" setting on, a booking carries only what physically fits in the hold: the mission's
-# freight has a typical density, and the aircraft's usable volume times that density is the most it can load. Light,
-# bulky freight then "cubes out" below the weight limit, as real freighters do. PAC's contract price is then worked out
-# on chargeable weight (the higher of actual and volumetric weight), so a full hold of light freight still pays.
-UTILISATION = 0.90             # share of the rated volume a real load fills (pallet build-up and contour losses)
+UTILISATION = 0.90             # aircraft-level space allowance beyond the measured package or pallet envelope
 CHARGEABLE_KG_PER_M3 = 166.67  # IATA volumetric divisor, 6,000 cm3 per kg
 
 
@@ -77,18 +68,72 @@ def enabled(settings):
 def mission_density(m):
     """Typical density of a mission's freight, kg per m3, from the same commodity pool the load sheet draws from.
     The leading commodity weighs most (the load sheet picks it about six times in ten)."""
+    if m.get("cargo_density"):
+        return m["cargo_density"]["kg_m3"]
     import dispatch, shipments
     pool = dispatch.pool_for(m.get("cargo", ""), m.get("category", ""), m)
     if not pool:
         return CHARGEABLE_KG_PER_M3
     dens = [shipments._goods(it[0])[3] or CHARGEABLE_KG_PER_M3 for it in pool]
+    return round(_mixed_density(dens))
+
+
+def _mixed_density(dens):
     inv = 0.6 / dens[0] + 0.4 * sum(1 / d for d in dens) / len(dens)   # volume per kg, mixed by weight
-    return round(1 / inv)
+    return 1 / inv
+
+
+def density_plan(mission, rng=None):
+    """Freeze packaged cargo characteristics across planning, dispatch and billing."""
+    import dispatch, shipments
+
+    cargo = mission.get("cargo", "")
+    pool = (dispatch.aog_pool(cargo) if mission.get("aog_case")
+            else dispatch.pool_for(cargo, mission.get("category", ""), mission))
+    items = {name: shipments.packaged_goods(name, cargo, rng)
+             for name in dict.fromkeys(it[0] for it in pool)}
+    if "General cargo" not in items:
+        items["General cargo"] = shipments.packaged_goods("General cargo", cargo)
+    dens = [items[it[0]]["kg_m3"] for it in pool] or [shipments.GENERAL_GOODS[3]]
+    return {"kg_m3": round(_mixed_density(dens), 2), "items": items}
+
+
+def with_mission_load_estimate(mission, settings):
+    """Copy an offer for display with the estimated cube of the full consignment."""
+    payload = mission.get("payload_lbs") or 0
+    if (payload <= 0 or mission.get("ferry") or mission.get("training")
+            or mission.get("category") in ("Ferry", "Checkride", "Type checkride")):
+        return mission
+    if enabled(settings) and not mission.get("cargo_density") and not mission.get("contract"):
+        density = density_plan(mission)["kg_m3"]
+    else:
+        density = mission_density(mission)
+    return dict(mission, estimated_cargo_m3=payload / LB_PER_KG / density)
+
+
+def prepare_mission(m, ac, settings, *, wet_lease=False):
+    """Use new pack profiles only for newly planned commercial freight under the switch."""
+    if not m:
+        return m
+    if (not enabled(settings) or not capacity_m3(ac) or wet_lease or not m.get("payload_lbs")
+            or m.get("training") or m.get("contract") or m.get("ferry")
+            or m.get("category") in ("Ferry", "Checkride", "Type checkride")):
+        return {key: value for key, value in m.items() if key != "cargo_density"} if m.get("cargo_density") else m
+    return m if m.get("cargo_density") else dict(m, cargo_density=density_plan(m))
+
+
+def effective_capacity_m3(ac):
+    cap = capacity_m3(ac)
+    return cap * UTILISATION if cap else None
 
 
 def volume_cap_lbs(ac, density):
-    cap = capacity_m3(ac)
-    return int(cap * UTILISATION * density * LB_PER_KG // 500 * 500) if cap and density else None
+    cap = effective_capacity_m3(ac)
+    return int(cap * density * LB_PER_KG // 500 * 500) if cap and density else None
+
+
+def chargeable_kg(actual_kg, volume_m3):
+    return max(actual_kg, volume_m3 * CHARGEABLE_KG_PER_M3)
 
 
 def chargeable_factor(density):

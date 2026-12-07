@@ -537,6 +537,8 @@ def generate(booking, fleet, pilot, now=None):
         d["load_control"] = load_control   # so transfer cargo added later is balanced with the rest (attach_transfers)
     import shipments  # shippers, consignees and the ground handling timeline
     d["shipment_seed"] = seed
+    if m.get("cargo_density"):
+        d["cargo_density"] = m["cargo_density"]
     shipments.add(d)
     import group  # freight for Pagani Remote Aviation on flights into its gateways (Anchorage, Athens, Port Moresby, Boise, Keflavík)
     return group.add_onward(d, booking)

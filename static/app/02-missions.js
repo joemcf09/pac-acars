@@ -129,6 +129,16 @@ async function fillZoneBrief(m) {
 }
 async function loadZones() { try { S.zones = await api("/api/conflict-zones"); } catch (e) { S.zones = null; } }
 
+function missionLoadEstimate(m, code) {
+  const ac = S.fleet[code];
+  if (!ac?.max_payload_lbs || !(m.estimated_cargo_m3 > 0)) return "";
+  const weight = `${Math.round(100 * m.payload_lbs / ac.max_payload_lbs)}%`;
+  const usable = ac.usable_cargo_m3 > 0 ? `${Math.round(100 * m.estimated_cargo_m3 / ac.usable_cargo_m3)}%` : "Unavailable";
+  return `<span class="mission-load-estimate" data-estimated-load title="Full offered cargo. See the dispatch release for the manifested load.">
+    <span>Est. full mission load · ${esc(ac.icao || code)}</span><span>Weight <b>${weight}</b> · Usable volume <b>${usable}</b></span>
+  </span>`;
+}
+
 function waybillHtml(m) {
   const dist = m.distance_nm || gcnm(m.origin, m.destination);
   return `<button class="waybill${zoneFor(m)?.level === "restricted" ? " wb-restricted" : ""}" role="option" data-id="${esc(m.id)}" data-priority="${m.priority}" data-kind="${m.charter ? "charter" : ""}" aria-selected="${S.selected?.id === m.id}">
@@ -404,6 +414,7 @@ function renderCharterForm() {
         <input id="ch_cargo_other" placeholder="Describe the cargo" value="${knownCargo ? "" : esc(c.cargo)}" style="margin-top:6px" ${knownCargo ? "hidden" : ""}></div>
       <div class="field"><label for="ch_pr">Priority</label><select id="ch_pr">${["Standard", "High", "Critical"].map(p => `<option ${p === c.priority ? "selected" : ""}>${p}</option>`).join("")}</select></div>
     </div>
+    ${S.settings.volumetric_loading ? `<div class="field"><label for="ch_capacity">Freight arrangement</label><select id="ch_capacity"><option value="consolidated">Consolidated freight</option><option value="dedicated" ${c.dedicated_aircraft ? "selected" : ""}>Dedicated aircraft reservation</option></select></div>` : ""}
     <div class="field"><label for="ch_fn">Flight number (optional)</label><input id="ch_fn" value="${esc(c.flight_number)}" placeholder="Leave blank for an automatic PAC8xxx number" maxlength="7"></div>
     <div class="row"><button class="btn" type="submit">Build charter</button><span class="muted" style="font-size:13px">You'll plan it in SimBrief next, like any mission.</span></div>
   </form>`;
@@ -415,11 +426,13 @@ function renderCharterForm() {
   $("#ch_cargo_other").oninput = e => c.cargo = e.target.value;
   $("#ch_pr").onchange = e => c.priority = e.target.value;
   $("#ch_fn").oninput = e => c.flight_number = e.target.value;
+  if ($("#ch_capacity")) $("#ch_capacity").onchange = e => c.dedicated_aircraft = e.target.value === "dedicated";
   $("#charterForm").onsubmit = async e => {
     e.preventDefault();
     try {
       const r = await api("/api/charter/quote", { method: "POST", body: { origin: c.origin, destination: c.destination, aircraft: c.aircraft,
-        payload_lbs: Number(c.payload_lbs), cargo: c.cargo, priority: c.priority, flight_number: c.flight_number, customer_id: c.customer_id || "", shipment_id: c.shipment_id || "" } });
+        payload_lbs: Number(c.payload_lbs), cargo: c.cargo, priority: c.priority, flight_number: c.flight_number, customer_id: c.customer_id || "", shipment_id: c.shipment_id || "",
+        dedicated_aircraft: Boolean(S.settings.volumetric_loading && c.dedicated_aircraft) } });
       c.flight_number = r.mission.charter.flight_number;
       S.charterMission = r.mission; S.charterWarnings = r.warnings;
       S.selected = null; selectMission(r.mission.id);
