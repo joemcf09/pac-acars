@@ -191,9 +191,9 @@ check("a copy and the install steps are kept with the app", 'DestDir: "{app}\\X-
       and (CLIENT / "xplane" / "How to install.txt").exists())
 ui = (CLIENT / "ui.html").read_text(encoding="utf-8")
 check("PAC ACARS has the Company printer panel", 'id="printerCard"' in ui and "function loadPrinter" in ui and "/api/printer/read" in ui)
-check("PAC ACARS is 1.4.4 with its changelog", 'VERSION = "1.4.4"' in (CLIENT / "client.py").read_text(encoding="utf-8")
-      and (CLIENT / "CHANGELOG.txt").read_text(encoding="utf-8").split("\n")[3].startswith("1.4.4 (")
-      and '#define AppVersion "1.4.4"' in iss)
+check("PAC ACARS is 1.4.5 with its changelog", 'VERSION = "1.4.5"' in (CLIENT / "client.py").read_text(encoding="utf-8")
+      and (CLIENT / "CHANGELOG.txt").read_text(encoding="utf-8").split("\n")[3].startswith("1.4.5 (")
+      and '#define AppVersion "1.4.5"' in iss)
 
 print()
 if failures:

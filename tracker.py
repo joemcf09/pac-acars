@@ -93,6 +93,15 @@ class Debounce:
         return t - self.since[key] >= hold
 
 
+def fuel_plan_at(plan, lat, lon):
+    """The OFP's planned fuel on board at the fix nearest to (lat, lon), or None without a fuel plan (older OFPs)."""
+    pts = [p for p in (plan or []) if len(p) >= 3 and p[0] is not None and p[2]]
+    if not pts:
+        return None
+    near = min(pts, key=lambda p: gc_distance_nm(lat, lon, p[0], p[1]))
+    return near[2] if gc_distance_nm(lat, lon, near[0], near[1]) < 150 else None
+
+
 class FlightRecorder:
     def __init__(self, booking: dict):
         self.booking = booking
@@ -560,6 +569,50 @@ class FlightRecorder:
     def _ul(self, t, text):
         self.msg(t, text, "ul")       # an uplink: chimes and lights MSG
 
+    def _weight_check(self, s, t, p):
+        """1.4.5: before take-off, the aircraft in the sim against the loadsheet. Payload loaded twice (in the MSFS EFB and
+        again on the aircraft's own tablet, as on the PMDG 737) makes the sim far heavier than the plan while every
+        figure on paper looks right. Compares zero-fuel weights, so extra fuel never sets it off. Shown as a banner
+        (weight_alarm) while it lasts, and once in the printer."""
+        info = self.booking.get("aircraft_info") or {}
+        ofp = self.booking.get("ofp") or {}
+        plan_zfw = ofp.get("zfw_lbs") or ((self.booking.get("dispatch") or {}).get("totals") or {}).get("zfw_lbs")
+        before = p in ("PREFLIGHT", "PUSHBACK", "TAXI_OUT")
+        if not before:
+            self.weight_alarm = None
+            return
+        if not (s.weight_lbs and s.fuel_lbs is not None):
+            return
+        zfw = s.weight_lbs - s.fuel_lbs
+        alarm = None
+        if plan_zfw and zfw > plan_zfw + max(2500, plan_zfw * 0.025):
+            alarm = {"kind": "plan", "sim_zfw": round(zfw), "plan_zfw": round(plan_zfw), "over": round(zfw - plan_zfw),
+                     "text": f"The aircraft in the sim weighs {zfw - plan_zfw:,.0f} lb more than the loadsheet without fuel "
+                             f"(zero-fuel {zfw:,.0f} lb against {plan_zfw:,.0f} lb). Payload may be loaded twice: in the sim's "
+                             f"own EFB and again on the aircraft's tablet. Clear one of them before pushback."}
+        elif info.get("mzfw_lbs") and zfw > info["mzfw_lbs"] + 500:
+            alarm = {"kind": "mzfw", "sim_zfw": round(zfw), "limit": info["mzfw_lbs"], "over": round(zfw - info["mzfw_lbs"]),
+                     "text": f"Zero-fuel weight {zfw:,.0f} lb is above the {info['mzfw_lbs']:,.0f} lb maximum. Check the payload in the sim."}
+        elif info.get("mtow_lbs") and s.weight_lbs > info["mtow_lbs"] + 1500:
+            alarm = {"kind": "mtow", "gross": round(s.weight_lbs), "limit": info["mtow_lbs"], "over": round(s.weight_lbs - info["mtow_lbs"]),
+                     "text": f"Gross weight {s.weight_lbs:,.0f} lb is above the {info['mtow_lbs']:,.0f} lb maximum take-off weight. Check fuel and payload."}
+        # the sim's loader adds weight over a minute or two: only alarm once the reading has held for 30 s
+        if not self.db.check("weight_alarm", bool(alarm), t, 30):
+            if not alarm:
+                self.weight_alarm = None
+            return
+        self.weight_alarm = alarm
+        if self._once("coach", f"weight_{alarm['kind']}"):
+            a = alarm
+            if a["kind"] == "plan":
+                head = (f"WEIGHT CHECK  SIM ZFW {a['sim_zfw']:,}LB IS {a['over']:,}LB ABOVE THE LOADSHEET ZFW {a['plan_zfw']:,}LB. "
+                        "PAYLOAD MAY BE LOADED TWICE (SIM EFB AND AIRCRAFT TABLET). CLEAR ONE BEFORE PUSHBACK")
+            elif a["kind"] == "mzfw":
+                head = f"WEIGHT CHECK  ZFW {a['sim_zfw']:,}LB IS ABOVE THE {a['limit']:,}LB MAX ZERO FUEL WEIGHT. CHECK THE PAYLOAD"
+            else:
+                head = f"WEIGHT CHECK  GROSS WEIGHT {a['gross']:,}LB IS ABOVE THE {a['limit']:,}LB MAX TAKEOFF WEIGHT. CHECK FUEL AND PAYLOAD"
+            self._ul(t, "PAC LOAD CONTROL  " + head)
+
     def _coach_1_1(self, s, prev):
         t, p, db = s.t, self.phase, self.db
         dt = max(0.0, min(5.0, t - prev.t)) if prev else 0.0
@@ -588,9 +641,7 @@ class FlightRecorder:
             if want and s.num_engines != want:
                 self._ul(t, f"PAC OCC  LOADED AIRCRAFT HAS {s.num_engines} ENGINES. THE {self.booking.get('aircraft', 'BOOKED TYPE')} "
                             f"HAS {want}. CHECK YOU LOADED THE RIGHT AIRCRAFT")
-        ac_max = (self.booking.get("aircraft_info") or {}).get("mtow_lbs")
-        if ac_max and s.weight_lbs > ac_max * 1.08 and p in ("PREFLIGHT", "PUSHBACK", "TAXI_OUT") and self._once("coach", "mtow"):
-            self._ul(t, f"PAC OCC  GROSS WEIGHT {s.weight_lbs:,.0f}LB IS ABOVE THE {ac_max:,.0f}LB MAX TAKEOFF WEIGHT. CHECK FUEL AND PAYLOAD")
+        self._weight_check(s, t, p)
 
         # SOP coach: friendly reminders from PAC's standard procedures (only when the aircraft reports its lights)
         if getattr(self, "sop_coach", True):
@@ -628,8 +679,10 @@ class FlightRecorder:
                     recent = [x[2] for x in buf if t - x[0] <= 6] or [s.vs_fpm]
                     if max(recent) < -1000:
                         issues.append(f"SINK {abs(max(recent)):,.0f}FPM")
-                    spd = [x[3] for x in buf]
-                    if len(spd) >= 4 and max(spd) - min(spd) > 15:
+                    # 1.4.5: speed only at 500 ft, over the last 8 s. Slowing to the final approach speed through
+                    # 1,000 ft is normal, and a steady deceleration over 12 s read as "unstable" on good approaches.
+                    spd = [x[3] for x in buf if t - x[0] <= 8]
+                    if gate == 500 and len(spd) >= 4 and max(spd) - min(spd) > 15:
                         issues.append(f"SPEED UNSTABLE {min(spd):.0f}-{max(spd):.0f}KT")
                     if issues:
                         self._ul(t, f"UNSTABLE AT {gate}FT  {'  '.join(issues)}  CONSIDER A GO-AROUND")
@@ -644,8 +697,11 @@ class FlightRecorder:
             for when, ph in (("TOC", "CRUISE"), ("TOD", "DESCENT")):
                 if p == ph and self._once("fuel_checks", when):
                     dtg = gc_distance_nm(s.lat, s.lon, self.dest["lat"], self.dest["lon"])
-                    est_arrival = s.fuel_lbs - trip * min(1.0, dtg / route_nm)
                     plan_arrival = block - trip - (ofp.get("taxi_fuel_lbs") or 0)
+                    here = fuel_plan_at(ofp.get("fuel_plan"), s.lat, s.lon)
+                    # 1.4.5: against the plan's own fuel at the nearest fix, as airlines check it. Spreading the whole trip
+                    # fuel (climb included) over the distance left read 1,000 to 2,000 lb short at every top of climb.
+                    est_arrival = plan_arrival + (s.fuel_lbs - here) if here is not None else s.fuel_lbs - trip * min(1.0, dtg / route_nm)
                     diff = est_arrival - plan_arrival
                     line = f"FUEL CHECK {when}  FOB {s.fuel_lbs:,.0f}LB  EST ARRIVAL {est_arrival:,.0f}LB  PLAN {plan_arrival:,.0f}LB"
                     reserve = ofp.get("reserve_fuel_lbs") or 0
@@ -689,7 +745,6 @@ class FlightRecorder:
                     f"SEND IT FROM THE ETA TAB WHEN ABLE"),
             ("ramp", f"PAC OCC  {dest} RAMP REPORTS A BUSY CARGO APRON ON ARRIVAL. EXPECT A SHORT WAIT FOR MARSHALLING"),
             ("mx", "PAC MX  PLEASE WRITE UP ANY DEFECTS FROM THIS SECTOR ON THE FAULT TAB SO MAINTENANCE CAN PLAN THE TURN"),
-            ("load", f"PAC LOAD CONTROL  FINAL LOAD FIGURES CONFIRMED. NO LAST-MINUTE CHANGES FOR {dest}"),
         ]
         if (m.get("priority") or "").lower() in ("high", "critical") or m.get("urgent"):
             pool.append(("prio", f"PAC OCC  CUSTOMER CONFIRMS PRIORITY HANDLING AT {dest}. A TRUCK WILL MEET THE AIRCRAFT ON STAND"))
@@ -977,6 +1032,7 @@ class FlightRecorder:
             "fuel_used": (self.fuel["out"] - s.fuel_lbs) if (s and self.fuel["out"] is not None) else 0,
             "fuel_off": self.fuel.get("off"),        # 1.4: fuel at take-off, for fuel against the plan in the window
             "max_alt_ft": round(max((p[2] for p in self.track if p[2] is not None), default=0)) if self.track else 0,
+            "weight_alarm": getattr(self, "weight_alarm", None),   # 1.4.5: the sim heavier than the loadsheet, before take-off
         }
 
 

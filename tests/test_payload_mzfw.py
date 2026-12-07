@@ -34,7 +34,7 @@ check("without SimBrief history, the mission is unchanged", A.fit_mission(big, C
 # PAC pilots' plans weigh the 737 at 87,400 lb: 52,800 lb would be ZFW 140,200
 A._DOW_CACHE[(CODE, "")] = (9e12, {"dow": 87400, "flights": 25})
 m = A.fit_mission(big, CODE)
-check("the payload is cut to what fits under MZFW", m["payload_lbs"] == mzfw - 87400 and m["weight_cap"]["from_lbs"] <= 74000, m.get("weight_cap"))
+check("the payload is cut to what fits under MZFW", m["payload_lbs"] == (mzfw - 87400) // 100 * 100 and m["weight_cap"]["from_lbs"] <= 74000, m.get("weight_cap"))
 check("the original mission isn't changed", big["payload_lbs"] == 74000)
 small = dict(route, payload_lbs=20000)
 check("a light load is left alone", A.fit_mission(small, CODE) is small or A.fit_mission(small, CODE).get("weight_cap") is None)

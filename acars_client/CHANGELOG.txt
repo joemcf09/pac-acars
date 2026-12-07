@@ -1,6 +1,28 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.4.5 (December 2026)
+---------------------
+New: weight check before pushback
+- If the aircraft in the sim weighs far more than the loadsheet without fuel,
+  a red banner says so and the printer gets a WEIGHT CHECK message. The usual
+  cause is payload loaded twice: in the sim's own EFB and again on the
+  aircraft's tablet (PMDG 737). Extra fuel never sets it off. It also warns
+  above the max zero fuel or max take-off weight.
+
+Fixed: false go-around calls on final
+- The PMDG 737 could read "GEAR UP" at 1,000 and 500 ft with the gear down.
+  ACARS now also reads each gear leg's own position.
+- Speed is judged at 500 ft only, over the last 8 seconds. Slowing to your
+  approach speed through 1,000 ft no longer reads as unstable.
+
+Fixed: a quieter company printer
+- No one-line loadsheet summary at pushback (the full loadsheet is already
+  in the printer), and no "final load figures confirmed" in cruise.
+- The top-of-climb fuel check compares your fuel with the plan's own fuel at
+  the nearest waypoint. It no longer reads 1,000-2,000 lb short on every
+  flight that is really on plan.
+
 1.4.4 (December 2026)
 ---------------------
 Fixed: runway centerline readings at NFTF and NZAA

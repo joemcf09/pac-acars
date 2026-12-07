@@ -104,11 +104,9 @@ def weather_job(rec, jobs, lock, nearest_airport=None):
         bk = rec.booking or {}
         ids = [rec.dest["icao"]] + ([rec.alternate["icao"]] if rec.alternate else [])
         if "out" in jobs:
-            ofp, m_ = bk.get("ofp") or {}, bk.get("mission") or {}
-            f = lambda v: f"{v:,.0f}" if v else "----"
+            # 1.4.5: the CG check only. The full loadsheet telex is already in the printer (issued as the crew started
+            # up), so the one-line loadsheet summary that followed it at pushback only repeated it.
             with lock:
-                rec.msg(_now(rec), f"PAC OCC  LOADSHEET FINAL {bk.get('flight_number', '')}  PAYLOAD {f(ofp.get('payload_lbs') or m_.get('payload_lbs'))}  "
-                                   f"ZFW {f(ofp.get('zfw_lbs'))}  TOW {f(ofp.get('tow_lbs'))}  FOB {f(rec.last.fuel_lbs if rec.last else None)}", "ul")
                 cg = cg_check(bk, rec.last.cg_pct if rec.last else None)
                 if cg:
                     rec.msg(_now(rec), cg, "ul")

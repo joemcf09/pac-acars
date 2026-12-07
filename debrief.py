@@ -79,12 +79,27 @@ def build(p, booking, rec=None, fleet=None):
              good=lambda v, pl: v <= pl * (0.25 if m.get("priority") in ("Critical", "High") else 0.35)),
         _row("Trip fuel", p.get("planned_trip_lbs"), p.get("trip_burn_lbs"), "lb", good=lambda v, pl: v <= pl * 0.05),
         _row("Payload", _can_carry(p, m, booking, fleet), p.get("payload_lbs"), "lb", good=lambda v, pl: v >= -max(500, pl * 0.02)),
-        _row("Landing weight (limit MLW)", p.get("mlw_lbs"), p.get("landing_weight_lbs"), "lb", limit=True),
     ]
-    if fuel.get("on") is not None and ofp.get("reserve_fuel_lbs"):
-        r = _row("Fuel at touchdown (min. final reserve)", ofp["reserve_fuel_lbs"], fuel["on"], "lb")
-        r["ok"] = fuel["on"] >= ofp["reserve_fuel_lbs"]
-        r["limit"] = "min"
+    # Planned is the plan, and the limit is named in the label and decides the verdict: the columns used to hold the
+    # limits themselves (MLW, final reserve), so a normal landing read "-9,088 lb" and "+226%" against "planned".
+    mlw, ldw = p.get("mlw_lbs"), ofp.get("ldw_lbs")
+    if ldw and mlw:
+        r = _row(f"Landing weight (max {round(mlw):,})", ldw, p.get("landing_weight_lbs"), "lb")
+        if r.get("actual") is not None:
+            r["ok"] = p["landing_weight_lbs"] <= mlw
+        rows.append(r)
+    else:
+        rows.append(_row("Landing weight (limit MLW)", mlw, p.get("landing_weight_lbs"), "lb", limit=True))
+    reserve = ofp.get("reserve_fuel_lbs")
+    if fuel.get("on") is not None and reserve:
+        plan_arr = (ofp["block_fuel_lbs"] - ofp["trip_fuel_lbs"] - (ofp.get("taxi_fuel_lbs") or 0)) \
+            if ofp.get("block_fuel_lbs") and ofp.get("trip_fuel_lbs") else None
+        if plan_arr and plan_arr > 0:
+            r = _row(f"Fuel at touchdown (min. reserve {round(reserve):,})", plan_arr, fuel["on"], "lb")
+        else:
+            r = _row("Fuel at touchdown (min. final reserve)", reserve, fuel["on"], "lb")
+            r["limit"] = "min"
+        r["ok"] = fuel["on"] >= reserve
         rows.append(r)
     if p.get("planned_arr") and p.get("arr") and p["planned_arr"] != p["arr"]:
         rows.append({"what": "Arrival airport", "planned": p["planned_arr"], "actual": p["arr"], "variance": "Diverted", "unit": "", "ok": False})

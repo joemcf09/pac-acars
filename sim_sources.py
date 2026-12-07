@@ -26,13 +26,19 @@ def altimeter_alt(indicated, true_ft):
     return indicated
 
 
-def msfs_gear_down(handle, extended_pct):
-    """Use physical extension when available; add-ons may leave the standard handle at zero."""
+def msfs_gear_down(handle, extended_pct, positions=()):
+    """Down when any source says so. 1.4.5: also each leg's own position (GEAR CENTER/LEFT/RIGHT POSITION, 0 to 1),
+    because the PMDG 737 can leave both the standard handle and the total-extension value reading up with the gear
+    down, which gave false GEAR UP calls at the 1,000 and 500 ft gates. Up only when something reports it and nothing
+    reports down."""
+    legs = [float(p) for p in positions if p is not None]
+    if legs and min(legs) >= 0.95:
+        return True
     if extended_pct is not None and float(extended_pct) >= 95:
         return True
-    if handle is not None:
-        return float(handle) >= 0.5
-    return True  # no reliable gear data: do not issue a false gear-up warning
+    if handle is not None and float(handle) >= 0.5:
+        return True
+    return not (legs or extended_pct is not None or handle is not None)   # no gear data at all: never warn
 
 
 def msfs_flaps(handle, te_pct):
@@ -177,6 +183,9 @@ class MSFSSource:
         "weight": ("TOTAL WEIGHT", "pounds"),
         "gear": ("GEAR HANDLE POSITION", "percent over 100"),
         "gear_extended": ("GEAR TOTAL PCT EXTENDED", "percent"),
+        "gear_c": ("GEAR CENTER POSITION", "percent over 100"),   # 1.4.5: each leg, for add-ons (PMDG 737)
+        "gear_l": ("GEAR LEFT POSITION", "percent over 100"),
+        "gear_r": ("GEAR RIGHT POSITION", "percent over 100"),
         "flaps": ("FLAPS HANDLE PERCENT", "percent over 100"),
         "g": ("G FORCE", "gforce"),
         "td": ("PLANE TOUCHDOWN NORMAL VELOCITY", "feet per minute"),
@@ -195,7 +204,8 @@ class MSFSSource:
         "cg": ("CG PERCENT", "percent"),          # 1.1.7: checked against the loadsheet at OUT
         "flaps_te": ("TRAILING EDGE FLAPS LEFT PERCENT", "percent"),   # 1.3: where the flaps really are
     }
-    OPTIONAL = ("bank", "beacon", "landing_lt", "strobe", "nav_lt", "taxi_lt", "n_eng", "cg", "gear_extended", "flaps_te")
+    OPTIONAL = ("bank", "beacon", "landing_lt", "strobe", "nav_lt", "taxi_lt", "n_eng", "cg", "gear_extended", "flaps_te",
+                "gear_c", "gear_l", "gear_r")
     # Near the ground (landing) only these are re-read each sample; the rest reuse their last value. Each
     # SimConnect request costs ~20 ms, so reading all ~37 took ~0.8 s and the touchdown fell between samples.
     FAST = ("lat", "lon", "agl", "ias", "gs", "vs", "on_ground", "g", "td", "hdg", "pitch")
@@ -368,7 +378,7 @@ class MSFSSource:
             eng1_running=_flag(v["eng1"]), eng2_running=_flag(v["eng2"]),
             eng3_running=_flag(v["eng3"]), eng4_running=_flag(v["eng4"]),
             parking_brake=bool(v["pbrake"]), fuel_lbs=num("fuel"), weight_lbs=num("weight"),
-            gear_down=msfs_gear_down(v["gear"], v["gear_extended"]),
+            gear_down=msfs_gear_down(v["gear"], v["gear_extended"], (v.get("gear_c"), v.get("gear_l"), v.get("gear_r"))),
             flaps=msfs_flaps(v["flaps"], v.get("flaps_te")),
             g=float(frame["g_peak"]) if frame and frame.get("g_peak") is not None else num("g", 1.0),   # 1.3: peak since the last read
             touchdown_fpm=touchdown_fpm,
