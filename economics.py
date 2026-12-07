@@ -81,10 +81,14 @@ _SPECIALIST = None
 
 
 def specialist(mission):
-    """A whole-aircraft job from the mission board (AOG, satellite, racehorses, F1 freight, live animals, outsize...):
-    the scenario's fixed_consignment flag. These are chartered by the aircraft, not sold by the kilo."""
+    """A whole-aircraft job, chartered by the aircraft rather than sold by the kilo: a fixed_consignment scenario (AOG,
+    satellite, racehorses, F1 freight, live animals, outsize...) or any job-board, urgent or short-hop job (one
+    customer's charter: dolphins, a circus, a field hospital...). Scheduled lines and market scenarios stay per kilo."""
     global _SPECIALIST
     if mission.get("fixed_consignment"):
+        return True
+    import cargo_themes
+    if cargo_themes.theme_key(mission):    # job-board themes, urgent jobs and short-hop stories: one customer's charter
         return True
     if _SPECIALIST is None:
         import missiongen
