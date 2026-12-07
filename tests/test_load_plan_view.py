@@ -89,6 +89,32 @@ check("each live update tells PAC ACARS the newest printer item, so it fetches n
       live.get("uplinks_last") == A.load_booking(pid)["uplinks"][-1]["id"], live)
 A.SESSIONS[pid].pop("remote", None)
 
+print("Once per flight, across a site restart")
+A.SESSIONS[pid]["remote"] = {"source": "MSFS", "flight": bk["flight_number"]}
+st = {"oooi": {"out": time.time() - 900, "off": time.time() - 600}}
+with A.app.test_request_context():
+    real_session, A.session = A.session, (lambda: A.SESSIONS[pid])   # the request's session, as a signed-in pilot's would be
+    A.hoppie_oooi(st)
+    n1 = sum(u["kind"] == "oooi" for u in A.load_booking(pid)["uplinks"])
+    for k in ("hoppie_off_for", "hoppie_in_for"):
+        A.SESSIONS[pid].pop(k, None)         # a deploy restarts the site: the memory of what was sent is gone
+    A.hoppie_oooi(st); A.hoppie_oooi(st)
+    n2 = sum(u["kind"] == "oooi" for u in A.load_booking(pid)["uplinks"])
+check("the departure report goes out once, even after a site restart", (n1, n2) == (1, 1), (n1, n2))
+with A.app.test_request_context():
+    A.hoppie_oooi({"oooi": dict(st["oooi"], on=time.time() - 60, **{"in": time.time()})})
+A.session = real_session
+check("the arrival report still follows", sum(u["kind"] == "oooi" for u in A.load_booking(pid)["uplinks"]) == 2)
+A.SESSIONS[pid].pop("remote", None)
+ed = A.load_booking(pid).get("hoppie_edno")
+sent = []
+real_auto, A.hoppie_auto_send = A.hoppie_auto_send, lambda b, *a, **k: sent.append(b.get("requested_at"))
+with A.app.test_request_context():
+    sb = A.load_booking(pid); A.releases.mark_started(sb); A.save_booking(sb, pid, notify=False)
+    rs = c.post("/api/acars/app/start", json={"source": "MSFS", "resume": True})
+A.hoppie_auto_send = real_auto
+check("resuming a started flight doesn't issue an identical new loadsheet edition", rs.status_code == 200 and ed and not sent, (rs.status_code, rs.json, ed, sent))
+
 booking2 = dict(A.load_booking(pid), requested_at=time.time() + 5)
 A.save_booking(booking2, pid, notify=False)
 check("a new booking makes the old link expire", A.app.test_client().get(path).status_code == 404)

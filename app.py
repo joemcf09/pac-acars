@@ -3859,7 +3859,9 @@ def acars_app_start():
                         "needs_signature": True}), 409
     releases.mark_started(booking)
     save_booking(booking)
-    hoppie_auto_send(booking)            # the final loadsheet goes to the cockpit as the crew starts up
+    if not booking.get("hoppie_edno"):
+        hoppie_auto_send(booking)        # the final loadsheet goes to the cockpit as the crew starts up (once: resuming
+                                         # after a reconnect or site restart doesn't issue an identical new edition)
     state.update(remote={"source": source, "started": time.time(), "requested_at": booking.get("requested_at"),
                          "flight": booking["flight_number"]}, remote_status=None, remote_seen=time.time(), recorder=None, source_name=source)
     clear_flight_state()
@@ -3972,9 +3974,11 @@ def hoppie_oooi(st):
     if not booking or (state.get("remote") or {}).get("source") == "Demo":
         return
     key = f"hoppie_{kind}_for"
-    if state.get(key) == booking.get("requested_at"):
+    # kept with the booking, not only in memory: a site restart (a deploy) mid-flight used to send the report again
+    if state.get(key) == booking.get("requested_at") or (booking.get("ops_sent") or {}).get(kind):
         return
     state[key] = booking.get("requested_at")
+    booking.setdefault("ops_sent", {})[kind] = time.time()
     on, cs = hoppie_auto_pref()
     code = hoppie.logon(DATA) if on else ""
     m = booking.get("mission") or {}
@@ -3999,9 +4003,12 @@ def discord_departure(st):
     if st.get("phase") not in ("TAKEOFF", "TAKEOFF_ROLL", "INITIAL_CLIMB", "CLIMB", "CRUISE"):
         return
     booking = load_booking()
-    if not booking or state.get("discord_dep_for") == booking.get("requested_at") or (state.get("remote") or {}).get("source") == "Demo":
+    if not booking or state.get("discord_dep_for") == booking.get("requested_at") or (state.get("remote") or {}).get("source") == "Demo" \
+            or (booking.get("ops_sent") or {}).get("discord_departure"):
         return
     state["discord_dep_for"] = booking.get("requested_at")
+    booking.setdefault("ops_sent", {})["discord_departure"] = time.time()
+    save_booking(booking, notify=False)     # once per flight, across a site restart too
     b = {**booking, "aircraft_name": FLEET.get(booking["aircraft"], {}).get("name"), "pilot_name": display_pilot_name()}
     if hook:
         discord_post.post(s["discord_webhook"], discord_post.departure_embed(b, st))
