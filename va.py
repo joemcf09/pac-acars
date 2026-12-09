@@ -2326,6 +2326,38 @@ def enrich_pirep(p, booking, rec):
     return p
 
 
+def movement_projection(row, destination, airborne_min, now, status="Available", note=None):
+    """Project the existing maintenance rules from an airborne duration and arrival status."""
+    hrs = airborne_min / 60
+    since_check = (row["hours_since_check"] or 0) + hrs
+    since_heavy = (row["hours_since_heavy"] or 0) + hrs
+    if status == "Available" and since_check >= A_CHECK_HOURS:
+        status, note = "A-check due", f"A-check due at {since_check:.0f} hours since last check"
+    import heavy_check
+    transition = heavy_check.after_flight(since_heavy, destination, status, now, row["reg"])
+    heavy_until = None
+    if transition:
+        status, note, heavy_until = transition
+    return dict(hours=hrs, hours_since_check=since_check, hours_since_heavy=since_heavy,
+                status=status, note=note, heavy_until=heavy_until)
+
+
+def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *, arrival_status="Available",
+                            arrival_note=None, stand=None, pilot_id=None, pirep_id=None, system_flight_id=None):
+    """Update the tail and its checks inside the caller's transaction."""
+    movement = movement_projection(row, destination, airborne_min, now, arrival_status, arrival_note)
+    con.execute("""UPDATE airframes SET location=?, status=?, hours=hours+?, cycles=cycles+1, hours_since_check=?,
+                   last_flight=COALESCE(?,last_flight), last_pilot=COALESCE(?,last_pilot), updated=?, note=?,
+                   stand=?, hours_since_heavy=?, heavy_until=? WHERE reg=?""",
+                (destination, movement["status"], movement["hours"], movement["hours_since_check"],
+                 flight if pilot_id else None, pilot_id, now, movement["note"], stand,
+                 movement["hours_since_heavy"], movement["heavy_until"], row["reg"]))
+    if movement["status"] == "A-check due":
+        create_item(con, row["reg"], 5, movement["note"], "grounding", source="system" if system_flight_id else "acars",
+                    flight=flight, pirep_id=pirep_id, when=now, system_flight_id=system_flight_id)
+    return movement
+
+
 def after_file(p, booking, rec, pirep_id):
     """Moves the airframe, logs hours and cycles, grounds it if needed, records a checkride pass."""
     reg = booking.get("airframe")
@@ -2343,8 +2375,6 @@ def after_file(p, booking, rec, pirep_id):
                 loc = p["arr"] if p["arr"] in C["AIRPORTS"] else (nearest_airport(rec.last.lat, rec.last.lon) or booking["mission"]["origin"]["icao"])
                 row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
                 if row:
-                    hrs = (p.get("flight_min") or 0) / 60
-                    since = (row["hours_since_check"] or 0) + hrs
                     status, note = "Available", None
                     import aog
                     aog_kind = aog.classify(p.get("landing_rate"), p.get("landing_g"), (p.get("takeoff_analysis") or {}).get("tail_strike"))
@@ -2355,20 +2385,13 @@ def after_file(p, booking, rec, pirep_id):
                         status, note = "Inspection", f"Tail strike inspection after {p['flight_number']}"
                     elif aog_kind == "hard_landing":
                         status, note = "Inspection", f"Hard landing inspection after {p['flight_number']} ({touch})"
-                    elif since >= A_CHECK_HOURS:
-                        status, note = "A-check due", f"A-check due at {since:.0f} hours since last check"
-                    import heavy_check
-                    since_heavy = (row["hours_since_heavy"] or 0) + hrs if "hours_since_heavy" in row.keys() else 0
-                    heavy = heavy_check.after_flight(since_heavy, loc, status, reg=row["reg"])
-                    heavy_until = None
-                    if heavy:
-                        status, note, heavy_until = heavy
                     arr_st = (booking.get("arr_stand") or {})
                     parked = arr_st.get("stand") if arr_st.get("icao") == loc else None
-                    con.execute("""UPDATE airframes SET location=?, status=?, hours=hours+?, cycles=cycles+1, hours_since_check=?,
-                        last_flight=?, last_pilot=?, updated=?, note=?, stand=?, hours_since_heavy=?, heavy_until=? WHERE reg=?""",
-                                (loc, status, hrs, since, p["flight_number"], pid, time.time(), note, parked, since_heavy, heavy_until, reg))
-                    auto = {"Damaged": (5, note), "Inspection": (53 if "Tail strike" in (note or "") else 5, note), "A-check due": (5, note)}
+                    moved = apply_airframe_movement(con, row, loc, p.get("flight_min") or 0, p["flight_number"],
+                                                    time.time(), arrival_status=status, arrival_note=note, stand=parked,
+                                                    pilot_id=pid, pirep_id=pirep_id)
+                    status, note = moved["status"], moved["note"]
+                    auto = {"Damaged": (5, note), "Inspection": (53 if "Tail strike" in (note or "") else 5, note)}
                     if status in auto:
                         iid = create_item(con, reg, auto[status][0], auto[status][1], "grounding", source="acars", flight=p["flight_number"], pirep_id=pirep_id)
                         if aog_kind:   # grounded away from maintenance: recovery case and mission
@@ -3648,15 +3671,18 @@ DEFER_DAYS = {"B": 3, "C": 10}
 GROUNDED = ("Maintenance", "Inspection", "A-check due", "Damaged", "Stored")
 
 
-def create_item(con, reg, ata, description, severity="deferred", category="C", source="pilot", flight=None, pirep_id=None, when=None):
+def create_item(con, reg, ata, description, severity="deferred", category="C", source="pilot", flight=None, pirep_id=None, when=None,
+                *, system_flight_id=None):
     """Opens a write-up on a tail. Grounding items take the aircraft out of service unless it's flying or already grounded."""
     now = when or time.time()
     severity = "grounding" if severity == "grounding" else "deferred"
     category = category if category in DEFER_DAYS else "C"
     due = None if severity == "grounding" else now + DEFER_DAYS[category] * 86400
-    cur = con.execute("""INSERT INTO maint (reg, ata, description, severity, category, due, source, reported_by, flight, pirep_id, time)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (reg, int(ata) if str(ata).isdigit() else 5, C["clean_text"](description, 300), severity,
-                                             None if severity == "grounding" else category, due, source, current_pilot_id(), flight, pirep_id, now))
+    reporter = None if system_flight_id else current_pilot_id()
+    cur = con.execute("""INSERT INTO maint (reg, ata, description, severity, category, due, source, reported_by, flight, pirep_id, time,
+                                            system_flight_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (reg, int(ata) if str(ata).isdigit() else 5, C["clean_text"](description, 300), severity,
+                       None if severity == "grounding" else category, due, source, reporter, flight, pirep_id, now, system_flight_id))
     if severity == "grounding":
         con.execute("UPDATE airframes SET status='Maintenance', note=?, updated=? WHERE reg=? AND status='Available'",
                     (f"ATA {int(ata):02d}: {description}"[:200], now, reg))
