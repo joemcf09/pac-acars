@@ -3,7 +3,7 @@
 # Sourced, not executed.
 DTD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DTD/../.." && pwd)"
-REF_FILES="airports.json conflict_zones_shapes.json fleet.json missions.json partners.json routes.json runways.json"
+REF_FILES="airports.json cargo_demand.json conflict_zones_shapes.json fleet.json missions.json partners.json routes.json runways.json"
 
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf '  \033[32mPASS\033[0m %s\n' "$*"; }

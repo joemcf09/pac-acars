@@ -10,7 +10,7 @@
 # --apply to perform it; --undo reverts it. It refuses to run twice.
 #
 # Reference data (small; ships inside every release, read from the code tree):
-#   airports.json conflict_zones_shapes.json fleet.json missions.json
+#   airports.json cargo_demand.json conflict_zones_shapes.json fleet.json missions.json
 #   partners.json routes.json runways.json
 # Everything else under data/ is pilot data (can be multiple GB): it is COPIED to
 # shared/data once and never shipped inside a release.
@@ -19,7 +19,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib.sh"
 
-REFERENCE_FILES=(airports.json conflict_zones_shapes.json fleet.json missions.json partners.json routes.json runways.json)
+REFERENCE_FILES=(airports.json cargo_demand.json conflict_zones_shapes.json fleet.json missions.json partners.json routes.json runways.json)
 # space the migration needs beyond the pilot-data copy: room for the release venv, plus headroom
 VENV_MARGIN_KB="${PAC_VENV_MARGIN_KB:-614400}"     # ~600 MiB
 SAFETY_KB="${PAC_DISK_SAFETY_KB:-1048576}"         # ~1 GiB

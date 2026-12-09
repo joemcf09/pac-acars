@@ -4,6 +4,7 @@ const TOUR_ORDER = {};
 function applyCore(d) {
   if (d.partners) S.partners = d.partners;
   if (d.hubs) S.hubs = d.hubs;
+  if (d.routes) S.routes = d.routes;
   Object.assign(S, { airframes: d.airframes || [], tourLegs: d.tour_legs || [], tours: d.tours || [], featured: d.featured || [],
     activeEvents: d.active_events || [], career: d.career || {}, ranks: d.ranks || [], checkrideId: d.checkride_id || "PAC001",
     tourDone: Object.fromEntries(Object.entries(d.tour_progress || {}).map(([k, v]) => [k, v.next])),
@@ -131,14 +132,14 @@ function lockedByRank(m, ac) {
   if (m.type_checkride && S.ratings?.direct_entry) return false;   // direct entry: any type checkride, any rank
   return S.settings.enforce_ranks && m.id !== S.checkrideId && !(S.career.unlocked || []).includes(ac);
 }
-function flyMission(id, preferredAircraft = null) {
+function flyMission(id, preferredAircraft = null, offerId = null) {
   const inList = (l) => l.some(m => m.id === id);
   const m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
   S.board = isCheckrideId(id) || isTrainingMission(m) ? "training" : inList(S.missions) ? "missions" : inList(S.urgent || []) ? "urgent" : (S.jobs || []).some(x => x.id === id && x.contract) ? "partners" : inList(S.jobs || []) ? "jobs" : inList(S.routes) && !(S.featured || []).includes(id) ? "network" : (S.tourLegs || []).some(x => x.id === id && x.rotation) ? "rotations" : "events";
   S.selected = null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false;
   show("missions");
-  setTimeout(() => {
-    selectMission(id);
+  setTimeout(async () => {
+    await selectMission(id, offerId);
     if (S.selected?.id === id && preferredAircraft && !S.fleet[preferredAircraft]?.retired && fleetOrder(S.selected).includes(preferredAircraft)) {
       S.aircraft = preferredAircraft;
       S.airframe = defaultAirframe(S.selected, preferredAircraft);

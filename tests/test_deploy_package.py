@@ -1,5 +1,6 @@
 """What tools/deploy.py puts in the package. Running the ACARS client from source leaves a 900+ MB Edge profile and
 local flight state next to the code; none of it may ship, or the deploy trips its size guard (or worse, uploads it)."""
+import re
 import sys
 from pathlib import Path
 
@@ -28,13 +29,21 @@ def test_venv_folders_are_not_packaged():
 
 def test_program_files_and_reference_data_still_ship():
     for rel in ("app.py", "analysis.py", "static/app/01-core.js", "app_bundle.py", "acars_client/client.py", "acars_client/ui.html",
-                "deploy/update.sh", "data/routes.json", "data/runways.json"):
+                "deploy/update.sh", "data/routes.json", "data/runways.json", "data/cargo_demand.json"):
         assert _wanted(rel), rel
 
 
 def test_pilot_data_still_never_ships():
     for rel in ("data/logbook.db", "data/bot_secret", "data/settings.json", "data/secret_key"):
         assert not _wanted(rel), rel
+
+
+def test_packaging_migration_and_deploy_fixtures_share_reference_inventory():
+    migration = (ROOT / "deploy/migrate_to_releases.sh").read_text()
+    fixtures = (ROOT / "tests/deploy/common.sh").read_text()
+    migration_files = re.search(r"^REFERENCE_FILES=\(([^)]*)\)", migration, re.M).group(1)
+    fixture_files = re.search(r'^REF_FILES="([^"]*)"', fixtures, re.M).group(1)
+    assert set(migration_files.split()) == set(fixture_files.split()) == deploy.DATA_REFERENCE
 
 
 def test_first_deploy_of_bot_restart_fix_passes_override_to_live_updater():

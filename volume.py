@@ -83,13 +83,14 @@ def _mixed_density(dens):
     return 1 / inv
 
 
-def density_plan(mission, rng=None):
+def density_plan(mission, rng=None, *, pool=None):
     """Freeze packaged cargo characteristics across planning, dispatch and billing."""
     import dispatch, shipments
 
     cargo = mission.get("cargo", "")
-    pool = (dispatch.aog_pool(cargo) if mission.get("aog_case")
-            else dispatch.pool_for(cargo, mission.get("category", ""), mission))
+    if pool is None:
+        pool = (dispatch.aog_pool(cargo) if mission.get("aog_case")
+                else dispatch.pool_for(cargo, mission.get("category", ""), mission))
     items = {name: shipments.packaged_goods(name, cargo, rng)
              for name in dict.fromkeys(it[0] for it in pool)}
     if "General cargo" not in items:
@@ -115,6 +116,8 @@ def prepare_mission(m, ac, settings, *, wet_lease=False):
     """Use new pack profiles only for newly planned commercial freight under the switch."""
     if not m:
         return m
+    if m.get("scheduled_demand") and enabled(settings) and not wet_lease:
+        return m   # the verified daily consignment already carries its package profile
     if (not enabled(settings) or not capacity_m3(ac) or wet_lease or not m.get("payload_lbs")
             or m.get("training") or m.get("contract") or m.get("ferry")
             or m.get("category") in ("Ferry", "Checkride", "Type checkride")):

@@ -10,6 +10,7 @@ function isTrainingMission(m) {
 }
 function showsCommercialBoardTools() { return S.board !== "training" && S.board !== "charter"; }
 function selectMissionBoard(board) {
+  S.missionSelection = (S.missionSelection || 0) + 1;
   clearTimeout(S._nt);
   S.board = board; S.netLimit = 40;
   const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "partners" ? (S.jobs || []).filter(m => m.contract) : board === "network" ? S.routes : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
@@ -144,7 +145,7 @@ function missionLoadEstimate(m, code) {
   const weight = `${Math.round(100 * m.payload_lbs / ac.max_payload_lbs)}%`;
   const usable = ac.usable_cargo_m3 > 0 ? `${Math.round(100 * m.estimated_cargo_m3 / ac.usable_cargo_m3)}%` : "Unavailable";
   return `<span class="mission-load-estimate" data-estimated-load title="Full offered cargo. See the dispatch release for the manifested load.">
-    <span>Est. full mission load · ${esc(ac.icao || code)}</span><span>Weight <b>${weight}</b> · Usable volume <b>${usable}</b></span>
+    <span>${m.scheduled_demand ? "Est. daily cargo" : "Est. full mission load"} · ${esc(ac.icao || code)}</span><span>Weight <b>${weight}</b> · Usable volume <b>${usable}</b></span>
   </span>`;
 }
 
@@ -513,8 +514,9 @@ function renderHeld() {
   $("#heldBanner").innerHTML = b ? `<div class="held"><span>You hold <b>${esc(b.flight_number)}</b> · ${esc(b.mission.title)} · ${b.mission.origin.icao} to ${b.mission.destination.icao} on the ${esc(S.fleet[b.aircraft].name)}</span>
     <div class="row">${isTrainingMission(b.mission) ? `<button class="btn ghost" onclick="show('bids')">Review in My Bids</button>` : ""}<button class="btn" onclick="show('acars')">Open ACARS</button></div></div>` : "";
 }
-function selectMission(id) {
-  const m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
+async function selectMission(id, offerId) {
+  const selection = S.missionSelection = (S.missionSelection || 0) + 1;
+  let m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
   if (isCheckrideId(id) || isTrainingMission(m)) {
     if (S.board !== "training") selectMissionBoard("training");
     if (S.booking?.mission?.id !== id) {
@@ -524,13 +526,28 @@ function selectMission(id) {
     }
   }
   if (!m) return;
+  let draft = readPlanningDraft();
+  if (S.booking?.mission?.id !== id && m.category === "Scheduled" && S.routes.some(route => route.id === id)
+      && (offerId || m.scheduled_demand || S.settings.directional_cargo_demand || (draft?.missionId === id && draft.demandPlan))) {
+    if (S.selected?.id === id && S.selected.demand_plan) return;
+    try {
+      m = await openScheduledOffer(m, draft, offerId);
+    } catch (error) {
+      if (S.missionSelection !== selection || $("#view-missions").hidden) return;
+      if (draft?.missionId !== id || !draft.demandPlan) { toast(error.message); return; }
+      clearPlanningDraft(); draft = null;
+      toast(error.message, 8000);
+      return;
+    }
+    if (S.missionSelection !== selection || $("#view-missions").hidden) return;
+  }
   if (!S.selected && !$("#view-missions").hidden) S.missionBrowseScrollY = window.scrollY;
   if (S.selected?.id !== id) { S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; S.aircraft = m.aircraft[0]; S.airframe = S.pendingAirframe || (m.urgent && m.suggested_airframe) || defaultAirframe(m, S.aircraft); S.pendingAirframe = null; S.briefReviewed = false; S.plannerDraftRestored = false; S.cargoChange = null; S.cargoPending = null; }
   if (S.board !== "training" && S.selected?.id !== id && (S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly)) {
     const matched = boardMatchTypes(m)[0];
     if (matched) { S.aircraft = matched; S.airframe = defaultAirframe(m,matched); }
   }
-  if (S.selected?.id !== id) applyPlanningDraft(m, readPlanningDraft());
+  if (S.selected?.id !== id) applyPlanningDraft(m, draft);
   if (S.board !== "training" && S.selected?.id !== id) {
     accountPreselect(m);
     interlinePreselect(m);
@@ -543,6 +560,7 @@ function selectMission(id) {
   $("#dossier").focus({preventScroll:true});
 }
 function backToFlights() {
+  S.missionSelection = (S.missionSelection || 0) + 1;
   S.selected = null;
   S.plannerDraftRestored = false;
   renderDossier();
@@ -761,8 +779,8 @@ document.addEventListener("click", e => {
 function planPayload(m, ac) {
   // the load sheet is the load: its total includes ticked transfer freight and leaves out units left behind
   const ls = typeof lsKey === "function" ? S.lsCache?.[lsKey(m)] : null;
-  if (ls && !ls.ferry && (m.charter ? m.aircraft[0] : S.aircraft) === ac && Number(ls.totals?.weight_lbs) > 0) return Number(ls.totals.weight_lbs);
-  const vc = S.volCap?.[`${m.id}|${ac}`];
+  if (ls && !ls.ferry && (m.charter ? m.aircraft[0] : S.aircraft) === ac && (m.scheduled_demand || Number(ls.totals?.weight_lbs) > 0)) return Number(ls.totals.weight_lbs);
+  const vc = S.volCap?.[volumeFitKey(m, ac)];
   return vc ? vc.lbs : Math.min(m.payload_lbs, S.fleet[ac]?.max_payload_lbs || m.payload_lbs);
 }
 function volNoteHtml(vc, m) {

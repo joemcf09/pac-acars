@@ -55,7 +55,7 @@ routes, airports, partners, helpers) so the two modules don't import each other.
 | File | Contents |
 |---|---|
 | `logbook.db` | SQLite: PIREPs, pilots, applications, airframes, wallet, urgent requests, jobs, news, gallery index, maintenance items. |
-| `fleet.json`, `missions.json`, `routes.json`, `airports.json`, `runways.json`, `partners.json` | Reference data shipped with the app. |
+| `fleet.json`, `missions.json`, `routes.json`, `airports.json`, `runways.json`, `partners.json`, `conflict_zones_shapes.json`, `cargo_demand.json` | Reference data shipped with the app. |
 | `fleet_custom.json` | Admin fleet changes (new, edited, retired types). Never overwritten by updates. |
 | `profile.json`, `settings.json`, `site.json` | Your profile, settings and home-page text. |
 | `booking.json`, `flight_state.pkl` | The current booking and in-flight state (for resuming after a restart). |

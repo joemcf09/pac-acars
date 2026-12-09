@@ -497,9 +497,9 @@ and PAC picks a free stand big enough when another aircraft is on it.
 ## Updating
 
 `deploy/update.sh` replaces the program files and leaves everything you've made alone (logbook, settings, pilots,
-uploads, backups). It also copies PAC's reference data from the zip (`routes.json`, `airports.json`,
-`runways.json`, `fleet.json`, `missions.json`, `partners.json`), so new routes and missions arrive with the
-update. Always install the newest zip: an update makes the program match the zip exactly.
+uploads, backups). The release zip also ships PAC's routes, airports, runways, fleet, missions, partners,
+conflict-zone shapes and directional cargo policy. The release's `data/` folder holds these reference files.
+Always install the newest zip so the program and reference data come from the same release.
 
 ## The line checkride
 
