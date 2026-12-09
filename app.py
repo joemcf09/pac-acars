@@ -53,6 +53,7 @@ import online  # noqa: E402  (VATSIM and IVAO feeds)
 import weather
 import shutil
 import economics
+import system_flights
 import acars_core
 import conflict_zones  # noqa: E402  (restricted and caution airspace)
 
@@ -327,6 +328,7 @@ def db():
     if key not in _MIGRATED:  # prepare each database file the first time it's opened (tests and restores switch files)
         _MIGRATED.add(key)
         va.migrate(con)
+        system_flights.migrate(con)
         # Each flight's row carries its whole recorded track, so finding flights by pilot or review status without an index
         # meant reading through every track. These indexes let the logbook, career, home page and boards jump straight there.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
@@ -2143,6 +2145,8 @@ def create_booking():
     fn = site_flight_number(ofp, m["id"])
     booking = {"mission": m, "aircraft": ac, "ofp": ofp, "flight_number": fn, "requested_at": time.time(),
                "airframe": frame["reg"] if frame else None, "partner_reg": partner_tail(m, ac)}
+    if frame:
+        booking["asset_id"] = frame["asset_id"]
     if volume.enabled(rules):
         dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
         try:
@@ -2895,7 +2899,7 @@ def commit_booking(booking, frame, rules):
             problem = va.booking_airframe_problem(current, mission, booking["aircraft"], reg, rules)
             if problem:
                 raise ValueError(problem)
-            if current["location"] != frame["location"] or current.get("ownership") != frame.get("ownership"):
+            if current["location"] != frame["location"] or current.get("ownership") != frame.get("ownership") or current["asset_id"] != frame["asset_id"]:
                 raise ValueError(f"{reg} changed while planning. Refresh and review the aircraft.")
             if not va.claim_airframe(con, reg, booking["aircraft"], frame["location"], current["status"]):
                 raise ValueError(f"{reg} has already been claimed. Choose another aircraft.")
@@ -3180,6 +3184,8 @@ def backup_restore():
                 restored += 1
             # the logbook last, in one step
             shutil.move(str(tmpdir / "logbook.db"), str(DB_PATH))
+            _MIGRATED.discard(str(Path(DB_PATH).resolve()))
+            db().close()
             restored += 1
     except zipfile.BadZipFile:
         return jsonify({"error": "That file isn't a zip."}), 400
@@ -4518,15 +4524,15 @@ def file_pirep():
         con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
             registration, dep, arr, planned_arr, block_min, flight_min, distance_nm, fuel_used_lbs, payload_lbs,
             landing_rate, landing_g, score, grade, status, points, demo, source, remarks, detail,
-            pilot_id, review_status, flags, bonus_points, airframe, revenue, cost, profit, booking_key)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            pilot_id, review_status, flags, bonus_points, airframe, revenue, cost, profit, booking_key, asset_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                           (time.time(), p["mission_id"], p["mission_title"], p["category"], p["flight_number"],
                            p["aircraft"], p["registration"], p["dep"], p["arr"], p["planned_arr"], p["block_min"],
                            p["flight_min"], p["distance_nm"], p["fuel_used_lbs"], p["payload_lbs"], p["landing_rate"],
                            p["landing_g"], p["score"], p["grade"], p["status"], p["points"], int(p["demo"]),
                            p["source"], remarks, json.dumps(detail),
                            va.current_pilot_id(), p["review_status"], json.dumps(p["flags"]), p["bonus_points"], p.get("airframe"),
-                           p["economics"]["revenue"], p["economics"]["total_cost"], p["economics"]["profit"], booking_key))
+                           p["economics"]["revenue"], p["economics"]["total_cost"], p["economics"]["profit"], booking_key, booking.get("asset_id")))
         filed = con.execute("SELECT id FROM pireps WHERE pilot_id=? AND booking_key=?",
                             (va.current_pilot_id(), booking_key)).fetchone()
         if not filed:

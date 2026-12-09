@@ -97,6 +97,7 @@ def book(va, spec, ofp=None, context=None):
         if t['mode']=='fleet':
             if not va.claim_airframe(con, t['reg'], ac, t['origin']):
                 raise ValueError('Another pilot has taken this aircraft. Refresh and choose another.')
+            booking['asset_id'] = con.execute('SELECT asset_id FROM airframes WHERE reg=?', (t['reg'],)).fetchone()[0]
             if pilot['location']!=t['origin']:
                 va.add_tx(pid,'training_travel',0,f'Company checkride travel: {pilot["location"]} to {t["origin"]}',None,con)
                 con.execute('UPDATE pilots SET location=? WHERE id=?',(t['origin'],pid))
