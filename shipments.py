@@ -19,6 +19,7 @@ import json
 import random
 import re
 from pathlib import Path
+from functools import lru_cache
 
 import companies
 
@@ -41,12 +42,12 @@ def airports():
     return _AIRPORTS
 
 
-def region(icao):
+def region(icao, *, default="NA"):
     a = airports().get(icao) or {}
     c, cont = a.get("country", ""), a.get("continent", "")
     if c in ME:
         return "ME"
-    return cont or "NA"
+    return cont or default
 
 
 CITY = {"KCVG": "Cincinnati", "LIMC": "Milan", "OMDW": "Dubai", "EBLG": "Liège", "EGSS": "London", "LFPG": "Paris", "RJAA": "Tokyo",
@@ -462,11 +463,10 @@ PACKAGED_ALIASES = {
 }
 
 
-def packaged_goods(contents, cargo, rng=None):
-    """Resolve a pack for new volume plans. Freeze the result with the mission."""
+@lru_cache(maxsize=4096)
+def _pack_spec(contents, text):
     from dispatch import keyword_hit
 
-    text = (cargo or "").lower()
     classification = PACKAGED_ALIASES.get(contents, contents)
     if contents == "Servers and storage arrays" and keyword_hit("rack*", text):
         classification = "Replacement servers in racks"
@@ -487,6 +487,12 @@ def packaged_goods(contents, cargo, rng=None):
     elif contents == "Fresh seafood on ice":
         # The cited Australian 20 kg salmon carton is about 326 kg/m³ at its nominal load.
         low, high = 300, 340
+    return hs, desc, pack, low, high
+
+
+def packaged_goods(contents, cargo, rng=None):
+    """Resolve a pack for new volume plans. Freeze the result with the mission."""
+    hs, desc, pack, low, high = _pack_spec(contents, (cargo or "").lower())
     density = rng.uniform(low, high) if rng and low != high else (low + high) / 2
     return {"kg_m3": round(density, 2), "hs": hs, "description": desc, "packaging": pack}
 

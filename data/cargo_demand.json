@@ -1,0 +1,32 @@
+{
+  "version": "phase-1-global",
+  "seed_version": 1,
+  "multipliers": {
+    "NA": {"NA": 1.00, "SA": 0.85, "EU": 1.00, "AS": 0.45, "ME": 0.90, "AF": 0.85, "OC": 0.70},
+    "SA": {"NA": 0.95, "SA": 1.00, "EU": 1.10, "AS": 0.75, "ME": 0.85, "AF": 0.85, "OC": 0.80},
+    "EU": {"NA": 0.95, "SA": 0.85, "EU": 1.00, "AS": 0.55, "ME": 0.95, "AF": 0.85, "OC": 0.75},
+    "AS": {"NA": 1.25, "SA": 1.05, "EU": 1.25, "AS": 1.00, "ME": 1.15, "AF": 1.05, "OC": 1.10},
+    "ME": {"NA": 0.95, "SA": 0.85, "EU": 1.00, "AS": 0.85, "ME": 1.00, "AF": 1.00, "OC": 0.85},
+    "AF": {"NA": 0.85, "SA": 0.85, "EU": 0.95, "AS": 0.65, "ME": 0.85, "AF": 1.00, "OC": 0.80},
+    "OC": {"NA": 0.90, "SA": 0.80, "EU": 0.85, "AS": 0.70, "ME": 0.85, "AF": 0.80, "OC": 1.00}
+  },
+  "protected_routes": {
+    "PAC2097": "Relief and food",
+    "PAC2113": "Live lobster",
+    "PAC2114": "Research station resupply",
+    "PAC5008": "Humanitarian and medical supplies",
+    "PAC5022": "Humanitarian stock",
+    "PAC5023": "Mixed relief and mining spares",
+    "PAC5025": "Mixed relief and consumer freight",
+    "PAC5038": "Relief supplies",
+    "PAC5039": "Humanitarian relief",
+    "PAC5040": "Humanitarian food aid",
+    "PAC5094": "Mixed relief and consumer freight",
+    "PAC5096": "Humanitarian relief",
+    "PAC5097": "Humanitarian food aid",
+    "PAC5099": "Humanitarian and medical supplies",
+    "PAC6025": "Mixed relief and consumer freight",
+    "PAC6037": "Military mail and retail freight",
+    "PAC6127": "Live rock lobster"
+  }
+}

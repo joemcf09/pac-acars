@@ -1618,16 +1618,22 @@ def _fill(text, **kw):
     return out[:1].upper() + out[1:]          # "the Bay Area's team…" still starts with a capital
 
 
-def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
+def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None, *, demand_context=None):
     """One mission from a scenario, or None if no leg works (unknown airport, out of range, repeated route).
     A forced origin/dest (e.g. a calendar-driven race flyaway) pins the route and skips the repeat check."""
     import random
     import missiongen as MG
+    import cargo_demand
     import volume
     A, F = C["AIRPORTS"], C["FLEET"]
+    if demand_context is None:
+        rules = C["settings"]()
+        policy = cargo_demand.load_policy() if cargo_demand.enabled(rules) else None
+    else:
+        rules, policy = demand_context
     by_volume = (not scen.get("fixed_consignment") and not scen.get("ferry") and not scen.get("training")
                  and scen["category"] not in ("Ferry", "Checkride", "Type checkride")
-                 and volume.enabled(C["settings"]()))
+                 and volume.enabled(rules))
     big = [i for i, a in A.items() if a.get("size") == "L" and (a.get("rwy_ft") or 0) >= 8000]
     for _ in range(14):
         oc = origin or (rng.choice([here] + LIVE_HUBS) if scen["from"] == MG.ANY else rng.choice(scen["from"]))
@@ -1668,6 +1674,9 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
             cargo_density = volume.density_plan({"cargo": cargo, "category": scen["category"], "scenario": scen["key"]},
                                                 random.Random(rng.getrandbits(64)))
             density = cargo_density["kg_m3"]
+            demand = cargo_demand.live_adjustment(scen, policy, oc, dc, target_factor)
+            if demand:
+                target_factor = demand["adjusted_target_volume_factor"]
             target_payload = capacity * target_factor * density * volume.LB_PER_KG
             binding_limit, payload_limit = min(
                 (("volume", target_payload), ("weight", max_payload), ("consignment", consignment_limit)),
@@ -1711,6 +1720,8 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None):
             m["volume_plan"] = {"density_kg_m3": density, "target_volume_factor": target_factor,
                                 "volume_m3": occupied, "volume_factor": occupied / capacity,
                                 "weight_factor": payload / max_payload, "limited_by": binding_limit}
+            if demand:
+                m["volume_plan"]["directional_demand"] = demand
         if ferry:
             m.update(ferry=True, ferry_bonus=FERRY_BONUS)
         if challenge:
@@ -1751,6 +1762,9 @@ def refresh_mission_board(here=None):
     """The mission board: the line checkride plus a living set of missions that changes every few days."""
     import random
     import missiongen as MG
+    import cargo_demand
+    rules = C["settings"]()
+    demand_context = (rules, cargo_demand.load_policy() if cargo_demand.enabled(rules) else None)
     now = time.time()
     here = here or HOME_BASE
     month = dt.datetime.now(dt.timezone.utc).month
@@ -1773,7 +1787,7 @@ def refresh_mission_board(here=None):
             if ms and oc in C["AIRPORTS"] and dc in C["AIRPORTS"] and lkey not in recent and not con.execute(
                     "SELECT 1 FROM live_missions WHERE scenario_key=? AND status IN ('open','booked')", (lkey,)).fetchone():
                 rng2 = random.Random(f"ms|{oc}|{dc}")
-                fm = _scenario_mission(rng2, ms, con, here, recent, origin=oc, dest=dc)
+                fm = _scenario_mission(rng2, ms, con, here, recent, origin=oc, dest=dc, demand_context=demand_context)
                 fid = _new_live_id(con, rng2) if fm else None
                 if fid:
                     exp = now + 5 * 86400
@@ -1808,7 +1822,7 @@ def refresh_mission_board(here=None):
                 if here_open < LIVE_HERE_MIN:
                     local = [sc for sc in in_season if sc["from"] == MG.ANY or here in sc["from"]]
                     if local:
-                        m = _scenario_mission(rng, rng.choice(local), con, here, recent, origin=here)
+                        m = _scenario_mission(rng, rng.choice(local), con, here, recent, origin=here, demand_context=demand_context)
                     if m:
                         here_open += 1
                 elif classics and rng.random() < CLASSIC_SHARE:
@@ -1817,7 +1831,7 @@ def refresh_mission_board(here=None):
                     if key not in recent and not con.execute("SELECT 1 FROM live_missions WHERE id=? AND status IN ('open','booked')", (c["id"],)).fetchone():
                         m = {**c, "classic": True}
                 else:
-                    m = _scenario_mission(rng, rng.choices(in_season, weights)[0], con, here, recent)
+                    m = _scenario_mission(rng, rng.choices(in_season, weights)[0], con, here, recent, demand_context=demand_context)
                 if not m:
                     continue
                 key = f"classic|{m['id']}" if m.get("classic") else f"{m['scenario']}|{m['origin']['icao']}|{m['destination']['icao']}"
@@ -3287,6 +3301,7 @@ def staff_overview():
                               "require_type_ratings": bool(s.get("require_type_ratings", False)),
                               "direct_entry_checkrides": bool(s.get("direct_entry_checkrides", True)),
                               "volumetric_loading": bool(s.get("volumetric_loading", False)),
+                              "directional_cargo_demand": s.get("directional_cargo_demand") is True,
                               "reuse_pilot_ids": bool(s.get("reuse_pilot_ids", False)),
                               "require_release_signature": bool(s.get("require_release_signature", True)),
                               "shop_enabled": bool(s.get("shop_enabled", True)),

@@ -10,11 +10,12 @@ import os
 import threading
 import time
 
-from flask import request, session
+from flask import g, request, session
 
 CACHED = {"/api/bootstrap", "/api/va/home", "/api/va/board"}
 # ACARS sends these every few seconds while someone flies; they don't change bookings or pages, so they don't clear the cache
 LIVE = {"/api/acars/app/live", "/api/acars/app/checkpoint", "/api/acars/app/sayintentions",
+        "/api/plan/scheduled-demand",  # signs an existing offer without changing any stored state
         "/api/usage"}   # the anonymous page-view count sent on every page change: it changes nothing anyone sees
 TTL_GUEST, TTL_PILOT = 60, 10
 _store, _lock = {}, threading.Lock()
@@ -29,7 +30,7 @@ def _key():
     return (request.path, request.query_string, pid or ""), bool(pid)
 
 
-def init(app):
+def init(app, bootstrap_stamp=None):
     if os.environ.get("PAC_SPEEDUP", "1") == "0":
         print("  speedup: off (PAC_SPEEDUP=0)")
         return
@@ -38,7 +39,10 @@ def init(app):
     def _speedup_hit():
         if request.method != "GET" or request.path not in CACHED:
             return None
-        key, _ = _key()
+        key, pilot = _key()
+        if pilot and request.path == "/api/bootstrap" and bootstrap_stamp:
+            key += (bootstrap_stamp(),)
+        g.pac_speedup_key = (key, pilot)
         with _lock:
             hit = _store.get(key)
         if hit and hit[0] > time.time():
@@ -56,7 +60,7 @@ def init(app):
             return resp
         if request.method == "GET" and p in CACHED and resp.status_code == 200 and resp.mimetype == "application/json" \
                 and "Set-Cookie" not in resp.headers and resp.headers.get("X-PAC-Cache") != "hit" and not resp.headers.get("X-PAC-No-Cache"):
-            key, pilot = _key()
+            key, pilot = getattr(g, "pac_speedup_key", None) or _key()
             with _lock:
                 if len(_store) > 500:
                     _store.clear()

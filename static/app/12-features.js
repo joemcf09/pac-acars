@@ -9,7 +9,7 @@ async function loadPilotBriefing() {
     if (version !== briefingVersion || !root.isConnected || !S.me || S.me.id !== pilotId) return;
     const homeIds = new Set(d.home_options.flat().map(r => r.id));
     const departures = d.departures.filter(r => !homeIds.has(r.id));
-    const leg = r => `<button class="brief-route" type="button" data-brief-flight="${esc(r.id)}"><span><b>${esc(r.origin.icao)} <span aria-hidden="true">→</span> ${esc(r.destination.icao)}</b><small>${esc(r.id)} · ${esc(hm(r.minutes))} · ${esc(r.aircraft)}</small></span><span class="brief-availability">${r.available ? 'Review flight →' : 'Aircraft unavailable'}</span></button>`;
+    const leg = r => `<button class="brief-route" type="button" data-brief-flight="${esc(r.id)}" data-brief-offer="${esc(r.offer_id || '')}"><span><b>${esc(r.origin.icao)} <span aria-hidden="true">→</span> ${esc(r.destination.icao)}</b><small>${esc(r.id)} · ${esc(hm(r.minutes))} · ${esc(r.aircraft)}${r.offer_id ? ` · ${fmt(r.payload_lbs)} lb est. cargo` : ''}</small></span><span class="brief-availability">${r.available ? 'Review flight →' : 'Aircraft unavailable'}</span></button>`;
     root.innerHTML = `<div class="brief-heading"><div><div class="kicker">Pilot dashboard</div><h2>Welcome aboard, ${esc(d.pilot.name)}</h2><p>${esc(d.pilot.id)} · ${esc(d.pilot.rank)}</p></div><button class="btn ghost small" type="button" data-brief-refresh>Refresh briefing</button></div>
     ${startHereHTML(d)}
     <div class="brief-overview"><div><span>Current station</span><strong>${esc(d.location.icao)}</strong><small>${esc(d.location.name || '')}</small></div><div><span>Home hub</span><strong>${esc(d.hub.icao)}</strong><small>${d.at_home ? 'You’re at home base' : 'Return options below'}</small></div><div><span>Total flight hours</span><strong>${esc(d.pilot.hours)}</strong><small>PAC and credited transfer hours</small></div></div>
@@ -35,7 +35,7 @@ async function loadPilotBriefing() {
       if (b.dataset.briefView === 'operations') S.opsTab = 'exceptions';
       show(b.dataset.briefView);
     });
-    root.querySelectorAll('[data-brief-flight]').forEach(b => b.onclick = () => flyMission(b.dataset.briefFlight));
+    root.querySelectorAll('[data-brief-flight]').forEach(b => b.onclick = () => flyMission(b.dataset.briefFlight, null, b.dataset.briefOffer));
   } catch (e) {
     if (version !== briefingVersion || !root.isConnected) return;
     root.innerHTML = '<p role="status">Your briefing is temporarily unavailable. You can still use Missions and Career.</p><button class="btn ghost small" type="button">Try again</button>';

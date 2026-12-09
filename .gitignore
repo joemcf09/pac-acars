@@ -21,6 +21,7 @@ data/*
 !data/airports.json
 !data/runways.json
 !data/routes.json
+!data/cargo_demand.json
 !data/partners.json
 !data/conflict_zones_shapes.json
 

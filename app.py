@@ -10,6 +10,8 @@ import threading
 import os
 import re
 import unicodedata
+from collections import OrderedDict
+from functools import lru_cache
 
 import pickle
 import sqlite3
@@ -24,7 +26,8 @@ import xml.etree.ElementTree as ET
 from performance_import import import_briefing
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 from sim_sources import Telemetry, gc_distance_nm
 from tracker import FlightRecorder, PHASES, zulu, expected_engines
@@ -36,6 +39,7 @@ import dispatch
 import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_network
+import cargo_demand
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import seasons  # noqa: E402  (real air cargo seasons)
 import cargo_care  # noqa: E402  (what sensitive freight felt on the flight)
@@ -179,7 +183,7 @@ DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username"
                     "enforce_ranks": False, "enforce_airframes": True,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
-                    "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "require_release_signature": True,
+                    "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "directional_cargo_demand": False, "require_release_signature": True,
                     "discord_webhook": "", "discord_departures": True, "discord_arrivals": True,
                     "mail_from": "", "mail_from_name": "Pagani Air Cargo", "mail_reply_to": "", "smtp_host": "", "smtp_port": 587,
                     "smtp_security": "starttls", "smtp_user": "", "smtp_pass": "", "mail_auto_welcome": True, "mail_auto_decline": False,
@@ -890,6 +894,86 @@ def airport_obj(icao):
             "lon": a["lon"], "rwy_ft": a["rwy_ft"], "elev_ft": a["elev_ft"]}
 
 
+_DAILY_OFFERS = OrderedDict()
+_DAILY_OFFERS_LOCK = threading.Lock()
+
+
+def scheduled_fleet_revision():
+    fields = ("retired", "range_nm", "min_rwy_ft", "max_payload_lbs", "cargo_volume_ft3", "mtow_lbs",
+              "cruise_ktas", "fuel_burn_pph")
+    return cargo_demand.revision({code: ([ac.get(key) for key in fields], dispatch.LIMITS.get(code))
+                                  for code, ac in FLEET.items()})
+
+
+def scheduled_context(rules):
+    policy = cargo_demand.load_policy() if cargo_demand.enabled(rules) else None
+    return (cargo_demand.operating_day(), policy, scheduled_fleet_revision()) if policy else None
+
+
+def bootstrap_cargo_stamp():
+    context = scheduled_context(settings())
+    g.scheduled_demand = context
+    return (context[0], context[1].revision, context[2]) if context else None
+
+
+def scheduled_offer(route, context):
+    if not context:
+        return route
+    day, policy, fleet_revision = context
+    key = (cargo_demand.revision(route), day, policy.revision, fleet_revision)
+    with _DAILY_OFFERS_LOCK:
+        if key in _DAILY_OFFERS:
+            _DAILY_OFFERS.move_to_end(key)
+            return _DAILY_OFFERS[key]
+        offer = cargo_demand.scheduled_offer(route, policy, day, FLEET, AIRPORTS, scheduled_payload_limit)
+        _DAILY_OFFERS[key] = offer
+        if len(_DAILY_OFFERS) > 4096:
+            _DAILY_OFFERS.popitem(last=False)
+    return offer
+
+
+def scheduled_plan_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt="pac-scheduled-cargo-plan-v1")
+
+
+def pinned_scheduled_offer(route, token, rules):
+    try:
+        claim = scheduled_plan_signer().loads(token, max_age=cargo_demand.PLAN_MAX_AGE)
+    except (BadData, TypeError):
+        raise ValueError("This scheduled cargo plan expired or could not be verified. Reopen the route and review its current cargo.") from None
+    if (claim["pilot"] != va.current_pilot_id() or claim["route"] != cargo_demand.revision(route)
+            or claim["fleet"] != scheduled_fleet_revision() or not volume.enabled(rules)):
+        raise ValueError("This scheduled cargo plan no longer matches the route or fleet rules. Reopen the route and review its current cargo.")
+    return dict(route, **claim["offer"])
+
+
+@app.post("/api/plan/scheduled-demand")
+def start_scheduled_plan():
+    body = request.json or {}
+    route = ROUTES.get(body.get("mission_id"))
+    if not route:
+        return jsonify({"error": "Choose a scheduled route."}), 400
+    rules = settings()
+    token = body.get("demand_plan")
+    if token is not None:
+        try:
+            offer = pinned_scheduled_offer(route, token, rules)
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 409
+    else:
+        context = scheduled_context(rules)
+        offer = scheduled_offer(route, context)
+        if offer.get("scheduled_demand"):
+            fields = {key: offer[key] for key in ("payload_lbs", "cargo_density", "briefing", "scheduled_demand")}
+            token = scheduled_plan_signer().dumps({"pilot": va.current_pilot_id(), "route": cargo_demand.revision(route),
+                                                    "fleet": context[2], "offer": fields})
+    offer_id = (offer.get("scheduled_demand") or {}).get("id")
+    response = jsonify({"mission": volume.with_mission_load_estimate(offer, rules), "demand_plan": token,
+                        "updated": bool(body.get("offer_id") and body["offer_id"] != offer_id)})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 def resolve_mission(body):
     booked = load_booking()
     if booked and booked['mission'].get('training') and body.get('mission_id') == booked['mission']['id']:
@@ -903,7 +987,18 @@ def resolve_mission(body):
             m_ = trips.leg(con_, body["mission_id"], va.current_pilot_id())
         if m_:
             return m_
-    m = va.live_mission(body.get("mission_id")) or MISSIONS.get(body.get("mission_id")) or ROUTES.get(body.get("mission_id")) or va.TOUR_LEGS.get(body.get("mission_id"))
+    mid = body.get("mission_id")
+    route = ROUTES.get(mid)
+    token = body.get("demand_plan")
+    if token is not None and not route:
+        raise ValueError("This scheduled cargo plan does not match the selected mission.")
+    m = va.live_mission(mid) or MISSIONS.get(mid)
+    if not m and route:
+        if booked and booked["mission"]["id"] == mid:
+            return booked["mission"]
+        rules = settings()
+        return pinned_scheduled_offer(route, token, rules) if token is not None else scheduled_offer(route, scheduled_context(rules))
+    m = m or va.TOUR_LEGS.get(mid)
     if not m and str(body.get("mission_id", "")).startswith("TR-"):  # a type-rating checkride
         m = va.checkride_mission(va.current_pilot_id(), body.get("mission_id"))
     if not m and body.get("mission_id"):
@@ -1679,11 +1774,25 @@ def bootstrap():
         # freight density took about a second per signed-in page load once volumetric loading came in. Worked out
         # once and reused until a route or the volumetric switch changes.
         items = list(items)
-        key = (volume.enabled(rules), hashlib.md5(json.dumps(items, sort_keys=True, default=str).encode()).hexdigest())
+        context = None
+        if name == "routes":
+            context = g.scheduled_demand if hasattr(g, "scheduled_demand") else scheduled_context(rules)
+        demand_key = (context[0], context[1].revision, context[2]) if context else None
+        key = (volume.enabled(rules), demand_key, hashlib.md5(json.dumps(items, sort_keys=True, default=str).encode()).hexdigest())
         hit = _STATIC_ESTIMATES.get(name)
         if hit and hit[0] == key:
             return hit[1]
+        if context:
+            items = [scheduled_offer(route, context) for route in items]
         out = load_estimates(items)
+        if context:
+            for i, route in enumerate(out):
+                demand = route.get("scheduled_demand")
+                if demand:
+                    # The dossier retrieves the full mixture and policy provenance when opened.
+                    item = {key: value for key, value in route.items() if key != "cargo_density"}
+                    item["scheduled_demand"] = {key: demand[key] for key in ("id", "operating_date")}
+                    out[i] = item
         _STATIC_ESTIMATES[name] = (key, out)
         return out
 
@@ -1800,6 +1909,8 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
+    if "directional_cargo_demand" in airline and type(b["directional_cargo_demand"]) is not bool:
+        return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
     if "charter_reservation_factor" in airline:
         try:
             factor = float(b["charter_reservation_factor"])
@@ -2032,10 +2143,15 @@ def create_booking():
     if zone:
         booking["conflict"] = zone
     # the preliminary load sheet the pilot reviewed: same units, positions and waybills on the release
-    booking["manifest_seed"] = manifest_seed_ok(body.get("manifest_seed")) or prelim_seed(m, ac)
+    booking["manifest_seed"] = flight_manifest_seed(m, ac, body.get("manifest_seed"))
     if offload_ids(body):
         booking["offload_units"] = offload_ids(body)   # units the pilot left behind on the load sheet
     try:
+        if m.get("scheduled_demand") and ofp and not body.get("demand_plan"):
+            preview = build_dispatch_with_transfers(dict(booking, ofp=None), transfer_rows)
+            expected = preview["totals"]["weight_lbs"]
+            if abs((ofp.get("payload_lbs") or 0) - expected) > max(500, expected * .02):
+                raise ValueError("The OFP cargo differs from the current scheduled load. Reopen the route to review its cargo and generate a matching OFP.")
         booking["dispatch"] = build_dispatch_with_transfers(booking, transfer_rows)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
@@ -3280,6 +3396,8 @@ def suggest_alternate(dest, min_ft):
     for icao, a in AIRPORTS.items():
         if icao == dest["icao"] or (a.get("rwy_ft") or 0) < min_ft or a.get("size") not in ("L", "M"):
             continue
+        if abs(a["lat"] - dest["lat"]) > 4.2:   # latitude alone already exceeds the 250 nm search radius
+            continue
         d = gc_distance_nm(dest["lat"], dest["lon"], a["lat"], a["lon"])
         if 40 <= d <= 250:
             cands.append((0 if a.get("size") == "L" else 1, d, icao, a))
@@ -3287,6 +3405,34 @@ def suggest_alternate(dest, min_ft):
         return None
     _s, d, icao, a = min(cands)
     return {"icao": icao, "name": a["name"], "city": a.get("city"), "distance_nm": round(d), "rwy_ft": a.get("rwy_ft")}
+
+
+def planning_fuel(ac, dist, alternate_nm):
+    block = economics.planned_block(ac, dist)
+    burn = ac.get("fuel_burn_pph") or 5000
+    trip = round(burn * max(0.3, (block - 25) / 60) * 1.05)
+    contingency = round(trip * 0.05)
+    alternate = round(burn * (alternate_nm / max(300, ac.get("cruise_ktas") or 450) + 0.25))
+    reserve = round(burn * 0.5 * 0.85)
+    taxi = round(burn * 0.08)
+    return {"trip": trip, "contingency": contingency, "alternate": alternate, "final_reserve": reserve, "taxi": taxi,
+            "block": trip + contingency + alternate + reserve + taxi, "est_block_min": round(block)}
+
+
+@lru_cache(maxsize=1024)
+def scheduled_alternate_nm(icao, lat, lon, min_ft):
+    alternate = suggest_alternate({"icao": icao, "lat": lat, "lon": lon}, min_ft)
+    return alternate["distance_nm"] if alternate else 150
+
+
+def scheduled_payload_limit(route, code):
+    ac = FLEET[code]
+    mzfw, mlw = dispatch.LIMITS.get(code, (round(ac["mtow_lbs"] * .75, -2), round(ac["mtow_lbs"] * .8, -2)))
+    dow = round(mzfw - ac["max_payload_lbs"], -2)
+    dest = route["destination"]
+    fuel = planning_fuel(ac, route["distance_nm"], scheduled_alternate_nm(dest["icao"], dest["lat"], dest["lon"], ac.get("min_rwy_ft") or 6000))
+    takeoff_fuel = fuel["block"] - fuel["taxi"]
+    return max(0, min(mzfw - dow, ac["mtow_lbs"] - dow - takeoff_fuel, mlw - dow - max(0, takeoff_fuel - fuel["trip"])))
 
 
 def plan_estimate(m, ac_code):
@@ -3297,15 +3443,7 @@ def plan_estimate(m, ac_code):
     course = initial_course(o, d)
     fl, why = None, None      # set below, once the take-off weight is known
     altn = suggest_alternate(d, ac.get("min_rwy_ft") or 6000)
-    block = economics.planned_block(ac, dist)
-    burn = ac.get("fuel_burn_pph") or 5000
-    trip = round(burn * max(0.3, (block - 25) / 60) * 1.05)  # climb burns more than cruise
-    contingency = round(trip * 0.05)
-    altn_fuel = round(burn * ((altn["distance_nm"] if altn else 150) / max(300, ac.get("cruise_ktas") or 450) + 0.25))
-    reserve = round(burn * 0.5 * 0.85)  # 30 minutes holding
-    taxi = round(burn * 0.08)
-    fuel = {"trip": trip, "contingency": contingency, "alternate": altn_fuel, "final_reserve": reserve, "taxi": taxi,
-            "block": trip + contingency + altn_fuel + reserve + taxi, "est_block_min": round(block)}
+    fuel = planning_fuel(ac, dist, altn["distance_nm"] if altn else 150)
     # take-off weight as this pilot's SimBrief airframe would weigh it (learned_dow), for the weight-capped cruise level
     tow = None
     if not m.get("training") and m.get("category") not in ("Ferry", "Checkride"):
@@ -3314,7 +3452,7 @@ def plan_estimate(m, ac_code):
             learned = learned_dow(ac_code)
             dow = learned["dow"] if learned else mzfw - (ac.get("max_payload_lbs") or 0)
             payload = min(int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0))
-            tow = dow + payload + fuel["block"] - taxi
+            tow = dow + payload + fuel["block"] - fuel["taxi"]
         except Exception:
             tow = None
     fl, why = suggest_cruise(ac_code, dist, course, tow)
@@ -3324,7 +3462,9 @@ def plan_estimate(m, ac_code):
 def prelim_seed(m, ac_code):
     """Today's preliminary load sheet for this pilot, flight and type. Booking without one uses the same seed,
     so the release always shows the load the flight page showed."""
-    return f"PRE|{m['id']}|{ac_code}|{va.current_pilot_id() or 'guest'}|{int(time.time() // 86400)}"
+    profile = m.get("scheduled_demand")
+    day = profile["id"] if profile else int(time.time() // 86400)
+    return f"PRE|{m['id']}|{ac_code}|{va.current_pilot_id() or 'guest'}|{day}"
 
 
 _DOW_CACHE = {}
@@ -3397,6 +3537,8 @@ def fit_mission(m, code, *, rules=None, wet_lease=False):
     payload would put the flight over MZFW before a pound of fuel goes on. Returns `m` itself when nothing changes;
     otherwise a copy with the payload cut and the reason under "weight_cap"."""
     rules = settings() if rules is None else rules
+    if m and m.get("scheduled_demand") and wet_lease:
+        m = ROUTES[m["id"]]  # the contracted aircraft uses the existing wet-lease load, not the market consignment
     m = volume.prepare_mission(m, FLEET.get(code), rules, wet_lease=wet_lease)
     m = volume.booking_mission(m, code, FLEET, rules)
     if not m or m.get("training") or m.get("category") in ("Ferry", "Checkride"):
@@ -3422,6 +3564,11 @@ def manifest_seed_ok(seed):
     """A preliminary load sheet's seed, as handed back by the browser: short plain text only."""
     seed = str(seed or "")
     return seed if seed.startswith("PRE|") and len(seed) <= 120 and seed.isprintable() else None
+
+
+def flight_manifest_seed(mission, code, supplied=None):
+    seed = prelim_seed(mission, code)
+    return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
 def transfer_room(m, code, ofp=None):
@@ -3478,7 +3625,7 @@ def offload_ids(body):
     return [str(x)[:24] for x in raw[:60] if isinstance(x, str) and x.isprintable()] if isinstance(raw, list) else []
 
 
-def build_dispatch_with_transfers(booking, selected):
+def build_dispatch_with_transfers(booking, selected, *, preliminary=False):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
     booking["cargo_transfer_weight_lbs"] = sum(float(item.get("gross_weight_lbs") or 0) for item in selected)
     booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
@@ -3489,6 +3636,15 @@ def build_dispatch_with_transfers(booking, selected):
     dispatch.attach_transfers(manifest, selected, booking)
     dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
+    if booking["mission"].get("scheduled_demand"):
+        usable = volume.effective_capacity_m3(FLEET[booking["aircraft"]])
+        if usable:
+            shipments.enrich(manifest)
+            _, occupied = volume.consignment(manifest)
+            manifest["usable_cube"] = {"occupied_m3": round(occupied, 2), "capacity_m3": round(usable, 2),
+                                        "ok": occupied <= usable + .01}
+            if not preliminary and not manifest["usable_cube"]["ok"]:
+                raise ValueError("The manifested load exceeds the aircraft's usable cargo volume. Review the load sheet and leave units or transfers behind.")
     return manifest
 
 
@@ -3510,7 +3666,7 @@ def plan_loadsheet():
     m = fit_mission(m, ac_code, rules=rules, wet_lease=wet_lease)
     est = plan_estimate(m, ac_code)
     f = est["fuel"]
-    seed = manifest_seed_ok(b.get("seed")) or prelim_seed(m, ac_code)
+    seed = flight_manifest_seed(m, ac_code, b.get("seed"))
     airframe = (b.get("airframe") or "").upper() or None
     try:
         transfer_rows, transfer_weight = cargo_transfer_selection(b, m, ac_code)
@@ -3519,23 +3675,17 @@ def plan_loadsheet():
     stock_cargo_orders()
     try:
         with db() as con:
-            cargo_orders.ensure_route(con, m, FLEET, dispatch_pilot(), ac_code, settings(), routes=ROUTES.values())
+            order_route = ROUTES[m["id"]] if m.get("scheduled_demand") else m
+            cargo_orders.ensure_route(con, order_route, FLEET, dispatch_pilot(), ac_code, rules, routes=ROUTES.values())
     except Exception as e:      # freight for this leg must never break the load sheet
         app.logger.exception("cargo orders (route): %s", e)
     with db() as con:
         transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"], ROUTES.values(), va.current_pilot_id())
         transfer_notes = cargo_network.notes(con, [x["id"] for x in transfer_options])
     fake = {"mission": m, "aircraft": ac_code, "ofp": None, "flight_number": m["id"], "requested_at": time.time(),
-            "airframe": airframe, "manifest_seed": seed, "cargo_transfer_ids": [item["id"] for item in transfer_rows],
-            "cargo_transfer_weight_lbs": transfer_weight,
-            "cargo_transfer_unit_count": dispatch.transfer_positions_needed(ac_code, FLEET, transfer_rows),
-            "cargo_room_lbs": transfer_room(m, ac_code) if transfer_rows else None}
+            "airframe": airframe, "manifest_seed": seed, "offload_units": offload_ids(b)}
     try:
-        d = dispatch.generate(fake, FLEET, dispatch_pilot())
-        shipments.route_through(d, ROUTES.values(), seed)
-        dispatch.attach_transfers(d, transfer_rows, fake)
-        dispatch.offload(d, offload_ids(b))
-        d["handling"] = shipments.timeline(d, None)
+        d = build_dispatch_with_transfers(fake, transfer_rows, preliminary=True)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     except Exception as e:  # never break the flight page over the paperwork
@@ -3569,7 +3719,7 @@ def plan_loadsheet():
     out.update({"seed": seed, "mission_id": m["id"], "loadsheet": ls, "limits": lim, "checks": checks, "balance": paper.get("balance"),
                 "min_release_fuel": paper["min_release_fuel"], "fuel": f, "cruise_fl": est["cruise_fl"],
                 "alternate": est["alternate"], "payload_requested": m.get("payload_lbs") or 0,
-                "weight_cap": m.get("weight_cap"), "offloaded": d.get("offloaded") or [],
+                "weight_cap": m.get("weight_cap"), "offloaded": d.get("offloaded") or [], "usable_cube": d.get("usable_cube"),
                 "transfer_options": [{"id": item["id"], "awb": item["awb"], "destination": item["destination"],
                                       "shipper": item["shipper"], "consignee": item["consignee"],
                                       "commodity": item["commodity"], "pieces": item["pieces"],
@@ -3582,7 +3732,7 @@ def plan_loadsheet():
                                      for item in transfer_options],
                 "cargo_transfer_ids": [item["id"] for item in transfer_rows],
                 "cargo_transfer_weight_lbs": transfer_weight, "cargo_room_lbs": transfer_room(m, ac_code),
-                "erg": paper["erg"], "ok": all(c["ok"] for c in checks),
+                "erg": paper["erg"], "ok": all(c["ok"] for c in checks) and (d.get("usable_cube") or {}).get("ok", True),
                 "dow_source": {"kind": "learned", "flights": learned["flights"], "mine": learned.get("mine", False)} if learned else {"kind": "estimate"}})
     return jsonify(out)
 
@@ -3599,6 +3749,8 @@ def plan_helper():
     ac = FLEET.get(ac_code)
     if not ac:
         return jsonify({"error": "Choose an aircraft."}), 400
+    if m.get("scheduled_demand"):
+        m = fit_mission(m, ac_code, wet_lease=wet_lease_airframe(ac_code, b.get("airframe")))
     o, d = m["origin"], m["destination"]
     est = plan_estimate(m, ac_code)
     dist, course, fl, why, altn, fuel = est["distance"], est["course"], est["cruise_fl"], est["cruise_why"], est["alternate"], est["fuel"]
@@ -4435,7 +4587,7 @@ def urgent_list():
 def economics_estimate():
     body = request.args
     try:
-        m = resolve_mission({"mission_id": body.get("mission_id")}) if body.get("mission_id") else None
+        m = resolve_mission(body) if body.get("mission_id") else None
         if not m:
             raise ValueError("Unknown mission.")
         return jsonify(estimate_mission(m, body))
@@ -4473,8 +4625,8 @@ def estimate_mission(m, body):
             selected, _ = cargo_transfer_selection(body, m, code, ofp)
             booking.update(mission=m, aircraft=code, ofp=ofp, flight_number=site_flight_number(ofp, m["id"]),
                            requested_at=time.time(), offload_units=offload_ids(body),
-                           manifest_seed=manifest_seed_ok(body.get("manifest_seed")) or prelim_seed(m, code))
-            booking["dispatch"] = shipments.enrich(build_dispatch_with_transfers(booking, selected))
+                           manifest_seed=flight_manifest_seed(m, code, body.get("manifest_seed")))
+            booking["dispatch"] = shipments.enrich(build_dispatch_with_transfers(booking, selected, preliminary=True))
     return {**economics.estimate(m, code, FLEET, rules, dist, payload_lbs=ofp.get("payload_lbs"),
                                  block_min=ofp.get("est_block_min"), trip_fuel_lbs=ofp.get("trip_fuel_lbs"), booking=booking),
             "volume_cap": m.get("volume_cap")}
@@ -5299,7 +5451,7 @@ auth.init({"db": db, "settings": settings, "load_json": load_json, "DATA": DATA}
 app.register_blueprint(auth.bp)
 app.before_request(auth.gatekeeper)
 import speedup  # noqa: E402  (short cache for start-up data, browser caching)
-speedup.init(app)
+speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp)
 
 import pilot_dashboard
 pilot_dashboard.register(app, globals())

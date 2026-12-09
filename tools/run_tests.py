@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 ACARS_UI = {"test_acars_app", "test_acars_window"}
-SERIAL_UI = ACARS_UI | {"test_training_board"}
+SERIAL_UI = ACARS_UI | {"test_training_board", "test_directional_board"}
 # stop and kill process groups (os.killpg, SIGKILL, SIGSTOP): Linux and macOS only. GitHub runs them on every pull request.
 POSIX_ONLY = ACARS_UI | {"test_acars_handoff"}
 # need a package that is only installed where it's used (discord.py runs on the server, not on Windows PCs)
