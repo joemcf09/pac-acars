@@ -451,7 +451,7 @@ nav button{white-space:nowrap}
 #staffBody .field input{width:100%;border:1px solid var(--line);border-radius:3px;padding:8px 10px;font-family:var(--font);font-size:14px}
 .form-card .field input,.form-card .field select,.form-card .field textarea{width:100%;border:1px solid var(--line);border-radius:3px;padding:8px 10px;font-family:var(--font);font-size:14px;background:var(--white)}
 .switch-row{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--line)}
-.switch-row input{margin-top:5px;accent-color:var(--red);width:18px;height:18px}
+.switch-row input{flex:0 0 18px;margin-top:5px;accent-color:var(--red);width:18px;height:18px}   /* never squeezed by a long description */
 
 /* airframe picker */
 .af-pick{display:flex;flex-direction:column;gap:6px;margin:4px 0 10px}
