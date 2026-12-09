@@ -1643,6 +1643,9 @@ def sitemap_xml():
     return app.response_class(body, mimetype="application/xml", headers={"Cache-Control": "public, max-age=86400"})
 
 
+_STATIC_ESTIMATES = {}   # bootstrap: freight estimates for routes and tour legs, reused while they stay the same
+
+
 @app.get("/api/bootstrap")
 def bootstrap():
     import auth
@@ -1671,12 +1674,25 @@ def bootstrap():
     def load_estimates(missions):
         return [volume.with_mission_load_estimate(m, rules) for m in missions]
 
+    def static_estimates(name, items):
+        # The 1,000+ scheduled routes and the tour legs don't change between page loads, but working out each one's
+        # freight density took about a second per signed-in page load once volumetric loading came in. Worked out
+        # once and reused until a route or the volumetric switch changes.
+        items = list(items)
+        key = (volume.enabled(rules), hashlib.md5(json.dumps(items, sort_keys=True, default=str).encode()).hexdigest())
+        hit = _STATIC_ESTIMATES.get(name)
+        if hit and hit[0] == key:
+            return hit[1]
+        out = load_estimates(items)
+        _STATIC_ESTIMATES[name] = (key, out)
+        return out
+
     fleet = {code: dict(ac, usable_cargo_m3=volume.effective_capacity_m3(ac)) for code, ac in FLEET.items()}
     out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
            "partners": PARTNERS, "fleet": fleet, "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
-           "booking": part("booking", load_booking, None), "routes": part("routes", lambda: load_estimates(ROUTES.values()), []), "cargo_types": CARGO_TYPES,
+           "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", ROUTES.values()), []), "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),
-           "tour_legs": part("tour legs", lambda: load_estimates(va.TOUR_LEGS.values()), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
+           "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", va.TOUR_LEGS.values()), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
            "active_events": part("events", va.active_events, []), "career": part("career", lambda: va.career(pid), {}),
            "ranks": va.ranks_effective(), "checkride_id": va.CHECKRIDE_ID,
            "tour_progress": part("tours", lambda: va.tour_progress(pid), {}),
