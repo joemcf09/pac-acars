@@ -3007,12 +3007,20 @@ def save_booking(booking, pid=None, notify=True, *, existing=False):
         SI.notify(pid, "flight booked or changed")
 
 
-def require_current_booking(con, pid, booking):
-    row = con.execute("SELECT data FROM bookings WHERE pilot_id=? AND requested_at=?",
+def require_current_booking(con, pid, booking, *, filing=False):
+    row = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
                       (pid, booking["requested_at"])).fetchone()
     original = getattr(booking, "saved_data", None)
-    if not row or (original is not None and row["data"] != original):
-        raise BookingConflict("This booking changed. Refresh before trying again.")
+    if row and (original is None or row["data"] == original):
+        return booking
+    if row and filing:
+        # Printer and notification acknowledgments can arrive while a PIREP is being calculated.
+        latest = BookingSnapshot(row)
+        previous = BookingSnapshot({"data": original, "requested_at": row["requested_at"]})
+        activity = {"uplinks", "ops_sent", "hoppie_edno", "hoppie_last"}
+        if {k: v for k, v in latest.items() if k not in activity} == {k: v for k, v in previous.items() if k not in activity}:
+            return latest
+    raise BookingConflict("This booking changed. Refresh before trying again.")
 
 
 def update_booking(booking, pid=None, notify=True):
@@ -4583,8 +4591,9 @@ def file_pirep():
     if not rec.complete and not ((request.json or {}).get("force") and rec.oooi["on"]):
         return jsonify({"error": "The flight is not on block yet."}), 400
     dispatch_data = booking.get("dispatch") or {}
-    if dispatch_data.get("shipments") and not all(s.get("shipment_id") for s in dispatch_data["shipments"]):
-        update_booking(booking, notify=False)
+    register_legacy_cargo = any(not s.get("shipment_id") for s in dispatch_data.get("shipments") or [])
+    if register_legacy_cargo:
+        shipments.enrich(dispatch_data)
     stop_tracking()
     p = build_pirep(booking, rec)
     booking_key = str(booking.get("requested_at") or "")
@@ -4614,7 +4623,10 @@ def file_pirep():
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
-        require_current_booking(con, pid_, booking)
+        booking = require_current_booking(con, pid_, booking, filing=True)
+        if register_legacy_cargo:
+            booking["dispatch"] = dispatch_data
+            persist_booking(con, booking, pid_)
         asset_id = booking.get("asset_id")
         if booking.get("airframe"):
             tail = con.execute("SELECT asset_id,type FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()

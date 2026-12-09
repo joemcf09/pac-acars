@@ -6,6 +6,7 @@ import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -88,6 +89,30 @@ def main():
                       con.execute("SELECT status FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()[0] == "Booked")
             va.apply_pirep_effects = original_effects
 
+            original_build = A.build_pirep
+
+            def build_with_concurrent_change(change):
+                def build(*args):
+                    report = original_build(*args)
+                    latest = A.load_booking("PAC0001")
+                    change(latest)
+                    A.update_booking(latest, "PAC0001", notify=False)
+                    return report
+                return build
+
+            def change_manifest(latest):
+                latest["mission"]["payload_lbs"] += 1000
+
+            with patch.object(A, "build_pirep", build_with_concurrent_change(change_manifest)):
+                try:
+                    with A.app.test_request_context("/api/pirep", method="POST", json={}):
+                        A.file_pirep()
+                except A.BookingConflict:
+                    check("a concurrent manifest change still prevents stale filing", True)
+                else:
+                    check("a concurrent manifest change still prevents stale filing", False)
+            A.save_booking(booking, "PAC0001")
+
             def interrupt_after_effects(*args):
                 original_finish(*args)
                 raise RuntimeError("simulated interruption before booking cleanup")
@@ -102,9 +127,12 @@ def main():
                 check("retry is interrupted after side effects", False, "no interruption occurred")
 
             va.apply_pirep_effects, va.finish_pirep = original_effects, original_finish
-            with A.app.test_request_context("/api/pirep", method="POST", json={}):
+            def printer_ack(latest):
+                A.record_uplink(latest, "loadsheet", "PACLD", "LOADSHEET", "Concurrent printer edition")
+
+            with patch.object(A, "build_pirep", build_with_concurrent_change(printer_ack)), A.app.test_request_context("/api/pirep", method="POST", json={}):
                 response = A.file_pirep()
-            check("retry completes successfully", response.status_code == 200, response.status_code)
+            check("retry completes successfully despite a concurrent printer update", response.status_code == 200, response.status_code)
 
             with closing(A.db()) as con, con:
                 report_count = con.execute(
