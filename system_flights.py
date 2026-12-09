@@ -40,6 +40,19 @@ def migrate(con):
     con.execute("CREATE INDEX IF NOT EXISTS idx_system_flight_asset ON system_flights(asset_id, completed_at, id)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_system_flight_time ON system_flights(completed_at, id)")
 
+    con.execute("""CREATE VIEW IF NOT EXISTS flight_operations AS
+        SELECT 'human' AS source, p.id, p.asset_id, p.airframe AS registration, p.filed_at,
+               p.flight_number, p.mission_title, p.category, p.aircraft, p.dep, p.arr, p.block_min,
+               p.flight_min, p.distance_nm, p.fuel_used_lbs, p.payload_lbs, p.landing_rate,
+               p.grade, p.status, p.pilot_id, p.revenue, p.cost, p.profit, p.demo, p.review_status, p.detail
+        FROM pireps p
+        UNION ALL
+        SELECT 'system', s.id, s.asset_id, s.registration, s.completed_at,
+               s.flight_number, 'Automatic ferry', 'Automatic ferry', s.aircraft, s.dep, s.arr, s.block_min,
+               s.flight_min, s.distance_nm, s.fuel_used_lbs, s.payload_lbs, NULL,
+               NULL, s.status, NULL, s.revenue, s.cost, -s.cost, 0, NULL, s.detail
+        FROM system_flights s WHERE s.status='Completed'""")
+
 
 def insert(con, terms):
     """Insert a completed leg using the caller's transaction and quote snapshot."""

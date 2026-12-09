@@ -4647,22 +4647,65 @@ def weather_network():
 @app.get("/api/airframes/<reg>")
 def airframe_history(reg):
     reg = reg.upper()
-    frame = next((a for a in va.airframes() if a["reg"] == reg), None)
-    if not frame:
-        return jsonify({"error": "Airframe not found."}), 404
+    page = max(1, min(100000, request.args.get("page", 1, type=int)))
+    limit = 30
     with db() as con:
-        rows = [dict(r) for r in con.execute(
-            """SELECT p.id, p.filed_at, p.flight_number, p.dep, p.arr, p.block_min, p.flight_min, p.landing_rate, p.grade, p.status,
-               p.profit, r.name pilot FROM pireps p LEFT JOIN pilots r ON r.id=p.pilot_id
-               WHERE p.airframe=? AND p.demo=0 ORDER BY p.filed_at""", (reg,))]
-    pts = {}
-    for r in rows:
-        for ic in (r["dep"], r["arr"]):
-            a = AIRPORTS.get(ic)
-            if a:
-                pts[ic] = [a["lat"], a["lon"]]
-    return jsonify({"airframe": frame, "flights": rows, "airports": pts, "fleet": FLEET.get(frame["type"], {}).get("name"),
-                    "profit": sum(r["profit"] or 0 for r in rows)})
+        frame = next((a for a in va.airframes(con=con, reg=reg)), None)
+        if not frame:
+            return jsonify({"error": "Airframe not found."}), 404
+        where = "(o.asset_id=? OR (o.asset_id IS NULL AND o.registration=? AND ?)) AND o.demo=0"
+        params = (frame["asset_id"], reg, frame["legacy_history"])
+        totals = dict(con.execute(f"""SELECT COUNT(*) AS operations,
+            COALESCE(SUM(source='human'),0) AS human,
+            COALESCE(SUM(source='system'),0) AS automatic,
+            COALESCE(SUM(source='human' AND category='Ferry'),0) AS human_ferry,
+            COALESCE(SUM(revenue>0),0) AS revenue_flights,
+            COALESCE(SUM(revenue=0),0) AS non_revenue_flights,
+            SUM(block_min) AS block_min, SUM(flight_min) AS flight_min,
+            SUM(CASE WHEN source='human' THEN fuel_used_lbs END) AS human_fuel_lbs,
+            SUM(CASE WHEN source='system' THEN fuel_used_lbs END) AS ferry_fuel_lbs,
+            SUM(revenue) AS revenue, SUM(cost) AS cost, SUM(profit) AS profit,
+            SUM(CASE WHEN source='system' THEN cost END) AS ferry_cost
+            FROM flight_operations o WHERE {where}""", params).fetchone())
+        page = min(page, max(1, (totals["operations"] + limit - 1) // limit))
+        rows = [dict(r) for r in con.execute(f"""SELECT o.id,o.source,o.filed_at,o.flight_number,o.dep,o.arr,o.block_min,
+            o.flight_min,o.landing_rate,o.grade,o.status,o.profit,o.category,p.name AS pilot
+            FROM flight_operations o LEFT JOIN pilots p ON p.id=o.pilot_id
+            WHERE {where} ORDER BY o.filed_at DESC,o.source,o.id DESC LIMIT ? OFFSET ?""", (*params, limit, (page-1)*limit))]
+        human = con.execute(f"""SELECT o.flight_number,p.name AS pilot FROM flight_operations o
+            LEFT JOIN pilots p ON p.id=o.pilot_id WHERE {where} AND o.source='human'
+            ORDER BY o.filed_at DESC,o.id DESC LIMIT 1""", params).fetchone()
+        airports = [r[0] for r in con.execute(f"""SELECT o.dep FROM flight_operations o WHERE {where}
+            UNION SELECT o.arr FROM flight_operations o WHERE {where} ORDER BY 1""", (*params, *params)) if r[0]]
+        latest = con.execute(f"""SELECT o.flight_number,o.source,o.filed_at,o.dep,o.arr FROM flight_operations o
+            WHERE {where} ORDER BY o.filed_at DESC,o.source,o.id DESC LIMIT 1""", params).fetchone()
+    points = {ic: [AIRPORTS[ic]["lat"], AIRPORTS[ic]["lon"]] for r in rows for ic in (r["dep"], r["arr"]) if ic in AIRPORTS}
+    return jsonify({"airframe": frame, "flights": rows[::-1], "airports": points,
+                    "fleet": FLEET.get(frame["type"], {}).get("name"), "profit": totals["profit"] or 0,
+                    "totals": totals, "latest": dict(latest) if latest else None,
+                    "last_human": dict(human) if human else None, "visited": airports,
+                    "page": page, "page_size": limit})
+
+
+@app.get("/api/system-flights/<flight_id>")
+def system_flight_detail(flight_id):
+    with db() as con:
+        row = con.execute("SELECT * FROM system_flights WHERE id=?", (flight_id,)).fetchone()
+        if row is None:
+            return jsonify({"error": "System flight not found."}), 404
+        record = system_flights.detail_record(row)
+        import company
+        viewer = va.current_pilot_id()
+        detailed_access = auth.is_staff() or row["requester"] == viewer or "fleet" in company.caps_of(con, viewer)
+        if detailed_access:
+            requester = con.execute("SELECT name FROM pilots WHERE id=?", (row["requester"],)).fetchone()
+            record["requester_name"] = requester[0] if requester else row["requester"]
+    record.pop("request_key", None)
+    record["detail"].pop("receipt", None)
+    if not detailed_access:
+        for key in ("requester", "wallet_fee", "wallet_discount"):
+            record.pop(key, None)
+    return jsonify(record)
 
 
 @app.get("/api/jobs")

@@ -2050,7 +2050,7 @@ def heal_booked(con, now=None):
     return freed
 
 
-def airframes(con=None):
+def airframes(con=None, reg=None):
     if con is None:
         enforce_overdue()
         try:
@@ -2060,16 +2060,20 @@ def airframes(con=None):
             print("heal_booked:", e)
     own = con is None
     con = con or C["db"]()
-    rows = [dict(r) for r in con.execute("SELECT * FROM airframes ORDER BY type, reg")]
+    args = (reg,) if reg else ()
+    tail_filter = " WHERE reg=?" if reg else ""
+    rows = [dict(r) for r in con.execute(f"SELECT * FROM airframes{tail_filter} ORDER BY type, reg", args)]
     items = {}
-    for it in con.execute("SELECT id, reg, ata, description, severity, category, due FROM maint WHERE status='open' ORDER BY time"):
+    condition = " AND reg=?" if reg else ""
+    for it in con.execute(f"SELECT id, reg, ata, description, severity, category, due FROM maint WHERE status='open'{condition} ORDER BY time", args):
         items.setdefault(it["reg"], []).append({**dict(it), "ata_name": ATA.get(it["ata"], ""), "overdue": bool(it["due"] and it["due"] < time.time())})
     namers = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM pilots")}
     aog_open = {}
     try:
         import aog
-        aog.init(con)
-        for c in con.execute("SELECT * FROM aog_cases WHERE status IN ('awaiting_parts','repairing')"):
+        if not reg:
+            aog.init(con)
+        for c in con.execute(f"SELECT * FROM aog_cases WHERE status IN ('awaiting_parts','repairing'){condition}", args):
             k = json.loads(c["kit"] or "{}")
             aog_open[c["reg"]] = {"id": c["id"], "status": c["status"], "title": c["title"], "station": c["station"], "mission_id": c["mission_id"],
                                   "hub": c["hub"], "contractor": bool(c["contractor"]), "parts_due": c["parts_due"], "repair_until": c["repair_until"],
@@ -4273,8 +4277,11 @@ def rename_airframe(old, new):
                 pass
         moved = {"flights": 0, "write_ups": 0, "other": 0}
         con.execute("UPDATE airframes SET reg=?, updated=? WHERE reg=?", (new, time.time(), old))
-        moved["flights"] = con.execute("UPDATE pireps SET airframe=? WHERE airframe=?", (new, old)).rowcount
-        con.execute("UPDATE pireps SET registration=? WHERE registration=?", (new, old))
+        identity = (row["asset_id"], row["legacy_history"])
+        moved["flights"] = con.execute("""UPDATE pireps SET airframe=? WHERE airframe=?
+            AND (asset_id=? OR (asset_id IS NULL AND ?))""", (new, old, *identity)).rowcount
+        con.execute("""UPDATE pireps SET registration=? WHERE registration=?
+            AND (asset_id=? OR (asset_id IS NULL AND ?))""", (new, old, *identity))
         moved["write_ups"] = con.execute("UPDATE maint SET reg=? WHERE reg=?", (new, old)).rowcount
         moved["other"] = carry_reg_text(con, old, new)
     return {"from": old, "to": new, **moved}

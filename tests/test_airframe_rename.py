@@ -35,8 +35,8 @@ check("new installs seed the 737s on the type-coded tails", {"N738PC", "N739PC",
 
 # give an airframe some history under an old-scheme registration
 with va.C["db"]() as con:
-    con.execute("INSERT INTO airframes (reg, type, location, status, hours, cycles, hours_since_check, updated, name, named_by) "
-                "VALUES ('N801PC','B738F','KBNA','Available',1.7,2,1.7,?, 'Spirit of Cincy', 'PAC0001')", (time.time(),))
+    con.execute("INSERT INTO airframes (reg, type, location, status, hours, cycles, hours_since_check, updated, name, named_by, legacy_history) "
+                "VALUES ('N801PC','B738F','KBNA','Available',1.7,2,1.7,?, 'Spirit of Cincy', 'PAC0001', 1)", (time.time(),))
     for i in range(2):
         con.execute("INSERT INTO pireps (filed_at, mission_title, aircraft, registration, airframe, dep, arr, demo, pilot_id, review_status, status) "
                     "VALUES (?, 'Ferry N801PC to Nashville', 'B738F', 'N801PC', 'N801PC', 'KCVG', 'KBNA', 0, 'PAC0001', 'Accepted', 'Accepted')", (time.time() - 100 + i,))

@@ -99,6 +99,14 @@ def exercise(A):
         assert json.loads(stored["detail"])["assumptions"]["fuel_usd_per_gal"] == economics.DEFAULT_FUEL_PRICE
         assert stored["cost"] == estimate["cost"]
     assert isolated_counts() == original
+    history = c.get(f"/api/airframes/{tail}").json
+    assert history["totals"]["automatic"] == 1 and history["totals"]["non_revenue_flights"] == 1
+    assert history["flights"][0]["source"] == "system" and history["latest"]["flight_number"] == one.json["flight_number"]
+    view = c.get(f"/api/system-flights/{flight_id}").json
+    assert view["requester"] == pilot and view["detail"]["route"] and "receipt" not in view["detail"]
+    assert c.post(f"/api/staff/airframes/{tail}/rename", json={"to": "N738ZZ"}).status_code == 200
+    assert c.get("/api/airframes/N738ZZ").json["flights"][0]["id"] == flight_id
+    assert c.get(f"/api/system-flights/{flight_id}").json["registration"] == tail
 
 
 if __name__ == "__main__":
