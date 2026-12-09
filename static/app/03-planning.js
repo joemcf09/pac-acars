@@ -24,7 +24,7 @@ function savePlanningDraft() {
 }
 function applyPlanningDraft(m, draft, restoreBoard = false) {
   if (!draft || draft.missionId !== m.id || draft.origin !== m.origin.icao || draft.destination !== m.destination.icao || draft.payload !== Number(m.payload_lbs || 0) || draft.category !== m.category) return false;
-  if (restoreBoard && document.querySelector(`[data-board="${CSS.escape(draft.board || "")}"]`)) S.board = draft.board;
+  if (restoreBoard && draft.board !== "training" && document.querySelector(`[data-board="${CSS.escape(draft.board || "")}"]`)) S.board = draft.board;
   if (!m.charter && draft.aircraft && S.fleet[draft.aircraft] && !S.fleet[draft.aircraft].retired && fleetOrder(m).includes(draft.aircraft)) S.aircraft = draft.aircraft;
   S.airframe = null;
   const frame = (S.airframes || []).find(a => a.reg === draft.airframe && a.type === S.aircraft && a.status === "Available" && a.location === m.origin.icao);
@@ -54,6 +54,7 @@ async function restorePlanningDraft(clearMissing = false) {
   }
   if (S.selected) { S.planningDraftChecked = true; return; }
   if (!m) { if (clearMissing) S.planningDraftChecked = true; return; }
+  if (isTrainingMission(m)) { S.board = "training"; S.planningDraftChecked = true; return; }
   S.aircraft = m.aircraft[0];
   if (!applyPlanningDraft(m, draft, true)) { clearPlanningDraft(); S.planningDraftChecked = true; return; }
   S.selected = m;
@@ -108,11 +109,12 @@ function dossierBlockers(m) {   // the readiness check, short: only shown when s
 }
 function dossierHeader(m) {
   const dist = m.distance_nm || gcnm(m.origin, m.destination);
+  const training = isTrainingMission(m);
   const date = t => new Date(t * 1000).toLocaleString("en-US", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "Z";
   const chips = [
     ["Distance", `${fmt(dist)} nm`], ["Est. block", hm(m.target_block_min)],
-    [m.charter && m.payload_lbs ? "Requested cargo" : "Payload", m.payload_lbs ? `${fmt(m.payload_lbs)} lb` : "Ferry"],
-    m.reward ? ["Reward", `${fmt(m.reward)} pts`] : null,
+    [training ? "Training ballast" : m.charter && m.payload_lbs ? "Requested cargo" : "Payload", m.payload_lbs || training ? `${fmt(m.payload_lbs || 0)} lb` : "Ferry"],
+    m.reward && !training ? ["Reward", `${fmt(m.reward)} pts`] : null,
     Number(m.deliver_by) > 0 ? ["Arrive by", date(m.deliver_by)] : null,
   ].filter(Boolean);
   const stn = (a, label) => `<div class="dp-stn"><small>${label}</small><b>${esc(a.icao)}</b><span>${esc(a.city || a.name || "")}</span><a href="#stations" class="st-link" data-station="${esc(a.icao)}">Station guide</a></div>`;
@@ -189,7 +191,7 @@ function gravelNote(m) {
     <b>❄ Gravel strip — gravel kit required.</b> This mission operates to or from an unpaved gravel runway. Only the <b>${esc(names)}</b> fitted with the gravel kit is cleared here, so it's the only type offered.</div>`;
 }
 function paneLoad(m) {
-  if (m.training) return `<div class="notice">Training flight: no cargo is carried, so there's no load sheet. Plan it in SimBrief with an empty hold.</div>`;
+  if (m.training) return `<div class="notice">This company-funded flight carries training ballast. Use the checkride route and load when you plan in SimBrief.</div>`;
   return `<div id="lsPanel" class="ls-wrap"><span class="muted" style="font-size:13px">Building the preliminary load sheet…</span></div>`;
 }
 function panePlan(m) {
@@ -580,7 +582,7 @@ async function loadDossierEcon(m) {
   const el = $("#econPanel"), chip = $("#payChip");
   if (!el && !chip) return;
   const setChip = (v, t) => { const c = $("#payChip"); if (c) { c.querySelector("b").textContent = v; if (t) c.title = t; } };
-  if (m.training) { if (el) el.innerHTML = "<p>Company-funded checkride: $0 cost to you. Accepted reports earn standard flight pay and applicable skill or gear bonuses; no profit share, reward points or commercial cargo credit.</p>"; setChip("Checkride", "Company-funded: standard flight pay if accepted"); return; }
+  if (isTrainingMission(m)) { if (el) el.innerHTML = "<p>Company-funded training. Accepted reports earn standard flight pay and applicable skill or gear bonuses. There is no profit share, reward points or commercial cargo credit.</p>"; setChip("Training", "Company-funded: standard flight pay if accepted"); return; }
   const ac = m.charter ? m.aircraft[0] : S.aircraft, ofp = S.ofp && !S.ofpErrors?.length ? S.ofp : null;
   const loadKey = lsKey(m), seed = S.lsCache?.[loadKey]?.seed;
   const key = `${loadKey}|${ofp?.request_id || ""}|${seed || ""}`;

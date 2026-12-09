@@ -345,8 +345,8 @@ async function fillRatings() {
  const el=$('#ratingsGrid');if(!el)return;
  try{const [ratings,career]=await Promise.all([api('/api/ratings'),api('/api/va/career')]);S.ratings=ratings;S.career=career.career;S.checkrides=S.ratings.families.map(f=>f.mission).filter(Boolean);
  $('#ratingsText').textContent='Company-funded checkrides. Choose a dedicated training session or an available fleet aircraft. Both use the same passing standards.';
- el.innerHTML=lineCheckrideCard(S.career?.checkride,S.career?.checkride_via)+S.ratings.families.map(f=>`<div class="rating ${f.rated?'rt-held':f.unlocked?'rt-open':'rt-locked'}"><div class="rating-top"><h3>${esc(f.family)}</h3>${f.rated?'<span class="tag green">✓ Qualified</span>':f.unlocked?'<span class="tag amber">Not yet rated</span>':'<span class="tag">Locked</span>'}</div><p>${f.type_names.map(esc).join(' · ')}</p><p>${f.rated?'<b class="rt-ok">You can fly these types.</b>':f.unlocked?'Available to train':'Unlocks at '+esc(f.unlock_rank)}</p>${f.unlocked?`<button class="btn ${f.rated?'ghost':''}" data-training-course="${esc(f.checkride_id)}">${f.rated?'Retake checkride (optional)':'Start checkride'}</button>`:''}</div>`).join('');
- el.querySelectorAll('[data-training-course]').forEach(x=>x.onclick=()=>openTraining(x.dataset.trainingCourse));
+ el.innerHTML=lineCheckrideCard(S.career?.checkride,S.career?.checkride_via)+S.ratings.families.map(typeRatingCard).join('');
+ wireTrainingCourses(el);
  }catch(e){$('#ratingsText').textContent=e.message;el.innerHTML='<button class="btn" onclick="fillRatings()">Retry qualifications</button>';}
 }
 

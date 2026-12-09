@@ -1,12 +1,22 @@
 /* ---------------- mission board ---------------- */
 const REGIONS = ["All", "US domestic", "Americas", "Transatlantic", "Europe", "Middle East & Africa", "Asia-Pacific", "Transpacific"];
 S.board = S.board || "all"; S.region = "All"; S.netSearch = ""; S.netLimit = 40; S.charterSpec = null;
-document.querySelectorAll("[data-board]").forEach(b => b.onclick = () => {
-  S.board = b.dataset.board; S.netLimit = 40;
-  const pool = S.board === "all" ? missionBoardPool() : S.board === "missions" ? [...(S.checkrides || []), ...S.missions] : S.board === "partners" ? (S.jobs || []).filter(m => m.contract) : S.board === "network" ? S.routes : S.board === "rotations" ? rotationBoardList() : S.board === "events" ? eventsBoardList() : S.board === "urgent" ? (S.urgent || []) : S.board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : S.board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
-  if (!pool.some(m => m.id === S.selected?.id)) { S.selected = S.board === "charter" ? S.charterMission || null : null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; if (S.selected) S.aircraft = S.selected.aircraft[0]; }
+function isCheckrideId(id) {
+  return id === (S.checkrideId || "PAC001") || String(id).startsWith("TR-");
+}
+function isTrainingMission(m) {
+  return !!m && (Boolean(m.training || m.type_checkride) || isCheckrideId(m.id)
+    || ["checkride", "line checkride", "type checkride", "training", "company training"].includes(String(m.category || "").trim().toLowerCase()));
+}
+function showsCommercialBoardTools() { return S.board !== "training" && S.board !== "charter"; }
+function selectMissionBoard(board) {
+  clearTimeout(S._nt);
+  S.board = board; S.netLimit = 40;
+  const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "partners" ? (S.jobs || []).filter(m => m.contract) : board === "network" ? S.routes : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
+  if (!pool.some(m => m.id === S.selected?.id && isTrainingMission(m) === (board === "training"))) { S.selected = board === "charter" ? S.charterMission || null : null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; if (S.selected) S.aircraft = S.selected.aircraft[0]; }
   renderMissions();
-});
+}
+document.querySelectorAll("[data-board]").forEach(b => b.onclick = () => selectMissionBoard(b.dataset.board));
 
 /* "MSFS and X-Plane" types show under both simulator filters */
 function fliesIn(code, sim) { return (S.fleet[code]?.sim || "MSFS").includes(sim); }
@@ -33,11 +43,10 @@ function specialBoxes(m) {
 }
 function eventsBoardList() {
   const out = [];
-  if (S.career?.checkride === "Pending") out.push(S.missions.find(m => m.id === S.checkrideId));
   (S.featured || []).forEach(id => out.push(S.routes.find(r => r.id === id)));
   const done = S.tourDone || {};
   (S.tours || []).forEach(t => { const next = done[t.id]; const leg = (S.tourLegs || []).find(l => l.id === next); if (leg) out.push(leg); });
-  return out.filter(Boolean);
+  return out.filter(m => m && !isTrainingMission(m));
 }
 
 /* live missions and partner requests: how new they are and how long they stay open */
@@ -178,19 +187,34 @@ function tripsPanel() {
 }
 
 function renderMissions() {
-  if (S.me?.id && !S.laneMap) loadLanes().then(() => { if (!$("#view-missions")?.hidden) renderMissions(); });
-  loadFeaturedShipment();
+  const training = S.board === "training";
+  if (!training && S.me?.id && !S.laneMap) loadLanes().then(() => { if (!$("#view-missions")?.hidden) renderMissions(); });
+  if (!training) loadFeaturedShipment();
   renderFeaturedShipment();
-  loadBoardCampaigns();
+  if (!training) loadBoardCampaigns();
   renderBoardCampaigns();
   clearTimeout(S._boardSearchTimer);
   renderBoardTools();
   renderMissionChoiceBar();
   updateBrowseSummary();
-  $("#boardPagination").hidden = S.board === "charter";
-  $("#sortBar").hidden = S.board === "charter";
+  $("#boardPagination").hidden = !showsCommercialBoardTools();
+  $("#sortBar").hidden = !showsCommercialBoardTools();
+  $("#trainingBoard").hidden = !training;
+  $("#manifest").hidden = training;
+  $("#trainingStart").hidden = training || S.career?.checkride !== "Pending";
+  $("#boardActivityGuide").hidden = training;
+  $("#boardHelp").textContent = training ? "How checkrides work" : "Help me choose";
+  const stationFilter = $("#fromHere")?.closest("label");
+  if (stationFilter) stationFilter.hidden = training;
   document.querySelectorAll("[data-board]").forEach(b => b.setAttribute("aria-selected", b.dataset.board === S.board));
   $("#netMapWrap").hidden = S.board !== "network";
+  if (training) {
+    $("#boardTitle").textContent = "Training";
+    $("#boardCount").textContent = "Company-funded, non-revenue flights. Training ballast only.";
+    renderTrainingBoard();
+    renderHeld(); renderDossier();
+    return;
+  }
   const acSel = `<select id="acFilter" aria-label="Filter by aircraft"><option value="">Recommended for any aircraft</option>${Object.entries(S.fleet).map(([k,a]) =>
       `<option value="${k}" ${S.acFilter===k?"selected":""}>Recommended for the ${esc(a.name)}</option>`).join("")}</select>` +
     `<select id="simFilter" aria-label="Filter by simulator"><option value="">Any simulator</option>${["MSFS", "X-Plane"].map(x => `<option ${S.simFilter === x ? "selected" : ""}>${x}</option>`).join("")}</select>` +
@@ -203,7 +227,7 @@ function renderMissions() {
     $("#boardCount").textContent = "Missions, scheduled routes, jobs, partner work and your next tour or rotation legs.";
   } else if (S.board === "missions") {
     $("#boardTitle").textContent = "Mission board";
-    const board = [...S.missions, ...(S.checkrides || [])];  // the living board first; type checkrides after (own filter, and Career)
+    const board = S.missions.filter(m => !isTrainingMission(m));
     const cats = ["All", ...new Set(board.map(m => m.category))];
     $("#filters").innerHTML = cats.map(c => `<button class="chip" aria-pressed="${S.filter === c}" data-cat="${esc(c)}">${esc(c)}</button>`).join("") + acSel;
     document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { S.filter = b.dataset.cat; renderMissions(); });
@@ -271,7 +295,8 @@ function renderMissions() {
     $("#boardTitle").textContent = "Events & tours";
     $("#filters").innerHTML = (S.activeEvents || []).map(e => `<span class="tag" style="font-size:13px;padding:5px 10px">${esc(e.name)} ×${e.multiplier} until ${fmtDate(e.end)}</span>`).join("") || `<span class="muted" style="font-size:14px">No event running right now.</span>`;
     list = eventsBoardList();
-    $("#boardCount").textContent = `${(S.featured || []).length} featured routes this month (×1.25) and the next leg of each tour.`;
+    const featuredCount = list.filter(m => (S.featured || []).includes(m.id)).length;
+    $("#boardCount").textContent = `${featuredCount} featured routes this month (×1.25) and the next leg of each tour.`;
   } else {
     $("#boardTitle").textContent = "Charter a flight";
     $("#filters").innerHTML = "";
@@ -486,21 +511,30 @@ function bindApField(k) {
 function renderHeld() {
   const b = S.booking;
   $("#heldBanner").innerHTML = b ? `<div class="held"><span>You hold <b>${esc(b.flight_number)}</b> · ${esc(b.mission.title)} · ${b.mission.origin.icao} to ${b.mission.destination.icao} on the ${esc(S.fleet[b.aircraft].name)}</span>
-    <button class="btn" onclick="show('acars')">Open ACARS</button></div>` : "";
+    <div class="row">${isTrainingMission(b.mission) ? `<button class="btn ghost" onclick="show('bids')">Review in My Bids</button>` : ""}<button class="btn" onclick="show('acars')">Open ACARS</button></div></div>` : "";
 }
 function selectMission(id) {
-  if ((id === (S.checkrideId||'PAC001') || String(id).startsWith('TR-')) && S.booking?.mission?.id !== id) { openTraining(id); return; }
   const m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
+  if (isCheckrideId(id) || isTrainingMission(m)) {
+    if (S.board !== "training") selectMissionBoard("training");
+    if (S.booking?.mission?.id !== id) {
+      const course = m?.training?.course || (isCheckrideId(id) ? id : null);
+      if (course) openTraining(course);
+      return;
+    }
+  }
   if (!m) return;
   if (!S.selected && !$("#view-missions").hidden) S.missionBrowseScrollY = window.scrollY;
   if (S.selected?.id !== id) { S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; S.aircraft = m.aircraft[0]; S.airframe = S.pendingAirframe || (m.urgent && m.suggested_airframe) || defaultAirframe(m, S.aircraft); S.pendingAirframe = null; S.briefReviewed = false; S.plannerDraftRestored = false; S.cargoChange = null; S.cargoPending = null; }
-  if (S.selected?.id !== id && (S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly)) {
+  if (S.board !== "training" && S.selected?.id !== id && (S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly)) {
     const matched = boardMatchTypes(m)[0];
     if (matched) { S.aircraft = matched; S.airframe = defaultAirframe(m,matched); }
   }
   if (S.selected?.id !== id) applyPlanningDraft(m, readPlanningDraft());
-  if (S.selected?.id !== id) accountPreselect(m);
-  if (S.selected?.id !== id) interlinePreselect(m);
+  if (S.board !== "training" && S.selected?.id !== id) {
+    accountPreselect(m);
+    interlinePreselect(m);
+  }
   S.selected = m;
   document.querySelectorAll(".waybill").forEach(b => b.setAttribute("aria-selected", b.dataset.id === id));
   renderDossier();
@@ -518,7 +552,7 @@ function backToFlights() {
   }
   requestAnimationFrame(() => {
     window.scrollTo({ top: S.missionBrowseScrollY || 0 });
-    $("#manifest").focus({ preventScroll: true });
+    $(S.board === "training" ? "#trainingBoard" : "#manifest").focus({ preventScroll: true });
   });
 }
 function discordWidget(site) {   // the live Discord server widget on the home page (Staff › Site and rules › Letters and links)

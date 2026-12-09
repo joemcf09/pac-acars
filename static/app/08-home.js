@@ -26,7 +26,7 @@ async function refreshCore({profileOnly = false} = {}) {
   ]);
   if (!S.planningDraftChecked) {
     if (S.selected) S.planningDraftChecked = true;
-    else await restorePlanningDraft(true);
+    else if (S.board !== 'training') await restorePlanningDraft(true);
     if (!$("#view-missions").hidden) renderMissions();
   }
 }
@@ -133,7 +133,8 @@ function lockedByRank(m, ac) {
 }
 function flyMission(id, preferredAircraft = null) {
   const inList = (l) => l.some(m => m.id === id);
-  S.board = inList(S.missions) ? "missions" : inList(S.urgent || []) ? "urgent" : (S.jobs || []).some(x => x.id === id && x.contract) ? "partners" : inList(S.jobs || []) ? "jobs" : inList(S.routes) && !(S.featured || []).includes(id) ? "network" : (S.tourLegs || []).some(x => x.id === id && x.rotation) ? "rotations" : "events";
+  const m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
+  S.board = isCheckrideId(id) || isTrainingMission(m) ? "training" : inList(S.missions) ? "missions" : inList(S.urgent || []) ? "urgent" : (S.jobs || []).some(x => x.id === id && x.contract) ? "partners" : inList(S.jobs || []) ? "jobs" : inList(S.routes) && !(S.featured || []).includes(id) ? "network" : (S.tourLegs || []).some(x => x.id === id && x.rotation) ? "rotations" : "events";
   S.selected = null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false;
   show("missions");
   setTimeout(() => {
@@ -587,7 +588,7 @@ async function renderPraPassCard() {
   };
 }
 function renderCareer(c) {
-  const k = c.career, ranks = S.ranks, featured = c.featured.map(id => S.routes.find(r => r.id === id)).filter(Boolean);
+  const k = c.career, ranks = S.ranks, featured = c.featured.map(id => S.routes.find(r => r.id === id)).filter(r => r && !isTrainingMission(r));
   const pct = (v, t) => Math.max(0, Math.min(100, Math.round((Number(v) || 0) / t * 100)));
   const lbl = { smoothest: ["Smoothest landing", r => `${r.value} fpm`], cargo: ["Most cargo delivered", r => `${fmt(r.value)} lb`],
     hours: ["Most block hours", r => `${esch(r.value)} h`], score: ["Best average score", r => `${r.value}`], points_all_time: ["Points, all time", r => fmt(r.value)] };
@@ -867,7 +868,7 @@ function renderHandbook(cfg) {
     ["missionboard", "The mission board", `<p>The mission board is alive: about 14 missions are open at a time, each for a few days, and new work arrives as others close. Missions come from real kinds of air-cargo work, many of them seasonal: Valentine's roses from Bogotá, Chilean cherries before Chinese New Year, durian and mango seasons, Alaskan king crab, smartphone launches and the 11.11 shopping festival, hurricane, typhoon and cyclone relief in their seasons, Beaujolais Nouveau in November, fashion weeks, Formula 1 and motorcycle flyaway races, pro football, basketball, baseball and hockey games abroad, European clubs' summer tours, stock cars to Mexico City, show horses, the winter World Cup circuit and stadium concert tours, the Antarctic season through Christchurch, and year-round work like vaccines on the cold chain, AOG engines, ship spares, data-center servers, rhino reintroductions, honeybees and satellites.</p>
       <ul><li>Several missions always leave from where you are. The same route doesn't come back within ten days.</li>
       <li><b>New</b> marks a mission that arrived in the last day; the gray tag shows how long it stays open.</li>
-      <li>PAC's original hand-written missions come back from time to time, and the line checkride is always there.</li></ul>`],
+      <li>PAC's original hand-written missions come back from time to time. The line checkride is always available under Missions › Training.</li></ul>`],
     ["jobs", "Job board", `<p>A fresh set of cargo and ferry jobs appears every day at 0000Z, with several leaving from wherever you are. Partner crew requests arrive through the day instead, each open for a day or so.</p>
       <ul><li><b>Cargo jobs:</b> one-off work of every kind: racehorses and zoo animals, Grand Prix freight, museum art, satellites and wind-turbine parts, radiopharmaceuticals, wildfire equipment and more, to airports all over the world.</li>
       <li><b>Ferry flights:</b> move a PAC aircraft to where it's needed. The company pays the cost; you earn your hourly rate plus a ferry bonus.</li>
@@ -877,7 +878,7 @@ function renderHandbook(cfg) {
       <ul><li>Fly it at the set time (Saturdays at 23:00 UTC) if you'd like company, or on your own any time from a day before to two days after. Offline or online, voice chat or none: it all counts the same.</li><li>The route goes out from Cincinnati one week and back home the next, on 737-friendly scheduled routes, so if you flew out, you and your aircraft are already in place for the return.</li><li><b>Book the flight</b> opens it on the mission board, ready to plan. You can add yourself to a "planning to fly" list if you like, but you don't have to.</li><li>Every accepted PIREP on the route in that window shows under "Flown this week".</li></ul>
       <p>Staff can change the day and time, set a different route or briefing for any week, switch it off, and copy or post the Discord announcement from the Staff panel on the page.</p>`],
     ["online", "Flying online", `<p>Add your VATSIM CID or IVAO VID in Settings. ACARS checks the network's public feed every 5 minutes in the air. Seen on the network for at least 60% of the checks earns a 10% points bonus and marks the PIREP as flown online.</p>`],
-    ["pay", "Pay and travel", `<ul><li><b>Pay:</b> every accepted flight pays an hourly rate by rank (Second Officer $55/h, First Officer $95/h, Senior First Officer $130/h, Captain $210/h, Senior Captain $280/h) plus 5% of the flight's profit. Pending flights are paid once staff accept them. Checkrides are company-funded training and aren't paid.</li>
+    ["pay", "Pay and travel", `<ul><li><b>Pay:</b> every accepted flight pays an hourly rate by rank (Second Officer $55/h, First Officer $95/h, Senior First Officer $130/h, Captain $210/h, Senior Captain $280/h) plus 5% of the flight's profit. Pending flights are paid once staff accept them. Company-funded checkrides earn standard hourly pay and applicable bonuses on accepted reports, with no profit share.</li>
       <li><b>Skill bonuses</b>, up to $475 a flight: grade A +$150 (B +$50), butter landing under 100 fpm +$100 (smooth under 200 fpm +$40, both with no bounce), trip fuel within 3% of the OFP +$75, the on-time bonus on a Critical or High priority flight +$50, stable approach +$50, and a clean flight with no review flags +$50.</li>
       <li><b>Your location</b> is where your last flight ended. You fly from there.</li>
       <li><b>Jumpseating</b> moves you somewhere else, paid from your wallet: a seat on a PAC freighter where PAC flies (cheap), or an airline ticket to anywhere (dearer).</li>

@@ -36,7 +36,7 @@
     document.documentElement.dataset.design = localStorage.getItem("pac-design") || "loadsheet";
   })();
 </script>
-<link rel="stylesheet" href="/static/app.css?v=20261206load1">
+<link rel="stylesheet" href="/static/app.css?v=20261209training">
 <link rel="stylesheet" href="/static/theme-loadsheet.css?v=home-20261110">
 <link rel="stylesheet" href="/static/usability.css?v=20261021">
 <link rel="stylesheet" href="/static/navigation.css?v=20261119badges1">
@@ -120,11 +120,12 @@
   <!-- ================= Missions ================= -->
   <section class="view" id="view-missions" hidden>
     <div id="missionBrowse">
-    <div class="mb-heading"><div><h1>Where will you fly next?</h1><p>A quick sector, a different destination, or something worth making time for.</p></div><button type="button" class="btn ghost" onclick="openPilotGuide('cargo')">Help me choose</button></div>
+    <div class="mb-heading"><div><h1>Where will you fly next?</h1><p>A quick sector, a different destination, or something worth making time for.</p></div><button type="button" id="boardHelp" class="btn ghost" onclick="openPilotGuide(S.board === 'training' ? 'checkride' : 'cargo')">Help me choose</button></div>
     <div id="heldBanner"></div>
     <div class="pilot-strip" id="pilotStrip"></div>
+    <div id="trainingStart" class="notice" hidden><b>Complete your initial qualification.</b> <button type="button" class="btn small" onclick="selectMissionBoard('training');$('#trainingBoard').focus()">Go to Training</button></div>
     <div id="missionChoiceBar" class="mb-choice-bar" aria-live="polite"></div>
-    <details class="journey-help ux-activity-guide"><summary>Campaign, featured shipment, tour or rotation?</summary>
+    <details id="boardActivityGuide" class="journey-help ux-activity-guide"><summary>Campaign, featured shipment, tour or rotation?</summary>
       <div class="ux-activity-grid">
         <article><h3>Cargo campaign</h3><p>A shared delivery target. Qualifying accepted cargo arrivals count during its date window. Open the campaign to see destinations and progress.</p></article>
         <article><h3>Shipment of the Week</h3><p>A featured cargo story to inspire your next flight. Its flight finder shows destination matches; the story itself does not reserve cargo or add pay.</p></article>
@@ -135,10 +136,11 @@
     <div id="featuredShipment"></div>
     <section id="boardCampaignPanel" aria-label="Cargo campaigns"></section>
     <details id="boardInspiration" class="mb-inspiration"><summary>Need inspiration? Suggested flights from your station</summary><div id="boardSuggestions"></div></details>
-    <div class="mb-entry"><button type="button" onclick="document.querySelector('[data-board=charter]').click()">Create a charter →</button><button type="button" onclick="document.querySelector('[data-board=events]').click()">Events &amp; tours →</button><button type="button" onclick="show('career/qualifications')">Checkrides &amp; free training travel →</button></div>
+    <div class="mb-entry"><button type="button" onclick="document.querySelector('[data-board=charter]').click()">Create a charter →</button><button type="button" onclick="document.querySelector('[data-board=events]').click()">Events &amp; tours →</button><button type="button" onclick="selectMissionBoard('training');$('#trainingBoard').focus()">Checkrides &amp; free training travel →</button></div>
     <div class="board-tabs" role="tablist" aria-label="Flight type">
       <button role="tab" data-board="all">All flights</button>
       <button role="tab" data-board="missions">Missions</button>
+      <button role="tab" data-board="training">Training</button>
       <button role="tab" data-board="urgent">Urgent <span class="count" id="urgentCount" hidden></span></button>
       <button role="tab" data-board="trips">Trips</button>
       <button role="tab" data-board="jobs">Job board <span class="count" id="jobsCount" hidden></span></button>
@@ -161,6 +163,7 @@
     <div class="board">
       <div class="manifest" id="manifest" tabindex="-1" aria-label="Matching flights"></div>
       <div id="boardPagination"></div>
+      <section id="trainingBoard" aria-label="Training qualifications" tabindex="-1" hidden></section>
     </div>
     </div>
     <aside class="dossier" id="dossier" tabindex="-1" aria-label="Flight planning" hidden></aside>
@@ -347,6 +350,6 @@
 <script src="/static/cargo-guide.js?v=ill3-20261110"></script>
 <script src="/static/problem-reports.js?v=20261021"></script>
 <script src="/static/academy-desk.js?v=20261119files1"></script>
-<script src="/static/app.js?v=20261206load1"></script>
+<script src="/static/app.js?v=20261209training"></script>
 </body>
 </html>

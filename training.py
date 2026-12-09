@@ -4,6 +4,15 @@ import time
 from contextlib import closing
 
 HUBS = ('KCVG', 'PANC', 'LIMC', 'KMIA', 'OMDW', 'VHHH')
+TRAINING_CATEGORIES = {'checkride', 'line checkride', 'type checkride', 'training', 'company training'}
+
+
+def is_training_mission(mission, checkride_id):
+    """Classify board entries by their training metadata or checkride identity."""
+    mission_id = mission.get('id')
+    return (bool(mission.get('training') or mission.get('type_checkride'))
+            or mission_id == checkride_id or str(mission_id).startswith('TR-')
+            or str(mission.get('category') or '').strip().lower() in TRAINING_CATEGORIES)
 
 
 def course_types(va, pid, course):

@@ -496,7 +496,7 @@ async function loadBids() {
         <div class="bid-route"><b>${esc(m.origin.icao)}</b><span>→</span><b>${esc(m.destination.icao)}</b></div></div>
       <div class="bid-facts">
         <div><span>Aircraft</span><b>${esc(ac.name || b.aircraft)}</b>${b.airframe ? `<small>${esc(b.airframe)}</small>` : m.operator ? `<small>${esc(m.operator.name)} aircraft</small>` : ""}</div>
-        <div><span>Cargo</span><b>${fmt(m.payload_lbs)} lb</b><small>${esc(m.cargo || "")}</small></div>
+        <div><span>${isTrainingMission(m) ? "Training ballast" : "Cargo"}</span><b>${fmt(m.payload_lbs)} lb</b><small>${isTrainingMission(m) ? "Company-funded, non-revenue" : esc(m.cargo || "")}</small></div>
         <div><span>Distance</span><b>${fmt(m.distance_nm || gcNm(m.origin, m.destination))} nm</b><small>${m.target_block_min ? `about ${Math.floor(m.target_block_min / 60)}h ${String(m.target_block_min % 60).padStart(2, "0")}m` : ""}</small></div>
         <div><span>Booked</span><b>${b.requested_at ? new Date(b.requested_at * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short" }) : "–"}</b><small>${b.ofp ? "SimBrief OFP attached" : S.ofpWatch ? "Watching SimBrief for the plan" : "No OFP yet"}</small></div>
       </div>
@@ -780,7 +780,7 @@ function renderPilotStrip() {
   (S.news ? Promise.resolve(S.news) : loadNews()).then(n => { const b = $("#boardNotams"); if (b) b.innerHTML = notamBars(n); });
   el.innerHTML = `<span>You're at</span><b class="loc">${esc(me.location?.icao || "")}</b><span class="muted">${esc(me.location?.city || me.location?.name || "")}</span>
     <span class="sp"></span><span>Wallet <b class="wal ${moneyCls(me.balance)}">${money(me.balance, true)}</b></span>
-    <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="fromHere" ${S.fromHere ? "checked" : ""} style="accent-color:var(--red)">Only flights from ${esc(me.location?.icao || "here")}</label>
+    <label ${S.board === "training" ? "hidden" : ""} style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="fromHere" ${S.fromHere ? "checked" : ""} style="accent-color:var(--red)">Only flights from ${esc(me.location?.icao || "here")}</label>
     <button class="btn small" type="button" onclick="openJumpseat()">Jumpseat</button>
     ${Number(me.balance) <= 0 ? `<span class="ux-wallet-help">Taking a type checkride? <button type="button" class="journey-text-button" onclick="show('career/qualifications')">Check free company travel →</button></span>` : ''}`;
   $("#fromHere").onchange = e => { S.fromHere = e.target.checked; renderMissions(); };
