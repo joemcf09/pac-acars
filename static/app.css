@@ -946,6 +946,8 @@ html[data-theme="dark"] .chip[aria-pressed="true"]{border-color:#ff6b6b}
 
 /* ============ Type ratings ============ */
 .rating-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+#trainingBoard > .journey-help{margin-top:16px}
+#trainingBoard .rating-grid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
 .rating{background:var(--white);border:1px solid var(--line);border-top:4px solid var(--steel);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
 .rating.rt-held{border-top-color:#1f9d55}.rating.rt-open{border-top-color:#F2A900}.rating.rt-locked{opacity:.75}
 .rating-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.rating-top b{font-size:17px}

@@ -45,9 +45,10 @@ def register(app, context):
     @app.get("/api/pilot/dashboard")
     def briefing():
         import auth
-        import va
         import shop
         import company
+        import training
+        import va
         who = auth.current()
         if not who:
             return jsonify({"error": "Please sign in."}), 401
@@ -72,7 +73,8 @@ def register(app, context):
         eligible = {t for t, f in fleet.items() if not f.get("retired")
                     and (not settings.get("enforce_ranks") or ((car["rank_index"] > 0 or t in direct_types) and (t in car["unlocked"] or fleet_pass)))
                     and (not settings.get("require_type_ratings") or fleet_pass or va.rating_family(t) in rated)}
-        departures, home, count = recommendations(context["ROUTES"].values(), fleet, frames, here, hub, eligible,
+        commercial_routes = (r for r in context["ROUTES"].values() if not training.is_training_mission(r, va.CHECKRIDE_ID))
+        departures, home, count = recommendations(commercial_routes, fleet, frames, here, hub, eligible,
                                                   settings.get("enforce_airframes", True))
         response = jsonify({"pilot": {"id": pid, "name": pilot.get("name", pid), "rank": car["rank"],
                                       "hours": car["hours"], "next": car["next"], "requirements": car["requirements"]},

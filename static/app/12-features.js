@@ -213,8 +213,8 @@ function missionReadiness(m) {
 
 /* Mission browsing uses existing loaded data; booking remains server-validated. */
 function missionBoardPool() {
-  const pool = [...(S.missions || []), ...(S.checkrides || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.routes || []), ...rotationBoardList(), ...eventsBoardList()];
-  return [...new Map(pool.map(m => [m.id, m])).values()];
+  const pool = [...(S.missions || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.routes || []), ...rotationBoardList(), ...eventsBoardList()];
+  return [...new Map(pool.filter(m => !isTrainingMission(m)).map(m => [m.id, m])).values()];
 }
 function boardTypes(m) {
   return (m.aircraft || []).filter(a => S.fleet[a] && !S.fleet[a].retired && (!S.acFilter || a === S.acFilter) && (!S.simFilter || fliesIn(a, S.simFilter)));
@@ -271,7 +271,7 @@ function boardNextAction(m) {
 }
 function renderMissionChoiceBar() {
   const el = $('#missionChoiceBar'); if (!el) return;
-  el.hidden = S.board === 'charter';
+  el.hidden = !showsCommercialBoardTools();
   if (el.hidden) return;
   const here = S.me?.location?.icao;
   const pool = here ? missionBoardPool() : [];
@@ -346,8 +346,7 @@ function boardCard(m) {
     <span class="mb-status"><b>Next: ${esc(boardNextAction(m))}</b><small>${esc(boardStatus(m))}</small>${boardNextAction(m) === 'Arrange an aircraft' || boardStatus(m).startsWith('Aircraft positioning') ? `<small class="mb-nearest">${esc(boardNearestText(m))}</small>` : ''}</span><span class="mb-card-bottom"><small>Final checks run when you request</small><b>Review flight →</b></span></button>`;
 }
 function boardCarriesFreight(m) {
-  // flights that carry cargo at all (no ferries, checkrides or empty legs), so they can take freight waiting at a station
-  return Number(m.payload_lbs) > 0 && !m.ferry && !m.type_checkride && m.id !== S.checkrideId && !["Ferry", "Checkride", "Type checkride"].includes(m.category) && m.job_kind !== "ferry";
+  return !isTrainingMission(m) && Number(m.payload_lbs) > 0 && !m.ferry && m.category !== "Ferry" && m.job_kind !== "ferry";
 }
 // Warehouses & lanes › Accounts that need you › Find their freight: only the flights that can carry that shipper's freight
 async function findAccountFreight(shipper, station) {
@@ -428,13 +427,15 @@ function accountPreselect(m) {
 function boardSearchList(list) {
   if(S.parkedOrigin) list=list.filter(m=>m.origin?.icao===S.parkedOrigin);
   const q = (S.boardSearch || '').trim().toLowerCase();
-  return list.filter(m => (!S.shipmentDestinations?.length || (boardCarriesFreight(m) && S.shipmentDestinations.includes(m.destination.icao))) && boardCampaignFilter(m) && (!q || [m.id,m.title,m.cargo,m.category,m.origin.icao,m.origin.city,m.origin.name,m.destination.icao,m.destination.city,m.destination.name].some(x=>String(x || '').toLowerCase().includes(q))) &&
+  return list.filter(m => !isTrainingMission(m) && (!S.shipmentDestinations?.length || (boardCarriesFreight(m) && S.shipmentDestinations.includes(m.destination.icao))) && boardCampaignFilter(m) && (!q || [m.id,m.title,m.cargo,m.category,m.origin.icao,m.origin.city,m.origin.name,m.destination.icao,m.destination.city,m.destination.name].some(x=>String(x || '').toLowerCase().includes(q))) &&
     (!S.boardCargo || m.category === S.boardCargo) && (!S.boardShortHeavy || m.short_heavy === true) &&
     (!(S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly) || boardMatchTypes(m).length));
 }
 function renderBoardTools() {
   const el = $('#missionBrowseTools'); if (!el) return;
-  el.hidden = S.board === 'charter';
+  const drawer = $('#boardInspiration');
+  el.hidden = drawer.hidden = !showsCommercialBoardTools();
+  if (el.hidden) return;
   const categories = [...new Set(missionBoardPool().map(m=>m.category).filter(Boolean))].sort();
   el.innerHTML = `${S.accountFocus ? accountFocusNote() : S.parkedOrigin ? `<p><b>Departures from ${esc(S.parkedOrigin)}</b> · Use Reset filters to browse all airports.</p>` : ""}<div class="mb-search-row"><label>Find a flight<input type="search" id="boardSearch" placeholder="Airport, city, cargo or flight number" value="${esc(S.boardSearch || '')}"></label><label>Cargo work<select id="boardCargo"><option value="">All cargo types</option>${categories.map(c=>`<option ${S.boardCargo===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
     <div class="mb-quick"><button type="button" class="chip" data-mb-toggle="boardShortHeavy" aria-pressed="${!!S.boardShortHeavy}">Short-haul heavies · 100–300 NM</button><button type="button" class="chip" data-mb-toggle="boardQualifiedOnly" aria-pressed="${!!S.boardQualifiedOnly}">Qualified recommended types</button><button type="button" class="chip" data-mb-toggle="boardAvailableOnly" aria-pressed="${!!S.boardAvailableOnly}">Aircraft at departure / partner supplied</button><button type="button" class="chip" data-mb-toggle="boardReadyOnly" aria-pressed="${!!S.boardReadyOnly}">Ready from my station</button><button type="button" class="btn ghost small" id="boardReset">Reset filters</button></div>
@@ -443,7 +444,6 @@ function renderBoardTools() {
   $('#boardCargo').onchange=e=>{S.boardCargo=e.target.value;renderMissions();};
   el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.onclick=()=>{S[b.dataset.mbToggle]=!S[b.dataset.mbToggle];renderMissions();});
   $('#boardReset').onclick=resetMissionFilters;
-  const drawer=$('#boardInspiration');drawer.hidden=S.board==='charter';
   // Use current data, rather than fabricated flight history or destination claims.
   const options=missionBoardPool().filter(m=>m.origin.icao===S.me?.location?.icao && boardMatchTypes(m).some(a=>boardQualified(m,a)&&boardAvailable(m,a))).sort((a,b)=>(a.target_block_min||0)-(b.target_block_min||0)).slice(0,3);
   $('#boardSuggestions').innerHTML=options.length ? options.map(m=>`<button type="button" class="mb-suggestion" data-suggestion="${esc(m.id)}"><b>${esc(m.origin.icao)} → ${esc(m.destination.icao)}</b><span>${esc(m.title)}</span><small>${hm(m.target_block_min)} · ${esc(boardSource(m))}</small></button>`).join('') : '<p class="mb-note">No matching suggestions at your station right now. Browse the boards or visit Qualifications for checkride and free company-travel options.</p>';
@@ -511,7 +511,8 @@ async function loadBoardCampaigns(force=false) {
 }
 function renderBoardCampaigns() {
   const el=$('#boardCampaignPanel');if(!el)return;
-  el.hidden=S.board==='charter';
+  el.hidden=!showsCommercialBoardTools();
+  if(el.hidden)return;
   if(!S.me){el.innerHTML='';return;}
   if(S._campaignError){
     el.innerHTML=`<p class="mb-note">Campaigns could not load. Flight browsing is still available. <button type="button" class="btn ghost small" id="campaignRetry">Retry campaigns</button>${S.boardCampaignId?' <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Clear campaign filter</button>':''}</p>`;
@@ -553,7 +554,8 @@ async function loadFeaturedShipment(force=false) {
   finally{if(S.me?.id===pid && S._featureToken===token){S._featureBusy=false;S._featureAt=Date.now();renderFeaturedShipment();}}
 }
 function renderFeaturedShipment() {
-  const el=$('#featuredShipment');if(!el)return;el.hidden=S.board==='charter';
+  const el=$('#featuredShipment');if(!el)return;el.hidden=!showsCommercialBoardTools();
+  if(el.hidden)return;
   if(S._featurePilot!==S.me?.id){el.innerHTML='';return;}
   if(S._featureError){el.innerHTML='<p class="muted">Featured shipment could not load. <button class="btn ghost small" onclick="loadFeaturedShipment(true)">Retry</button></p>';return;}
   const f=S.featuredShipment,now=Date.now()/1000;
@@ -601,7 +603,7 @@ async function loadShipmentEditor(root=$('#shipmentEditor')){
 function updateBrowseSummary() {
   const drawer = document.getElementById('browseDetails');
   if (!drawer) return;
-  drawer.hidden = S.board === 'charter';
+  drawer.hidden = !showsCommercialBoardTools();
   const active = [S.filter && S.filter !== 'All', S.region && S.region !== 'All', S.netSearch,
     S.acFilter, S.simFilter, S.divFilter, S.lenFilter && S.lenFilter !== 'any', S.sortBy && S.sortBy !== 'default',
     S.partnerFilter, S.jobKind && S.jobKind !== 'all'].filter(Boolean).length;
@@ -627,6 +629,7 @@ function preparationPanel(b, st, available) {
 }
 async function refreshPreparation(){try{await refreshCore();await loadMe();await refreshReleaseGate();await loadBids();}catch(e){toast(e.message)}}
 function missionCargoBrief(m){
+  if(isTrainingMission(m))return `<section class="px-cargo"><h3>Company-funded training</h3><p>Non-revenue flight carrying training ballast only.</p><p>${esc(m.briefing || '')}</p></section>`;
   if(m.relief)return reliefBrief(m);
   const purpose={Humanitarian:'Relief cargo supports the teams receiving it at the destination.',Medical:'Medical cargo supports care and supply continuity at the destination.',Medicine:'Medical cargo supports care and supply continuity at the destination.',Express:'Express cargo supports time-sensitive connections and deliveries.', 'Heavy lift':'Outsize and heavy cargo needs an aircraft and load plan suited to the shipment.',AOG:'Aircraft parts help a receiving maintenance team return an aircraft to service.'};
   const date=t=>new Date(t*1000).toLocaleString('en-US',{timeZone:'UTC',dateStyle:'medium',timeStyle:'short'})+' UTC';
@@ -1164,7 +1167,7 @@ async function openTraining(course='PAC001'){
  const root=dlg.querySelector('#trainingContent');
  try{
  const data=await api('/api/training/options');if(!dlg.isConnected)return;
- root.innerHTML=`<p class="notice"><b>$0 to qualify.</b> No paid ferry or jumpseat required. Choose where and how you train.</p><form id="trainingForm"><label>Checkride<select name="course">${data.courses.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Training option<select name="mode"><option value="dedicated">Dedicated training session — recommended</option><option value="fleet">Use an available fleet aircraft</option></select></label><p id="trainingModeHelp"></p><label>Aircraft type<select name="aircraft"></select></label><label>Departure / aircraft<select name="choice"></select></label><p id="trainingRules"></p><button class="btn" type="submit">Review checkride →</button></form><div id="trainingReview" aria-live="polite"></div><details style="margin-top:20px"><summary>PAC checkride policy</summary>${trainingPolicyHTML()}</details>`;
+ root.innerHTML=`<p class="notice"><b>Company-funded, non-revenue flight.</b> Training ballast only. Choose where and how you train for $0.</p><form id="trainingForm"><label>Checkride<select name="course">${data.courses.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Training option<select name="mode"><option value="dedicated">Dedicated training session — recommended</option><option value="fleet">Use an available fleet aircraft</option></select></label><p id="trainingModeHelp"></p><label>Aircraft type<select name="aircraft"></select></label><label>Departure / aircraft<select name="choice"></select></label><p id="trainingRules"></p><button class="btn" type="submit">Review checkride →</button></form><div id="trainingReview" aria-live="polite"></div><details style="margin-top:20px"><summary>PAC checkride policy</summary>${trainingPolicyHTML()}</details>`;
  const form=root.querySelector('form'),f=form.elements,review=root.querySelector('#trainingReview');let choices=[],revision=0;
  if(data.courses.some(c=>c.id===course))f.course.value=course;
  const refresh=(types=false)=>{
@@ -1197,9 +1200,36 @@ function lineCheckrideCard(status, via) {
  const label=via&&passed?`Satisfied by your ${via} checkride`:passed?'Line checkride passed':waived?'Line checkride waived':pending?'Not yet passed':'Status unavailable';
  const body=via&&passed?`Your ${esc(via)} type checkride counted as your line checkride, so rank progression is open. It doesn't include the B737 qualification: fly the 737 line checkride or the B737 type checkride if you want to fly the 737.`
   :complete?'Your initial rank-progression requirement is satisfied. No additional B737 checkride is required.'
-  :pending?'Your first step into rank progression: fly this 737 line checkride, which also grants the B737 qualification, or pass a type checkride for any aircraft family below. Either one counts.'
+  :pending?'Pass this 737 line checkride to start rank progression and earn the B737 qualification.'+(S.settings.direct_entry_checkrides!==false?' An accepted pass on another family’s type checkride also satisfies the initial requirement.':'')
   :'Refresh Qualifications to load your current line-checkride status.';
  return `<div class="rating ${complete?'rt-held':''}"><h3>737 line checkride</h3><p><span class="tag ${complete?'green':'grey'}">${esc(label)}</span></p><p>${body}</p>${via&&passed?'<button class="btn ghost" onclick="openTraining()">Fly the 737 line checkride (optional)</button>':complete?'<button class="btn ghost" onclick="openTraining()">Retake line checkride (optional)</button>':pending?'<button class="btn" onclick="openTraining()">Start line checkride</button>':'<button class="btn ghost" onclick="fillRatings()">Refresh status</button>'}</div>`;
+}
+
+function typeRatingCard(f) {
+  return `<div class="rating ${f.rated?'rt-held':f.unlocked?'rt-open':'rt-locked'}"><div class="rating-top"><h3>${esc(f.family)}</h3>${f.rated?'<span class="tag green">✓ Qualified</span>':f.unlocked?'<span class="tag amber">Not yet rated</span>':'<span class="tag">Locked</span>'}</div><p>${f.type_names.map(esc).join(' · ')}</p><p>${f.rated?'<b class="rt-ok">You can fly these types.</b>':f.unlocked?'Available to train':'Unlocks at '+esc(f.unlock_rank)}</p>${f.unlocked?`<button class="btn ${f.rated?'ghost':''}" data-training-course="${esc(f.checkride_id)}">${f.rated?'Retake checkride (optional)':'Start checkride'}</button>`:''}</div>`;
+}
+function wireTrainingCourses(root) {
+  root.querySelectorAll('[data-training-course]').forEach(b => b.onclick = () => openTraining(b.dataset.trainingCourse));
+}
+function renderTrainingBoard() {
+  const root = $('#trainingBoard');
+  const status = S.career?.checkride, families = S.ratings?.families || [];
+  const line = lineCheckrideCard(status, S.career?.checkride_via);
+  const courses = new Set(families.map(f => f.checkride_id));
+  const otherFlights = [...new Map(allFlights().filter(m => isTrainingMission(m) && !isCheckrideId(m.id)
+    && !courses.has(m.id)).map(m => [m.id, m])).values()];
+  const completed = families.filter(f => f.rated).map(typeRatingCard).join('');
+  const locked = families.filter(f => !f.rated && !f.unlocked).map(typeRatingCard).join('');
+  const available = families.filter(f => f.unlocked && !f.rated).map(typeRatingCard).join('');
+  const grid = cards => `<div class="rating-grid">${cards}</div>`;
+  const group = (kind, title, cards) => `<details class="journey-help" data-rating-group="${kind}" ${root.querySelector(`[data-rating-group="${kind}"]`)?.open ? 'open' : ''}><summary>${title}</summary>${grid(cards)}</details>`;
+  root.innerHTML = `<div class="journey-intro"><div><h2>Checkrides and training</h2><p>Choose a dedicated training session or an available fleet aircraft with free company travel. Accepted attempts count toward career hours and standard flight pay.</p></div><button type="button" class="btn ghost" onclick="show('career/qualifications')">View Career qualifications</button></div>
+    ${status === 'Pending' ? `<h3>Initial qualification</h3>${grid(line)}` : ''}
+    <h3>Available type checkrides</h3>${available ? grid(available) : `<p class="muted">${S.ratings ? 'No outstanding type checkrides are available right now.' : 'Open Career qualifications to refresh your type-rating status.'}</p>`}
+    ${otherFlights.length ? `<h3>Other training flights</h3>${grid(otherFlights.map(m => `<div class="rating"><h3>${esc(m.title)}</h3><p>${esc(m.origin.icao)} → ${esc(m.destination.icao)} · ${fmt(m.payload_lbs || 0)} lb training ballast</p>${m.briefing ? `<p>${esc(m.briefing)}</p>` : ''}${m.training?.course ? `<button type="button" class="btn" data-training-course="${esc(m.training.course)}">Start training</button>` : ''}</div>`).join(''))}` : ''}
+    ${status === 'Passed' || status === 'Waived' || completed ? group('completed', 'Completed qualifications and optional retakes', (status === 'Passed' || status === 'Waived' ? line : '') + completed) : ''}
+    ${locked ? group('locked', 'Locked qualifications', locked) : ''}`;
+  wireTrainingCourses(root);
 }
 
 consentNotice();   // the privacy notice on a first visit (VATSIM's VA policy asks for one on the front page)

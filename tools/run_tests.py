@@ -1,13 +1,13 @@
 """Runs every PAC test and reports one pass/fail line each. Use it before merging anything:
 
     python tools/run_tests.py                 # everything
-    python tools/run_tests.py --no-ui         # skip the two ACARS app tests that open a real browser window
+    python tools/run_tests.py --no-ui         # skip the tests that open a real browser window
     python tools/run_tests.py volume flights  # only tests whose name contains one of these words
 
 Two kinds of test live in tests/: plain scripts that print ok/FAIL lines and exit non-zero on failure, and pytest-style
 files (top-level `def test_...` functions). Each test gets its own empty data folder (PAC_DATA_DIR), so tests can't see
-each other's pilots, bookings or settings, and most run side by side. The ACARS app tests start the real site and
-app on fixed ports and use the repository's own data folder, so they run alone, one after another, at the end."""
+each other's pilots, bookings or settings, and most run side by side. Browser tests run alone at the end. The ACARS
+app tests start the real site and app on fixed ports and use the repository's own data folder."""
 import argparse
 import os
 import re
@@ -21,10 +21,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
-# start the real website on :5050 and the ACARS app on :5070, drive a real browser window, and use ROOT/data
-SERIAL_UI = {"test_acars_app", "test_acars_window"}
+ACARS_UI = {"test_acars_app", "test_acars_window"}
+SERIAL_UI = ACARS_UI | {"test_training_board"}
 # stop and kill process groups (os.killpg, SIGKILL, SIGSTOP): Linux and macOS only. GitHub runs them on every pull request.
-POSIX_ONLY = SERIAL_UI | {"test_acars_handoff"}
+POSIX_ONLY = ACARS_UI | {"test_acars_handoff"}
 # need a package that is only installed where it's used (discord.py runs on the server, not on Windows PCs)
 NEEDS = {"test_discord_bot": "discord"}
 TIMEOUT = 600
@@ -51,7 +51,7 @@ def run_one(path):
     with tempfile.TemporaryDirectory(prefix=f"pac-{name}-") as temp:
         # UTF-8 output: tests print emoji, which the Windows console's default code page can't encode
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-        if name not in SERIAL_UI:
+        if name not in ACARS_UI:
             data = Path(temp) / "data"
             data.mkdir()
             shutil.copy2(ROOT / "data" / "runways.json", data / "runways.json")
@@ -74,7 +74,7 @@ def why(out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("only", nargs="*", help="run only tests whose file name contains one of these words")
-    ap.add_argument("--no-ui", action="store_true", help="skip the ACARS app tests that need a real browser")
+    ap.add_argument("--no-ui", action="store_true", help="skip the tests that need a real browser")
     ap.add_argument("-j", type=int, default=max(2, min(8, os.cpu_count() or 2)), help="tests to run side by side")
     a = ap.parse_args()
     tests = sorted(TESTS.glob("test_*.py"))
