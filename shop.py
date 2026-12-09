@@ -343,8 +343,7 @@ def reposition_terms(con, reg, pid, now):
         raise ValueError(f"{reg} is not available to move.")
     if (tail["hours_since_check"] or 0) >= va.A_CHECK_HOURS or (tail["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS:
         raise ValueError(f"{reg} has a maintenance check due.")
-    if con.execute("""SELECT 1 FROM maint WHERE reg=? AND status='open'
-                      AND (severity='grounding' OR due<?)""", (reg, now)).fetchone():
+    if va.blocking_airframe_writeup(con, tail["asset_id"], now):
         raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
     if con.execute("""SELECT 1 FROM jobs WHERE status IN ('open','booked') AND json_valid(data)
                       AND json_extract(data,'$.fixed_airframe')=?
@@ -386,22 +385,30 @@ def reposition_terms(con, reg, pid, now):
     return terms, tail, zone_policy, origin, arrival
 
 
-def _reposition_revision(terms, tail, zone_policy):
-    return hashlib.sha256(json.dumps([terms, tail["asset_id"], tail["updated"], zone_policy],
+def _reposition_revision(con, terms, tail, zone_policy):
+    file = con.execute("SELECT file FROM pragma_database_list WHERE name='main'").fetchone()[0]
+    stat = Path(file).stat() if file else None
+    generation = (stat.st_dev, stat.st_ino) if stat else None
+    return hashlib.sha256(json.dumps([terms, tail["asset_id"], tail["updated"], zone_policy, generation],
                                      sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def ferry_cautions(origin, arrival, policy):
+    zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data")
+    if zone and zone["level"] == "restricted":
+        raise ValueError(zone["text"])
+    return [item["name"] for item in zone["zones"]] if zone else []
 
 
 def reposition_quote(reg, pid):
     now = time.time()
     with closing(_db()) as con:
         terms, tail, policy, origin, arrival = reposition_terms(con, reg, pid, now)
-    zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data")
-    if zone and zone["level"] == "restricted":
-        raise ValueError(zone["text"])
-    cautions = [item["name"] for item in zone["zones"]] if zone else []
+        revision = _reposition_revision(con, terms, tail, policy)
+    cautions = ferry_cautions(origin, arrival, policy)
     return {**terms, "cautions": cautions, "token": _quote_signer().dumps({
         "key": uuid4().hex, "reg": reg, "requester": pid, "issued": now, "cautions": cautions,
-        "revision": _reposition_revision(terms, tail, policy),
+        "revision": revision,
     })}
 
 
@@ -422,7 +429,8 @@ def reposition(pid, reg, expected=None):
         if not 0 <= now - quote["issued"] <= REPOSITION_QUOTE_SECONDS:
             raise ValueError(QUOTE_CHANGED)
         q, tail, policy, origin, arrival = reposition_terms(con, reg, pid, now)
-        if _reposition_revision(q, tail, policy) != quote["revision"]:
+        if (_reposition_revision(con, q, tail, policy) != quote["revision"]
+                or ferry_cautions(origin, arrival, policy) != quote["cautions"]):
             raise ValueError(QUOTE_CHANGED)
         estimate = q["estimate"]
         detail = {"costs": estimate["costs"], "assumptions": estimate["inputs"], "status_before": tail["status"],

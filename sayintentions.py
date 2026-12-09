@@ -138,7 +138,7 @@ def _flight_block(pid, booking):
         try:
             with C["db"]() as con:
                 a = con.execute("SELECT name FROM airframes WHERE reg=?", (reg,)).fetchone()
-                mx = [dict(r) for r in con.execute("SELECT ata, description, severity FROM maint WHERE reg=? AND status='open'", (reg,))]
+                mx = [dict(r) for r in con.execute("SELECT ata, description, severity FROM maint WHERE asset_id=(SELECT asset_id FROM airframes WHERE reg=?) AND status='open'", (reg,))]
             if a and a["name"]:
                 lines.append(f"Aircraft name: \"{a['name']}\"")
             if mx:

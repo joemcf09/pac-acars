@@ -15,8 +15,9 @@ def migrate(con):
     cols = {r[1] for r in con.execute("PRAGMA table_info(airframes)")}
     if "asset_id" not in cols:
         con.execute("ALTER TABLE airframes ADD COLUMN asset_id TEXT")
+    if "legacy_history" not in cols:
         con.execute("ALTER TABLE airframes ADD COLUMN legacy_history INTEGER NOT NULL DEFAULT 0")
-        con.execute("UPDATE airframes SET asset_id=lower(hex(randomblob(16))), legacy_history=1")
+    con.execute("UPDATE airframes SET asset_id=lower(hex(randomblob(16))), legacy_history=1 WHERE asset_id IS NULL")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_airframes_asset ON airframes(asset_id)")
     con.execute("""CREATE TRIGGER IF NOT EXISTS assign_airframe_asset AFTER INSERT ON airframes
         WHEN NEW.asset_id IS NULL BEGIN
@@ -40,6 +41,17 @@ def migrate(con):
         requested_at REAL NOT NULL, completed_at REAL NOT NULL, execution_mode TEXT NOT NULL,
         status TEXT NOT NULL, method_version INTEGER NOT NULL, detail TEXT NOT NULL
     )""")
+    if "asset_id" not in {r[1] for r in con.execute("PRAGMA table_info(maint)")}:
+        con.execute("ALTER TABLE maint ADD COLUMN asset_id TEXT")
+        # System write-ups already have a reliable historical identity even after a registration has been reused.
+        con.execute("""UPDATE maint SET asset_id=COALESCE(
+            (SELECT asset_id FROM system_flights WHERE id=maint.system_flight_id),
+            (SELECT asset_id FROM airframes WHERE reg=maint.reg))""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_maint_asset_status ON maint(asset_id,status)")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS assign_maintenance_asset AFTER INSERT ON maint
+        WHEN NEW.asset_id IS NULL BEGIN
+            UPDATE maint SET asset_id=(SELECT asset_id FROM airframes WHERE reg=NEW.reg) WHERE id=NEW.id;
+        END""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_system_flight_asset ON system_flights(asset_id, completed_at, id)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_system_flight_time ON system_flights(completed_at, id)")
 

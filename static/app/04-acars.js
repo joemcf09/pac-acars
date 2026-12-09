@@ -330,7 +330,7 @@ function planeIcon(h) {
 async function cancelMission() {
   const tracking = S.status?.tracking;
   if (!confirm(tracking ? "Abort this flight and release the mission? Nothing is logged." : "Release this mission back to the board?")) return;
-  await api("/api/booking", { method: "DELETE" });
+  await api("/api/booking", { method: "DELETE", body: { requested_at: S.booking?.requested_at } });
   S.booking = null; S.status = null; S.pirep = null;
   if (S.map) { S.map.remove(); S.map = null; }
   $("#acars").innerHTML = ""; renderAcars(); toast("Mission released."); paintBid();

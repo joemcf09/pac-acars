@@ -28,7 +28,8 @@ def main():
 
     original_db_path, original_data, original_db = A.DB_PATH, A.DATA, A.db
     original_context_db = va.C["db"]
-    original_pilot_id, original_after_file = va.current_pilot_id, va.after_file
+    original_pilot_id = va.current_pilot_id
+    original_effects, original_finish = va.apply_pirep_effects, va.finish_pirep
     with tempfile.TemporaryDirectory(prefix="pac-pirep-retry-") as temp:
         temp_path = Path(temp)
         A.DB_PATH = temp_path / "logbook.db"
@@ -51,7 +52,7 @@ def main():
         va.current_pilot_id = lambda: "PAC0001"
         try:
             with closing(A.db()) as con, con:
-                con.execute("INSERT INTO airframes (reg, type, location, status) VALUES ('NTESTPC', 'B733F', 'KCVG', 'Available')")
+                con.execute("INSERT INTO airframes (reg, type, location, status) VALUES ('NTESTPC', 'B733F', 'KCVG', 'Booked')")
             mission = A.ROUTES["PAC1022"]
             booking = {"mission": mission, "aircraft": "B733F", "ofp": None,
                        "flight_number": "PAC1022", "airframe": "NTESTPC", "requested_at": time.time()}
@@ -71,7 +72,7 @@ def main():
             def interrupt_before_effects(*args):
                 raise RuntimeError("simulated interruption before finalization")
 
-            va.after_file = interrupt_before_effects
+            va.apply_pirep_effects = interrupt_before_effects
             try:
                 with A.app.test_request_context("/api/pirep", method="POST", json={}):
                     A.file_pirep()
@@ -80,11 +81,18 @@ def main():
             else:
                 check("the first filing is interrupted before side effects", False, "no interruption occurred")
 
+            with closing(A.db()) as con:
+                check("the failed aircraft effect rolled back the PIREP insert",
+                      con.execute("SELECT COUNT(*) FROM pireps WHERE booking_key=?", (str(booking["requested_at"]),)).fetchone()[0] == 0)
+                check("the failed aircraft effect kept its reservation",
+                      con.execute("SELECT status FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()[0] == "Booked")
+            va.apply_pirep_effects = original_effects
+
             def interrupt_after_effects(*args):
-                original_after_file(*args)
+                original_finish(*args)
                 raise RuntimeError("simulated interruption before booking cleanup")
 
-            va.after_file = interrupt_after_effects
+            va.finish_pirep = interrupt_after_effects
             try:
                 with A.app.test_request_context("/api/pirep", method="POST", json={}):
                     A.file_pirep()
@@ -93,7 +101,7 @@ def main():
             else:
                 check("retry is interrupted after side effects", False, "no interruption occurred")
 
-            va.after_file = original_after_file
+            va.apply_pirep_effects, va.finish_pirep = original_effects, original_finish
             with A.app.test_request_context("/api/pirep", method="POST", json={}):
                 response = A.file_pirep()
             check("retry completes successfully", response.status_code == 200, response.status_code)
@@ -102,6 +110,9 @@ def main():
                 report_count = con.execute(
                     "SELECT COUNT(*) FROM pireps WHERE pilot_id='PAC0001' AND booking_key=?",
                     (str(booking["requested_at"]),)).fetchone()[0]
+                check("a pre-migration booking files against the stable tail identity",
+                      con.execute("SELECT asset_id FROM pireps WHERE id=?", (response.get_json()["id"],)).fetchone()[0] ==
+                      con.execute("SELECT asset_id FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()[0])
                 effect_count = con.execute(
                     "SELECT COUNT(*) FROM pirep_effects WHERE pirep_id IN "
                     "(SELECT id FROM pireps WHERE pilot_id='PAC0001' AND booking_key=?)",
@@ -133,7 +144,7 @@ def main():
         finally:
             memory_anchor.close()
             va.current_pilot_id = original_pilot_id
-            va.after_file = original_after_file
+            va.apply_pirep_effects, va.finish_pirep = original_effects, original_finish
             A.db = original_db
             va.C["db"] = original_context_db
             A.DB_PATH, A.DATA = original_db_path, original_data

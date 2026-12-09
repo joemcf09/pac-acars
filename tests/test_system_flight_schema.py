@@ -12,17 +12,18 @@ with closing(sqlite3.connect(":memory:")) as con:
     con.executescript("""
         CREATE TABLE airframes (reg TEXT PRIMARY KEY, hours REAL);
         CREATE TABLE pireps (id INTEGER PRIMARY KEY, airframe TEXT, filed_at REAL);
-        CREATE TABLE maint (id INTEGER PRIMARY KEY, pirep_id INTEGER);
+        CREATE TABLE maint (id INTEGER PRIMARY KEY, pirep_id INTEGER, reg TEXT, status TEXT);
         INSERT INTO airframes VALUES ('N738PC', 50);
         INSERT INTO pireps VALUES (1, 'N738PC', 100);
-        INSERT INTO maint VALUES (1, 1);
+        INSERT INTO maint VALUES (1, 1, 'N738PC', 'open');
     """)
+    con.execute("ALTER TABLE airframes ADD COLUMN asset_id TEXT")  # a pre-fix upgrade stopped between the two ALTERs
     sf.migrate(con)
     asset = con.execute("SELECT asset_id FROM airframes").fetchone()[0]
     sf.migrate(con)
     assert tuple(con.execute("SELECT reg,hours,asset_id,legacy_history FROM airframes").fetchone()) == ("N738PC", 50, asset, 1)
     assert tuple(con.execute("SELECT * FROM pireps").fetchone()) == (1, "N738PC", 100, None)
-    assert tuple(con.execute("SELECT * FROM maint").fetchone()) == (1, 1, None)
+    assert tuple(con.execute("SELECT * FROM maint").fetchone()) == (1, 1, 'N738PC', 'open', None, asset)
     assert not con.execute("SELECT 1 FROM system_flights").fetchone()
 
     terms = dict(asset_id=asset, registration="N738PC", aircraft="B738F", operator="PAC", requester="PAC0001",

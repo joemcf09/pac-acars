@@ -286,7 +286,7 @@ def _return_to_service(con, r, now):
     for iid in json.loads(r["item_ids"] or "[]"):
         con.execute("UPDATE maint SET status='cleared', cleared_time=?, cleared_by=?, note=? WHERE id=? AND status='open'",
                     (now, "PAC Maintenance Control", note, iid))
-    still = con.execute("SELECT COUNT(*) FROM maint WHERE reg=? AND status='open' AND (severity='grounding' OR (severity='deferred' AND due < ?))",
+    still = con.execute("SELECT COUNT(*) FROM maint WHERE asset_id=(SELECT asset_id FROM airframes WHERE reg=?) AND status='open' AND (severity='grounding' OR (severity='deferred' AND due < ?))",
                         (r["reg"], now)).fetchone()[0]
     if not still:
         con.execute("UPDATE airframes SET status='Available', note=NULL, updated=? WHERE reg=? AND status IN ('Maintenance','Inspection','Damaged')",

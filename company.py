@@ -178,19 +178,25 @@ OPERATING_SCOPE = "(source='system' OR (demo=0 AND review_status='Accepted' AND 
 
 def operating_rows(con):
     return [dict(r) for r in con.execute(f"""SELECT id,source,filed_at,flight_number,mission_title,category,aircraft,
-        dep,arr,block_min,revenue,cost,profit,
+        dep,arr,block_min,revenue,COALESCE(cost,0) AS cost,
+        COALESCE(profit,revenue-COALESCE(cost,0)) AS profit,
         CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
             ELSE json_extract(detail,'$.economics.costs') END END AS cost_json
         FROM flight_operations WHERE {OPERATING_SCOPE} ORDER BY filed_at,id""")]
 
 
 def operating_profit(con):
-    return con.execute(f"SELECT COALESCE(SUM(profit),0) FROM flight_operations WHERE {OPERATING_SCOPE}").fetchone()[0]
+    return con.execute(f"SELECT COALESCE(SUM(COALESCE(profit,revenue-COALESCE(cost,0))),0) FROM flight_operations WHERE {OPERATING_SCOPE}").fetchone()[0]
 
 
 def operating_cost_lines(row):
-    costs = json.loads(row["cost_json"] or "{}")
-    return costs or ({"other": row["cost"]} if row["cost"] else {})
+    breakdown = json.loads(row["cost_json"] or "{}")
+    costs = {key: value for key, value in breakdown.items()
+             if type(value) in (int, float)} if isinstance(breakdown, dict) else {}
+    difference = round((row["cost"] or 0) - sum(costs.values()), 2)
+    if difference:
+        costs["other"] = costs.get("other", 0) + difference
+    return costs
 
 
 def statements(con, months=6, *, operations=None):
