@@ -94,6 +94,13 @@ After `complete`, filing goes through the normal `POST /api/pirep`.
 6. **Transfer cargo**: the preliminary load sheet offers eligible freight already at the departure station. Selected shipments keep their original identity and AWB, are checked against route, payload, ULD and position limits, and are reserved transactionally when booked. PIREP filing records each leg idempotently; canceling a booking releases its reservation.
 7. **Browse cargo** (`Operations → Cargo inventory`): signed-in pilots can filter persistent shipments by station or status, search shipment details, and expand each record's actual movement history. Planned cargo-folder timeline scans remain separate from this recorded history.
 
+## Company-operated aircraft movement
+
+PAC Shop relocation records a zero-revenue flight in `system_flights`, with a stable airframe identity and
+modeled utilization. Booking and relocation coordinate through SQLite. Fleet and finance reporting can read
+both sources through `flight_operations`. Pilot activity remains tied to `pireps`. See the
+[automatic ferry operations guide](docs/automated-ferry-operations.md) for the schema and Staff workflow.
+
 ## Data, backups and updates
 
 User data lives in `data/` by default (`logbook.db`, `settings.json`, `profile.json`, `site.json`, `fleet_custom.json`,

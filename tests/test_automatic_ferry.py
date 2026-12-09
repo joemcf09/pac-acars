@@ -1,5 +1,6 @@
 """Shop settlement, retries, aircraft limits, accounting snapshot and pilot isolation."""
 from concurrent.futures import ThreadPoolExecutor
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,8 @@ def exercise(A):
     import shop
     import va
     import economics
+    import monthly_report
+    import network_stats
 
     pilot = "PAC0001"
     tail = "N738PC"
@@ -45,6 +48,11 @@ def exercise(A):
     market_cash = c.get("/api/staff/market").json["cash"]
     career = va.career(pilot)
     badges = va.badges(pilot)
+    leaders = va.leaderboards()
+    month = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m")
+    with A.db() as con:
+        pilot_month = monthly_report.stats(con, pilot, month)
+        network = network_stats.stats(con, A.AIRPORTS)["flights"]
     with patch.dict(A.FLEET["B738F"], range_nm=100):
         assert "single-leg range" in quote().json["error"]
     va.set_location(pilot, "XXXX")
@@ -123,6 +131,40 @@ def exercise(A):
         assert metrics["cost"] == metrics["average_cost"] == estimate["cost"]
         assert metrics["by_airframe"][0]["label"] == "N738ZZ" and metrics["by_route"][0]["label"] == "KCVG–KMIA"
         assert metrics["operations_pct"] == metrics["operating_expenses_pct"] == 100
+        assert monthly_report.stats(con, pilot, month) == pilot_month
+        assert network_stats.stats(con, A.AIRPORTS)["flights"] == network
+        assert not con.execute("SELECT 1 FROM wallet WHERE kind IN ('flight_pay','profit_share')").fetchone()
+    assert va.leaderboards() == leaders
+
+    endpoint = "/api/staff/automated-operations"
+    assert A.app.test_client().get(endpoint).status_code == 401
+    with A.db() as con:
+        con.execute("INSERT INTO pilots(id,name,status,password_hash) VALUES ('PAC0002','Second pilot','Active','fixture')")
+    ordinary = A.app.test_client()
+    with ordinary.session_transaction() as session:
+        session["pid"] = "PAC0002"
+    assert ordinary.get(endpoint).status_code == 403
+    assert ordinary.post("/api/settings", json={"auto_ferry_enabled": False}).status_code == 403
+    sanitized = ordinary.get(f"/api/system-flights/{flight_id}").json
+    assert "wallet_fee" not in sanitized and "requester" not in sanitized
+    filtered = c.get(endpoint, query_string={"aircraft": "N738ZZ", "requester": pilot, "route_from": "KCVG",
+                                             "route_to": "KMIA", "sort": "oldest", "operation": "REPOSITION"}).json
+    assert filtered["total"] == 1 and filtered["rows"][0]["id"] == flight_id
+    assert c.get(endpoint + "?from_date=2026-12-31&through_date=2026-01-01").status_code == 400
+    assert c.get(endpoint + "/analytics").json["ferries"] == 1
+    assert c.post("/api/settings", json={"auto_ferry_cost_multiplier": True}).status_code == 400
+    assert c.post("/api/settings", json={"auto_ferry_cost_multiplier": 0}).status_code == 400
+    assert c.post("/api/settings", json={"auto_ferry_enabled": False, "auto_ferry_cost_multiplier": 1.2}).status_code == 200
+    assert quote().status_code == 400 and "disabled" in quote().json["error"]
+    assert c.get(endpoint).json["cost_multiplier"] == 1.2
+    assert confirm(c, q["token"]).json == one.json
+    backup = A.full_backup_zip(A.DATA / "ferry-test-backup.zip")
+    assert c.post("/api/settings", json={"auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1}).status_code == 200
+    with backup.open("rb") as archive:
+        assert c.post("/api/staff/backup/restore", data={"backup": (archive, "ferry-test-backup.zip")}).status_code == 200
+    assert c.get(endpoint).json["enabled"] is False
+    assert c.get(endpoint).json["cost_multiplier"] == 1.2
+    assert c.get(f"/api/system-flights/{flight_id}").json["cost"] == estimate["cost"]
 
 
 if __name__ == "__main__":

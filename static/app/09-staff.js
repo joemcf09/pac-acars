@@ -211,9 +211,9 @@ function renderStaff() {
   const pendingReviews = d.reviews.filter(r => r.review_status === "Pending").length;
   const pendingApps = d.applications.filter(a => a.status === "Pending").length;
   const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
-    ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0]];
+    ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0]];
   const GROUPS = [["Company", ["ceo", "market", "complaints", "roles"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
-    ["Operations", ["flightops", "exceptions", "reports", "health", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "pphotos"]], ["Settings", ["site"]]];
+    ["Operations", ["flightops", "exceptions", "reports", "health", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site"]]];
   const ceoOnly = ["ceo", "market", "roles"];   // the CEO's desk, spending company money and handing out roles
   const T = Object.fromEntries(tabs.filter(t => d.is_ceo || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
   if (!T[S.staffTab]) S.staffTab = "reviews";
@@ -226,7 +226,7 @@ function renderStaff() {
     <div id="staffBody"></div>`;
   document.querySelectorAll("[data-sg]").forEach(b => b.onclick = () => { const ks = GROUPS.find(([g]) => g === b.dataset.sg)[1]; S.staffTab = ks.find(k => T[k]?.[2]) || ks.find(k => T[k]) || ks[0]; renderStaff(); });
   document.querySelectorAll("[data-st]").forEach(b => b.onclick = () => { S.staffTab = b.dataset.st; renderStaff(); });
-  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, exceptions: staffOpsExceptions, health: staffOperationsHealth, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite })[S.staffTab]();
+  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, exceptions: staffOpsExceptions, health: staffOperationsHealth, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite })[S.staffTab]();
 }
 async function staffPilotSupport() {
   const host = $("#staffBody");
@@ -1106,3 +1106,118 @@ function staffSite() {
   };
 }
 
+
+async function staffAutomatedOperations() {
+  const host = $("#staffBody");
+  const path = "/api/staff/automated-operations";
+  const filters = S.ferryFilters ||= {};
+  const filterQuery = () => path + "?" + new URLSearchParams(filters);
+  host.innerHTML = '<p class="muted">Loading automated operations…</p>';
+  let data;
+  try { data = await api(filterQuery()); }
+  catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
+  host.innerHTML = `
+    <section class="panel" style="padding:16px;margin-bottom:16px">
+      <h2>Aircraft repositioning</h2>
+      <p class="muted">Company ferries complete immediately. PAC applies the aircraft's range, runway and maintenance restrictions. Only the wallet fee and any discount pass affect the requesting pilot.</p>
+      <form id="afPolicy" class="row">
+        <label><input name="enabled" type="checkbox" ${data.enabled ? "checked" : ""}> Enable Shop aircraft repositioning</label>
+        <label>Company cost multiplier <input name="factor" type="number" min="${data.min_multiplier}" max="${data.max_multiplier}" step="any" value="${data.cost_multiplier}" required style="width:90px" aria-describedby="afFactorHelp"></label>
+        <button class="btn small" type="submit">Save</button>
+        <button class="btn small ghost" type="button" id="afDefaults">Restore defaults</button>
+        <span id="afPolicyStatus" role="status"></span>
+      </form>
+      <p class="muted" id="afFactorHelp">Applies to the estimated costs of future ferries only. Default 1.00×. Range ${data.min_multiplier}–${data.max_multiplier}×. The pilot's wallet fee is calculated separately.</p>
+    </section>
+    <section class="panel" style="padding:16px;margin-bottom:16px">
+      <h2>Completed system flights</h2>
+      <form id="afFilter" class="row">
+        <label>Aircraft <input name="aircraft" type="search" placeholder="Registration or type" value="${esc(filters.aircraft || "")}"></label>
+        <label>Origin <input name="route_from" maxlength="4" size="5" value="${esc(filters.route_from || "")}"></label>
+        <label>Destination <input name="route_to" maxlength="4" size="5" value="${esc(filters.route_to || "")}"></label>
+        <label>Requester <input name="requester" size="10" placeholder="Pilot ID" value="${esc(filters.requester || "")}"></label>
+        <label>Start date (UTC) <input name="from_date" type="date" value="${esc(filters.from_date || "")}"></label>
+        <label>End date (UTC) <input name="through_date" type="date" value="${esc(filters.through_date || "")}"></label>
+        <label>Operation <select name="operation"><option value="">All operations</option><option value="REPOSITION" ${filters.operation === "REPOSITION" ? "selected" : ""}>Reposition</option></select></label>
+        <label>Sort <select name="sort"><option value="">Newest first</option><option value="oldest" ${filters.sort === "oldest" ? "selected" : ""}>Oldest first</option></select></label>
+        <button class="btn small" type="submit">Apply filters</button>
+      </form>
+      <div id="afRecords" style="margin-top:14px" aria-live="polite"></div>
+    </section>
+    <section class="panel" style="padding:16px">
+      <h2>Ferry utilization and expenses</h2>
+      <form id="afMetrics" class="row">
+        <label>Period <select name="days"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 365 days</option></select></label>
+        <label>Group by <select name="group"><option value="aircraft">Fleet type</option><option value="airframe">Airframe</option><option value="origin">Origin</option><option value="destination">Destination</option><option value="route">Route</option></select></label>
+        <button class="btn small" type="submit">View metrics</button>
+      </form>
+      <div id="afMetricsBody" aria-live="polite"></div>
+    </section>`;
+  const byId = id => host.querySelector("#" + id);
+  const policy = byId("afPolicy");
+  const status = byId("afPolicyStatus");
+  byId("afDefaults").onclick = () => {
+    policy.elements.enabled.checked = true;
+    policy.elements.factor.value = 1;
+    status.textContent = "Defaults loaded. Save to apply.";
+  };
+  policy.onsubmit = async e => {
+    e.preventDefault();
+    e.submitter.disabled = true;
+    try {
+      await api("/api/settings", { method: "POST", body: {
+        auto_ferry_enabled: policy.elements.enabled.checked,
+        auto_ferry_cost_multiplier: policy.elements.factor.valueAsNumber,
+      }});
+      status.textContent = "Saved for future ferry quotes.";
+    } catch (error) { status.textContent = error.message; }
+    finally { e.submitter.disabled = false; }
+  };
+  const records = byId("afRecords");
+  function renderRecords(list) {
+    filters.page = list.page;
+    records.innerHTML = `<div class="table-wrap"><table class="fin-table">
+      <thead><tr><th>Completed (UTC)</th><th>Flight</th><th>Aircraft</th><th>Route</th><th>Requester</th><th>Block</th><th class="r">Company cost</th></tr></thead>
+      <tbody>${list.rows.map(r => `<tr><td>${new Date(r.completed_at * 1000).toISOString().slice(0, 16).replace("T", " ")}</td>
+        <td><button class="btn ghost small" data-af-id="${esc(r.id)}" type="button">${esc(r.flight_number)}</button></td>
+        <td>${esc(r.registration)} · ${esc(r.aircraft)}</td><td>${esc(r.dep)} → ${esc(r.arr)}</td>
+        <td>${esc(r.requester_name)}</td><td>${hm(r.block_min)}</td><td class="r">${money(r.cost)}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">No matching flights.</td></tr>'}</tbody></table></div>
+      <div class="row"><button type="button" class="btn ghost small" id="afListPrev" ${list.page <= 1 ? "disabled" : ""}>Previous</button>
+      <span>${list.total} records · page ${list.page} of ${list.pages}</span><button type="button" class="btn ghost small" id="afListNext" ${list.page >= list.pages ? "disabled" : ""}>Next</button></div>`;
+    records.querySelectorAll("[data-af-id]").forEach(btn => btn.onclick = () => openSystemFlight(btn.dataset.afId));
+    byId("afListPrev").onclick = () => requestRecords(list.page - 1);
+    byId("afListNext").onclick = () => requestRecords(list.page + 1);
+  }
+  let requestNumber = 0;
+  async function requestRecords(page) {
+    const number = ++requestNumber;
+    filters.page = page;
+    try {
+      const list = await api(filterQuery());
+      if (number === requestNumber) renderRecords(list);
+    } catch (e) {
+      if (number === requestNumber) records.innerHTML = `<div class="notice err">${esc(e.message)}</div>`;
+    }
+  }
+  renderRecords(data);
+  byId("afFilter").onsubmit = e => {
+    e.preventDefault();
+    Object.assign(filters, Object.fromEntries(new FormData(e.target)));
+    requestRecords(1);
+  };
+  byId("afMetrics").onsubmit = async e => {
+    e.preventDefault();
+    const { days, group } = e.target.elements;
+    const metrics = byId("afMetricsBody");
+    e.submitter.disabled = true;
+    try {
+      const x = await api(path + "/analytics?days=" + encodeURIComponent(days.value));
+      metrics.innerHTML = `<p>${x.ferries} automatic ferries · ${money(x.cost)} total · ${money(x.average_cost)} average</p>
+        <p>${hm(x.flight_min)} airborne · ${hm(x.block_min)} block · ${x.cycles} cycles · ${fmt(Math.round(x.fuel_lbs))} lb estimated fuel</p>
+        <p>${x.operations_pct.toFixed(1)}% of recorded operations · ${x.operating_expenses_pct.toFixed(1)}% of operating expenses</p>
+        <div class="table-wrap"><table class="fin-table"><thead><tr><th>${esc(group.selectedOptions[0].text)}</th><th class="r">Ferries</th><th class="r">Expense</th></tr></thead>
+        <tbody>${x["by_" + group.value].map(r => `<tr><td>${esc(r.label)}</td><td class="r">${r.ferries}</td><td class="r">${money(r.cost)}</td></tr>`).join("")}</tbody></table></div>`;
+    } catch (e) { metrics.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+    finally { e.submitter.disabled = false; }
+  };
+}

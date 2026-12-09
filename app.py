@@ -184,6 +184,7 @@ DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username"
                     "enforce_ranks": False, "enforce_airframes": True,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
+                    "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
                     "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "directional_cargo_demand": False, "require_release_signature": True,
                     "discord_webhook": "", "discord_departures": True, "discord_arrivals": True,
                     "mail_from": "", "mail_from_name": "Pagani Air Cargo", "mail_reply_to": "", "smtp_host": "", "smtp_port": 587,
@@ -329,6 +330,8 @@ def db():
         _MIGRATED.add(key)
         va.migrate(con)
         system_flights.migrate(con)
+        import aog
+        aog.init(con)
         # Each flight's row carries its whole recorded track, so finding flights by pilot or review status without an index
         # meant reading through every track. These indexes let the logbook, career, home page and boards jump straight there.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
@@ -1922,6 +1925,12 @@ def save_settings():
         return jsonify({"error": "That's for staff only."}), 403
     if "directional_cargo_demand" in airline and type(b["directional_cargo_demand"]) is not bool:
         return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
+    if "auto_ferry_enabled" in airline and type(b["auto_ferry_enabled"]) is not bool:
+        return jsonify({"error": "Choose whether automatic repositioning is enabled."}), 400
+    if "auto_ferry_cost_multiplier" in airline:
+        factor = b["auto_ferry_cost_multiplier"]
+        if type(factor) not in (int, float) or not system_flights.MIN_COST_MULTIPLIER <= factor <= system_flights.MAX_COST_MULTIPLIER:
+            return jsonify({"error": f"Enter a company ferry cost multiplier from {system_flights.MIN_COST_MULTIPLIER} to {system_flights.MAX_COST_MULTIPLIER}."}), 400
     if "charter_reservation_factor" in airline:
         try:
             factor = float(b["charter_reservation_factor"])
@@ -4685,6 +4694,26 @@ def airframe_history(reg):
                     "totals": totals, "latest": dict(latest) if latest else None,
                     "last_human": dict(human) if human else None, "visited": airports,
                     "page": page, "page_size": limit})
+
+
+@app.get("/api/staff/automated-operations")
+def staff_automated_operations():
+    try:
+        with db() as con:
+            listing = system_flights.staff_list(con, request.args)
+    except (ValueError, OverflowError) as e:
+        return jsonify({"error": str(e)}), 400
+    rules = settings()
+    return jsonify({**listing, "enabled": rules["auto_ferry_enabled"], "cost_multiplier": rules["auto_ferry_cost_multiplier"],
+                    "min_multiplier": system_flights.MIN_COST_MULTIPLIER, "max_multiplier": system_flights.MAX_COST_MULTIPLIER})
+
+
+@app.get("/api/staff/automated-operations/analytics")
+def staff_automated_operations_analytics():
+    days = max(1, min(request.args.get("days", 30, type=int), 365))
+    with db() as con:
+        con.execute("BEGIN")
+        return jsonify(system_flights.analytics(con, time.time() - days * 86400))
 
 
 @app.get("/api/system-flights/<flight_id>")

@@ -1,10 +1,13 @@
 """Company-operated aircraft movements and their immutable operating estimates."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 from uuid import uuid4
 
 REPOSITION = "REPOSITION"
+MIN_COST_MULTIPLIER = 0.10
+MAX_COST_MULTIPLIER = 5.0
 
 
 def migrate(con):
@@ -92,15 +95,16 @@ def estimate_reposition(code, airframe_type, distance_nm, settings):
     fuel_price = float(settings.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE)
     multiplier = float(settings.get("auto_ferry_cost_multiplier", 1))
     block_min = economics.planned_block(airframe_type, distance_nm)
-    airborne_min = block_min - 45
-    modeled_nm = airborne_min * max(250, airframe_type["cruise_ktas"]) / 60
+    airborne_min = block_min - economics.PLANNED_BLOCK_ALLOWANCE_MIN
+    modeled_nm = distance_nm * economics.PLANNED_ROUTE_FACTOR
     fuel_lbs = economics.planned_fuel(airframe_type, block_min)
     lines = economics.cost_lines(code, airframe_type, distance_nm, block_min, fuel_lbs, 0, fuel_price)
     costs = {k: round(v * multiplier) for k, v in lines.items()}
     inputs = {k: airframe_type.get(k) for k in ("cruise_ktas", "fuel_burn_pph", "range_nm", "min_rwy_ft", "mtow_lbs",
                                                "maint_per_bh", "ownership_per_bh", "max_payload_lbs", "division")}
-    inputs.update(fuel_usd_per_gal=fuel_price, cost_multiplier=multiplier, block_allowance_min=45,
-                  routing_factor=1.05, navigation_distance="great_circle")
+    inputs.update(fuel_usd_per_gal=fuel_price, cost_multiplier=multiplier,
+                  block_allowance_min=economics.PLANNED_BLOCK_ALLOWANCE_MIN,
+                  routing_factor=economics.PLANNED_ROUTE_FACTOR, navigation_distance="great_circle")
     return dict(distance_nm=distance_nm, modeled_nm=modeled_nm, block_min=block_min, flight_min=airborne_min,
                 fuel_used_lbs=fuel_lbs, cost=sum(costs.values()), costs=costs, inputs=inputs, method_version=1)
 
@@ -129,3 +133,46 @@ def analytics(con, since):
             FROM system_flights WHERE status='Completed' AND completed_at>=?
             GROUP BY label ORDER BY cost DESC,label""", (since,))]
     return out
+
+
+def staff_list(con, filters):
+    where = ["s.status='Completed'"]
+    args = []
+    aircraft = filters.get("aircraft", "").strip().upper()[:24]
+    if aircraft:
+        pattern = f"%{aircraft}%"
+        where.append("(s.registration LIKE ? OR s.aircraft LIKE ? OR a.reg LIKE ?)")
+        args.extend((pattern, pattern, pattern))
+    for field, column in (("route_from", "s.dep"), ("route_to", "s.arr"),
+                          ("requester", "s.requester"), ("operation", "s.operation_type")):
+        value = filters.get(field, "").strip().upper()[:32]
+        if value:
+            where.append(f"{column}=?")
+            args.append(value)
+    dates = {}
+    for field, comparison, days in (("from_date", ">=", 0), ("through_date", "<", 1)):
+        if filters.get(field):
+            try:
+                date = dt.date.fromisoformat(filters[field])
+                dates[field] = date
+                boundary = dt.datetime.combine(date + dt.timedelta(days=days), dt.time(), tzinfo=dt.timezone.utc)
+            except (ValueError, OverflowError):
+                raise ValueError("Enter valid start and end dates.") from None
+            where.append(f"s.completed_at{comparison}?")
+            args.append(boundary.timestamp())
+    if "from_date" in dates and "through_date" in dates and dates["from_date"] > dates["through_date"]:
+        raise ValueError("The end date must be on or after the start date.")
+    condition = " AND ".join(where)
+    join = "FROM system_flights s LEFT JOIN airframes a ON s.asset_id=a.asset_id"
+    total = con.execute(f"SELECT COUNT(*) {join} WHERE {condition}", args).fetchone()[0]
+    limit = 25
+    requested = filters.get("page", 1, type=int)
+    pages = max(1, (total + limit - 1) // limit)
+    page = max(1, min(pages, requested))
+    direction = "ASC" if filters.get("sort") == "oldest" else "DESC"
+    rows = [dict(row) for row in con.execute(f"""SELECT s.id,s.flight_number,s.operation_type,s.registration,s.aircraft,
+        s.dep,s.arr,s.completed_at,s.requester,s.block_min,s.cost,
+        COALESCE(p.name,s.requester) AS requester_name {join} LEFT JOIN pilots p ON p.id=s.requester
+        WHERE {condition} ORDER BY s.completed_at {direction},s.id {direction} LIMIT ? OFFSET ?""",
+        (*args, limit, (page-1)*limit))]
+    return dict(rows=rows, total=total, page=page, pages=pages)

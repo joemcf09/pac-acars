@@ -232,7 +232,7 @@ def catalogue(pid):
     def entry(kind, k, v, **extra):
         return {"id": k, "kind": kind, "name": v["name"], "price": v["price"], "blurb": v["blurb"], "owned": have.get(k, 0),
                 "on_sale": _on_sale(v), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **extra}
-    return {"enabled": _enabled(), "balance": va.balance(pid),
+    return {"enabled": _enabled(), "automatic_repositioning": va.C["settings"]().get("auto_ferry_enabled", True), "balance": va.balance(pid),
             "collectibles": [entry("collectible", k, v, art=v["art"], displayed=k in shelf) for k,v in COLLECTIBLES.items()],
             "shelf": shelf, "featured_patches": featured,
             "patches": [entry("patch", k, v, colour=v["colour"], accent=v["accent"], mark=v["mark"]) for k, v in PATCHES.items()],
@@ -351,9 +351,8 @@ def reposition_terms(con, reg, pid, now):
                       AND (status='booked' OR COALESCE(json_extract(data,'$.expires'),?)>=?)""",
                    (reg, now, now)).fetchone():
         raise ValueError(f"{reg} has an existing aircraft assignment.")
-    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='aog_cases'").fetchone():
-        if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
-            raise ValueError(f"{reg} has an open AOG case.")
+    if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
+        raise ValueError(f"{reg} has an open AOG case.")
     destination = va.pilot_location(pid, con)
     if tail["location"] == destination:
         raise ValueError(f"{reg} is already at {destination}.")

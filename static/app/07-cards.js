@@ -227,7 +227,7 @@ function renderShop() {
     services: `<div class="shop-training"><h3>Taking a type checkride?</h3><p>Check <a href="#career/qualifications">free company travel in Qualifications</a> first. It moves you to an available training aircraft. Aircraft delivery moves the aircraft to your current station and costs wallet funds.</p></div><div class="shop-grid wide">
       ${card({ cat: "services", label: "Service", name: "Aircraft reposition" }, `<div class="gear-art">🛫</div>`,
         `Have a PAC aircraft ferried to you at <b>${esc(c.location)}</b>, ready to fly. ${money(c.reposition.base)} plus ${money(c.reposition.per_nm * 100)} per 100 nm.`,
-        `<button class="btn small" type="button" id="shopRepo" ${c.enabled ? "" : "disabled"}>Choose an aircraft</button>`)}
+        `<button class="btn small" type="button" id="shopRepo" ${c.enabled && c.automatic_repositioning ? "" : "disabled"}>${c.automatic_repositioning ? "Choose an aircraft" : "Repositioning disabled"}</button>`)}
       <article class="shop-item" data-cat="services"><div class="shop-art"><div class="gear-art">🏷️</div></div><div class="shop-kind">Naming rights</div><h3>Name a PAC aircraft</h3>
         <p>It shows wherever the registration does, with your name beside it. Renaming one you named is free; staff can remove unsuitable names.</p>
         <div class="field" style="margin:6px 0 0"><label for="nmReg">Aircraft</label><select id="nmReg">${(S.airframes || []).filter(a => !a.name || a.named_by === S.me?.id).map(a => `<option value="${a.reg}">${a.reg} · ${esc(S.fleet[a.type]?.name || a.type)}${a.name ? ` · “${esc(a.name)}”` : ""}</option>`).join("")}</select></div>

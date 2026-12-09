@@ -2070,9 +2070,6 @@ def airframes(con=None, reg=None):
     namers = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM pilots")}
     aog_open = {}
     try:
-        import aog
-        if not reg:
-            aog.init(con)
         for c in con.execute(f"SELECT * FROM aog_cases WHERE status IN ('awaiting_parts','repairing'){condition}", args):
             k = json.loads(c["kit"] or "{}")
             aog_open[c["reg"]] = {"id": c["id"], "status": c["status"], "title": c["title"], "station": c["station"], "mission_id": c["mission_id"],
