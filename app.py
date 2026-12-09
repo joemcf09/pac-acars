@@ -1658,6 +1658,15 @@ def _mark_test_page(resp):
     resp.set_data(html)
 
 
+class BookingConflict(ValueError):
+    pass
+
+
+@app.errorhandler(BookingConflict)
+def booking_conflict(error):
+    return jsonify({"error": str(error)}), 409
+
+
 @app.errorhandler(Exception)
 def api_error(e):
     from werkzeug.exceptions import HTTPException
@@ -2159,18 +2168,10 @@ def create_booking():
     _reg = booking.get("airframe")
     booking["dep_stand"] = va.assign_stand(m["origin"]["icao"], ac, fn, "dep", _reg)
     booking["arr_stand"] = va.assign_stand(m["destination"]["icao"], ac, fn, "arr", _reg)
-    if m.get("urgent"):
-        va.set_urgent_status(m["id"], "booked")
-    if m.get("job"):
-        va.set_job_status(m["id"], "booked")
-    if m.get("live"):
-        va.set_live_status(m["id"], "booked")
     try:
-        save_booking(booking)
+        commit_booking(booking, frame, rules)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
-    if booking.get("airframe"):
-        va.reserve_airframe(booking["airframe"])   # reserve the tail only now that the booking has persisted
     start_ofp_watch(booking)
     return jsonify(booking)
 
@@ -2312,7 +2313,7 @@ def dispatch_current():
             booking["dispatch"] = build_dispatch_with_transfers(booking, transfer_rows)
         except ValueError as e:
             return jsonify({"error": str(e)}), 409
-        save_booking(booking)
+        update_booking(booking)
     d = dict(booking["dispatch"])
     d["defects"] = va.open_items(booking["airframe"]) if booking.get("airframe") else []
     d["paper"] = dispatch.paperwork(d, FLEET, booking, va.active_notams(), va.career(va.current_pilot_id())["rank"], AIRPORTS,
@@ -2552,7 +2553,7 @@ def load_plan_api():
         if updated is not None:
             booking['dispatch'] = updated
             releases.invalidate(booking)
-            save_booking(booking)
+            update_booking(booking)
             changed = True
     result = load_planner.describe(booking, releases.revision(booking))
     result['balance'] = plan_balance(booking, booking['dispatch'])
@@ -2594,7 +2595,7 @@ def dispatch_sign():
         return jsonify({"error": error}), code
     booking["dispatch"]["signed_snapshot"]["paper"] = dispatch.paperwork(booking["dispatch"], FLEET, booking, va.active_notams(), va.career(va.current_pilot_id())["rank"], AIRPORTS,
                                                                          dow_override=(learned_dow(booking["aircraft"]) or {}).get("dow"))
-    save_booking(booking)
+    update_booking(booking)
     if releases.started(booking):
         hoppie_auto_send(booking)        # a new edition signed at the gate goes straight to the cockpit
     response = jsonify({"ok": True, "signed": booking["signed"]})
@@ -2615,7 +2616,7 @@ def dispatch_reissue():
         if st.get("phase") != "PREFLIGHT":
             return jsonify({"error": "You're past preflight (pushback or later), so the release is locked for this flight."}), 409
     releases.invalidate(booking)
-    save_booking(booking)
+    update_booking(booking)
     return jsonify({"ok": True})
 
 
@@ -2674,7 +2675,7 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True):
     booking["hoppie_edno"] = edno
     record_uplink(booking, "loadsheet", hoppie.STATION, f"LOADSHEET FINAL EDNO {edno}", text,
                   hoppie_result=None if not send_hoppie else ("sent" if not why else why))
-    save_booking(booking, pid, notify=False)
+    update_booking(booking, pid, notify=False)
     return why, edno, text
 
 
@@ -2796,18 +2797,9 @@ def dispatch_pirep(pid):
 @releases.serialized
 def cancel_booking():
     stop_tracking()
-    _b = load_booking() or {}
     state.update(remote=None, remote_status=None)
     clear_checkpoint()
-    va.release_airframe(_b.get("airframe"))
-    if (_b.get("mission") or {}).get("job"):
-        va.set_job_status(_b["mission"]["id"], "open")
-    if (_b.get("mission") or {}).get("live"):
-        va.set_live_status(_b["mission"]["id"], "open" if time.time() < (_b["mission"].get("expires") or 0) else "expired")
-    if (_b.get("mission") or {}).get("urgent"):
-        _um, _st = va.urgent_by_id(_b["mission"]["id"])
-        va.set_urgent_status(_b["mission"]["id"], "open" if _um and time.time() < _um["expires"] else "expired")
-    clear_booking()
+    cancel_saved_booking()
     clear_flight_state()
     state["recorder"] = None
     return jsonify({"ok": True})
@@ -2823,35 +2815,29 @@ def staff_booking_release():
     target_pid = str(b.get("pilot") or "").strip().upper()
     held_pid, booking = None, None
     with db() as con:
-        rows = con.execute("SELECT pilot_id, data FROM bookings").fetchall()
-    for r in rows:
-        try:
-            bk = json.loads(r["data"])
-        except Exception:
-            continue
-        if (target_pid and r["pilot_id"] == target_pid) or (reg and str(bk.get("airframe") or "").upper() == reg):
-            held_pid, booking = r["pilot_id"], bk
-            break
+        con.execute("BEGIN IMMEDIATE")
+        if target_pid:
+            row = con.execute("SELECT pilot_id, data FROM bookings WHERE pilot_id=?", (target_pid,)).fetchone()
+        elif reg:
+            row = con.execute("""SELECT pilot_id, data FROM bookings WHERE json_valid(data)
+                                 AND json_extract(data, '$.airframe')=?""", (reg,)).fetchone()
+        else:
+            row = None
+        if row:
+            held_pid, booking = row["pilot_id"], json.loads(row["data"])
+            reg = booking.get("airframe") or ""
+            remove_booking(con, held_pid, booking, canceled=True)
+        elif reg:
+            va.release_airframe(con, reg)
     out = {"ok": True, "had_booking": False, "pilot": None, "flight": None}
     if booking:
-        reg = reg or str(booking.get("airframe") or "").upper()
-        m = booking.get("mission") or {}
-        if m.get("job"):
-            va.set_job_status(m["id"], "open")
-        if m.get("live"):
-            va.set_live_status(m["id"], "open" if time.time() < (m.get("expires") or 0) else "expired")
-        if m.get("urgent"):
-            _um, _ = va.urgent_by_id(m["id"])
-            va.set_urgent_status(m["id"], "open" if _um and time.time() < _um["expires"] else "expired")
-        clear_booking(held_pid)
+        notify_booking_cleared(held_pid)
         clear_flight_state(held_pid)
         if held_pid == va.current_pilot_id():                 # the dispatcher is cancelling their own flight
             stop_tracking()
             state.update(remote=None, remote_status=None, recorder=None)
             clear_checkpoint()
         out.update(had_booking=True, pilot=held_pid, flight=booking.get("flight_number"))
-    if reg:
-        va.release_airframe(reg)                              # frees an orphaned 'Booked' airframe too
     out["reg"] = reg
     return jsonify(out)
 
@@ -2871,33 +2857,133 @@ def load_booking(pid=None):
         return None
 
 
-def save_booking(booking, pid=None, notify=True):
+def booking_board_table(mission):
+    if mission.get("job"):
+        return "jobs"
+    if mission.get("urgent"):
+        return "urgent"
+    if mission.get("live"):
+        return "live_missions"
+    return None
+
+
+def persist_booking(con, booking, pid, *, new=False):
+    if (booking.get("dispatch") or {}).get("shipments"):
+        cargo_network.register_booking(con, booking, pid)
+    verb = "INSERT" if new else "INSERT OR REPLACE"
+    con.execute(f"{verb} INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)",
+                (pid, json.dumps(booking), booking["requested_at"]))
+    manual_pireps.remember_booking(con, pid, booking)
+
+
+def commit_booking(booking, frame, rules):
+    """Hold the same short write transaction for the tail, offer and booking."""
+    pid = va.current_pilot_id()
+    mission = booking["mission"]
+    if (booking.get("dispatch") or {}).get("shipments"):
+        shipments.enrich(booking["dispatch"])
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
+            raise ValueError("You already hold a mission. Cancel it or fly it first.")
+        if rules.get("enforce_pilot_location", True) and va.pilot_location(pid, con) != mission["origin"]["icao"]:
+            raise ValueError("Your location changed while planning. Review the departure airport.")
+        if frame:
+            reg = frame["reg"]
+            row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+            current = dict(row) if row else None
+            problem = va.booking_airframe_problem(current, mission, booking["aircraft"], reg, rules)
+            if problem:
+                raise ValueError(problem)
+            if current["location"] != frame["location"] or current.get("ownership") != frame.get("ownership"):
+                raise ValueError(f"{reg} changed while planning. Refresh and review the aircraft.")
+            if not va.claim_airframe(con, reg, booking["aircraft"], frame["location"], current["status"]):
+                raise ValueError(f"{reg} has already been claimed. Choose another aircraft.")
+        table = booking_board_table(mission)
+        if table:
+            expiry = " AND expires>?" if table != "jobs" else ""
+            args = (pid, mission["id"], time.time()) if expiry else (pid, mission["id"])
+            changed = con.execute(f"UPDATE {table} SET status='booked', pilot_id=? WHERE id=? AND status='open'{expiry}", args)
+            if changed.rowcount != 1:
+                raise ValueError("This assignment is no longer available. Refresh the mission board.")
+        persist_booking(con, booking, pid, new=True)
+    if "SI" in globals():
+        SI.notify(pid, "flight booked or changed")
+
+
+def save_booking(booking, pid=None, notify=True, *, existing=False):
     pid = _booking_pid(pid)
     if not booking.get("requested_at"):
         booking["requested_at"] = time.time()
-    if booking.get("dispatch") and (booking.get("dispatch") or {}).get("shipments"):
+    if (booking.get("dispatch") or {}).get("shipments"):
         shipments.enrich(booking["dispatch"])
     with db() as con:
-        if booking.get("dispatch") and (booking.get("dispatch") or {}).get("shipments"):
-            cargo_network.register_booking(con, booking, pid)
-        con.execute("INSERT OR REPLACE INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)",
-                    (pid, json.dumps(booking), booking.get("requested_at") or time.time()))
-        manual_pireps.remember_booking(con, pid, booking)
+        if existing:
+            con.execute("BEGIN IMMEDIATE")
+            require_current_booking(con, pid, booking["requested_at"])
+        persist_booking(con, booking, pid)
     if notify and "SI" in globals():
-        SI.notify(pid, "flight booked or changed")   # the pilot's SayIntentions crew learn about it
+        SI.notify(pid, "flight booked or changed")
 
 
-def clear_booking(pid=None):
-    pid = _booking_pid(pid)
-    with db() as con:
-        row = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
-        if row:
-            booking = json.loads(row["data"])
-            manual_pireps.remember_booking(con, pid, booking)
-            cargo_network.release_booking(con, booking, pid)
-        con.execute("DELETE FROM bookings WHERE pilot_id=?", (pid,))
+def require_current_booking(con, pid, requested_at):
+    if not con.execute("SELECT 1 FROM bookings WHERE pilot_id=? AND requested_at=?", (pid, requested_at)).fetchone():
+        raise BookingConflict("This booking changed. Refresh before trying again.")
+
+
+def update_booking(booking, pid=None, notify=True):
+    save_booking(booking, pid, notify, existing=True)
+
+
+def remove_booking(con, pid, booking, *, canceled=False):
+    if canceled:
+        filed = con.execute("""SELECT e.pirep_id FROM pireps p LEFT JOIN pirep_effects e ON p.id=e.pirep_id
+                               WHERE p.pilot_id=? AND p.booking_key=?""",
+                            (pid, str(booking.get("requested_at") or ""))).fetchone()
+        if filed and filed["pirep_id"] is None:
+            raise BookingConflict("A PIREP is being finalized for this booking. Finish filing before releasing it.")
+        if filed:
+            canceled = False
+    manual_pireps.remember_booking(con, pid, booking)
+    cargo_network.release_booking(con, booking, pid)
+    con.execute("DELETE FROM bookings WHERE pilot_id=?", (pid,))
+    if canceled:
+        mission = booking.get("mission") or {}
+        table = booking_board_table(mission)
+        if table:
+            status = "'open'" if table == "jobs" else "CASE WHEN expires>? THEN 'open' ELSE 'expired' END"
+            args = (mission["id"], pid) if table == "jobs" else (time.time(), mission["id"], pid)
+            con.execute(f"""UPDATE {table} SET status={status}, pilot_id=NULL
+                            WHERE id=? AND status='booked' AND (pilot_id=? OR pilot_id IS NULL)""", args)
+        va.release_airframe(con, booking.get("airframe"))
+
+
+def notify_booking_cleared(pid):
     if "SI" in globals():
         SI.notify(pid, "flight finished or canceled")
+
+
+def cancel_saved_booking(pid=None, *, expected=None):
+    pid = _booking_pid(pid)
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+        if expected is not None and (not row or row["requested_at"] != expected):
+            return False
+        if row:
+            remove_booking(con, pid, json.loads(row["data"]), canceled=True)
+    notify_booking_cleared(pid)
+    return True
+
+
+def clear_booking(pid=None, *, expected=None):
+    pid = _booking_pid(pid)
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+        if row and (expected is None or row["requested_at"] == expected):
+            remove_booking(con, pid, json.loads(row["data"]))
+    notify_booking_cleared(pid)
 
 
 def all_bookings():
@@ -3835,7 +3921,7 @@ def check_ofp_watch(pid=None):
         w["last_error"] = str(e)
         return None
     void_signature(booking)
-    save_booking(booking, pid)
+    update_booking(booking, pid)
     sess["ofp_watch"] = None
     print(f"SimBrief plan {ofp.get('request_id')} attached to {booking['flight_number']} automatically.")
     return ofp
@@ -4031,7 +4117,7 @@ def acars_app_start():
         return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
                         "needs_signature": True}), 409
     releases.mark_started(booking)
-    save_booking(booking)
+    update_booking(booking)
     if not booking.get("hoppie_edno"):
         hoppie_auto_send(booking)        # the final loadsheet goes to the cockpit as the crew starts up (once: resuming
                                          # after a reconnect or site restart doesn't issue an identical new edition)
@@ -4160,7 +4246,7 @@ def hoppie_oooi(st):
     text = hoppie.oooi_report(kind, cs, (m.get("origin") or {}).get("icao"), (m.get("destination") or {}).get("icao"), o,
                               eta=(o.get("off") or now) + ete * 60, city=(m.get("destination") or {}).get("city"))
     record_uplink(booking, "oooi", hoppie.OPS, f"{'OFF' if kind == 'off' else 'IN'} REPORT ACK", text, hoppie_result="sent" if code else None)
-    save_booking(booking, notify=False)
+    update_booking(booking, notify=False)
     if code:
         threading.Thread(target=lambda: hoppie.send(code, cs, text, station=hoppie.OPS), daemon=True).start()
 
@@ -4181,7 +4267,7 @@ def discord_departure(st):
         return
     state["discord_dep_for"] = booking.get("requested_at")
     booking.setdefault("ops_sent", {})["discord_departure"] = time.time()
-    save_booking(booking, notify=False)     # once per flight, across a site restart too
+    update_booking(booking, notify=False)     # once per flight, across a site restart too
     b = {**booking, "aircraft_name": FLEET.get(booking["aircraft"], {}).get("name"), "pilot_name": display_pilot_name()}
     if hook:
         discord_post.post(s["discord_webhook"], discord_post.departure_embed(b, st))
@@ -4295,7 +4381,7 @@ def acars_app_ofp():
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     void_signature(booking)
-    save_booking(booking)
+    update_booking(booking)
     return jsonify({"ok": True, "ofp": ofp, "warnings": warnings})
 
 
@@ -4335,7 +4421,7 @@ def acars_app_abort():
     booking = load_booking()
     log_abort(booking, request.get_json(silent=True) or {}, "PAC ACARS")
     if booking and booking.pop("release_start", None):
-        save_booking(booking)
+        update_booking(booking)
     state.update(recorder=None, remote=None, remote_status=None)
     clear_flight_state()
     clear_checkpoint()
@@ -4350,7 +4436,7 @@ def acars_stop():
         rec = state.get("recorder")
         log_abort(booking, {"phase": getattr(rec, "phase", None), "flown_nm": getattr(rec, "distance_nm", 0)} if rec else {}, "website")
     if booking and booking.pop("release_start", None):
-        save_booking(booking)
+        update_booking(booking)
     stop_tracking()
     clear_flight_state()
     state.update(recorder=None, remote=None, remote_status=None)
@@ -4398,7 +4484,7 @@ def file_pirep():
         return jsonify({"error": "The flight is not on block yet."}), 400
     dispatch_data = booking.get("dispatch") or {}
     if dispatch_data.get("shipments") and not all(s.get("shipment_id") for s in dispatch_data["shipments"]):
-        save_booking(booking, notify=False)
+        update_booking(booking, notify=False)
     stop_tracking()
     p = build_pirep(booking, rec)
     booking_key = str(booking.get("requested_at") or "")
@@ -4427,6 +4513,8 @@ def file_pirep():
               "time_checks": p.get("time_checks"), "engine_review": p.get("engine_review"), "load_factors": p.get("load_factors")}
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        require_current_booking(con, pid_, booking["requested_at"])
         con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
             registration, dep, arr, planned_arr, block_min, flight_min, distance_nm, fuel_used_lbs, payload_lbs,
             landing_rate, landing_g, score, grade, status, points, demo, source, remarks, detail,
@@ -4500,7 +4588,7 @@ def file_pirep():
                               "unlocks": va.ranks_effective()[ranks.index(car["rank"])]["unlocks"]}
                      if car["rank"] != before_rank and ranks.index(car["rank"]) > ranks.index(before_rank) else None,
                      "badges": new_badges}
-    clear_booking()
+    clear_booking(expected=booking["requested_at"])
     clear_flight_state()
     state["recorder"] = None
     s_ = settings()

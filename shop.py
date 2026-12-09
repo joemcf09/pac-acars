@@ -315,7 +315,8 @@ def reposition_quote(reg, to, pid=None, con=None):
     a = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
     if not a: raise ValueError("That aircraft isn't in the PAC fleet.")
     if a['location'] == to: raise ValueError(f"{reg} is already at {to}.")
-    if a['status'] != 'Available': raise ValueError(f"{reg} is {a['status'].lower()}, so it can't be moved now.")
+    if a['status'] != 'Available' or va.airframe_has_booking(con, reg):
+        raise ValueError(f"{reg} is not available to move.")
     f,t=va.C['airport_obj'](a['location']),va.C['airport_obj'](to)
     if not f or not t: raise ValueError('Unknown airport.')
     nm=va.C['gc_distance_nm'](f['lat'],f['lon'],t['lat'],t['lon'])
@@ -330,7 +331,7 @@ def reposition(pid, reg, expected=None):
     from contextlib import closing
     with closing(_db()) as con, con:
         con.execute('BEGIN IMMEDIATE')
-        to=va.pilot_location(pid)
+        to=va.pilot_location(pid, con)
         q=reposition_quote(reg,to,pid,con)
         if not isinstance(expected,dict) or any(expected.get(k)!=q[k] for k in ('from','to','cost','use_pass')):
             raise ValueError('Your ferry quote has changed or expired. Please request a new quote before paying.')

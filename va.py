@@ -488,9 +488,12 @@ def tour_progress(pilot_id, con=None):
 
 
 # ---------------------------------------------------------------- pilot pay, wallet, location, jumpseat
-def pilot_location(pid=None):
-    with C["db"]() as con:
-        r = con.execute("SELECT location FROM pilots WHERE id=?", (pid or current_pilot_id(),)).fetchone()
+def pilot_location(pid=None, con=None):
+    if con is None:
+        from contextlib import closing
+        with closing(C["db"]()) as connection:
+            return pilot_location(pid, connection)
+    r = con.execute("SELECT location FROM pilots WHERE id=?", (pid or current_pilot_id(),)).fetchone()
     return (r["location"] if r and r["location"] else HOME_BASE)
 
 
@@ -2153,45 +2156,50 @@ def check_booking(m, ac, reg, st):
     if m.get("contract"):
         return None, None  # the partner airline's aircraft, not a PAC airframe
     with C["db"]() as con:
-        con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone() if reg else None
-        if reg and not row:
-            return f"Airframe {reg} isn't in the fleet.", None
-        if row:
-            row = dict(row)
-            if row["type"] != ac:
-                return f"{reg} is a {C['FLEET'][row['type']]['name']}, not a {C['FLEET'][ac]['name']}.", None
-            import heavy_check
-            if row["status"] != "Available" and not heavy_check.may_book(row, m):
-                return f"{reg} is not available ({row['status'].lower()}).", None
-            why = heavy_check.dispatch_problem(row, m, C["FLEET"], C["airport_obj"], C["gc_distance_nm"])
-            if why:
-                return why, None
-            if st.get("enforce_airframes", True) and row["location"] != m["origin"]["icao"]:
-                return f"{reg} is at {row['location']}, not {m['origin']['icao']}. Pick an aircraft that's there or ferry one in.", None
-        elif st.get("enforce_airframes", True):
-            return f"Choose an airframe at {m['origin']['icao']} for this flight.", None
-    # NOTE: the airframe is NOT marked 'Booked' here. Marking it during this check left a tail stranded
-    # ('Booked' with no booking behind it) whenever a later step failed or needed a second pass (a
-    # conflict-zone acknowledgement, a dispatch or transfer error). create_booking reserves it with
-    # reserve_airframe() only once the booking actually persists; create_booking is @releases.serialized,
-    # so no other booking can claim the same tail in between.
-    return None, row
+    frame = dict(row) if row else None
+    problem = booking_airframe_problem(frame, m, ac, reg, st)
+    return (problem, None) if problem else (None, frame)
 
 
-def reserve_airframe(reg):
-    """Mark an airframe 'Booked', called once a booking has been saved (see create_booking)."""
-    if not reg:
-        return
-    with C["db"]() as con:
-        con.execute("UPDATE airframes SET status='Booked', updated=? WHERE reg=?", (time.time(), reg))
+def booking_airframe_problem(row, mission, aircraft, reg, rules):
+    if not row:
+        if reg:
+            return f"Airframe {reg} isn't in the fleet."
+        if rules.get("enforce_airframes", True):
+            return "Choose an airframe at the departure airport for this flight."
+        return None
+    if row["type"] != aircraft:
+        return f"{reg} is a {C['FLEET'].get(row['type'], {}).get('name', row['type'])}."
+    import heavy_check
+    if row["status"] != "Available" and not heavy_check.may_book(row, mission):
+        return f"{reg} is not available ({row['status'].lower()})."
+    why = heavy_check.dispatch_problem(row, mission, C["FLEET"], C["airport_obj"], C["gc_distance_nm"])
+    if why:
+        return why
+    if rules.get("enforce_airframes", True) and row["location"] != mission["origin"]["icao"]:
+        return f"{reg} is at {row['location']}, not {mission['origin']['icao']}. Pick an aircraft that's there or ferry one in."
+    return None
 
 
-def release_airframe(reg):
-    if not reg:
-        return
-    with C["db"]() as con:
+def airframe_has_booking(con, reg):
+    return con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
+                          AND json_extract(data, '$.airframe')=? LIMIT 1""", (reg,)).fetchone() is not None
+
+
+def claim_airframe(con, reg, aircraft, origin, status="Available"):
+    """Claim the prepared tail in the transaction that saves its new booking."""
+    if airframe_has_booking(con, reg):
+        return False
+    return con.execute("""UPDATE airframes SET status='Booked', updated=?
+                          WHERE reg=? AND type=? AND location=? AND status=?""",
+                       (time.time(), reg, aircraft, origin, status)).rowcount == 1
+
+
+def release_airframe(con, reg):
+    if reg and not airframe_has_booking(con, reg):
         con.execute("UPDATE airframes SET status='Available', updated=? WHERE reg=? AND status='Booked'", (time.time(), reg))
+
 
 
 def nearest_airport(lat, lon, within=5):

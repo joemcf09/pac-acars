@@ -85,9 +85,12 @@ def complete(con, r):
             out['cargo'] = con.execute("SELECT COUNT(*) FROM cargo_movements WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'", (r['id'],)).fetchone()[0]
         con.execute('DELETE FROM bookings WHERE pilot_id=?', (pilot,))
         out['booking_closed'] = True
-    moved = con.execute("""UPDATE airframes SET location=?, status=CASE WHEN status='Booked' THEN 'Available' ELSE status END,
-        last_flight=?, last_pilot=?, updated=? WHERE reg=? AND (location=? OR status='Booked')""", (arr, r['flight_number'], pilot, now, r['registration'], dep)).rowcount
-    out['aircraft_moved'] = bool(moved)
+    import va
+    if not va.airframe_has_booking(con, r['registration']):
+        moved = con.execute("""UPDATE airframes SET location=?, status=CASE WHEN status='Booked' THEN 'Available' ELSE status END,
+            last_flight=?, last_pilot=?, updated=? WHERE reg=? AND (location=? OR status='Booked')""",
+                            (arr, r['flight_number'], pilot, now, r['registration'], dep)).rowcount
+        out['aircraft_moved'] = bool(moved)
     out['pilot_moved'] = bool(con.execute("UPDATE pilots SET location=? WHERE id=? AND (location=? OR location IS NULL OR location='')", (arr, pilot, dep)).rowcount)
     return out
 
