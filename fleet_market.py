@@ -255,7 +255,7 @@ def tick(con, news, now=None):
         r = dict(r)
         company.post(con, "lease", -(r["lease_rate"] or 0), f"Monthly lease, {r['type']} {r['reg']}", r["reg"], None, now)
         con.execute("UPDATE airframes SET next_payment=? WHERE reg=?", ((r["next_payment"] or now) + 30 * 86400, r["reg"]))
-    for r in con.execute("SELECT reg,asset_id FROM airframes WHERE ownership='wet_lease' AND lease_until<=? AND status='Available'", (now,)).fetchall():
+    for r in con.execute("SELECT reg,asset_id,type FROM airframes WHERE ownership='wet_lease' AND lease_until<=? AND status='Available'", (now,)).fetchall():
         deleted = con.execute("""DELETE FROM airframes
             WHERE reg=? AND asset_id=? AND ownership='wet_lease' AND lease_until<=? AND status='Available' AND NOT EXISTS (
             SELECT 1 FROM bookings WHERE json_valid(data) AND json_extract(data,'$.airframe')=airframes.reg
