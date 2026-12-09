@@ -4780,49 +4780,51 @@ def finance():
     import datetime as _dt
     s = settings()
     start = float(s.get("starting_capital") or economics.DEFAULT_START_CAPITAL)
+    import company
+    staff = auth.is_staff()
     with db() as con:
-        rows = [dict(r) for r in con.execute(
-            "SELECT id, filed_at, flight_number, mission_title, category, aircraft, dep, arr, block_min, revenue, cost, profit, detail "
-            "FROM pireps WHERE demo=0 AND review_status='Accepted' AND revenue IS NOT NULL ORDER BY filed_at")]
+        con.execute("BEGIN")
+        rows = company.operating_rows(con)
+        shares = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share'").fetchone()[0]
+        base_pay = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind IN ('base_pay','role_stipend')").fetchone()[0]
+        ledger = company.ledger_total(con)
+        statements = company.statements(con, 6, operations=rows) if staff else []
     cash, timeline, by_type, by_route, by_cat, cost_split, months = start, [], {}, {}, {}, {}, {}
     for r in rows:
-        d = json.loads(r.pop("detail") or "{}")
-        cash += r["profit"]
+        costs = company.operating_cost_lines(r)
+        r.pop("cost_json")
+        cash += r["profit"] or 0
         timeline.append([r["filed_at"], round(cash)])
         bh = (r["block_min"] or 0) / 60
         for bucket, key in ((by_type, r["aircraft"]), (by_route, f"{r['dep']}-{r['arr']}"), (by_cat, r["category"] or "Other")):
             b = bucket.setdefault(key, {"flights": 0, "revenue": 0, "cost": 0, "profit": 0, "block_h": 0})
             b["flights"] += 1; b["revenue"] += r["revenue"]; b["cost"] += r["cost"]; b["profit"] += r["profit"]; b["block_h"] += bh
-        for k, v in ((d.get("economics") or {}).get("costs") or {}).items():
+        for k, v in costs.items():
             cost_split[k] = cost_split.get(k, 0) + v
         mo = _dt.datetime.fromtimestamp(r["filed_at"], _dt.timezone.utc).strftime("%Y-%m")
-        mb = months.setdefault(mo, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0})
+        mb = months.setdefault(mo, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0})
         mb["revenue"] += r["revenue"]; mb["cost"] += r["cost"]; mb["profit"] += r["profit"]; mb["flights"] += 1
-    with db() as con:
-        shares = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share'").fetchone()[0]
-        base_pay = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind IN ('base_pay','role_stipend')").fetchone()[0]
-        import company
-        ledger = company.ledger_total(con)
-        statements = company.statements(con, 6)
+        if r["source"] == "system":
+            mb["ferries"] += 1
+            mb["ferry_cost"] += r["cost"]
     cash -= shares
     cash -= base_pay                    # weekly pilot base pay and staff stipends come out of the treasury
     cash += ledger                      # aircraft purchases, leases, goodwill and other non-flight money
     this_month = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m")
     tot = {"revenue": sum(r["revenue"] for r in rows), "cost": sum(r["cost"] for r in rows), "profit": sum(r["profit"] for r in rows)}
     routes = sorted(({"route": k, **v} for k, v in by_route.items()), key=lambda x: -x["profit"])
-    import auth
-    if not auth.is_staff():
+    if not staff:
         # pilots see how the airline is doing and their own share of it; staff keep the full books
         pid = va.current_pilot_id()
         with db() as con:
             mine = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share' AND pilot_id=?", (pid,)).fetchone()[0]
             my_flights = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted'", (pid,)).fetchone()[0]
         return jsonify({"summary": True, "cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares),
-                        "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0}),
+                        "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
                         "timeline": timeline, "my_share": round(mine), "my_flights": my_flights,
                         "best_type": ({"aircraft": max(by_type.items(), key=lambda kv: kv[1]["profit"])[0]} if by_type else None)})
     return jsonify({"cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares), "fuel_price": float(s.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE),
-                    "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0}),
+                    "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
                     "months": [{"month": k, **v} for k, v in sorted(months.items())], "timeline": timeline,
                     "by_type": [{"aircraft": k, **v} for k, v in sorted(by_type.items(), key=lambda kv: -kv[1]["profit"])],
                     "by_category": [{"category": k, **v} for k, v in sorted(by_cat.items(), key=lambda kv: -kv[1]["profit"])],

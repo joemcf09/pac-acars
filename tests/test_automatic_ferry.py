@@ -39,7 +39,10 @@ def exercise(A):
             return {table: con.execute("SELECT COUNT(*) FROM " + table).fetchone()[0] for table in
                     ("pireps", "pirep_effects", "type_ratings", "cargo_shipments", "cargo_movements", "company_ledger")}
 
+    assert c.get("/api/airframes").status_code == 200  # settle normal fleet housekeeping before comparing cash
     original = isolated_counts()
+    company_cash = c.get("/api/finance").json["cash"]
+    market_cash = c.get("/api/staff/market").json["cash"]
     career = va.career(pilot)
     badges = va.badges(pilot)
     with patch.dict(A.FLEET["B738F"], range_nm=100):
@@ -107,6 +110,19 @@ def exercise(A):
     assert c.post(f"/api/staff/airframes/{tail}/rename", json={"to": "N738ZZ"}).status_code == 200
     assert c.get("/api/airframes/N738ZZ").json["flights"][0]["id"] == flight_id
     assert c.get(f"/api/system-flights/{flight_id}").json["registration"] == tail
+    finance = c.get("/api/finance").json
+    assert finance["cash"] == company_cash - estimate["cost"], (finance["cash"], company_cash, estimate["cost"], finance["company_ledger"])
+    assert c.get("/api/staff/market").json["cash"] == market_cash - estimate["cost"]
+    assert finance["by_type"][0]["cost"] == estimate["cost"]
+    statement = finance["statements"][0]
+    assert statement["ferries"] == 1 and statement["ferry_cost"] == estimate["cost"]
+    assert statement["operating_profit"] == -estimate["cost"]
+    assert finance["ledger"][0]["id"] == flight_id and finance["ledger"][0]["source"] == "system"
+    with A.db() as con:
+        metrics = A.system_flights.analytics(con, 0)
+        assert metrics["cost"] == metrics["average_cost"] == estimate["cost"]
+        assert metrics["by_airframe"][0]["label"] == "N738ZZ" and metrics["by_route"][0]["label"] == "KCVG–KMIA"
+        assert metrics["operations_pct"] == metrics["operating_expenses_pct"] == 100
 
 
 if __name__ == "__main__":

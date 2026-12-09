@@ -103,3 +103,29 @@ def estimate_reposition(code, airframe_type, distance_nm, settings):
                   routing_factor=1.05, navigation_distance="great_circle")
     return dict(distance_nm=distance_nm, modeled_nm=modeled_nm, block_min=block_min, flight_min=airborne_min,
                 fuel_used_lbs=fuel_lbs, cost=sum(costs.values()), costs=costs, inputs=inputs, method_version=1)
+
+
+def analytics(con, since):
+    """Operating counts and the attributable automatic ferry cost for a reporting window."""
+    out = dict(con.execute("""SELECT COUNT(*) AS ferries, COALESCE(SUM(cost),0) AS cost,
+        COALESCE(AVG(cost),0) AS average_cost, COALESCE(SUM(block_min),0) AS block_min,
+        COALESCE(SUM(flight_min),0) AS flight_min, COALESCE(SUM(cycles),0) AS cycles,
+        COALESCE(SUM(fuel_used_lbs),0) AS fuel_lbs FROM system_flights
+        WHERE status='Completed' AND completed_at>=?""", (since,)).fetchone())
+    all_ops = con.execute("""SELECT COUNT(*) AS flights, COALESCE(SUM(CASE WHEN revenue IS NOT NULL THEN cost END),0) AS cost
+        FROM flight_operations WHERE filed_at>=? AND (source='system' OR (demo=0 AND review_status='Accepted'))""", (since,)).fetchone()
+    out["operations"] = all_ops["flights"]
+    out["operations_pct"] = 100 * out["ferries"] / all_ops["flights"] if all_ops["flights"] else 0
+    out["operating_expenses_pct"] = 100 * out["cost"] / all_ops["cost"] if all_ops["cost"] else 0
+    out["by_airframe"] = [dict(r) for r in con.execute("""SELECT
+        COALESCE(a.reg, (SELECT registration FROM system_flights WHERE asset_id=s.asset_id
+                          ORDER BY completed_at DESC,id DESC LIMIT 1)) AS label,
+        s.asset_id, COUNT(*) AS ferries, SUM(s.cost) AS cost
+        FROM system_flights s LEFT JOIN airframes a ON a.asset_id=s.asset_id
+        WHERE s.status='Completed' AND s.completed_at>=?
+        GROUP BY s.asset_id ORDER BY cost DESC,label""", (since,))]
+    for name, expression in (("aircraft", "aircraft"), ("origin", "dep"), ("destination", "arr"), ("route", "dep || '–' || arr")):
+        out["by_" + name] = [dict(r) for r in con.execute(f"""SELECT {expression} AS label, COUNT(*) AS ferries, SUM(cost) AS cost
+            FROM system_flights WHERE status='Completed' AND completed_at>=?
+            GROUP BY label ORDER BY cost DESC,label""", (since,))]
+    return out

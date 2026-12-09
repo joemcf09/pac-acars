@@ -361,13 +361,13 @@ function renderFinance(f) {
     <div class="profile-bar"><h1>Finance</h1><span class="muted">How Pagani Air Cargo is doing</span></div>
     <div class="fin-hero">
       <div class="cash"><span>Company cash</span><b>${money(f.cash)}</b><span style="margin-top:4px">started with ${money(f.starting_capital)}</span></div>
-      <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} flights</span></div>
+      <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} operations${mth.ferries ? ` · ${mth.ferries} auto ferries` : ""}</span></div>
       <div><span>Profit all time</span><b class="${moneyCls(t.profit)}">${money(t.profit)}</b></div>
       <div><span>Shared with pilots</span><b>${money(f.profit_share_paid)}</b><span>5% of every flight's profit</span></div>
       <div><span>Your share so far</span><b class="pos-money">${money(f.my_share)}</b><span>from ${f.my_flights} accepted flight${f.my_flights === 1 ? "" : "s"}</span></div>
     </div>
     <div class="chart-box"><h3>Company cash</h3>${cashChart}</div>
-    <p class="muted" style="margin-top:14px">Every accepted flight earns the airline revenue and costs fuel, crew, handling and maintenance. You get 5% of each flight's profit on top of your pay, so efficient, on-time flying pays twice.${f.best_type ? ` PAC's most profitable type so far is the <b>${esc(S.fleet[f.best_type.aircraft]?.name || f.best_type.aircraft)}</b>.` : ""}</p>`;
+    <p class="muted" style="margin-top:14px">The airline pays for both cargo flights and company ferries. Automatic ferries earn zero revenue. You get 5% of each flight's profit on top of your pay, so efficient, on-time flying pays twice.${f.best_type ? ` PAC's most profitable type so far is the <b>${esc(S.fleet[f.best_type.aircraft]?.name || f.best_type.aircraft)}</b>.` : ""}</p>`;
     return;
   }
   const maxCost = Math.max(1, ...Object.values(f.cost_split));
@@ -378,7 +378,7 @@ function renderFinance(f) {
   <div class="profile-bar"><h1>Finance</h1><span class="muted">Jet fuel $${Number(f.fuel_price).toFixed(2)}/gal · change prices in Staff › Site and rules</span></div>
   <div class="fin-hero">
     <div class="cash"><span>Company cash</span><b>${money(f.cash)}</b><span style="margin-top:4px">started with ${money(f.starting_capital)}${f.profit_share_paid ? ` · ${money(f.profit_share_paid)} shared with pilots` : ""}</span></div>
-    <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} flights</span></div>
+    <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} operations${mth.ferries ? ` · ${mth.ferries} auto ferries` : ""}</span></div>
     <div><span>Revenue this month</span><b>${money(mth.revenue)}</b></div>
     <div><span>Profit all time</span><b class="${moneyCls(t.profit)}">${money(t.profit)}</b></div>
     <div><span>Revenue all time</span><b>${money(t.revenue)}</b><span>costs ${money(t.cost)}</span></div>
@@ -407,10 +407,10 @@ function renderFinance(f) {
   </div>
   <section class="panel" style="margin-top:24px"><h2>Ledger</h2>
     ${f.ledger.length ? `<div class="table-wrap" style="border:0"><table class="fin-table"><thead><tr><th>Date</th><th>Flight</th><th>Route</th><th>Type</th><th class="r">Revenue</th><th class="r">Costs</th><th class="r">Profit</th></tr></thead><tbody>
-      ${f.ledger.map(r => `<tr data-ledger="${r.id}" style="cursor:pointer"><td>${new Date(r.filed_at * 1000).toISOString().substr(0, 10)}</td><td><b>${esc(r.flight_number)}</b></td><td>${r.dep} – ${r.arr}</td><td>${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}</td>
+      ${f.ledger.map(r => `<tr data-ledger="${esc(r.id)}" data-source="${r.source}" style="cursor:pointer"><td>${new Date(r.filed_at * 1000).toISOString().substr(0, 10)}</td><td><b>${esc(r.flight_number)}</b>${r.source === "system" ? ' <span class="tag amber">AUTO FERRY</span>' : ""}</td><td>${r.dep} – ${r.arr}</td><td>${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}</td>
         <td class="r">${money(r.revenue, true)}</td><td class="r">${money(r.cost, true)}</td><td class="r ${moneyCls(r.profit)}"><b>${money(r.profit, true)}</b></td></tr>`).join("")}</tbody></table></div>`
       : `<p class="panel-sub" style="padding-bottom:16px">Every accepted PIREP appears here with its revenue and costs.</p>`}</section>`;
-  document.querySelectorAll("[data-ledger]").forEach(tr => tr.onclick = () => openDetail(tr.dataset.ledger));
+  document.querySelectorAll("[data-ledger]").forEach(tr => tr.onclick = () => tr.dataset.source === "system" ? openSystemFlight(tr.dataset.ledger) : openDetail(tr.dataset.ledger));
 }
 
 /* ================= Pilot license ================= */
