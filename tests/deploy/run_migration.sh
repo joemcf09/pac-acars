@@ -40,6 +40,9 @@ REL="$F1/releases/$(relstamp "$F1")"
 [ ! -f "$REL/data/bigpilot.bin" ] && [ ! -f "$REL/data/logbook.db" ] && [ ! -d "$REL/data/gallery" ] && ok "release does NOT contain bulk pilot data" || bad "bulk pilot data leaked into the release"
 [ -f "$F1/shared/data/bigpilot.bin" ] && [ -f "$F1/shared/data/logbook.db" ] && [ -f "$F1/shared/data/gallery/keep.txt" ] && [ -f "$F1/shared/data/flights/PAC0001.pkl" ] && ok "all pilot data is in shared/data" || bad "pilot data missing from shared/data"
 [ ! -f "$F1/shared/data/missions.json" ] && ok "reference JSON is not duplicated into shared/data" || bad "reference JSON leaked into shared/data"
+if [ ! -e "$F1/shared/data/cargo_demand.json" ] && cmp -s "$REPO/data/cargo_demand.json" "$F1/current/data/cargo_demand.json"; then
+  ok "cargo demand is copied intact into current/data and kept out of shared/data"
+else bad "cargo demand policy was misplaced or changed"; fi
 
 # ---- M2 ---------------------------------------------------------------------
 sect "M2 pilot-data copy is checksum-verified for completeness"
@@ -98,7 +101,7 @@ MIG_AVAIL=9000000 mig "$F4" bash "$MIG" --apply >"$ROOTS/m4b.log" 2>&1 && ok "mi
 for path in .git acars_client/build tools/__pycache__ .pytest_cache; do
   [ ! -e "$F4/current/$path" ] && ok "release excludes $path" || bad "release includes $path"
 done
-for path in app.py discord_bot.py deploy/update.sh deploy/pac-discord.service wb_data static/app.js 'static/downloads/pilot installer.exe'; do
+for path in app.py discord_bot.py deploy/update.sh deploy/pac-discord.service wb_data app_bundle.py static/app/01-core.js 'static/downloads/pilot installer.exe'; do
   [ -e "$F4/current/$path" ] && ok "release preserves $path" || bad "release missing $path"
 done
 
