@@ -318,9 +318,10 @@ async function confirmReposition(preselect, after) {
   if (!pick) return;
   try {
     const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase() } });
-    if (!confirm(`Ferry ${q.reg} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nRegular price: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}`)) return;
-    const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: { from: q.from, to: q.to, cost: q.cost, use_pass: q.use_pass } } });
-    toast(`${r.reg} is waiting for you at ${r.to}. ${money(r.cost)} spent.`);
+    const estimate = q.estimate;
+    if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
+    const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: q.token } });
+    toast(`${r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
     try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }
     await loadMe();
     if (after) after(); else if (S.shop) loadShop();

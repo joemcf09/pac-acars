@@ -1,10 +1,21 @@
 """The PAC shop: pilots spend their wallet earnings on patches, crew-badge frames, jumpseat passes, aircraft
 repositions and naming rights for an airframe. Every purchase is a wallet transaction of kind 'shop'."""
+from contextlib import closing
+import hashlib
 import json
+import math
+from pathlib import Path
 import re
+import sqlite3
 import time
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
+from itsdangerous import BadData, URLSafeSerializer
+from uuid import uuid4
+
+import conflict_zones
+import heavy_check
+import system_flights
 
 import va
 
@@ -307,43 +318,136 @@ def use_pass(con, pid):
     return cur.rowcount > 0
 
 
-def reposition_quote(reg, to, pid=None, con=None):
-    if con is None:
-        from contextlib import closing
-        with closing(_db()) as connection:
-            return reposition_quote(reg, to, pid, connection)
-    a = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
-    if not a: raise ValueError("That aircraft isn't in the PAC fleet.")
-    if a['location'] == to: raise ValueError(f"{reg} is already at {to}.")
-    if a['status'] != 'Available' or va.airframe_has_booking(con, reg):
+REPOSITION_QUOTE_SECONDS = 600
+QUOTE_CHANGED = "Your ferry quote has changed or expired. Request a new quote before paying."
+
+
+def _quote_signer():
+    return URLSafeSerializer(current_app.secret_key, salt="pac-aircraft-reposition-v1")
+
+
+def reposition_terms(con, reg, pid, now):
+    rules = va.C["settings"]()
+    if not rules.get("shop_enabled", True):
+        raise ValueError("The PAC shop is closed at the moment.")
+    if not rules.get("auto_ferry_enabled", True):
+        raise ValueError("Automatic aircraft repositioning is disabled.")
+    tail = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+    if not tail:
+        raise ValueError("That aircraft isn't in the PAC fleet.")
+    tail = dict(tail)
+    ac = va.C["FLEET"].get(tail["type"])
+    if not ac or ac.get("retired") or tail.get("ownership") == "wet_lease":
+        raise ValueError(f"{reg} is ineligible for company ferry operations.")
+    if tail["status"] != "Available" or va.airframe_has_booking(con, reg):
         raise ValueError(f"{reg} is not available to move.")
-    f,t=va.C['airport_obj'](a['location']),va.C['airport_obj'](to)
-    if not f or not t: raise ValueError('Unknown airport.')
-    nm=va.C['gc_distance_nm'](f['lat'],f['lon'],t['lat'],t['lon'])
-    regular=round(REPOSITION['base']+REPOSITION['per_nm']*nm)
-    use=bool(pid and owned(pid,con).get('ferry_discount_pass',0))
-    cost=round(regular*.75) if use else regular
-    return dict(reg=reg,type=a['type'], **{'from':a['location']},to=to,distance_nm=round(nm),regular_cost=regular,cost=cost,savings=regular-cost,use_pass=use)
+    if (tail["hours_since_check"] or 0) >= va.A_CHECK_HOURS or (tail["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS:
+        raise ValueError(f"{reg} has a maintenance check due.")
+    if con.execute("""SELECT 1 FROM maint WHERE reg=? AND status='open'
+                      AND (severity='grounding' OR due<?)""", (reg, now)).fetchone():
+        raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
+    if con.execute("""SELECT 1 FROM jobs WHERE status IN ('open','booked') AND json_valid(data)
+                      AND json_extract(data,'$.fixed_airframe')=?
+                      AND (status='booked' OR COALESCE(json_extract(data,'$.expires'),?)>=?)""",
+                   (reg, now, now)).fetchone():
+        raise ValueError(f"{reg} has an existing aircraft assignment.")
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='aog_cases'").fetchone():
+        if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
+            raise ValueError(f"{reg} has an open AOG case.")
+    destination = va.pilot_location(pid, con)
+    if tail["location"] == destination:
+        raise ValueError(f"{reg} is already at {destination}.")
+    origin = va.C["airport_obj"](tail["location"])
+    arrival = va.C["airport_obj"](destination)
+    if not origin or not arrival:
+        raise ValueError("Unknown airport.")
+    for field in ("range_nm", "min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs"):
+        value = ac.get(field)
+        if not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"The {tail['type']} lacks the performance data needed for an automatic ferry.")
+    for airport in (origin, arrival):
+        if (airport.get("rwy_ft") or 0) < ac["min_rwy_ft"]:
+            raise ValueError(f"{airport['icao']} has no known runway long enough for this aircraft.")
+    distance = va.C["gc_distance_nm"](origin["lat"], origin["lon"], arrival["lat"], arrival["lon"])
+    estimate = system_flights.estimate_reposition(tail["type"], ac, distance, rules)
+    if estimate["modeled_nm"] > ac["range_nm"]:
+        raise ValueError(f"This route exceeds the modeled single-leg range of the {tail['type']}.")
+    problem = heavy_check.dispatch_problem(tail, {"destination": arrival, "target_block_min": estimate["block_min"]},
+                                           va.C["FLEET"], va.C["airport_obj"], va.C["gc_distance_nm"])
+    if problem:
+        raise ValueError(problem)
+    movement = va.movement_projection(tail, destination, estimate["flight_min"], now)
+    regular = round(REPOSITION["base"] + REPOSITION["per_nm"] * distance)
+    use = bool(owned(pid, con).get("ferry_discount_pass", 0))
+    cost = round(regular * .75) if use else regular
+    terms = {"reg": reg, "type": tail["type"], "from": origin["icao"], "to": destination,
+             "distance_nm": round(distance), "regular_cost": regular, "cost": cost, "savings": regular - cost,
+             "use_pass": use, "estimate": estimate, "arrival_status": movement["status"], "arrival_note": movement["note"]}
+    zone_policy = {key: rules.get(key) for key in ("conflict_zones_enabled", "conflict_zone_overrides")}
+    return terms, tail, zone_policy, origin, arrival
+
+
+def _reposition_revision(terms, tail, zone_policy):
+    return hashlib.sha256(json.dumps([terms, tail["asset_id"], tail["updated"], zone_policy],
+                                     sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def reposition_quote(reg, pid):
+    now = time.time()
+    with closing(_db()) as con:
+        terms, tail, policy, origin, arrival = reposition_terms(con, reg, pid, now)
+    zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data")
+    if zone and zone["level"] == "restricted":
+        raise ValueError(zone["text"])
+    cautions = [item["name"] for item in zone["zones"]] if zone else []
+    return {**terms, "cautions": cautions, "token": _quote_signer().dumps({
+        "key": uuid4().hex, "reg": reg, "requester": pid, "issued": now, "cautions": cautions,
+        "revision": _reposition_revision(terms, tail, policy),
+    })}
 
 
 def reposition(pid, reg, expected=None):
-    if not _enabled(): raise ValueError('The PAC shop is closed at the moment.')
-    from contextlib import closing
+    token = expected.get("token") if isinstance(expected, dict) else expected
+    try:
+        quote = _quote_signer().loads(token)
+        if quote["reg"] != reg or quote["requester"] != pid:
+            raise ValueError(QUOTE_CHANGED)
+    except (BadData, TypeError, AttributeError, KeyError):
+        raise ValueError(QUOTE_CHANGED) from None
     with closing(_db()) as con, con:
-        con.execute('BEGIN IMMEDIATE')
-        to=va.pilot_location(pid, con)
-        q=reposition_quote(reg,to,pid,con)
-        if not isinstance(expected,dict) or any(expected.get(k)!=q[k] for k in ('from','to','cost','use_pass')):
-            raise ValueError('Your ferry quote has changed or expired. Please request a new quote before paying.')
-        note=f"PAC shop: {reg} ferried {q['from']} to {to} ({q['distance_nm']:,} nm)"
-        if q['use_pass']: note+=f" â€” ferry pass saved ${q['savings']}"
-        _charge(con,pid,q['cost'],note)
-        cur=con.execute("UPDATE airframes SET location=?,updated=?,stand=NULL WHERE reg=? AND status='Available' AND location=?",(to,time.time(),reg,q['from']))
-        if cur.rowcount!=1: raise ValueError('Aircraft is no longer available. No charge or pass was used.')
-        if q['use_pass']:
-            cur=con.execute("UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='ferry_discount_pass' AND qty>0",(pid,))
-            if cur.rowcount!=1: raise ValueError('Pass is no longer available. Please request a new quote.')
-    return {**q,'balance':va.balance(pid)}
+        con.execute("BEGIN IMMEDIATE")
+        done = con.execute("SELECT detail FROM system_flights WHERE request_key=? AND requester=?", (quote["key"], pid)).fetchone()
+        if done:
+            return json.loads(done["detail"])["receipt"]
+        now = time.time()
+        if not 0 <= now - quote["issued"] <= REPOSITION_QUOTE_SECONDS:
+            raise ValueError(QUOTE_CHANGED)
+        q, tail, policy, origin, arrival = reposition_terms(con, reg, pid, now)
+        if _reposition_revision(q, tail, policy) != quote["revision"]:
+            raise ValueError(QUOTE_CHANGED)
+        estimate = q["estimate"]
+        detail = {"costs": estimate["costs"], "assumptions": estimate["inputs"], "status_before": tail["status"],
+                  "hours_since_check_before": tail["hours_since_check"], "hours_since_heavy_before": tail["hours_since_heavy"],
+                  "status_after": q["arrival_status"], "cautions": quote["cautions"],
+                  "route": [[a["lat"], a["lon"]] for a in (origin, arrival)], "conflict_policy": policy}
+        flight_id, number = system_flights.insert(con, dict(
+            estimate, request_key=quote["key"], asset_id=tail["asset_id"], registration=reg, aircraft=q["type"],
+            operator=estimate["inputs"]["division"] or "PAC", requester=pid, dep=q["from"], arr=q["to"],
+            wallet_fee=q["cost"], wallet_discount=q["savings"], requested_at=quote["issued"], completed_at=now, detail=detail))
+        note = f"PAC shop: {reg} ferried {q['from']} to {q['to']} ({q['distance_nm']:,} nm)"
+        if q["use_pass"]:
+            note += f" · ferry pass saved USD {q['savings']}"
+        _charge(con, pid, q["cost"], note)
+        if q["use_pass"] and con.execute(
+                "UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='ferry_discount_pass' AND qty>0",
+                (pid,)).rowcount != 1:
+            raise ValueError(QUOTE_CHANGED)
+        detail["movement"] = va.apply_airframe_movement(con, tail, q["to"], estimate["flight_min"], number, now,
+                                                       system_flight_id=flight_id)
+        receipt = dict(q, flight_id=flight_id, flight_number=number, balance=va.balance(pid, con))
+        detail["receipt"] = receipt
+        con.execute("UPDATE system_flights SET detail=? WHERE id=?", (json.dumps(detail, allow_nan=False), flight_id))
+    return receipt
 
 
 def name_airframe(pid, reg, name):
@@ -408,7 +512,7 @@ def shop_wear():
 @bp.post("/api/shop/reposition/quote")
 def shop_reposition_quote():
     try:
-        return jsonify(reposition_quote(str((request.json or {}).get("reg") or "").upper(), va.pilot_location(), va.current_pilot_id()))
+        return jsonify(reposition_quote(str((request.json or {}).get("reg") or "").upper(), va.current_pilot_id()))
     except ValueError as e:
         return _err(e)
 
@@ -417,6 +521,10 @@ def shop_reposition_quote():
 def shop_reposition():
     try:
         return jsonify(reposition(va.current_pilot_id(), str((request.json or {}).get("reg") or "").upper(), (request.json or {}).get("quote")))
+    except sqlite3.OperationalError as e:
+        if "locked" in str(e).lower() or "busy" in str(e).lower():
+            return _err("The fleet is busy. Retry the same quote in a moment.", 503)
+        raise
     except ValueError as e:
         return _err(e)
 

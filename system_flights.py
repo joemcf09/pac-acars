@@ -70,3 +70,23 @@ def detail_record(row):
     flight["detail"] = json.loads(flight["detail"])
     flight["profit"] = flight["revenue"] - flight["cost"]
     return flight
+
+
+def estimate_reposition(code, airframe_type, distance_nm, settings):
+    """Estimate a zero-payload flight with PAC's existing performance and cost model."""
+    import economics
+
+    fuel_price = float(settings.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE)
+    multiplier = float(settings.get("auto_ferry_cost_multiplier", 1))
+    block_min = economics.planned_block(airframe_type, distance_nm)
+    airborne_min = block_min - 45
+    modeled_nm = airborne_min * max(250, airframe_type["cruise_ktas"]) / 60
+    fuel_lbs = economics.planned_fuel(airframe_type, block_min)
+    lines = economics.cost_lines(code, airframe_type, distance_nm, block_min, fuel_lbs, 0, fuel_price)
+    costs = {k: round(v * multiplier) for k, v in lines.items()}
+    inputs = {k: airframe_type.get(k) for k in ("cruise_ktas", "fuel_burn_pph", "range_nm", "min_rwy_ft", "mtow_lbs",
+                                               "maint_per_bh", "ownership_per_bh", "max_payload_lbs", "division")}
+    inputs.update(fuel_usd_per_gal=fuel_price, cost_multiplier=multiplier, block_allowance_min=45,
+                  routing_factor=1.05, navigation_distance="great_circle")
+    return dict(distance_nm=distance_nm, modeled_nm=modeled_nm, block_min=block_min, flight_min=airborne_min,
+                fuel_used_lbs=fuel_lbs, cost=sum(costs.values()), costs=costs, inputs=inputs, method_version=1)

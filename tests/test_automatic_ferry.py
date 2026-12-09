@@ -1,0 +1,112 @@
+"""Shop settlement, retries, aircraft limits, accounting snapshot and pilot isolation."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def exercise(A):
+    import shop
+    import va
+    import economics
+
+    pilot = "PAC0001"
+    tail = "N738PC"
+    c = A.app.test_client()
+    assert c.post("/api/auth/setup", json={"password": "Ferry-Regression-1"}).status_code == 200
+    va.set_location(pilot, "KMIA")
+    va.add_tx(pilot, "adjustment", 10_000, "Fixture funds")
+    with A.db() as con:
+        con.execute("""UPDATE airframes SET location='KCVG',status='Available',hours=25,cycles=8,hours_since_check=499,
+                       hours_since_heavy=1200,last_flight='PAC-HUMAN',last_pilot='PAC0002',stand='A1' WHERE reg=?""", (tail,))
+        con.execute("INSERT INTO shop_owned (pilot_id,item,qty,bought) VALUES (?,'ferry_discount_pass',1,1)", (pilot,))
+    balance = va.balance(pilot)
+
+    def quote():
+        return c.post("/api/shop/reposition/quote", json={"reg": tail})
+
+    def confirm(client, token):
+        return client.post("/api/shop/reposition", json={"reg": tail, "quote": token})
+
+    def isolated_counts():
+        with A.db() as con:
+            return {table: con.execute("SELECT COUNT(*) FROM " + table).fetchone()[0] for table in
+                    ("pireps", "pirep_effects", "type_ratings", "cargo_shipments", "cargo_movements", "company_ledger")}
+
+    original = isolated_counts()
+    career = va.career(pilot)
+    badges = va.badges(pilot)
+    with patch.dict(A.FLEET["B738F"], range_nm=100):
+        assert "single-leg range" in quote().json["error"]
+    va.set_location(pilot, "XXXX")
+    assert "Unknown airport" in quote().json["error"]
+    va.set_location(pilot, "KCVG")
+    assert "already at" in quote().json["error"]
+    va.set_location(pilot, "KMIA")
+    with A.db() as con:
+        con.execute("UPDATE airframes SET status='Damaged' WHERE reg=?", (tail,))
+    assert quote().status_code == 400
+    with A.db() as con:
+        con.execute("UPDATE airframes SET status='Available' WHERE reg=?", (tail,))
+    q = quote().json
+    estimate = q["estimate"]
+    assert q["arrival_status"] == "A-check due" and q["use_pass"]
+    expected = economics.cost_lines("B738F", A.FLEET["B738F"], estimate["distance_nm"],
+                                     estimate["block_min"], estimate["fuel_used_lbs"], 0, economics.DEFAULT_FUEL_PRICE)
+    assert estimate["cost"] == sum(round(v) for v in expected.values()) and not estimate["costs"]["handling"]
+    with patch.object(shop, "REPOSITION_QUOTE_SECONDS", 0):
+        assert confirm(c, q["token"]).status_code == 400
+    with patch.object(va, "apply_airframe_movement", side_effect=ValueError("Fixture failure")):
+        assert confirm(c, q["token"]).status_code == 400
+    assert va.balance(pilot) == balance and shop.owned(pilot)["ferry_discount_pass"] == 1
+    with A.db() as con:
+        assert not con.execute("SELECT 1 FROM system_flights").fetchone()
+
+    def submit(_):
+        client = A.app.test_client()
+        with client.session_transaction() as session:
+            session["pid"] = pilot
+        return confirm(client, q["token"])
+
+    with ThreadPoolExecutor(2) as pool:
+        one, two = pool.map(submit, range(2))
+    assert one.status_code == two.status_code == 200 and one.json == two.json
+    flight_id = one.json["flight_id"]
+    assert va.balance(pilot) == balance - q["cost"] and not shop.owned(pilot).get("ferry_discount_pass")
+    with A.db() as con:
+        legs = con.execute("SELECT * FROM system_flights").fetchall()
+        assert len(legs) == 1 and legs[0]["id"] == flight_id
+        ferry = dict(legs[0])
+        assert ferry["requester"] == pilot and ferry["cycles"] == 1 and ferry["revenue"] == ferry["payload_lbs"] == 0
+        assert ferry["cost"] == estimate["cost"] and ferry["flight_min"] < ferry["block_min"]
+        frame = con.execute("SELECT * FROM airframes WHERE reg=?", (tail,)).fetchone()
+        assert frame["status"] == "A-check due" and frame["location"] == "KMIA" and frame["stand"] is None
+        assert frame["hours"] == 25 + estimate["flight_min"] / 60 and frame["cycles"] == 9
+        assert frame["last_flight"] == "PAC-HUMAN" and frame["last_pilot"] == "PAC0002"
+        assert con.execute("SELECT pirep_id FROM maint WHERE system_flight_id=?", (flight_id,)).fetchone()[0] is None
+
+    assert va.career(pilot) == career and va.badges(pilot) == badges
+    assert c.post("/api/settings", json={"fuel_price_gal": 9}).status_code == 200
+    assert confirm(c, q["token"]).json == one.json
+    with A.db() as con:
+        stored = con.execute("SELECT detail,cost FROM system_flights WHERE id=?", (flight_id,)).fetchone()
+        assert json.loads(stored["detail"])["assumptions"]["fuel_usd_per_gal"] == economics.DEFAULT_FUEL_PRICE
+        assert stored["cost"] == estimate["cost"]
+    assert isolated_counts() == original
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+    with tempfile.TemporaryDirectory(prefix="pac-auto-ferry-") as data:
+        os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
+        shutil.copy2(ROOT / "data" / "runways.json", data)
+        import app
+
+        exercise(app)
+        print("Automatic ferry estimates, maintenance, rollback, retries and pilot isolation passed.")
