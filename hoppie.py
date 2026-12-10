@@ -101,7 +101,7 @@ def telex(d, paper, callsign, edno=1, now=None):
     return "\n".join(out).upper()
 
 
-def send(code, to, text, timeout=8, station=STATION):
+def send(code, to, text, timeout=15, station=STATION):
     """Sends a telex. Returns None when it went through, otherwise the reason."""
     import site_mode
     if site_mode.staging():
@@ -113,25 +113,67 @@ def send(code, to, text, timeout=8, station=STATION):
         with urllib.request.urlopen(urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"}), timeout=timeout) as r:
             reply = r.read().decode("utf-8", "replace").strip()
     except Exception:
-        return "Hoppie's ACARS can't be reached right now. Use the printed loadsheet."
-    if reply.lower().startswith("ok"):
+        return "Hoppie delivery unconfirmed (connection failure)."
+    if re.match(r"^ok(?:\s|$)", reply, re.I):
         return None
-    return "Hoppie refused the message: " + re.sub(r"[{}]", "", reply)[:120]
+    if re.match(r"^error(?:\s|$)", reply, re.I):
+        return _rejection(reply, code)
+    return "Hoppie delivery unconfirmed (unexpected response)."
+
+
+LOADSHEET_REQUESTS = frozenset({
+    "LOADSHEET", "REQ LOADSHEET", "REQUEST LOADSHEET",
+    "REQ LS", "LS", "REQ LOAD",
+})
 
 
 def is_request(text):
+    """Accept only complete commands, not acknowledgments or commentary."""
     t = re.sub(r"\s+", " ", str(text or "").upper()).strip()
-    return "LOADSHEET" in t or t in ("REQ LS", "LS", "REQ LOAD")
+    return t in LOADSHEET_REQUESTS
 
 
-def poll(code, timeout=8):
-    """New messages for PACLD as (from, type, text). Hoppie hands each message out once."""
-    body = urllib.parse.urlencode({"logon": code, "from": STATION, "to": "SERVER", "type": "poll"}).encode()
-    with urllib.request.urlopen(urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"}), timeout=timeout) as r:
-        reply = r.read().decode("utf-8", "replace")
-    if not reply.lower().startswith("ok"):
+def _rejection(reply, code):
+    # Never expose a logon code in a diagnostic or persisted status.
+    safe = re.sub(re.escape(code), "[redacted]", reply, flags=re.I) if code else reply
+    return "Hoppie refused: " + re.sub(r"[\x00-\x1f\x7f{}]", " ", safe)[:120]
+
+
+class PollError(RuntimeError):
+    """The mailbox was not successfully polled."""
+
+
+def parse_poll(reply, code=""):
+    """Distinguish a valid empty mailbox from rejection or malformed data."""
+    reply = reply.strip()
+    if not re.match(r"^ok(?:\s|$|\{)", reply, re.I):
+        if re.match(r"^error(?:\s|$)", reply, re.I):
+            raise PollError(_rejection(reply, code))
+        raise PollError("Unexpected Hoppie poll response")
+    rest = reply[2:].strip()
+    messages = []
+    pattern = re.compile(r"\{([A-Za-z0-9_-]+)\s+(\w+)\s+\{(.*?)\}\}", re.S)
+    while rest:
+        match = pattern.match(rest)
+        if not match:
+            raise PollError("Malformed Hoppie poll response; batch may need review")
+        messages.append((match[1].upper(), match[2].lower(), match[3]))
+        rest = rest[match.end():].strip()
+    return messages
+
+
+def poll(code, timeout=15):
+    """New PACLD messages as (from, type, text); errors raise PollError."""
+    import site_mode
+    if site_mode.staging() or not code:
         return []
-    return [(m.group(1), m.group(2).lower(), m.group(3)) for m in re.finditer(r"\{(\S+)\s+(\w+)\s+\{(.*?)\}\}", reply, re.S)]
+    body = urllib.parse.urlencode({"logon": code, "from": STATION, "to": "SERVER", "type": "poll"}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"}), timeout=timeout) as r:
+            reply = r.read().decode("utf-8", "replace")
+    except Exception:
+        raise PollError("Hoppie poll connection failed") from None
+    return parse_poll(reply, code)
 
 
 OPS = "PACOPS"
