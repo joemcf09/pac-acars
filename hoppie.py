@@ -6,6 +6,8 @@ PAC's own logon code lives in data/hoppie_logon (or the PAC_HOPPIE_LOGON environ
 server. If Hoppie can't be reached, nothing else is affected: the PDF loadsheet works as always."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+import errno
 import os
 import re
 import tempfile
@@ -19,6 +21,34 @@ URL = "https://www.hoppie.nl/acars/system/connect.html"
 TIMEOUT = 15
 MAX_REPLY_BYTES = 64 * 1024
 UNCONFIRMED = "Hoppie delivery unconfirmed"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+@contextmanager
+def station_lock(data_dir):
+    """One PACLD poller at a time for processes sharing the PAC data directory."""
+    with open(os.path.join(str(data_dir), "hoppie-poll.lock"), "a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
+            yield False
+        else:
+            yield True
 
 
 def _file(data_dir):
@@ -111,7 +141,7 @@ def telex(d, paper, callsign, edno=1, now=None):
 def _request(code, station, to, kind, packet, timeout):
     body = urllib.parse.urlencode({"logon": code, "from": station, "to": to, "type": kind, "packet": packet}).encode()
     req = urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as response:
+    with _OPENER.open(req, timeout=timeout) as response:
         raw = response.read(MAX_REPLY_BYTES + 1)
     return raw[:MAX_REPLY_BYTES].decode("utf-8", "replace").strip(), len(raw) > MAX_REPLY_BYTES
 
@@ -173,7 +203,7 @@ def _rejection(reply):
     lowered = reply.lower()
     if "callsign already in use" in lowered:
         return "Hoppie refused: callsign already in use."
-    if any(term in lowered for term in ("logon", "password", "credential")):
+    if any(term in lowered for term in ("logon", "password", "credential", "authentication failed", "not authorized")):
         return "Hoppie refused: logon rejected."
     return "Hoppie refused the request."
 
