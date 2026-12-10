@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 STATION = "PACLD"
 URL = "https://www.hoppie.nl/acars/system/connect.html"
+TIMEOUT = 15
+MAX_REPLY_BYTES = 64 * 1024
+UNCONFIRMED = "Hoppie delivery unconfirmed"
 
 
 def _file(data_dir):
@@ -44,12 +49,14 @@ def save_logon(data_dir, code):
         except OSError:
             pass
         return
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(code)
+    fd, staged = tempfile.mkstemp(prefix=".hoppie-logon-", dir=data_dir)
     try:
-        os.chmod(p, 0o600)
-    except OSError:
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(code)
+        os.replace(staged, p)
+    finally:
+        if os.path.exists(staged):
+            os.unlink(staged)
 
 
 def _n(v):
@@ -101,24 +108,52 @@ def telex(d, paper, callsign, edno=1, now=None):
     return "\n".join(out).upper()
 
 
-def send(code, to, text, timeout=15, station=STATION):
-    """Sends a telex. Returns None when it went through, otherwise the reason."""
+def _request(code, station, to, kind, packet, timeout):
+    body = urllib.parse.urlencode({"logon": code, "from": station, "to": to, "type": kind, "packet": packet}).encode()
+    req = urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        raw = response.read(MAX_REPLY_BYTES + 1)
+    return raw[:MAX_REPLY_BYTES].decode("utf-8", "replace").strip(), len(raw) > MAX_REPLY_BYTES
+
+
+def send(code, to, text, timeout=TIMEOUT, station=STATION):
+    """Submit a telex. None means relay acceptance, with peer receipt unknown."""
     import site_mode
     if site_mode.staging():
         return site_mode.NOTE
     if not code:
         return "PAC's Hoppie logon code isn't set up yet."
-    body = urllib.parse.urlencode({"logon": code, "from": station, "to": to.upper(), "type": "telex", "packet": text}).encode()
+    to = to.upper()
+    if not valid_callsign(to):
+        return "Invalid Hoppie recipient."
     try:
-        with urllib.request.urlopen(urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"}), timeout=timeout) as r:
-            reply = r.read().decode("utf-8", "replace").strip()
+        reply, truncated = _request(code, station, to, "telex", text, timeout)
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == 401:
+            return "Hoppie refused: logon rejected."
+        return f"{UNCONFIRMED} (HTTP {error.code})."
     except Exception:
-        return "Hoppie delivery unconfirmed (connection failure)."
-    if re.match(r"^ok(?:\s|$)", reply, re.I):
-        return None
-    if re.match(r"^error(?:\s|$)", reply, re.I):
-        return _rejection(reply, code)
-    return "Hoppie delivery unconfirmed (unexpected response)."
+        return f"{UNCONFIRMED} (connection failure)."
+    if not truncated and re.match(r"^ok(?:\s|$|\{)", reply, re.I):
+        rest = reply[2:].strip()
+        if not rest or (rest.startswith("{") and brace_end(rest, 0) == len(rest) - 1):
+            return None
+    if re.match(r"^error(?:\s|$|\{)", reply, re.I):
+        return _rejection(reply)
+    return f"{UNCONFIRMED} (unexpected response)."
+
+
+def valid_callsign(text):
+    return bool(re.fullmatch(r"[A-Z0-9]{1,8}", text))
+
+
+def delivery_status(reason):
+    if reason is None:
+        return "sent"
+    if reason.startswith(UNCONFIRMED):
+        return "unconfirmed"
+    return "failed"
 
 
 LOADSHEET_REQUESTS = frozenset({
@@ -133,47 +168,83 @@ def is_request(text):
     return t in LOADSHEET_REQUESTS
 
 
-def _rejection(reply, code):
-    # Never expose a logon code in a diagnostic or persisted status.
-    safe = re.sub(re.escape(code), "[redacted]", reply, flags=re.I) if code else reply
-    return "Hoppie refused: " + re.sub(r"[\x00-\x1f\x7f{}]", " ", safe)[:120]
+def _rejection(reply):
+    # Relay diagnostics can echo credentials. Return only local, fixed messages.
+    lowered = reply.lower()
+    if "callsign already in use" in lowered:
+        return "Hoppie refused: callsign already in use."
+    if any(term in lowered for term in ("logon", "password", "credential")):
+        return "Hoppie refused: logon rejected."
+    return "Hoppie refused the request."
 
 
 class PollError(RuntimeError):
-    """The mailbox was not successfully polled."""
+    """A failed or partial poll, with any independently framed messages."""
+
+    def __init__(self, reason, messages=()):
+        super().__init__(reason)
+        self.messages = messages
 
 
-def parse_poll(reply, code=""):
-    """Distinguish a valid empty mailbox from rejection or malformed data."""
+def brace_end(text, start):
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return None
+
+
+def parse_poll(reply, *, truncated=False):
+    """Recover complete top-level records without interpreting a packet as another envelope."""
     reply = reply.strip()
     if not re.match(r"^ok(?:\s|$|\{)", reply, re.I):
-        if re.match(r"^error(?:\s|$)", reply, re.I):
-            raise PollError(_rejection(reply, code))
+        if re.match(r"^error(?:\s|$|\{)", reply, re.I):
+            raise PollError(_rejection(reply))
         raise PollError("Unexpected Hoppie poll response")
-    rest = reply[2:].strip()
     messages = []
-    pattern = re.compile(r"\{([A-Za-z0-9_-]+)\s+(\w+)\s+\{(.*?)\}\}", re.S)
-    while rest:
-        match = pattern.match(rest)
-        if not match:
-            raise PollError("Malformed Hoppie poll response; batch may need review")
-        messages.append((match[1].upper(), match[2].lower(), match[3]))
-        rest = rest[match.end():].strip()
+    header = re.compile(r"\{([A-Za-z0-9_-]{1,32})\s+([A-Za-z0-9_-]{1,24})\s+\{")
+    pos, malformed = 2, False
+    while pos < len(reply):
+        start = reply.find("{", pos)
+        if start == -1:
+            malformed |= bool(reply[pos:].strip())
+            break
+        malformed |= bool(reply[pos:start].strip())
+        end = brace_end(reply, start)
+        if end is None:
+            malformed = True
+            break  # Without outer framing, subsequent text could be part of the packet.
+        match = header.match(reply, start, end)
+        packet_end = brace_end(reply, match.end() - 1) if match else None
+        if packet_end is not None and packet_end < end and not reply[packet_end + 1:end].strip():
+            messages.append((match[1].upper(), match[2].lower(), reply[match.end():packet_end]))
+        else:
+            malformed = True
+        pos = end + 1
+    if malformed or truncated:
+        reason = "Hoppie poll response exceeded the size limit" if truncated else "Malformed Hoppie poll response"
+        raise PollError(reason, messages)
     return messages
 
 
-def poll(code, timeout=15):
+def poll(code, timeout=TIMEOUT):
     """New PACLD messages as (from, type, text); errors raise PollError."""
     import site_mode
     if site_mode.staging() or not code:
         return []
-    body = urllib.parse.urlencode({"logon": code, "from": STATION, "to": "SERVER", "type": "poll"}).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"}), timeout=timeout) as r:
-            reply = r.read().decode("utf-8", "replace")
+        reply, truncated = _request(code, STATION, "SERVER", "poll", "", timeout)
+    except urllib.error.HTTPError as error:
+        error.close()
+        reason = "Hoppie refused: logon rejected." if error.code == 401 else f"Hoppie poll failed (HTTP {error.code})"
+        raise PollError(reason) from None
     except Exception:
         raise PollError("Hoppie poll connection failed") from None
-    return parse_poll(reply, code)
+    return parse_poll(reply, truncated=truncated)
 
 
 OPS = "PACOPS"
