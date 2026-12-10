@@ -98,12 +98,12 @@ def telex(d, paper, callsign, edno=1, now=None):
     now = now or time.time()
     ls, lim = paper.get("loadsheet") or {}, paper.get("limits") or {}
     m = d.get("mission") or {}
-    dep = (m.get("origin") or {}).get("icao") or d.get("dep") or ""
-    arr = (m.get("destination") or {}).get("icao") or d.get("arr") or ""
+    dep = (d.get("origin") or m.get("origin") or {}).get("icao") or d.get("dep") or ""
+    arr = (d.get("destination") or m.get("destination") or {}).get("icao") or d.get("arr") or ""
     t = time.gmtime(now)
     lines = [f"LOADSHEET FINAL {time.strftime('%H%MZ', t)}", f"EDNO {edno}",
              f"{callsign}/{time.strftime('%d%b', t).upper()} {dep} {arr}",
-             f"{d.get('aircraft') or ''} {d.get('tail') or ''}  CREW {ls.get('crew') or '-'}",
+             f"{d.get('icao') or d.get('aircraft') or ''} {d.get('tail') or ''}  CREW {ls.get('crew') or '-'}",
              f"ZFW {_n(ls.get('zfw')):>7}  MAX {_n(lim.get('mzfw'))}",
              f"TOF {_n(ls.get('tof')):>7}",
              f"TOW {_n(ls.get('tow')):>7}  MAX {_n(lim.get('mtow'))}",

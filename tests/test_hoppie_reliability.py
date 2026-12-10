@@ -172,7 +172,7 @@ class StationTests(unittest.TestCase):
 
     def test_whitelist_dedup_and_later_request(self):
         A = self.app
-        self.booking()
+        self.booking(airframe="N123PC")
         req = ("PGI1022", "telex", "REQ LS")
         self.batch(req, req, ("PGI1022", "telex", "LOADSHEET RECEIVED"), ("PGI1022", "progress", "REQ LS"))
         self.drain()
@@ -180,7 +180,8 @@ class StationTests(unittest.TestCase):
         self.assertEqual(self.send.call_count, 1)
         message = self.send.call_args.args[2]
         self.assertIn("LOADSHEET FINAL", message)
-        self.assertIn("PGI1022/", message)
+        self.assertRegex(message, r"PGI1022/[0-9]{2}[A-Z]{3} KCVG KCLT")
+        self.assertIn("B733 N123PC", message)
         self.assertTrue(all(len(line) <= 24 for line in message.splitlines()))
         self.assertEqual(A.load_booking("PAC0001")["uplinks"][-1]["hoppie"], "sent")
         self.batch(req)
@@ -214,6 +215,29 @@ class StationTests(unittest.TestCase):
         self.send.assert_called_once()
         self.assertIn("NO PAC FLIGHT FOUND", self.send.call_args.args[2])
         self.assertNotIn("LOADSHEET FINAL", self.send.call_args.args[2])
+
+    def test_overlapping_automatic_loadsheet_jobs_issue_one_startup_edition(self):
+        A = self.app
+        self.prefs()
+        b = self.booking()
+        workers = []
+
+        class DeferredThread(InlineThread):
+            def start(self):
+                workers.append(self.target)
+
+        with patch.object(A.threading, "Thread", DeferredThread):
+            A.hoppie_auto_send(b, "PAC0001")
+            A.hoppie_auto_send(b, "PAC0001")
+        self.assertEqual(len(workers), 2)
+        for job in workers:
+            job()
+        self.send.assert_called_once()
+        self.assertEqual(A.load_booking("PAC0001")["hoppie_edno"], 1)
+        with patch.object(A.threading, "Thread", InlineThread):
+            A.hoppie_auto_send(A.load_booking("PAC0001"), "PAC0001")
+        self.assertEqual(self.send.call_count, 2)
+        self.assertEqual(A.load_booking("PAC0001")["hoppie_edno"], 2)
 
     def test_missing_release_later_booking_cancellation_and_replacement(self):
         A = self.app

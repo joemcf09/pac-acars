@@ -2745,7 +2745,7 @@ def _store_uplink_result(con, pid, booking_key, uplink_id, why, *, edno=None, ev
     _save_booking_activity(con, pid, booking)
 
 
-def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, station_code=None, automatic=False):
+def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, station_code=None, after_edition=None):
     """Prepare outside the write lock, issue the current edition, then hand it to the relay."""
     pid = pid or va.current_pilot_id()
     d = booking["dispatch"]
@@ -2766,7 +2766,10 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, s
         if receipt and (time.time() - receipt["received_at"] > HOPPIE_REQUEST_AGE
                         or _hoppie_booking_index(con).get(cs) != [(pid, key, True)]):
             raise BookingConflict("The Hoppie request or callsign assignment changed.")
-        edno = int(booking.get("hoppie_edno") or 0) + 1
+        last_edition = int(booking.get("hoppie_edno") or 0)
+        if after_edition is not None and last_edition != after_edition:
+            raise BookingConflict("A newer loadsheet edition has already been issued.")
+        edno = last_edition + 1
         text = hoppie.telex(d, paper, cs, edno)
         booking["hoppie_edno"] = edno
         if send_hoppie:
@@ -2790,7 +2793,7 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, s
                         raise BookingConflict("Callsign already associated with another booking")
                     if receipt and matches != [(pid, key, True)]:
                         raise BookingConflict("Callsign changed before transmission")
-                    if automatic:
+                    if after_edition is not None:
                         _, prefs = _pilot_prefs(pid, con)
                         if not prefs.get("hoppie_auto") or _hoppie_callsign(current, prefs) != cs:
                             raise BookingConflict("Hoppie preferences changed before transmission")
@@ -3021,13 +3024,16 @@ def hoppie_auto_send(booking, pid=None):
     on, cs = hoppie_auto_pref(pid)
     hop = bool(on and hoppie.logon(DATA))
     cs = re.sub(r"[^A-Z0-9]", "", (cs or atc_callsign(booking)).upper())[:8]
+    after_edition = int(booking.get("hoppie_edno") or 0)
     def go():
         try:
             b = load_booking(pid)
             if b and b.get("requested_at") == booking.get("requested_at") and b.get("dispatch"):
-                why, _, _ = uplink_loadsheet(b, cs, pid, send_hoppie=hop, automatic=True)
+                why, _, _ = uplink_loadsheet(b, cs, pid, send_hoppie=hop, after_edition=after_edition)
                 if why:
                     print("hoppie auto:", why)
+        except BookingConflict:
+            pass  # A new release or a competing startup task superseded this job.
         except Exception as exc:
             print("hoppie auto:", type(exc).__name__)
     threading.Thread(target=go, daemon=True).start()
