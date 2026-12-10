@@ -2775,6 +2775,10 @@ def _hoppie_claim():
     with db() as con:
         _hoppie_inbox_init(con)
         con.execute("BEGIN IMMEDIATE")
+        con.execute(
+            "UPDATE hoppie_inbox SET status='review', detail='Interrupted processing; delivery unknown', updated_at=? "
+            "WHERE status='processing' AND updated_at<?", (time.time(), time.time() - 300),
+        )
         row = con.execute(
             "SELECT * FROM hoppie_inbox WHERE status='pending' ORDER BY id LIMIT 1"
         ).fetchone()
@@ -2825,6 +2829,10 @@ def _hoppie_process_receipt(code, message):
     pid, booking = matches[0]
     if float(booking["requested_at"]) > message["received_at"]:
         return "review", "Booking created after receipt"
+    # Recheck immediately before the send; do not use a replaced release.
+    current = _hoppie_booking_matches(frm)
+    if len(current) != 1 or current[0][0] != pid or current[0][1].saved_data != booking.saved_data:
+        return "review", "Booking changed during request processing"
     why, _, _ = hoppie_send_loadsheet(booking, frm, pid)
     return ("review", why) if why else ("done", None)
 
