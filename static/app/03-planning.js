@@ -233,7 +233,7 @@ function panePlan(m) {
       <li data-n="1" class="${step > 1 ? "done" : "current"}">
         <h3>Generate the plan in SimBrief</h3>
         <p class="muted" style="font-size:13px;margin:0 0 8px">Filled in for you: ${esc(S.fleet[m.charter ? m.aircraft[0] : S.aircraft]?.name || "")}${S.airframe && !m.contract ? ` (${esc(S.airframe)})` : ""}, route, callsign and <span id="sbCargo">${ls && !ls.ferry ? `<b>${fmt(ls.totals.weight_lbs)} lb</b> of cargo from your load sheet` : "the cargo weight"}</span>.</p>
-        <div class="sb-extra"><label for="sbExtra">Extra fuel <small>(lb, your call)</small></label>
+        <div class="sb-extra"><label for="sbExtra">Discretionary fuel <small>(lb, captain's call)</small></label>
           <input id="sbExtra" type="number" min="0" max="${Math.round((S.fleet[m.charter ? m.aircraft[0] : S.aircraft]?.mtow_lbs || 400000) * 0.2)}" step="500" inputmode="numeric" value="${S.extraFuel || ""}" placeholder="0">
           <small class="muted">On top of SimBrief's trip, contingency, alternate and reserve. Carrying extra is never penalized; PAC only pays for fuel you burn.</small></div>
         ${simPicker(m.charter ? m.aircraft[0] : S.aircraft)}
