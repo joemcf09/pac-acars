@@ -173,19 +173,47 @@ def _month(t):
     return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m")
 
 
-def statements(con, months=6):
+OPERATING_SCOPE = "(source='system' OR (demo=0 AND review_status='Accepted' AND revenue IS NOT NULL))"
+
+
+def operating_rows(con):
+    return [dict(r) for r in con.execute(f"""SELECT id,source,filed_at,flight_number,mission_title,category,aircraft,
+        dep,arr,block_min,revenue,COALESCE(cost,0) AS cost,
+        COALESCE(profit,revenue-COALESCE(cost,0)) AS profit,
+        CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
+            ELSE json_extract(detail,'$.economics.costs') END END AS cost_json
+        FROM flight_operations WHERE {OPERATING_SCOPE} ORDER BY filed_at,id""")]
+
+
+def operating_profit(con):
+    return con.execute(f"SELECT COALESCE(SUM(COALESCE(profit,revenue-COALESCE(cost,0))),0) FROM flight_operations WHERE {OPERATING_SCOPE}").fetchone()[0]
+
+
+def operating_cost_lines(row):
+    breakdown = json.loads(row["cost_json"] or "{}")
+    costs = {key: value for key, value in breakdown.items()
+             if type(value) in (int, float)} if isinstance(breakdown, dict) else {}
+    difference = round((row["cost"] or 0) - sum(costs.values()), 2)
+    if difference:
+        costs["other"] = costs.get("other", 0) + difference
+    return costs
+
+
+def statements(con, months=6, *, operations=None):
     """The monthly profit and loss statement for the last `months` months, newest first."""
     migrate(con)
     out = {}
     def m(key):
-        return out.setdefault(key, {"month": key, "revenue": 0.0, "flights": 0, "operating": {}, "people": {}, "other": {}})
-    for r in con.execute("""SELECT filed_at, revenue, cost, detail FROM pireps WHERE demo=0 AND review_status='Accepted'
-            AND revenue IS NOT NULL"""):
-        s = m(_month(r[0])); s["revenue"] += r[1] or 0; s["flights"] += 1
-        costs = ((json.loads(r[3] or "{}").get("economics") or {}).get("costs") or {})
-        if not costs and r[2]:
-            costs = {"other": r[2]}
-        for k, v in costs.items():
+        return out.setdefault(key, {"month": key, "revenue": 0.0, "flights": 0, "ferries": 0, "ferry_cost": 0,
+                                    "operating": {}, "people": {}, "other": {}})
+    for row in operating_rows(con) if operations is None else operations:
+        s = m(_month(row["filed_at"]))
+        s["revenue"] += row["revenue"] or 0
+        s["flights"] += 1
+        if row["source"] == "system":
+            s["ferries"] += 1
+            s["ferry_cost"] += row["cost"]
+        for k, v in operating_cost_lines(row).items():
             lbl = COST_LINE.get(k, k.replace("_", " ").capitalize())
             s["operating"][lbl] = s["operating"].get(lbl, 0) + v
     for r in con.execute("SELECT time, kind, amount FROM wallet WHERE kind IN ('per_diem','profit_share','campaign','base_pay','role_stipend')"):

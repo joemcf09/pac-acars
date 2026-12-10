@@ -95,8 +95,11 @@ def book(va, spec, ofp=None, context=None):
         pilot=con.execute('SELECT location FROM pilots WHERE id=?',(pid,)).fetchone()
         if not pilot:raise ValueError('Your pilot record is unavailable.')
         if t['mode']=='fleet':
-            used=con.execute("UPDATE airframes SET status='Booked',updated=? WHERE reg=? AND type=? AND location=? AND status='Available'",(time.time(),t['reg'],ac,t['origin'])).rowcount
-            if used!=1:raise ValueError('Another pilot has taken this aircraft. Refresh and choose another.')
+            if not va.claim_airframe(con, t['reg'], ac, t['origin']):
+                raise ValueError('Another pilot has taken this aircraft. Refresh and choose another.')
+            booking['asset_id'] = con.execute('SELECT asset_id FROM airframes WHERE reg=?', (t['reg'],)).fetchone()[0]
+            if va.blocking_airframe_writeup(con, booking['asset_id']):
+                raise ValueError('That aircraft has a grounding or overdue maintenance item.')
             if pilot['location']!=t['origin']:
                 va.add_tx(pid,'training_travel',0,f'Company checkride travel: {pilot["location"]} to {t["origin"]}',None,con)
                 con.execute('UPDATE pilots SET location=? WHERE id=?',(t['origin'],pid))

@@ -11,6 +11,7 @@ function plTable(m) {
   return `<table class="fin-table pl-table"><tbody>
     <tr class="pl-h"><td>Freight revenue <span class="muted">(${m.flights} flights)</span></td><td class="r"><b>${money(m.revenue)}</b></td></tr>
     <tr class="pl-h"><td>Operating costs</td><td class="r">${money(-sum(m.operating))}</td></tr>${line(m.operating, -1)}
+    ${m.ferries ? `<tr><td class="muted">${m.ferries} automatic ferries included in operating costs</td><td class="r muted">${money(m.ferry_cost)}</td></tr>` : ""}
     <tr class="pl-t"><td>Operating profit</td><td class="r ${moneyCls(m.operating_profit)}"><b>${money(m.operating_profit)}</b></td></tr>
     ${Object.keys(m.people).length ? `<tr class="pl-h"><td>Paid to pilots</td><td class="r">${money(-sum(m.people))}</td></tr>${line(m.people, -1)}` : ""}
     ${Object.keys(m.other).length ? `<tr class="pl-h"><td>Fleet and company</td><td class="r">${money(sum(m.other))}</td></tr>${line(m.other, 1)}` : ""}

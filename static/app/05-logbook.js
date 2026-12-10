@@ -55,9 +55,9 @@ function showReveal(u) {
 }
 
 /* ================= Airframe pages ================= */
-async function openAirframe(reg) {
+async function openAirframe(reg, page = 1) {
   try {
-    const h = await api("/api/airframes/" + encodeURIComponent(reg)), a = h.airframe, ac = S.fleet[a.type] || {};
+    const h = await api("/api/airframes/" + encodeURIComponent(reg) + "?page=" + page), a = h.airframe, ac = S.fleet[a.type] || {}, t = h.totals;
     $("#detailTitle").textContent = `${a.reg}${a.name ? ` “${a.name}”` : ""} · ${ac.name || a.type}`;
     $("#detailBody").innerHTML = `
       <div class="landing-wrap" style="grid-template-columns:minmax(220px,340px) minmax(0,1fr)">
@@ -67,9 +67,14 @@ async function openAirframe(reg) {
           <div><span>Hours / cycles</span><b>${esch(a.hours || 0)} / ${a.cycles || 0}</b></div>
           <div><span>A-check due in</span><b>${esch(Math.max(0, a.check_due_in))} h</b></div>
           <div><span>C-check due in</span><b>${a.heavy_due_in == null ? "–" : esch(Math.max(0, a.heavy_due_in)) + " h"}</b></div>
-          <div><span>Flights</span><b>${h.flights.length}</b></div>
-          <div><span>Profit earned</span><b class="${moneyCls(h.profit)}">${money(h.profit)}</b></div>
-          <div><span>Last flown by</span><b>${esc(h.flights[h.flights.length - 1]?.pilot || "–")}</b><small>${esc(a.last_flight || "")}</small></div>
+          <div><span>Recorded operations</span><b>${t.operations}</b><small>${t.human} human · ${t.automatic} auto ferry · ${t.human_ferry} pilot ferry${t.pending || t.rejected ? ` · ${t.pending} pending · ${t.rejected} rejected` : ""}</small></div>
+          <div><span>Recognized operating result</span><b class="${moneyCls(h.profit)}">${money(h.profit)}</b><small>${money(t.revenue || 0)} revenue · ${money(t.cost || 0)} costs</small></div>
+          <div><span>Flights by revenue</span><b>${t.revenue_flights} revenue · ${t.non_revenue_flights} non-revenue</b></div>
+          <div><span>Last flown by</span><b>${esc(h.last_human?.pilot || a.last_pilot || "–")}</b><small>${esc(h.last_human?.flight_number || a.last_flight || "")}</small></div>
+          <div><span>Last recorded movement</span><b>${esc(h.latest?.flight_number || "–")}</b><small>${h.latest ? esc(h.latest.dep + " → " + h.latest.arr) : ""}</small></div>
+          <div><span>Recorded utilization</span><b>${hm(t.flight_min)} airborne · ${hm(t.block_min)} block</b><small>Airframe counters may include hours and cycles from before these records.</small></div>
+          <div><span>Fuel from records</span><b>${t.human_fuel_lbs == null ? "–" : fmt(Math.round(t.human_fuel_lbs)) + " lb"}</b><small>${fmt(Math.round(t.ferry_fuel_lbs || 0))} lb estimated ferry fuel</small></div>
+          <div><span>Automatic ferry expenses</span><b>${money(t.ferry_cost || 0)}</b><small>${h.visited.length} airports in recorded history</small></div>
         </div></div>
       ${a.note ? `<div class="notice">${esc(a.note)}</div>` : ""}
       ${S.me?.staff && a.status === "Booked" ? `<div class="notice" style="border-left:3px solid #c80000">
@@ -77,19 +82,23 @@ async function openAirframe(reg) {
         <div class="row" style="margin-top:8px"><button class="btn small" type="button" id="afRelease" data-reg="${esc(a.reg)}">Cancel booking &amp; free this aircraft</button></div></div>` : ""}
       <h3 style="margin:4px 0 0;font-size:17px">Maintenance</h3><div id="afMx"><span class="muted" style="font-size:13px">Loading…</span></div>
       <div style="border:1px solid var(--line)"><div id="detailMap"></div></div>
+      ${h.flights.some(f => f.source === "system") ? '<p class="muted"><span style="color:#9b5c00">┄</span> Estimated automatic ferry route <span style="color:#c80000">━</span> Human-operated route</p>' : ""}
       ${h.flights.length ? `<div class="table-wrap"><table class="fin-table"><thead><tr><th>Date</th><th>Flight</th><th>Route</th><th>Pilot</th><th class="r">Block</th><th class="r">Landing</th><th class="r">Profit</th></tr></thead><tbody>
-        ${h.flights.slice().reverse().map(f => `<tr data-open="${f.id}" style="cursor:pointer"><td>${new Date(f.filed_at * 1000).toISOString().substr(0, 10)}</td><td><b>${esc(f.flight_number)}</b></td><td>${f.dep} – ${f.arr}</td><td>${esc(f.pilot || "")}</td>
-          <td class="r">${hm(f.block_min)}</td><td class="r">${f.landing_rate ?? "–"} fpm</td><td class="r ${moneyCls(f.profit)}">${money(f.profit)}</td></tr>`).join("")}</tbody></table></div>`
+        ${h.flights.slice().reverse().map(f => `<tr><td>${new Date(f.filed_at * 1000).toISOString().substr(0, 10)}</td><td><button type="button" class="btn ghost small" data-open="${esc(f.id)}" data-source="${f.source}">${esc(f.flight_number)}</button></td><td>${esc(f.dep)} – ${esc(f.arr)}</td><td>${f.source === "system" ? '<span class="tag amber">AUTO FERRY</span>' : esc(f.pilot || "") + (f.review_status && f.review_status !== "Accepted" ? ` <span class="tag ${f.review_status === "Rejected" ? "red" : "amber"}">${esc(f.review_status)}</span>` : "")}</td>
+          <td class="r">${hm(f.block_min)}</td><td class="r">${f.landing_rate == null ? "–" : esc(f.landing_rate) + " fpm"}</td><td class="r ${moneyCls(f.profit)}">${f.profit == null ? "–" : money(f.profit)}</td></tr>`).join("")}</tbody></table></div>
+        ${t.operations > h.page_size ? `<div class="row"><button class="btn ghost small" type="button" id="afPrev" ${h.page <= 1 ? "disabled" : ""}>Previous</button><span>Page ${h.page} of ${Math.ceil(t.operations / h.page_size)}</span><button class="btn ghost small" type="button" id="afNext" ${h.page * h.page_size >= t.operations ? "disabled" : ""}>Next</button></div>` : ""}`
         : `<p class="muted">No flights logged on ${esc(a.reg)} yet.</p>`}`;
-    $("#detailDlg").showModal();
-    document.querySelectorAll("#detailBody [data-open]").forEach(tr => tr.onclick = () => openDetail(tr.dataset.open));
+    if (!$("#detailDlg").open) $("#detailDlg").showModal();
+    document.querySelectorAll("#detailBody [data-open]").forEach(btn => btn.onclick = () => btn.dataset.source === "system" ? openSystemFlight(btn.dataset.open, () => openAirframe(reg, h.page)) : openDetail(btn.dataset.open));
+    if ($("#afPrev")) $("#afPrev").onclick = () => openAirframe(reg, h.page - 1);
+    if ($("#afNext")) $("#afNext").onclick = () => openAirframe(reg, h.page + 1);
     const relBtn = $("#afRelease");
     if (relBtn) relBtn.onclick = async () => {
       const who = a.reservation ? `${a.reservation.pilot_name || a.reservation.pilot_id}'s booking` : "the booking holding this aircraft";
       if (!confirm(`Cancel ${who} and make ${a.reg} available again? The pilot's flight is cancelled and the mission goes back on the board.`)) return;
       relBtn.disabled = true; relBtn.textContent = "Freeing…";
       try {
-        const r = await api("/api/staff/booking/release", { method: "POST", body: { reg: a.reg } });
+        const r = await api("/api/staff/booking/release", { method: "POST", body: { reg: a.reg, requested_at: a.reservation?.requested_at ?? null } });
         toast(r.had_booking ? `${a.reg} freed. Cancelled ${esc(r.flight || "a flight")} (${esc(r.pilot || "")}).` : `${a.reg} is available again.`);
         $("#detailDlg").close();
         try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }
@@ -101,7 +110,7 @@ async function openAirframe(reg) {
     if (!HAS_MAP) return;
     detailMap = makeBaseMap($("#detailMap"), { theme: "light", style: "light" }).map;
     const bounds = [];
-    h.flights.forEach(f => { const A = h.airports[f.dep], B = h.airports[f.arr]; if (A && B) { const path = gcPath({ lat: A[0], lon: A[1] }, { lat: B[0], lon: B[1] }); L.polyline(path, { color: "#C80000", weight: 2, opacity: .6 }).addTo(detailMap); bounds.push(...path); } });
+    h.flights.forEach(f => { const A = h.airports[f.dep], B = h.airports[f.arr]; if (A && B) { const path = gcPath({ lat: A[0], lon: A[1] }, { lat: B[0], lon: B[1] }); L.polyline(path, { color: f.source === "system" ? "#9b5c00" : "#C80000", dashArray: f.source === "system" ? "6 6" : undefined, weight: 2, opacity: .7 }).addTo(detailMap); bounds.push(...path); } });
     Object.entries(h.airports).forEach(([ic, ll]) => L.circleMarker(ll, { radius: ic === a.location ? 8 : 4, color: "#fff", weight: 2, fillColor: ic === a.location ? "#C80000" : "#1E2126", fillOpacity: 1 })
       .bindTooltip(ic + (ic === a.location ? " · here now" : ""), { direction: "top", className: "stn-tip", permanent: ic === a.location }).addTo(detailMap));
     const here = AIRPORT_LL(a);
@@ -110,6 +119,32 @@ async function openAirframe(reg) {
     setTimeout(() => detailMap.invalidateSize(), 80);
   } catch (e) { toast(e.message); }
 }
+async function openSystemFlight(id, back) {
+  try {
+    const f = await api("/api/system-flights/" + encodeURIComponent(id)), d = f.detail;
+    if (detailMap) { detailMap.remove(); detailMap = null; }
+    $("#detailTitle").textContent = `${f.flight_number} · Automatic ferry`;
+    $("#detailBody").innerHTML = `
+      ${back ? '<button class="btn ghost small" id="afBack" type="button">Back to history</button>' : ""}
+      <p><strong>${esc(f.registration)} · ${esc(f.aircraft)} · ${esc(f.dep)} → ${esc(f.arr)}</strong></p>
+      <p class="muted">Company-operated non-revenue movement. Instant completion at ${esc(new Date(f.completed_at * 1000).toLocaleString())}. Flight duration and fuel are modeled.</p>
+      <div class="la-facts">
+        <div><span>Operation</span><b>${esc(f.operation_type)}</b><small>${esc(f.operator)}</small></div>
+        <div><span>Estimated block / airborne</span><b>${hm(f.block_min)} / ${hm(f.flight_min)}</b></div>
+        <div><span>Modeled distance and fuel</span><b>${fmt(Math.round(f.modeled_nm))} nm · ${fmt(Math.round(f.fuel_used_lbs))} lb</b></div>
+        <div><span>Cycles</span><b>${f.cycles}</b></div>
+        <div><span>Operating loss</span><b class="${moneyCls(f.profit)}">${money(f.profit)}</b></div>
+        <div><span>Arrival status</span><b>${esc(d.status_after)}</b><small>${esc(d.movement?.note || "")}</small></div>
+        ${f.requester_name ? `<div><span>Requested by</span><b>${esc(f.requester_name)}</b>${f.wallet_fee == null ? "" : `<small>Wallet fee ${money(f.wallet_fee)} · discount ${money(f.wallet_discount)}</small>`}</div>` : ""}
+      </div>
+      <h3>Operating costs</h3>
+      <dl>${Object.entries(d.costs).map(([label, cost]) => `<dt>${esc(label.replaceAll("_", " "))}</dt><dd>${money(cost)}</dd>`).join("")}</dl>
+      <p class="muted">Model version ${f.method_version}. Simulator telemetry and a flight score are unavailable for this operation.</p>`;
+    if (!$("#detailDlg").open) $("#detailDlg").showModal();
+    if (back) $("#afBack").onclick = back;
+  } catch (e) { toast(e.message); }
+}
+
 const AIRPORT_LL = a => a.lat != null ? [a.lat, a.lon] : null;
 
 /* ================= ACARS messages to dispatch, and maintenance ================= */

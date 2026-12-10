@@ -16,6 +16,8 @@ DEFAULT_START_CAPITAL = 100_000_000
 LB_PER_GAL = 6.7
 WIDEBODIES = {"A306F", "A332F", "B763F", "MD11F", "B77F", "B742F", "B744F", "B748F"}
 THREE_CREW = {"B722F", "B742F"}
+PLANNED_ROUTE_FACTOR = 1.05
+PLANNED_BLOCK_ALLOWANCE_MIN = 45
 
 # Contract markup over the planned cost of the job, by kind of work
 MARKUP = {"Humanitarian": 1.06, "Scheduled": 1.12, "Express": 1.16, "Medical": 1.18, "Heavy lift": 1.20, "Premium": 1.24, "Sports & events": 1.22,
@@ -38,7 +40,7 @@ def is_wide(code, ac):
 
 
 def planned_block(ac, distance_nm):
-    return 45 + distance_nm / max(250, ac.get("cruise_ktas", 450)) * 60 * 1.05
+    return PLANNED_BLOCK_ALLOWANCE_MIN + distance_nm / max(250, ac.get("cruise_ktas", 450)) * 60 * PLANNED_ROUTE_FACTOR
 
 
 def planned_fuel(ac, block_min):

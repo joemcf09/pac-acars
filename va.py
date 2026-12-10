@@ -493,9 +493,12 @@ def tour_progress(pilot_id, con=None):
 
 
 # ---------------------------------------------------------------- pilot pay, wallet, location, jumpseat
-def pilot_location(pid=None):
-    with C["db"]() as con:
-        r = con.execute("SELECT location FROM pilots WHERE id=?", (pid or current_pilot_id(),)).fetchone()
+def pilot_location(pid=None, con=None):
+    if con is None:
+        from contextlib import closing
+        with closing(C["db"]()) as connection:
+            return pilot_location(pid, connection)
+    r = con.execute("SELECT location FROM pilots WHERE id=?", (pid or current_pilot_id(),)).fetchone()
     return (r["location"] if r and r["location"] else HOME_BASE)
 
 
@@ -586,6 +589,7 @@ def pay_pirep(pirep_id):
 
 def _pay_pirep(pirep_id):
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         r = con.execute("SELECT * FROM pireps WHERE id=?", (pirep_id,)).fetchone()
         if not r or r["demo"] or r["review_status"] != "Accepted":
             return None
@@ -2034,25 +2038,20 @@ def heal_booked(con, now=None):
     """An airframe marked Booked with no open booking holding it (the booking was cancelled, expired or replaced
     without releasing it) goes back to Available. Ten minutes' grace so a booking being made right now is never touched."""
     now = now or time.time()
-    held = set()
-    for (data,) in con.execute("SELECT data FROM bookings"):
-        try:
-            reg = (json.loads(data or "null") or {}).get("airframe")
-        except (TypeError, ValueError, AttributeError):
-            continue
-        if reg:
-            held.add(reg)
     freed = []
-    for r in con.execute("SELECT reg FROM airframes WHERE status='Booked' AND COALESCE(updated,0) < ?", (now - 600,)).fetchall():
-        if r["reg"] not in held:
-            con.execute("UPDATE airframes SET status='Available', updated=? WHERE reg=? AND status='Booked'", (now, r["reg"]))
-            freed.append(r["reg"])
+    for row in con.execute("SELECT reg FROM airframes WHERE status='Booked' AND COALESCE(updated,0) < ?", (now - 600,)).fetchall():
+        changed = con.execute("""UPDATE airframes SET status='Available',updated=? WHERE reg=? AND status='Booked'
+            AND COALESCE(updated,0) < ? AND NOT EXISTS (
+                SELECT 1 FROM bookings WHERE json_valid(data) AND json_extract(data,'$.airframe')=airframes.reg
+            )""", (now, row["reg"], now - 600))
+        if changed.rowcount:
+            freed.append(row["reg"])
     if freed:
         print("Released airframes with no booking:", ", ".join(freed))
     return freed
 
 
-def airframes(con=None):
+def airframes(con=None, reg=None):
     if con is None:
         enforce_overdue()
         try:
@@ -2062,16 +2061,18 @@ def airframes(con=None):
             print("heal_booked:", e)
     own = con is None
     con = con or C["db"]()
-    rows = [dict(r) for r in con.execute("SELECT * FROM airframes ORDER BY type, reg")]
+    args = (reg,) if reg else ()
+    tail_filter = " WHERE reg=?" if reg else ""
+    rows = [dict(r) for r in con.execute(f"SELECT * FROM airframes{tail_filter} ORDER BY type, reg", args)]
     items = {}
-    for it in con.execute("SELECT id, reg, ata, description, severity, category, due FROM maint WHERE status='open' ORDER BY time"):
+    condition = " AND reg=?" if reg else ""
+    for it in con.execute(f"""SELECT id, reg, ata, description, severity, category, due FROM maint
+        WHERE status='open' AND asset_id=(SELECT a.asset_id FROM airframes a WHERE a.reg=maint.reg){condition} ORDER BY time""", args):
         items.setdefault(it["reg"], []).append({**dict(it), "ata_name": ATA.get(it["ata"], ""), "overdue": bool(it["due"] and it["due"] < time.time())})
     namers = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM pilots")}
     aog_open = {}
     try:
-        import aog
-        aog.init(con)
-        for c in con.execute("SELECT * FROM aog_cases WHERE status IN ('awaiting_parts','repairing')"):
+        for c in con.execute(f"SELECT * FROM aog_cases WHERE status IN ('awaiting_parts','repairing'){condition}", args):
             k = json.loads(c["kit"] or "{}")
             aog_open[c["reg"]] = {"id": c["id"], "status": c["status"], "title": c["title"], "station": c["station"], "mission_id": c["mission_id"],
                                   "hub": c["hub"], "contractor": bool(c["contractor"]), "parts_due": c["parts_due"], "repair_until": c["repair_until"],
@@ -2158,45 +2159,55 @@ def check_booking(m, ac, reg, st):
     if m.get("contract"):
         return None, None  # the partner airline's aircraft, not a PAC airframe
     with C["db"]() as con:
-        con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone() if reg else None
-        if reg and not row:
-            return f"Airframe {reg} isn't in the fleet.", None
-        if row:
-            row = dict(row)
-            if row["type"] != ac:
-                return f"{reg} is a {C['FLEET'][row['type']]['name']}, not a {C['FLEET'][ac]['name']}.", None
-            import heavy_check
-            if row["status"] != "Available" and not heavy_check.may_book(row, m):
-                return f"{reg} is not available ({row['status'].lower()}).", None
-            why = heavy_check.dispatch_problem(row, m, C["FLEET"], C["airport_obj"], C["gc_distance_nm"])
-            if why:
-                return why, None
-            if st.get("enforce_airframes", True) and row["location"] != m["origin"]["icao"]:
-                return f"{reg} is at {row['location']}, not {m['origin']['icao']}. Pick an aircraft that's there or ferry one in.", None
-        elif st.get("enforce_airframes", True):
-            return f"Choose an airframe at {m['origin']['icao']} for this flight.", None
-    # NOTE: the airframe is NOT marked 'Booked' here. Marking it during this check left a tail stranded
-    # ('Booked' with no booking behind it) whenever a later step failed or needed a second pass (a
-    # conflict-zone acknowledgement, a dispatch or transfer error). create_booking reserves it with
-    # reserve_airframe() only once the booking actually persists; create_booking is @releases.serialized,
-    # so no other booking can claim the same tail in between.
-    return None, row
+    frame = dict(row) if row else None
+    problem = booking_airframe_problem(frame, m, ac, reg, st)
+    return (problem, None) if problem else (None, frame)
 
 
-def reserve_airframe(reg):
-    """Mark an airframe 'Booked', called once a booking has been saved (see create_booking)."""
-    if not reg:
-        return
-    with C["db"]() as con:
-        con.execute("UPDATE airframes SET status='Booked', updated=? WHERE reg=?", (time.time(), reg))
+def booking_airframe_problem(row, mission, aircraft, reg, rules):
+    if not row:
+        if reg:
+            return f"Airframe {reg} isn't in the fleet."
+        if rules.get("enforce_airframes", True):
+            return "Choose an airframe at the departure airport for this flight."
+        return None
+    if row["type"] != aircraft:
+        return f"{reg} is a {C['FLEET'].get(row['type'], {}).get('name', row['type'])}."
+    import heavy_check
+    if row["status"] != "Available" and not heavy_check.may_book(row, mission):
+        return f"{reg} is not available ({row['status'].lower()})."
+    why = heavy_check.dispatch_problem(row, mission, C["FLEET"], C["airport_obj"], C["gc_distance_nm"])
+    if why:
+        return why
+    if rules.get("enforce_airframes", True) and row["location"] != mission["origin"]["icao"]:
+        return f"{reg} is at {row['location']}, not {mission['origin']['icao']}. Pick an aircraft that's there or ferry one in."
+    return None
 
 
-def release_airframe(reg):
-    if not reg:
-        return
-    with C["db"]() as con:
+def blocking_airframe_writeup(con, asset_id, now=None):
+    return con.execute("""SELECT 1 FROM maint WHERE asset_id=? AND status='open'
+                          AND (severity='grounding' OR due<?) LIMIT 1""", (asset_id, time.time() if now is None else now)).fetchone() is not None
+
+
+def airframe_has_booking(con, reg):
+    return con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
+                          AND json_extract(data, '$.airframe')=? LIMIT 1""", (reg,)).fetchone() is not None
+
+
+def claim_airframe(con, reg, aircraft, origin, status="Available"):
+    """Claim the prepared tail in the transaction that saves its new booking."""
+    if airframe_has_booking(con, reg):
+        return False
+    return con.execute("""UPDATE airframes SET status='Booked', updated=?
+                          WHERE reg=? AND type=? AND location=? AND status=?""",
+                       (time.time(), reg, aircraft, origin, status)).rowcount == 1
+
+
+def release_airframe(con, reg):
+    if reg and not airframe_has_booking(con, reg):
         con.execute("UPDATE airframes SET status='Available', updated=? WHERE reg=? AND status='Booked'", (time.time(), reg))
+
 
 
 def nearest_airport(lat, lon, within=5):
@@ -2323,82 +2334,116 @@ def enrich_pirep(p, booking, rec):
     return p
 
 
+def movement_projection(row, destination, airborne_min, now, status="Available", note=None):
+    """Project the existing maintenance rules from an airborne duration and arrival status."""
+    hrs = airborne_min / 60
+    since_check = (row["hours_since_check"] or 0) + hrs
+    since_heavy = (row["hours_since_heavy"] or 0) + hrs
+    if status == "Available" and since_check >= A_CHECK_HOURS:
+        status, note = "A-check due", f"A-check due at {since_check:.0f} hours since last check"
+    import heavy_check
+    transition = heavy_check.after_flight(since_heavy, destination, status, now, row["reg"])
+    heavy_until = None
+    if transition:
+        status, note, heavy_until = transition
+    return dict(hours=hrs, hours_since_check=since_check, hours_since_heavy=since_heavy,
+                status=status, note=note, heavy_until=heavy_until)
+
+
+def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *, arrival_status="Available",
+                            arrival_note=None, stand=None, pilot_id=None, pirep_id=None, system_flight_id=None):
+    """Update the tail and its checks inside the caller's transaction."""
+    movement = movement_projection(row, destination, airborne_min, now, arrival_status, arrival_note)
+    con.execute("""UPDATE airframes SET location=?, status=?, hours=hours+?, cycles=cycles+1, hours_since_check=?,
+                   last_flight=COALESCE(?,last_flight), last_pilot=COALESCE(?,last_pilot), updated=?, note=?,
+                   stand=?, hours_since_heavy=?, heavy_until=? WHERE reg=?""",
+                (destination, movement["status"], movement["hours"], movement["hours_since_check"],
+                 flight if pilot_id else None, pilot_id, now, movement["note"], stand,
+                 movement["hours_since_heavy"], movement["heavy_until"], row["reg"]))
+    if movement["status"] == "A-check due":
+        create_item(con, row["reg"], 5, movement["note"], "grounding", source="system" if system_flight_id else "acars",
+                    flight=flight, pirep_id=pirep_id, when=now, system_flight_id=system_flight_id)
+    return movement
+
+
 def after_file(p, booking, rec, pirep_id):
-    """Moves the airframe, logs hours and cycles, grounds it if needed, records a checkride pass."""
+    """Apply effects to a report already stored by an internal caller."""
+    with C["db"]() as con:
+        events = apply_pirep_effects(con, p, booking, rec, pirep_id)
+    return finish_pirep(p, current_pilot_id(), pirep_id, events)
+
+
+def apply_pirep_effects(con, p, booking, rec, pirep_id):
+    """Commit airframe and booking effects with the filed record when called by ACARS."""
     reg = booking.get("airframe")
     pid = current_pilot_id()
     tc = p.get("type_checkride") or {}
     bot_events = []
-    with C["db"]() as con:
-        # Commit the marker with these database effects so a retry cannot apply them twice.
-        applied = con.execute("INSERT OR IGNORE INTO pirep_effects (pirep_id, applied) VALUES (?,?)",
-                              (pirep_id, time.time())).rowcount == 1
-        if applied:
-            if tc.get("passed") and not p.get("demo") and p.get("review_status") == "Accepted" and p.get("status") in ("Delivered", "Delivered late"):
-                record_accepted_type_pass(con, pirep_id)
-            if reg and not p.get("demo"):
-                loc = p["arr"] if p["arr"] in C["AIRPORTS"] else (nearest_airport(rec.last.lat, rec.last.lon) or booking["mission"]["origin"]["icao"])
-                row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
-                if row:
-                    hrs = (p.get("flight_min") or 0) / 60
-                    since = (row["hours_since_check"] or 0) + hrs
-                    status, note = "Available", None
-                    import aog
-                    aog_kind = aog.classify(p.get("landing_rate"), p.get("landing_g"), (p.get("takeoff_analysis") or {}).get("tail_strike"))
-                    touch = f"{p.get('landing_rate')} fpm, {p.get('landing_g') or 0:.2f} G"
-                    if aog_kind == "structural":
-                        status, note = "Damaged", f"Structural damage after a hard landing on {p['flight_number']} ({touch})"
-                    elif aog_kind == "tail_strike":
-                        status, note = "Inspection", f"Tail strike inspection after {p['flight_number']}"
-                    elif aog_kind == "hard_landing":
-                        status, note = "Inspection", f"Hard landing inspection after {p['flight_number']} ({touch})"
-                    elif since >= A_CHECK_HOURS:
-                        status, note = "A-check due", f"A-check due at {since:.0f} hours since last check"
-                    import heavy_check
-                    since_heavy = (row["hours_since_heavy"] or 0) + hrs if "hours_since_heavy" in row.keys() else 0
-                    heavy = heavy_check.after_flight(since_heavy, loc, status, reg=row["reg"])
-                    heavy_until = None
-                    if heavy:
-                        status, note, heavy_until = heavy
-                    arr_st = (booking.get("arr_stand") or {})
-                    parked = arr_st.get("stand") if arr_st.get("icao") == loc else None
-                    con.execute("""UPDATE airframes SET location=?, status=?, hours=hours+?, cycles=cycles+1, hours_since_check=?,
-                        last_flight=?, last_pilot=?, updated=?, note=?, stand=?, hours_since_heavy=?, heavy_until=? WHERE reg=?""",
-                                (loc, status, hrs, since, p["flight_number"], pid, time.time(), note, parked, since_heavy, heavy_until, reg))
-                    auto = {"Damaged": (5, note), "Inspection": (53 if "Tail strike" in (note or "") else 5, note), "A-check due": (5, note)}
-                    if status in auto:
-                        iid = create_item(con, reg, auto[status][0], auto[status][1], "grounding", source="acars", flight=p["flight_number"], pirep_id=pirep_id)
-                        if aog_kind:   # grounded away from maintenance: recovery case and mission
-                            try:
-                                _case, ev = aog.open_case(con, reg, row["type"], loc, aog_kind, [iid], p["flight_number"], pirep_id, C)
-                                if ev:
-                                    bot_events.append(("aog_opened", ev))
-                            except Exception as e:
-                                print("AOG case:", e)
-                    for f in getattr(rec, "faults", []) or []:
-                        create_item(con, reg, f["ata"], f["description"], f["severity"], f.get("category", "C"), "pilot", p["flight_number"], pirep_id, f.get("t"))
-                    if status == "Available" and con.execute("SELECT 1 FROM maint WHERE reg=? AND status='open' AND severity='grounding'", (reg,)).fetchone():
-                        con.execute("UPDATE airframes SET status='Maintenance', note='Open grounding write-up', updated=? WHERE reg=?", (time.time(), reg))
-            elif reg:
-                con.execute("UPDATE airframes SET status='Available', updated=? WHERE reg=? AND status='Booked'", (time.time(), reg))
-            if not p.get("demo") and p["arr"] != "UNKNOWN" and (m_training := booking["mission"].get("training", {})).get("mode") != "dedicated":
-                con.execute("UPDATE pilots SET location=? WHERE id=?", (p["arr"] if p["arr"] in C["AIRPORTS"] else
-                            (nearest_airport(rec.last.lat, rec.last.lon) or booking["mission"]["destination"]["icao"]), pid))
-            if booking["mission"].get("job"):
-                con.execute("UPDATE jobs SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
-            if booking["mission"].get("urgent"):
-                con.execute("UPDATE urgent SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
-                if booking["mission"].get("aog_case") and not p.get("demo") and p.get("status") in ("Delivered", "Delivered late"):
-                    import aog
-                    ev = aog.parts_delivered(con, booking["mission"]["aog_case"], p["flight_number"], pid)
-                    if ev:
-                        prof = con.execute("SELECT name, discord_id FROM pilots WHERE id=?", (pid,)).fetchone()
-                        ev.update({"pilot": prof["name"] if prof else pid, "discord_id": prof["discord_id"] if prof else None})
-                        bot_events.append(("aog_parts", ev))
-            if booking["mission"].get("live"):
-                con.execute("UPDATE live_missions SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
-            if p.get("checkride", {}).get("passed") and not p.get("demo") and p.get("review_status") == "Accepted":
-                mark_line_checkride_passed(con, pid)
+    # Commit the marker with these database effects so a retry cannot apply them twice.
+    applied = con.execute("INSERT OR IGNORE INTO pirep_effects (pirep_id, applied) VALUES (?,?)",
+                          (pirep_id, time.time())).rowcount == 1
+    if applied:
+        if tc.get("passed") and not p.get("demo") and p.get("review_status") == "Accepted" and p.get("status") in ("Delivered", "Delivered late"):
+            record_accepted_type_pass(con, pirep_id)
+        if reg and not p.get("demo"):
+            loc = p["arr"] if p["arr"] in C["AIRPORTS"] else (nearest_airport(rec.last.lat, rec.last.lon) or booking["mission"]["origin"]["icao"])
+            row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+            if row:
+                status, note = "Available", None
+                import aog
+                aog_kind = aog.classify(p.get("landing_rate"), p.get("landing_g"), (p.get("takeoff_analysis") or {}).get("tail_strike"))
+                touch = f"{p.get('landing_rate')} fpm, {p.get('landing_g') or 0:.2f} G"
+                if aog_kind == "structural":
+                    status, note = "Damaged", f"Structural damage after a hard landing on {p['flight_number']} ({touch})"
+                elif aog_kind == "tail_strike":
+                    status, note = "Inspection", f"Tail strike inspection after {p['flight_number']}"
+                elif aog_kind == "hard_landing":
+                    status, note = "Inspection", f"Hard landing inspection after {p['flight_number']} ({touch})"
+                arr_st = (booking.get("arr_stand") or {})
+                parked = arr_st.get("stand") if arr_st.get("icao") == loc else None
+                moved = apply_airframe_movement(con, row, loc, p.get("flight_min") or 0, p["flight_number"],
+                                                time.time(), arrival_status=status, arrival_note=note, stand=parked,
+                                                pilot_id=pid, pirep_id=pirep_id)
+                status, note = moved["status"], moved["note"]
+                auto = {"Damaged": (5, note), "Inspection": (53 if "Tail strike" in (note or "") else 5, note)}
+                if status in auto:
+                    iid = create_item(con, reg, auto[status][0], auto[status][1], "grounding", source="acars", flight=p["flight_number"], pirep_id=pirep_id)
+                    if aog_kind:   # grounded away from maintenance: recovery case and mission
+                        try:
+                            _case, ev = aog.open_case(con, reg, row["type"], loc, aog_kind, [iid], p["flight_number"], pirep_id, C)
+                            if ev:
+                                bot_events.append(("aog_opened", ev))
+                        except Exception as e:
+                            print("AOG case:", e)
+                for f in getattr(rec, "faults", []) or []:
+                    create_item(con, reg, f["ata"], f["description"], f["severity"], f.get("category", "C"), "pilot", p["flight_number"], pirep_id, f.get("t"))
+                if status == "Available" and blocking_airframe_writeup(con, row["asset_id"]):
+                    con.execute("UPDATE airframes SET status='Maintenance', note='Open grounding write-up', updated=? WHERE reg=?", (time.time(), reg))
+        elif reg:
+            con.execute("UPDATE airframes SET status='Available', updated=? WHERE reg=? AND status='Booked'", (time.time(), reg))
+        if not p.get("demo") and p["arr"] != "UNKNOWN" and (m_training := booking["mission"].get("training", {})).get("mode") != "dedicated":
+            con.execute("UPDATE pilots SET location=? WHERE id=?", (p["arr"] if p["arr"] in C["AIRPORTS"] else
+                        (nearest_airport(rec.last.lat, rec.last.lon) or booking["mission"]["destination"]["icao"]), pid))
+        if booking["mission"].get("job"):
+            con.execute("UPDATE jobs SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
+        if booking["mission"].get("urgent"):
+            con.execute("UPDATE urgent SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
+            if booking["mission"].get("aog_case") and not p.get("demo") and p.get("status") in ("Delivered", "Delivered late"):
+                import aog
+                ev = aog.parts_delivered(con, booking["mission"]["aog_case"], p["flight_number"], pid)
+                if ev:
+                    prof = con.execute("SELECT name, discord_id FROM pilots WHERE id=?", (pid,)).fetchone()
+                    ev.update({"pilot": prof["name"] if prof else pid, "discord_id": prof["discord_id"] if prof else None})
+                    bot_events.append(("aog_parts", ev))
+        if booking["mission"].get("live"):
+            con.execute("UPDATE live_missions SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
+        if p.get("checkride", {}).get("passed") and not p.get("demo") and p.get("review_status") == "Accepted":
+            mark_line_checkride_passed(con, pid)
+    return bot_events
+
+
+def finish_pirep(p, pid, pirep_id, bot_events):
+    tc = p.get("type_checkride") or {}
     if tc.get("passed") and not p.get("demo") and p.get("review_status") == "Accepted" and p.get("status") in ("Delivered", "Delivered late"):
         note_rating_on_licence(pid, tc["family"], time.time())
     _emit_bot(bot_events)
@@ -3649,15 +3694,18 @@ DEFER_DAYS = {"B": 3, "C": 10}
 GROUNDED = ("Maintenance", "Inspection", "A-check due", "Damaged", "Stored")
 
 
-def create_item(con, reg, ata, description, severity="deferred", category="C", source="pilot", flight=None, pirep_id=None, when=None):
+def create_item(con, reg, ata, description, severity="deferred", category="C", source="pilot", flight=None, pirep_id=None, when=None,
+                *, system_flight_id=None):
     """Opens a write-up on a tail. Grounding items take the aircraft out of service unless it's flying or already grounded."""
     now = when or time.time()
     severity = "grounding" if severity == "grounding" else "deferred"
     category = category if category in DEFER_DAYS else "C"
     due = None if severity == "grounding" else now + DEFER_DAYS[category] * 86400
-    cur = con.execute("""INSERT INTO maint (reg, ata, description, severity, category, due, source, reported_by, flight, pirep_id, time)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (reg, int(ata) if str(ata).isdigit() else 5, C["clean_text"](description, 300), severity,
-                                             None if severity == "grounding" else category, due, source, current_pilot_id(), flight, pirep_id, now))
+    reporter = None if system_flight_id else current_pilot_id()
+    cur = con.execute("""INSERT INTO maint (reg, ata, description, severity, category, due, source, reported_by, flight, pirep_id, time,
+                                            system_flight_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (reg, int(ata) if str(ata).isdigit() else 5, C["clean_text"](description, 300), severity,
+                       None if severity == "grounding" else category, due, source, reporter, flight, pirep_id, now, system_flight_id))
     if severity == "grounding":
         con.execute("UPDATE airframes SET status='Maintenance', note=?, updated=? WHERE reg=? AND status='Available'",
                     (f"ATA {int(ata):02d}: {description}"[:200], now, reg))
@@ -3667,7 +3715,8 @@ def create_item(con, reg, ata, description, severity="deferred", category="C", s
 def open_items(reg=None, con=None):
     own = con is None
     con = con or C["db"]()
-    q = "SELECT * FROM maint WHERE status='open'" + (" AND reg=?" if reg else "") + " ORDER BY severity DESC, time"
+    q = ("SELECT * FROM maint WHERE status='open' AND asset_id=(SELECT a.asset_id FROM airframes a WHERE a.reg=maint.reg)"
+         + (" AND reg=?" if reg else "") + " ORDER BY severity DESC, time")
     rows = [dict(r) for r in con.execute(q, (reg,) if reg else ())]
     if own:
         con.close()
@@ -3723,27 +3772,28 @@ def enforce_overdue():
         print("Company tick:", e)
     _emit_bot(events)
     with C["db"]() as con:
-        for r in con.execute("SELECT reg, ata, description FROM maint WHERE status='open' AND severity='deferred' AND due < ?", (now,)).fetchall():
-            con.execute("UPDATE airframes SET status='Maintenance', note=?, updated=? WHERE reg=? AND status='Available'",
-                        (f"Deferred item overdue: ATA {r['ata']:02d} {r['description']}"[:200], now, r["reg"]))
+        for r in con.execute("SELECT reg, asset_id, ata, description FROM maint WHERE status='open' AND severity='deferred' AND due < ?", (now,)).fetchall():
+            con.execute("UPDATE airframes SET status='Maintenance', note=?, updated=? WHERE reg=? AND asset_id=? AND status='Available'",
+                        (f"Deferred item overdue: ATA {r['ata']:02d} {r['description']}"[:200], now, r["reg"], r["asset_id"]))
 
 
 def clear_item(item_id, note="", by=None):
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         it = con.execute("SELECT * FROM maint WHERE id=?", (item_id,)).fetchone()
         if not it:
             raise ValueError("Write-up not found.")
         con.execute("UPDATE maint SET status='cleared', cleared_time=?, cleared_by=?, note=? WHERE id=?",
                     (time.time(), by or current_pilot_id(), C["clean_text"](note, 300) or "Rectified", item_id))
         if it["ata"] == 5 and "A-check" in (it["description"] or ""):
-            con.execute("UPDATE airframes SET hours_since_check=0 WHERE reg=?", (it["reg"],))
-        still = con.execute("""SELECT COUNT(*) FROM maint WHERE reg=? AND status='open' AND (severity='grounding' OR (severity='deferred' AND due < ?))""",
-                            (it["reg"], time.time())).fetchone()[0]
-        if not still:
-            con.execute("UPDATE airframes SET status='Available', note=NULL, updated=? WHERE reg=? AND status IN ('Maintenance','Inspection','A-check due','Damaged')",
-                        (time.time(), it["reg"]))
+            con.execute("UPDATE airframes SET hours_since_check=0 WHERE asset_id=?", (it["asset_id"],))
+        frame = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (it["asset_id"],)).fetchone()
+        if frame and not blocking_airframe_writeup(con, it["asset_id"]):
+            con.execute("""UPDATE airframes SET status='Available', note=NULL, updated=?
+                WHERE asset_id=? AND status IN ('Maintenance','Inspection','A-check due','Damaged')""",
+                        (time.time(), it["asset_id"]))
             import aog
-            aog.staff_cleared(con, it["reg"])
+            aog.staff_cleared(con, frame["reg"])
     return True
 
 
@@ -3752,7 +3802,7 @@ def maintenance_list():
     reg = (request.args.get("reg") or "").upper() or None
     with C["db"]() as con:
         if request.args.get("all"):
-            rows = [dict(r) for r in con.execute("SELECT * FROM maint" + (" WHERE reg=?" if reg else "") + " ORDER BY time DESC LIMIT 200",
+            rows = [dict(r) for r in con.execute("SELECT * FROM maint" + (" WHERE reg=? AND asset_id=(SELECT a.asset_id FROM airframes a WHERE a.reg=maint.reg)" if reg else "") + " ORDER BY time DESC LIMIT 200",
                                                  (reg,) if reg else ())]
             for r in rows:
                 r["ata_name"] = ATA.get(r["ata"], "")
@@ -3811,18 +3861,24 @@ def staff_maintenance(iid):
     try:
         if b.get("action") == "ground":
             with C["db"]() as con:
+                con.execute("BEGIN IMMEDIATE")
                 it = con.execute("SELECT * FROM maint WHERE id=?", (iid,)).fetchone()
+                if not it:
+                    raise ValueError("Write-up not found.")
                 con.execute("UPDATE maint SET severity='grounding', due=NULL, category=NULL WHERE id=?", (iid,))
-                con.execute("UPDATE airframes SET status='Maintenance', note=?, updated=? WHERE reg=? AND status='Available'",
-                            (f"ATA {it['ata']:02d}: {it['description']}"[:200], time.time(), it["reg"]))
+                con.execute("UPDATE airframes SET status='Maintenance', note=?, updated=? WHERE asset_id=? AND status='Available'",
+                            (f"ATA {it['ata']:02d}: {it['description']}"[:200], time.time(), it["asset_id"]))
         elif b.get("action") == "defer":
             cat = b.get("category") if b.get("category") in DEFER_DAYS else "C"
             with C["db"]() as con:
+                con.execute("BEGIN IMMEDIATE")
                 it = con.execute("SELECT * FROM maint WHERE id=?", (iid,)).fetchone()
+                if not it:
+                    raise ValueError("Write-up not found.")
                 con.execute("UPDATE maint SET severity='deferred', category=?, due=? WHERE id=?", (cat, time.time() + DEFER_DAYS[cat] * 86400, iid))
-                others = con.execute("SELECT COUNT(*) FROM maint WHERE reg=? AND status='open' AND severity='grounding' AND id!=?", (it["reg"], iid)).fetchone()[0]
+                others = con.execute("SELECT COUNT(*) FROM maint WHERE asset_id=? AND status='open' AND severity='grounding' AND id!=?", (it["asset_id"], iid)).fetchone()[0]
                 if not others:
-                    con.execute("UPDATE airframes SET status='Available', note=NULL WHERE reg=? AND status='Maintenance'", (it["reg"],))
+                    con.execute("UPDATE airframes SET status='Available', note=NULL WHERE asset_id=? AND status='Maintenance'", (it["asset_id"],))
         else:
             clear_item(iid, b.get("note", ""), "Staff")
     except ValueError as e:
@@ -4150,8 +4206,9 @@ def staff_airframe_save():
         return jsonify({"error": f"{loc or 'That location'} isn't a known airport."}), 400
     status = b.get("status") if b.get("status") in ("Available", "Maintenance", "Inspection", "A-check due", "Damaged", "Stored") else "Available"
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         old = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
-        if old and old["status"] == "Booked":
+        if old and (old["status"] == "Booked" or airframe_has_booking(con, reg)):
             return jsonify({"error": f"{reg} is booked on a flight. Finish or cancel that flight first."}), 409
         if old:
             reset = b.get("reset_check")
@@ -4198,7 +4255,7 @@ def _swap_reg(obj, old, new, pat=None):
 RENAME_JSON_TABLES = ("live_missions", "jobs", "urgent", "events", "bot_events", "bookings")
 
 
-def carry_reg_text(con, old, new):
+def carry_reg_text(con, old, new, *, asset_id=None, legacy_history=False):
     """Rewrites the registration inside missions, jobs, urgent requests, events and PIREP mission titles.
     Returns how many records changed. Also used by tools/fix_renamed_text.py for renames made before this existed."""
     pat, n = _reg_pattern(old), 0
@@ -4215,7 +4272,11 @@ def carry_reg_text(con, old, new):
             if hit:
                 con.execute(f"UPDATE {t} SET data=? WHERE {key}=?", (json.dumps(val), k))
                 n += 1
-    for pid, title in con.execute("SELECT id, mission_title FROM pireps WHERE mission_title LIKE ?", (f"%{old}%",)).fetchall():
+    condition, args = "", (f"%{old}%",)
+    if asset_id:
+        condition = " AND (asset_id=? OR (asset_id IS NULL AND ? AND (airframe=? OR registration=?)))"
+        args += (asset_id, legacy_history, new, new)
+    for pid, title in con.execute("SELECT id, mission_title FROM pireps WHERE mission_title LIKE ?" + condition, args).fetchall():
         fixed = pat.sub(new, title or "")
         if fixed != title:
             con.execute("UPDATE pireps SET mission_title=? WHERE id=?", (fixed, pid))
@@ -4233,6 +4294,7 @@ def rename_airframe(old, new):
     if old == new:
         raise ValueError(f"{old} already has that registration.")
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT * FROM airframes WHERE reg=?", (old,)).fetchone()
         if not row:
             raise ValueError(f"{old} isn't in the fleet.")
@@ -4248,10 +4310,14 @@ def rename_airframe(old, new):
                 pass
         moved = {"flights": 0, "write_ups": 0, "other": 0}
         con.execute("UPDATE airframes SET reg=?, updated=? WHERE reg=?", (new, time.time(), old))
-        moved["flights"] = con.execute("UPDATE pireps SET airframe=? WHERE airframe=?", (new, old)).rowcount
-        con.execute("UPDATE pireps SET registration=? WHERE registration=?", (new, old))
-        moved["write_ups"] = con.execute("UPDATE maint SET reg=? WHERE reg=?", (new, old)).rowcount
-        moved["other"] = carry_reg_text(con, old, new)
+        identity = (row["asset_id"], row["legacy_history"])
+        moved["flights"] = con.execute("""UPDATE pireps SET airframe=? WHERE airframe=?
+            AND (asset_id=? OR (asset_id IS NULL AND ?))""", (new, old, *identity)).rowcount
+        con.execute("""UPDATE pireps SET registration=? WHERE registration=?
+            AND (asset_id=? OR (asset_id IS NULL AND ?))""", (new, old, *identity))
+        moved["write_ups"] = con.execute("UPDATE maint SET reg=? WHERE asset_id=?", (new, row["asset_id"])).rowcount
+        con.execute("UPDATE aog_cases SET reg=? WHERE reg=? AND status IN ('awaiting_parts','repairing')", (new, old))
+        moved["other"] = carry_reg_text(con, old, new, asset_id=row["asset_id"], legacy_history=row["legacy_history"])
     return {"from": old, "to": new, **moved}
 
 
@@ -4267,9 +4333,12 @@ def staff_airframe_rename(reg):
 @bp.delete("/api/staff/airframes/<reg>")
 def staff_airframe_delete(reg):
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT status FROM airframes WHERE reg=?", (reg,)).fetchone()
-        if row and row["status"] == "Booked":
+        if row and (row["status"] == "Booked" or airframe_has_booking(con, reg)):
             return jsonify({"error": f"{reg} is booked on a flight."}), 409
+        if con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone():
+            return jsonify({"error": f"{reg} has an open AOG case."}), 409
         con.execute("DELETE FROM airframes WHERE reg=?", (reg,))
     return jsonify(airframes())
 

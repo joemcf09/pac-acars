@@ -215,14 +215,20 @@ def sale_value(typ, fleet=None):
 def give_back(con, reg, by, now=None, fleet=None):
     """Return a leased or wet-leased aircraft, or sell one PAC owns (bought from the market or part of the original
     fleet) for 60% of its used value."""
+    # The availability read and removal must be serialized with bookings and ferry confirmations.
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    import va
     now = now or time.time()
     migrate(con)
     r = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
     if not r:
         raise ValueError("No such aircraft.")
     r = dict(r)
-    if r["status"] not in ("Available", ON_ORDER, "Heavy check due", "A-check due"):
+    if va.airframe_has_booking(con, reg) or r["status"] not in ("Available", ON_ORDER, "Heavy check due", "A-check due"):
         raise ValueError(f"{reg} is {r['status'].lower()}. Wait until it's parked and free.")
+    if con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone():
+        raise ValueError(f"{reg} has an open AOG case.")
     if r.get("ownership") in ("leased", "wet_lease"):
         note = "returned to " + (COMPANIES.get(r.get("owner_company") or "", ("the lessor",))[0])
     else:   # owned: bought from the market, or one of the aircraft PAC started with
@@ -249,8 +255,15 @@ def tick(con, news, now=None):
         r = dict(r)
         company.post(con, "lease", -(r["lease_rate"] or 0), f"Monthly lease, {r['type']} {r['reg']}", r["reg"], None, now)
         con.execute("UPDATE airframes SET next_payment=? WHERE reg=?", ((r["next_payment"] or now) + 30 * 86400, r["reg"]))
-    for r in con.execute("SELECT * FROM airframes WHERE ownership='wet_lease' AND lease_until<=? AND status='Available'", (now,)).fetchall():
-        con.execute("DELETE FROM airframes WHERE reg=?", (r["reg"],))
+    for r in con.execute("SELECT reg,asset_id,type FROM airframes WHERE ownership='wet_lease' AND lease_until<=? AND status='Available'", (now,)).fetchall():
+        deleted = con.execute("""DELETE FROM airframes
+            WHERE reg=? AND asset_id=? AND ownership='wet_lease' AND lease_until<=? AND status='Available' AND NOT EXISTS (
+            SELECT 1 FROM bookings WHERE json_valid(data) AND json_extract(data,'$.airframe')=airframes.reg
+        ) AND NOT EXISTS (
+            SELECT 1 FROM aog_cases WHERE reg=airframes.reg AND status IN ('awaiting_parts','repairing')
+        )""", (r["reg"], r["asset_id"], now))
+        if not deleted.rowcount:
+            continue
         news(f"{r['reg']} wet lease ends", f"The wet-leased {r['type']} {r['reg']} has gone back to its operator.")
 
 

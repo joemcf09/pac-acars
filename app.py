@@ -53,6 +53,7 @@ import online  # noqa: E402  (VATSIM and IVAO feeds)
 import weather
 import shutil
 import economics
+import system_flights
 import acars_core
 import conflict_zones  # noqa: E402  (restricted and caution airspace)
 
@@ -183,6 +184,7 @@ DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username"
                     "enforce_ranks": False, "enforce_airframes": True,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
+                    "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
                     "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "directional_cargo_demand": False, "require_release_signature": True,
                     "discord_webhook": "", "discord_departures": True, "discord_arrivals": True,
                     "mail_from": "", "mail_from_name": "Pagani Air Cargo", "mail_reply_to": "", "smtp_host": "", "smtp_port": 587,
@@ -248,7 +250,22 @@ def load_json(path, default):
 
 
 def save_json(path, obj):
-    path.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    data = json.dumps(obj, indent=2)
+    if path != SETTINGS_PATH:
+        path.write_text(data, encoding="utf-8")
+        return
+    # A concurrent worker must see either complete policy, including during quote confirmation.
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+        staged = Path(file.name)
+        try:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+            file.close()
+            os.replace(staged, path)
+        finally:
+            staged.unlink(missing_ok=True)
 
 
 def settings():
@@ -314,19 +331,23 @@ def public_settings(st=None):
     return st
 
 
-def db():
-    con = sqlite3.connect(DB_PATH)
-    con.row_factory = sqlite3.Row
-    con.execute("""CREATE TABLE IF NOT EXISTS pireps (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, filed_at REAL, mission_id TEXT, mission_title TEXT, category TEXT,
-        flight_number TEXT, aircraft TEXT, registration TEXT, dep TEXT, arr TEXT, planned_arr TEXT,
-        block_min REAL, flight_min REAL, distance_nm REAL, fuel_used_lbs REAL, payload_lbs REAL,
-        landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,
-        demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
-    key = str(Path(DB_PATH).resolve())
-    if key not in _MIGRATED:  # prepare each database file the first time it's opened (tests and restores switch files)
-        _MIGRATED.add(key)
+def prepare_database(con):
+    """Serialize schema changes across processes and commit before publishing readiness."""
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("""CREATE TABLE IF NOT EXISTS pireps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, filed_at REAL, mission_id TEXT, mission_title TEXT, category TEXT,
+            flight_number TEXT, aircraft TEXT, registration TEXT, dep TEXT, arr TEXT, planned_arr TEXT,
+            block_min REAL, flight_min REAL, distance_nm REAL, fuel_used_lbs REAL, payload_lbs REAL,
+            landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,
+            demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
+        system_flights.migrate(con)
+        con.execute("""UPDATE bookings SET requested_at=COALESCE(
+            CASE WHEN json_valid(data) THEN json_extract(data,'$.requested_at') END, ?) WHERE requested_at IS NULL""",
+                    (time.time(),))
+        import aog
+        aog.init(con)
         # Each flight's row carries its whole recorded track, so finding flights by pilot or review status without an index
         # meant reading through every track. These indexes let the logbook, career, home page and boards jump straight there.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
@@ -350,11 +371,38 @@ def db():
         import ops_exception_desk
         ops_exception_desk.migrate(con)
         cargo_network.migrate(con)
-        con.commit()
-    return con
 
 
-_MIGRATED = set()
+
+def database_identity(path):
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino
+
+
+def db():
+    path = Path(DB_PATH).resolve()
+    while True:
+        try:
+            identity = database_identity(path)
+        except FileNotFoundError:
+            identity = None
+        con = sqlite3.connect(path)
+        con.row_factory = sqlite3.Row
+        try:
+            opened = database_identity(path)
+            if identity is not None and opened != identity:
+                con.close()
+                continue
+            if _MIGRATED.get(path) != opened:
+                prepare_database(con)
+                _MIGRATED[path] = opened
+            return con
+        except BaseException:
+            con.close()
+            raise
+
+
+_MIGRATED = {}
 
 
 # ---------------------------------------------------------------- SimBrief
@@ -1658,6 +1706,15 @@ def _mark_test_page(resp):
     resp.set_data(html)
 
 
+class BookingConflict(ValueError):
+    pass
+
+
+@app.errorhandler(BookingConflict)
+def booking_conflict(error):
+    return jsonify({"error": str(error)}), 409
+
+
 @app.errorhandler(Exception)
 def api_error(e):
     from werkzeug.exceptions import HTTPException
@@ -1911,6 +1968,12 @@ def save_settings():
         return jsonify({"error": "That's for staff only."}), 403
     if "directional_cargo_demand" in airline and type(b["directional_cargo_demand"]) is not bool:
         return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
+    if "auto_ferry_enabled" in airline and type(b["auto_ferry_enabled"]) is not bool:
+        return jsonify({"error": "Choose whether automatic repositioning is enabled."}), 400
+    if "auto_ferry_cost_multiplier" in airline:
+        factor = b["auto_ferry_cost_multiplier"]
+        if type(factor) not in (int, float) or not system_flights.MIN_COST_MULTIPLIER <= factor <= system_flights.MAX_COST_MULTIPLIER:
+            return jsonify({"error": f"Enter a company ferry cost multiplier from {system_flights.MIN_COST_MULTIPLIER} to {system_flights.MAX_COST_MULTIPLIER}."}), 400
     if "charter_reservation_factor" in airline:
         try:
             factor = float(b["charter_reservation_factor"])
@@ -2118,6 +2181,7 @@ def create_booking():
     err, frame = va.check_booking(m, ac, (body.get("airframe") or "").upper() or None, rules)
     if err:
         return jsonify({"error": err}), 400
+    offer = json.dumps(m, sort_keys=True) if booking_board_table(m) else None
     wet_lease = (frame or {}).get("ownership") == "wet_lease"
     m = fit_mission(m, ac, rules=rules, wet_lease=wet_lease)
     ofp = body.get("ofp")
@@ -2134,6 +2198,8 @@ def create_booking():
     fn = site_flight_number(ofp, m["id"])
     booking = {"mission": m, "aircraft": ac, "ofp": ofp, "flight_number": fn, "requested_at": time.time(),
                "airframe": frame["reg"] if frame else None, "partner_reg": partner_tail(m, ac)}
+    if frame:
+        booking["asset_id"] = frame["asset_id"]
     if volume.enabled(rules):
         dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
         try:
@@ -2159,18 +2225,10 @@ def create_booking():
     _reg = booking.get("airframe")
     booking["dep_stand"] = va.assign_stand(m["origin"]["icao"], ac, fn, "dep", _reg)
     booking["arr_stand"] = va.assign_stand(m["destination"]["icao"], ac, fn, "arr", _reg)
-    if m.get("urgent"):
-        va.set_urgent_status(m["id"], "booked")
-    if m.get("job"):
-        va.set_job_status(m["id"], "booked")
-    if m.get("live"):
-        va.set_live_status(m["id"], "booked")
     try:
-        save_booking(booking)
+        commit_booking(booking, frame, rules, offer)
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
-    if booking.get("airframe"):
-        va.reserve_airframe(booking["airframe"])   # reserve the tail only now that the booking has persisted
     start_ofp_watch(booking)
     return jsonify(booking)
 
@@ -2312,7 +2370,7 @@ def dispatch_current():
             booking["dispatch"] = build_dispatch_with_transfers(booking, transfer_rows)
         except ValueError as e:
             return jsonify({"error": str(e)}), 409
-        save_booking(booking)
+        update_booking(booking)
     d = dict(booking["dispatch"])
     d["defects"] = va.open_items(booking["airframe"]) if booking.get("airframe") else []
     d["paper"] = dispatch.paperwork(d, FLEET, booking, va.active_notams(), va.career(va.current_pilot_id())["rank"], AIRPORTS,
@@ -2552,7 +2610,7 @@ def load_plan_api():
         if updated is not None:
             booking['dispatch'] = updated
             releases.invalidate(booking)
-            save_booking(booking)
+            update_booking(booking)
             changed = True
     result = load_planner.describe(booking, releases.revision(booking))
     result['balance'] = plan_balance(booking, booking['dispatch'])
@@ -2594,7 +2652,7 @@ def dispatch_sign():
         return jsonify({"error": error}), code
     booking["dispatch"]["signed_snapshot"]["paper"] = dispatch.paperwork(booking["dispatch"], FLEET, booking, va.active_notams(), va.career(va.current_pilot_id())["rank"], AIRPORTS,
                                                                          dow_override=(learned_dow(booking["aircraft"]) or {}).get("dow"))
-    save_booking(booking)
+    update_booking(booking)
     if releases.started(booking):
         hoppie_auto_send(booking)        # a new edition signed at the gate goes straight to the cockpit
     response = jsonify({"ok": True, "signed": booking["signed"]})
@@ -2615,7 +2673,7 @@ def dispatch_reissue():
         if st.get("phase") != "PREFLIGHT":
             return jsonify({"error": "You're past preflight (pushback or later), so the release is locked for this flight."}), 409
     releases.invalidate(booking)
-    save_booking(booking)
+    update_booking(booking)
     return jsonify({"ok": True})
 
 
@@ -2674,7 +2732,7 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True):
     booking["hoppie_edno"] = edno
     record_uplink(booking, "loadsheet", hoppie.STATION, f"LOADSHEET FINAL EDNO {edno}", text,
                   hoppie_result=None if not send_hoppie else ("sent" if not why else why))
-    save_booking(booking, pid, notify=False)
+    update_booking(booking, pid, notify=False)
     return why, edno, text
 
 
@@ -2795,21 +2853,18 @@ def dispatch_pirep(pid):
 @app.delete("/api/booking")
 @releases.serialized
 def cancel_booking():
+    booking = load_booking()
+    expected = (request.get_json(silent=True) or {}).get("requested_at")
+    if expected is not None and (not booking or booking["requested_at"] != expected):
+        raise BookingConflict("This booking changed. Refresh before releasing it.")
+    if booking:
+        expected = booking["requested_at"]
+        if not cancel_saved_booking(expected=expected):
+            raise BookingConflict("This booking changed. Refresh before releasing it.")
     stop_tracking()
-    _b = load_booking() or {}
-    state.update(remote=None, remote_status=None)
-    clear_checkpoint()
-    va.release_airframe(_b.get("airframe"))
-    if (_b.get("mission") or {}).get("job"):
-        va.set_job_status(_b["mission"]["id"], "open")
-    if (_b.get("mission") or {}).get("live"):
-        va.set_live_status(_b["mission"]["id"], "open" if time.time() < (_b["mission"].get("expires") or 0) else "expired")
-    if (_b.get("mission") or {}).get("urgent"):
-        _um, _st = va.urgent_by_id(_b["mission"]["id"])
-        va.set_urgent_status(_b["mission"]["id"], "open" if _um and time.time() < _um["expires"] else "expired")
-    clear_booking()
+    state.update(remote=None, remote_status=None, recorder=None)
+    clear_booking_checkpoint(expected)
     clear_flight_state()
-    state["recorder"] = None
     return jsonify({"ok": True})
 
 
@@ -2823,35 +2878,33 @@ def staff_booking_release():
     target_pid = str(b.get("pilot") or "").strip().upper()
     held_pid, booking = None, None
     with db() as con:
-        rows = con.execute("SELECT pilot_id, data FROM bookings").fetchall()
-    for r in rows:
-        try:
-            bk = json.loads(r["data"])
-        except Exception:
-            continue
-        if (target_pid and r["pilot_id"] == target_pid) or (reg and str(bk.get("airframe") or "").upper() == reg):
-            held_pid, booking = r["pilot_id"], bk
-            break
+        con.execute("BEGIN IMMEDIATE")
+        if target_pid:
+            row = con.execute("SELECT pilot_id, data, requested_at FROM bookings WHERE pilot_id=?", (target_pid,)).fetchone()
+        elif reg:
+            row = con.execute("""SELECT pilot_id, data, requested_at FROM bookings WHERE json_valid(data)
+                                 AND json_extract(data, '$.airframe')=?""", (reg,)).fetchone()
+        else:
+            row = None
+        if "requested_at" in b and ((row["requested_at"] if row else None) != b["requested_at"]):
+            raise BookingConflict("This booking changed. Refresh before releasing it.")
+        if row:
+            held_pid, booking = row["pilot_id"], BookingSnapshot(row)
+            if reg and booking.get("airframe") != reg:
+                raise BookingConflict("This booking is no longer holding that aircraft.")
+            reg = booking.get("airframe") or ""
+            remove_booking(con, held_pid, booking, canceled=True)
+        elif reg:
+            va.release_airframe(con, reg)
     out = {"ok": True, "had_booking": False, "pilot": None, "flight": None}
     if booking:
-        reg = reg or str(booking.get("airframe") or "").upper()
-        m = booking.get("mission") or {}
-        if m.get("job"):
-            va.set_job_status(m["id"], "open")
-        if m.get("live"):
-            va.set_live_status(m["id"], "open" if time.time() < (m.get("expires") or 0) else "expired")
-        if m.get("urgent"):
-            _um, _ = va.urgent_by_id(m["id"])
-            va.set_urgent_status(m["id"], "open" if _um and time.time() < _um["expires"] else "expired")
-        clear_booking(held_pid)
+        notify_booking_cleared(held_pid)
         clear_flight_state(held_pid)
         if held_pid == va.current_pilot_id():                 # the dispatcher is cancelling their own flight
             stop_tracking()
             state.update(remote=None, remote_status=None, recorder=None)
-            clear_checkpoint()
+            clear_booking_checkpoint(booking.get("requested_at"))
         out.update(had_booking=True, pilot=held_pid, flight=booking.get("flight_number"))
-    if reg:
-        va.release_airframe(reg)                              # frees an orphaned 'Booked' airframe too
     out["reg"] = reg
     return jsonify(out)
 
@@ -2861,49 +2914,176 @@ def _booking_pid(pid=None):
     return pid or va.current_pilot_id()
 
 
+class BookingSnapshot(dict):
+    """A booking and the stored document that a subsequent update must still match."""
+
+    def __init__(self, row):
+        self.saved_data = row["data"]
+        super().__init__(json.loads(self.saved_data))
+        if not self.get("requested_at"):
+            self["requested_at"] = row["requested_at"]
+
+
 def load_booking(pid=None):
     """The flight this pilot has booked, or None."""
-    try:
-        with db() as con:
-            r = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (_booking_pid(pid),)).fetchone()
-        return json.loads(r["data"]) if r else None
-    except Exception:
-        return None
+    with db() as con:
+        r = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (_booking_pid(pid),)).fetchone()
+    return BookingSnapshot(r) if r else None
 
 
-def save_booking(booking, pid=None, notify=True):
+def booking_board_table(mission):
+    if mission.get("job"):
+        return "jobs"
+    if mission.get("urgent"):
+        return "urgent"
+    if mission.get("live"):
+        return "live_missions"
+    return None
+
+
+def persist_booking(con, booking, pid, *, new=False):
+    if (booking.get("dispatch") or {}).get("shipments"):
+        cargo_network.register_booking(con, booking, pid)
+    verb = "INSERT" if new else "INSERT OR REPLACE"
+    data = json.dumps(booking)
+    con.execute(f"{verb} INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)",
+                (pid, data, booking["requested_at"]))
+    manual_pireps.remember_booking(con, pid, booking)
+    return data
+
+
+def commit_booking(booking, frame, rules, offer=None):
+    """Hold the same short write transaction for the tail, offer and booking."""
+    pid = va.current_pilot_id()
+    mission = booking["mission"]
+    if (booking.get("dispatch") or {}).get("shipments"):
+        shipments.enrich(booking["dispatch"])
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
+            raise ValueError("You already hold a mission. Cancel it or fly it first.")
+        if rules.get("enforce_pilot_location", True) and va.pilot_location(pid, con) != mission["origin"]["icao"]:
+            raise ValueError("Your location changed while planning. Review the departure airport.")
+        if frame:
+            reg = frame["reg"]
+            row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+            current = dict(row) if row else None
+            problem = va.booking_airframe_problem(current, mission, booking["aircraft"], reg, rules)
+            if problem:
+                raise ValueError(problem)
+            if va.blocking_airframe_writeup(con, current["asset_id"]):
+                raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
+            if current["location"] != frame["location"] or current.get("ownership") != frame.get("ownership") or current["asset_id"] != frame["asset_id"]:
+                raise ValueError(f"{reg} changed while planning. Refresh and review the aircraft.")
+            if not va.claim_airframe(con, reg, booking["aircraft"], frame["location"], current["status"]):
+                raise ValueError(f"{reg} has already been claimed. Choose another aircraft.")
+        table = booking_board_table(mission)
+        if table:
+            row = con.execute(f"SELECT * FROM {table} WHERE id=? AND status='open'", (mission["id"],)).fetchone()
+            current_offer = json.loads(row["data"]) if row else None
+            expires = (current_offer.get("expires") if table == "jobs" else row["expires"]) if row else None
+            if not current_offer or (expires is not None and expires <= time.time()) or json.dumps(current_offer, sort_keys=True) != offer:
+                raise ValueError("This assignment changed or expired. Refresh the mission board.")
+            con.execute(f"UPDATE {table} SET status='booked', pilot_id=? WHERE id=?", (pid, mission["id"]))
+        persist_booking(con, booking, pid, new=True)
+    if "SI" in globals():
+        SI.notify(pid, "flight booked or changed")
+
+
+def save_booking(booking, pid=None, notify=True, *, existing=False):
     pid = _booking_pid(pid)
     if not booking.get("requested_at"):
         booking["requested_at"] = time.time()
-    if booking.get("dispatch") and (booking.get("dispatch") or {}).get("shipments"):
+    if (booking.get("dispatch") or {}).get("shipments"):
         shipments.enrich(booking["dispatch"])
     with db() as con:
-        if booking.get("dispatch") and (booking.get("dispatch") or {}).get("shipments"):
-            cargo_network.register_booking(con, booking, pid)
-        con.execute("INSERT OR REPLACE INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)",
-                    (pid, json.dumps(booking), booking.get("requested_at") or time.time()))
-        manual_pireps.remember_booking(con, pid, booking)
+        if existing:
+            con.execute("BEGIN IMMEDIATE")
+            require_current_booking(con, pid, booking)
+        data = persist_booking(con, booking, pid)
+    if isinstance(booking, BookingSnapshot):
+        booking.saved_data = data
     if notify and "SI" in globals():
-        SI.notify(pid, "flight booked or changed")   # the pilot's SayIntentions crew learn about it
+        SI.notify(pid, "flight booked or changed")
 
 
-def clear_booking(pid=None):
-    pid = _booking_pid(pid)
-    with db() as con:
-        row = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
-        if row:
-            booking = json.loads(row["data"])
-            manual_pireps.remember_booking(con, pid, booking)
-            cargo_network.release_booking(con, booking, pid)
-        con.execute("DELETE FROM bookings WHERE pilot_id=?", (pid,))
+def require_current_booking(con, pid, booking, *, filing=False):
+    row = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
+                      (pid, booking["requested_at"])).fetchone()
+    original = getattr(booking, "saved_data", None)
+    if row and (original is None or row["data"] == original):
+        return booking
+    if row and filing:
+        # Printer and notification acknowledgments can arrive while a PIREP is being calculated.
+        latest = BookingSnapshot(row)
+        previous = BookingSnapshot({"data": original, "requested_at": row["requested_at"]})
+        activity = {"uplinks", "ops_sent", "hoppie_edno", "hoppie_last"}
+        if {k: v for k, v in latest.items() if k not in activity} == {k: v for k, v in previous.items() if k not in activity}:
+            return latest
+    raise BookingConflict("This booking changed. Refresh before trying again.")
+
+
+def update_booking(booking, pid=None, notify=True):
+    save_booking(booking, pid, notify, existing=True)
+
+
+def remove_booking(con, pid, booking, *, canceled=False):
+    if canceled:
+        filed = con.execute("""SELECT e.pirep_id FROM pireps p LEFT JOIN pirep_effects e ON p.id=e.pirep_id
+                               WHERE p.pilot_id=? AND p.booking_key=?""",
+                            (pid, str(booking.get("requested_at") or ""))).fetchone()
+        if filed and filed["pirep_id"] is None:
+            raise BookingConflict("A PIREP is being finalized for this booking. Finish filing before releasing it.")
+        if filed:
+            canceled = False
+    manual_pireps.remember_booking(con, pid, booking)
+    cargo_network.release_booking(con, booking, pid)
+    con.execute("DELETE FROM bookings WHERE pilot_id=?", (pid,))
+    if canceled:
+        mission = booking.get("mission") or {}
+        table = booking_board_table(mission)
+        if table:
+            status = "'open'" if table == "jobs" else "CASE WHEN expires>? THEN 'open' ELSE 'expired' END"
+            args = (mission["id"], pid) if table == "jobs" else (time.time(), mission["id"], pid)
+            con.execute(f"""UPDATE {table} SET status={status}, pilot_id=NULL
+                            WHERE id=? AND status='booked' AND (pilot_id=? OR pilot_id IS NULL)""", args)
+        va.release_airframe(con, booking.get("airframe"))
+
+
+def notify_booking_cleared(pid):
     if "SI" in globals():
         SI.notify(pid, "flight finished or canceled")
+
+
+def cancel_saved_booking(pid=None, *, expected=None):
+    pid = _booking_pid(pid)
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+        if expected is not None and (not row or row["requested_at"] != expected):
+            return False
+        if row:
+            remove_booking(con, pid, BookingSnapshot(row), canceled=True)
+    notify_booking_cleared(pid)
+    return True
+
+
+def clear_booking(pid=None, *, expected=None):
+    pid = _booking_pid(pid)
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT data, requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+        if not row or (expected is not None and row["requested_at"] != expected):
+            return False
+        remove_booking(con, pid, BookingSnapshot(row))
+    notify_booking_cleared(pid)
+    return True
 
 
 def all_bookings():
     """Every pilot's booked flight: [(pilot_id, booking)]. Used by the staff overview and the live map."""
     with db() as con:
-        return [(r["pilot_id"], json.loads(r["data"])) for r in con.execute("SELECT pilot_id, data FROM bookings")]
+        return [(r["pilot_id"], dict(BookingSnapshot(r))) for r in con.execute("SELECT pilot_id, data, requested_at FROM bookings")]
 
 
 def migrate_booking_file():
@@ -2915,8 +3095,9 @@ def migrate_booking_file():
         pid = b.get("pilot_id") or settings().get("pilot_id") or "PAC0001"
         with db() as con:
             if not con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
+                b["requested_at"] = b.get("requested_at") or time.time()
                 con.execute("INSERT INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)",
-                            (pid, json.dumps(b), b.get("requested_at") or time.time()))
+                            (pid, json.dumps(b), b["requested_at"]))
         print(f"  Moved the booked flight {b.get('flight_number', '')} to {pid}.")
     BOOKING_PATH.rename(BOOKING_PATH.with_suffix(".json.moved"))
 
@@ -3056,26 +3237,28 @@ def backup_restore():
     f = request.files.get("backup")
     if not f:
         return jsonify({"error": "Choose a PAC backup file (.zip)."}), 400
-    work = DATA / "restore-tmp"              # beside the data, so moving files into place always works
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True, exist_ok=True)
-    tmpdir = work
+    tmpdir = Path(tempfile.mkdtemp(prefix="restore-", dir=DATA))
     zpath = tmpdir / "backup.zip"
-    f.save(zpath)
     try:
+        f.save(zpath)
         with zipfile.ZipFile(zpath) as z:
             names = z.namelist()
             if BACKUP_MARK not in names or "logbook.db" not in names:
                 return jsonify({"error": "That isn't a PAC backup (made with Download a full backup)."}), 400
             z.extract("logbook.db", tmpdir)
+            from contextlib import closing
+            staged = tmpdir / "logbook.db"
             try:
-                con = _sq.connect(tmpdir / "logbook.db")
-                ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT COUNT(*) FROM pilots").fetchone()
-                con.close()
-            except Exception:
+                with closing(_sq.connect(staged)) as con:
+                    con.row_factory = _sq.Row
+                    ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT COUNT(*) FROM pilots").fetchone()[0]
+                    if ok:
+                        prepare_database(con)
+            except _sq.Error:
+                app.logger.exception("Backup database validation or migration failed")
                 ok = False
             if not ok:
-                return jsonify({"error": "The logbook in this backup is damaged, so nothing was changed."}), 400
+                return jsonify({"error": "The backup logbook could not be validated or migrated. The current logbook was kept."}), 400
             before = backup_data("before-restore")  # the current state, in case you want it back
             for d in USER_DIRS:
                 if any(n.startswith(d + "/") for n in names) and (DATA / d).exists():
@@ -3092,8 +3275,9 @@ def backup_restore():
                 with z.open(n) as src, open(target, "wb") as dst:
                     shutil.copyfileobj(src, dst)
                 restored += 1
-            # the logbook last, in one step
-            shutil.move(str(tmpdir / "logbook.db"), str(DB_PATH))
+            # Other PAC processes detect the replacement by its file identity.
+            os.replace(staged, DB_PATH)
+            _MIGRATED[Path(DB_PATH).resolve()] = database_identity(DB_PATH)
             restored += 1
     except zipfile.BadZipFile:
         return jsonify({"error": "That file isn't a zip."}), 400
@@ -3835,7 +4019,7 @@ def check_ofp_watch(pid=None):
         w["last_error"] = str(e)
         return None
     void_signature(booking)
-    save_booking(booking, pid)
+    update_booking(booking, pid)
     sess["ofp_watch"] = None
     print(f"SimBrief plan {ofp.get('request_id')} attached to {booking['flight_number']} automatically.")
     return ofp
@@ -3878,6 +4062,11 @@ def checkpoint_meta(booking=None):
     if not booking or not cp or cp.get("requested_at") != booking.get("requested_at"):
         return None
     return {k: cp.get(k) for k in ("flight", "phase", "saved_at", "source")}
+
+
+def clear_booking_checkpoint(requested_at):
+    if requested_at is not None and (load_json(CHECKPOINT_PATH, None) or {}).get("requested_at") == requested_at:
+        clear_checkpoint()
 
 
 def clear_checkpoint():
@@ -4031,7 +4220,7 @@ def acars_app_start():
         return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
                         "needs_signature": True}), 409
     releases.mark_started(booking)
-    save_booking(booking)
+    update_booking(booking)
     if not booking.get("hoppie_edno"):
         hoppie_auto_send(booking)        # the final loadsheet goes to the cockpit as the crew starts up (once: resuming
                                          # after a reconnect or site restart doesn't issue an identical new edition)
@@ -4160,7 +4349,7 @@ def hoppie_oooi(st):
     text = hoppie.oooi_report(kind, cs, (m.get("origin") or {}).get("icao"), (m.get("destination") or {}).get("icao"), o,
                               eta=(o.get("off") or now) + ete * 60, city=(m.get("destination") or {}).get("city"))
     record_uplink(booking, "oooi", hoppie.OPS, f"{'OFF' if kind == 'off' else 'IN'} REPORT ACK", text, hoppie_result="sent" if code else None)
-    save_booking(booking, notify=False)
+    update_booking(booking, notify=False)
     if code:
         threading.Thread(target=lambda: hoppie.send(code, cs, text, station=hoppie.OPS), daemon=True).start()
 
@@ -4181,7 +4370,7 @@ def discord_departure(st):
         return
     state["discord_dep_for"] = booking.get("requested_at")
     booking.setdefault("ops_sent", {})["discord_departure"] = time.time()
-    save_booking(booking, notify=False)     # once per flight, across a site restart too
+    update_booking(booking, notify=False)     # once per flight, across a site restart too
     b = {**booking, "aircraft_name": FLEET.get(booking["aircraft"], {}).get("name"), "pilot_name": display_pilot_name()}
     if hook:
         discord_post.post(s["discord_webhook"], discord_post.departure_embed(b, st))
@@ -4219,7 +4408,8 @@ def acars_app_complete():
     if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
         return jsonify({"error": "This flight record belongs to a different booking."}), 409
     try:
-        rec = FlightRecorder.from_export(booking, b.get("record") or {})
+        # Keep the persisted recorder format independent of the transient database snapshot.
+        rec = FlightRecorder.from_export(dict(booking), b.get("record") or {})
     except Exception as e:
         return jsonify({"error": f"The flight record could not be read: {e}"}), 400
     if not rec.last:
@@ -4295,7 +4485,7 @@ def acars_app_ofp():
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     void_signature(booking)
-    save_booking(booking)
+    update_booking(booking)
     return jsonify({"ok": True, "ofp": ofp, "warnings": warnings})
 
 
@@ -4335,7 +4525,7 @@ def acars_app_abort():
     booking = load_booking()
     log_abort(booking, request.get_json(silent=True) or {}, "PAC ACARS")
     if booking and booking.pop("release_start", None):
-        save_booking(booking)
+        update_booking(booking)
     state.update(recorder=None, remote=None, remote_status=None)
     clear_flight_state()
     clear_checkpoint()
@@ -4350,7 +4540,7 @@ def acars_stop():
         rec = state.get("recorder")
         log_abort(booking, {"phase": getattr(rec, "phase", None), "flown_nm": getattr(rec, "distance_nm", 0)} if rec else {}, "website")
     if booking and booking.pop("release_start", None):
-        save_booking(booking)
+        update_booking(booking)
     stop_tracking()
     clear_flight_state()
     state.update(recorder=None, remote=None, remote_status=None)
@@ -4383,6 +4573,8 @@ def pirep_draft():
     rec, booking = state.get("recorder"), load_booking()
     if not rec or not booking or not rec.last:
         return jsonify({"error": "No tracked flight to report."}), 400
+    if rec.booking.get("requested_at") != booking.get("requested_at"):
+        raise BookingConflict("This flight recording belongs to an earlier booking.")
     if not rec.complete and not (request.args.get("force") == "1" and rec.oooi["on"]):
         return jsonify({"error": "Park at the stand, set the parking brake and shut down all engines to go on block."}), 400
     return jsonify(build_pirep(booking, rec))
@@ -4394,11 +4586,14 @@ def file_pirep():
     rec, booking = state.get("recorder"), load_booking()
     if not rec or not booking or not rec.last:
         return jsonify({"error": "No tracked flight to report."}), 400
+    if rec.booking.get("requested_at") != booking.get("requested_at"):
+        raise BookingConflict("This flight recording belongs to an earlier booking.")
     if not rec.complete and not ((request.json or {}).get("force") and rec.oooi["on"]):
         return jsonify({"error": "The flight is not on block yet."}), 400
     dispatch_data = booking.get("dispatch") or {}
-    if dispatch_data.get("shipments") and not all(s.get("shipment_id") for s in dispatch_data["shipments"]):
-        save_booking(booking, notify=False)
+    register_legacy_cargo = any(not s.get("shipment_id") for s in dispatch_data.get("shipments") or [])
+    if register_legacy_cargo:
+        shipments.enrich(dispatch_data)
     stop_tracking()
     p = build_pirep(booking, rec)
     booking_key = str(booking.get("requested_at") or "")
@@ -4427,23 +4622,36 @@ def file_pirep():
               "time_checks": p.get("time_checks"), "engine_review": p.get("engine_review"), "load_factors": p.get("load_factors")}
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
-        con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
+        con.execute("BEGIN IMMEDIATE")
+        booking = require_current_booking(con, pid_, booking, filing=True)
+        if register_legacy_cargo:
+            booking["dispatch"] = dispatch_data
+            persist_booking(con, booking, pid_)
+        asset_id = booking.get("asset_id")
+        if booking.get("airframe"):
+            tail = con.execute("SELECT asset_id,type FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
+            if not tail or tail["type"] != booking["aircraft"] or (asset_id and tail["asset_id"] != asset_id):
+                raise BookingConflict("This booking's aircraft changed. Ask staff to review it before filing.")
+            asset_id = tail["asset_id"]
+        inserted = con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
             registration, dep, arr, planned_arr, block_min, flight_min, distance_nm, fuel_used_lbs, payload_lbs,
             landing_rate, landing_g, score, grade, status, points, demo, source, remarks, detail,
-            pilot_id, review_status, flags, bonus_points, airframe, revenue, cost, profit, booking_key)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            pilot_id, review_status, flags, bonus_points, airframe, revenue, cost, profit, booking_key, asset_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                           (time.time(), p["mission_id"], p["mission_title"], p["category"], p["flight_number"],
                            p["aircraft"], p["registration"], p["dep"], p["arr"], p["planned_arr"], p["block_min"],
                            p["flight_min"], p["distance_nm"], p["fuel_used_lbs"], p["payload_lbs"], p["landing_rate"],
                            p["landing_g"], p["score"], p["grade"], p["status"], p["points"], int(p["demo"]),
                            p["source"], remarks, json.dumps(detail),
                            va.current_pilot_id(), p["review_status"], json.dumps(p["flags"]), p["bonus_points"], p.get("airframe"),
-                           p["economics"]["revenue"], p["economics"]["total_cost"], p["economics"]["profit"], booking_key))
+                           p["economics"]["revenue"], p["economics"]["total_cost"], p["economics"]["profit"], booking_key, asset_id))
         filed = con.execute("SELECT id FROM pireps WHERE pilot_id=? AND booking_key=?",
                             (va.current_pilot_id(), booking_key)).fetchone()
         if not filed:
             raise RuntimeError("PIREP filing did not create or find its booking record.")
         pid = filed["id"]
+        if asset_id:
+            con.execute("UPDATE pireps SET asset_id=? WHERE id=? AND asset_id IS NULL", (asset_id, pid))
         cargo_network.record_flight(con, booking, p, pid, pid_)
         cargo_network.create_volume_recovery(con, booking, p, pid, pid_, FLEET, recovery_pilot)
         board_events = []
@@ -4479,9 +4687,10 @@ def file_pirep():
             app.logger.exception("debrief accounts: %s", e)
         if p.get("conflict_note") and con.execute("SELECT review_note FROM pireps WHERE id=?", (pid,)).fetchone()[0] is None:
             con.execute("UPDATE pireps SET review_note=?, reviewed_at=? WHERE id=?", (p["conflict_note"], time.time(), pid))
-    for ev_ in board_events:          # after the filing transaction, so the bot's event log isn't locked out
+        filing_events = va.apply_pirep_effects(con, p, booking, rec, pid)
+    for ev_ in board_events if inserted.rowcount else ():  # after the filing transaction, so the bot's event log isn't locked out
         botlink.emit("freight_delivered", ev_)
-    p["paid"] = va.after_file(p, booking, rec, pid)
+    p["paid"] = va.finish_pirep(p, pid_, pid, filing_events)
     try:
         with db() as con_:
             p["trip"] = trips.settle(con_, pid_, booking.get("mission"), p, va.add_tx, pid)
@@ -4500,11 +4709,12 @@ def file_pirep():
                               "unlocks": va.ranks_effective()[ranks.index(car["rank"])]["unlocks"]}
                      if car["rank"] != before_rank and ranks.index(car["rank"]) > ranks.index(before_rank) else None,
                      "badges": new_badges}
-    clear_booking()
-    clear_flight_state()
-    state["recorder"] = None
+    closed = clear_booking(expected=booking["requested_at"])
+    if closed:
+        clear_flight_state()
+        state["recorder"] = None
     s_ = settings()
-    if s_.get("discord_webhook") and s_.get("discord_arrivals", True) and not p.get("demo"):
+    if closed and s_.get("discord_webhook") and s_.get("discord_arrivals", True) and not p.get("demo"):
         discord_post.post(s_["discord_webhook"], discord_post.arrival_embed({**p, "arr": p.get("arr") or booking["mission"]["destination"]["icao"]},
                                                                             display_pilot_name(), pilot_settings().get("landing_headline")))
     return jsonify({"id": pid, **p})
@@ -4553,22 +4763,104 @@ def weather_network():
 @app.get("/api/airframes/<reg>")
 def airframe_history(reg):
     reg = reg.upper()
-    frame = next((a for a in va.airframes() if a["reg"] == reg), None)
-    if not frame:
-        return jsonify({"error": "Airframe not found."}), 404
+    page = max(1, min(100000, request.args.get("page", 1, type=int)))
+    limit = 30
+    import company
     with db() as con:
-        rows = [dict(r) for r in con.execute(
-            """SELECT p.id, p.filed_at, p.flight_number, p.dep, p.arr, p.block_min, p.flight_min, p.landing_rate, p.grade, p.status,
-               p.profit, r.name pilot FROM pireps p LEFT JOIN pilots r ON r.id=p.pilot_id
-               WHERE p.airframe=? AND p.demo=0 ORDER BY p.filed_at""", (reg,))]
-    pts = {}
-    for r in rows:
-        for ic in (r["dep"], r["arr"]):
-            a = AIRPORTS.get(ic)
-            if a:
-                pts[ic] = [a["lat"], a["lon"]]
-    return jsonify({"airframe": frame, "flights": rows, "airports": pts, "fleet": FLEET.get(frame["type"], {}).get("name"),
-                    "profit": sum(r["profit"] or 0 for r in rows)})
+        con.execute("BEGIN")
+        frame = next((a for a in va.airframes(con=con, reg=reg)), None)
+        if not frame:
+            return jsonify({"error": "Airframe not found."}), 404
+        if auth.is_staff():
+            hold = con.execute("""SELECT b.requested_at,b.pilot_id,b.data,p.name FROM bookings b LEFT JOIN pilots p ON p.id=b.pilot_id
+                WHERE json_valid(b.data) AND json_extract(b.data,'$.airframe')=?""", (reg,)).fetchone()
+            if hold:
+                frame["reservation"] = {"requested_at": hold["requested_at"], "pilot_id": hold["pilot_id"],
+                                        "pilot_name": hold["name"], "flight_number": json.loads(hold["data"]).get("flight_number")}
+        where = "(o.asset_id=? OR (o.asset_id IS NULL AND o.registration=? AND ?)) AND o.demo=0"
+        params = (frame["asset_id"], reg, frame["legacy_history"])
+        totals = dict(con.execute(f"""SELECT COUNT(*) AS operations,
+            COALESCE(SUM(source='human'),0) AS human,
+            COALESCE(SUM(source='system'),0) AS automatic,
+            COALESCE(SUM(source='human' AND category='Ferry'),0) AS human_ferry,
+            COALESCE(SUM(source='human' AND review_status='Pending'),0) AS pending,
+            COALESCE(SUM(source='human' AND review_status='Rejected'),0) AS rejected,
+            SUM(block_min) AS block_min, SUM(flight_min) AS flight_min,
+            SUM(CASE WHEN source='human' THEN fuel_used_lbs END) AS human_fuel_lbs,
+            SUM(CASE WHEN source='system' THEN fuel_used_lbs END) AS ferry_fuel_lbs,
+            SUM(CASE WHEN source='system' THEN cost END) AS ferry_cost
+            FROM flight_operations o WHERE {where}""", params).fetchone())
+        totals.update(dict(con.execute(f"""SELECT COALESCE(SUM(revenue>0),0) AS revenue_flights,
+            COALESCE(SUM(revenue=0),0) AS non_revenue_flights,
+            SUM(revenue) AS revenue, SUM(COALESCE(cost,0)) AS cost,
+            SUM(COALESCE(profit,revenue-COALESCE(cost,0))) AS profit
+            FROM flight_operations o WHERE {where} AND {company.OPERATING_SCOPE}""", params).fetchone()))
+        page = min(page, max(1, (totals["operations"] + limit - 1) // limit))
+        rows = [dict(r) for r in con.execute(f"""SELECT o.id,o.source,o.filed_at,o.flight_number,o.dep,o.arr,o.block_min,
+            o.flight_min,o.landing_rate,o.grade,o.status,o.review_status,
+            CASE WHEN {company.OPERATING_SCOPE} THEN COALESCE(o.profit,o.revenue-COALESCE(o.cost,0)) END AS profit,
+            o.category,p.name AS pilot
+            FROM flight_operations o LEFT JOIN pilots p ON p.id=o.pilot_id
+            WHERE {where} ORDER BY o.filed_at DESC,o.source,o.id DESC LIMIT ? OFFSET ?""", (*params, limit, (page-1)*limit))]
+        human = con.execute(f"""SELECT o.flight_number,p.name AS pilot FROM flight_operations o
+            LEFT JOIN pilots p ON p.id=o.pilot_id WHERE {where} AND o.source='human'
+            ORDER BY o.filed_at DESC,o.id DESC LIMIT 1""", params).fetchone()
+        airports = [r[0] for r in con.execute(f"""SELECT o.dep FROM flight_operations o WHERE {where}
+            UNION SELECT o.arr FROM flight_operations o WHERE {where} ORDER BY 1""", (*params, *params)) if r[0]]
+        latest = con.execute(f"""SELECT o.flight_number,o.source,o.filed_at,o.dep,o.arr FROM flight_operations o
+            WHERE {where} ORDER BY o.filed_at DESC,o.source,o.id DESC LIMIT 1""", params).fetchone()
+    points = {ic: [AIRPORTS[ic]["lat"], AIRPORTS[ic]["lon"]] for r in rows for ic in (r["dep"], r["arr"]) if ic in AIRPORTS}
+    return jsonify({"airframe": frame, "flights": rows[::-1], "airports": points,
+                    "fleet": FLEET.get(frame["type"], {}).get("name"), "profit": totals["profit"] or 0,
+                    "totals": totals, "latest": dict(latest) if latest else None,
+                    "last_human": dict(human) if human else None, "visited": airports,
+                    "page": page, "page_size": limit})
+
+
+@app.get("/api/staff/automated-operations")
+def staff_automated_operations():
+    try:
+        with db() as con:
+            listing = system_flights.staff_list(con, request.args)
+    except (ValueError, OverflowError) as e:
+        return jsonify({"error": str(e)}), 400
+    rules = settings()
+    return jsonify({**listing, "enabled": rules["auto_ferry_enabled"], "cost_multiplier": rules["auto_ferry_cost_multiplier"],
+                    "min_multiplier": system_flights.MIN_COST_MULTIPLIER, "max_multiplier": system_flights.MAX_COST_MULTIPLIER})
+
+
+@app.get("/api/staff/automated-operations/analytics")
+def staff_automated_operations_analytics():
+    days = max(1, min(request.args.get("days", 30, type=int), 365))
+    with db() as con:
+        con.execute("BEGIN")
+        return jsonify(system_flights.analytics(con, time.time() - days * 86400))
+
+
+@app.get("/api/system-flights/<flight_id>")
+def system_flight_detail(flight_id):
+    with db() as con:
+        row = con.execute("SELECT * FROM system_flights WHERE id=?", (flight_id,)).fetchone()
+        if row is None:
+            return jsonify({"error": "System flight not found."}), 404
+        record = system_flights.detail_record(row)
+        import company
+        viewer = va.current_pilot_id()
+        may_view_wallet = auth.is_staff() or row["requester"] == viewer
+        may_view_requester = may_view_wallet or "fleet" in company.caps_of(con, viewer)
+        if may_view_requester:
+            requester = con.execute("SELECT name FROM pilots WHERE id=?", (row["requester"],)).fetchone()
+            record["requester_name"] = requester[0] if requester else row["requester"]
+    record.pop("request_key", None)
+    record["detail"].pop("receipt", None)
+    if not may_view_requester:
+        record.pop("requester", None)
+    if not may_view_wallet:
+        record.pop("wallet_fee", None)
+        record.pop("wallet_discount", None)
+    response = jsonify(record)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/api/jobs")
@@ -4643,49 +4935,51 @@ def finance():
     import datetime as _dt
     s = settings()
     start = float(s.get("starting_capital") or economics.DEFAULT_START_CAPITAL)
+    import company
+    staff = auth.is_staff()
     with db() as con:
-        rows = [dict(r) for r in con.execute(
-            "SELECT id, filed_at, flight_number, mission_title, category, aircraft, dep, arr, block_min, revenue, cost, profit, detail "
-            "FROM pireps WHERE demo=0 AND review_status='Accepted' AND revenue IS NOT NULL ORDER BY filed_at")]
+        con.execute("BEGIN")
+        rows = company.operating_rows(con)
+        shares = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share'").fetchone()[0]
+        base_pay = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind IN ('base_pay','role_stipend')").fetchone()[0]
+        ledger = company.ledger_total(con)
+        statements = company.statements(con, 6, operations=rows) if staff else []
     cash, timeline, by_type, by_route, by_cat, cost_split, months = start, [], {}, {}, {}, {}, {}
     for r in rows:
-        d = json.loads(r.pop("detail") or "{}")
-        cash += r["profit"]
+        costs = company.operating_cost_lines(r)
+        r.pop("cost_json")
+        cash += r["profit"] or 0
         timeline.append([r["filed_at"], round(cash)])
         bh = (r["block_min"] or 0) / 60
         for bucket, key in ((by_type, r["aircraft"]), (by_route, f"{r['dep']}-{r['arr']}"), (by_cat, r["category"] or "Other")):
             b = bucket.setdefault(key, {"flights": 0, "revenue": 0, "cost": 0, "profit": 0, "block_h": 0})
             b["flights"] += 1; b["revenue"] += r["revenue"]; b["cost"] += r["cost"]; b["profit"] += r["profit"]; b["block_h"] += bh
-        for k, v in ((d.get("economics") or {}).get("costs") or {}).items():
+        for k, v in costs.items():
             cost_split[k] = cost_split.get(k, 0) + v
         mo = _dt.datetime.fromtimestamp(r["filed_at"], _dt.timezone.utc).strftime("%Y-%m")
-        mb = months.setdefault(mo, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0})
+        mb = months.setdefault(mo, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0})
         mb["revenue"] += r["revenue"]; mb["cost"] += r["cost"]; mb["profit"] += r["profit"]; mb["flights"] += 1
-    with db() as con:
-        shares = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share'").fetchone()[0]
-        base_pay = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind IN ('base_pay','role_stipend')").fetchone()[0]
-        import company
-        ledger = company.ledger_total(con)
-        statements = company.statements(con, 6)
+        if r["source"] == "system":
+            mb["ferries"] += 1
+            mb["ferry_cost"] += r["cost"]
     cash -= shares
     cash -= base_pay                    # weekly pilot base pay and staff stipends come out of the treasury
     cash += ledger                      # aircraft purchases, leases, goodwill and other non-flight money
     this_month = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m")
     tot = {"revenue": sum(r["revenue"] for r in rows), "cost": sum(r["cost"] for r in rows), "profit": sum(r["profit"] for r in rows)}
     routes = sorted(({"route": k, **v} for k, v in by_route.items()), key=lambda x: -x["profit"])
-    import auth
-    if not auth.is_staff():
+    if not staff:
         # pilots see how the airline is doing and their own share of it; staff keep the full books
         pid = va.current_pilot_id()
         with db() as con:
             mine = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share' AND pilot_id=?", (pid,)).fetchone()[0]
             my_flights = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted'", (pid,)).fetchone()[0]
         return jsonify({"summary": True, "cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares),
-                        "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0}),
+                        "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
                         "timeline": timeline, "my_share": round(mine), "my_flights": my_flights,
                         "best_type": ({"aircraft": max(by_type.items(), key=lambda kv: kv[1]["profit"])[0]} if by_type else None)})
     return jsonify({"cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares), "fuel_price": float(s.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE),
-                    "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0}),
+                    "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
                     "months": [{"month": k, **v} for k, v in sorted(months.items())], "timeline": timeline,
                     "by_type": [{"aircraft": k, **v} for k, v in sorted(by_type.items(), key=lambda kv: -kv[1]["profit"])],
                     "by_category": [{"category": k, **v} for k, v in sorted(by_cat.items(), key=lambda kv: -kv[1]["profit"])],
@@ -4836,7 +5130,10 @@ def release_idle_cargo():
     try:
         flying = {f.get("pilot_id") for f in live_flights(True) if f.get("pilot_id")}
         with db() as con:
-            done = cargo_network.release_idle(con, all_bookings(), flying)
+            con.execute("BEGIN IMMEDIATE")
+            bookings = [(row["pilot_id"], BookingSnapshot(row)) for row in
+                        con.execute("SELECT pilot_id,data,requested_at FROM bookings")]
+            done = cargo_network.release_idle(con, bookings, flying)
             for pid, ids in done.items():
                 row = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
                 if not row:

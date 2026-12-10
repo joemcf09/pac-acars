@@ -78,16 +78,31 @@ def complete(con, r):
     row = con.execute('SELECT data FROM bookings WHERE pilot_id=?', (pilot,)).fetchone()
     booking = json.loads(row['data']) if row else None
     m = (booking or {}).get('mission') or {}
-    if booking and (m.get('origin') or {}).get('icao') == dep and (m.get('destination') or {}).get('icao') == arr:
+    matches = (booking and (m.get('origin') or {}).get('icao') == dep and (m.get('destination') or {}).get('icao') == arr
+               and booking.get('flight_number') == r['flight_number'] and booking.get('aircraft') == r['aircraft']
+               and booking.get('airframe') in (None, r['registration'])
+               and (booking.get('requested_at') or 0) <= r['filed_at'])
+    if matches:
+        filed = con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?",
+                            (pilot, str(booking.get('requested_at') or ''))).fetchone()
+        if filed:
+            return out
         remember_booking(con, pilot, booking)
         if (booking.get('dispatch') or {}).get('shipments'):
             cargo_network.record_flight(con, booking, {'arr': arr, 'status': 'Delivered', 'flight_number': r['flight_number']}, r['id'], pilot)
             out['cargo'] = con.execute("SELECT COUNT(*) FROM cargo_movements WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'", (r['id'],)).fetchone()[0]
         con.execute('DELETE FROM bookings WHERE pilot_id=?', (pilot,))
         out['booking_closed'] = True
-    moved = con.execute("""UPDATE airframes SET location=?, status=CASE WHEN status='Booked' THEN 'Available' ELSE status END,
-        last_flight=?, last_pilot=?, updated=? WHERE reg=? AND (location=? OR status='Booked')""", (arr, r['flight_number'], pilot, now, r['registration'], dep)).rowcount
-    out['aircraft_moved'] = bool(moved)
+    elif booking:
+        return out
+    import va
+    if not va.airframe_has_booking(con, r['registration']):
+        moved = con.execute("""UPDATE airframes SET location=?, status=CASE WHEN status='Booked' THEN 'Available' ELSE status END,
+            last_flight=?, last_pilot=?, updated=? WHERE reg=? AND type=? AND (location=? OR status='Booked')
+            AND (asset_id=? OR (? IS NULL AND legacy_history=1))""",
+                            (arr, r['flight_number'], pilot, now, r['registration'], r['aircraft'], dep,
+                             r['asset_id'], r['asset_id'])).rowcount
+        out['aircraft_moved'] = bool(moved)
     out['pilot_moved'] = bool(con.execute("UPDATE pilots SET location=? WHERE id=? AND (location=? OR location IS NULL OR location='')", (arr, pilot, dep)).rowcount)
     return out
 
@@ -176,7 +191,7 @@ def register(app, va):
         pid=va.current_pilot_id()
         with va.C['db']() as con:
             con.execute('BEGIN IMMEDIATE')
-            frame=con.execute('SELECT type FROM airframes WHERE reg=?',(tail,)).fetchone()
+            frame=con.execute('SELECT type,asset_id FROM airframes WHERE reg=?',(tail,)).fetchone()
             if not frame or frame['type']!=aircraft: return jsonify(error='Tail number must match the selected PAC aircraft type.'),400
             if con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND source='Manual' AND review_status='Pending'",(pid,)).fetchone()[0]>=5:
                 return jsonify(error='You already have five manual reports awaiting review.'),409
@@ -184,7 +199,7 @@ def register(app, va):
                 d=json.loads(r['detail'] or '{}');out=(d.get('manual') or {}).get('departed') or (d.get('oooi') or {}).get('out')
                 if out and abs(float(out)-start)<1800: return jsonify(error='A report already exists for this flight. Ask staff to review it.'),409
             detail={'manual':{'departed':start,'submitted':now,'reason':reason,'evidence_note':evidence_note,'has_screenshot':bool(image)},'oooi':{},'breakdown':[]}
-            data=dict(filed_at=now,mission_id='MANUAL',mission_title='Manual flight report',category='Manual',flight_number=flight,aircraft=aircraft,registration=tail,airframe=tail,dep=dep,arr=arr,planned_arr=arr,block_min=minutes,flight_min=None,distance_nm=None,fuel_used_lbs=None,payload_lbs=0,landing_rate=None,landing_g=None,score=None,grade='Unscored',status='Manual',points=0,demo=0,source='Manual',remarks=reason,detail=json.dumps(detail),pilot_id=pid,review_status='Pending',flags=json.dumps(['Manual report: no ACARS telemetry. Staff review required.']),bonus_points=0,revenue=None,cost=None,profit=None)
+            data=dict(filed_at=now,mission_id='MANUAL',mission_title='Manual flight report',category='Manual',flight_number=flight,aircraft=aircraft,registration=tail,airframe=tail,asset_id=frame['asset_id'],dep=dep,arr=arr,planned_arr=arr,block_min=minutes,flight_min=None,distance_nm=None,fuel_used_lbs=None,payload_lbs=0,landing_rate=None,landing_g=None,score=None,grade='Unscored',status='Manual',points=0,demo=0,source='Manual',remarks=reason,detail=json.dumps(detail),pilot_id=pid,review_status='Pending',flags=json.dumps(['Manual report: no ACARS telemetry. Staff review required.']),bonus_points=0,revenue=None,cost=None,profit=None)
             keys=list(data);cur=con.execute('INSERT INTO pireps ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',list(data.values()));rid=cur.lastrowid
             if image: con.execute('INSERT INTO manual_pirep_evidence VALUES (?,?,?)',(rid,mime,image))
         return jsonify(ok=True,id=rid),201

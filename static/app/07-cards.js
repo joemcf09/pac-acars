@@ -227,7 +227,7 @@ function renderShop() {
     services: `<div class="shop-training"><h3>Taking a type checkride?</h3><p>Check <a href="#career/qualifications">free company travel in Qualifications</a> first. It moves you to an available training aircraft. Aircraft delivery moves the aircraft to your current station and costs wallet funds.</p></div><div class="shop-grid wide">
       ${card({ cat: "services", label: "Service", name: "Aircraft reposition" }, `<div class="gear-art">🛫</div>`,
         `Have a PAC aircraft ferried to you at <b>${esc(c.location)}</b>, ready to fly. ${money(c.reposition.base)} plus ${money(c.reposition.per_nm * 100)} per 100 nm.`,
-        `<button class="btn small" type="button" id="shopRepo" ${c.enabled ? "" : "disabled"}>Choose an aircraft</button>`)}
+        `<button class="btn small" type="button" id="shopRepo" ${c.enabled && c.automatic_repositioning ? "" : "disabled"}>${c.automatic_repositioning ? "Choose an aircraft" : "Repositioning disabled"}</button>`)}
       <article class="shop-item" data-cat="services"><div class="shop-art"><div class="gear-art">🏷️</div></div><div class="shop-kind">Naming rights</div><h3>Name a PAC aircraft</h3>
         <p>It shows wherever the registration does, with your name beside it. Renaming one you named is free; staff can remove unsuitable names.</p>
         <div class="field" style="margin:6px 0 0"><label for="nmReg">Aircraft</label><select id="nmReg">${(S.airframes || []).filter(a => !a.name || a.named_by === S.me?.id).map(a => `<option value="${a.reg}">${a.reg} · ${esc(S.fleet[a.type]?.name || a.type)}${a.name ? ` · “${esc(a.name)}”` : ""}</option>`).join("")}</select></div>
@@ -318,9 +318,10 @@ async function confirmReposition(preselect, after) {
   if (!pick) return;
   try {
     const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase() } });
-    if (!confirm(`Ferry ${q.reg} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nRegular price: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}`)) return;
-    const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: { from: q.from, to: q.to, cost: q.cost, use_pass: q.use_pass } } });
-    toast(`${r.reg} is waiting for you at ${r.to}. ${money(r.cost)} spent.`);
+    const estimate = q.estimate;
+    if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
+    const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: q.token } });
+    toast(`${r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
     try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }
     await loadMe();
     if (after) after(); else if (S.shop) loadShop();
@@ -360,13 +361,13 @@ function renderFinance(f) {
     <div class="profile-bar"><h1>Finance</h1><span class="muted">How Pagani Air Cargo is doing</span></div>
     <div class="fin-hero">
       <div class="cash"><span>Company cash</span><b>${money(f.cash)}</b><span style="margin-top:4px">started with ${money(f.starting_capital)}</span></div>
-      <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} flights</span></div>
+      <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} operations${mth.ferries ? ` · ${mth.ferries} auto ferries` : ""}</span></div>
       <div><span>Profit all time</span><b class="${moneyCls(t.profit)}">${money(t.profit)}</b></div>
       <div><span>Shared with pilots</span><b>${money(f.profit_share_paid)}</b><span>5% of every flight's profit</span></div>
       <div><span>Your share so far</span><b class="pos-money">${money(f.my_share)}</b><span>from ${f.my_flights} accepted flight${f.my_flights === 1 ? "" : "s"}</span></div>
     </div>
     <div class="chart-box"><h3>Company cash</h3>${cashChart}</div>
-    <p class="muted" style="margin-top:14px">Every accepted flight earns the airline revenue and costs fuel, crew, handling and maintenance. You get 5% of each flight's profit on top of your pay, so efficient, on-time flying pays twice.${f.best_type ? ` PAC's most profitable type so far is the <b>${esc(S.fleet[f.best_type.aircraft]?.name || f.best_type.aircraft)}</b>.` : ""}</p>`;
+    <p class="muted" style="margin-top:14px">The airline pays for both cargo flights and company ferries. Automatic ferries earn zero revenue. You get 5% of each flight's profit on top of your pay, so efficient, on-time flying pays twice.${f.best_type ? ` PAC's most profitable type so far is the <b>${esc(S.fleet[f.best_type.aircraft]?.name || f.best_type.aircraft)}</b>.` : ""}</p>`;
     return;
   }
   const maxCost = Math.max(1, ...Object.values(f.cost_split));
@@ -377,7 +378,7 @@ function renderFinance(f) {
   <div class="profile-bar"><h1>Finance</h1><span class="muted">Jet fuel $${Number(f.fuel_price).toFixed(2)}/gal · change prices in Staff › Site and rules</span></div>
   <div class="fin-hero">
     <div class="cash"><span>Company cash</span><b>${money(f.cash)}</b><span style="margin-top:4px">started with ${money(f.starting_capital)}${f.profit_share_paid ? ` · ${money(f.profit_share_paid)} shared with pilots` : ""}</span></div>
-    <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} flights</span></div>
+    <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} operations${mth.ferries ? ` · ${mth.ferries} auto ferries` : ""}</span></div>
     <div><span>Revenue this month</span><b>${money(mth.revenue)}</b></div>
     <div><span>Profit all time</span><b class="${moneyCls(t.profit)}">${money(t.profit)}</b></div>
     <div><span>Revenue all time</span><b>${money(t.revenue)}</b><span>costs ${money(t.cost)}</span></div>
@@ -406,10 +407,10 @@ function renderFinance(f) {
   </div>
   <section class="panel" style="margin-top:24px"><h2>Ledger</h2>
     ${f.ledger.length ? `<div class="table-wrap" style="border:0"><table class="fin-table"><thead><tr><th>Date</th><th>Flight</th><th>Route</th><th>Type</th><th class="r">Revenue</th><th class="r">Costs</th><th class="r">Profit</th></tr></thead><tbody>
-      ${f.ledger.map(r => `<tr data-ledger="${r.id}" style="cursor:pointer"><td>${new Date(r.filed_at * 1000).toISOString().substr(0, 10)}</td><td><b>${esc(r.flight_number)}</b></td><td>${r.dep} – ${r.arr}</td><td>${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}</td>
+      ${f.ledger.map(r => `<tr data-ledger="${esc(r.id)}" data-source="${r.source}" style="cursor:pointer"><td>${new Date(r.filed_at * 1000).toISOString().substr(0, 10)}</td><td><b>${esc(r.flight_number)}</b>${r.source === "system" ? ' <span class="tag amber">AUTO FERRY</span>' : ""}</td><td>${r.dep} – ${r.arr}</td><td>${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}</td>
         <td class="r">${money(r.revenue, true)}</td><td class="r">${money(r.cost, true)}</td><td class="r ${moneyCls(r.profit)}"><b>${money(r.profit, true)}</b></td></tr>`).join("")}</tbody></table></div>`
       : `<p class="panel-sub" style="padding-bottom:16px">Every accepted PIREP appears here with its revenue and costs.</p>`}</section>`;
-  document.querySelectorAll("[data-ledger]").forEach(tr => tr.onclick = () => openDetail(tr.dataset.ledger));
+  document.querySelectorAll("[data-ledger]").forEach(tr => tr.onclick = () => tr.dataset.source === "system" ? openSystemFlight(tr.dataset.ledger) : openDetail(tr.dataset.ledger));
 }
 
 /* ================= Pilot license ================= */

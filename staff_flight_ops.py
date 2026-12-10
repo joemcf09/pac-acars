@@ -124,24 +124,14 @@ def register(app, C):
         if s.get("remote") and time.time() - (s.get("remote_seen") or 0) < 60:
             return jsonify(error="This pilot's ACARS is still live. Have them stop the desktop app first."), 409
         if action == "clear_draft" and booking.pop("release_start", None):
-            C["save_booking"](booking, pid, notify=False)
+            C["update_booking"](booking, pid, notify=False)
+        if action == "release_booking" and not C["cancel_saved_booking"](pid, expected=booking["requested_at"]):
+            return jsonify(error="This booking changed. Refresh the desk before intervening."), 409
         s.update(recorder=None, remote=None, remote_status=None, remote_seen=0)
         C["clear_flight_state"](pid)
         cp = C["load_json"](C["CHECKPOINT_PATH"], None)
         if cp and cp.get("requested_at") == booking.get("requested_at"):
             C["clear_checkpoint"]()
-        if action == "release_booking":
-            m = booking.get("mission") or {}
-            va = C["va"]
-            if m.get("job"):
-                va.set_job_status(m["id"], "open")
-            if m.get("live"):
-                va.set_live_status(m["id"], "open" if time.time() < (m.get("expires") or 0) else "expired")
-            if m.get("urgent"):
-                urgent, _ = va.urgent_by_id(m["id"])
-                va.set_urgent_status(m["id"], "open" if urgent and time.time() < urgent["expires"] else "expired")
-            C["clear_booking"](pid)
-            va.release_airframe(booking.get("airframe"))
         with C["db"]() as con:
             con.execute("INSERT INTO flight_interventions (at,actor,pilot_id,flight,action,reason) VALUES (?,?,?,?,?,?)",
                 (time.time(), C["va"].current_pilot_id(), pid, booking.get("flight_number"), action, reason))

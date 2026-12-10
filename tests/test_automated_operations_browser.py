@@ -1,0 +1,105 @@
+"""Run the real Shop ferry and Staff history in Chromium on desktop and mobile."""
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server, WSGIRequestHandler
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class QuietRequests(WSGIRequestHandler):
+    def log_request(self, code="-", size="-"):
+        pass
+
+
+def exercise(app, url):
+    from va import add_tx, set_location
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(base_url=url, viewport={"width": 1366, "height": 900})
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
+        assert context.request.post("/api/auth/setup", data={"password": "Ferry-Browser-Staff-123"}).ok
+        set_location("PAC0001", "KMIA")
+        add_tx("PAC0001", "adjustment", 10_000, "Fixture credit")
+        with app.db() as con:
+            con.execute("""UPDATE airframes SET status='Available', location='KCVG', hours_since_check=10,
+                           hours_since_heavy=10 WHERE reg='N738PC'""")
+
+        page = context.new_page()
+        page.set_default_timeout(12_000)
+        page.goto("/#shop")
+        page.locator("#consentOk").click()
+        page.get_by_role("button", name="Choose an aircraft").click()
+        picker = page.get_by_role("dialog").filter(has_text="Bring an aircraft")
+        picker.get_by_role("searchbox").fill("N738PC")
+        messages = []
+
+        def accept(dialog):
+            messages.append(dialog.message)
+            dialog.accept()
+
+        page.once("dialog", accept)
+        with page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
+            picker.get_by_role("button", name="Review delivery quote").click()
+        flight = response.value.json()
+        assert "Estimated fuel" in messages[0] and "Company operating cost" in messages[0]
+        assert flight["arrival_status"] == "Available"
+
+        page.goto("/#staff")
+        page.locator('[data-sg="Fleet"]').click()
+        page.get_by_role("tab", name="Automated Operations").click()
+        pane = page.locator("#staffBody")
+        expect(pane.get_by_role("heading", name="Completed system flights")).to_be_visible()
+        pane.get_by_role("searchbox", name="Aircraft").fill("N738PC")
+        pane.get_by_role("button", name="Apply filters").click()
+        row = pane.get_by_role("button", name=flight["flight_number"])
+        expect(row).to_be_visible()
+        pane.get_by_role("spinbutton", name="Company cost multiplier").fill("1.2")
+        pane.get_by_role("button", name="Save", exact=True).click()
+        expect(pane.get_by_role("status")).to_contain_text("Saved")
+        expect(pane.get_by_role("searchbox", name="Aircraft")).to_have_value("N738PC")
+        pane.get_by_role("button", name="View metrics").click()
+        expect(pane).to_contain_text("1 automatic ferries")
+
+        evidence = os.environ.get("PAC_FERRY_EVIDENCE")
+        if evidence:
+            dest = Path(evidence)
+            dest.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=dest / "staff-automated-operations.png", full_page=True, animations="disabled")
+        row.click()
+        dialog = page.locator("#detailDlg")
+        expect(dialog).to_contain_text("company-operated", ignore_case=True)
+        expect(dialog).to_contain_text("Estimated block / airborne")
+        page.set_viewport_size({"width": 375, "height": 812})
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if evidence:
+            page.screenshot(path=dest / "automatic-ferry-detail-mobile.png", full_page=True, animations="disabled")
+        page.keyboard.press("Escape")
+        pane.get_by_role("button", name="Restore defaults").click()
+        expect(pane.get_by_role("spinbutton", name="Company cost multiplier")).to_have_value("1")
+        assert pane.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        browser.close()
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+    with tempfile.TemporaryDirectory(prefix="pac-ferry-browser-") as data:
+        os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
+        shutil.copy2(ROOT / "data" / "runways.json", data)
+        import app
+
+        server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            exercise(app, f"http://127.0.0.1:{server.server_port}")
+            print("Shop ferry, Staff filters and settings, and desktop/mobile detail passed.")
+        finally:
+            server.shutdown()
+            thread.join()
