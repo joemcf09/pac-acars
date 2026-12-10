@@ -1,3 +1,5 @@
+// A tour's types that are still in the fleet (staff can delete or retire one).
+function tourTypes(t) { return (t.flyable || t.aircraft || []).filter(a => S.fleet?.[a]); }
 const VIEWS = ["privacy", "roster", "home", "dashboard", "missions", "bids", "acars", "fleet", "stations", "downloads", "career", "stats", "finance", "shop", "live", "logbook", "gallery", "handbook", "cargoguide", "staff", "liverylib", "creative", "commercial", "fleetmgr", "operations", "academy", "messages", "profile", "pilots", "updates"];
 function hasCap(cap) { return !!(S.me && (S.me.staff || (S.me.staff_caps || []).includes(cap))); }
 const TOUR_ORDER = {};
@@ -649,8 +651,8 @@ function renderCareer(c) {
     return `<div class="tour"><div class="row" style="justify-content:space-between"><h3>${esc(t.name)}</h3><span class="tag dark">+${fmt(t.bonus)} pts</span></div>
       <p class="muted" style="margin:0;font-size:14px">${esc(t.description)}</p>
       <div class="legs">${t.legs.map((ic, i) => `${i ? `<em></em>` : ""}<span class="${i <= pr.completed && pr.completed ? "done" : i === pr.completed ? "next" : ""}">${ic}</span>`).join("")}</div>
-      <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:13px">${pr.completed} of ${pr.total} legs · ${t.aircraft.map(a => esc(S.fleet[a].icao)).join(" or ")}</span>
-      ${pr.next ? `<button class="btn small" onclick="flyMission('${pr.next}')">${pr.completed ? "Fly next leg" : "Start the tour"}</button>` : `<span class="tag green">Complete</span>`}</div></div>`; }).join("")}</div>
+      <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:13px">${pr.completed} of ${pr.total} legs · ${tourTypes(t).map(a => esc(S.fleet[a].icao)).join(" or ") || "no aircraft in the fleet"}</span>
+      ${!tourTypes(t).length && pr.next ? `<span class="tag">Paused</span>` : pr.next ? `<button class="btn small" onclick="flyMission('${pr.next}')">${pr.completed ? "Fly next leg" : "Start the tour"}</button>` : `<span class="tag green">Complete</span>`}</div></div>`; }).join("")}</div>
 
   ${(c.rotations || []).length ? `<div class="section-h"><div><h2>Rotations</h2><p>Multi-leg freighter patterns, flown in order and back to the start. Every full lap pays the bonus, as often as you like.</p></div></div>
   <div class="tour-grid">${c.rotations.filter(r => r.aircraft?.length).map(r => { const pr = (c.rotation_progress || {})[r.id] || { completed: 0, total: r.legs.length - 1, laps: 0, next: null };
@@ -970,7 +972,7 @@ function renderHandbook(cfg) {
       <li><b>Rotations</b> are freighter working patterns: several legs flown in order, back to where they started. Every full lap pays the rotation bonus and you can fly them as often as you like. Find them on the Rotations tab.</li>
       <li><b>Challenge</b> missions go to demanding airports (altitude, terrain, short or gravel runways, the Arctic, remote islands); the dossier says what to watch for. <b>Special cargo</b> missions (dangerous goods, live animals, valuables, outsize loads) come with handling notes. <b>Ferry</b> missions carry no cargo and pay the ferry bonus.</li>
       <li><b>Tours</b> are multi-leg journeys flown in order with a set aircraft type. Finishing a tour pays a one-off bonus and earns its badge:</li></ul>
-      <table><tr><th>Tour</th><th>Route</th><th>Aircraft</th><th>Bonus</th></tr>${cfg.tours.map(t => `<tr><td>${esc(t.name)}</td><td>${t.legs.join(" – ")}</td><td>${t.aircraft.map(a => esc(S.fleet[a].icao)).join(", ")}</td><td>${fmt(t.bonus)}</td></tr>`).join("")}</table>`],
+      <table><tr><th>Tour</th><th>Route</th><th>Aircraft</th><th>Bonus</th></tr>${cfg.tours.map(t => `<tr><td>${esc(t.name)}</td><td>${t.legs.join(" – ")}</td><td>${tourTypes(t).map(a => esc(S.fleet[a].icao)).join(", ") || "Paused: no aircraft in the fleet"}</td><td>${fmt(t.bonus)}</td></tr>`).join("")}</table>`],
     ["conduct", "Conduct", `<p>Fly honestly and help each other. Report problems with ACARS rather than working around them. Staff decisions on reviews are final, but you can always ask why.</p>`],
   ];
   // reading order: who we are and how to join first, then planning and flying, then the rules, then everything else; staff notes last, for staff only
