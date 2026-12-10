@@ -347,23 +347,28 @@ def build_tour_legs():
     legs = {}
     F = C["FLEET"]
     for t in TOURS:
+        # Only the tour's types still in the fleet. Staff can delete or retire a type a tour lists; the tour then
+        # flies with whatever is left, or is paused (no legs) until a type comes back. Progress is kept either way.
+        t["flyable"] = [a for a in t["aircraft"] if a in F and not F[a].get("retired")]
+        if not t["flyable"]:
+            continue
         n = len(t["legs"]) - 1
         for i in range(n):
             o, d = C["airport_obj"](t["legs"][i]), C["airport_obj"](t["legs"][i + 1])
             if not o or not d:
                 continue
-            ac = F[t["aircraft"][0]]
+            ac = F[t["flyable"][0]]
             dist = C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"])
             payload = int(round(ac["max_payload_lbs"] * 0.6 / 500) * 500)
             mid = f"PAC{t['series'] + i + 1}"
             legs[mid] = {
                 "id": mid, "title": f"{t['name']} · leg {i + 1} of {n}: {o['city'] or o['icao']} to {d['city'] or d['icao']}",
                 "category": "Tour", "priority": "Standard", "tour": t["id"], "leg": i + 1, "legs": n,
-                "origin": o, "destination": d, "aircraft": list(t["aircraft"]), "cargo": "Tour freight",
+                "origin": o, "destination": d, "aircraft": list(t["flyable"]), "cargo": "Tour freight",
                 "payload_lbs": payload, "distance_nm": round(dist),
                 "target_block_min": round(45 + dist / ac["cruise_ktas"] * 60 * 1.05),
                 "reward": int(round((dist * 0.14 + payload / 1000 * 1.2) / 10) * 10),
-                "briefing": f"{t['description']} Leg {i + 1} of {n}, {dist:,.0f} nm. Fly the legs in order with a {' or '.join(F[a]['name'] for a in t['aircraft'])}.",
+                "briefing": f"{t['description']} Leg {i + 1} of {n}, {dist:,.0f} nm. Fly the legs in order with a {' or '.join(F[a]['name'] for a in t['flyable'])}.",
             }
     return legs
 
@@ -2095,7 +2100,7 @@ def check_booking(m, ac, reg, st):
     pid = current_pilot_id()
     if m.get("tour"):
         if ac not in m["aircraft"]:
-            return f"This tour is flown with the {' or '.join(C['FLEET'][a]['name'] for a in m['aircraft'])}.", None
+            return f"This tour is flown with the {' or '.join(C['FLEET'].get(a, {}).get('name', a) for a in m['aircraft'])}.", None
         prog = tour_progress(pid)[m["tour"]]
         if prog["next"] != m["id"]:
             return ("You've already flown this leg." if prog["next"] is None or m["leg"] <= prog["completed"]
