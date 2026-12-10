@@ -260,6 +260,9 @@ if transfer_row:
                                                (transfer_row["id"],)).fetchone()[0]
                 check("replaying the onward PIREP does not duplicate its movement", replay_count == 2, replay_count)
 
+                others = lambda: sorted(tuple(x) for x in A.db().execute(
+                    "SELECT id, current_station, status FROM cargo_shipments WHERE id<>?", (transfer_row["id"],)).fetchall())
+                others_before = others()
                 print("A rejected flight that was flown: the cargo stays where it landed")
                 state = lambda: A.db().execute("SELECT current_station, status FROM cargo_shipments WHERE id=?",
                                                (transfer_row["id"],)).fetchone()
@@ -286,10 +289,9 @@ if transfer_row:
                 back = state()
                 check("accepting it later restores the delivery",
                       back["current_station"] == route["destination"]["icao"] and back["status"] in ("DELIVERED", "DELIVERED_LATE"), dict(back))
-                with A.db() as con:
-                    first_leg = con.execute("SELECT status FROM cargo_shipments WHERE current_station=? AND status='DELIVERED' LIMIT 1",
-                                            (p["arr"],)).fetchone()
-                check("cargo from other flights is untouched", first_leg is not None)
+                # Compare every other shipment before and after the rejects. (A random first leg can carry only
+                # onward transfer cargo, so "something is DELIVERED at the first stop" isn't always true.)
+                check("cargo from other flights is untouched", others() == others_before)
 
 print()
 print("All cargo folder checks passed." if not failures else f"{len(failures)} failed: {failures}")
