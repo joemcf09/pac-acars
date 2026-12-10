@@ -2636,7 +2636,11 @@ def checkride_mission(pilot_id, mission_id, origin=None, aircraft=None, _career=
         ck_key = (start, min_rwy, bool(aircraft), len(A))
         cands = _CK_CANDS.get(ck_key)
         if cands is None:   # the airports in range never change, so work them out once per start airport and runway length
-            cands = sorted((i for i, a in A.items() if i != start and i not in CHECKRIDE_AVOID_DEST and (aircraft or a.get("size") == "L") and (a.get("rwy_ft") or 0) >= min_rwy
+            # a real airport SimBrief can plan to: medium or large, with an airline (IATA) code. Small strips with long
+            # runways in the data (e.g. CRHA, a private reef airfield) aren't in SimBrief's navigation data.
+            cands = sorted((i for i, a in A.items() if i != start and i not in CHECKRIDE_AVOID_DEST
+                            and (a.get("size") == "L" if not aircraft else a.get("size") in ("L", "M")) and a.get("iata")
+                            and (a.get("rwy_ft") or 0) >= min_rwy
                             and (100 if aircraft else 300) <= C["gc_distance_nm"](o["lat"], o["lon"], a["lat"], a["lon"]) <= (1000 if aircraft else 700)))
             if len(_CK_CANDS) > 200:
                 _CK_CANDS.clear()
