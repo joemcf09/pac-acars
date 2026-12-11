@@ -128,6 +128,7 @@ def exercise(app, url, sent, poll_count):
         expect(page.locator("#hccPreview")).to_have_text("CONTACT DISPATCH ON ARRIVAL.")
         screenshot(page, "compose.png")
         assert not sent
+        age_manual_sends("PACOPS")
         page.get_by_role("button", name="Confirm & send").click()
         expect(page.locator("#hccResult")).to_contain_text("Aircraft receipt is unknown")
         expect(page.get_by_role("button", name="Confirm & send")).to_be_disabled()
