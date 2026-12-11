@@ -88,6 +88,88 @@ An earlier prototype without the writer check moved median booking latency from 
 
 The focused regression files cover Staff access, UTC boundaries, accepted human flight metrics, cargo identity, no writes and no queries at startup, cache sharing and expiry, concurrent misses, stale fallback, retry cooldown and SQLite query interruption. The Chromium test navigates the real Staff interface, changes periods, exercises loading, stale and unauthorized states, and verifies desktop and mobile dark-theme rendering. The existing public Network endpoint has regression coverage and retains its existing accounting rules.
 
+### Pre-PR validation on one vCPU
+
+The benchmark ran commit `5e940d6` on Linux with a single-CPU affinity mask inherited by the application, its 12 Waitress workers and the loopback client. It used Waitress 3.0.2, Python 3.12.14 and SQLite 3.53.1 with the default DELETE journal. This matches the documented one-CPU web deployment's thread count. Each dataset used a fresh staging-mode database seeded with the same 180-day synthetic history described above. The successful filing trials added real PIREPs to those databases. The largest seeded database was 433 MiB.
+
+For each row below, 20 requests ran alone and 20 ran with a cold dashboard refresh. The order within each pair was randomized. The pilot request reached Waitress first and waited at an instrumented dispatch gate. In the overlap arm, the gate released after SQLite acquired the dashboard read transaction. Timing starts at gate release and ends when the HTTP response is read. The harness confirmed overlap in all 600 paired refresh trials. It made the same homepage and mission board cache misses in both arms. Only the harness resets the dashboard cache and retry cooldown to isolate individual cold samples.
+
+The homepage uses `GET /api/va/home`, and the mission board uses `GET /api/bootstrap`. Bookings use a real airframe reservation. Telemetry uses the live ACARS endpoint and a normal bearer token, including its database update to the key's last-used timestamp. The PIREP test uses the existing synthetic flight generator and ACARS start and complete calls before timing `POST /api/pirep`. Booking cancellation and flight preparation occur outside the timed interval.
+
+#### Isolated cold dashboard requests
+
+Each cell uses 12 cold requests. Latencies are median / p95 in milliseconds.
+
+| Seeded PIREPs | 30-day latency | 90-day latency | Dashboard unavailable, 30 / 90 days |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 9.93 / 11.40 | 7.91 / 10.21 | 0/12 / 0/12 |
+| 10,000 | 16.01 / 25.91 | 26.57 / 31.41 | 0/12 / 0/12 |
+| 100,000 | 100.90 / 146.87 | 225.32 / 249.03 | 0/12 / 0/12 |
+
+#### Operational requests during cold refresh
+
+All **1,200 operational requests succeeded**, including 240 bookings and 240 PIREP filings across the two arms. There were zero operational HTTP failures and zero client timeouts. Latencies are median / p95 in milliseconds. Δ is the signed increase from the baseline for each statistic. The last column counts dashboard HTTP 503 responses out of 20 refresh trials. Each timed dashboard attempt entered SQLite with an empty cache.
+
+**1,000 seeded PIREPs**
+
+| Window | Operation | Baseline | Overlap | Δ median / p95 | Dashboard abandoned |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 30 days | Homepage | 26.15 / 35.22 | 23.52 / 38.39 | -2.63 / +3.17 | 0/20 (0%) |
+| 30 days | Mission board | 45.78 / 56.79 | 49.44 / 54.82 | +3.66 / -1.97 | 0/20 (0%) |
+| 30 days | Booking | 22.60 / 26.92 | 28.01 / 35.11 | +5.41 / +8.19 | 0/20 (0%) |
+| 30 days | ACARS telemetry | 5.42 / 5.87 | 8.87 / 14.19 | +3.45 / +8.32 | 0/20 (0%) |
+| 30 days | PIREP submission | 41.45 / 45.41 | 48.33 / 68.17 | +6.88 / +22.76 | 0/20 (0%) |
+| 90 days | Homepage | 21.06 / 32.12 | 27.71 / 32.42 | +6.65 / +0.30 | 0/20 (0%) |
+| 90 days | Mission board | 49.24 / 55.81 | 55.86 / 61.74 | +6.62 / +5.93 | 0/20 (0%) |
+| 90 days | Booking | 23.36 / 24.83 | 31.65 / 38.30 | +8.29 / +13.47 | 0/20 (0%) |
+| 90 days | ACARS telemetry | 5.42 / 6.32 | 13.69 / 19.79 | +8.27 / +13.47 | 0/20 (0%) |
+| 90 days | PIREP submission | 43.92 / 48.54 | 50.05 / 68.38 | +6.13 / +19.84 | 0/20 (0%) |
+
+**10,000 seeded PIREPs**
+
+| Window | Operation | Baseline | Overlap | Δ median / p95 | Dashboard abandoned |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 30 days | Homepage | 56.93 / 95.29 | 69.22 / 89.55 | +12.29 / -5.74 | 3/20 (15%) |
+| 30 days | Mission board | 79.38 / 124.80 | 90.21 / 109.72 | +10.83 / -15.08 | 1/20 (5%) |
+| 30 days | Booking | 25.76 / 35.37 | 41.80 / 52.74 | +16.04 / +17.37 | 0/20 (0%) |
+| 30 days | ACARS telemetry | 5.40 / 6.08 | 23.76 / 28.85 | +18.36 / +22.77 | 0/20 (0%) |
+| 30 days | PIREP submission | 46.80 / 52.74 | 60.56 / 62.68 | +13.76 / +9.94 | 0/20 (0%) |
+| 90 days | Homepage | 52.46 / 61.78 | 69.84 / 94.84 | +17.38 / +33.06 | 12/20 (60%) |
+| 90 days | Mission board | 76.52 / 83.44 | 107.98 / 121.49 | +31.46 / +38.05 | 2/20 (10%) |
+| 90 days | Booking | 23.11 / 24.53 | 52.61 / 58.64 | +29.50 / +34.11 | 1/20 (5%) |
+| 90 days | ACARS telemetry | 5.35 / 6.22 | 39.41 / 44.94 | +34.06 / +38.72 | 18/20 (90%) |
+| 90 days | PIREP submission | 49.63 / 57.36 | 76.91 / 85.08 | +27.28 / +27.72 | 1/20 (5%) |
+
+**100,000 seeded PIREPs**
+
+| Window | Operation | Baseline | Overlap | Δ median / p95 | Dashboard abandoned |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 30 days | Homepage | 377.96 / 409.18 | 476.64 / 559.97 | +98.68 / +150.79 | 1/20 (5%) |
+| 30 days | Mission board | 294.76 / 317.63 | 332.48 / 349.62 | +37.72 / +31.99 | 20/20 (100%) |
+| 30 days | Booking | 24.11 / 27.11 | 61.83 / 93.85 | +37.72 / +66.74 | 20/20 (100%) |
+| 30 days | ACARS telemetry | 5.59 / 7.26 | 39.71 / 43.93 | +34.12 / +36.67 | 20/20 (100%) |
+| 30 days | PIREP submission | 96.12 / 142.42 | 184.15 / 204.90 | +88.03 / +62.48 | 20/20 (100%) |
+| 90 days | Homepage | 382.01 / 406.51 | 509.23 / 536.49 | +127.22 / +129.98 | 20/20 (100%) |
+| 90 days | Mission board | 301.84 / 340.63 | 336.72 / 368.17 | +34.88 / +27.54 | 20/20 (100%) |
+| 90 days | Booking | 23.86 / 26.43 | 59.78 / 80.86 | +35.92 / +54.43 | 20/20 (100%) |
+| 90 days | ACARS telemetry | 5.50 / 6.06 | 39.31 / 44.62 | +33.81 / +38.56 | 20/20 (100%) |
+| 90 days | PIREP submission | 95.38 / 99.32 | 193.82 / 198.82 | +98.44 / +99.50 | 20/20 (100%) |
+
+#### Deadline and cache checks
+
+- An exclusive SQLite lock stopped collection in **75.95–76.39 ms** across the three datasets. The next attempt added zero database connections during the retry cooldown. This probe enters the collector directly because the HTTP request also performs an ordinary authentication read.
+- An intentionally long query stopped in **500.24–500.82 ms**. In three combined lock-wait and long-query trials, the query began **53.90–54.48 ms** into the attempt and was interrupted after **500.19–500.22 ms** overall. The initial SQLite busy wait therefore used part of the same analytics budget.
+- **219 of 600** overlapping dashboard refreshes abandoned after the zero-timeout read probe encountered a pending writer. The 1,000, 10,000 and 100,000 datasets accounted for 0, 38 and 181 of these, respectively. The longest observed analytics attempt in the overlap matrix was **343 ms**. The yield policy reacts at SQLite progress checkpoints after a writer starts blocking new readers. Delay before a writer becomes pending depends on the operation. The 25 ms probe interval and 500 ms deadline are cooperative controls. Scheduling, SQLite busy handling and disk stalls can delay a checkpoint. HTTP authentication, queueing and response transmission sit outside the analytics deadline.
+- Application initialization through the production Waitress handoff issued **zero dashboard connections and SQL statements**. Normal homepage, mission board, flight board and unrelated Staff navigation issued zero dashboard SQL statements. Ten consecutive dashboard hits per seeded process reused the snapshot with zero dashboard connections or SQL, apart from the application's ordinary authentication work.
+
+#### Compliance assessment
+
+The 1,000- and 10,000-report cases met the operational goal under forced overlap. The largest median increases were 8.29 ms and 34.06 ms, respectively. At 10,000, the most affected endpoint was ACARS telemetry during a 90-day refresh, rising from 5.35 to 39.41 ms median and from 6.22 to 44.94 ms at p95. All representative pilot operations remained below 122 ms at p95 in the overlap arm. The 100,000-report case showed visible delays during deliberate concurrency, with homepage increases up to 127 ms median or 151 ms at p95. All operations still completed, and 181 of 200 dashboard refreshes yielded. Dashboard unavailability in these forced cold runs is the trade-off for prioritizing operational writes.
+
+The isolated 100,000-report, 90-day run measured 225 ms median and 249 ms p95 across 12 requests. The earlier Flask benchmark exceeded 250 ms at this scale, so the single-vCPU result is an observation rather than a guarantee. The checks support keeping the existing 30-minute shared cache, retry cooldown, nonblocking refresh lock, read-only access and analytics budget. A shorter budget or different query plan offers limited benefit for the representative results, where isolated refresh p95 was at most 32 ms. The findings warrant documentation only.
+
+These are synthetic loopback measurements. Caddy, WAN latency, production memory pressure, background mission traffic and saturation of all 12 request threads remain unverified. The latest upstream main checked for the review was `a717194`, a direct ancestor of the feature. A local merge-tree check reported no conflicts.
+
 ## Limits and later phases
 
 This is an on-demand management view. Different reporting periods can show different snapshot times. Displayed station rows represent a bounded selection, so a displayed station observation is not necessarily the largest across the entire network. The ledger's last update is the available historical delivery timestamp. Query cost increases with reports inside the selected period and with all-time shipment ledger size. The time budget can cause a large or heavily contended refresh to return stale data or temporary unavailability.
