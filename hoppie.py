@@ -6,14 +6,49 @@ PAC's own logon code lives in data/hoppie_logon (or the PAC_HOPPIE_LOGON environ
 server. If Hoppie can't be reached, nothing else is affected: the PDF loadsheet works as always."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+import errno
 import os
 import re
+import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 STATION = "PACLD"
 URL = "https://www.hoppie.nl/acars/system/connect.html"
+TIMEOUT = 15
+MAX_REPLY_BYTES = 64 * 1024
+UNCONFIRMED = "Hoppie delivery unconfirmed"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+@contextmanager
+def station_lock(data_dir):
+    """One PACLD poller at a time for processes sharing the PAC data directory."""
+    with open(os.path.join(str(data_dir), "hoppie-poll.lock"), "a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
+            yield False
+        else:
+            yield True
 
 
 def _file(data_dir):
@@ -44,12 +79,14 @@ def save_logon(data_dir, code):
         except OSError:
             pass
         return
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(code)
+    fd, staged = tempfile.mkstemp(prefix=".hoppie-logon-", dir=data_dir)
     try:
-        os.chmod(p, 0o600)
-    except OSError:
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(code)
+        os.replace(staged, p)
+    finally:
+        if os.path.exists(staged):
+            os.unlink(staged)
 
 
 def _n(v):
@@ -61,12 +98,12 @@ def telex(d, paper, callsign, edno=1, now=None):
     now = now or time.time()
     ls, lim = paper.get("loadsheet") or {}, paper.get("limits") or {}
     m = d.get("mission") or {}
-    dep = (m.get("origin") or {}).get("icao") or d.get("dep") or ""
-    arr = (m.get("destination") or {}).get("icao") or d.get("arr") or ""
+    dep = (d.get("origin") or m.get("origin") or {}).get("icao") or d.get("dep") or ""
+    arr = (d.get("destination") or m.get("destination") or {}).get("icao") or d.get("arr") or ""
     t = time.gmtime(now)
     lines = [f"LOADSHEET FINAL {time.strftime('%H%MZ', t)}", f"EDNO {edno}",
              f"{callsign}/{time.strftime('%d%b', t).upper()} {dep} {arr}",
-             f"{d.get('aircraft') or ''} {d.get('tail') or ''}  CREW {ls.get('crew') or '-'}",
+             f"{d.get('icao') or d.get('aircraft') or ''} {d.get('tail') or ''}  CREW {ls.get('crew') or '-'}",
              f"ZFW {_n(ls.get('zfw')):>7}  MAX {_n(lim.get('mzfw'))}",
              f"TOF {_n(ls.get('tof')):>7}",
              f"TOW {_n(ls.get('tow')):>7}  MAX {_n(lim.get('mtow'))}",
@@ -101,37 +138,143 @@ def telex(d, paper, callsign, edno=1, now=None):
     return "\n".join(out).upper()
 
 
-def send(code, to, text, timeout=8, station=STATION):
-    """Sends a telex. Returns None when it went through, otherwise the reason."""
+def _request(code, station, to, kind, packet, timeout):
+    body = urllib.parse.urlencode({"logon": code, "from": station, "to": to, "type": kind, "packet": packet}).encode()
+    req = urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"})
+    with _OPENER.open(req, timeout=timeout) as response:
+        raw = response.read(MAX_REPLY_BYTES + 1)
+    return raw[:MAX_REPLY_BYTES].decode("utf-8", "replace").strip(), len(raw) > MAX_REPLY_BYTES
+
+
+def send(code, to, text, timeout=TIMEOUT, station=STATION):
+    """Submit a telex. None means relay acceptance, with peer receipt unknown."""
     import site_mode
     if site_mode.staging():
         return site_mode.NOTE
     if not code:
         return "PAC's Hoppie logon code isn't set up yet."
-    body = urllib.parse.urlencode({"logon": code, "from": station, "to": to.upper(), "type": "telex", "packet": text}).encode()
+    to = to.upper()
+    if not valid_callsign(to):
+        return "Invalid Hoppie recipient."
     try:
-        with urllib.request.urlopen(urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"}), timeout=timeout) as r:
-            reply = r.read().decode("utf-8", "replace").strip()
+        reply, truncated = _request(code, station, to, "telex", text, timeout)
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == 401:
+            return "Hoppie refused: logon rejected."
+        return f"{UNCONFIRMED} (HTTP {error.code})."
     except Exception:
-        return "Hoppie's ACARS can't be reached right now. Use the printed loadsheet."
-    if reply.lower().startswith("ok"):
-        return None
-    return "Hoppie refused the message: " + re.sub(r"[{}]", "", reply)[:120]
+        return f"{UNCONFIRMED} (connection failure)."
+    if not truncated and re.match(r"^ok(?:\s|$|\{)", reply, re.I):
+        rest = reply[2:].strip()
+        if not rest or (rest.startswith("{") and brace_end(rest, 0) == len(rest) - 1):
+            return None
+    if re.match(r"^error(?:\s|$|\{)", reply, re.I):
+        return _rejection(reply)
+    return f"{UNCONFIRMED} (unexpected response)."
+
+
+def valid_callsign(text):
+    return bool(re.fullmatch(r"[A-Z0-9]{1,8}", text))
+
+
+def delivery_status(reason):
+    if reason is None:
+        return "sent"
+    if reason.startswith(UNCONFIRMED):
+        return "unconfirmed"
+    return "failed"
+
+
+LOADSHEET_REQUESTS = frozenset({
+    "LOADSHEET", "REQ LOADSHEET", "REQUEST LOADSHEET",
+    "REQ LS", "LS", "REQ LOAD",
+})
 
 
 def is_request(text):
+    """Accept only complete commands, not acknowledgments or commentary."""
     t = re.sub(r"\s+", " ", str(text or "").upper()).strip()
-    return "LOADSHEET" in t or t in ("REQ LS", "LS", "REQ LOAD")
+    return t in LOADSHEET_REQUESTS
 
 
-def poll(code, timeout=8):
-    """New messages for PACLD as (from, type, text). Hoppie hands each message out once."""
-    body = urllib.parse.urlencode({"logon": code, "from": STATION, "to": "SERVER", "type": "poll"}).encode()
-    with urllib.request.urlopen(urllib.request.Request(URL, data=body, headers={"User-Agent": "PAC-LoadControl/1.0"}), timeout=timeout) as r:
-        reply = r.read().decode("utf-8", "replace")
-    if not reply.lower().startswith("ok"):
+def _rejection(reply):
+    # Relay diagnostics can echo credentials. Return only local, fixed messages.
+    lowered = reply.lower()
+    if "callsign already in use" in lowered:
+        return "Hoppie refused: callsign already in use."
+    if any(term in lowered for term in ("logon", "password", "credential", "authentication failed", "not authorized")):
+        return "Hoppie refused: logon rejected."
+    return "Hoppie refused the request."
+
+
+class PollError(RuntimeError):
+    """A failed or partial poll, with any independently framed messages."""
+
+    def __init__(self, reason, messages=()):
+        super().__init__(reason)
+        self.messages = messages
+
+
+def brace_end(text, start):
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return None
+
+
+def parse_poll(reply, *, truncated=False):
+    """Recover complete top-level records without interpreting a packet as another envelope."""
+    reply = reply.strip()
+    if not re.match(r"^ok(?:\s|$|\{)", reply, re.I):
+        if re.match(r"^error(?:\s|$|\{)", reply, re.I):
+            raise PollError(_rejection(reply))
+        raise PollError("Unexpected Hoppie poll response")
+    messages = []
+    header = re.compile(r"\{([A-Za-z0-9_-]{1,32})\s+([A-Za-z0-9_-]{1,24})\s+\{")
+    pos, malformed = 2, False
+    while pos < len(reply):
+        start = reply.find("{", pos)
+        if start == -1:
+            malformed |= bool(reply[pos:].strip())
+            break
+        malformed |= bool(reply[pos:start].strip())
+        end = brace_end(reply, start)
+        if end is None:
+            malformed = True
+            break  # Without outer framing, subsequent text could be part of the packet.
+        match = header.match(reply, start, end)
+        packet_end = brace_end(reply, match.end() - 1) if match else None
+        if packet_end is not None and packet_end < end and not reply[packet_end + 1:end].strip():
+            messages.append((match[1].upper(), match[2].lower(), reply[match.end():packet_end]))
+        else:
+            malformed = True
+        pos = end + 1
+    if malformed or truncated:
+        reason = "Hoppie poll response exceeded the size limit" if truncated else "Malformed Hoppie poll response"
+        raise PollError(reason, messages)
+    return messages
+
+
+def poll(code, timeout=TIMEOUT):
+    """New PACLD messages as (from, type, text); errors raise PollError."""
+    import site_mode
+    if site_mode.staging() or not code:
         return []
-    return [(m.group(1), m.group(2).lower(), m.group(3)) for m in re.finditer(r"\{(\S+)\s+(\w+)\s+\{(.*?)\}\}", reply, re.S)]
+    try:
+        reply, truncated = _request(code, STATION, "SERVER", "poll", "", timeout)
+    except urllib.error.HTTPError as error:
+        error.close()
+        reason = "Hoppie refused: logon rejected." if error.code == 401 else f"Hoppie poll failed (HTTP {error.code})"
+        raise PollError(reason) from None
+    except Exception:
+        raise PollError("Hoppie poll connection failed") from None
+    return parse_poll(reply, truncated=truncated)
 
 
 OPS = "PACOPS"

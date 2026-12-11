@@ -510,7 +510,7 @@ def pusher():
             with lock():
                 st = json.loads(json.dumps(rec.status()))
             st.update(connected=bool(th.connected), error=th.error)
-            live = server("POST", "/api/acars/app/live", {"status": st}, timeout=6) or {}
+            live = server("POST", "/api/acars/app/live", {"status": st, "requested_at": rec.booking.get("requested_at")}, timeout=6) or {}
             state.update(server_ok=True, server_error=None)
             have = (((state.get("hello") or {}).get("booking") or {}).get("uplinks") or [{}])[-1].get("id")
             if live.get("uplinks_last") and live["uplinks_last"] != have:
