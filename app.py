@@ -6074,6 +6074,9 @@ import pilot_dashboard
 pilot_dashboard.register(app, globals())
 import operations_health
 operations_health.register(app, globals())
+
+import network_dashboard
+network_dashboard.register(app, globals())
 import usage
 usage.register(app, globals())
 import relief
