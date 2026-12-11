@@ -20,6 +20,8 @@ RETRY = 30
 BUSY_TIMEOUT = 0.075
 BUDGET = 0.5
 WRITER_CHECK_INTERVAL = 0.025
+# Older SQLite builds support CTEs and let the query planner decide their evaluation strategy.
+MATERIALIZED = 'MATERIALIZED' if sqlite3.sqlite_version_info >= (3, 35) else ''
 
 # Match the official career and leaderboards. The completed subset also excludes incidents.
 OFFICIAL = "demo=0 AND review_status='Accepted' AND filed_at>=? AND filed_at<?"
@@ -42,13 +44,13 @@ def history_and_stations(con, tables, start, now, days):
         nonfreight = ('ferry', *sorted(training.TRAINING_CATEGORIES))
         marks = ','.join('?' for _ in nonfreight)
         # Read the indexed PIREP range once. Reuse compact completed legs for the four groupings.
-        ctes.extend([f"""reports AS MATERIALIZED (
+        ctes.extend([f"""reports AS {MATERIALIZED} (
             SELECT pilot_id, block_min, dep, arr, {COMPLETED} completed,
                 CAST((filed_at-?) / ? AS INTEGER) bucket,
                 CASE WHEN lower(trim(COALESCE(category,''))) IN ({marks})
                     OR mission_id=? OR mission_id GLOB 'TR-*' THEN 0 ELSE payload_lbs END freight
             FROM pireps WHERE {OFFICIAL})""",
-            "legs AS MATERIALIZED (SELECT dep, arr, bucket, freight FROM reports WHERE completed)",
+            f"legs AS {MATERIALIZED} (SELECT dep, arr, bucket, freight FROM reports WHERE completed)",
             f"""lanes AS (SELECT dep, arr, COUNT(*) flights, SUM(freight) lbs FROM legs
                 WHERE freight>0 AND dep!=arr AND {known_station('dep')} AND {known_station('arr')}
                 GROUP BY dep, arr ORDER BY lbs DESC, dep, arr LIMIT 10)"""])
@@ -176,7 +178,7 @@ def collect(path, days):
         con.row_factory = sqlite3.Row
         con.set_progress_handler(interrupted, 1000)
         con.execute('BEGIN')  # Keep all aggregates on the same SQLite read snapshot.
-        tables = {r[0] for r in con.execute("""SELECT name FROM sqlite_schema WHERE type='table'
+        tables = {r[0] for r in con.execute("""SELECT name FROM sqlite_master WHERE type='table'
             AND name IN ('pireps','cargo_shipments','airframes','aog_cases')""")}
         totals, activity, lanes, rows = history_and_stations(con, tables, start, now, days)
         cargo_counts = cargo(con, start, now) if 'cargo_shipments' in tables else None

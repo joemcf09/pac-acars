@@ -1,6 +1,6 @@
 """Exercise real dashboard aggregates, authorization and failure isolation on disposable SQLite files."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import ExitStack, closing
 import os
 from pathlib import Path
 import shutil
@@ -38,11 +38,13 @@ CREATE TABLE system_flights (pilot_id TEXT, filed_at REAL, payload_lbs REAL);
 
 class AnalyticsTests(unittest.TestCase):
     def setUp(self):
-        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        resources = ExitStack()
+        self.addCleanup(resources.close)
+        tmp = resources.enter_context(tempfile.TemporaryDirectory())
         self.path = Path(tmp) / "analytics.sqlite"
-        self.conn = self.enterContext(closing(sqlite3.connect(self.path)))
+        self.conn = resources.enter_context(closing(sqlite3.connect(self.path)))
         self.conn.executescript(SCHEMA)
-        self.enterContext(patch.object(nmd, "time", SimpleNamespace(time=lambda: NOW, monotonic=time.monotonic)))
+        resources.enter_context(patch.object(nmd, "time", SimpleNamespace(time=lambda: NOW, monotonic=time.monotonic)))
 
     def test_human_eligibility_boundaries_and_ledger_accounting(self):
         rows = [
@@ -90,6 +92,8 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(len(data["stations"]), 20)
         self.assertEqual(sum(row["waiting_lbs"] for row in data["stations"]), 2000)
         self.assertEqual(len(nmd.collect(self.path, 30)["activity"]), 30)
+        with patch.object(nmd, "MATERIALIZED", ""):
+            self.assertEqual(nmd.collect(self.path, 7), data)
         weekly = nmd.collect(self.path, 90)["activity"]
         self.assertEqual((len(weekly), sum(bucket["days"] for bucket in weekly)), (13, 90))
 
@@ -174,7 +178,9 @@ class AnalyticsTests(unittest.TestCase):
 class CacheTests(unittest.TestCase):
     def setUp(self):
         self.clock = 100
-        self.enterContext(patch.object(nmd, "time", SimpleNamespace(monotonic=lambda: self.clock)))
+        clock = patch.object(nmd, "time", SimpleNamespace(monotonic=lambda: self.clock))
+        self.addCleanup(clock.stop)
+        clock.start()
         self.load = Mock(side_effect=lambda days: {"days": days})
         self.cache = nmd.SnapshotCache(self.load, Mock())
 
@@ -226,8 +232,10 @@ class CacheTests(unittest.TestCase):
 class AccessTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tmp = cls.enterClassContext(tempfile.TemporaryDirectory())
-        cls.enterClassContext(patch.dict(os.environ, {"PAC_DATA_DIR": tmp, "PAC_STAGING": "1"}))
+        resources = ExitStack()
+        cls.addClassCleanup(resources.close)
+        tmp = resources.enter_context(tempfile.TemporaryDirectory())
+        resources.enter_context(patch.dict(os.environ, {"PAC_DATA_DIR": tmp, "PAC_STAGING": "1"}))
         os.environ.pop("PAC_HOPPIE_LOGON", None)
         shutil.copy(ROOT / "data/runways.json", tmp)
         import app
