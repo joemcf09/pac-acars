@@ -32,9 +32,12 @@ _OPENER = urllib.request.build_opener(_NoRedirect())
 
 
 @contextmanager
-def station_lock(data_dir):
-    """One PACLD poller at a time for processes sharing the PAC data directory."""
-    with open(os.path.join(str(data_dir), "hoppie-poll.lock"), "a+b") as lock:
+def station_lock(data_dir, station=STATION, *, manual_send=False):
+    """One owner per station, sharing PACLD's original lock across versions."""
+    if not valid_callsign(station):
+        raise ValueError("Invalid station")
+    name = f"hoppie-send-{station}.lock" if manual_send else "hoppie-poll.lock" if station == STATION else f"hoppie-poll-{station}.lock"
+    with open(os.path.join(str(data_dir), name), "a+b") as lock:
         try:
             if os.name == "nt":
                 import msvcrt
@@ -261,13 +264,13 @@ def parse_poll(reply, *, truncated=False):
     return messages
 
 
-def poll(code, timeout=TIMEOUT):
-    """New PACLD messages as (from, type, text); errors raise PollError."""
+def poll(code, timeout=TIMEOUT, *, station=STATION):
+    """New station messages as (from, type, text); errors raise PollError."""
     import site_mode
     if site_mode.staging() or not code:
         return []
     try:
-        reply, truncated = _request(code, STATION, "SERVER", "poll", "", timeout)
+        reply, truncated = _request(code, station, "SERVER", "poll", "", timeout)
     except urllib.error.HTTPError as error:
         error.close()
         reason = "Hoppie refused: logon rejected." if error.code == 401 else f"Hoppie poll failed (HTTP {error.code})"

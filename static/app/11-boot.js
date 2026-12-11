@@ -63,6 +63,7 @@ if ($("#themeSel")) {
 
 /* ================= Sign-in ================= */
 function applyAuth() {
+  if (!hasCap("hoppie_comms")) closeStaffHoppie(true);
   updateNewsBadge();
   const me = S.me, staff = !!me?.staff;
   document.body.classList.toggle("guest", !me);

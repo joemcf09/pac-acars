@@ -183,7 +183,7 @@ class StationTests(unittest.TestCase):
         req = ("PGI1022", "telex", "REQ LS")
         self.batch(req, req, ("PGI1022", "telex", "LOADSHEET RECEIVED"), ("PGI1022", "progress", "REQ LS"))
         self.drain()
-        self.assertEqual(self.statuses(), ["done", "ignored", "ignored"])
+        self.assertEqual(self.statuses(), ["done", "review", "ignored"])
         self.assertEqual(self.send.call_count, 1)
         message = self.send.call_args.args[2]
         self.assertIn("LOADSHEET FINAL", message)
@@ -303,7 +303,7 @@ class StationTests(unittest.TestCase):
             A._hoppie_poll_cycle("LOCALCODE")
         self.assertEqual(self.poll.call_count, 1)
         self.assertEqual(self.send.call_count, 1)
-        self.assertEqual(self.statuses(), ["done"])
+        self.assertEqual(self.statuses(), ["done", "ignored"])
 
     def test_pending_resume_interrupted_claim_failure_isolation_and_retention(self):
         A = self.app
@@ -390,7 +390,7 @@ class StationTests(unittest.TestCase):
         self.poll.return_value = [("PGI1022", "telex", "REQ LS"), ("PGI1022", "telex", "LS")]
         with contextlib.redirect_stdout(io.StringIO()) as log:
             A._hoppie_poll_cycle("LOCALCODE")
-        self.assertIn("retrieved batch could not be journaled", log.getvalue())
+        self.assertIn("retrieved batch could not be journaled", log.getvalue().lower())
         self.assertEqual(self.statuses(), [])
         self.send.assert_not_called()
         self.write("DROP TRIGGER fail_inbox")
@@ -550,6 +550,7 @@ class StationTests(unittest.TestCase):
         # Simulate an accepted relay whose result arrived after the filing transaction.
         A._hoppie_oooi_result("PAC0001", b["requested_at"], "off", event["uplink_id"], None)
         self.assertEqual(self.event_rows()[0]["status"], "sent")
+        self.assertEqual(self.rows("SELECT status FROM hoppie_outbound WHERE id=?", (event["uplink_id"],))[0]["status"], "sent")
         self.assertIsNone(A.load_booking("PAC0001"))
         self.send.assert_not_called()
 

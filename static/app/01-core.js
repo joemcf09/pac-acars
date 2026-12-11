@@ -51,6 +51,7 @@ function show(view) {
   if (view === "fleetmgr" && S.me && !hasCap("fleet")) view = "home";   // scoped section: full admin or the Fleet & Maintenance Manager only
   if (view === "operations" && S.me && !hasCap("operations")) view = "home";   // scoped section: full admin or the Director of Operations only
   if (view === "academy" && S.me && !hasCap("academy")) view = "home";
+  if (view === "hoppie" && S.me && !hasCap("hoppie_comms")) view = "home";
   if (!S.me && !PUBLIC_VIEWS.includes(view)) {  // a members' page: sign in first, then go there
     openSignIn(null, view);
     if (!document.querySelector(".view:not([hidden])")) view = "home"; else return;
@@ -58,6 +59,7 @@ function show(view) {
   document.querySelectorAll("nav button[data-view]").forEach(b => b.setAttribute("aria-current", b.dataset.view === view));
   closeNavigation();
   document.querySelectorAll('#mainNav .nav-group').forEach(g => g.querySelector('.nav-disclosure').classList.toggle('nav-current', !!g.querySelector('[data-view="' + view + '"]')));
+  closeStaffHoppie();
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "view-" + view);
   if (view === "network" || view === "track") {   // the public pages, shown inside the site so the menu stays
     const f = document.getElementById(view + "Frame"); if (f && !f.src) f.src = "/" + view + "?embed=1";
@@ -87,6 +89,7 @@ function show(view) {
   if (view === "piracy") renderPiracy();
   if (view === "roster") loadRoster();
   if (view === "staff") loadStaff();
+  if (view === "hoppie") staffHoppieCenter($("#hoppieRoot"));
   if (view === "liverylib") loadLiveryLib();
   if (view === "creative") loadCreative();
   if (view === "commercial") loadCommercial();
