@@ -57,6 +57,7 @@ import shutil
 import economics
 import system_flights
 import hoppie
+import hoppie_retention
 import acars_core
 import conflict_zones  # noqa: E402  (restricted and caution airspace)
 
@@ -2814,7 +2815,6 @@ def hoppie_send_loadsheet(booking, cs, pid=None, *, receipt=None, station_code=N
 
 HOPPIE_REQUEST_AGE = 300      # A delayed anonymous request should be sent again by the cockpit.
 HOPPIE_INTERRUPTED_AGE = 300  # Longer than a normal relay attempt, including database contention.
-HOPPIE_REVIEW_LIMIT = 256
 HOPPIE_BATCH_WORK = 8
 HOPPIE_TERMINAL_AGE = 7 * 86400
 HOPPIE_TERMINAL_LIMIT = 2000
@@ -2842,6 +2842,7 @@ def _hoppie_inbox_init(con):
         status TEXT NOT NULL, detail TEXT, updated_at REAL NOT NULL, PRIMARY KEY (pilot_id,booking_at,event)
     )""")
     con.execute("CREATE INDEX IF NOT EXISTS hoppie_oooi_status_time ON hoppie_oooi(status,updated_at)")
+    hoppie_retention.migrate(con)
 
 
 def _hoppie_callsign(booking, prefs):
@@ -2913,10 +2914,12 @@ def _hoppie_prune(con, now):
                    WHERE status='processing' AND updated_at<?""", (now, now - HOPPIE_INTERRUPTED_AGE))
     con.execute("""UPDATE hoppie_inbox SET status='ignored',detail='Stale request; pilot should request again',updated_at=?
                    WHERE status='pending' AND received_at<?""", (now, now - HOPPIE_REQUEST_AGE))
+    backlog = hoppie_retention.maintain_reviews(con, now, hoppie.STATION)
     con.execute("DELETE FROM hoppie_inbox WHERE status IN ('done','ignored') AND updated_at<?", (now - HOPPIE_TERMINAL_AGE,))
     con.execute("""DELETE FROM hoppie_inbox WHERE id IN (SELECT id FROM hoppie_inbox WHERE status IN ('done','ignored')
-                   ORDER BY id DESC LIMIT -1 OFFSET ?)""", (HOPPIE_TERMINAL_LIMIT,))
+                   ORDER BY updated_at DESC,id DESC LIMIT -1 OFFSET ?)""", (HOPPIE_TERMINAL_LIMIT,))
     con.execute("DELETE FROM hoppie_oooi WHERE status IN ('sent','failed','printer') AND updated_at<?", (now - 30 * 86400,))
+    return backlog
 
 
 def _hoppie_process_receipt(code, message):
@@ -2954,8 +2957,6 @@ def _hoppie_drain(code):
         except Exception as exc:
             status, detail = "review", f"Processing interrupted ({type(exc).__name__})"
         _hoppie_finish(message["id"], status, detail)
-        if status == "review":
-            print("hoppie receipt requires review:", message["id"], detail)
         if status != "ignored":
             time.sleep(2)  # Avoid sending a burst of automatic replies when a poll contains several requests.
 
@@ -2965,16 +2966,15 @@ def _hoppie_poll_cycle(code):
         if not owner:
             return
         with closing(db()) as con, con:
-            _hoppie_prune(con, time.time())
+            backlog = _hoppie_prune(con, time.time())
+        if backlog:
+            app.logger.warning("Hoppie %s inbox has %d unresolved receipts", hoppie.STATION, backlog)
         _hoppie_drain(code)  # Recover pending work even when the relay cannot be reached.
         with closing(db()) as con, con:
             con.execute("BEGIN IMMEDIATE")
             now = time.time()
             gate = con.execute("SELECT next_poll_at FROM hoppie_station WHERE station=?", (hoppie.STATION,)).fetchone()
             if (gate and now < gate[0]) or con.execute("SELECT 1 FROM hoppie_inbox WHERE status='pending'").fetchone():
-                return
-            if con.execute("SELECT COUNT(*) FROM hoppie_inbox WHERE status='review'").fetchone()[0] >= HOPPIE_REVIEW_LIMIT:
-                print("hoppie polling paused: unresolved inbox receipts require operator review")
                 return
             if hoppie.logon(DATA) != code:
                 return

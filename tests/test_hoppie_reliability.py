@@ -20,6 +20,7 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import hoppie
+import hoppie_retention
 
 
 class ProtocolTests(unittest.TestCase):
@@ -158,6 +159,12 @@ class StationTests(unittest.TestCase):
     def drain(self):
         with patch.object(self.app.time, "sleep"):
             self.app._hoppie_drain("LOCALCODE")
+
+    def seed_reviews(self, count, received_at):
+        with closing(self.app.db()) as con, con:
+            con.executemany("""INSERT INTO hoppie_inbox (received_at,sender,kind,body,status,detail,updated_at)
+                VALUES (?,'PGI1022','telex','REQ LS','review','Delivery unknown',?)""",
+                [(received_at, time.time())] * count)
 
     def oooi(self, key=None, times=None):
         A = self.app
@@ -315,9 +322,65 @@ class StationTests(unittest.TestCase):
         with closing(A.db()) as con, con:
             A._hoppie_prune(con, time.time())
         self.assertEqual(self.statuses(), ["review", "review"])
-        with patch.object(A, "HOPPIE_REVIEW_LIMIT", 2):
-            A._hoppie_poll_cycle("LOCALCODE")
         self.assertEqual(self.poll.call_count, 1)
+
+    def test_review_backlog_keeps_polling_and_throttles_warnings_across_restart(self):
+        A = self.app
+        now = time.time()
+        self.booking()
+        self.seed_reviews(hoppie_retention.REVIEW_WARNING, now - 10)
+        self.poll.return_value = [("PGI1022", "telex", "REQ LS")]
+        with patch.object(A.time, "sleep"), patch.object(A.app.logger, "warning") as warning:
+            with patch.object(A.time, "time", return_value=now):
+                A._hoppie_poll_cycle("LOCALCODE")
+            self.poll.assert_called_once()
+            self.send.assert_called_once()
+            self.assertEqual(self.statuses()[-1], "done")
+            warning.assert_called_once_with("Hoppie %s inbox has %d unresolved receipts", "PACLD", 256)
+            self.poll.return_value = []
+            A.SESSIONS.clear()
+            with patch.object(A, "_MIGRATED", {}), patch.object(A.time, "time", return_value=now + 60):
+                A._hoppie_poll_cycle("LOCALCODE")
+            self.assertEqual(self.poll.call_count, 2)
+            self.assertEqual(warning.call_count, 1)
+            with patch.object(A.time, "time", return_value=now + hoppie_retention.WARNING_INTERVAL):
+                A._hoppie_poll_cycle("LOCALCODE")
+            self.assertEqual(self.poll.call_count, 3)
+            self.assertEqual(warning.call_count, 2)
+        self.send.assert_called_once()
+
+    def test_seven_day_review_expiry_preserves_uncertainty_and_never_relays(self):
+        A = self.app
+        now = time.time()
+        self.seed_reviews(1, now - hoppie_retention.REVIEW_AGE)
+        self.seed_reviews(1, now - hoppie_retention.REVIEW_AGE + 1)
+        self.write("INSERT INTO hoppie_oooi VALUES ('PAC0001',10,'off','uplink','unconfirmed','Delivery unknown',?)",
+                   (now - 60 * 86400,))
+        with patch.object(A.time, "time", return_value=now):
+            A._hoppie_poll_cycle("LOCALCODE")
+        archived, recent = self.rows("SELECT status,detail,updated_at FROM hoppie_inbox ORDER BY id")
+        self.assertEqual((archived["status"], archived["updated_at"]), ("ignored", now))
+        self.assertIn(hoppie_retention.AGED_OUT, archived["detail"])
+        self.assertIn("Delivery unknown", archived["detail"])
+        self.assertEqual(recent["status"], "review")
+        self.assertEqual(self.rows("SELECT status FROM hoppie_oooi"), [{"status": "unconfirmed"}])
+        self.send.assert_not_called()
+
+    def test_inbound_retention_caps_review_and_terminal_rows_under_repeated_load(self):
+        A = self.app
+        now = time.time()
+        with patch.object(A, "HOPPIE_TERMINAL_LIMIT", 10):
+            for cycle in range(3):
+                self.seed_reviews(hoppie_retention.REVIEW_CAPACITY + 20, now + cycle)
+                with closing(A.db()) as con, con:
+                    A._hoppie_prune(con, now + cycle)
+                resolved = self.rows("SELECT status,COUNT(*) AS n FROM hoppie_inbox GROUP BY status ORDER BY status")
+                self.assertEqual(resolved, [{"status": "ignored", "n": 10},
+                                            {"status": "review", "n": hoppie_retention.REVIEW_CAPACITY}])
+        retained = self.rows("SELECT status,detail,received_at FROM hoppie_inbox ORDER BY id DESC")
+        self.assertEqual(retained[0]["received_at"], now + 2)
+        self.assertTrue(all(hoppie_retention.CAPACITY_EXCEEDED in r["detail"] for r in retained[-10:]))
+        self.send.assert_not_called()
 
     def test_atomic_insert_failure_closes_db_and_creates_no_replies(self):
         A = self.app
