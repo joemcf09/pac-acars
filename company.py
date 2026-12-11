@@ -18,6 +18,7 @@ ROLES = {
     "ceo": ("Chief Executive Officer", "Hub visits, key accounts, fleet purchases and leases, the monthly letter"),
     "chief_pilot": ("Chief Pilot", "Checkrides, landing reviews, safety stand-downs"),
     "dir_ops": ("Director of Operations", "Mission boards, events, group flights, campaigns"),
+    "dispatcher": ("Dispatcher", "Monitor company ACARS traffic and respond to aircraft operational messages"),
     "fleet_mgr": ("Fleet & Maintenance Manager", "Heavy checks, AOG recovery, aircraft retirements"),
     "commercial": ("Commercial Director", "Shipper accounts, complaints, partner airlines"),
     "creative": ("Creative / Media Director", "Screenshots, promo graphics and social media; site announcements and company NOTAMs; promoting PAC on forums and social channels"),
@@ -31,6 +32,7 @@ ROLE_PLAYBOOK = {
     "ceo": ("Review unresolved staff alerts and decisions; assign an owner for each issue.", "Use Staff for cross-team review and approve spending or exceptions that need owner authority."),
     "chief_pilot": ("Review flight safety concerns referred by Operations or Maintenance.", "Ask the CEO for the relevant PIREP, contact the pilot for context, and escalate any safety restriction; do not clear maintenance write-ups."),
     "dir_ops": ("Follow diversions, delayed freight and AOG cases in Ops desk → Exceptions.", "Record a hold, onward carriage or recovery decision and send the pilot an OCC instruction. Publish a separate company NOTAM or announcement when all pilots need an update; confirm cargo movement through the accepted PIREP flow."),
+    "dispatcher": ("Monitor incoming aircraft TELEX, unresolved transmissions and company station health.", "Respond to routine messages and coordinate with Operations and Maintenance. Escalate station outages, dispatch release changes and unresolved operational issues to authorized staff."),
     "fleet_mgr": ("Review grounded aircraft and write-ups in Fleet & maintenance → Maintenance.", "Check the linked flight measurements and AOG recovery status; keep the tail grounded until the inspection or repair is complete, then record rectification before clearing."),
     "commercial": ("Review customer complaints and affected shipments in Commercial.", "Coordinate a customer update with Operations; do not promise delivery until the shipment record confirms it."),
     "creative": ("Review approved company announcements and NOTAMs in Media & comms.", "Publish operational notices only after Operations confirms the facts; avoid presenting an open AOG as resolved."),
@@ -58,7 +60,7 @@ CAN = {"ceo_desk": {"ceo"}, "fleet_market": {"ceo"}, "fleet_recs": {"ceo", "flee
 # (pilots.staff = 1, the owner) or a pilot with no staff access at all. SCOPE
 # carves out a few narrow, non-sensitive sections a role-holder may reach
 # WITHOUT being made a full admin. Each capability lists the roles that grant
-# it and the first path segment(s) under /api/staff/ that it covers.
+# it and either first path segments or exact method and path pairs under /api/staff/.
 #
 # DEFAULT-DENY: anything not named here stays full-admin only — Settings, every
 # key (mail/Discord/Hoppie), backups, pilot records, wallets, finances, the CEO
@@ -74,6 +76,10 @@ SCOPE = {
     "fleet": {"roles": {"fleet_mgr"}, "paths": ("fleet-types", "airframes", "maintenance", "fleet-recs", "fleet-catalog")},
     "operations": {"roles": {"dir_ops"}, "paths": ("cargo-campaigns", "events", "relief", "ops-exceptions")},
     "academy": {"roles": {"academy_director"}, "paths": ("academy",)},
+    "hoppie_comms": {"roles": {"dispatcher"}, "endpoints": {
+        ("GET", "hoppie/audit"), ("GET", "hoppie/stations"),
+        ("POST", "hoppie/send"), ("POST", "hoppie/review"),
+    }},
     # The fleet MARKET itself (buying/leasing, which spends company cash) stays full-admin only, so a
     # Fleet Manager can browse the catalog (fleet-catalog, no cash shown) and file recommendations
     # (fleet-recs), but only the owner approves them, which executes the order under /api/staff/market/rec.
@@ -86,7 +92,7 @@ def _staff_tail(path):
     return path[len(marker):] if path.startswith(marker) else ""
 
 
-def capability_for(path):
+def capability_for(path, method=None):
     """Which scoped capability, if any, guards this /api/staff/ path.
     None means the path is not scoped and stays full-admin only (default-deny)."""
     tail = _staff_tail(path)
@@ -94,7 +100,7 @@ def capability_for(path):
         return None
     head = tail.split("/", 1)[0].split("?", 1)[0]
     for cap, spec in SCOPE.items():
-        if head in spec["paths"]:
+        if head in spec.get("paths", ()) or (method, tail) in spec.get("endpoints", ()):
             return cap
     return None
 
@@ -105,10 +111,10 @@ def caps_of(con, pid):
     return sorted(cap for cap, spec in SCOPE.items() if mine & spec["roles"])
 
 
-def may_path(con, pid, path):
+def may_path(con, pid, path, method=None):
     """True only if this pilot's roles grant scoped access to this /api/staff/ path.
     Full admins are handled by the gatekeeper before this is ever consulted."""
-    cap = capability_for(path)
+    cap = capability_for(path, method)
     return bool(cap) and cap in caps_of(con, pid)
 
 

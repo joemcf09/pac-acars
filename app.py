@@ -58,6 +58,7 @@ import economics
 import system_flights
 import hoppie
 import hoppie_retention
+import staff_hoppie
 import acars_core
 import conflict_zones  # noqa: E402  (restricted and caution airspace)
 
@@ -2764,7 +2765,7 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, s
         key = booking["requested_at"]
         if con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(key))).fetchone():
             raise BookingConflict("This flight has already been filed.")
-        if receipt and (time.time() - receipt["received_at"] > HOPPIE_REQUEST_AGE
+        if receipt and (not staff_hoppie.enabled(con, hoppie.STATION) or time.time() - receipt["received_at"] > HOPPIE_REQUEST_AGE
                         or _hoppie_booking_index(con).get(cs) != [(pid, key, True)]):
             raise BookingConflict("The Hoppie request or callsign assignment changed.")
         last_edition = int(booking.get("hoppie_edno") or 0)
@@ -2777,10 +2778,15 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, s
             booking["hoppie_last"] = {"edno": edno, "callsign": cs, "ok": False, "why": hoppie.UNCONFIRMED, "at": time.time()}
         uplink_id = record_uplink(booking, "loadsheet", hoppie.STATION, f"LOADSHEET FINAL EDNO {edno}", text,
                                   hoppie_result=hoppie.UNCONFIRMED if send_hoppie else None)
+        journaled = not code or staff_hoppie.start_outbound(con, uplink_id, hoppie.STATION, cs, "loadsheet", text, code,
+                                                           pilot_id=pid, booking_at=key, reply_to=receipt["id"] if receipt else None)
         _save_booking_activity(con, pid, booking)
     why = None
     if send_hoppie:
-        if code != hoppie.logon(DATA) or (station_code is not None and station_code != code):
+        attempted = False
+        if not journaled:
+            why = "Hoppie transmission skipped (outbound journal requires review)."
+        elif code != hoppie.logon(DATA) or (station_code is not None and station_code != code):
             why = "Hoppie transmission skipped (station settings changed)."
         else:
             try:
@@ -2792,7 +2798,7 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, s
                     matches = _hoppie_booking_index(con).get(cs, [])
                     if any((other, at) != (pid, key) for other, at, _ in matches):
                         raise BookingConflict("Callsign already associated with another booking")
-                    if receipt and matches != [(pid, key, True)]:
+                    if receipt and (matches != [(pid, key, True)] or not staff_hoppie.enabled(con, hoppie.STATION)):
                         raise BookingConflict("Callsign changed before transmission")
                     if after_edition is not None:
                         _, prefs = _pilot_prefs(pid, con)
@@ -2801,9 +2807,11 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, s
             except BookingConflict:
                 why = "Hoppie transmission skipped (booking or callsign changed)."
             if why is None:
+                attempted = bool(code)
                 why = hoppie.send(code, cs, text)
         with closing(db()) as con, con:
             con.execute("BEGIN IMMEDIATE")
+            staff_hoppie.finish_outbound(con, uplink_id, why, attempted=attempted)
             _store_uplink_result(con, pid, key, uplink_id, why, edno=edno)
     return why, edno, text
 
@@ -2843,6 +2851,7 @@ def _hoppie_inbox_init(con):
     )""")
     con.execute("CREATE INDEX IF NOT EXISTS hoppie_oooi_status_time ON hoppie_oooi(status,updated_at)")
     hoppie_retention.migrate(con)
+    staff_hoppie.migrate(con)
 
 
 def _hoppie_callsign(booking, prefs):
@@ -2865,39 +2874,55 @@ def _hoppie_booking_index(con):
     return matches
 
 
-def _hoppie_store_batch(messages, received_at, bindings, code):
-    """Persist the entire recoverable part of a destructive poll before issuing any replies."""
+def _hoppie_store_batch(messages, received_at, bindings, code, station=hoppie.STATION, diagnostic=None):
+    """Commit the recoverable batch, keeping automatic commands and staff TELEX distinct."""
     rows = []
     now = time.time()
     secret = code.lower()
+    general_count = 0
     for frm, kind, body in dict.fromkeys(messages):
         matches = bindings.get(frm, ())
         pid, key = None, None
-        status, detail = "pending", None
-        if not hoppie.valid_callsign(frm) or kind != "telex" or len(body) > 80 or not hoppie.is_request(body):
-            status, detail = "ignored", "Not a supported loadsheet request"
-        elif len(matches) > 1:
-            status, detail = "ignored", "Multiple matching bookings at poll time"
-        elif matches:
+        if len(matches) == 1 and matches[0][1] <= received_at:
             pid, key, has_release = matches[0]
-            if not has_release or key > received_at:
-                status, detail = "ignored", "No dispatch release at poll time"
-        # The journal only needs the command, never arbitrary relay text.
+        safe_body = ""
         if secret and any(secret in field.lower() for field in (frm, kind, body)):
-            status, detail = "ignored", "Discarded credential-like input"
-            frm, kind = "REDACTED", "redacted"
-        safe_body = " ".join(body.upper().split()) if status == "pending" else ""
-        rows.append((received_at, frm, kind, safe_body, status, detail, now, pid, key))
+            status, detail, classification = "ignored", "Discarded credential-like input", "unsupported"
+            frm, kind, pid, key = "REDACTED", "redacted", None, None
+        elif kind != "telex" or not hoppie.valid_callsign(frm):
+            status, detail, classification = "ignored", "Unsupported message type or sender", "unsupported"
+        elif station == hoppie.STATION and len(body) <= 80 and hoppie.is_request(body):
+            classification = "automatic"
+            status, detail = "pending", None
+            if len(matches) > 1:
+                status, detail = "ignored", "Multiple matching bookings at poll time"
+            elif matches and (pid is None or not has_release):
+                status, detail = "ignored", "No dispatch release at poll time"
+            safe_body = " ".join(body.upper().split())
+        else:
+            general_count += 1
+            if general_count > staff_hoppie.REVIEW_LIMIT:
+                continue
+            classification = "general"
+            status, detail = "review", "TELEX exceeds retained length" if len(body) > staff_hoppie.MAX_INBOUND else None
+            safe_body = staff_hoppie.incoming_text(body)
+        rows.append((received_at, frm, kind, safe_body, status, detail, now, pid, key, station, classification))
+    if diagnostic or general_count > staff_hoppie.REVIEW_LIMIT:
+        rows.append((received_at, "", "diagnostic", "", "ignored", diagnostic or "General TELEX batch limit exceeded",
+                     now, None, None, station, "malformed" if diagnostic else "overflow"))
     with closing(db()) as con, con:
         con.executemany("""INSERT INTO hoppie_inbox
-            (received_at,sender,kind,body,status,detail,updated_at,pilot_id,booking_at) VALUES (?,?,?,?,?,?,?,?,?)""", rows)
+            (received_at,sender,kind,body,status,detail,updated_at,pilot_id,booking_at,station,classification)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)""", rows)
 
 
-def _hoppie_claim():
+def _hoppie_claim(station=hoppie.STATION):
     """Claim a single request before any side effects."""
     with closing(db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT * FROM hoppie_inbox WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
+        if not staff_hoppie.enabled(con, station):
+            return None
+        row = con.execute("SELECT * FROM hoppie_inbox WHERE station=? AND status='pending' ORDER BY id LIMIT 1", (station,)).fetchone()
         if row:
             con.execute("UPDATE hoppie_inbox SET status='processing',updated_at=? WHERE id=?", (time.time(), row["id"]))
         return dict(row) if row else None
@@ -2909,31 +2934,49 @@ def _hoppie_finish(message_id, status, detail=None):
                     (status, detail, time.time(), message_id))
 
 
-def _hoppie_prune(con, now):
+def _hoppie_prune(con, now, station=hoppie.STATION):
     con.execute("""UPDATE hoppie_inbox SET status='review',detail='Interrupted processing; delivery unknown',updated_at=?
                    WHERE status='processing' AND updated_at<?""", (now, now - HOPPIE_INTERRUPTED_AGE))
     con.execute("""UPDATE hoppie_inbox SET status='ignored',detail='Stale request; pilot should request again',updated_at=?
-                   WHERE status='pending' AND received_at<?""", (now, now - HOPPIE_REQUEST_AGE))
-    backlog = hoppie_retention.maintain_reviews(con, now, hoppie.STATION)
+                   WHERE status='pending' AND received_at<? AND station IN (SELECT station FROM hoppie_station_policy WHERE enabled=1)""",
+                (now, now - HOPPIE_REQUEST_AGE))
+    backlog = hoppie_retention.maintain_reviews(con, now, station)
     con.execute("DELETE FROM hoppie_inbox WHERE status IN ('done','ignored') AND updated_at<?", (now - HOPPIE_TERMINAL_AGE,))
-    con.execute("""DELETE FROM hoppie_inbox WHERE id IN (SELECT id FROM hoppie_inbox WHERE status IN ('done','ignored')
-                   ORDER BY updated_at DESC,id DESC LIMIT -1 OFFSET ?)""", (HOPPIE_TERMINAL_LIMIT,))
+    for station_id in staff_hoppie.STATIONS:
+        con.execute("""DELETE FROM hoppie_inbox WHERE id IN (SELECT id FROM hoppie_inbox WHERE station=? AND status IN ('done','ignored')
+                       ORDER BY updated_at DESC,id DESC LIMIT -1 OFFSET ?)""", (station_id, HOPPIE_TERMINAL_LIMIT))
     con.execute("DELETE FROM hoppie_oooi WHERE status IN ('sent','failed','printer') AND updated_at<?", (now - 30 * 86400,))
+    staff_hoppie.prune(con, now)
     return backlog
 
 
 def _hoppie_process_receipt(code, message):
-    sender = message["sender"]
-    if (message["kind"] != "telex" or not hoppie.valid_callsign(sender) or not hoppie.is_request(message["body"])
-            or time.time() - message["received_at"] > HOPPIE_REQUEST_AGE):
+    sender, station = message["sender"], message["station"]
+    if (station != hoppie.STATION or message["kind"] != "telex" or not hoppie.valid_callsign(sender)
+            or not hoppie.is_request(message["body"]) or time.time() - message["received_at"] > HOPPIE_REQUEST_AGE):
         return "ignored", "Unsupported or stale Hoppie request"
     if hoppie.logon(DATA) != code:
-        return "ignored", "Station settings changed"
+        return "pending", "Station settings changed"
     pid, key = message["pilot_id"], message["booking_at"]
     with closing(db()) as con:
+        if not staff_hoppie.enabled(con, station):
+            return "pending", None
         matches = _hoppie_booking_index(con).get(sender, [])
     if pid is None and not matches:
-        why = hoppie.send(code, sender, "PAC LOAD CONTROL\nNO PAC FLIGHT FOUND FOR\nTHIS CALLSIGN. CHECK YOUR\nFLT ID MATCHES THE RELEASE.")
+        text = "PAC LOAD CONTROL\nNO PAC FLIGHT FOUND FOR\nTHIS CALLSIGN. CHECK YOUR\nFLT ID MATCHES THE RELEASE."
+        message_id = uuid4().hex
+        with closing(db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            if not staff_hoppie.enabled(con, station):
+                return "pending", None
+            if _hoppie_booking_index(con).get(sender):
+                return "ignored", "Callsign assignment changed"
+            if not staff_hoppie.start_outbound(con, message_id, station, sender, "advisory", text, code, reply_to=message["id"]):
+                return "review", "Outbound journal requires review"
+        permitted = hoppie.logon(DATA) == code
+        why = hoppie.send(code, sender, text) if permitted else "Hoppie transmission skipped (station settings changed)."
+        with closing(db()) as con, con:
+            staff_hoppie.finish_outbound(con, message_id, why, attempted=permitted)
         return ("review", why) if hoppie.delivery_status(why) == "unconfirmed" else ("done", why or "No matching flight")
     if matches != [(pid, key, True)]:
         return "ignored", "Callsign, booking or release changed after the poll"
@@ -2943,13 +2986,16 @@ def _hoppie_process_receipt(code, message):
     try:
         why, _, _ = hoppie_send_loadsheet(booking, sender, pid, receipt=message, station_code=code)
     except BookingConflict:
+        with closing(db()) as con:
+            if not staff_hoppie.enabled(con, station):
+                return "pending", None
         return "ignored", "Booking changed before the loadsheet was issued"
     return ("review", why) if hoppie.delivery_status(why) == "unconfirmed" else ("done", why)
 
 
-def _hoppie_drain(code):
+def _hoppie_drain(code, station=hoppie.STATION):
     for _ in range(HOPPIE_BATCH_WORK):
-        message = _hoppie_claim()
+        message = _hoppie_claim(station)
         if message is None:
             break
         try:
@@ -2957,55 +3003,72 @@ def _hoppie_drain(code):
         except Exception as exc:
             status, detail = "review", f"Processing interrupted ({type(exc).__name__})"
         _hoppie_finish(message["id"], status, detail)
+        if status == "pending":
+            break
         if status != "ignored":
-            time.sleep(2)  # Avoid sending a burst of automatic replies when a poll contains several requests.
+            time.sleep(2)
 
 
-def _hoppie_poll_cycle(code):
-    with hoppie.station_lock(DATA) as owner:
+def _hoppie_poll_cycle(code, station=hoppie.STATION):
+    if station not in staff_hoppie.STATIONS:
+        return
+    with hoppie.station_lock(DATA, station) as owner:
         if not owner:
             return
         with closing(db()) as con, con:
-            backlog = _hoppie_prune(con, time.time())
+            backlog = _hoppie_prune(con, time.time(), station)
+            enabled = staff_hoppie.enabled(con, station)
         if backlog:
-            app.logger.warning("Hoppie %s inbox has %d unresolved receipts", hoppie.STATION, backlog)
-        _hoppie_drain(code)  # Recover pending work even when the relay cannot be reached.
+            app.logger.warning("Hoppie %s inbox has %d unresolved receipts", station, backlog)
+        if not enabled:
+            return
+        _hoppie_drain(code, station)
         with closing(db()) as con, con:
             con.execute("BEGIN IMMEDIATE")
             now = time.time()
-            gate = con.execute("SELECT next_poll_at FROM hoppie_station WHERE station=?", (hoppie.STATION,)).fetchone()
-            if (gate and now < gate[0]) or con.execute("SELECT 1 FROM hoppie_inbox WHERE status='pending'").fetchone():
+            gate = con.execute("""SELECT g.next_poll_at,p.enabled FROM hoppie_station g JOIN hoppie_station_policy p
+                                  ON p.station=g.station WHERE g.station=?""", (station,)).fetchone()
+            if (not gate["enabled"] or now < gate["next_poll_at"]
+                    or con.execute("SELECT 1 FROM hoppie_inbox WHERE station=? AND status='pending'", (station,)).fetchone()):
+                return
+            if con.execute("SELECT 1 FROM hoppie_station_policy WHERE last_attempt>?", (now - 3,)).fetchone():
                 return
             if hoppie.logon(DATA) != code:
                 return
             bindings = _hoppie_booking_index(con)
-            con.execute("INSERT OR REPLACE INTO hoppie_station VALUES (?,?)", (hoppie.STATION, now + 45))
+            con.execute("UPDATE hoppie_station SET next_poll_at=? WHERE station=?", (now + 45, station))
+            con.execute("UPDATE hoppie_station_policy SET last_attempt=? WHERE station=?", (now, station))
+        problem = None
         try:
-            messages = hoppie.poll(code)
+            messages = hoppie.poll(code, station=station)
         except hoppie.PollError as exc:
-            print("hoppie poll:", exc)
-            messages = exc.messages
-        if messages:
+            problem, messages = str(exc), exc.messages
+        if messages or (problem and (problem.startswith("Malformed") or "size limit" in problem)):
             try:
-                _hoppie_store_batch(messages, now, bindings, code)
-            except sqlite3.Error as exc:
-                print("hoppie poll: retrieved batch could not be journaled", type(exc).__name__)
-                return
-            _hoppie_drain(code)
+                _hoppie_store_batch(messages, now, bindings, code, station, diagnostic=staff_hoppie.redacted(problem, code))
+            except sqlite3.Error:
+                problem = "Retrieved batch could not be journaled"
+                print("hoppie poll:", problem)
+        with closing(db()) as con, con:
+            con.execute("""UPDATE hoppie_station_policy SET last_error=?,last_success=COALESCE(?,last_success) WHERE station=?""",
+                        (staff_hoppie.redacted(problem, code), time.time() if not problem else None, station))
+        _hoppie_drain(code, station)
 
 
-def hoppie_watcher():
-    """Poll PACLD on Hoppie's normal interval, even after a relay timeout."""
+def hoppie_watcher(station):
+    """Use independent station watchers without sharing a network wait."""
     import random
+    if station != hoppie.STATION:
+        time.sleep(20)
     while True:
         time.sleep(random.uniform(45, 75))
         code = hoppie.logon(DATA)
         if not code:
             continue
         try:
-            _hoppie_poll_cycle(code)
+            _hoppie_poll_cycle(code, station)
         except Exception as exc:
-            print("hoppie watcher: local failure", type(exc).__name__)
+            print("hoppie watcher: local failure", station, type(exc).__name__)
 
 
 def hoppie_auto_pref(pid=None):
@@ -4569,7 +4632,7 @@ def acars_app_live():
     return jsonify({"ok": True, "uplinks_last": ups[-1]["id"] if ups else None})   # 1.4.2: the app fetches new printer items
 
 
-def _hoppie_oooi_result(pid, booking_key, kind, uplink_id, why):
+def _hoppie_oooi_result(pid, booking_key, kind, uplink_id, why, *, attempted=True):
     """Keep the outcome even when filing has already cleared the original booking."""
     with closing(db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
@@ -4577,6 +4640,7 @@ def _hoppie_oooi_result(pid, booking_key, kind, uplink_id, why):
             WHERE pilot_id=? AND booking_at=? AND event=? AND uplink_id=? AND status='unconfirmed'""",
                               (hoppie.delivery_status(why), why, time.time(), pid, booking_key, kind, uplink_id))
         if changed.rowcount:
+            staff_hoppie.finish_outbound(con, uplink_id, why, attempted=attempted)
             _store_uplink_result(con, pid, booking_key, uplink_id, why, event=kind)
 
 
@@ -4638,19 +4702,25 @@ def hoppie_oooi(st, expected=None):
             title = f"{'OFF' if kind == 'off' else 'IN'} REPORT ACK"
             uplink_id = record_uplink(booking, "oooi", hoppie.OPS, title, text,
                                       hoppie_result=hoppie.UNCONFIRMED if code else None)
+            relay = bool(code and staff_hoppie.start_outbound(con, uplink_id, hoppie.OPS, cs, kind, text, code,
+                                                             pilot_id=pid, booking_at=booking_key))
+            reason = "Hoppie transmission skipped (outbound journal requires review)." if code and not relay else None
+            if reason:
+                booking["uplinks"][-1]["hoppie"] = reason
             con.execute("""INSERT INTO hoppie_oooi
-                (pilot_id,booking_at,event,uplink_id,status,updated_at) VALUES (?,?,?,?,?,?)""",
-                        (pid, booking_key, kind, uplink_id, "unconfirmed" if code else "printer", now))
+                (pilot_id,booking_at,event,uplink_id,status,updated_at,detail) VALUES (?,?,?,?,?,?,?)""",
+                        (pid, booking_key, kind, uplink_id, "unconfirmed" if relay else "failed" if code else "printer", now, reason))
             booking.setdefault("ops_issued", {})[kind] = now
-            uplinks.append((kind, uplink_id, text))
+            uplinks.append((kind, uplink_id, text, relay))
         if not uplinks:
             return
         _save_booking_activity(con, pid, booking)
-    if not code:
+    attempts = [(kind, item, text) for kind, item, text, relay in uplinks if relay]
+    if not attempts:
         return
 
     def go():
-        for index, (kind, uplink_id, text) in enumerate(uplinks):
+        for index, (kind, uplink_id, text) in enumerate(attempts):
             if index:
                 time.sleep(2)
             try:
@@ -4666,7 +4736,7 @@ def hoppie_oooi(st, expected=None):
                              and all((other, at) == (pid, booking_key) for other, at, _ in assignments))
                 why = (hoppie.send(code, cs, text, station=hoppie.OPS) if permitted
                        else "Hoppie transmission skipped (booking or settings changed).")
-                _hoppie_oooi_result(pid, booking_key, kind, uplink_id, why)
+                _hoppie_oooi_result(pid, booking_key, kind, uplink_id, why, attempted=permitted)
             except Exception as exc:
                 # The durable result remains unconfirmed. Do not retry blindly after any interruption.
                 print("hoppie OOOI:", type(exc).__name__)
@@ -6126,6 +6196,7 @@ import staff_flight_ops
 staff_flight_ops.register(app, globals())
 import ops_exception_desk
 ops_exception_desk.register(app, globals())
+staff_hoppie.register(app, db, DATA, _hoppie_booking_index)
 
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
@@ -6143,7 +6214,8 @@ if __name__ == "__main__":
         print(f"  Paid {len(paid)} earlier flights into your pilot wallet (${sum(x['total'] for x in paid):,.0f}).")
     restore_flight_state()
     threading.Thread(target=ofp_watcher, daemon=True).start()
-    threading.Thread(target=hoppie_watcher, daemon=True).start()
+    for station in staff_hoppie.STATIONS:
+        threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once
     threading.Thread(target=bridge.watcher, daemon=True).start()
     port = int(os.environ.get("PAC_PORT", "5050"))

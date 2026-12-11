@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import secrets
 import time
@@ -93,6 +94,10 @@ def public_pilot(r):
     return {"id": r["id"], "name": r["name"], "staff": bool(r.get("staff")), "status": r.get("status"), "staff_caps": caps}
 
 
+def active_pilot(pilot):
+    return bool(pilot and pilot["password_hash"] and pilot["status"] not in ("Suspended", "Removed"))
+
+
 def current():
     """The signed-in pilot for this request (from the session, or an ACARS app key), or None."""
     if "pilot" in g.__dict__:
@@ -109,7 +114,7 @@ def current():
                 con.execute("UPDATE api_keys SET last_used=? WHERE key_hash=?", (time.time(), kh))
     if pid:
         r = pilot_row(pid)
-        if r and r.get("password_hash") and r.get("status") not in ("Suspended", "Removed"):
+        if active_pilot(r):
             g.pilot = r
         elif pid == session.get("pid"):
             session.clear()
@@ -124,6 +129,12 @@ def current_id():
 def is_staff():
     p = current()
     return bool(p and p.get("staff"))
+
+
+def may_staff_path(con, pilot, path, method):
+    import company
+
+    return bool(pilot["staff"]) or company.may_path(con, pilot["id"], path, method)
 
 
 def gatekeeper():
@@ -154,9 +165,8 @@ def gatekeeper():
             # to (company.SCOPE); everything else is 403 (default-deny).
             if staff_path:
                 try:
-                    import company
-                    with C["db"]() as con:
-                        if company.may_path(con, p["id"], path):
+                    with closing(C["db"]()) as con, con:
+                        if may_staff_path(con, p, path, method):
                             return None
                 except Exception:
                     pass
@@ -181,6 +191,7 @@ def _check_new_password(pw):
 def _sign_in(pid, remember):
     session.clear()
     session["pid"] = pid
+    session["hoppie_csrf_scope"] = secrets.token_urlsafe(18)
     session.permanent = bool(remember)
 
 
