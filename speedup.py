@@ -18,31 +18,44 @@ LIVE = {"/api/acars/app/live", "/api/acars/app/checkpoint", "/api/acars/app/sayi
         "/api/plan/scheduled-demand",  # signs an existing offer without changing any stored state
         "/api/usage"}   # the anonymous page-view count sent on every page change: it changes nothing anyone sees
 TTL_GUEST, TTL_PILOT = 60, 10
+BOOTSTRAP = "/api/bootstrap"
 _store, _lock = {}, threading.Lock()
 
 
-def _key():
-    pid = None
-    try:
-        pid = session.get("pid")
-    except Exception:
-        pass
-    return (request.path, request.query_string, pid or ""), bool(pid)
+def verified_scope(principal):
+    """Use the account accepted by the route's authentication layer."""
+    had_session = bool(session.get("pid"))
+    pilot = principal() if principal else None
+    if pilot:
+        return pilot["id"], bool(pilot.get("staff"))
+    if not had_session:
+        return None, False
 
 
-def init(app, bootstrap_stamp=None):
+def init(app, bootstrap_stamp=None, *, principal=None):
+    @app.after_request
+    def _bootstrap_privacy(response):
+        if request.path == BOOTSTRAP:
+            response.cache_control.private = True
+            response.cache_control.no_store = True
+        return response
+
     if os.environ.get("PAC_SPEEDUP", "1") == "0":
         print("  speedup: off (PAC_SPEEDUP=0)")
         return
 
     @app.before_request
     def _speedup_hit():
-        if request.method != "GET" or request.path not in CACHED:
+        if request.method != "GET" or request.path not in CACHED or "Authorization" in request.headers:
             return None
-        key, pilot = _key()
-        if pilot and request.path == "/api/bootstrap" and bootstrap_stamp:
+        scope = verified_scope(principal)
+        if scope is None:
+            return None
+        pid, staff = scope
+        key = (request.path, request.query_string, pid, staff)
+        if pid and request.path == BOOTSTRAP and bootstrap_stamp:
             key += (bootstrap_stamp(),)
-        g.pac_speedup_key = (key, pilot)
+        g.pac_speedup_key = (key, bool(pid))
         with _lock:
             hit = _store.get(key)
         if hit and hit[0] > time.time():
@@ -58,9 +71,11 @@ def init(app, bootstrap_stamp=None):
             with _lock:
                 _store.clear()                      # something changed: everyone gets fresh data
             return resp
-        if request.method == "GET" and p in CACHED and resp.status_code == 200 and resp.mimetype == "application/json" \
-                and "Set-Cookie" not in resp.headers and resp.headers.get("X-PAC-Cache") != "hit" and not resp.headers.get("X-PAC-No-Cache"):
-            key, pilot = getattr(g, "pac_speedup_key", None) or _key()
+        partition = g.get("pac_speedup_key")
+        if (partition and resp.status_code == 200 and resp.mimetype == "application/json"
+                and not session.modified and "Set-Cookie" not in resp.headers and not resp.cache_control.no_store
+                and resp.headers.get("X-PAC-Cache") != "hit" and not resp.headers.get("X-PAC-No-Cache")):
+            key, pilot = partition
             with _lock:
                 if len(_store) > 500:
                     _store.clear()

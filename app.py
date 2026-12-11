@@ -6138,7 +6138,7 @@ auth.init({"db": db, "settings": settings, "load_json": load_json, "DATA": DATA}
 app.register_blueprint(auth.bp)
 app.before_request(auth.gatekeeper)
 import speedup  # noqa: E402  (short cache for start-up data, browser caching)
-speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp)
+speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp, principal=auth.current)
 
 import pilot_dashboard
 pilot_dashboard.register(app, globals())
