@@ -124,15 +124,21 @@ window.addEventListener('focus', refreshReleaseGate);
 try { new BroadcastChannel("pac-release").onmessage = () => refreshReleaseGate(); } catch (_) {}
 window.addEventListener('storage', e => { if (e.key === "pac-release-signed") refreshReleaseGate(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshReleaseGate(); });
+function checkTypes(ac) {   // the type(s) rank and rating are judged on: a heritage flight's chosen tail, once picked
+  const her = typeof heritageFor === "function" ? heritageFor(ac) : [];
+  if (!her.length) return [ac];
+  const t = (S.airframes || []).find(a => a.reg === S.airframe)?.type;
+  return her.includes(t) ? [t] : her;
+}
 function needsRating(m, ac) {   // the family's type rating, while ratings are required ("" when not needed)
   const r = S.ratings;
   if (!r?.required || m.id === S.checkrideId || m.type_checkride || m.contract) return "";
-  const need = tailTypes(ac).map(t => (r.families || []).find(x => x.types.includes(t))).filter(Boolean);
+  const need = checkTypes(ac).map(t => (r.families || []).find(x => x.types.includes(t))).filter(Boolean);
   return need.length && !need.some(f => f.rated) ? need[0].family : "";
 }
 function lockedByRank(m, ac) {
   if (m.type_checkride && S.ratings?.direct_entry) return false;   // direct entry: any type checkride, any rank
-  return S.settings.enforce_ranks && m.id !== S.checkrideId && !tailTypes(ac).some(t => (S.career.unlocked || []).includes(t));
+  return S.settings.enforce_ranks && m.id !== S.checkrideId && !checkTypes(ac).some(t => (S.career.unlocked || []).includes(t));
 }
 function flyMission(id, preferredAircraft = null, offerId = null) {
   const inList = (l) => l.some(m => m.id === id);

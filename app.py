@@ -777,8 +777,9 @@ def build_pirep(booking, rec: FlightRecorder):
         p["time_checks"], p["engine_review"] = None, None
     if booking.get("heritage"):   # flown as the heritage type on a real modern tail: the logbook says both
         tt = booking["heritage"]["tail_type"]
-        p["heritage"] = {"tail_type": tt, "tail_name": FLEET.get(tt, {}).get("name", tt), "tail": booking.get("airframe")}
-        p["aircraft_name"] = f"{p['aircraft_name']} (heritage)"
+        p["heritage"] = {"type": booking["aircraft"], "name": p["aircraft_name"], "tail_type": tt,
+                         "tail_name": FLEET.get(tt, {}).get("name", tt), "tail": booking.get("airframe")}
+        p["aircraft_name"] = f"{p['heritage']['tail_name']} (Heritage: {p['heritage']['name']})"
         if booking.get("airframe"):
             p["registration"] = booking["airframe"]
     try:   # volumetric loading, stage 1: weight and volume load factor, informational only
@@ -2264,6 +2265,9 @@ def create_booking():
     err, frame = va.check_booking(m, heritage["tail_type"] if heritage else ac, reg_in, rules)
     if err:
         return jsonify({"error": err}), 400
+    if heritage and not frame:   # the whole point: a real fleet tail flies it, whatever the airframe rule says
+        names = " or ".join(FLEET[t]["name"] for t in heritage_types(ac))
+        return jsonify({"error": f"A heritage flight needs a {names} tail: pick one of PAC's airframes."}), 400
     offer = json.dumps(m, sort_keys=True) if booking_board_table(m) else None
     wet_lease = (frame or {}).get("ownership") == "wet_lease"
     m = fit_mission(m, ac, rules=rules, wet_lease=wet_lease)
@@ -5088,7 +5092,8 @@ def file_pirep():
               "takeoff_analysis": p.get("takeoff_analysis"), "economics": p.get("economics"), "integrity": p.get("integrity"),
               "online": p.get("online"), "urgent": p.get("urgent"), "job": p.get("job"), "conflict": p.get("conflict"),
               "debrief": p.get("debrief"), "flight_configuration": p.get("flight_configuration"),
-              "time_checks": p.get("time_checks"), "engine_review": p.get("engine_review"), "load_factors": p.get("load_factors")}
+              "time_checks": p.get("time_checks"), "engine_review": p.get("engine_review"), "load_factors": p.get("load_factors"),
+              "heritage": p.get("heritage")}
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
         con.execute("BEGIN IMMEDIATE")

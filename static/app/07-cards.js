@@ -1250,7 +1250,7 @@ async function openDetail(id) {
     ${S.me?.staff || p.pilot_id===S.me?.id ? `<button type="button" class="btn ghost" onclick="openDeliveryReceipt(${Number(id)})">View delivery receipt →</button>` : ''}
     <div class="kv num">
       <div><span>Mission</span><b>${esc(p.mission_title)}</b></div><div><span>Result</span><b>${esc(p.status)} · ${p.grade} (${p.score})</b></div>
-      <div><span>Aircraft</span><b>${esc(S.fleet[p.aircraft]?.name || p.aircraft)}${p.airframe ? " · " + esc(p.airframe) : ""}</b></div><div><span>Simulator</span><b>${esc(p.source)}</b></div>
+      <div><span>Aircraft</span><b>${p.detail?.heritage ? `${esc(p.detail.heritage.tail_name)} (Heritage: ${esc(p.detail.heritage.name)})` : esc(S.fleet[p.aircraft]?.name || p.aircraft)}${p.airframe ? " · " + esc(p.airframe) : ""}</b></div><div><span>Simulator</span><b>${esc(p.source)}</b></div>
       <div><span>Out / Off</span><b>${zulu(d.oooi.out)} / ${zulu(d.oooi.off)}</b></div><div><span>On / In</span><b>${zulu(d.oooi.on)} / ${zulu(d.oooi.in)}</b></div>
       <div><span>Block / flight</span><b>${hm(p.block_min)} / ${hm(p.flight_min)}</b></div><div><span>Distance</span><b>${fmt(p.distance_nm)} nm</b></div>
     </div>
