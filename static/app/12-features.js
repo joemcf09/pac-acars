@@ -201,7 +201,7 @@ function missionReadiness(m) {
   const rating = needsRating(m, ac);
   if (rating) messages.push(`You need the ${rating} type rating for this aircraft.`);
   if (lockedByRank(m, ac)) messages.push('This aircraft is not unlocked at your current rank. Review Qualifications for your options.');
-  const frames = (S.airframes || []).filter(a => a.type === ac);
+  const frames = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type));
   if (!m.contract && S.settings.enforce_airframes !== false && !frames.some(a => a.status === 'Available' && a.location === dep && (!m.fixed_airframe || a.reg === m.fixed_airframe))) {
     messages.push(`No available ${S.fleet[ac]?.icao || ac} airframe at ${dep}.`);
   }

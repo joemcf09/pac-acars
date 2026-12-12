@@ -33,9 +33,9 @@ async function openScheduledOffer(m, draft, offerId) {
 function applyPlanningDraft(m, draft, restoreBoard = false) {
   if (!draft || draft.missionId !== m.id || draft.origin !== m.origin.icao || draft.destination !== m.destination.icao || draft.payload !== Number(m.payload_lbs || 0) || draft.category !== m.category || (m.demand_plan || draft.demandPlan) && m.demand_plan !== draft.demandPlan) return false;
   if (restoreBoard && draft.board !== "training" && document.querySelector(`[data-board="${CSS.escape(draft.board || "")}"]`)) S.board = draft.board;
-  if (!m.charter && draft.aircraft && S.fleet[draft.aircraft] && !S.fleet[draft.aircraft].retired && fleetOrder(m).includes(draft.aircraft)) S.aircraft = draft.aircraft;
+  if (!m.charter && draft.aircraft && S.fleet[draft.aircraft] && fleetOrder(m).includes(draft.aircraft)) S.aircraft = draft.aircraft;
   S.airframe = null;
-  const frame = (S.airframes || []).find(a => a.reg === draft.airframe && a.type === S.aircraft && a.status === "Available" && a.location === m.origin.icao);
+  const frame = (S.airframes || []).find(a => a.reg === draft.airframe && tailTypes(S.aircraft).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
   if (frame) S.airframe = frame.reg;
   else if (!draft.airframe) S.airframe = defaultAirframe(m, S.aircraft);
   S.cargoTransferIds[m.id] = Array.isArray(draft.transferIds) ? draft.transferIds.filter(x => typeof x === "string").slice(0, 50) : [];
@@ -81,7 +81,7 @@ function dossierAcReady(m) {
   if (!ac || lockedByRank(m, ac) || needsRating(m, ac)) return false;
   if (S.settings.enforce_airframes === false) return true;
   const a = (S.airframes || []).find(x => x.reg === S.airframe);
-  return !!(a && a.type === ac && a.status === "Available" && a.location === m.origin.icao);
+  return !!(a && tailTypes(ac).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
 }
 function lsKey(m) {
   const transfers = (S.cargoTransferIds?.[m.id] || []).slice().sort().join(",");
@@ -667,9 +667,9 @@ function defaultAirframe(m, ac) {
   if(m.training)return m.training.reg||null;
   if (m.contract) return null;
   if (m.fixed_airframe) return m.fixed_airframe;
-  const here = (S.airframes || []).filter(a => a.type === ac && a.status === "Available" && a.location === m.origin.icao);
+  const here = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
   if (here.length) return here[0].reg;
-  if (S.settings.enforce_airframes === false) return (S.airframes || []).find(a => a.type === ac && a.status === "Available")?.reg || null;
+  if (S.settings.enforce_airframes === false) return (S.airframes || []).find(a => tailTypes(ac).includes(a.type) && a.status === "Available")?.reg || null;
   return null;
 }
 function airframePicker(m, ac) {
@@ -678,8 +678,9 @@ function airframePicker(m, ac) {
     const a = (S.airframes || []).find(x => x.reg === m.fixed_airframe);
     return `<div class="af-pick"><label class="sel"><input type="radio" name="af" value="${m.fixed_airframe}" checked><b style="font-family:var(--mono)">${m.fixed_airframe}</b><span>at ${esc(a?.location || m.origin.icao)} · this ferry is for this aircraft</span></label></div>`;
   }
-  const list = (S.airframes || []).filter(a => a.type === ac);
-  if (!list.length) return `<div class="notice">There are no ${esc(S.fleet[ac].name)} airframes in the fleet. ${S.me?.staff ? 'Add one in Staff › Airframes.' : 'Ask Dispatch to make an aircraft available.'}</div>`;
+  const list = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type));
+  const heritageNote = heritageFor(ac).length ? `<p class="muted" style="font-size:13px;margin:0 0 8px"><b>Heritage flight.</b> You fly the ${esc(S.fleet[ac].name)}, on a real ${esc(heritageFor(ac).map(t => S.fleet[t].name).join(" or "))} tail: it gets the hours, wear and new position. The load is planned for the ${esc(S.fleet[ac].icao || ac)}'s own limits.</p>` : "";
+  if (!list.length) return `<div class="notice">There are no ${esc(tailTypes(ac).map(t => S.fleet[t].name).join(" or "))} airframes in the fleet. ${S.me?.staff ? 'Add one in Staff › Airframes.' : 'Ask Dispatch to make an aircraft available.'}</div>`;
   const strict = S.settings.enforce_airframes !== false, dep = m.origin.icao;
   const away = a => a.lat == null ? 99999 : gcnm(a, m.origin);
   const sorted = [...list].sort((a, b) => (b.location === dep) - (a.location === dep) || (b.status === "Available") - (a.status === "Available") || away(a) - away(b));
@@ -690,7 +691,7 @@ function airframePicker(m, ac) {
     return `<label class="${ok ? "" : "off"}"><input type="radio" name="af" value="${a.reg}" ${S.airframe === a.reg ? "checked" : ""} ${ok ? "" : "disabled"}><b>${a.reg}</b>${a.name ? `<i class="af-name">“${esc(a.name)}”</i>` : ""}<span>at ${a.location}${!here && a.lat != null ? ` · ${fmt(away(a))} nm away` : ""} · ${esch(a.hours || 0)} h${(a.open_items || []).length ? `<span class="af-mx" title="${esc(a.open_items.map(i => `ATA ${String(i.ata).padStart(2, "0")} ${i.description}`).join("; "))}">${a.open_items.length} deferred ${a.open_items.length === 1 ? "item" : "items"}</span>` : ""}</span>${right}</label>`;
   }).join("");
   const none = strict && !list.some(a => a.location === dep && a.status === "Available");
-  return `<div class="af-pick" role="radiogroup" aria-label="Airframe">${rows}</div>${none ? `<p class="muted" style="font-size:13px;margin:0 0 10px">${m.type_checkride ? `No ${esc(S.fleet[ac].icao)} is available at ${dep}. <button type="button" class="btn ghost small" onclick="show('career/qualifications')">Free checkride travel</button>` : `No ${esc(S.fleet[ac].icao)} is available at ${dep}. Ferry one in, pick another type, or ask staff to reposition one.`}</p>` : ""}`;
+  return `${heritageNote}<div class="af-pick" role="radiogroup" aria-label="Airframe">${rows}</div>${none ? `<p class="muted" style="font-size:13px;margin:0 0 10px">${m.type_checkride ? `No ${esc(S.fleet[ac].icao)} is available at ${dep}. <button type="button" class="btn ghost small" onclick="show('career/qualifications')">Free checkride travel</button>` : `No ${esc(tailTypes(ac).map(t => S.fleet[t].icao).join(" or "))} is available at ${dep}. Ferry one in, pick another type, or ask staff to reposition one.`}</p>` : ""}`;
 }
 async function ferryAirframe(reg, m) {
   const a = S.airframes.find(x => x.reg === reg);
@@ -747,10 +748,24 @@ async function loadDossierWx(m) {
     el.innerHTML = wxCard("Departure", m.origin.icao, w[m.origin.icao]) + wxCard("Destination", m.destination.icao, w[m.destination.icao]) + (alt ? wxCard("Alternate", alt, w[alt]) : "");
   } catch (e) { el.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; }
 }
+/* Heritage aircraft: retired types a pilot may fly in place of the modern types they stand in for. The pilot books a
+   real tail of the modern type (it gets the hours, wear and new position); the flight is planned, loaded and logged as
+   the heritage aircraft. heritageFor() lists the modern types ([] for any other type); tailTypes() the types whose
+   tails a booking of this type uses. */
+function heritageFor(ac) {
+  const f = S.fleet[ac];
+  return f?.retired ? (f.heritage_for || []).filter(t => S.fleet[t] && !S.fleet[t].retired) : [];
+}
+function tailTypes(ac) { const h = heritageFor(ac); return h.length ? h : [ac]; }
+function heritageAllowed(m) {   // the server has the same rule (heritage_problem): ordinary line flying only
+  return !(m.charter || m.contract || m.training || m.tour || m.rotation || m.types_only || m.gravel_kit || m.type_checkride
+    || m.category === "Checkride" || m.category === "Ferry" || m.job_kind === "ferry" || m.fixed_airframe);
+}
 function fleetOrder(m) {
   if (m.tour || m.rotation || m.types_only || m.category === "Checkride") return m.aircraft.filter(a => S.fleet[a] && !S.fleet[a].retired);
   const all = Object.keys(S.fleet).filter(a => !S.fleet[a].retired);
-  return [...m.aircraft.filter(a => S.fleet[a]), ...all.filter(a => !m.aircraft.includes(a))];
+  const heritage = heritageAllowed(m) ? Object.keys(S.fleet).filter(a => heritageFor(a).length) : [];
+  return [...m.aircraft.filter(a => S.fleet[a] && !S.fleet[a].retired), ...all.filter(a => !m.aircraft.includes(a)), ...heritage];
 }
 function capacityNote(m, ac) {
   const f = S.fleet[ac];
