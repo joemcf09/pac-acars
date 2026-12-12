@@ -4,11 +4,13 @@ PAC Shop aircraft repositioning records an instantaneous company-operated reposi
 
 ## Using the feature
 
-In **PAC Shop → Aircraft reposition**, choose an available tail and destination. The picker defaults to the pilot's current airport. Review the quote before confirming. It shows the route, modeled airborne and block times, estimated fuel and company expense, wallet charge, discount, and predicted arrival status. Confirmation moves the tail immediately and records the modeled duration separately. For a multi-leg quote, the pilot can review each technical stop, distance and block time, and the total number of cycles. A tail due for an A-check at final arrival is grounded there.
+In **PAC Shop → Aircraft reposition**, choose an available tail. Pilots and scoped Fleet Managers can request delivery to their current station. Full Staff can enter a different destination ICAO, with their current station as the default. The server checks the requester's saved location and full-Staff status before planning, and checks them again in the confirmation transaction. If the requester moves or loses the authority needed to execute an outstanding quote, they need a new quote. An already completed transaction can still return its original receipt to the requester. Staff purchases use the same wallet fee and discount rules as pilot purchases. All aircraft eligibility rules apply. Repositioning leaves the requester at their current station.
+
+Review the route, modeled airborne and block times, estimated fuel and company expense, wallet charge, discount, and predicted arrival status before confirming. Multi-leg quotes list each technical stop, distance, block time and the total number of cycles. Confirmation moves the tail immediately and records the modeled duration separately. A tail due for an A-check on the final arrival is grounded there.
 
 In **Staff → Fleet → Automated Operations**, full Staff can enable the service, adjust the company ferry cost multiplier, and limit each operation to 1–6 legs (default 4). A limit of 1 permits direct ferries only. The shipped settings are enabled and 1.00×. The permitted multiplier range is 0.10–5.00×. Changes apply to new quotes and require no restart. Turning the service off closes paid aircraft relocation while other Shop services and human-flown ferries remain available. Staff can filter completed operations by aircraft, airports, requester, type and date, expand multi-leg records, and view both operation counts and completed leg utilization by reporting window. Airport filters include technical stops.
 
-Aircraft history identifies **AUTO FERRY** records and draws estimated paths with amber dashed lines. History totals describe recorded operations. Lifetime counters also include any utilization carried forward from before detailed records. The last human pilot and latest recorded movement are shown separately. Full Staff, scoped Fleet Managers and the requesting pilot can see the requester in detail. The wallet charge and discount are visible only to full Staff and the requesting pilot.
+Aircraft history identifies **AUTO FERRY** records and draws estimated paths with amber dashed lines. History totals describe recorded operations. Lifetime counters also include any utilization carried forward from before detailed records. The last human pilot and latest recorded movement are shown separately. Individual multi-leg details display the parent identifier, leg sequence and leg expense. Full Staff, scoped Fleet Managers and the requesting pilot can see the requester in detail. Full Staff and the requesting pilot see the total purchase fee and discount on the first leg. Later legs indicate that their wallet charge is included in the parent purchase.
 
 ## SQLite and migration
 
@@ -49,24 +51,87 @@ Eligibility requires known usable runway and fleet data and an available, unrese
 
 This enhancement builds on upstream `547d364`, which includes the PR #153 asset and finance architecture, PR #162's verified response cache scope, and PR #163's heritage aircraft support. The baseline ferry, backup and review regression files and the existing Chromium Shop workflow passed before implementation.
 
-The planner prefers an eligible direct flight. On a routing failure it searches a geographical corridor, ranks candidate itineraries by the existing modeled company cost, and projects utilization at each arrival. It checks each authorized stop's runway, refueling data when supplied, conflict zones, range and heavy-check reserve. An aircraft that becomes ineligible at a technical stop cannot continue. Ties use fewer legs, lower block time, and ICAO order. The search considers at most 120 intermediate airports and 600 route states, with at most two searches in flight per application process. It can miss a valid routing outside those bounds. Refueling is assumed unless the airport data explicitly says otherwise.
+The planner prefers an eligible direct flight. On a routing failure it searches a geographical corridor and drops candidate stops that cannot fit within the leg count even at full range. It ranks paths by modeled company cost with a lower bound that includes the minimum number of fixed leg charges. Ties use fewer legs, lower block time, and ICAO order. When conflict zones are enabled, some candidate slots are reserved for geographically distinct stops and airspace checks are deferred until a path reaches the front of the cost queue. Confirmation always checks the actual signed legs. The planner checks runway, refueling data when supplied, conflict zones, range and maintenance at each stop. An aircraft that becomes ineligible at a technical stop cannot continue.
+
+Limits are 120 intermediate airports, 600 expanded route states, 600 distinct airspace checks and two concurrent searches per application process. An unsuccessful search that reaches a bound tells the requester that other routes may exist. Refueling is assumed unless the airport data explicitly says otherwise. Runway and fuel data do not establish real-world permission, weather, pavement suitability, or technical handling.
 
 Each confirmation uses the existing SQLite write transaction. The parent, all legs, movement and maintenance effects, one wallet debit, one discount use and the receipt commit together. A repeated request reads the original receipt. Revalidation follows the signed itinerary and performs no graph search inside the write lock. A change in signed assumptions requires a fresh quote.
 
-### Local request latency
+### Operational route validation
 
-Each workload used 24 requests on one CPU in an isolated Flask test client. Multi-leg cases used KCVG → KSFO and synthetic range caps for a 737-800BCF. Staff history used 24 completed operations on the feature checkout and an empty history at baseline. These are local timings with a warm reference catalogue.
+The matrix used the stock PAC airport catalogue and aircraft performance, a freshly available airframe, four allowed legs, and the same runway, fuel and maintenance eligibility rules as Shop. Each successful result was checked for endpoint and leg continuity, no repeat airports, permitted runway/range and fuel data, airspace, cumulative maintenance, and the sum of leg costs. Technical stops are shown below.
 
-| Workload | Median | p95 |
+**Stock settings (conflict zones disabled), 38 of 40 eligible results**
+
+| Sector | 737-800BCF | 757-200F | 767-300F | 747-400F |
+| --- | --- | --- | --- | --- |
+| LIMC → KCVG | EGHQ → CYQX | CYDF | CYCH | Direct |
+| EGLL → KCVG | EINN → CYDF | CYQB | KBUF | Direct |
+| RJAA → KCVG | UHPP → PABI → CYWG | UHPP → PABI | PABI | PAEI |
+| VHHH → KCVG | ZYLD → UHMK → CYZF | ZYLD → PASC | UEST → CYYQ | UHMK |
+| PANC → VHHH | UHMD → UHHH | UHKG | XHIL | XHIL |
+| YSSY → KLAX | Unreachable | NFFN → PHKO | NVVV → PHKO | NTAA |
+| EGLL → FAOR | DTTJ → FZFD | FTTJ | FEFF | HLTD |
+| SCEL → YSSY | Unreachable | SCCI → NZWD | SCCI → NZWD | NZSP |
+| KCVG → KSFO | Direct | Direct | Direct | Direct |
+| KCVG → KMIA | Direct | Direct | Direct | Direct |
+
+**Conflict zones enabled with default restrictions, 36 of 40 eligible results**
+
+| Sector | 737-800BCF | 757-200F | 767-300F | 747-400F |
+| --- | --- | --- | --- | --- |
+| LIMC → KCVG | EGHQ → CYQX | CYDF | CYCH | Direct |
+| EGLL → KCVG | BGGH | CYQB | KBUF | Direct |
+| RJAA → KCVG | PASY → PAYA → KBRD | PASN → KGFK | PANC | PANC |
+| VHHH → KCVG | RJCJ → PADK → CRHA | ZSYW → PASY → CYXJ | Search limit | Search limit |
+| PANC → VHHH | PASY → RJCM → ZSZS | PASY → ZSNB | PASY → ZSSM | RJTT |
+| YSSY → KLAX | Unreachable | NFFN → PHKO | NVVV → PHKO | NTAA |
+| EGLL → FAOR | DAUA → FZFD | DNGO | FKKR | FKKR |
+| SCEL → YSSY | Unreachable | SCCI → NZWD | SCCI → NZWD | NZSP |
+| KCVG → KSFO | Direct | Direct | Direct | Direct |
+| KCVG → KMIA | Direct | Direct | Direct | Direct |
+
+The stock 737-800BCF can fly Cincinnati–San Francisco directly. Synthetic reduced-range fixtures still exercise multi-leg behavior there. A broader offline search found no four-leg Sydney–Los Angeles or Santiago–Sydney routing for that type under stock settings. The original shortlist missed Hong Kong–Cincinnati for the 737-800BCF when restrictions were enabled. Pruning stops by minimum leg count recovers that trip through Japan, Alaska and Canada without raising the stop or state limit. The restricted 767-300F and 747-400F Hong Kong–Cincinnati searches still reach a bound. An independent leg check confirmed that Hong Kong–Narita–Anchorage–Cincinnati meets PAC's modeled requirements for both types. The bounded planner therefore cannot establish that those routes are infeasible.
+
+### Request latency
+
+Isolated Flask test client on one CPU. The comparable workloads used 24 requests and synthetic range caps for two-, three- and four-leg Cincinnati–San Francisco quotes. Grouped history used 24 operations. The original and final runs used the same workload but separate runs, with some host scheduling noise.
+
+| Workload | Reviewed median / p95 | Final median / p95 |
 | --- | ---: | ---: |
-| Direct quote, upstream | 4.30 ms | 5.40 ms |
-| Direct quote, multi-leg branch | 2.97 ms | 3.45 ms |
-| Two-leg quote | 106.76 ms | 127.07 ms |
-| Three-leg quote | 221.52 ms | 242.52 ms |
-| Four-leg quote | 432.22 ms | 446.84 ms |
-| Unreachable quote, lower-bound rejection | 2.90 ms | 3.38 ms |
-| Two-leg confirmation | 6.99 ms | 8.05 ms |
-| Grouped Staff history | 3.07 ms | 3.79 ms |
+| Direct quote | 2.97 / 3.45 ms | 3.16 / 10.84 ms |
+| Two-leg quote | 106.76 / 127.07 ms | 31.10 / 54.69 ms |
+| Three-leg quote | 221.52 / 242.52 ms | 17.24 / 32.04 ms |
+| Four-leg quote | 432.22 / 446.84 ms | 18.74 / 20.72 ms |
+| Unreachable quote | 2.90 / 3.38 ms | 2.79 / 4.57 ms |
+| Multi-leg confirmation | 6.99 / 8.05 ms | 6.78 / 9.99 ms |
+| Staff history | 3.07 / 3.79 ms | 3.70 / 4.88 ms |
+
+Direct quote median rose by 0.19 ms. The p95 grew by 7.39 ms in the matched workload. Direct quotes stay on the fast path and incur a persisted permission check. Confirmation also checks current permissions and location, and still performs zero graph searches in its write transaction.
+
+| Additional workload | Requests | Median / p95 |
+| --- | ---: | ---: |
+| B738F LIMC–KCVG | 12 | 48.58 / 71.34 ms |
+| B752F YSSY–KLAX | 12 | 22.38 / 44.27 ms |
+| B738F RJAA–KCVG with restrictions | 12 | 138.22 / 167.92 ms |
+| B738F SCEL–YSSY unreachable with exploration | 12 | 10.85 / 13.50 ms |
+| B738F SCEL–YSSY initial range bound | 24 | 3.27 / 4.53 ms |
+| B738F LIMC–KCVG exhaustion at reduced expansion cap (25) | 12 | 42.40 / 63.68 ms |
+| Unauthorized arbitrary destination | 24 | 2.39 / 3.73 ms |
+| Six concurrent B738F LIMC–KCVG quote requests (ok) | 6 | 113.82 / 140.09 ms |
+| Six concurrent B738F LIMC–KCVG quote requests (busy) | 12 | 12.79 / 29.61 ms |
+
+The concurrent fixture synchronized six requests against the same application process. Two entered the planner and four received a retry message in each round. The unauthorized fixture replaced the planner with a failing stub and every request returned HTTP 403. The most expensive production-limit sample in the single-pass restricted matrix was a 757-200F Hong Kong–Cincinnati quote at 2.88 s. Hard cases can still be slower with restrictions enabled. These tests do not measure live PAC request latency.
+
+### Final review dispositions
+
+| Severity | Finding | Disposition and verification |
+| --- | --- | --- |
+| High | Shop allowed pilots to relocate aircraft to arbitrary airports | Fixed. Authenticated pilot, scoped Fleet Manager and full-Staff sessions verify quote and confirm permissions. Tests cover stale location, Staff revocation, signed requester identity, no planning on a denial, and replay after relocation. |
+| Medium | Candidate ranking could discard important intercontinental stops | Fixed for the reproduced 737-800BCF crossing. The real-airport matrix, fallback diagnoses, airspace checks and bounded-search timings above document residual coverage. |
+| Medium | Multi-leg reconciliation previously stopped at database rows | Fixed. The tests check identical summed expense deltas through aircraft history, fleet profitability, Finance cash, CEO cash and monthly P&L. They cover two and three legs, a UTC month-boundary quote/confirmation, one wallet debit and pass use, immutable historic costs, concurrent replay, and second-leg rollback. Human statistics, cargo and company-ledger posting remain isolated. |
+| Low | A zero in later leg details looked like a separate free purchase | Fixed. Browser coverage checks the purchase-level fee label and later-leg explanation, together with the parent ID, sequence and mobile layout. |
+| Low | Rollback to the earlier application cannot replay a complete multi-leg receipt | Documented below. Restoring an upstream backup through Staff preserved its original receipt, asset identity, cost, and history. |
 
 ### Deployment and rollback
 
