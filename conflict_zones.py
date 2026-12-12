@@ -184,7 +184,7 @@ def _path(points, step_nm=SAMPLE_NM):
         yield pts[0]
 
 
-def crossed(points, zlist, shapes, step_nm=SAMPLE_NM):
+def crossed(points, zlist, shapes, step_nm=SAMPLE_NM, *, stop_at_restriction=False):
     """Zones a route crosses (in order, each once). points are [lat, lon, ...]."""
     active = {z["id"]: z for z in zlist if z["level"] != "off"}
     seen = []
@@ -192,10 +192,12 @@ def crossed(points, zlist, shapes, step_nm=SAMPLE_NM):
         zid = zone_at(lat, lon, shapes, active)
         if zid and zid not in seen:
             seen.append(zid)
+            if stop_at_restriction and active[zid]["level"] == "restricted":
+                break
     return [active[z] for z in seen]
 
 
-def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM):
+def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM, *, stop_at_restriction=False):
     """What a flight means under the conflict-zone rules.
 
     dep and arr are {icao, lat, lon}; points are the route (OFP waypoints or the flown track) as [lat, lon, ...].
@@ -213,7 +215,9 @@ def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM):
     route = list(points or [])
     if not route and dep and arr and dep.get("lat") is not None and arr.get("lat") is not None:
         route = [[dep["lat"], dep["lon"]], [arr["lat"], arr["lon"]]]
-    over = [z for z in crossed(route, zl, shapes, step_nm) if z["id"] not in {e["id"] for e in ends}]
+    restricted_endpoint = stop_at_restriction and any(z["level"] == "restricted" for z in ends)
+    crossing = [] if restricted_endpoint else crossed(route, zl, shapes, step_nm, stop_at_restriction=stop_at_restriction)
+    over = [z for z in crossing if z["id"] not in {e["id"] for e in ends}]
     involved = ends + over
     if not involved:
         return None

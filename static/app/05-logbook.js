@@ -122,6 +122,10 @@ async function openAirframe(reg, page = 1) {
 async function openSystemFlight(id, back) {
   try {
     const f = await api("/api/system-flights/" + encodeURIComponent(id)), d = f.detail;
+    const multi = d.leg_count > 1;
+    const wallet = f.wallet_fee == null ? "" : multi && f.leg_sequence > 1
+      ? "<small>Wallet charge included in the parent repositioning purchase.</small>"
+      : `<small>${multi ? "Total purchase wallet fee" : "Wallet fee"} ${money(f.wallet_fee, multi)} · discount ${money(f.wallet_discount, multi)}</small>`;
     if (detailMap) { detailMap.remove(); detailMap = null; }
     $("#detailTitle").textContent = `${f.flight_number} · Automatic ferry`;
     $("#detailBody").innerHTML = `
@@ -129,13 +133,13 @@ async function openSystemFlight(id, back) {
       <p><strong>${esc(f.registration)} · ${esc(f.aircraft)} · ${esc(f.dep)} → ${esc(f.arr)}</strong></p>
       <p class="muted">Company-operated non-revenue movement. Instant completion at ${esc(new Date(f.completed_at * 1000).toLocaleString())}. Flight duration and fuel are modeled.</p>
       <div class="la-facts">
-        <div><span>Operation</span><b>${esc(f.operation_type)}</b><small>${esc(f.operator)}</small></div>
+        <div><span>Operation</span><b${multi ? ' class="system-operation-id"' : ""}>${esc(multi ? f.operation_id : f.operation_type)}</b><small>${multi ? `Leg ${f.leg_sequence} of ${d.leg_count} · Multi-leg ferry` : esc(f.operator)}</small></div>
         <div><span>Estimated block / airborne</span><b>${hm(f.block_min)} / ${hm(f.flight_min)}</b></div>
         <div><span>Modeled distance and fuel</span><b>${fmt(Math.round(f.modeled_nm))} nm · ${fmt(Math.round(f.fuel_used_lbs))} lb</b></div>
         <div><span>Cycles</span><b>${f.cycles}</b></div>
-        <div><span>Operating loss</span><b class="${moneyCls(f.profit)}">${money(f.profit)}</b></div>
+        <div><span>${multi ? "Leg operating expense" : "Operating loss"}</span><b class="${moneyCls(f.profit)}">${money(multi ? f.cost : f.profit, multi)}</b></div>
         <div><span>Arrival status</span><b>${esc(d.status_after)}</b><small>${esc(d.movement?.note || "")}</small></div>
-        ${f.requester_name ? `<div><span>Requested by</span><b>${esc(f.requester_name)}</b>${f.wallet_fee == null ? "" : `<small>Wallet fee ${money(f.wallet_fee)} · discount ${money(f.wallet_discount)}</small>`}</div>` : ""}
+        ${f.requester_name ? `<div><span>Requested by</span><b>${esc(f.requester_name)}</b>${wallet}</div>` : ""}
       </div>
       <h3>Operating costs</h3>
       <dl>${Object.entries(d.costs).map(([label, cost]) => `<dt>${esc(label.replaceAll("_", " "))}</dt><dd>${money(cost)}</dd>`).join("")}</dl>

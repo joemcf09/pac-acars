@@ -4,6 +4,7 @@ from contextlib import closing
 from functools import lru_cache
 import hashlib
 import json
+import logging
 import math
 from pathlib import Path
 import re
@@ -14,6 +15,7 @@ from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import BadData, URLSafeSerializer
 from uuid import uuid4
 
+import auth
 import conflict_zones
 import heavy_check
 import economics
@@ -23,6 +25,7 @@ import system_flights
 import va
 
 bp = Blueprint("shop", __name__)
+log = logging.getLogger(__name__)
 
 # Patches show on the pilot's profile and crew badge. Prices are in wallet dollars: a typical flight pays a few
 # hundred to a few thousand, so a patch is a few flights and gold is a real goal.
@@ -329,7 +332,21 @@ def _quote_signer():
     return URLSafeSerializer(current_app.secret_key, salt="pac-aircraft-reposition-v1")
 
 
-def reposition_terms(con, reg, pid, now, destination=None, itinerary=None):
+class FerryAuthorizationError(ValueError):
+    pass
+
+
+def _ferry_destination(con, pid, requested):
+    pilot = auth.pilot_row(pid, con)
+    if not auth.active_pilot(pilot):
+        raise FerryAuthorizationError("An active pilot account is required to reposition an aircraft.")
+    location = pilot["location"] or va.HOME_BASE
+    if requested and requested != location and not pilot["staff"]:
+        raise FerryAuthorizationError("Aircraft may only be repositioned to your current station.")
+    return requested or location, location
+
+
+def reposition_terms(con, reg, pid, now, destination, itinerary=None):
     rules = va.C["settings"]()
     if not rules.get("shop_enabled", True):
         raise ValueError("The PAC shop is closed at the moment.")
@@ -355,7 +372,6 @@ def reposition_terms(con, reg, pid, now, destination=None, itinerary=None):
         raise ValueError(f"{reg} has an existing aircraft assignment.")
     if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
         raise ValueError(f"{reg} has an open AOG case.")
-    destination = destination or va.pilot_location(pid, con)
     if tail["location"] == destination:
         raise ValueError(f"{reg} is already at {destination}.")
     origin = va.C["airport_obj"](tail["location"])
@@ -374,12 +390,13 @@ def reposition_terms(con, reg, pid, now, destination=None, itinerary=None):
 
     zone_policy = {key: rules.get(key) for key in ("conflict_zones_enabled", "conflict_zone_overrides")}
 
-    def leg(a, b):
+    def leg(a, b, check_airspace=True):
         nm = airport_distance(a, b)
         if nm * economics.PLANNED_ROUTE_FACTOR > ac["range_nm"]:
             raise ValueError(f"This route exceeds the modeled single-leg range of the {tail['type']}.")
         estimate = system_flights.estimate_reposition(tail["type"], ac, nm, rules)
-        return {"from": a["icao"], "to": b["icao"], "estimate": estimate, "cautions": ferry_cautions(a, b, zone_policy)}
+        return {"from": a["icao"], "to": b["icao"], "estimate": estimate,
+                "cautions": ferry_cautions(a, b, zone_policy) if check_airspace else []}
 
     def project(state, airport, candidate):
         estimate = candidate["estimate"]
@@ -419,7 +436,13 @@ def reposition_terms(con, reg, pid, now, destination=None, itinerary=None):
 
             def eligible_leg(a, b):
                 try:
-                    return leg(a, b)
+                    return leg(a, b, check_airspace=False)
+                except ValueError:
+                    return None
+
+            def screen(a, b):
+                try:
+                    return ferry_cautions(a, b, zone_policy)
                 except ValueError:
                     return None
 
@@ -446,14 +469,21 @@ def reposition_terms(con, reg, pid, now, destination=None, itinerary=None):
 
             if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
                 raise ValueError("Ferry route planning is busy. Request a new quote in a moment.") from None
+            limit_note = ""
             try:
                 legs = ferry_routes.find(origin, arrival, airports, distance_limit, max_legs, airport_distance,
-                                         eligible_leg, eligible_projection, tail, cost_to_go)
+                                         eligible_leg, eligible_projection, tail, cost_to_go,
+                                         screen if conflict_zones.enabled(zone_policy) else None)
+            except ferry_routes.SearchLimit:
+                log.debug("Ferry planning limit reached for %s %s–%s (up to %d legs)",
+                          tail["type"], origin["icao"], destination, max_legs)
+                legs = None
+                limit_note = " The search reached its planning limits, so other routes may exist."
             finally:
                 ferry_routes.SEARCH_SLOTS.release()
             if not legs:
                 note = " Maintenance also limits the available itineraries." if maintenance_blocked else ""
-                raise ValueError(f"{direct_error} No eligible itinerary was found within {max_legs} legs.{note}") from None
+                raise ValueError(f"{direct_error} No eligible itinerary was found within {max_legs} legs.{note}{limit_note}") from None
         state = tail
         for candidate in legs:
             state = project(state, va.C["airport_obj"](candidate["to"]), candidate)
@@ -486,7 +516,8 @@ def _reposition_revision(con, terms, tail, zone_policy):
 
 
 def ferry_cautions(origin, arrival, policy):
-    zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data")
+    zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data",
+                                 stop_at_restriction=True)
     if zone and zone["level"] == "restricted":
         raise ValueError(zone["text"])
     return [item["name"] for item in zone["zones"]] if zone else []
@@ -495,12 +526,13 @@ def ferry_cautions(origin, arrival, policy):
 def reposition_quote(reg, pid, destination=None):
     now = time.time()
     with closing(_db()) as con:
-        terms, tail, policy, legs = reposition_terms(con, reg, pid, now, destination)
+        target, location = _ferry_destination(con, pid, destination)
+        terms, tail, policy, legs = reposition_terms(con, reg, pid, now, target)
         revision = _reposition_revision(con, terms, tail, policy)
     cautions = sorted({name for leg in legs for name in leg["cautions"]})
     return {**terms, "cautions": cautions, "token": _quote_signer().dumps({
         "key": uuid4().hex, "reg": reg, "requester": pid, "issued": now, "cautions": cautions,
-        "revision": revision, "destination": destination,
+        "revision": revision, "destination": target, "pilot_location": location,
         "itinerary": [terms["from"], *(leg["to"] for leg in legs)] if len(legs) > 1 else None,
     })}
 
@@ -526,9 +558,15 @@ def reposition(pid, reg, expected=None):
         now = time.time()
         if not 0 <= now - quote["issued"] <= REPOSITION_QUOTE_SECONDS:
             raise ValueError(QUOTE_CHANGED)
+        try:
+            target, location = _ferry_destination(con, pid, quote.get("destination"))
+        except FerryAuthorizationError as exc:
+            raise FerryAuthorizationError(f"{exc} {QUOTE_CHANGED}") from None
+        if quote.get("pilot_location", location) != location:
+            raise ValueError(QUOTE_CHANGED)
         path = quote.get("itinerary")
         try:
-            q, tail, policy, legs = reposition_terms(con, reg, pid, now, quote.get("destination"), path or ())
+            q, tail, policy, legs = reposition_terms(con, reg, pid, now, target, path or ())
         except ValueError as exc:
             if str(exc) == QUOTE_CHANGED:
                 raise
@@ -651,7 +689,9 @@ def shop_reposition_quote():
             if not isinstance(destination, str) or not re.fullmatch(r"[A-Z0-9]{4}", destination.strip().upper()):
                 raise ValueError("Enter a four-character destination ICAO.")
             destination = destination.strip().upper()
-        return jsonify(reposition_quote(str(body.get("reg") or "").upper(), va.current_pilot_id(), destination))
+        return jsonify(reposition_quote(str(body.get("reg") or "").upper(), auth.current_id(), destination))
+    except FerryAuthorizationError as e:
+        return _err(e, 403)
     except ValueError as e:
         return _err(e)
 
@@ -659,7 +699,12 @@ def shop_reposition_quote():
 @bp.post("/api/shop/reposition")
 def shop_reposition():
     try:
-        return jsonify(reposition(va.current_pilot_id(), str((request.json or {}).get("reg") or "").upper(), (request.json or {}).get("quote")))
+        body = request.json or {}
+        if not isinstance(body, dict):
+            raise ValueError("Enter an aircraft and quote.")
+        return jsonify(reposition(auth.current_id(), str(body.get("reg") or "").upper(), body.get("quote")))
+    except FerryAuthorizationError as e:
+        return _err(e, 403)
     except sqlite3.OperationalError as e:
         if "locked" in str(e).lower() or "busy" in str(e).lower():
             return _err("The fleet is busy. Retry the same quote in a moment.", 503)

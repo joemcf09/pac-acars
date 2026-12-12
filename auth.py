@@ -77,10 +77,12 @@ def setup_needed():
         return not con.execute("SELECT 1 FROM pilots WHERE password_hash IS NOT NULL LIMIT 1").fetchone()
 
 
-def pilot_row(pid):
-    with C["db"]() as con:
+def pilot_row(pid, con=None):
+    if con is not None:
         r = con.execute("SELECT * FROM pilots WHERE id=?", (pid,)).fetchone()
-    return dict(r) if r else None
+        return dict(r) if r else None
+    with C["db"]() as con:
+        return pilot_row(pid, con)
 
 
 def public_pilot(r):

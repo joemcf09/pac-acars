@@ -8,6 +8,7 @@ from threading import Thread
 from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
+from werkzeug.security import generate_password_hash
 from werkzeug.serving import make_server, WSGIRequestHandler
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,8 +38,9 @@ def exercise(app, url):
         page.goto("/#shop")
         page.locator("#consentOk").click()
         page.get_by_role("button", name="Choose an aircraft").click()
-        picker = page.get_by_role("dialog").filter(has_text="Bring an aircraft")
+        picker = page.locator("#shopAircraftPicker")
         picker.get_by_role("searchbox").fill("N738PC")
+        expect(picker.get_by_role("textbox", name="Destination ICAO")).to_have_value("KMIA")
         messages = []
 
         def accept(dialog):
@@ -109,6 +111,41 @@ def exercise(app, url):
         operation.locator("summary").click()
         assert operation.get_by_role("button").count() == 2
         expect(operation).to_contain_text("KSFO")
+        operation.get_by_role("button").first.click()
+        expect(dialog).to_contain_text("Leg 1 of 2")
+        expect(dialog).to_contain_text("Total purchase wallet fee")
+        page.keyboard.press("Escape")
+        operation.get_by_role("button").last.click()
+        expect(dialog).to_contain_text("Leg 2 of 2")
+        expect(dialog).to_contain_text("Wallet charge included in the parent repositioning purchase")
+        page.set_viewport_size({"width": 375, "height": 812})
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+        password = "Ferry-Browser-Pilot-123"
+        with app.db() as con:
+            con.execute("INSERT INTO pilots(id,name,status,password_hash,location) VALUES (?,?,?,?,?)",
+                        ("PAC0091", "Browser pilot", "Active", generate_password_hash(password), "KSFO"))
+            con.execute("UPDATE airframes SET location='KCVG' WHERE reg='N738PC'")
+        add_tx("PAC0091", "adjustment", 10_000, "Fixture credit")
+        pilot = browser.new_context(base_url=url, viewport={"width":375, "height":812})
+        pilot.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
+        login = pilot.request.post("/api/auth/login", data={"pilot_id":"PAC0091", "password":password})
+        assert login.ok and not login.json()["pilot"]["staff"]
+        pilot_page = pilot.new_page()
+        pilot_page.set_default_timeout(12_000)
+        with patch.dict(app.FLEET["B738F"], range_nm=1220):
+            pilot_page.goto("/#shop")
+            pilot_page.locator("#consentOk").click()
+            pilot_page.get_by_role("button", name="Choose an aircraft").click()
+            picker = pilot_page.locator("#shopAircraftPicker")
+            expect(picker).to_contain_text("Bring an aircraft to KSFO")
+            expect(picker.locator("#shopFerryDestination")).to_have_count(0)
+            picker.get_by_role("searchbox").fill("N738PC")
+            pilot_page.once("dialog", accept)
+            with pilot_page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
+                picker.get_by_role("button", name="Review delivery quote").click()
+            receipt = response.value.json()
+            assert receipt["to"] == "KSFO" and receipt["leg_count"] == 2
         browser.close()
 
 
