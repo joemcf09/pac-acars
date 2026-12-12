@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 from threading import Thread
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server, WSGIRequestHandler
@@ -84,6 +85,30 @@ def exercise(app, url):
         pane.get_by_role("button", name="Restore defaults").click()
         expect(pane.get_by_role("spinbutton", name="Company cost multiplier")).to_have_value("1")
         assert pane.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+        page.set_viewport_size({"width": 1366, "height": 900})
+        pane.get_by_role("spinbutton", name="Maximum ferry legs").fill("2")
+        pane.get_by_role("button", name="Save", exact=True).click()
+        expect(pane.get_by_role("status")).to_contain_text("Saved")
+        with app.db() as con:
+            con.execute("UPDATE airframes SET location='KCVG' WHERE reg='N738PC'")
+        with patch.dict(app.FLEET["B738F"], range_nm=1220):
+            page.goto("/#shop")
+            page.get_by_role("button", name="Choose an aircraft").click()
+            picker.get_by_role("textbox", name="Destination ICAO").fill("KSFO")
+            picker.get_by_role("searchbox").fill("N738PC")
+            page.once("dialog", accept)
+            with page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
+                picker.get_by_role("button", name="Review delivery quote").click()
+            assert response.value.json()["leg_count"] == 2
+            assert "Technical stops: 1" in messages[-1] and "Aircraft cycles: +2" in messages[-1]
+        page.goto("/#staff")
+        page.locator('[data-sg="Fleet"]').click()
+        page.get_by_role("tab", name="Automated Operations").click()
+        operation = pane.locator("details").filter(has_text="2 legs")
+        operation.locator("summary").click()
+        assert operation.get_by_role("button").count() == 2
+        expect(operation).to_contain_text("KSFO")
         browser.close()
 
 

@@ -177,12 +177,12 @@ async function openReposition(preselect, after){
  let dlg=document.querySelector('#shopAircraftPicker');if(dlg)dlg.remove();
  dlg=document.createElement('dialog');dlg.id='shopAircraftPicker';dlg.className='shop-aircraft-picker';
  const here=S.shop?.location||S.me?.location?.icao;
- dlg.innerHTML=`<div class="shop-picker-head"><h2>Bring an aircraft to ${esc(here||'your station')}</h2><button class="btn ghost small" id="shopPickerClose">Close</button></div><p>Aircraft delivery moves the aircraft to you. It does not move your pilot or grant a qualification. Review the exact quote before confirming.</p><p>For a checkride, check <a href="#career/qualifications" id="pickerTraining">free company travel</a> first.</p><label for="shopAircraftSearch">Find a registration, aircraft type or airport</label><input id="shopAircraftSearch" type="search" placeholder="For example: N738PC or KMIA"><div id="shopAircraftResults" class="shop-picker-grid" aria-live="polite"></div>`;
+ dlg.innerHTML=`<div class="shop-picker-head"><h2>Bring an aircraft to ${esc(here||'your station')}</h2><button class="btn ghost small" id="shopPickerClose">Close</button></div><p>Choose the destination and review the aircraft delivery quote. Your pilot stays at the current station. Review the exact quote before confirming.</p><p>For a checkride, check <a href="#career/qualifications" id="pickerTraining">free company travel</a> first.</p><label for="shopAircraftSearch">Find a registration, aircraft type or airport</label><input id="shopAircraftSearch" type="search" placeholder="For example: N738PC or KMIA"><label for="shopFerryDestination">Destination ICAO</label><input id="shopFerryDestination" maxlength="4" value="${esc(here||'')}" placeholder="Your current station"><div id="shopAircraftResults" class="shop-picker-grid" aria-live="polite"></div>`;
  document.body.append(dlg);
- function render(){const q=dlg.querySelector('input').value.trim().toLowerCase();const rows=(S.airframes||[]).filter(a=>[a.reg,a.type,S.fleet[a.type]?.name,a.location].join(' ').toLowerCase().includes(q));
- dlg.querySelector('#shopAircraftResults').innerHTML=rows.map(a=>{const reason=!S.shop?.enabled&&S.shop?'Shop temporarily closed':a.location===here?'Already at your station':a.status!=='Available'?a.status||'Unavailable':'';return `<article><h3>${esc(a.reg)}</h3><p>${esc(S.fleet[a.type]?.name||a.type)}</p><p><b>${esc(a.location)}</b> → <b>${esc(here||'your station')}</b></p><p>${esc(reason||'Available for a delivery quote')}</p><button class="btn small" data-deliver="${esc(a.reg)}" ${reason?'disabled':''}>Review delivery quote</button></article>`;}).join('')||'<p>No aircraft match your search.</p>';
- dlg.querySelectorAll('[data-deliver]').forEach(b=>b.onclick=()=>{dlg.close();confirmReposition(b.dataset.deliver,after);});}
- dlg.querySelector('input').oninput=render;dlg.querySelector('#shopPickerClose').onclick=()=>dlg.close();dlg.querySelector('#pickerTraining').onclick=()=>dlg.close();render();dlg.showModal();dlg.querySelector('input').focus();
+ function render(){const q=dlg.querySelector('#shopAircraftSearch').value.trim().toLowerCase();const destination=dlg.querySelector('#shopFerryDestination').value.trim().toUpperCase()||here;const rows=(S.airframes||[]).filter(a=>[a.reg,a.type,S.fleet[a.type]?.name,a.location].join(' ').toLowerCase().includes(q));
+ dlg.querySelector('#shopAircraftResults').innerHTML=rows.map(a=>{const reason=!S.shop?.enabled&&S.shop?'Shop temporarily closed':a.location===destination?'Already at the destination':a.status!=='Available'?a.status||'Unavailable':'';return `<article><h3>${esc(a.reg)}</h3><p>${esc(S.fleet[a.type]?.name||a.type)}</p><p><b>${esc(a.location)}</b> → <b>${esc(destination||'your station')}</b></p><p>${esc(reason||'Available for a delivery quote')}</p><button class="btn small" data-deliver="${esc(a.reg)}" ${reason?'disabled':''}>Review delivery quote</button></article>`;}).join('')||'<p>No aircraft match your search.</p>';
+ dlg.querySelectorAll('[data-deliver]').forEach(b=>b.onclick=()=>{dlg.close();confirmReposition(b.dataset.deliver,after,destination);});}
+ dlg.querySelector('#shopAircraftSearch').oninput=render;dlg.querySelector('#shopFerryDestination').oninput=render;dlg.querySelector('#shopPickerClose').onclick=()=>dlg.close();dlg.querySelector('#pickerTraining').onclick=()=>dlg.close();render();dlg.showModal();dlg.querySelector('input').focus();
 }
 
 async function loadShop() {
@@ -310,18 +310,21 @@ async function afterShop() {
   try { const r = await api("/api/profile"); S.profile = r.profile; renderPilot(); } catch (e) { /* not fatal */ }
   renderShop();
 }
-async function confirmReposition(preselect, after) {
-  const here = S.shop?.location || S.me?.location?.icao;
+async function confirmReposition(preselect, after, destination) {
+  const here = destination || S.shop?.location || S.me?.location?.icao;
   const list = (S.airframes || []).filter(a => a.status === "Available" && a.location !== here);
   if (!list.length) { toast("No aircraft are free to move right now."); return; }
   const pick = preselect || prompt(`Which aircraft should PAC ferry to ${here}? Type its registration.\n\n${list.slice(0, 40).map(a => `${a.reg}  ${S.fleet[a.type]?.icao || a.type} at ${a.location}`).join("\n")}`);
   if (!pick) return;
   try {
-    const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase() } });
+    const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase(), destination } });
     const estimate = q.estimate;
-    if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
+    const routing = q.legs ? "\n" + q.legs.map((leg, index) =>
+      `${index + 1}. ${leg.from} → ${leg.to} · ${fmt(Math.round(leg.estimate.distance_nm))} nm · ${hm(leg.estimate.block_min)} block`).join("\n")
+      + `\nTechnical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}\nPredicted arrival: ${q.arrival_status}` : "";
+    if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?${routing}\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
     const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: q.token } });
-    toast(`${r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
+    toast(`${r.legs ? r.operation_id : r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
     try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }
     await loadMe();
     if (after) after(); else if (S.shop) loadShop();

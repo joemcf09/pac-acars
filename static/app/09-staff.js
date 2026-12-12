@@ -1148,11 +1148,13 @@ async function staffAutomatedOperations() {
       <form id="afPolicy" class="row">
         <label><input name="enabled" type="checkbox" ${data.enabled ? "checked" : ""}> Enable Shop aircraft repositioning</label>
         <label>Company cost multiplier <input name="factor" type="number" min="${data.min_multiplier}" max="${data.max_multiplier}" step="any" value="${data.cost_multiplier}" required style="width:90px" aria-describedby="afFactorHelp"></label>
+        <label>Maximum ferry legs <input name="max_legs" type="number" min="1" max="${data.max_legs_limit}" step="1" value="${data.max_legs}" required style="width:70px" aria-describedby="afLegsHelp"></label>
         <button class="btn small" type="submit">Save</button>
         <button class="btn small ghost" type="button" id="afDefaults">Restore defaults</button>
         <span id="afPolicyStatus" role="status"></span>
       </form>
       <p class="muted" id="afFactorHelp">Applies to the estimated costs of future ferries only. Default 1.00×. Range ${data.min_multiplier}–${data.max_multiplier}×. The pilot's wallet fee is calculated separately.</p>
+      <p class="muted" id="afLegsHelp">Maximum flights per purchase. One allows direct ferries only. Default ${data.default_max_legs} legs, range 1–${data.max_legs_limit}.</p>
     </section>
     <section class="panel" style="padding:16px;margin-bottom:16px">
       <h2>Completed system flights</h2>
@@ -1184,6 +1186,7 @@ async function staffAutomatedOperations() {
   byId("afDefaults").onclick = () => {
     policy.elements.enabled.checked = true;
     policy.elements.factor.value = 1;
+    policy.elements.max_legs.value = data.default_max_legs;
     status.textContent = "Defaults loaded. Save to apply.";
   };
   policy.onsubmit = async e => {
@@ -1193,6 +1196,7 @@ async function staffAutomatedOperations() {
       await api("/api/settings", { method: "POST", body: {
         auto_ferry_enabled: policy.elements.enabled.checked,
         auto_ferry_cost_multiplier: policy.elements.factor.valueAsNumber,
+        auto_ferry_max_legs: policy.elements.max_legs.valueAsNumber,
       }});
       status.textContent = "Saved for future ferry quotes.";
     } catch (error) { status.textContent = error.message; }
@@ -1204,7 +1208,10 @@ async function staffAutomatedOperations() {
     records.innerHTML = `<div class="table-wrap"><table class="fin-table">
       <thead><tr><th>Completed (UTC)</th><th>Flight</th><th>Aircraft</th><th>Route</th><th>Requester</th><th>Block</th><th class="r">Company cost</th></tr></thead>
       <tbody>${list.rows.map(r => `<tr><td>${new Date(r.completed_at * 1000).toISOString().slice(0, 16).replace("T", " ")}</td>
-        <td><button class="btn ghost small" data-af-id="${esc(r.id)}" type="button">${esc(r.flight_number)}</button></td>
+        <td>${r.legs ? `<details><summary>${esc(r.operation_id)} · ${r.leg_count} legs</summary>
+          ${r.legs.map(leg => `<div><button class="btn ghost small" data-af-id="${esc(leg.id)}" type="button">${esc(leg.flight_number)}</button>
+          ${esc(leg.dep)} → ${esc(leg.arr)} · ${hm(leg.block_min)} · ${money(leg.cost)}</div>`).join("")}</details>`
+          : `<button class="btn ghost small" data-af-id="${esc(r.id)}" type="button">${esc(r.flight_number)}</button>`}</td>
         <td>${esc(r.registration)} · ${esc(r.aircraft)}</td><td>${esc(r.dep)} → ${esc(r.arr)}</td>
         <td>${esc(r.requester_name)}</td><td>${hm(r.block_min)}</td><td class="r">${money(r.cost)}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">No matching flights.</td></tr>'}</tbody></table></div>
       <div class="row"><button type="button" class="btn ghost small" id="afListPrev" ${list.page <= 1 ? "disabled" : ""}>Previous</button>
@@ -1237,7 +1244,8 @@ async function staffAutomatedOperations() {
     e.submitter.disabled = true;
     try {
       const x = await api(path + "/analytics?days=" + encodeURIComponent(days.value));
-      metrics.innerHTML = `<p>${x.ferries} automatic ferries · ${money(x.cost)} total · ${money(x.average_cost)} average</p>
+      metrics.innerHTML = `<p>${x.repositionings} repositionings · ${x.single_leg} direct · ${x.multi_leg} multi-leg · ${x.ferries} automatic ferries</p>
+        <p>${money(x.cost)} total · ${money(x.average_operation_cost)} per operation · ${x.average_legs.toFixed(2)} legs per operation</p>
         <p>${hm(x.flight_min)} airborne · ${hm(x.block_min)} block · ${x.cycles} cycles · ${fmt(Math.round(x.fuel_lbs))} lb estimated fuel</p>
         <p>${x.operations_pct.toFixed(1)}% of recorded operations · ${x.operating_expenses_pct.toFixed(1)}% of operating expenses</p>
         <div class="table-wrap"><table class="fin-table"><thead><tr><th>${esc(group.selectedOptions[0].text)}</th><th class="r">Ferries</th><th class="r">Expense</th></tr></thead>
