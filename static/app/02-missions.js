@@ -794,7 +794,7 @@ function simbriefUrl(m, ac) {
   const p = new URLSearchParams({ airline: al, fltnum: num, orig: m.origin.icao, dest: m.destination.icao, type: myAirframe(ac) || pacAirframe(ac) || fl.simbrief_type,   // the pilot's own airframe, then PAC's, then SimBrief's default
     cargo: (planPayload(m, ac) / 1000).toFixed(1), pax: "0", units: "LBS", callsign: al + num,
     manualrmk: simbriefRemarks(m) });
-  if (S.airframe && (S.airframes || []).some(a => a.reg === S.airframe && a.type === ac)) p.set("reg", S.airframe);
+  if (S.airframe && (S.airframes || []).some(a => a.reg === S.airframe && tailTypes(ac).includes(a.type))) p.set("reg", S.airframe);
   else if (partnerTail(m, ac)) p.set("reg", partnerTail(m, ac));      // the partner's own aircraft, not SimBrief's default tail
   if (S.extraFuel > 0) p.set("addedfuel", (S.extraFuel / 1000).toFixed(1));   // the pilot's discretionary extra fuel, in thousands of lb
   const h = S.planHelp?.[`${m.id}|${ac}`];

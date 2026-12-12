@@ -305,6 +305,7 @@ nav button{white-space:nowrap}
 .tag.amber{background:var(--warn-wash);color:var(--warn-ink)}
 .tag.green{background:var(--ok-wash);color:var(--ok-ink)}
 .tag.grey{background:var(--paper);color:var(--steel)}
+.tag.blue{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 .section-h{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin:36px 0 14px;flex-wrap:wrap}
 .section-h h2{margin:0;font-size:24px}
 .section-h p{margin:4px 0 0;color:var(--steel)}

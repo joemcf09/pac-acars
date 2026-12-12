@@ -783,13 +783,15 @@ async function staffTypes(editCode, host = $("#staffBody")) {
       ${editCode !== "__new" ? `<div class="field half"><label for="tf_photo">Photo</label><input id="tf_photo" type="file" accept="image/png,image/jpeg,image/webp"></div>` : `<p class="muted full" style="margin:0;font-size:13px">Fuel burn and cost fields are estimated from the payload if left empty. Add a photo after saving.</p>`}
       <div class="full row"><button class="btn" type="submit">${editCode === "__new" ? "Add type" : "Save type"}</button><button class="btn ghost" type="button" id="typeCancel">Cancel</button></div></form>` : "";
   host.innerHTML = `${form || `<div class="row" style="margin-bottom:14px"><button class="btn" type="button" id="typeNew">Add an aircraft type</button>
-      <span class="muted" style="font-size:13px">Retired types can't be booked but stay in logbooks. Types with airframes or logged flights can't be deleted.</span></div>`}
+      <span class="muted" style="font-size:13px">Retired types can't be booked but stay in logbooks. A retired type can be made <b>Heritage</b>: pilots then fly it in place of the modern types you pick, on a real tail of that type, within the heritage aircraft's own payload, range and runway limits. Types with airframes or logged flights can't be deleted.</span></div>`}
+    <div id="heritageBox"></div>
     <div class="table-wrap"><table class="staff-table"><thead><tr><th>Type</th><th>Name</th><th>Sim</th><th>Payload</th><th>Range</th><th>Unlocks at</th><th>Airframes</th><th>Flights</th><th>Status</th><th></th></tr></thead><tbody>
     ${d.types.map(x => `<tr><td><b>${esc(x.code)}</b><br><small class="muted">${esc(x.icao)} · SimBrief ${esc(x.simbrief_type)}${x.simbrief_airframe ? " · custom airframe" : ""}</small></td><td>${esc(x.name)}</td><td>${esc(x.sim || "MSFS")}</td>
       <td>${fmt(x.max_payload_lbs)} lb</td><td>${fmt(x.range_nm)} nm</td><td>${esc(x.unlock_rank_effective)}</td><td>${x.airframes}</td><td>${x.pireps}</td>
-      <td>${x.retired ? '<span class="tag grey" style="margin:0">Retired</span>' : '<span class="tag green" style="margin:0">Active</span>'}${x.custom_type ? ' <span class="tag dark">Added</span>' : ""}</td>
+      <td>${x.retired && (x.heritage_for || []).length ? `<span class="tag blue" style="margin:0" title="Flies in place of the ${esc(x.heritage_for.join(", "))}">Heritage</span><br><small class="muted">for ${esc(x.heritage_for.join(", "))}</small>` : x.retired ? '<span class="tag grey" style="margin:0">Retired</span>' : '<span class="tag green" style="margin:0">Active</span>'}${x.custom_type ? ' <span class="tag dark">Added</span>' : ""}</td>
       <td style="white-space:nowrap"><button class="btn small" type="button" data-tedit="${x.code}">Edit</button>
         <button class="btn ghost small" type="button" data-tretire="${x.code}" data-r="${x.retired ? 0 : 1}">${x.retired ? "Restore" : "Retire"}</button>
+        ${x.retired ? `<button class="btn ghost small" type="button" data-theritage="${x.code}">Heritage…</button>` : ""}
         <button class="btn ghost small" type="button" data-tdel="${x.code}" aria-label="Delete ${esc(x.code)}">×</button></td></tr>`).join("")}</tbody></table></div>`;
   const q = s => host.querySelector(s);
   if (q("#typeNew")) q("#typeNew").onclick = () => staffTypes("__new", host);
@@ -799,6 +801,21 @@ async function staffTypes(editCode, host = $("#staffBody")) {
     const retire = b.dataset.r === "1";
     if (retire && !confirm(`Retire the ${b.dataset.tretire}? It can't be booked until you restore it.`)) return;
     try { await api(`/api/staff/fleet-types/${b.dataset.tretire}/retire`, { method: "POST", body: { retired: retire } }); toast(retire ? "Type retired." : "Type restored."); await refreshCore(); staffTypes(undefined, host); } catch (e) { toast(e.message); }
+  });
+  host.querySelectorAll("[data-theritage]").forEach(b => b.onclick = () => {
+    const x = d.types.find(t => t.code === b.dataset.theritage), on = new Set(x.heritage_for || []);
+    const active = d.types.filter(t => !t.retired);
+    q("#heritageBox").innerHTML = `<form class="form-card" id="heritageForm"><h3 class="full" style="margin:0">Heritage: ${esc(x.name)}</h3>
+      <p class="muted full" style="margin:0;font-size:13px">Pick the active types the ${esc(x.icao || x.code)} may stand in for. Pilots book a real tail of one of them (it gets the hours, wear and new position); the flight is planned, loaded and logged as the ${esc(x.icao || x.code)}, only on routes it can reach. Not on checkrides, training, charters, contracts, tours, rotations, ferries or gravel strips. Untick everything to make it an ordinary retired type.</p>
+      <div class="full" style="display:flex;flex-wrap:wrap;gap:10px 18px">${active.map(t => `<label class="switch-row" style="margin:0"><input type="checkbox" name="hf" value="${t.code}" ${on.has(t.code) ? "checked" : ""}> ${esc(t.code)} <small class="muted">${esc(t.name)}</small></label>`).join("")}</div>
+      <div class="full row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="heritageCancel">Cancel</button></div></form>`;
+    q("#heritageCancel").onclick = () => { q("#heritageBox").innerHTML = ""; };
+    q("#heritageForm").onsubmit = async e => {
+      e.preventDefault();
+      const list = [...q("#heritageForm").querySelectorAll("input[name=hf]:checked")].map(i => i.value);
+      try { await api(`/api/staff/fleet-types/${x.code}/heritage`, { method: "POST", body: { heritage_for: list } }); toast(list.length ? `${x.code} is a heritage aircraft for ${list.join(", ")}.` : `${x.code} is an ordinary retired type.`); await refreshCore(); staffTypes(undefined, host); } catch (err) { toast(err.message); }
+    };
+    q("#heritageBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
   host.querySelectorAll("[data-tdel]").forEach(b => b.onclick = async () => {
     if (!confirm(`Delete the ${b.dataset.tdel} type completely?`)) return;

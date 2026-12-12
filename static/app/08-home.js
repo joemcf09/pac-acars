@@ -127,12 +127,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 function needsRating(m, ac) {   // the family's type rating, while ratings are required ("" when not needed)
   const r = S.ratings;
   if (!r?.required || m.id === S.checkrideId || m.type_checkride || m.contract) return "";
-  const f = (r.families || []).find(x => x.types.includes(ac));
-  return f && !f.rated ? f.family : "";
+  const need = tailTypes(ac).map(t => (r.families || []).find(x => x.types.includes(t))).filter(Boolean);
+  return need.length && !need.some(f => f.rated) ? need[0].family : "";
 }
 function lockedByRank(m, ac) {
   if (m.type_checkride && S.ratings?.direct_entry) return false;   // direct entry: any type checkride, any rank
-  return S.settings.enforce_ranks && m.id !== S.checkrideId && !(S.career.unlocked || []).includes(ac);
+  return S.settings.enforce_ranks && m.id !== S.checkrideId && !tailTypes(ac).some(t => (S.career.unlocked || []).includes(t));
 }
 function flyMission(id, preferredAircraft = null, offerId = null) {
   const inList = (l) => l.some(m => m.id === id);

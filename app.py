@@ -775,6 +775,12 @@ def build_pirep(booking, rec: FlightRecorder):
     except Exception as e:
         app.logger.exception("flight timing review: %s", e)
         p["time_checks"], p["engine_review"] = None, None
+    if booking.get("heritage"):   # flown as the heritage type on a real modern tail: the logbook says both
+        tt = booking["heritage"]["tail_type"]
+        p["heritage"] = {"tail_type": tt, "tail_name": FLEET.get(tt, {}).get("name", tt), "tail": booking.get("airframe")}
+        p["aircraft_name"] = f"{p['aircraft_name']} (heritage)"
+        if booking.get("airframe"):
+            p["registration"] = booking["airframe"]
     try:   # volumetric loading, stage 1: weight and volume load factor, informational only
         p["load_factors"] = volume.load_factors(booking.get("dispatch"), FLEET.get(booking["aircraft"], {}))
     except Exception as e:
@@ -1226,8 +1232,67 @@ def staff_fleet_type_retire(code):
     if code not in FLEET:
         return jsonify({"error": "Unknown aircraft type."}), 404
     retired = bool((request.json or {}).get("retired", True))
-    save_fleet_custom(code, {"retired": retired})
+    save_fleet_custom(code, {"retired": retired, **({} if retired else {"heritage_for": []})})
     return jsonify({"ok": True, "retired": retired})
+
+
+@app.post("/api/staff/fleet-types/<code>/heritage")
+def staff_fleet_type_heritage(code):
+    """A heritage type: retired from the fleet, but a pilot may fly it in place of the modern types it stands in for.
+    They book a real tail of the modern type (it gets the hours, wear and new position), and the flight is planned,
+    loaded and logged as the heritage aircraft, within its own payload, range and runway limits. An empty list makes it
+    an ordinary retired type again."""
+    if code not in FLEET:
+        return jsonify({"error": "Unknown aircraft type."}), 404
+    raw = (request.json or {}).get("heritage_for") or []
+    if not isinstance(raw, list):
+        return jsonify({"error": "List the types it stands in for."}), 400
+    want = list(dict.fromkeys(str(t).strip().upper() for t in raw if str(t).strip()))
+    bad = [t for t in want if t == code or t not in FLEET or FLEET[t].get("retired")]
+    if bad:
+        return jsonify({"error": f"A heritage type stands in for active fleet types only: {', '.join(bad)}."}), 400
+    save_fleet_custom(code, {"retired": True, "heritage_for": want})
+    return jsonify({"ok": True, "retired": True, "heritage_for": want})
+
+
+def heritage_types(code):
+    """The active types a heritage aircraft stands in for ([] for any other type)."""
+    a = FLEET.get(code) or {}
+    if not a.get("retired"):
+        return []
+    return [t for t in a.get("heritage_for") or [] if t in FLEET and not FLEET[t].get("retired")]
+
+
+def tail_type(booking):
+    """The type of the tail a booking uses: the heritage booking's real modern tail, else the booked type."""
+    return (booking.get("heritage") or {}).get("tail_type") or booking["aircraft"]
+
+
+HERITAGE_NOT_FOR = "Heritage aircraft fly normal line flights only, not {}."
+
+
+def heritage_problem(m, code, tail):
+    """Why this heritage aircraft can't stand in on this flight ('' when it can): only on ordinary line flying, in place
+    of a type it stands in for, and only where it can really go (its own range and runway limits)."""
+    a = FLEET[code]
+    kind = ("checkrides" if m.get("type_checkride") or m.get("category") == "Checkride" else
+            "training flights" if m.get("training") else "charters" if m.get("charter") else
+            "partner contracts" if m.get("contract") else "tours" if m.get("tour") else
+            "rotations" if m.get("rotation") else "ferry flights" if m.get("category") == "Ferry" or m.get("job_kind") == "ferry" else
+            "gravel strips" if m.get("gravel_kit") else "flights for one type" if m.get("types_only") else "")
+    if kind:
+        return HERITAGE_NOT_FOR.format(kind)
+    if tail not in heritage_types(code):
+        names = " or ".join(FLEET[t]["name"] for t in heritage_types(code)) or "an active type"
+        return f"The {a['name']} flies in place of the {names}: pick one of those tails."
+    dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
+    if (a.get("range_nm") or 0) < dist:
+        return f"The {a['name']} reaches about {a['range_nm']:,} nm, and {m['destination']['icao']} is {round(dist):,} nm away."
+    for end in (m["origin"], m["destination"]):
+        rwy = (airport_obj(end["icao"]) or {}).get("rwy_ft") or end.get("rwy_ft")
+        if rwy and (a.get("min_rwy_ft") or 0) > rwy:
+            return f"{end['icao']}'s longest runway ({rwy:,} ft) is too short for the {a['name']} ({a['min_rwy_ft']:,} ft)."
+    return ""
 
 
 @app.delete("/api/staff/fleet-types/<code>")
@@ -2181,10 +2246,22 @@ def create_booking():
         ac = m["aircraft"][0]
     if ac not in FLEET:
         return jsonify({"error": "Pick an aircraft from the fleet."}), 400
+    heritage = None
+    reg_in = (body.get("airframe") or "").upper() or None
     if FLEET[ac].get("retired"):
-        return jsonify({"error": f"The {FLEET[ac]['name']} has been retired from the PAC fleet."}), 400
+        if not heritage_types(ac):
+            return jsonify({"error": f"The {FLEET[ac]['name']} has been retired from the PAC fleet."}), 400
+        # heritage: the pilot flies the old type, on a real tail of a modern type it stands in for
+        with db() as con:
+            row = con.execute("SELECT type FROM airframes WHERE reg=?", (reg_in,)).fetchone() if reg_in else None
+        tail = row["type"] if row else (body.get("tail_type") if body.get("tail_type") in heritage_types(ac) else heritage_types(ac)[0])
+        why = heritage_problem(m, ac, tail)
+        if why:
+            return jsonify({"error": why}), 400
+        heritage = {"tail_type": tail}
     rules = settings()
-    err, frame = va.check_booking(m, ac, (body.get("airframe") or "").upper() or None, rules)
+    # eligibility, rank, rating and the tail are checked on the type the tail belongs to
+    err, frame = va.check_booking(m, heritage["tail_type"] if heritage else ac, reg_in, rules)
     if err:
         return jsonify({"error": err}), 400
     offer = json.dumps(m, sort_keys=True) if booking_board_table(m) else None
@@ -2204,6 +2281,8 @@ def create_booking():
     fn = site_flight_number(ofp, m["id"])
     booking = {"mission": m, "aircraft": ac, "ofp": ofp, "flight_number": fn, "requested_at": time.time(),
                "airframe": frame["reg"] if frame else None, "partner_reg": partner_tail(m, ac)}
+    if heritage:
+        booking["heritage"] = heritage
     if frame:
         booking["asset_id"] = frame["asset_id"]
     if volume.enabled(rules):
@@ -3268,14 +3347,14 @@ def commit_booking(booking, frame, rules, offer=None):
             reg = frame["reg"]
             row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
             current = dict(row) if row else None
-            problem = va.booking_airframe_problem(current, mission, booking["aircraft"], reg, rules)
+            problem = va.booking_airframe_problem(current, mission, tail_type(booking), reg, rules)
             if problem:
                 raise ValueError(problem)
             if va.blocking_airframe_writeup(con, current["asset_id"]):
                 raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
             if current["location"] != frame["location"] or current.get("ownership") != frame.get("ownership") or current["asset_id"] != frame["asset_id"]:
                 raise ValueError(f"{reg} changed while planning. Refresh and review the aircraft.")
-            if not va.claim_airframe(con, reg, booking["aircraft"], frame["location"], current["status"]):
+            if not va.claim_airframe(con, reg, tail_type(booking), frame["location"], current["status"]):
                 raise ValueError(f"{reg} has already been claimed. Choose another aircraft.")
         table = booking_board_table(mission)
         if table:
@@ -5020,7 +5099,7 @@ def file_pirep():
         asset_id = booking.get("asset_id")
         if booking.get("airframe"):
             tail = con.execute("SELECT asset_id,type FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
-            if not tail or tail["type"] != booking["aircraft"] or (asset_id and tail["asset_id"] != asset_id):
+            if not tail or tail["type"] != tail_type(booking) or (asset_id and tail["asset_id"] != asset_id):
                 raise BookingConflict("This booking's aircraft changed. Ask staff to review it before filing.")
             asset_id = tail["asset_id"]
         inserted = con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
