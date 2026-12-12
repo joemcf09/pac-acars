@@ -1,8 +1,10 @@
 """The PAC shop: pilots spend their wallet earnings on patches, crew-badge frames, jumpseat passes, aircraft
 repositions and naming rights for an airframe. Every purchase is a wallet transaction of kind 'shop'."""
 from contextlib import closing
+from functools import lru_cache
 import hashlib
 import json
+import logging
 import math
 from pathlib import Path
 import re
@@ -13,13 +15,17 @@ from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import BadData, URLSafeSerializer
 from uuid import uuid4
 
+import auth
 import conflict_zones
 import heavy_check
+import economics
+import ferry_routes
 import system_flights
 
 import va
 
 bp = Blueprint("shop", __name__)
+log = logging.getLogger(__name__)
 
 # Patches show on the pilot's profile and crew badge. Prices are in wallet dollars: a typical flight pays a few
 # hundred to a few thousand, so a patch is a few flights and gold is a real goal.
@@ -326,7 +332,21 @@ def _quote_signer():
     return URLSafeSerializer(current_app.secret_key, salt="pac-aircraft-reposition-v1")
 
 
-def reposition_terms(con, reg, pid, now):
+class FerryAuthorizationError(ValueError):
+    pass
+
+
+def _ferry_destination(con, pid, requested):
+    pilot = auth.pilot_row(pid, con)
+    if not auth.active_pilot(pilot):
+        raise FerryAuthorizationError("An active pilot account is required to reposition an aircraft.")
+    location = pilot["location"] or va.HOME_BASE
+    if requested and requested != location and not pilot["staff"]:
+        raise FerryAuthorizationError("Aircraft may only be repositioned to your current station.")
+    return requested or location, location
+
+
+def reposition_terms(con, reg, pid, now, destination, itinerary=None):
     rules = va.C["settings"]()
     if not rules.get("shop_enabled", True):
         raise ValueError("The PAC shop is closed at the moment.")
@@ -352,7 +372,6 @@ def reposition_terms(con, reg, pid, now):
         raise ValueError(f"{reg} has an existing aircraft assignment.")
     if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
         raise ValueError(f"{reg} has an open AOG case.")
-    destination = va.pilot_location(pid, con)
     if tail["location"] == destination:
         raise ValueError(f"{reg} is already at {destination}.")
     origin = va.C["airport_obj"](tail["location"])
@@ -366,49 +385,155 @@ def reposition_terms(con, reg, pid, now):
     for airport in (origin, arrival):
         if (airport.get("rwy_ft") or 0) < ac["min_rwy_ft"]:
             raise ValueError(f"{airport['icao']} has no known runway long enough for this aircraft.")
-    distance = va.C["gc_distance_nm"](origin["lat"], origin["lon"], arrival["lat"], arrival["lon"])
-    estimate = system_flights.estimate_reposition(tail["type"], ac, distance, rules)
-    if estimate["modeled_nm"] > ac["range_nm"]:
-        raise ValueError(f"This route exceeds the modeled single-leg range of the {tail['type']}.")
-    problem = heavy_check.dispatch_problem(tail, {"destination": arrival, "target_block_min": estimate["block_min"]},
-                                           va.C["FLEET"], va.C["airport_obj"], va.C["gc_distance_nm"])
-    if problem:
-        raise ValueError(problem)
-    movement = va.movement_projection(tail, destination, estimate["flight_min"], now)
+    def airport_distance(a, b):
+        return va.C["gc_distance_nm"](a["lat"], a["lon"], b["lat"], b["lon"])
+
+    zone_policy = {key: rules.get(key) for key in ("conflict_zones_enabled", "conflict_zone_overrides")}
+
+    def leg(a, b, check_airspace=True):
+        nm = airport_distance(a, b)
+        if nm * economics.PLANNED_ROUTE_FACTOR > ac["range_nm"]:
+            raise ValueError(f"This route exceeds the modeled single-leg range of the {tail['type']}.")
+        estimate = system_flights.estimate_reposition(tail["type"], ac, nm, rules)
+        return {"from": a["icao"], "to": b["icao"], "estimate": estimate,
+                "cautions": ferry_cautions(a, b, zone_policy) if check_airspace else []}
+
+    def project(state, airport, candidate):
+        estimate = candidate["estimate"]
+        problem = heavy_check.dispatch_problem(state, {"destination": airport, "target_block_min": estimate["block_min"]},
+                                               va.C["FLEET"], va.C["airport_obj"], va.C["gc_distance_nm"])
+        if problem:
+            raise ValueError(problem)
+        return {**state, **va.movement_projection(state, airport["icao"], estimate["flight_min"], now),
+                "location": airport["icao"]}
+
+    max_legs = rules.get("auto_ferry_max_legs", ferry_routes.DEFAULT_LEGS)
+    if itinerary == ():
+        legs = [leg(origin, arrival)]
+        state = project(tail, arrival, legs[0])
+    elif itinerary is not None:
+        if not 2 <= len(itinerary) <= max_legs + 1 or itinerary[0] != origin["icao"] or itinerary[-1] != destination:
+            raise ValueError(QUOTE_CHANGED)
+        if len(set(itinerary)) != len(itinerary):
+            raise ValueError(QUOTE_CHANGED)
+        path = [va.C["airport_obj"](code) for code in itinerary]
+        legs = []
+        state = tail
+        for a, b in zip(path, path[1:]):
+            if (not b or (b.get("rwy_ft") or 0) < ac["min_rwy_ft"] or state["status"] != "Available"
+                    or (b["icao"] != destination and va.C["AIRPORTS"][b["icao"]].get("fuel_available") is False)):
+                raise ValueError(QUOTE_CHANGED)
+            candidate = leg(a, b)
+            state = project(state, b, candidate)
+            legs.append(candidate)
+    else:
+        try:
+            legs = [leg(origin, arrival)]
+        except ValueError as direct_error:
+            if max_legs == 1:
+                raise
+            maintenance_blocked = False
+
+            def eligible_leg(a, b):
+                try:
+                    return leg(a, b, check_airspace=False)
+                except ValueError:
+                    return None
+
+            def screen(a, b):
+                try:
+                    return ferry_cautions(a, b, zone_policy)
+                except ValueError:
+                    return None
+
+            def eligible_projection(state, airport, candidate):
+                nonlocal maintenance_blocked
+                try:
+                    projected = project(state, airport, candidate)
+                except ValueError:
+                    maintenance_blocked = True
+                    return None
+                if airport["icao"] != destination and projected["status"] != "Available":
+                    maintenance_blocked = True
+                return projected
+
+            airports = (a for a in va.C["AIRPORTS"].values()
+                        if (a.get("rwy_ft") or 0) >= ac["min_rwy_ft"]
+                        and a.get("fuel_available") is not False
+                        and not conflict_zones.restricted_airport(a["icao"], zone_policy))
+            distance_limit = ac["range_nm"] / economics.PLANNED_ROUTE_FACTOR
+
+            @lru_cache(maxsize=None)
+            def cost_to_go(nm):
+                return system_flights.estimate_reposition(tail["type"], ac, nm, rules)["cost"]
+
+            if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
+                raise ValueError("Ferry route planning is busy. Request a new quote in a moment.") from None
+            limit_note = ""
+            try:
+                legs = ferry_routes.find(origin, arrival, airports, distance_limit, max_legs, airport_distance,
+                                         eligible_leg, eligible_projection, tail, cost_to_go,
+                                         screen if conflict_zones.enabled(zone_policy) else None)
+            except ferry_routes.SearchLimit:
+                log.debug("Ferry planning limit reached for %s %s–%s (up to %d legs)",
+                          tail["type"], origin["icao"], destination, max_legs)
+                legs = None
+                limit_note = " The search reached its planning limits, so other routes may exist."
+            finally:
+                ferry_routes.SEARCH_SLOTS.release()
+            if not legs:
+                note = " Maintenance also limits the available itineraries." if maintenance_blocked else ""
+                raise ValueError(f"{direct_error} No eligible itinerary was found within {max_legs} legs.{note}{limit_note}") from None
+        state = tail
+        for candidate in legs:
+            state = project(state, va.C["airport_obj"](candidate["to"]), candidate)
+
+    distance = airport_distance(origin, arrival)
+    estimate = dict(legs[0]["estimate"])
+    if len(legs) > 1:
+        for key in ("distance_nm", "modeled_nm", "block_min", "flight_min", "fuel_used_lbs", "cost"):
+            estimate[key] = sum(candidate["estimate"][key] for candidate in legs)
+        estimate["costs"] = {key: sum(candidate["estimate"]["costs"][key] for candidate in legs)
+                             for key in estimate["costs"]}
     regular = round(REPOSITION["base"] + REPOSITION["per_nm"] * distance)
     use = bool(owned(pid, con).get("ferry_discount_pass", 0))
     cost = round(regular * .75) if use else regular
     terms = {"reg": reg, "type": tail["type"], "from": origin["icao"], "to": destination,
-             "distance_nm": round(distance), "regular_cost": regular, "cost": cost, "savings": regular - cost,
-             "use_pass": use, "estimate": estimate, "arrival_status": movement["status"], "arrival_note": movement["note"]}
-    zone_policy = {key: rules.get(key) for key in ("conflict_zones_enabled", "conflict_zone_overrides")}
-    return terms, tail, zone_policy, origin, arrival
+             "distance_nm": round(estimate["distance_nm"]), "regular_cost": regular, "cost": cost, "savings": regular - cost,
+             "use_pass": use, "estimate": estimate, "arrival_status": state["status"], "arrival_note": state["note"]}
+    if len(legs) > 1:
+        terms.update(legs=legs, leg_count=len(legs), max_legs=max_legs)
+    return terms, tail, zone_policy, legs
 
 
 def _reposition_revision(con, terms, tail, zone_policy):
     file = con.execute("SELECT file FROM pragma_database_list WHERE name='main'").fetchone()[0]
     stat = Path(file).stat() if file else None
     generation = (stat.st_dev, stat.st_ino) if stat else None
-    return hashlib.sha256(json.dumps([terms, tail["asset_id"], tail["updated"], zone_policy, generation],
+    return hashlib.sha256(json.dumps([terms, tail["asset_id"], tail["updated"], tail["hours_since_check"],
+                                      tail["hours_since_heavy"], zone_policy, generation],
                                      sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
 def ferry_cautions(origin, arrival, policy):
-    zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data")
+    zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data",
+                                 stop_at_restriction=True)
     if zone and zone["level"] == "restricted":
         raise ValueError(zone["text"])
     return [item["name"] for item in zone["zones"]] if zone else []
 
 
-def reposition_quote(reg, pid):
+def reposition_quote(reg, pid, destination=None):
     now = time.time()
     with closing(_db()) as con:
-        terms, tail, policy, origin, arrival = reposition_terms(con, reg, pid, now)
+        target, location = _ferry_destination(con, pid, destination)
+        terms, tail, policy, legs = reposition_terms(con, reg, pid, now, target)
         revision = _reposition_revision(con, terms, tail, policy)
-    cautions = ferry_cautions(origin, arrival, policy)
+    cautions = sorted({name for leg in legs for name in leg["cautions"]})
     return {**terms, "cautions": cautions, "token": _quote_signer().dumps({
         "key": uuid4().hex, "reg": reg, "requester": pid, "issued": now, "cautions": cautions,
-        "revision": revision,
+        "revision": revision, "destination": target, "pilot_location": location,
+        "itinerary": [terms["from"], *(leg["to"] for leg in legs)] if len(legs) > 1 else None,
     })}
 
 
@@ -422,25 +547,40 @@ def reposition(pid, reg, expected=None):
         raise ValueError(QUOTE_CHANGED) from None
     with closing(_db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
+        done = con.execute("SELECT receipt FROM system_flight_operations WHERE request_key=? AND requester=?",
+                           (quote["key"], pid)).fetchone()
+        if done:
+            return json.loads(done["receipt"])
+        # Receipts issued before operation grouping remain idempotent.
         done = con.execute("SELECT detail FROM system_flights WHERE request_key=? AND requester=?", (quote["key"], pid)).fetchone()
         if done:
             return json.loads(done["detail"])["receipt"]
         now = time.time()
         if not 0 <= now - quote["issued"] <= REPOSITION_QUOTE_SECONDS:
             raise ValueError(QUOTE_CHANGED)
-        q, tail, policy, origin, arrival = reposition_terms(con, reg, pid, now)
-        if (_reposition_revision(con, q, tail, policy) != quote["revision"]
-                or ferry_cautions(origin, arrival, policy) != quote["cautions"]):
+        try:
+            target, location = _ferry_destination(con, pid, quote.get("destination"))
+        except FerryAuthorizationError as exc:
+            raise FerryAuthorizationError(f"{exc} {QUOTE_CHANGED}") from None
+        if quote.get("pilot_location", location) != location:
             raise ValueError(QUOTE_CHANGED)
-        estimate = q["estimate"]
-        detail = {"costs": estimate["costs"], "assumptions": estimate["inputs"], "status_before": tail["status"],
-                  "hours_since_check_before": tail["hours_since_check"], "hours_since_heavy_before": tail["hours_since_heavy"],
-                  "status_after": q["arrival_status"], "cautions": quote["cautions"],
-                  "route": [[a["lat"], a["lon"]] for a in (origin, arrival)], "conflict_policy": policy}
-        flight_id, number = system_flights.insert(con, dict(
-            estimate, request_key=quote["key"], asset_id=tail["asset_id"], registration=reg, aircraft=q["type"],
-            operator=estimate["inputs"]["division"] or "PAC", requester=pid, dep=q["from"], arr=q["to"],
-            wallet_fee=q["cost"], wallet_discount=q["savings"], requested_at=quote["issued"], completed_at=now, detail=detail))
+        path = quote.get("itinerary")
+        try:
+            q, tail, policy, legs = reposition_terms(con, reg, pid, now, target, path or ())
+        except ValueError as exc:
+            if str(exc) == QUOTE_CHANGED:
+                raise
+            raise ValueError(f"{exc} {QUOTE_CHANGED}") from None
+        if (_reposition_revision(con, q, tail, policy) != quote["revision"]
+                or sorted({name for leg in legs for name in leg["cautions"]}) != sorted(quote["cautions"])):
+            raise ValueError(QUOTE_CHANGED)
+        operation_id = "AFR-" + uuid4().hex.upper()
+        con.execute("""INSERT INTO system_flight_operations
+            (id,request_key,requester,asset_id,origin,destination,leg_count,wallet_fee,wallet_discount,
+             requested_at,completed_at,quote_snapshot,receipt)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (operation_id, quote["key"], pid, tail["asset_id"], q["from"], q["to"], len(legs), q["cost"], q["savings"],
+             quote["issued"], now, json.dumps(q, allow_nan=False), "{}"))
         note = f"PAC shop: {reg} ferried {q['from']} to {q['to']} ({q['distance_nm']:,} nm)"
         if q["use_pass"]:
             note += f" · ferry pass saved USD {q['savings']}"
@@ -449,11 +589,33 @@ def reposition(pid, reg, expected=None):
                 "UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='ferry_discount_pass' AND qty>0",
                 (pid,)).rowcount != 1:
             raise ValueError(QUOTE_CHANGED)
-        detail["movement"] = va.apply_airframe_movement(con, tail, q["to"], estimate["flight_min"], number, now,
-                                                       system_flight_id=flight_id)
-        receipt = dict(q, flight_id=flight_id, flight_number=number, balance=va.balance(pid, con))
-        detail["receipt"] = receipt
-        con.execute("UPDATE system_flights SET detail=? WHERE id=?", (json.dumps(detail, allow_nan=False), flight_id))
+        completed = []
+        for seq, candidate in enumerate(legs, 1):
+            estimate = candidate["estimate"]
+            a, b = (va.C["airport_obj"](candidate[key]) for key in ("from", "to"))
+            detail = {"costs": estimate["costs"], "assumptions": estimate["inputs"], "status_before": tail["status"],
+                      "hours_since_check_before": tail["hours_since_check"], "hours_since_heavy_before": tail["hours_since_heavy"],
+                      "cautions": candidate["cautions"], "route": [[airport["lat"], airport["lon"]] for airport in (a, b)],
+                      "conflict_policy": policy, "operation_id": operation_id, "leg_sequence": seq, "leg_count": len(legs)}
+            flight_id, number = system_flights.insert(con, dict(
+                estimate, request_key=f"{quote['key']}:{seq}" if len(legs) > 1 else quote["key"],
+                asset_id=tail["asset_id"], registration=reg, aircraft=q["type"], operator=estimate["inputs"]["division"] or "PAC",
+                requester=pid, dep=a["icao"], arr=b["icao"], wallet_fee=q["cost"] if seq == 1 else 0,
+                wallet_discount=q["savings"] if seq == 1 else 0, requested_at=quote["issued"], completed_at=now,
+                operation_id=operation_id, leg_sequence=seq, detail=detail))
+            movement = va.apply_airframe_movement(con, tail, b["icao"], estimate["flight_min"], number, now,
+                                                   system_flight_id=flight_id)
+            detail.update(movement=movement, status_after=movement["status"])
+            tail = {**tail, **movement, "location": b["icao"]}
+            completed.append(dict(candidate, flight_id=flight_id, flight_number=number))
+            con.execute("UPDATE system_flights SET detail=? WHERE id=?", (json.dumps(detail, allow_nan=False), flight_id))
+        receipt = dict(q, flight_id=flight_id, flight_number=number, operation_id=operation_id, balance=va.balance(pid, con))
+        if len(legs) > 1:
+            receipt["legs"] = completed
+        else:
+            detail["receipt"] = receipt
+            con.execute("UPDATE system_flights SET detail=? WHERE id=?", (json.dumps(detail, allow_nan=False), flight_id))
+        con.execute("UPDATE system_flight_operations SET receipt=? WHERE id=?", (json.dumps(receipt, allow_nan=False), operation_id))
     return receipt
 
 
@@ -519,7 +681,17 @@ def shop_wear():
 @bp.post("/api/shop/reposition/quote")
 def shop_reposition_quote():
     try:
-        return jsonify(reposition_quote(str((request.json or {}).get("reg") or "").upper(), va.current_pilot_id()))
+        body = request.json or {}
+        if not isinstance(body, dict):
+            raise ValueError("Enter an aircraft and destination.")
+        destination = body.get("destination")
+        if destination is not None:
+            if not isinstance(destination, str) or not re.fullmatch(r"[A-Z0-9]{4}", destination.strip().upper()):
+                raise ValueError("Enter a four-character destination ICAO.")
+            destination = destination.strip().upper()
+        return jsonify(reposition_quote(str(body.get("reg") or "").upper(), auth.current_id(), destination))
+    except FerryAuthorizationError as e:
+        return _err(e, 403)
     except ValueError as e:
         return _err(e)
 
@@ -527,7 +699,12 @@ def shop_reposition_quote():
 @bp.post("/api/shop/reposition")
 def shop_reposition():
     try:
-        return jsonify(reposition(va.current_pilot_id(), str((request.json or {}).get("reg") or "").upper(), (request.json or {}).get("quote")))
+        body = request.json or {}
+        if not isinstance(body, dict):
+            raise ValueError("Enter an aircraft and quote.")
+        return jsonify(reposition(auth.current_id(), str(body.get("reg") or "").upper(), body.get("quote")))
+    except FerryAuthorizationError as e:
+        return _err(e, 403)
     except sqlite3.OperationalError as e:
         if "locked" in str(e).lower() or "busy" in str(e).lower():
             return _err("The fleet is busy. Retry the same quote in a moment.", 503)

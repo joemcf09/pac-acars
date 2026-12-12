@@ -56,6 +56,7 @@ import weather
 import shutil
 import economics
 import system_flights
+import ferry_routes
 import hoppie
 import hoppie_retention
 import staff_hoppie
@@ -190,6 +191,7 @@ DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username"
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
+                    "auto_ferry_max_legs": ferry_routes.DEFAULT_LEGS,
                     "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "directional_cargo_demand": False, "require_release_signature": True,
                     "discord_webhook": "", "discord_departures": True, "discord_arrivals": True,
                     "mail_from": "", "mail_from_name": "Pagani Air Cargo", "mail_reply_to": "", "smtp_host": "", "smtp_port": 587,
@@ -2042,6 +2044,10 @@ def save_settings():
         return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
     if "auto_ferry_enabled" in airline and type(b["auto_ferry_enabled"]) is not bool:
         return jsonify({"error": "Choose whether automatic repositioning is enabled."}), 400
+    if "auto_ferry_max_legs" in airline:
+        legs = b["auto_ferry_max_legs"]
+        if type(legs) is not int or not 1 <= legs <= ferry_routes.MAX_LEGS:
+            return jsonify({"error": f"Enter a whole number from 1 to {ferry_routes.MAX_LEGS} for maximum ferry legs."}), 400
     if "auto_ferry_cost_multiplier" in airline:
         factor = b["auto_ferry_cost_multiplier"]
         if type(factor) not in (int, float) or not system_flights.MIN_COST_MULTIPLIER <= factor <= system_flights.MAX_COST_MULTIPLIER:
@@ -5273,16 +5279,19 @@ def airframe_history(reg):
         rows = [dict(r) for r in con.execute(f"""SELECT o.id,o.source,o.filed_at,o.flight_number,o.dep,o.arr,o.block_min,
             o.flight_min,o.landing_rate,o.grade,o.status,o.review_status,
             CASE WHEN {company.OPERATING_SCOPE} THEN COALESCE(o.profit,o.revenue-COALESCE(o.cost,0)) END AS profit,
-            o.category,p.name AS pilot
+            o.category,p.name AS pilot,s.operation_id,s.leg_sequence,f.leg_count
             FROM flight_operations o LEFT JOIN pilots p ON p.id=o.pilot_id
-            WHERE {where} ORDER BY o.filed_at DESC,o.source,o.id DESC LIMIT ? OFFSET ?""", (*params, limit, (page-1)*limit))]
+            LEFT JOIN (SELECT id,operation_id,leg_sequence FROM system_flights) s ON o.source='system' AND s.id=o.id
+            LEFT JOIN system_flight_operations f ON s.operation_id=f.id
+            WHERE {where} ORDER BY o.filed_at DESC,o.source,s.operation_id DESC,s.leg_sequence DESC,o.id DESC LIMIT ? OFFSET ?""", (*params, limit, (page-1)*limit))]
         human = con.execute(f"""SELECT o.flight_number,p.name AS pilot FROM flight_operations o
             LEFT JOIN pilots p ON p.id=o.pilot_id WHERE {where} AND o.source='human'
             ORDER BY o.filed_at DESC,o.id DESC LIMIT 1""", params).fetchone()
         airports = [r[0] for r in con.execute(f"""SELECT o.dep FROM flight_operations o WHERE {where}
             UNION SELECT o.arr FROM flight_operations o WHERE {where} ORDER BY 1""", (*params, *params)) if r[0]]
         latest = con.execute(f"""SELECT o.flight_number,o.source,o.filed_at,o.dep,o.arr FROM flight_operations o
-            WHERE {where} ORDER BY o.filed_at DESC,o.source,o.id DESC LIMIT 1""", params).fetchone()
+            LEFT JOIN (SELECT id,operation_id,leg_sequence FROM system_flights) s ON o.source='system' AND s.id=o.id
+            WHERE {where} ORDER BY o.filed_at DESC,o.source,s.operation_id DESC,s.leg_sequence DESC,o.id DESC LIMIT 1""", params).fetchone()
     points = {ic: [AIRPORTS[ic]["lat"], AIRPORTS[ic]["lon"]] for r in rows for ic in (r["dep"], r["arr"]) if ic in AIRPORTS}
     return jsonify({"airframe": frame, "flights": rows[::-1], "airports": points,
                     "fleet": FLEET.get(frame["type"], {}).get("name"), "profit": totals["profit"] or 0,
@@ -5300,6 +5309,8 @@ def staff_automated_operations():
         return jsonify({"error": str(e)}), 400
     rules = settings()
     return jsonify({**listing, "enabled": rules["auto_ferry_enabled"], "cost_multiplier": rules["auto_ferry_cost_multiplier"],
+                    "max_legs": rules["auto_ferry_max_legs"], "default_max_legs": ferry_routes.DEFAULT_LEGS,
+                    "max_legs_limit": ferry_routes.MAX_LEGS,
                     "min_multiplier": system_flights.MIN_COST_MULTIPLIER, "max_multiplier": system_flights.MAX_COST_MULTIPLIER})
 
 

@@ -542,6 +542,7 @@ img.insignia{display:block;aspect-ratio:3/5;object-fit:contain;background:#14141
 .la-facts div{background:var(--white);padding:12px 14px}
 .la-facts span{display:block;font-size:12px;color:var(--steel)}
 .la-facts b{font-size:19px;font-variant-numeric:tabular-nums}
+.la-facts .system-operation-id{font-size:14px;overflow-wrap:anywhere}
 .la-facts small{display:block;color:var(--steel);font-size:12px}
 .rwy-strip{margin-top:14px;background:#2b2e33;border-radius:4px;padding:14px 12px;position:relative}
 .rwy-strip svg{display:block;width:100%;height:auto}

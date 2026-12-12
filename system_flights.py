@@ -54,6 +54,19 @@ def migrate(con):
         END""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_system_flight_asset ON system_flights(asset_id, completed_at, id)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_system_flight_time ON system_flights(completed_at, id)")
+    con.execute("""CREATE TABLE IF NOT EXISTS system_flight_operations (
+        id TEXT PRIMARY KEY NOT NULL, request_key TEXT UNIQUE NOT NULL, requester TEXT NOT NULL,
+        asset_id TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,
+        leg_count INTEGER NOT NULL CHECK(leg_count BETWEEN 1 AND 6),
+        wallet_fee REAL NOT NULL, wallet_discount REAL NOT NULL, requested_at REAL NOT NULL,
+        completed_at REAL NOT NULL, quote_snapshot TEXT NOT NULL, receipt TEXT NOT NULL
+    )""")
+    flight_cols = {r[1] for r in con.execute("PRAGMA table_info(system_flights)")}
+    if "operation_id" not in flight_cols:
+        con.execute("ALTER TABLE system_flights ADD COLUMN operation_id TEXT REFERENCES system_flight_operations(id)")
+    if "leg_sequence" not in flight_cols:
+        con.execute("ALTER TABLE system_flights ADD COLUMN leg_sequence INTEGER")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_system_flight_leg ON system_flights(operation_id,leg_sequence)")
 
     con.execute("""CREATE VIEW IF NOT EXISTS flight_operations AS
         SELECT 'human' AS source, p.id, p.asset_id, p.airframe AS registration, p.filed_at,
@@ -82,11 +95,13 @@ def insert(con, terms):
         "cycles": 1,
         "payload_lbs": 0,
         "revenue": 0,
+        "operation_id": terms.get("operation_id"),
+        "leg_sequence": terms.get("leg_sequence"),
         "detail": json.dumps(terms["detail"], allow_nan=False),
     }
     cols = """id flight_number operation_type request_key asset_id registration aircraft operator requester dep arr distance_nm
               modeled_nm block_min flight_min fuel_used_lbs cycles payload_lbs revenue cost wallet_fee wallet_discount requested_at
-              completed_at execution_mode status method_version detail""".split()
+              completed_at execution_mode status method_version detail operation_id leg_sequence""".split()
     names = ", ".join(cols)
     params = ", ".join(":" + col for col in cols)
     con.execute(f"INSERT INTO system_flights ({names}) VALUES ({params})", flight)
@@ -128,6 +143,13 @@ def analytics(con, since):
         COALESCE(SUM(flight_min),0) AS flight_min, COALESCE(SUM(cycles),0) AS cycles,
         COALESCE(SUM(fuel_used_lbs),0) AS fuel_lbs FROM system_flights
         WHERE status='Completed' AND completed_at>=?""", (since,)).fetchone())
+    grouped = con.execute("""SELECT COUNT(*) AS repositionings,
+           COALESCE(SUM(legs=1),0) AS single_leg, COALESCE(SUM(legs>1),0) AS multi_leg
+        FROM (SELECT COUNT(*) AS legs FROM system_flights
+              WHERE status='Completed' AND completed_at>=? GROUP BY COALESCE(operation_id,id))""", (since,)).fetchone()
+    out.update(dict(grouped))
+    out["average_operation_cost"] = out["cost"] / out["repositionings"] if out["repositionings"] else 0
+    out["average_legs"] = out["ferries"] / out["repositionings"] if out["repositionings"] else 0
     all_ops = con.execute("""SELECT COUNT(*) AS flights, COALESCE(SUM(CASE WHEN revenue IS NOT NULL THEN cost END),0) AS cost
         FROM flight_operations WHERE filed_at>=? AND (source='system' OR (demo=0 AND review_status='Accepted'))""", (since,)).fetchone()
     out["operations"] = all_ops["flights"]
@@ -159,8 +181,14 @@ def staff_list(con, filters):
                           ("requester", "s.requester"), ("operation", "s.operation_type")):
         value = filters.get(field, "").strip().upper()[:32]
         if value:
-            where.append(f"{column}=?")
-            args.append(value)
+            if field in ("route_from", "route_to"):
+                leg_column = column[2:]
+                where.append(f"""({column}=? OR EXISTS (SELECT 1 FROM system_flights match
+                    WHERE match.operation_id=s.operation_id AND match.{leg_column}=?))""")
+                args.extend((value, value))
+            else:
+                where.append(f"{column}=?")
+                args.append(value)
     dates = {}
     for field, comparison, days in (("from_date", ">=", 0), ("through_date", "<", 1)):
         if filters.get(field):
@@ -176,15 +204,27 @@ def staff_list(con, filters):
         raise ValueError("The end date must be on or after the start date.")
     condition = " AND ".join(where)
     join = "FROM system_flights s LEFT JOIN airframes a ON s.asset_id=a.asset_id"
-    total = con.execute(f"SELECT COUNT(*) {join} WHERE {condition}", args).fetchone()[0]
+    total = con.execute(f"SELECT COUNT(DISTINCT COALESCE(s.operation_id,s.id)) {join} WHERE {condition}", args).fetchone()[0]
     limit = 25
     requested = filters.get("page", 1, type=int)
     pages = max(1, (total + limit - 1) // limit)
     page = max(1, min(pages, requested))
     direction = "ASC" if filters.get("sort") == "oldest" else "DESC"
     rows = [dict(row) for row in con.execute(f"""SELECT s.id,s.flight_number,s.operation_type,s.registration,s.aircraft,
-        s.dep,s.arr,s.completed_at,s.requester,s.block_min,s.cost,
-        COALESCE(p.name,s.requester) AS requester_name {join} LEFT JOIN pilots p ON p.id=s.requester
-        WHERE {condition} ORDER BY s.completed_at {direction},s.id {direction} LIMIT ? OFFSET ?""",
+        COALESCE(o.origin,s.dep) AS dep, COALESCE(o.destination,s.arr) AS arr, s.completed_at,s.requester,
+        s.operation_id, COALESCE(o.leg_count,1) AS leg_count, s.block_min,s.cost,
+        COALESCE(p.name,s.requester) AS requester_name {join}
+        LEFT JOIN pilots p ON p.id=s.requester LEFT JOIN system_flight_operations o ON o.id=s.operation_id
+        WHERE {condition} GROUP BY COALESCE(s.operation_id,s.id)
+        ORDER BY s.completed_at {direction},COALESCE(s.operation_id,s.id) {direction} LIMIT ? OFFSET ?""",
         (*args, limit, (page-1)*limit))]
+    groups = {r["operation_id"]: r for r in rows if r["leg_count"] > 1}
+    if groups:
+        marks = ",".join("?" for _ in groups)
+        for leg in con.execute(f"""SELECT id,operation_id,flight_number,leg_sequence,dep,arr,block_min,cost
+                FROM system_flights WHERE operation_id IN ({marks}) ORDER BY operation_id,leg_sequence""", tuple(groups)):
+            groups[leg["operation_id"]].setdefault("legs", []).append(dict(leg))
+        for operation in groups.values():
+            for key in ("block_min", "cost"):
+                operation[key] = sum(leg[key] for leg in operation["legs"])
     return dict(rows=rows, total=total, page=page, pages=pages)
