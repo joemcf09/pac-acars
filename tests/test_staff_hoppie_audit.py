@@ -315,6 +315,19 @@ class CenterTests(unittest.TestCase):
         self.assertTrue(all(r["actor"] == "PAC0001" and r["attempt_at"] for r in result["rows"]))
         self.assertEqual(self.send.call_count, 3)
 
+    def test_review_filters_preserve_outbound_outcomes_without_retry(self):
+        for outcome, status in (("Hoppie refused the request.", "failed"), (hoppie.UNCONFIRMED, "unconfirmed")):
+            self.send.return_value = outcome
+            ref = self.post("send", self.packet()).json["id"]
+            self.update("UPDATE hoppie_outbound SET created_at=created_at-120, updated_at=updated_at-120 WHERE id=?", (ref,))
+            self.assertEqual([r["ref"] for r in self.read(source="outbox", attention="1")["rows"]], [ref])
+            self.assertEqual(self.post("review", {"source": "outbox", "ref": ref}).status_code, 200)
+            self.assertEqual(self.read(source="outbox", attention="1")["rows"], [])
+            row = self.read(source="outbox", status=status)["rows"][0]
+            self.assertEqual((row["ref"], row["status"], row["reviewed_by"]), (ref, status, "PAC0001"))
+            self.assertIn(row, self.read(source="outbox", status="reviewed")["rows"])
+        self.assertEqual(self.send.call_count, 2)
+
     def test_invalid_disabled_stage_credential_and_pacing(self):
         for changes in ({"station": "PACMX"}, {"recipient": "PGI-4"}, {"message": "{}"}, {"message": "🚀"},
                         {"message": "NO FIXTURECODE"}, {"confirmed": False}, {"message": "A" * 1001}):
@@ -377,7 +390,10 @@ class CenterTests(unittest.TestCase):
         self.assertEqual((saved["reply_to"], saved["pilot_id"], saved["booking_at"]), (ref, "PAC0001", 80))
         self.assertEqual(self.post("review", {"source": "inbox", "ref": str(ref), "note": "Closed FIXTURECODE"}).status_code, 200)
         self.assertEqual(self.read(station="PACOPS", attention="1")["rows"], [])
-        row = self.read(callsign="PGI402", station="PACOPS")["rows"][0]
+        self.assertEqual(self.read(station="PACOPS", status="review")["rows"], [])
+        row = self.read(callsign="PGI402", station="PACOPS", status="reviewed")["rows"][0]
+        self.assertEqual(row["ref"], str(ref))
+        self.assertIsNotNone(row["reviewed_at"])
         self.assertEqual(row["status"], "review")
         self.assertEqual((row["reviewed_by"], row["resolution"]), ("PAC0001", "Closed [redacted]"))
         self.assertNotIn("FIXTURECODE", str(self.rows("SELECT body,detail FROM hoppie_inbox")))
