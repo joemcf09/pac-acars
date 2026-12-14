@@ -61,7 +61,10 @@ check("cargo inventory is linked from Operations navigation",
       and b'id="view-cargo"' in inventory_page.data)
 
 print("Air waybills on the preliminary load sheet")
-ls = c.post("/api/plan/loadsheet", json={"mission_id": "PAC712", "aircraft": "B77F"}).json
+# Pin the manifest, not the application clock. This PAC712 seed stages a 10,380 lb
+# transfer to FAOR. Daily manifests can exceed every onward flight's spare capacity.
+first_seed = "PRE|PAC712|B77F|PAC0001|20800"
+ls = c.post("/api/plan/loadsheet", json={"mission_id": "PAC712", "aircraft": "B77F", "seed": first_seed}).json
 sh = ls.get("shipments") or []
 a = (sh[0] if sh else {}).get("awb_doc") or {}
 check("every shipment has a waybill", sh and all(s.get("awb_doc") for s in sh), len(sh))
@@ -77,7 +80,7 @@ again = c.post("/api/plan/loadsheet", json={"mission_id": "PAC712", "aircraft": 
 check("the same seed gives the same waybills", again["shipments"][0]["awb_doc"]["total"] == a["total"])
 
 print("The release keeps them")
-b = c.post("/api/booking", json={"mission_id": "PAC712", "aircraft": "B77F", "airframe": None, "seed": ls["seed"], "zone_ack": True}).json
+b = c.post("/api/booking", json={"mission_id": "PAC712", "aircraft": "B77F", "airframe": None, "manifest_seed": ls["seed"], "zone_ack": True}).json
 d = c.get("/api/dispatch").json
 check("dispatch carries a waybill per shipment", all(s.get("awb_doc") for s in d.get("shipments") or []) and d.get("shipments"))
 with A.db() as con:
@@ -173,28 +176,34 @@ with A.db() as con:
         WHERE current_station=? AND status='AT_STATION' ORDER BY awb LIMIT 1""", (p["arr"],)).fetchone()
 check("a successful first leg stages a transfer shipment", transfer_row is not None, transfer_row)
 if transfer_row:
-    onward_routes = [route for route in A.ROUTES.values()
-                     if route["origin"]["icao"] == p["arr"] and route["destination"]["icao"] == transfer_row["destination"]
-                     and route.get("category") == "Scheduled"]
-    onward_routes = sorted(onward_routes, key=lambda route: (route.get("payload_lbs", 0), route["id"]), reverse=True)
-    # a flight that can lift it. Transfer freight rides on top of the flight's own load, up to what the aircraft can lift
-    # on that leg (transfer_room), so the room left after the route's own load has to cover it. (The transfer weight
-    # depends on the day's consignment, so a fixed route, or comparing with the route's own load, failed on some days:
-    # a 32,790 lb piece for HTKJ against a route that plans 21,500 lb of its own.)
-    def lifts(route, aircraft):
-        if A.FLEET.get(aircraft, {}).get("max_payload_lbs", 0) < transfer_row["gross_weight_lbs"]:
-            return False
-        ls = c.post("/api/plan/loadsheet", json={"mission_id": route["id"], "aircraft": aircraft}).json or {}
-        own = ls.get("payload_requested") or 0                                     # after the hold and weight limits
-        return A.transfer_room(route, aircraft) - own >= transfer_row["gross_weight_lbs"]
-    onward = next(((route, aircraft) for route in onward_routes for aircraft in route.get("aircraft", [])
-                   if aircraft in A.FLEET and lifts(route, aircraft)), None)
-    check("the final destination has a scheduled onward route", onward is not None,
-          (transfer_row["destination"], len(onward_routes)))
+    route = A.ROUTES["PAC5053"]
+    aircraft = "B763F"
+    onward_plan = {"mission_id": route["id"], "aircraft": aircraft, "seed": "PRE|PAC5053|B763F|PAC0001|20800"}
+    own = c.post("/api/plan/loadsheet", json=onward_plan).json["payload_requested"]
+    room = A.transfer_room(route, aircraft)
+    weight = transfer_row["gross_weight_lbs"]
+    onward = (route["category"] == "Scheduled" and route["origin"]["icao"] == p["arr"]
+              and route["destination"]["icao"] == transfer_row["destination"]
+              and aircraft in route["aircraft"] and 0 < weight <= A.FLEET[aircraft]["max_payload_lbs"]
+              and own + weight <= room)
+    check("the final destination has a scheduled onward route", onward,
+          (transfer_row["destination"], route["id"], aircraft, weight, own, room))
     if onward:
-        route, aircraft = onward
-        preview = c.post("/api/plan/loadsheet", json={"mission_id": route["id"], "aircraft": aircraft,
-                                                       "cargo_transfer_ids": [transfer_row["id"]]}).json
+        # Dispatch can reduce own freight. A transfer one pound over the entire
+        # leg limit must still be refused, even if all own freight is removed.
+        oversized = room + 1
+        with A.db() as con:
+            con.execute("UPDATE cargo_shipments SET gross_weight_lbs=? WHERE id=?", (oversized, transfer_row["id"]))
+        try:
+            rejected = c.post("/api/plan/loadsheet", json={**onward_plan, "cargo_transfer_ids": [transfer_row["id"]]})
+            check("an oversized transfer is rejected by the leg payload limit",
+                  rejected.status_code == 409 and "more than this aircraft can lift" in rejected.json.get("error", ""),
+                  rejected.status_code)
+        finally:
+            with A.db() as con:
+                con.execute("UPDATE cargo_shipments SET gross_weight_lbs=? WHERE id=?", (weight, transfer_row["id"]))
+
+        preview = c.post("/api/plan/loadsheet", json={**onward_plan, "cargo_transfer_ids": [transfer_row["id"]]}).json
         check("onward load sheet previews the selected warehouse AWB",
               preview.get("cargo_transfer_ids") == [transfer_row["id"]]
               and any(x["awb"] == transfer_row["awb"] for x in preview.get("shipments", [])), preview.get("error"))

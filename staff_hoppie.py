@@ -165,6 +165,11 @@ def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, 
         if value:
             if not isinstance(value, str) or not re.fullmatch(pattern, value):
                 raise ValueError(f"Invalid {key.replace('_', ' ')}.")
+            if key == "status" and value == "reviewed":
+                sql += " AND r.reviewed_at IS NOT NULL"
+                continue
+            if key == "status" and value == "review":
+                sql += " AND r.reviewed_at IS NULL"
             sql += f" AND q.{key}=?"
             args.append(value)
     for key, comparison, shift in (("after", ">=", 0), ("through", "<", 1)):

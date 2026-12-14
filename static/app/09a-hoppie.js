@@ -2,7 +2,7 @@
 let activeStaffHoppie = null;
 let hoppieCenterPreferences = { mode: "inbox", auto: false, filters: {} };
 const HCC_LABELS = { pending: "Pending", processing: "Processing", done: "Processed", ignored: "Ignored",
-  review: "Requires review", sent: "Relay accepted", failed: "Transmission failed", unconfirmed: "Delivery unconfirmed",
+  review: "Requires review", reviewed: "Reviewed", sent: "Relay accepted", failed: "Transmission failed", unconfirmed: "Delivery unconfirmed",
   printer: "Printer only" };
 const HCC_VIEWS = { inbox: "Incoming", outbox: "Outgoing", ops: "PACOPS acknowledgments", printer: "Flight printer", stations: "Stations" };
 const HCC_COPY = { inbox: "PACLD and PACOPS receipts and automatic service requests.",
@@ -65,6 +65,15 @@ function staffHoppieCenter(host = $("#staffBody")) {
   const available = station => stations.some(item => item.station === station && item.can_send);
   const lookup = record => record.direction === "in" ? `${record.callsign || "—"} → ${record.station}` : `${record.station} → ${record.callsign || "—"}`;
   const status = record => HCC_LABELS[record.status] || record.status || "Unavailable";
+  function statusMarkup(record, detail = false) {
+    if (record.reviewed_at != null) {
+      const reviewed = `<span class="tag grey">${HCC_LABELS.reviewed}</span>`;
+      if (record.direction === "in" && record.status === "review") return reviewed;
+      return `${esc(status(record))} ${reviewed}`;
+    }
+    const label = esc(status(record));
+    return detail ? `<span class="tag ${record.status === "sent" ? "green" : "amber"}">${label}</span>` : label;
+  }
   const say = (text, error = false) => { notice.textContent = text; notice.classList.toggle("err", error); };
   async function write(path, body) {
     try {
@@ -108,17 +117,17 @@ function staffHoppieCenter(host = $("#staffBody")) {
     const detail = el("hccDetail"), item = records.find(record => record.ref === selected);
     detail.toggleAttribute("data-message", !!item);
     if (!item) { detail.innerHTML = '<p class="muted">Select a message to read its details.</p>'; return; }
-    const reviewable = !item.reviewed_at && (item.status === "review" ||
+    const reviewable = item.reviewed_at == null && (item.status === "review" ||
       (["outbox", "ops"].includes(state.mode) && ["failed", "unconfirmed"].includes(item.status)));
     detail.innerHTML = `<h3>Message details</h3><p class="hcc-route">${esc(lookup(item))}</p>
-      <div class="row"><span class="tag ${item.status === "sent" ? "green" : "amber"}">${esc(status(item))}</span><span class="muted">${esc(item.classification || item.kind || "Unavailable")}</span></div>
+      <div class="row">${statusMarkup(item, true)}<span class="muted">${esc(item.classification || item.kind || "Unavailable")}</span></div>
       ${item.body == null ? '<p class="muted">Message content unavailable in this journal.</p>' : item.body === "" ? '<p class="muted">Empty message.</p>' : `<pre>${esc(item.body)}</pre>`}
       <dl class="hcc-facts"><dt>Recorded UTC</dt><dd>${hccUtc(item.at)}</dd><dt>Attempt UTC</dt><dd>${hccUtc(item.attempt_at)}</dd>
       <dt>Pilot</dt><dd>${esc(item.pilot_id || "Unavailable")}</dd><dt>Booking UTC</dt><dd>${hccUtc(item.booking_at)}</dd>
       <dt>Staff sender</dt><dd>${esc(item.actor || "Unavailable")}</dd><dt>Reference</dt><dd>${esc(item.ref)}</dd>
       ${item.reply_to ? `<dt>In reply to</dt><dd>Incoming #${esc(item.reply_to)}</dd>` : ""}
       ${item.detail ? `<dt>Diagnostic</dt><dd>${esc(item.detail)}</dd>` : ""}
-      ${item.reviewed_at ? `<dt>Reviewed</dt><dd>${esc(item.reviewed_by)} · ${hccUtc(item.reviewed_at)}</dd><dt>Resolution</dt><dd>${esc(item.resolution || "No note")}</dd>` : ""}</dl>
+      ${item.reviewed_at != null ? `<dt>Reviewed</dt><dd>${esc(item.reviewed_by)} · ${hccUtc(item.reviewed_at)}</dd><dt>Resolution</dt><dd>${esc(item.resolution || "No note")}</dd>` : ""}</dl>
       <div class="row">${state.mode === "inbox" && item.kind === "telex" && /^[A-Z0-9]{1,8}$/.test(item.callsign || "") ? `<button class="btn small" type="button" id="hccReply" ${available(item.station) ? "" : "disabled"}>Reply</button>` : ""}
       ${reviewable ? '<button class="btn small ghost" type="button" id="hccReview">Mark reviewed</button>' : ""}</div>`;
     if (el("hccReply")) el("hccReply").onclick = () => compose(item);
@@ -130,7 +139,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
     if (!records.some(r => r.ref === selected)) selected = null;
     rows.innerHTML = records.map(record => `<tr class="${selected === record.ref ? "hcc-selected" : ""}">
       <td class="mono">${esc(hccUtc(record.at))}</td><td><button class="hcc-open" type="button" data-hcc-ref="${esc(record.ref)}" aria-pressed="${selected === record.ref}">${esc(lookup(record))}</button></td>
-      <td>${esc(record.kind || "Unavailable")}</td><td>${esc(status(record))}</td></tr>`).join("");
+      <td>${esc(record.kind || "Unavailable")}</td><td>${statusMarkup(record)}</td></tr>`).join("");
     rows.querySelectorAll("button").forEach(button => { button.onclick = () => {
       selected = button.dataset.hccRef;
       paintRows(data);
