@@ -165,8 +165,8 @@ All PRs through **#139** are merged:
 - **Eddie, ARC0001 (Arctic Air / Pacific Northwest)**: has created his gateways, and was sent an explanation of how
   handovers work. His webhook (from Nexus) was being tested: check "Last messages" on his Connection page.
 - **Gene, ProAvia (phpVMS)**:
-  - FreedomAir (`FA`): the invite link was created and sent by private message. His contact email is
-    gene@freedomair.us.
+  - FreedomAir (`FA`): the invite link was created and sent by private message. His contact email is on
+    file with Joe (contact details are kept out of the repo).
   - LibertyAir (`LBY`): needs a different email address.
   - His hubs are KMDW/KORD, KLAX, KJFK, KDEN, KFLL, KIAH, KPHX, KSEA and PANC.
   - He may set up a Discord webhook. That only posts alerts; it doesn't mark deliveries.
