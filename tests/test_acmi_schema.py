@@ -29,6 +29,26 @@ def empty(con):
     assert all(not con.execute(f"SELECT 1 FROM {t}").fetchone() for t in TABLES)
 
 
+def fresh_start(app):
+    # Use the production connection timeout. A full profile lookup while seeding
+    # the first pilot used to open a second writer and exhaust this timeout.
+    barrier = Barrier(4, timeout=10)
+
+    def initialize(_):
+        barrier.wait()
+        with closing(app.db()) as con:
+            empty(con)
+            return [tuple(r) for r in con.execute("SELECT id,name FROM pilots")]
+
+    profile = app.DATA / "fixture-profile.json"
+    profile.write_text('{"name":"Example Founder"}', encoding="utf-8")
+    with patch.object(app, "PROFILE_PATH", profile), patch.object(app, "DB_PATH", app.DATA / "fresh.db"):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(initialize, range(4)))
+    assert results == [[("PAC0001", "Example Founder")]] * 4
+    print("ok  simultaneous first startup preserves the founder's configured name")
+
+
 def snapshot(con):
     operational = ("airframes", "bookings", "pireps", "flight_operations", "system_flights", "company_ledger", "wallet")
     records = {t: sorted(tuple(r) for r in con.execute(f"SELECT * FROM {t}")) for t in operational}
@@ -213,7 +233,9 @@ def exercise(app):
     assert not acmi.enabled(app.settings())
     with closing(app.db()) as con:
         empty(con)
+        assert con.execute("SELECT name FROM pilots WHERE id='PAC0001'").fetchone()[0] == app.DEFAULT_PROFILE["name"]
     print("ok  fresh logbook, no seeds and private opt-in only")
+    fresh_start(app)
     migration(app, app.DATA / "existing.db")
     for mode in ("OFF", "ON"):
         with closing(sqlite3.connect(":memory:")) as con:

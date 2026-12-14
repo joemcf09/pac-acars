@@ -1426,6 +1426,12 @@ def _pilot_role_titles(pid):
         return []
 
 
+def founder_name():
+    """Read the seed name without looking up career data during database preparation."""
+    profile = load_json(PROFILE_PATH, None)
+    return (DEFAULT_PROFILE if profile is None else profile).get("name", "Founder")
+
+
 def load_profile(pid=None):
     """A pilot's profile: the founder's is the airline's public face (profile.json); every other pilot has their own,
     starting from their pilot record."""
@@ -6133,6 +6139,7 @@ def logbook_delete(pid):
 
 
 va.init({"db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
+         "founder_name": founder_name,
          "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
 app.register_blueprint(va.bp)
