@@ -177,16 +177,11 @@ if transfer_row:
                      if route["origin"]["icao"] == p["arr"] and route["destination"]["icao"] == transfer_row["destination"]
                      and route.get("category") == "Scheduled"]
     onward_routes = sorted(onward_routes, key=lambda route: (route.get("payload_lbs", 0), route["id"]), reverse=True)
-    # a flight that can lift it. Transfer freight rides on top of the flight's own load, up to what the aircraft can lift
-    # on that leg (transfer_room), so the room left after the route's own load has to cover it. (The transfer weight
-    # depends on the day's consignment, so a fixed route, or comparing with the route's own load, failed on some days:
-    # a 32,790 lb piece for HTKJ against a route that plans 21,500 lb of its own.)
+    # a flight that can lift it, by the booking's own rule (cargo_transfer_selection): the transfer freight has to fit in
+    # what the aircraft can lift on that leg (transfer_room). The transfer weight depends on the day's consignment, so
+    # stricter rules failed on some days (a 32,790 lb piece for HTKJ; a 39,870 lb one for FAOR next to an 85,000 lb plan).
     def lifts(route, aircraft):
-        if A.FLEET.get(aircraft, {}).get("max_payload_lbs", 0) < transfer_row["gross_weight_lbs"]:
-            return False
-        ls = c.post("/api/plan/loadsheet", json={"mission_id": route["id"], "aircraft": aircraft}).json or {}
-        own = ls.get("payload_requested") or 0                                     # after the hold and weight limits
-        return A.transfer_room(route, aircraft) - own >= transfer_row["gross_weight_lbs"]
+        return aircraft in A.FLEET and A.transfer_room(route, aircraft) >= transfer_row["gross_weight_lbs"]
     onward = next(((route, aircraft) for route in onward_routes for aircraft in route.get("aircraft", [])
                    if aircraft in A.FLEET and lifts(route, aircraft)), None)
     check("the final destination has a scheduled onward route", onward is not None,
