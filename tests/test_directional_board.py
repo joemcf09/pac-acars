@@ -48,6 +48,22 @@ def exercise(app, url, day):
         boot = ctx.request.get("/api/bootstrap").json()
         offer = next(row for row in boot["routes"] if row["id"] == "PAC1022")
         payload = offer["payload_lbs"]
+
+        def check_estimate(container, code):
+            ac = boot["fleet"][code]
+            weight = int(100 * payload / ac["max_payload_lbs"] + 0.5)
+            volume = int(100 * offer["estimated_cargo_m3"] / ac["usable_cargo_m3"] + 0.5)
+            expect(container.locator("[data-estimated-load]")).to_contain_text(
+                f"Weight {weight}% · Usable volume {volume}%")
+
+        check_estimate(card, offer["aircraft"][0])
+        page.locator('#mainNav [aria-controls="navGroup0"]').click()
+        page.locator('#mainNav [data-view="fleet"]').click()
+        expect(page.locator("#fleetRoot .fleet-head")).to_be_visible()
+        page.locator('#mainNav [data-view="missions"]').click()
+        page.get_by_role("tab", name="Scheduled network").click()
+        page.locator("#boardSearch").fill("PAC1022")
+        check_estimate(card, offer["aircraft"][0])
         page.get_by_role("tab", name="Events & tours").click()
         expect(card).to_contain_text(f"{payload:,} lb")
         page.get_by_role("tab", name="Scheduled network").click()
@@ -61,6 +77,7 @@ def exercise(app, url, day):
         assert dossier.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
         dossier.locator('label.bk-type:has(input[name=ac][value=B752F])').click()
         expect(dossier.locator("[data-estimated-load]")).to_contain_text("B752")
+        check_estimate(dossier, "B752F")
         expect(dossier).to_contain_text(f"{payload:,} lb offered")
         dossier.get_by_role("tab", name="Load sheet", exact=False).click()
         expect(dossier.get_by_text("Usable cargo volume", exact=True)).to_be_visible()

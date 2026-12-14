@@ -1171,6 +1171,16 @@ def fleet_stats():
     return out
 
 
+def serialize_aircraft(ac):
+    """Include usable hold volume in API responses without changing the fleet specification."""
+    capacity = volume.effective_capacity_m3(ac)
+    return dict(ac, usable_cargo_m3=capacity if capacity and math.isfinite(capacity) else None)
+
+
+def serialize_fleet():
+    return {code: serialize_aircraft(ac) for code, ac in FLEET.items()}
+
+
 def save_fleet_custom(code, edits):
     custom = load_json(FLEET_CUSTOM_PATH, {})
     custom.setdefault(code, {}).update(edits)
@@ -1189,7 +1199,7 @@ def _type_counts():
 @app.get("/api/staff/fleet-types")
 def staff_fleet_types():
     af, pr = _type_counts()
-    return jsonify({"types": [{"code": k, **v, "airframes": af.get(k, 0), "pireps": pr.get(k, 0), "base": k in FLEET_BASE_CODES,
+    return jsonify({"types": [{"code": k, **serialize_aircraft(v), "airframes": af.get(k, 0), "pireps": pr.get(k, 0), "base": k in FLEET_BASE_CODES,
                                "unlock_rank_effective": va.type_unlock_rank(k)} for k, v in FLEET.items()],
                     "ranks": [r["name"] for r in va.RANKS], "text_fields": FLEET_TEXT, "num_fields": FLEET_NUM})
 
@@ -1227,7 +1237,7 @@ def staff_fleet_type_save():
         edits["custom_type"] = True
         edits["retired"] = False
     save_fleet_custom(code, edits)
-    return jsonify({"ok": True, "code": code, "type": FLEET[code], "new": is_new})
+    return jsonify({"ok": True, "code": code, "type": serialize_aircraft(FLEET[code]), "new": is_new})
 
 
 @app.post("/api/staff/fleet-types/<code>/retire")
@@ -1321,7 +1331,7 @@ def staff_fleet_type_delete(code):
 def get_fleet():
     import auth
     import liveries
-    return jsonify({"fleet": FLEET, "stats": fleet_stats(), "liveries": liveries.listing(bool(auth.current())),
+    return jsonify({"fleet": serialize_fleet(), "stats": fleet_stats(), "liveries": liveries.listing(bool(auth.current())),
                     "discord_invite": (va.site().get("discord_invite") or "").strip(),
                     "livery_max_mb": liveries.max_file_bytes() // (1024 * 1024)})
 
@@ -1338,7 +1348,7 @@ def edit_fleet(code):
         regs = body["registrations"] if isinstance(body["registrations"], list) else str(body["registrations"]).replace(",", " ").split()
         edits["registrations"] = [clean_text(r, 12).upper() for r in regs if clean_text(r)][:40]
     save_fleet_custom(code, edits)
-    return jsonify(FLEET[code])
+    return jsonify(serialize_aircraft(FLEET[code]))
 
 
 @app.post("/api/fleet/<code>/photo")
@@ -1357,7 +1367,7 @@ def fleet_photo(code):
     (FLEET_PHOTO_DIR / f"{code}{PHOTO_EXTS[f.mimetype]}").write_bytes(data)
     url = f"/api/fleet/{code}/photo?v={int(time.time())}"
     save_fleet_custom(code, {"photo": url, "thumb": url})
-    return jsonify(FLEET[code])
+    return jsonify(serialize_aircraft(FLEET[code]))
 
 
 @app.get("/api/fleet/<code>/photo")
@@ -1374,7 +1384,7 @@ def fleet_photo_reset(code):
     for old in FLEET_PHOTO_DIR.glob(f"{code}.*") if FLEET_PHOTO_DIR.exists() else []:
         old.unlink()
     save_fleet_custom(code, {"photo": f"/static/fleet/{code}.jpg", "thumb": f"/static/fleet/{code}_thumb.jpg"})
-    return jsonify(FLEET[code])
+    return jsonify(serialize_aircraft(FLEET[code]))
 
 
 # ---------------------------------------------------------------- profile
@@ -1877,7 +1887,7 @@ def bootstrap():
     import auth
     if not auth.current():  # visitors: what the public pages need, nothing personal
         prof = load_profile(founder_pid())
-        return jsonify({"guest": True, "missions": [], "partners": PARTNERS, "fleet": FLEET, "divisions": DIVISIONS, "settings": {}, "phases": PHASES, "hubs": __import__("hubs").names(), "booking": None,
+        return jsonify({"guest": True, "missions": [], "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": {}, "phases": PHASES, "hubs": __import__("hubs").names(), "booking": None,
                         "routes": [], "cargo_types": CARGO_TYPES, "airframes": va.airframes(), "tour_legs": [], "tours": va.TOURS,
                         "featured": va.featured_routes(), "active_events": va.active_events(), "career": None, "ranks": va.ranks_effective(),
                         "checkride_id": va.CHECKRIDE_ID, "tour_progress": None, "rotations": va.ROTATIONS, "rotation_progress": None, "live_public": bool(settings().get("live_map_public")),
@@ -1927,9 +1937,8 @@ def bootstrap():
         _STATIC_ESTIMATES[name] = (key, out)
         return out
 
-    fleet = {code: dict(ac, usable_cargo_m3=volume.effective_capacity_m3(ac)) for code, ac in FLEET.items()}
     out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
-           "partners": PARTNERS, "fleet": fleet, "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
+           "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
            "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", ROUTES.values()), []), "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),
            "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", va.TOUR_LEGS.values()), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
