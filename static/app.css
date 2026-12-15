@@ -2166,3 +2166,33 @@ html[data-theme="dark"] .cgo-note-list li{background:var(--note-wash);color:var(
 .nmd-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .nmd-dates{display:flex;justify-content:space-between;margin-top:6px}
 .nmd-lane{display:block;background:linear-gradient(to right,var(--accent) var(--size),transparent var(--size));height:4px;width:min(100%,200px);margin-top:4px;border-radius:2px}
+
+/* Staff fuel economy */
+#fuelDesk{font-size:14px;font-variant-numeric:tabular-nums}
+#fuelDesk .panel{padding:18px 20px;min-width:0}
+#fuelDesk .two-col{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:960px){#fuelDesk .two-col{grid-template-columns:minmax(0,1fr)}}
+#fuelDesk .two-col>div>.panel+.panel{margin-top:16px}
+#fuelDesk h2{margin:0;padding:0;font-size:18px}
+#fuelDesk p{color:var(--steel);margin:10px 0;line-height:1.45}
+#fuelDesk form{display:grid;gap:12px;margin-top:14px;justify-items:start}
+#fuelDesk form>div{width:100%;min-width:0}
+#fuelDesk form.row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+#fuelDesk form.row .field{max-width:145px}
+#fuelDesk [role=status]{min-height:28px;padding:5px 0;color:var(--steel)}
+.fuel-title{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.fuel-title strong{font-size:22px}
+.fuel-entry{border-top:1px solid var(--line);padding-top:10px;margin:10px 0 0;line-height:1.5}
+.fuel-entry span{flex:1 1 160px}
+.fuel-rule,.fuel-region{display:grid;align-items:center;gap:8px;grid-template-columns:1fr 1.8fr 1.1fr}
+.fuel-region{grid-template-columns:minmax(0,1.8fr) 1fr 1fr 0.85fr;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.fuel-region input{width:100%;min-width:0;border:1px solid var(--line);border-radius:3px;padding:8px}
+.fuel-region :last-child{text-align:right}
+#fuelResult:not(:empty){margin-top:12px;line-height:1.6;border-left:3px solid var(--red);padding-left:10px}
+@media(max-width:600px){
+  #fuelDesk .panel{padding:14px 10px}
+  #fuelDesk .two-col,#fuelDesk .grid2{grid-template-columns:minmax(0,1fr)}
+  .fuel-region{grid-template-columns:1.3fr 1fr 1fr auto;font-size:12px;gap:4px;overflow-wrap:anywhere}
+  .fuel-region input{padding:7px 3px}
+  .fuel-rule{grid-template-columns:1fr 1.6fr}
+}

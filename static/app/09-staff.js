@@ -219,9 +219,9 @@ function renderStaff() {
   const pendingReviews = d.reviews.filter(r => r.review_status === "Pending").length;
   const pendingApps = d.applications.filter(a => a.status === "Pending").length;
   const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["hoppie", "Hoppie Communications Center", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["networkdashboard", "Network Dashboard", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
-    ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0]];
+    ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0], ["fuel", "Fuel economy", 0]];
   const GROUPS = [["Company", ["ceo", "market", "complaints", "roles"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
-    ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site"]]];
+    ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel"]]];
   const ceoOnly = ["ceo", "market", "roles"];   // the CEO's desk, spending company money and handing out roles
   const T = Object.fromEntries(tabs.filter(t => d.is_ceo || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
   if (!T[S.staffTab]) S.staffTab = "reviews";
@@ -234,7 +234,7 @@ function renderStaff() {
     <div id="staffBody"></div>`;
   document.querySelectorAll("[data-sg]").forEach(b => b.onclick = () => { const ks = GROUPS.find(([g]) => g === b.dataset.sg)[1]; S.staffTab = ks.find(k => T[k]?.[2]) || ks.find(k => T[k]) || ks[0]; renderStaff(); });
   document.querySelectorAll("[data-st]").forEach(b => b.onclick = () => { S.staffTab = b.dataset.st; renderStaff(); });
-  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite })[S.staffTab]();
+  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel })[S.staffTab]();
 }
 async function staffPilotSupport() {
   const host = $("#staffBody");
@@ -957,7 +957,7 @@ function staffSite() {
       <label class="switch-row"><input type="checkbox" data-rule="allow_ground_reposition" ${r.allow_ground_reposition ? "checked" : ""}><span><b>Allow ground repositioning</b><br><span class="muted" style="font-size:13px">GSX or slew moves on the ground are logged but not penalized.</span></span></label>
       <h2 style="padding:14px 0 0">Economics</h2>
       <div class="grid2" style="margin:6px 0 10px">
-        <div class="field"><label for="ec_fuel">Jet fuel price (USD per gallon)</label><input id="ec_fuel" type="number" step="0.01" min="0.5" max="10" value="${S.settings.fuel_price_gal ?? 2.85}"></div>
+        <div class="field"><label for="ec_fuel">Manual fuel price / fallback (USD per US gal)</label><input id="ec_fuel" type="number" step="0.01" min="0.5" max="10" value="${S.settings.fuel_price_gal ?? 2.85}"></div>
         <div class="field"><label for="ec_cap">Starting capital (USD)</label><input id="ec_cap" type="number" step="100000" min="0" value="${S.settings.starting_capital ?? 25000000}"></div>
         <div class="field"><label for="ec_reservation">Dedicated charter floor (% of planned aircraft cost)</label><input id="ec_reservation" type="number" step="any" min="0" value="${esc(Number(((S.settings.charter_reservation_factor ?? 0.95) * 100).toFixed(4)))}"></div>
       </div>
@@ -1108,7 +1108,7 @@ function staffSite() {
   };
   $("#ecSave").onclick = async () => {
     try {
-      S.settings = await api("/api/settings", { method: "POST", body: { fuel_price_gal: Number($("#ec_fuel").value) || 2.85,
+      S.settings = await api("/api/settings", { method: "POST", body: { fuel_price_gal: $("#ec_fuel").valueAsNumber,
         starting_capital: Number($("#ec_cap").value) || 0, charter_reservation_factor: $("#ec_reservation").valueAsNumber / 100 } });
       toast("Economics saved.");
     } catch (e) { toast(e.message); }

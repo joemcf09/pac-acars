@@ -142,6 +142,7 @@ async function openSystemFlight(id, back) {
         ${f.requester_name ? `<div><span>Requested by</span><b>${esc(f.requester_name)}</b>${wallet}</div>` : ""}
       </div>
       <h3>Operating costs</h3>
+      ${d.assumptions?.fuel_pricing ? `<p>Settled fuel · ${esc(fuelLabel(d.assumptions.fuel_pricing))}</p>` : ""}
       <dl>${Object.entries(d.costs).map(([label, cost]) => `<dt>${esc(label.replaceAll("_", " "))}</dt><dd>${money(cost)}</dd>`).join("")}</dl>
       <p class="muted">Model version ${f.method_version}. Simulator telemetry and a flight score are unavailable for this operation.</p>`;
     if (!$("#detailDlg").open) $("#detailDlg").showModal();
