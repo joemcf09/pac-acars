@@ -337,6 +337,7 @@ def public_settings(st=None):
     st["hoppie"] = bool(__import__("hoppie").logon(DATA))   # one-click OFP generation (the key itself never leaves the server)
     st["staging"] = __import__("site_mode").staging()        # the test copy shows a banner and sends nothing out
     st.pop("fuel_economy", None)
+    st.pop("fuel_variability", None)
     for k in SECRET_SETTINGS:
         st.pop(k, None)
     return st
@@ -2058,7 +2059,7 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
-    if "fuel_economy" in b:
+    if "fuel_economy" in b or "fuel_variability" in b:
         return jsonify(error="Use the staff Fuel economy page."), 403
     if "fuel_price_gal" in airline:
         if request.headers.get("Sec-Fetch-Site") == "cross-site":
