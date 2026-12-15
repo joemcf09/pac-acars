@@ -56,9 +56,8 @@ def parse(raw: bytes) -> Identity:
     return Identity(values["revision"], _label(values["displayName"], 64), _label(values["metaTitle"], 110))
 
 
-def resolve(data: Path, static: Path):
+def resolve(path: Path, static: Path):
     """Read once at startup. None keeps both PAC entry points on their normal static path."""
-    path = data / "display_identity.json"
     try:
         try:
             info = path.lstat()
@@ -114,9 +113,9 @@ class Page:
     etag: str
 
 
-def load_page(data: Path, static: Path):
+def load_page(path: Path, static: Path):
     """One immutable snapshot per worker. Never read a viewer's preferences or session."""
-    identity = resolve(data, static)
+    identity = resolve(path, static)
     if identity is None:
         return None
     try:

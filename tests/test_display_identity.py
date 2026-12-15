@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 
 
@@ -50,7 +51,11 @@ def test_pac_delivery(monkeypatch):
     with tempfile.TemporaryDirectory() as data:
         monkeypatch.setenv("PAC_DATA_DIR", data)
         shutil.copy2(ROOT / "data/runways.json", data)
+        loaded = "display_identity" in sys.modules
         import app
+
+        assert ("display_identity" in sys.modules) == loaded
+        assert not app.DISPLAY_IDENTITY_PATH.exists()
 
         client = app.app.test_client()
         monkeypatch.setattr(app, "STAGING", False)
@@ -79,9 +84,9 @@ def test_manifest_validation(tmp_path, caplog):
 
     path = tmp_path / "display_identity.json"
     static = ROOT / "static"
-    assert resolve(tmp_path, static) is None and not list(tmp_path.iterdir())
+    assert resolve(path, static) is None and not list(tmp_path.iterdir())
     path.write_bytes(manifest())
-    assert resolve(tmp_path, static) == Identity(7, 'Fixture "Élan" & Partners', "A & B's flights · 試験")
+    assert resolve(path, static) == Identity(7, 'Fixture "Élan" & Partners', "A & B's flights · 試験")
     invalid = [b"{}", b"null", b"[]", b"\xff", b"{", b"[" * 2000 + b"]" * 2000,
                manifest() + b" " * 32768, b'{"id":"other",' + manifest()[1:]]
     for field in json.loads(manifest()):
@@ -99,7 +104,7 @@ def test_manifest_validation(tmp_path, caplog):
         invalid.extend(manifest(**{field: value}) for value in cases)
     for raw in invalid:
         path.write_bytes(raw)
-        assert resolve(tmp_path, static) is None
+        assert resolve(path, static) is None
         assert path.read_bytes() == raw
     assert "private-fixture" not in caplog.text
 
@@ -109,14 +114,14 @@ def test_unavailable_resources(tmp_path):
 
     path = tmp_path / "display_identity.json"
     path.write_bytes(manifest())
-    assert resolve(tmp_path, tmp_path) is None
+    assert resolve(path, tmp_path) is None
     path.rename(tmp_path / "original")
     if os.name != "nt":
         path.symlink_to(tmp_path / "original")
-        assert resolve(tmp_path, ROOT / "static") is None
+        assert resolve(path, ROOT / "static") is None
         path.unlink()
     path.mkdir()
-    assert resolve(tmp_path, ROOT / "static") is None
+    assert resolve(path, ROOT / "static") is None
 
 
 def test_projection_and_drift(tmp_path):
@@ -130,7 +135,7 @@ def test_projection_and_drift(tmp_path):
     index = static / "index.html"
     index.write_bytes(SHELL)
     path.write_bytes(manifest())
-    page = load_page(tmp_path, static)
+    page = load_page(path, static)
     name = b"Fixture &quot;\xc3\x89lan&quot; &amp; Partners"
     expected = SHELL.replace(b"Pagani Air Cargo \xc2\xb7 Virtual Cargo Airline for MSFS &amp; X-Plane",
                              "A &amp; B&#x27;s flights · 試験".encode())
@@ -141,18 +146,18 @@ def test_projection_and_drift(tmp_path):
     expected = expected.replace(b'"name":"Pagani Air Cargo"', r'"name":"Fixture \"Élan\" \u0026 Partners"'.encode())
     assert page.body == expected
     assert json.loads(re.search(rb'ld\+json">(.*?)</script>', page.body)[1])["name"] == json.loads(manifest())["displayName"]
-    assert load_page(tmp_path, static) == page
+    assert load_page(path, static) == page
     for change in ({"revision": 8}, {"displayName": "A different fixture"}):
         path.write_bytes(manifest(**change))
-        assert load_page(tmp_path, static).etag != page.etag
+        assert load_page(path, static).etag != page.etag
     path.write_bytes(manifest())
     index.write_bytes(SHELL + b"\n")
-    assert load_page(tmp_path, static).etag != page.etag
+    assert load_page(path, static).etag != page.etag
     for line in SHELL.splitlines(keepends=True):
         if line.lstrip().startswith((b'<title>', b'<meta property="og:site_name"', b'<script type="application/ld+json"', b'<a class="brand"')):
             for changed in (b"", line * 2, line.replace(b"Pagani Air Cargo", b"unexpected")):
                 index.write_bytes(SHELL.replace(line, changed))
-                assert load_page(tmp_path, static) is None
+                assert load_page(path, static) is None
     index.write_bytes(SHELL)
     (static / "pac-wordmark-white.png").unlink()
-    assert load_page(tmp_path, static) is None
+    assert load_page(path, static) is None

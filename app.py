@@ -34,7 +34,6 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 from sim_sources import Telemetry, gc_distance_nm
 from tracker import FlightRecorder, PHASES, zulu, expected_engines
-import display_identity
 import flight_timing
 import volume
 import va
@@ -69,6 +68,7 @@ import conflict_zones  # noqa: E402  (restricted and caution airspace)
 BASE = Path(__file__).parent
 RESOURCE_DATA = BASE / "data"
 DATA = Path(os.environ.get("PAC_DATA_DIR") or RESOURCE_DATA).expanduser().resolve()
+DISPLAY_IDENTITY_PATH = DATA / "display_identity.json"
 DB_PATH = DATA / "logbook.db"
 SETTINGS_PATH = DATA / "settings.json"
 BOOKING_PATH = DATA / "booking.json"
@@ -1819,7 +1819,12 @@ def api_error(e):
     return msg, 500
 
 
-_display_page = display_identity.load_page(DATA, Path(app.static_folder))
+# Keep the optional renderer off the normal PAC startup path.
+_display_page = None
+if os.path.lexists(DISPLAY_IDENTITY_PATH):
+    import display_identity
+
+    _display_page = display_identity.load_page(DISPLAY_IDENTITY_PATH, Path(app.static_folder))
 
 
 @app.get("/")

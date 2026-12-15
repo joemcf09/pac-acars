@@ -77,7 +77,7 @@ def exercise(data):
             custom = [visit(browser, url, entry, labels["displayName"], labels["metaTitle"]) for entry in ENTRIES]
             path.write_bytes(manifest(css="unsupported"))
             # Simulate a fresh startup snapshot without changing the running server's routes.
-            app._display_page = display_identity.load_page(data, ROOT / "static")
+            app._display_page = display_identity.load_page(path, ROOT / "static")
             check_entries(client, SHELL)
             pac = visit(browser, url, "/", "Pagani Air Cargo", "Pagani Air Cargo · Virtual Cargo Airline for MSFS & X-Plane")
             assert custom == [pac, pac]
