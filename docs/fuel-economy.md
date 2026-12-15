@@ -2,7 +2,7 @@
 
 ## Administration
 
-New sites and upgrades from before v1.0 start in **Manual**. Upgrades from v1.0 keep the saved mode. No subscription, API key or connection is required for deployment. The existing **Staff → Settings → Site and rules → Economics** field and **Fuel economy** edit the same manual price. Leave it set to a workable fallback.
+New sites and upgrades from before v1.0 start in **Manual**. Upgrades from v1.0 or v1.1 keep the saved mode. No subscription, API key or connection is required for deployment. The existing **Staff → Settings → Site and rules → Economics** field and **Fuel economy** edit the same manual price. Leave it set to a workable fallback.
 
 | Mode | PAC price in USD per US gallon |
 |---|---|
@@ -41,11 +41,13 @@ All multipliers start at 1 and all premiums at 0. No airport rules ship enabled.
 
 Adding $0.20 at PANC, $0.45 at PHNL and $0.15 at EGLL gives $3.45, $4.40 and $3.80 respectively. A fixed $3.10 at KCVG stays $3.10 when the benchmark moves.
 
-### Airport variability in v1.1
+### Airport variability in v1.2
 
-Both switches start **off**, including on sites that already use regional pricing. They work independently in **Regional Market Indexed**. No per-airport data entry or migration is needed.
+Both switches start **off**, including on sites that already use regional pricing. They work independently in **Regional Market Indexed**. No per-airport data entry or migration is needed. Existing settings, including explicitly saved −15%/+35% bounds, are preserved. There is no automatic regeneration.
 
-1. Select **Persistent airport variance** to give each mapped airport a stable percentage between −15% and +35% by default. The same seed and bounds reproduce the same characteristics when the benchmark moves or PAC restarts.
+Regional multipliers and premiums model differences in wholesale prices. The airport percentages are separate simulation inputs. IATA regional averages do not establish the distribution of individual airport prices. Under PAC's uniform mapping, the theoretical persistent markup is the midpoint of the range. Narrowing the initial range from −15%/+35% to −10%/+20% lowers that midpoint from +10% to +5%. Temporary fluctuations have a midpoint of zero. The finite catalogue, explicit rules and fallback rates can move the actual mean.
+
+1. Select **Persistent airport variance** to give each mapped airport a stable percentage between −10% and +20% by default. The same seed and bounds reproduce the same characteristics when the benchmark moves or PAC restarts.
 2. Select **Temporary fluctuations** to add a local change between −5% and +5% by default. Seven-day periods begin Monday at 00:00 UTC. Other lengths from 1 to 365 whole days count from 5 January 1970 at 00:00 UTC. A pricing calculation keeps its starting period until it finishes.
 3. Enter percentages as numbers, for example `5` for 5%. Each bound must lie between −100 and +100. The minimum must be at or below the maximum and the enabled minima must sum to more than −100%. **Use CPX bounds** stages −25% and +62.5% for the persistent component only. This illustrates the approximate outer limits of the legacy CPX model. PAC uses its own distribution. The button leaves both switches and the saved policy unchanged.
 4. Choose **Preview price distribution** to test the form against all PAC airports and the cached benchmark. This includes saved airport rules, manual fallbacks and any last-known rates. The preview shows population statistics and the lowest and highest airports by region. **Price lookup** always uses the saved settings. Save policy changes before editing a separate airport rule.
@@ -66,41 +68,59 @@ PAC hashes the ASCII string `pac-airport-v1|seed|ICAO|persistent` with SHA-256. 
 
 #### Synthetic $3 demonstration
 
-With multipliers of 1, zero premiums, no airport rules, both switches enabled, default bounds and seed `PAC`, the week of 14 December 2026 covered **6,294 airports**. Three unassigned airports stayed at $3. One local pass over the catalogue took 189 ms excluding setup. Timing varies by machine and workload.
+With multipliers of 1, zero premiums, no airport rules, both switches enabled, default bounds and seed `PAC`, the week of 14 December 2026 covered **6,294 airports**. Three unassigned airports stayed at $3. One local pass over the catalogue took 219 ms excluding setup. Timing varies by machine and workload.
 
 | Minimum | Maximum | Mean | Median | Population standard deviation |
 |---:|---:|---:|---:|---:|
-| $2.416355 (SKPA) | $4.186377 (UUBP) | $3.305047 | $3.308141 | $0.442309 |
+| $2.561856 (KGRB) | $3.736893 (UUBP) | $3.153154 | $3.156285 | $0.274057 |
 
 The first column of prices stayed the same through 20 December. Independent workers with different Python hash seeds also matched on KJFK, KLAX, EGLL and RJAA. The next week changes only the temporary component. In the last column, the $4 benchmark uses the original week and both original percentages.
 
 | Region | Airport | $3 on 14 Dec | $3 on 21 Dec | $4 on 14 Dec |
 |---|---|---:|---:|---:|
-| North America | KJFK | 2.791134 | 2.790554 | 3.721512 |
-| North America | KLAX | 3.878062 | 4.058520 | 5.170749 |
-| Latin America and Caribbean | MMMX | 2.753546 | 2.870576 | 3.671395 |
-| Europe | EGLL | 3.382186 | 3.367022 | 4.509582 |
-| Middle East | OMDB | 3.178710 | 3.044179 | 4.238280 |
-| Africa | FAOR | 2.808072 | 2.680395 | 3.744097 |
-| Asia | RJAA | 3.736810 | 3.780269 | 4.982413 |
-| Oceania | PHNL | 4.020803 | 3.968463 | 5.361071 |
+| North America | KJFK | 2.860635 | 2.860055 | 3.814180 |
+| North America | KLAX | 3.481490 | 3.661948 | 4.641987 |
+| Latin America and Caribbean | MMMX | 2.811326 | 2.928356 | 3.748434 |
+| Europe | EGLL | 3.241269 | 3.226104 | 4.321692 |
+| Middle East | OMDB | 3.101499 | 2.966968 | 4.135332 |
+| Africa | FAOR | 2.888904 | 2.761226 | 3.851871 |
+| Asia | RJAA | 3.354295 | 3.397754 | 4.472394 |
+| Oceania | PHNL | 3.618916 | 3.566575 | 4.825221 |
 
-In separate checks a fixed KCVG rate stayed at $1.10 with a $3, $4, stale or absent benchmark. A synthetic human flight crossing into the next week saw $3.99154110 at booking and $4.12951983 at filing at KCVG. Its 6,700 lb of fuel cost $4,130. Subsequent policy changes preserved the PIREP.
+In separate checks a fixed KCVG rate stayed at $1.10 with a $3, $4, stale or absent benchmark. A synthetic human flight crossing into the next week saw $3.54579375 at booking and $3.68377248 at filing at KCVG. Its 6,700 lb of fuel cost $3,684. Subsequent policy changes preserved the PIREP.
 
 #### Ferry search and settlement
 
 For unlisted airports, each regional rate is positive before variability. Applying the enabled minima together gives a lower bound since rounding preserves order. The search also considers the unvaried worldwide fallback. Each explicit rule is evaluated exactly in the same pricing context, covering negative adjustments, fixed prices and invalid results that fall back to manual. A missing benchmark uses manual except for fixed prices. A calculated lower bound that rounds to zero can safely remain zero. This keeps the bound conservative without scanning the catalogue during search.
 
-The test enumerates every eligible loop-free route independently of the Shop planner on two small networks using PAC's leg cost calculation. Each has ten candidate stops, one without fuel and one with a short runway. The simulated B738F range and leg caps are 1,300 nm and three legs domestically, 2,000 nm and four legs across the Atlantic. Six policies per network cover uniform prices, three seeds, custom rules and CPX bounds. The optimizer matched the cheapest itinerary and total cost in **12 of 12** cases, covering **756** feasible itineraries across those policies. This comparison covers these fixtures only.
+The test enumerates every eligible loop-free route independently of the Shop planner on two small networks using PAC's leg cost calculation. Each has ten candidate stops, one without fuel and one with a short runway. The simulated B738F range and leg caps are 1,300 nm and three legs domestically, 2,000 nm and four legs across the Atlantic. Each network has 25 cases covering pricing modes, regional and airport rules, missing and stale benchmarks, PAC and CPX bounds, all four stop classes, disabled policy and tight tolerances. The independent enumeration ranks normal paths before last-resort paths, finds the cost reference and applies the adjacent-arc corridor and substitution limits. It matched the planner in **50 of 50 cases**, covering **2,676** feasible itineraries and **12** preferred replacements. This comparison covers the fixtures only. A separate 144-policy stress run found no excessive lower bound in 906,480 departures, including unknown geography and invalid-price fallback.
+
+The following rows use the suggested catalogue with uniform regional rates or both PAC variability switches enabled.
 
 | Policy | Selected route | Fuel | Operating cost |
 |---|---|---:|---:|
 | Uniform | KCVG → KDEN → KSFO | $12,494 | $47,216 |
-| PAC | KCVG → KLBF → KSFO | $14,207 | $49,007 |
+| PAC | KCVG → KLBF → KSFO | $13,408 | $48,208 |
 | Uniform | KCVG → CYDF → EINN → EGLL | $23,376 | $86,558 |
-| PAC | KCVG → CYYR → EINN → EGLL | $25,478 | $88,755 |
+| PAC | KCVG → CYYR → EINN → EGLL | $24,434 | $87,711 |
 
-The signed $88,755 quote settled once at its original price after changing the seed, period length and simulated date. Each stored leg matched the signed snapshot. A separate populated upgrade from `12cf701` preserved historical costs and cash, honored an $88,257 v1.0 quote, and reproduced the saved KJFK rate after process restart. Rolling back to v1.0 allowed the original editor to save a change. Reinstalling v1.1 kept that change and restored the airport characteristics.
+The signed $87,711 quote settled once at its original price after the benchmark rose to $4 and staff changed the seed and period length. The test also advanced the UTC date. Each stored leg matched its authenticated snapshot. A separate preferred substitution replaced KCOS with KABQ, moving the cost from $48,348 to $50,087. The latter amount and original reference survived a subsequent $7 benchmark, new seed and new period.
+
+#### Signed quotes across upgrades
+
+New ten-minute tokens authenticate both the technical-stop reference (including a null reference) and every selected departure's effective price. The revision covers the applied policy, ordered legs, financial terms, fleet state and airspace settings. Confirmation checks current authority, aircraft, route, maintenance, restrictions, caution areas and wallet. It reuses the signed price and reference without another search or market read. A change to the policy terms covered by the revision requires a new quote. Completed operations replay their stored receipts.
+
+| Issuer | Direct flight | Intermediate stops |
+|---|---|---|
+| Original upstream `32971d5` | Verify original manual terms | Request a new quote if stop policy is enabled. Otherwise verify original manual terms. |
+| Preferred stops #175 `3b3c35f` | Verify manual terms and policy | Verify manual terms, policy and signed reference |
+| Fuel v1.0 `12cf701` | Honor locked rate | Request a new quote if stop policy is enabled. Otherwise verify locked prices. |
+| Fuel v1.1 `7f115fb` | Honor locked rate | Same behavior as v1.0 |
+| Combined v1.2 | Honor locked rate and verify policy | Verify policy, signed reference and locked prices |
+
+Old manual tokens contain a revision hash but no price snapshot. A changed manual rate fails that check. Older multi-leg tokens without a signed stop policy cannot prove compliance with the active catalogue and tolerances. Request a new quote in Shop. **Do not turn off the policy to rescue an old quote**, as this also suspends prohibitions. Rejection produces no charge. A database replacement invalidates outstanding quotes under the existing database identity check.
+
+Verification used direct and multi-leg quotes issued by each actual revision in separate processes, with a populated logbook and a prior completed operation. It checked the original expense, company cash, wallet, receipt replay, unchanged PIREP, backup restore, rollback to #175, an edit there and restart on v1.2. The older saved −15%/+35% range was retained.
 
 ### Synthetic verification with variability disabled
 
@@ -121,12 +141,12 @@ The $3 quote totaled $25,231 fuel and $88,430 operating cost. The $4 quote total
 
 ## Engineering assessment and accounting
 
-Audited upstream `32971d5` including automatic ferry #153 and multileg #165. One local `fuel_pricing.Pricing` context reads a consistent observation for a quote or flight. `economics.cost_lines` retains PAC's nominal simulation density of 6.7 lb per US gallon. A $3.80 rate and 6,700 lb cost $3,800. Calculated rates retain eight decimal places before ordinary whole-dollar rounding of each cost line. The automatic ferry company multiplier still applies before rounding. Performance, flight planning, SimBrief, payload and maintenance models are unchanged.
+Reconciled with upstream `3b3c35f`, including automatic ferry #153, multileg #165 and preferred stops #175. One local `fuel_pricing.Pricing` context reads a consistent observation for a quote or flight. `economics.cost_lines` retains PAC's nominal simulation density of 6.7 lb per US gallon. A $3.80 rate and 6,700 lb cost $3,800. Calculated rates retain eight decimal places before ordinary whole-dollar rounding of each cost line. The automatic ferry company multiplier still applies before rounding. Performance, flight planning, SimBrief, payload and maintenance models are unchanged.
 
 * Scheduled, ad hoc, pilot ferries and charters use departure pricing. Planning uses SimBrief trip pounds or modeled burn. Booking still fixes applicable freight tariffs and reservation floors. The dispatch signature does not lock fuel. Actual expenses use recorded fuel used at filing, including in-progress flights. The first PIREP insert stores the unit price, basis, date, parameters, fallback and expense in `detail.economics` alongside the existing totals. The unique booking key prevents duplicate financial rows. The ledger and profitability views read stored costs. No historical backfill.
 * Partner crew contracts incur no PAC fuel, training retains its existing exemption and reports without telemetry gain no charge. Existing wet lease rules remain in force. Pending [ACMI schema #174](https://github.com/joemcf09/pac-acars/pull/174) is separate. Future contract operations should check payer responsibility before invoking the resolver.
-* Automated repositioning signs each departure's snapshot for the existing ten-minute quote lifetime. Confirmation uses the authenticated snapshots and still verifies route, fleet state, policy, cautions and revision. Pre-upgrade tokens use their original manual verification. Expired or invalid quotes must be requested again. Completed operations replay their stored request-key receipt. Each leg stores pricing in `detail.assumptions` and charged lines in `detail.costs`. The wallet fee remains distance-based. Search uses the conservative lower bound described above. Pending [preferred stops #175](https://github.com/joemcf09/pac-acars/pull/175) also touches Shop and the confirmation UI. Retest search constraints and signatures together on integration.
-* `fuel_market` adds one SQLite row through `prepare_database`. v1.1 adds no database schema change. The new `fuel_variability` setting sits beside the original four-key `fuel_economy` policy so the v1.0 editor can still validate it. A downgrade may expose the simulation label through older public settings. Never use a secret as a seed. Configuration is saved atomically alongside existing airline settings only on staff save. The timed session token, staff checks and JSON-only writes protect the new endpoints. Signed quotes and browser data contain derived prices and provenance, with no raw provider response. The credential stays in the server environment.
+* Automated repositioning signs each departure's snapshot for the existing ten-minute quote lifetime. Confirmation uses the authenticated snapshots and still verifies route, fleet state, policy, cautions and revision. Older signatures follow the compatibility table above. Each leg stores pricing in `detail.assumptions` and charged lines in `detail.costs`. The wallet fee remains distance-based. See [automated ferry operations](automated-ferry-operations.md#fuel-prices-and-technical-stops) for the routing policy and pilot screenshots.
+* `fuel_market` adds one SQLite row through `prepare_database`. The v1.1 and v1.2 changes require no additional schema migration. The new `fuel_variability` setting sits beside the original four-key `fuel_economy` policy so the v1.0 editor can still validate it. Older versions may expose unfamiliar configuration keys through public settings on downgrade, including the simulation label. Never use a secret as a seed. The two staff editors share the SQLite writer lock for their settings updates. Each preserves the other section and publishes its changes atomically. The timed session token, staff checks and JSON-only writes protect the new endpoints. Signed quotes and browser data contain derived prices and provenance, with no raw provider response. The credential stays in the server environment.
 * `app.py` runs the watcher alongside PAC's other background threads. Alternative WSGI launchers must start `fuel_market.watcher(db, settings)` separately. A conditional SQLite update reserves one attempt across workers, with 24 hours between automatic starts and at least 60 seconds before manual retry. Late results cannot overwrite a newer attempt. HTTP runs outside transactions and request handlers, with an 8-second socket timeout, no redirects, a 64 KiB response limit and one attempt per trigger. PAC chooses the latest valid daily value from 14 rows, rejects older replacements and bounds input to positive finite prices up to $1,000. No immediate retry loop.
 
 ## Deployment, verification and rollback

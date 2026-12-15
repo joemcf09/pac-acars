@@ -76,9 +76,14 @@ def register(app, db, settings, save, airports):
     @bp.post("/preview", defaults={"preview": True})
     @bp.route("", methods=["GET", "POST"], defaults={"preview": False})
     def panel(preview):
-        rules = settings()
-        with closing(db()) as con:
-            market = fuel_market.read(con)
+        with closing(db()) as con, con:
+            if request.method == "POST" and not preview:
+                # Serialize the entire settings read/modify/write with staff policy saves
+                # and Shop confirmations. A preview never needs the writer lock.
+                con.execute("BEGIN IMMEDIATE")
+            return respond(preview, settings(), fuel_market.read(con))
+
+    def respond(preview, rules, market):
         saved = fuel.policy_from(rules) if rules.get("fuel_economy") else fuel.defaults()
         options = saved.get("variability", fuel.variability_defaults())
         if request.method == "POST":

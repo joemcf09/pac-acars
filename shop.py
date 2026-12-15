@@ -21,6 +21,7 @@ import heavy_check
 import economics
 import ferry_routes
 import fuel_pricing
+import technical_stops
 import system_flights
 
 import va
@@ -347,7 +348,7 @@ def _ferry_destination(con, pid, requested):
     return requested or location, location
 
 
-def reposition_terms(con, reg, pid, now, destination, itinerary=None, locked_fuel=None):
+def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, reference=None, locked_fuel=None):
     rules = va.C["settings"]()
     if not rules.get("shop_enabled", True):
         raise ValueError("The PAC shop is closed at the moment.")
@@ -421,6 +422,7 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, locked_fue
                 "location": airport["icao"]}
 
     max_legs = rules.get("auto_ferry_max_legs", ferry_routes.DEFAULT_LEGS)
+    stop_policy = rules["technical_stop_policy"]
     if itinerary == ():
         legs = [leg(origin, arrival)]
         state = project(tail, arrival, legs[0])
@@ -485,10 +487,12 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, locked_fue
             if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
                 raise ValueError("Ferry route planning is busy. Request a new quote in a moment.") from None
             limit_note = ""
+            reference = {}
             try:
                 legs = ferry_routes.find(origin, arrival, airports, distance_limit, max_legs, airport_distance,
                                          eligible_leg, eligible_projection, tail, cost_to_go,
-                                         screen if conflict_zones.enabled(zone_policy) else None)
+                                         screen if conflict_zones.enabled(zone_policy) else None,
+                                         policy=stop_policy, reference=reference)
             except ferry_routes.SearchLimit:
                 log.debug("Ferry planning limit reached for %s %s–%s (up to %d legs)",
                           tail["type"], origin["icao"], destination, max_legs)
@@ -516,6 +520,14 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, locked_fue
     terms = {"reg": reg, "type": tail["type"], "from": origin["icao"], "to": destination,
              "distance_nm": round(estimate["distance_nm"]), "regular_cost": regular, "cost": cost, "savings": regular - cost,
              "use_pass": use, "estimate": estimate, "arrival_status": state["status"], "arrival_note": state["note"]}
+    stops = [item["to"] for item in legs[:-1]]
+    snapshot = technical_stops.snapshot(stop_policy, stops, va.C["AIRPORTS"])
+    terms["technical_stop_policy"] = snapshot
+    if reference:
+        max_nm, max_cost = technical_stops.ceilings(stop_policy, reference["distance_nm"], reference["cost"])
+        if estimate["distance_nm"] > max_nm or estimate["cost"] > max_cost:
+            raise ValueError(QUOTE_CHANGED)
+        snapshot["reference"] = reference
     if len(legs) > 1:
         terms.update(legs=legs, leg_count=len(legs), max_legs=max_legs)
     return terms, tail, zone_policy, legs
@@ -549,6 +561,7 @@ def reposition_quote(reg, pid, destination=None):
         "key": uuid4().hex, "reg": reg, "requester": pid, "issued": now, "cautions": cautions,
         "revision": revision, "destination": target, "pilot_location": location,
         "fuel": {leg["from"]: leg["estimate"]["inputs"]["fuel_pricing"] for leg in legs},
+        "reference": terms["technical_stop_policy"].get("reference"),
         "itinerary": [terms["from"], *(leg["to"] for leg in legs)] if len(legs) > 1 else None,
     })}
 
@@ -557,6 +570,13 @@ def reposition(pid, reg, expected=None):
     token = expected.get("token") if isinstance(expected, dict) else expected
     try:
         quote = _quote_signer().loads(token)
+        if isinstance(expected, dict):
+            # Some older clients return the whole quote instead of just its token.
+            path = quote.get("itinerary") or []
+            if expected.keys() & {"itinerary", "stops", "fuel", "reference"}:
+                raise ValueError(QUOTE_CHANGED)
+            if "legs" in expected and [(item["from"], item["to"]) for item in expected["legs"]] != list(zip(path, path[1:])):
+                raise ValueError(QUOTE_CHANGED)
         if quote["reg"] != reg or quote["requester"] != pid:
             raise ValueError(QUOTE_CHANGED)
     except (BadData, TypeError, AttributeError, KeyError):
@@ -582,11 +602,19 @@ def reposition(pid, reg, expected=None):
             raise ValueError(QUOTE_CHANGED)
         path = quote.get("itinerary")
         try:
-            q, tail, policy, legs = reposition_terms(con, reg, pid, now, target, path or (), quote.get("fuel"))
+            q, tail, policy, legs = reposition_terms(
+                con, reg, pid, now, target, itinerary=path or (),
+                reference=quote.get("reference"), locked_fuel=quote.get("fuel"))
         except ValueError as exc:
             if str(exc) == QUOTE_CHANGED:
                 raise
             raise ValueError(f"{exc} {QUOTE_CHANGED}") from None
+        # Pre-#175 tokens lack even a null reference. They signed no stop policy.
+        # Only reproduce that schema where no intermediate policy decision applies.
+        if "reference" not in quote:
+            if path and q["technical_stop_policy"]["enabled"]:
+                raise ValueError(QUOTE_CHANGED)
+            del q["technical_stop_policy"]
         if (_reposition_revision(con, q, tail, policy) != quote["revision"]
                 or sorted({name for leg in legs for name in leg["cautions"]}) != sorted(quote["cautions"])):
             raise ValueError(QUOTE_CHANGED)
@@ -700,6 +728,8 @@ def shop_reposition_quote():
         body = request.json or {}
         if not isinstance(body, dict):
             raise ValueError("Enter an aircraft and destination.")
+        if body.keys() & {"itinerary", "legs", "technical_stop_policy", "stops", "airports", "fuel", "reference"}:
+            raise ValueError("Technical stops are selected by PAC.")
         destination = body.get("destination")
         if destination is not None:
             if not isinstance(destination, str) or not re.fullmatch(r"[A-Z0-9]{4}", destination.strip().upper()):
@@ -718,6 +748,8 @@ def shop_reposition():
         body = request.json or {}
         if not isinstance(body, dict):
             raise ValueError("Enter an aircraft and quote.")
+        if body.keys() & {"itinerary", "legs", "technical_stop_policy", "stops", "airports", "fuel", "reference"}:
+            raise ValueError(QUOTE_CHANGED)
         return jsonify(reposition(auth.current_id(), str(body.get("reg") or "").upper(), body.get("quote")))
     except FerryAuthorizationError as e:
         return _err(e, 403)

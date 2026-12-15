@@ -313,6 +313,49 @@ async function afterShop() {
   try { const r = await api("/api/profile"); S.profile = r.profile; renderPilot(); } catch (e) { /* not fatal */ }
   renderShop();
 }
+// Multi-leg quotes can be longer than a browser confirmation box, especially on phones.
+function reviewFerryItinerary(q) {
+  const policy = q.technical_stop_policy;
+  const kinds = {preferred: "Preferred", standard: "Standard", last_resort: "Last-resort"};
+  const reference = policy.reference;
+  const substituted = reference && q.legs.some((leg, i) => leg.to !== reference.itinerary[i + 1]);
+  const fallback = policy.stops.filter(s => s.classification === "last_resort").map(s => s.icao);
+  const dlg = document.createElement("dialog");
+  dlg.className = "shop-aircraft-picker ferry-review";
+  dlg.setAttribute("aria-labelledby", "ferryReviewTitle");
+  const legs = q.legs.map((leg, i) => {
+    const stop = policy.stops[i], e = leg.estimate;
+    return `<li><div><b>${esc(leg.from)} → ${esc(leg.to)}</b>
+      <span>${fmt(Math.round(e.distance_nm))} nm · ${hm(e.block_min)} block</span></div>
+      <div><span>${esc(fuelLabel(e.inputs.fuel_pricing))}</span><b>${money(e.costs.fuel,true)} fuel</b></div>
+      ${stop ? `<small>${esc(stop.name)} · ${kinds[stop.classification]} technical stop</small>` : ""}</li>`;
+  }).join("");
+  const estimate = q.estimate;
+  dlg.innerHTML = `<h2 id="ferryReviewTitle">Ferry ${esc(q.reg)} · ${esc(q.from)} → ${esc(q.to)}</h2>
+    <p>${esc(S.fleet[q.type]?.name || q.type)} · ${fmt(q.distance_nm)} nm · Technical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}</p>
+    ${fallback.length ? `<p class="ferry-alert">Warning: Last-resort stop at ${esc(fallback.join(", "))}. No normal itinerary was found within the current planning limits.</p>` : ""}
+    ${q.cautions.length ? `<p class="ferry-alert">Caution areas: ${esc(q.cautions.join(", "))}</p>` : ""}
+    <ol>${legs}</ol>
+    ${policy.enabled ? `<p>Preferred stop limits · ${policy.corridor_nm} nm corridor · up to ${policy.max_extra_distance_pct}% extra distance and ${policy.max_extra_cost_pct}% extra cost</p>` : ""}
+    ${substituted ? `<p>Preferred stop within company operating limits.<br>Reference · ${esc(reference.itinerary.join(" → "))} · ${fmt(Math.round(reference.distance_nm))} nm · ${money(reference.cost,true)}</p>` : ""}
+    <p>${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block · Predicted arrival: ${esc(q.arrival_status)}</p>
+    ${q.arrival_note ? `<p class="ferry-alert">${esc(q.arrival_note)}</p>` : ""}
+    <div class="ferry-total"><span>Estimated fuel · ${fmt(Math.round(estimate.fuel_used_lbs))} lb · rates locked per leg</span><b>${money(estimate.costs.fuel,true)}</b></div>
+    <div class="ferry-total"><span>Company operating cost</span><b>${money(estimate.cost,true)}</b></div>
+    <div class="ferry-total"><span>Regular wallet fee</span><b>${money(q.regular_cost,true)}</b></div>
+    ${q.use_pass ? `<p>One ferry pass will be used to save ${money(q.savings,true)} (25%).</p>` : ""}
+    <div class="ferry-total"><b>Final wallet charge</b><b>${money(q.cost,true)}</b></div>
+    <p>The aircraft moves immediately after confirmation.</p>
+    <form method="dialog"><button class="btn ghost" value="cancel" autofocus>Cancel</button>
+      <button class="btn" value="confirm">Confirm ferry</button></form>`;
+  document.body.append(dlg);
+  return new Promise(resolve => {
+    dlg.onclose = () => { dlg.remove(); resolve(dlg.returnValue === "confirm"); };
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  });
+}
+
 async function confirmReposition(preselect, after, destination) {
   const here = destination || S.shop?.location || S.me?.location?.icao;
   const list = (S.airframes || []).filter(a => a.status === "Available" && a.location !== here);
@@ -322,10 +365,9 @@ async function confirmReposition(preselect, after, destination) {
   try {
     const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase(), destination } });
     const estimate = q.estimate;
-    const routing = q.legs ? "\n" + q.legs.map((leg, index) =>
-      `${index + 1}. ${leg.from} → ${leg.to} · ${fmt(Math.round(leg.estimate.distance_nm))} nm · ${hm(leg.estimate.block_min)} block · ${fuelLabel(leg.estimate.inputs.fuel_pricing)} · ${money(leg.estimate.costs.fuel,true)} fuel`).join("\n")
-      + `\nTechnical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}\nPredicted arrival: ${q.arrival_status}` : "";
-    if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?${routing}\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\n${q.legs ? "Fuel rates locked per leg" : "Locked rate · " + fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
+    if (q.legs) {
+      if (!await reviewFerryItinerary(q)) return;
+    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
     const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: q.token } });
     toast(`${r.legs ? r.operation_id : r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
     try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }

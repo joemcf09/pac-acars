@@ -60,6 +60,7 @@ import fuel_pricing
 import fuel_admin
 import system_flights
 import ferry_routes
+import technical_stops
 import hoppie
 import hoppie_retention
 import staff_hoppie
@@ -195,6 +196,7 @@ DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username"
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
                     "auto_ferry_max_legs": ferry_routes.DEFAULT_LEGS,
+                    "technical_stop_policy": technical_stops.defaults(AIRPORTS),
                     "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "directional_cargo_demand": False, "require_release_signature": True,
                     "discord_webhook": "", "discord_departures": True, "discord_arrivals": True,
                     "mail_from": "", "mail_from_name": "Pagani Air Cargo", "mail_reply_to": "", "smtp_host": "", "smtp_port": 587,
@@ -338,6 +340,7 @@ def public_settings(st=None):
     st["staging"] = __import__("site_mode").staging()        # the test copy shows a banner and sends nothing out
     st.pop("fuel_economy", None)
     st.pop("fuel_variability", None)
+    st.pop("technical_stop_policy", None)
     for k in SECRET_SETTINGS:
         st.pop(k, None)
     return st
@@ -2070,6 +2073,11 @@ def save_settings():
             return jsonify(error=str(exc)), 400
     if "directional_cargo_demand" in airline and type(b["directional_cargo_demand"]) is not bool:
         return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
+    if "technical_stop_policy" in airline:
+        try:
+            b["technical_stop_policy"] = technical_stops.validate(b["technical_stop_policy"], AIRPORTS)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
     if "auto_ferry_enabled" in airline and type(b["auto_ferry_enabled"]) is not bool:
         return jsonify({"error": "Choose whether automatic repositioning is enabled."}), 400
     if "auto_ferry_max_legs" in airline:
@@ -2104,17 +2112,20 @@ def save_settings():
         con.execute("UPDATE pilots SET prefs=? WHERE id=?", (json.dumps(prefs), pid))
         if "simbrief_username" in b:      # SimBrief is per pilot, so it lives on the pilot's record
             con.execute("UPDATE pilots SET simbrief=? WHERE id=?", (clean_text(b["simbrief_username"], 60), pid))
-    if airline:
-        s = settings()
-        for k in airline:
-            if k in ("si_va_key", "discord_bot_token") and not str(b[k] or "").strip():
-                continue                      # a blank key box means "keep the saved key"
-            s[k] = str(b[k]).strip() if k in ("si_va_key", "si_coupon", "si_dispatcher_freq", "discord_bot_token", "discord_guild") else b[k]
-        save_json(SETTINGS_PATH, s)
-        if PROFILE_PATH.exists() and "pilot_id" in airline:
-            p = load_json(PROFILE_PATH, {})
-            p["pilot_id"] = s["pilot_id"]
-            save_json(PROFILE_PATH, p)
+        # Serialize atomic policy publication with Shop's BEGIN IMMEDIATE.
+        # A confirmation can see the previous settings or the new settings,
+        # but a Staff save cannot publish between its checks and commit.
+        if airline:
+            s = settings()
+            for k in airline:
+                if k in ("si_va_key", "discord_bot_token") and not str(b[k] or "").strip():
+                    continue                      # a blank key box means "keep the saved key"
+                s[k] = str(b[k]).strip() if k in ("si_va_key", "si_coupon", "si_dispatcher_freq", "discord_bot_token", "discord_guild") else b[k]
+            save_json(SETTINGS_PATH, s)
+            if PROFILE_PATH.exists() and "pilot_id" in airline:
+                p = load_json(PROFILE_PATH, {})
+                p["pilot_id"] = s["pilot_id"]
+                save_json(PROFILE_PATH, p)
     return jsonify(public_settings())
 
 
@@ -5346,6 +5357,11 @@ def staff_automated_operations():
     return jsonify({**listing, "enabled": rules["auto_ferry_enabled"], "cost_multiplier": rules["auto_ferry_cost_multiplier"],
                     "max_legs": rules["auto_ferry_max_legs"], "default_max_legs": ferry_routes.DEFAULT_LEGS,
                     "max_legs_limit": ferry_routes.MAX_LEGS,
+                    "technical_stop_policy": rules["technical_stop_policy"],
+                    "technical_stop_defaults": DEFAULT_SETTINGS["technical_stop_policy"],
+                    "airport_names": {code: AIRPORTS.get(code, {}).get("name", "Unknown airport")
+                                      for code in (rules["technical_stop_policy"]["airports"].keys()
+                                                   | DEFAULT_SETTINGS["technical_stop_policy"]["airports"].keys())},
                     "min_multiplier": system_flights.MIN_COST_MULTIPLIER, "max_multiplier": system_flights.MAX_COST_MULTIPLIER})
 
 

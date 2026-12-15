@@ -1132,6 +1132,118 @@ function staffSite() {
 }
 
 
+function technicalStopEditor(host, data) {
+  const labels = {preferred: "Preferred", standard: "Standard", last_resort: "Last resort", prohibited: "Prohibited"};
+  const options = selected => Object.entries(labels).map(([value, text]) =>
+    `<option value="${value}" ${selected === value ? "selected" : ""}>${text}</option>`).join("");
+  const names = data.airport_names;
+  host.innerHTML = `
+    <h2>Technical stop policy</h2>
+    <p class="muted">Applies only to intermediate stops on automatic ferries. Turning this off suspends all classifications, including prohibitions. PAC will use regular cost-based routing.</p>
+    <form id="afStopForm">
+      <div class="row">
+        <label><input type="checkbox" name="enabled"> Enable technical stop policy</label>
+        <label><input type="checkbox" name="allow_last_resort"> Allow last-resort airports</label>
+      </div>
+      <div class="row">
+        <label>Preferred corridor (NM) <input name="corridor_nm" type="number" min="0" max="1000" step="any" required style="width:90px"></label>
+        <label>Extra distance (%) <input name="max_extra_distance_pct" type="number" min="0" max="50" step="any" required style="width:80px"></label>
+        <label>Extra cost (%) <input name="max_extra_cost_pct" type="number" min="0" max="50" step="any" required style="width:80px"></label>
+      </div>
+      <p class="muted">PAC can replace a necessary stop near the route if the whole trip stays within both limits. Last-resort stops are considered only if the normal search finds no route.</p>
+      <div class="row">
+        <label>Airport ICAO <input name="icao" maxlength="4" size="6" autocomplete="off"></label>
+        <select name="kind" aria-label="New classification">${options("preferred")}</select>
+        <button type="button" class="btn small ghost" id="afAddStop">Add airport</button>
+      </div>
+      <div class="row" style="margin:12px 0">
+        <label>Find airport <input name="filter" type="search" placeholder="ICAO or name"></label>
+        <select name="show" aria-label="Filter classification"><option value="">All classifications</option>${options()}</select>
+      </div>
+      <div id="afStopRows" style="overflow:auto;max-height:320px"></div>
+      <p class="muted">Unlisted airports are Standard. Removing an entry returns it to Standard. Save to apply changes to new quotes.</p>
+      <div class="row">
+        <button type="submit" class="btn small">Save stop policy</button>
+        <button type="button" class="btn small ghost" id="afStopDefaults">Restore suggested stops and limits</button>
+        <span id="afStopMessage" aria-live="polite"></span>
+      </div>
+    </form>`;
+  const form = host.querySelector("form"), fields = form.elements;
+  const rows = host.querySelector("#afStopRows"), message = host.querySelector("#afStopMessage");
+  const flags = ["enabled", "allow_last_resort"], limits = ["corridor_nm", "max_extra_distance_pct", "max_extra_cost_pct"];
+  let airports;
+  function render() {
+    const query = fields.filter.value.trim().toLowerCase();
+    rows.innerHTML = Object.keys(airports).sort().filter(code =>
+      (!fields.show.value || fields.show.value === airports[code]) &&
+      (code + " " + names[code]).toLowerCase().includes(query)).map(code => `
+      <div class="row" style="padding:6px 0" data-code="${esc(code)}">
+        <span style="flex:1 1 260px"><b>${esc(code)}</b> · ${esc(names[code])}</span>
+        <select aria-label="Classification for ${esc(code)}">${options(airports[code])}</select>
+        <button type="button" class="btn small ghost" aria-label="Remove ${esc(code)}">Remove</button>
+      </div>`).join("") || '<p class="muted">No matching airports.</p>';
+  }
+  function load(policy) {
+    airports = {...policy.airports};
+    flags.forEach(key => fields[key].checked = policy[key]);
+    limits.forEach(key => fields[key].value = policy[key]);
+    fields.filter.value = fields.show.value = fields.icao.value = "";
+    render();
+  }
+  load(data.technical_stop_policy);
+  fields.filter.oninput = fields.show.onchange = render;
+  const dirty = () => { message.textContent = "Unsaved changes."; };
+  [...flags, ...limits].forEach(key => fields[key].oninput = dirty);
+  rows.onchange = e => {
+    airports[e.target.closest("[data-code]").dataset.code] = e.target.value;
+    dirty();
+    if (fields.show.value) render();
+  };
+  rows.onclick = e => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    delete airports[button.closest("[data-code]").dataset.code];
+    dirty();
+    render();
+  };
+  host.querySelector("#afAddStop").onclick = async e => {
+    const code = fields.icao.value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}$/.test(code)) { message.textContent = "Enter a four-character ICAO."; return; }
+    if (airports[code]) { message.textContent = code + " is already listed."; return; }
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await api("/api/airports/search?q=" + code);
+      const airport = result.find(a => a.icao === code);
+      if (!airport) { message.textContent = "Unknown airport " + code + "."; return; }
+      names[code] = airport.name;
+      airports[code] = fields.kind.value;
+      fields.icao.value = fields.show.value = "";
+      fields.filter.value = code;
+      render();
+      dirty();
+    } catch (error) { message.textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+  host.querySelector("#afStopDefaults").onclick = () => {
+    if (!confirm("Replace all technical stop classifications and limits with PAC's suggested defaults and enable the policy? Save to apply.")) return;
+    load(data.technical_stop_defaults);
+    dirty();
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const policy = {airports: Object.entries(airports).map(([icao, classification]) => ({icao, classification}))};
+    flags.forEach(key => policy[key] = fields[key].checked);
+    limits.forEach(key => policy[key] = fields[key].valueAsNumber);
+    e.submitter.disabled = true;
+    try {
+      await api("/api/settings", {method: "POST", body: {technical_stop_policy: policy}});
+      message.textContent = "Saved for future ferry quotes.";
+    } catch (error) { message.textContent = error.message; }
+    finally { e.submitter.disabled = false; }
+  };
+}
+
 async function staffAutomatedOperations() {
   const host = $("#staffBody");
   const path = "/api/staff/automated-operations";
@@ -1155,6 +1267,9 @@ async function staffAutomatedOperations() {
       </form>
       <p class="muted" id="afFactorHelp">Applies to the estimated costs of future ferries only. Default 1.00×. Range ${data.min_multiplier}–${data.max_multiplier}×. The pilot's wallet fee is calculated separately.</p>
       <p class="muted" id="afLegsHelp">Maximum flights per purchase. One allows direct ferries only. Default ${data.default_max_legs} legs, range 1–${data.max_legs_limit}.</p>
+    </section>
+    <section class="panel" style="padding:16px;margin-bottom:16px">
+      <div id="afStops"></div>
     </section>
     <section class="panel" style="padding:16px;margin-bottom:16px">
       <h2>Completed system flights</h2>
@@ -1181,6 +1296,7 @@ async function staffAutomatedOperations() {
       <div id="afMetricsBody" aria-live="polite"></div>
     </section>`;
   const byId = id => host.querySelector("#" + id);
+  technicalStopEditor(byId("afStops"), data);
   const policy = byId("afPolicy");
   const status = byId("afPolicyStatus");
   byId("afDefaults").onclick = () => {

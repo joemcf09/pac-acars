@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, timedelta
 from itertools import pairwise, permutations
+from math import asin, atan2, cos, radians, sin
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,19 +61,21 @@ def catalogue(airports):
     elapsed = time.perf_counter() - started
     assert len(results) == len(airports) > 6000 and all(r["price"] > 0 for r in results)
     assert all(
-        -15 <= r["persistent_pct"] <= 35 and -5 <= r["temporary_pct"] <= 5
+        -10 <= r["persistent_pct"] <= 20 and -5 <= r["temporary_pct"] <= 5
         for r in results
         if r["region"] != fuel.UNKNOWN
     )
     assert all(r["price"] == 3 and "algorithm" not in r for r in results if r["region"] == fuel.UNKNOWN)
     stats = fuel_admin.distribution(pr)
-    assert stats["minimum"] == min(r["price"] for r in results) >= pr.minimum() == 2.4
-    assert stats["maximum"] == max(r["price"] for r in results) <= 4.2
+    assert stats["minimum"] == min(r["price"] for r in results) >= pr.minimum() == 2.55
+    assert stats["maximum"] == max(r["price"] for r in results) <= 3.75
     assert stats["count"] == sum(r["count"] for r in stats["regions"]) == len(airports)
     print(f"Catalogue {len(results)} airports in {elapsed * 1000:.1f} ms")
     print(json.dumps(stats, sort_keys=True))
-    assert pr.at("KJFK")["price"] == 2.79113373
-    assert pr.at("KLAX")["price"] == 3.87806196
+    previous = prices(airports, policy(persistent_min=-15, persistent_max=35))
+    assert previous.at("KJFK")["price"] == 2.79113373 and previous.at("KLAX")["price"] == 3.87806196
+    assert pr.at("KJFK")["price"] == 2.86063467
+    assert pr.at("KLAX")["price"] == 3.48149049
     assert pr.at("ZZZZ")["price"] == 3
     assert pr.at("KJFK")["algorithm"] == "pac-airport-v1"
 
@@ -178,32 +181,126 @@ def precedence(airports):
     print("ok  Modes, stale and missing data, fixed rates, nonpositive results, validation and minimum")
 
 
-def exhaustive(A, airports, destination, settings, max_legs):
-    """Enumerate every simple itinerary, with no candidate ranking, heuristic or pruning by price.
-    Fixtures have ample maintenance time, no conflict restrictions and a direct leg beyond range.
+def corridor_nm(a, b, point, distance):
+    """Independent cross-track calculation from great-circle bearings."""
+
+    def bearing(p, q):
+        lat, end = radians(p["lat"]), radians(q["lat"])
+        lon = radians(q["lon"] - p["lon"])
+        return atan2(sin(lon) * cos(end), cos(lat) * sin(end) - sin(lat) * cos(end) * cos(lon))
+
+    radius = 3440.065
+    angle = distance(a, point) / radius
+    delta = bearing(a, point) - bearing(a, b)
+    along = radius * atan2(sin(angle) * cos(delta), cos(angle))
+    if 0 <= along <= distance(a, b):
+        return abs(radius * asin(sin(angle) * sin(delta)))
+    return min(distance(a, point), distance(b, point))
+
+
+def exhaustive(A, airports, destination, settings, max_legs, market):
+    """Enumerate all simple paths without planner helpers, search budgets or cost pruning.
+    The fixtures have ample maintenance time, unrestricted airspace and no eligible direct flight.
     """
     ac = A.FLEET["B738F"]
+    rules = settings["technical_stop_policy"]
+    classes = rules["airports"] if rules["enabled"] else {}
     eligible = [
-        c
-        for c, a in airports.items()
-        if c not in ("KCVG", destination) and a["rwy_ft"] >= ac["min_rwy_ft"] and a.get("fuel_available") is not False
+        code
+        for code, airport in airports.items()
+        if code not in ("KCVG", destination)
+        and airport["rwy_ft"] >= ac["min_rwy_ft"]
+        and airport.get("fuel_available") is not False
+        and classes.get(code) != "prohibited"
+        and (rules["allow_last_resort"] or classes.get(code) != "last_resort")
     ]
-    pricing = fuel.Pricing(settings, airports, MARKET, day=MONDAY)
-    feasible = []
+    pricing = fuel.Pricing(settings, airports, market, day=MONDAY)
+    assert pricing.minimum() <= min(pricing.at(code)["price"] for code in airports)
+
+    def distance(a, b):
+        return A.gc_distance_nm(a["lat"], a["lon"], b["lat"], b["lon"])
+
+    feasible = {}
     for n in range(max_legs):
         for stops in permutations(eligible, n):
             path = ("KCVG", *stops, destination)
-            cost = 0
+            cost = block = 0
+            distances = []
             for start, end in pairwise(path):
-                a, b = airports[start], airports[end]
-                nm = A.gc_distance_nm(a["lat"], a["lon"], b["lat"], b["lon"])
-                if nm * economics.PLANNED_ROUTE_FACTOR > ac["range_nm"]:
+                leg_nm = distance(airports[start], airports[end])
+                if leg_nm * economics.PLANNED_ROUTE_FACTOR > ac["range_nm"]:
                     break
-                cost += system_flights.estimate_reposition("B738F", ac, nm, settings, fuel=pricing.at(start))["cost"]
+                est = system_flights.estimate_reposition("B738F", ac, leg_nm, settings, fuel=pricing.at(start))
+                cost += est["cost"]
+                distances.append(leg_nm)
+                block += est["block_min"]
             else:
-                feasible.append((cost, path))
-    assert feasible
-    return min(feasible), len(feasible)
+                fallback = any(classes.get(code) == "last_resort" for code in stops)
+                feasible[path] = (fallback, cost, len(path), block, path, sum(distances))
+    ref = min(feasible.values())
+    path = ref[4]
+    alternatives = []
+    if not any(classes.get(code) == "preferred" for code in path[1:-1]):
+        for candidate, route in feasible.items():
+            if len(candidate) != len(path):
+                continue
+            changes = [i for i, code in enumerate(candidate) if code != path[i]]
+            if len(changes) != 1:
+                continue
+            i = changes[0]
+            if classes.get(candidate[i]) != "preferred":
+                continue
+            near = min(
+                corridor_nm(airports[path[j]], airports[path[j + 1]], airports[candidate[i]], distance)
+                for j in (i - 1, i)
+            )
+            if (
+                near <= rules["corridor_nm"] + 1e-4
+                and route[1] <= ref[1] + ref[1] * rules["max_extra_cost_pct"] / 100
+                and route[5] <= ref[5] + ref[5] * rules["max_extra_distance_pct"] / 100
+            ):
+                alternatives.append(route)
+    chosen = min(alternatives, default=ref)
+    return ref, chosen, len(feasible)
+
+
+def scenarios(codes, defaults):
+    # Retain the v1.1 unconstrained comparisons, then exercise the enabled stop catalogue.
+    standard = dict(defaults, airports={})
+    for seed in (None, "PAC", "west", "east", "custom", "CPX"):
+        p = policy(seed=seed or "PAC", persistent=bool(seed), temporary=bool(seed))
+        if seed == "custom":
+            p["airports"] = {codes[0]: {"fixed": 1.25}, codes[1]: {"adjustment": -1.2}}
+            p["regions"][fuel.NA] = {"multiplier": 1.1, "premium": 0.4}
+        if seed == "CPX":
+            p["variability"].update(persistent_min=-25, persistent_max=62.5)
+        yield seed or "neutral", p, standard, MARKET
+        yield f"catalogue-{seed or 'neutral'}", p, defaults, MARKET
+    choices = {
+        "KABQ": "preferred",
+        "KLBF": "prohibited",
+        "KSLC": "last_resort",
+        "CYQX": "preferred",
+        "EGFD": "prohibited",
+        "CYYT": "last_resort",
+        "KDEN": "standard",
+    }
+    preferred = dict(defaults, airports=choices)
+    yield "manual", fuel.defaults(), preferred, {}
+    yield "worldwide", dict(policy(), mode=fuel.MARKET, worldwide=0.5), preferred, MARKET
+    yield "persistent", policy(temporary=False), preferred, MARKET
+    yield "temporary", policy(persistent=False), preferred, MARKET
+    yield "missing", policy(), preferred, {}
+    yield "stale", policy(), preferred, dict(MARKET, freshness="stale", status="failed")
+    yield "positive", dict(policy(), airports={codes[0]: {"adjustment": 2.5}}), preferred, MARKET
+    yield "disabled", policy(), dict(preferred, enabled=False), MARKET
+    yield "strict-cost", policy(), dict(preferred, max_extra_cost_pct=0), MARKET
+    yield "strict-distance", policy(), dict(preferred, max_extra_distance_pct=0), MARKET
+    yield "narrow", policy(), dict(preferred, corridor_nm=1), MARKET
+    yield "no-fallback", policy(), dict(preferred, allow_last_resort=False), MARKET
+    fallback = {code: "last_resort" for code in codes}
+    fallback[codes[0]] = "prohibited"
+    yield "last-resort", policy(), dict(defaults, airports=fallback), MARKET
 
 
 def human_filing(A, staff):
@@ -270,46 +367,146 @@ def routes(A):
         ("KSFO", 1300, 3, "KDEN KOMA KICT KABQ KSLC KLAS KLBF KCOS KOKC KPHX"),
         ("EGLL", 2000, 4, "CYQX CYYR CYDF CYYT EINN EGFD EIDW EGPH EGPO BIKF"),
     ]
+    defaults = A.DEFAULT_SETTINGS["technical_stop_policy"]
+    stop_key = "technical_stop_policy"
+    assert stop_key not in A.public_settings()
+    assert set(fuel.variability_defaults().items()) == {
+        ("persistent", False),
+        ("temporary", False),
+        ("persistent_min", -10),
+        ("persistent_max", 20),
+        ("temporary_min", -5),
+        ("temporary_max", 5),
+        ("seed", "PAC"),
+        ("days", 7),
+    }
+
+    def stop_settings(stops):
+        rows = [{"icao": k, "classification": v} for k, v in stops["airports"].items()]
+        before = staff.get(url).json["policy"]
+        response = staff.post("/api/settings", json={stop_key: dict(stops, airports=rows)})
+        assert response.status_code == 200, response.json
+        assert staff.get(url).json["policy"] == before
+
+    def save_fuel(p):
+        before = A.settings()[stop_key]
+        saved = staff.post(
+            url, json=dict(request, policy=p, confirmed_seed=A.settings()["fuel_variability"]["seed"]), headers=headers
+        )
+        assert saved.status_code == 200, saved.json
+        assert A.settings()[stop_key] == before
+
     paths = set()
+    substitutions = comparisons = count_total = 0
     for destination, distance, max_legs, codes in networks:
         airports = {c: dict(A.AIRPORTS[c]) for c in ["KCVG", destination, *codes.split()]}
         airports[codes.split()[-1]]["fuel_available"] = False
         airports[codes.split()[-2]]["rwy_ft"] = 2000
         A.save_json(A.SETTINGS_PATH, dict(A.settings(), auto_ferry_max_legs=max_legs, conflict_zones_enabled=False))
         with patch.dict(va.C, AIRPORTS=airports), patch.dict(A.FLEET["B738F"], range_nm=distance):
-            for seed in (None, "PAC", "west", "east", "custom", "CPX"):
-                p = policy(seed=seed or "PAC", persistent=bool(seed), temporary=bool(seed))
-                if seed == "custom":
-                    p["airports"] = {codes.split()[0]: {"fixed": 1.25}, codes.split()[1]: {"adjustment": -1.2}}
-                    p["regions"][fuel.NA] = {"multiplier": 1.1, "premium": 0.4}
-                if seed == "CPX":
-                    p["variability"].update(persistent_min=-25, persistent_max=62.5)
-                old_seed = A.settings()["fuel_variability"]["seed"]
-                saved = staff.post(url, json=dict(request, policy=p, confirmed_seed=old_seed), headers=headers)
-                assert saved.status_code == 200, saved.json
+            for label, p, stops, market in scenarios(codes.split(), defaults):
+                stop_settings(stops)
+                save_fuel(p)
                 settings = A.settings()
-                (best, path), count = exhaustive(A, airports, destination, settings, max_legs)
-                q = staff.post("/api/shop/reposition/quote", json={"reg": "N738PC", "destination": destination})
-                assert q.status_code == 200, q.json
-                actual = (q.json["from"], *(leg["to"] for leg in q.json["legs"]))
-                assert q.json["estimate"]["cost"] == best and actual == path, (actual, path, best)
-                print(seed or "neutral", count, "eligible", "-".join(actual), best, q.json["estimate"]["costs"]["fuel"])
-                if seed in (None, "PAC", "west", "east"):
-                    paths.add(path)
-                if seed == "PAC":
-                    signed = q.json
-    assert len(paths) > len(networks)
-    changed = dict(request, policy=policy(seed="regenerated", days=2), confirmed_seed="CPX")
-    assert staff.post(url, json=changed, headers=headers).status_code == 200
+                ref, chosen, count = exhaustive(A, airports, destination, settings, max_legs, market)
+                with patch.object(fuel_market, "read", return_value=market) as read:
+                    q = staff.post("/api/shop/reposition/quote", json={"reg": "N738PC", "destination": destination})
+                    assert read.call_count == int(p["mode"] != fuel.MANUAL)
+                assert q.status_code == 200, q.json.get("error")
+                data = q.json
+                actual = (data["from"], *(leg["to"] for leg in data["legs"]))
+                assert (data["estimate"]["cost"], actual) == (chosen[1], chosen[4]), (label, actual, chosen)
+                snapshot = data[stop_key]
+                if stops["enabled"] and stops["airports"]:
+                    assert snapshot["reference"] == {
+                        "itinerary": list(ref[4]),
+                        "cost": ref[1],
+                        "distance_nm": ref[5],
+                    }, (label, snapshot["reference"], ref)
+                    assert [s["classification"] for s in snapshot["stops"]] == [
+                        stops["airports"].get(code, "standard") for code in actual[1:-1]
+                    ]
+                pricing = fuel.Pricing(settings, airports, market, day=MONDAY)
+                assert all(leg["estimate"]["inputs"]["fuel_pricing"] == pricing.at(leg["from"]) for leg in data["legs"])
+                print(
+                    "route",
+                    label,
+                    count,
+                    "-".join(ref[4]),
+                    ref[1],
+                    "-".join(actual),
+                    chosen[1],
+                    data["estimate"]["costs"]["fuel"],
+                )
+                substitutions += int(actual != ref[4])
+                comparisons += 1
+                count_total += count
+                if label in ("neutral", "PAC", "west", "east"):
+                    paths.add(actual)
+                if label == "catalogue-PAC":
+                    signed = data
+    assert len(paths) > len(networks) and substitutions > 0
+    print("Matched", comparisons, "cases,", count_total, "feasible paths,", substitutions, "preferred substitutions")
 
-    def pay():
-        return staff.post("/api/shop/reposition", json={"reg": "N738PC", "quote": signed["token"]})
+    def balances():
+        import company
 
-    with patch.object(fuel_market, "today", return_value=MONDAY + timedelta(days=7)):
+        with closing(A.db()) as con:
+            # The API rounds the balance to whole dollars. An odd expense on a
+            # half-dollar balance can move that display by one extra dollar.
+            finance = staff.get("/api/finance").json
+            payroll = con.execute(
+                "SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind IN ('profit_share','base_pay','role_stipend')"
+            ).fetchone()[0]
+            cash = finance["starting_capital"] + finance["totals"]["profit"] - payroll + company.ledger_total(con)
+            assert round(cash) == finance["cash"]
+            return (
+                va.balance("PAC0001", con),
+                cash,
+                con.execute("SELECT count(*) FROM system_flights").fetchone()[0],
+                con.execute("SELECT count(*) FROM system_flight_operations").fetchone()[0],
+                con.execute("SELECT count(*) FROM wallet").fetchone()[0],
+            )
+
+    def pay(token=signed["token"], **extra):
+        return staff.post("/api/shop/reposition", json={"reg": "N738PC", "quote": token, **extra})
+
+    before = balances()
+    assert pay().status_code == 400  # Last scenario changed the candidate catalogue.
+    stop_settings(defaults)
+    save_fuel(policy(seed="regenerated", days=2))
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE fuel_market SET benchmark=4")
+    assert pay(signed["token"] + "x").status_code == 400
+    assert pay(reference={}, fuel={}).status_code == 400
+    import shop
+
+    with patch.object(shop, "REPOSITION_QUOTE_SECONDS", 0):
+        assert pay().status_code == 400
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE airframes SET hours_since_check=11 WHERE reg='N738PC'")
+    assert pay().status_code == 400
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE airframes SET hours_since_check=10 WHERE reg='N738PC'")
+    assert balances() == before
+    with (
+        patch.object(fuel_market, "today", return_value=MONDAY + timedelta(days=7)),
+        patch.object(fuel_market, "read", side_effect=AssertionError("Confirmation must not refresh the signed costs")),
+    ):
         receipt = pay()
-    assert receipt.status_code == 200, receipt.json
+    assert receipt.status_code == 200, receipt.json.get("error")
     assert receipt.json["estimate"] == signed["estimate"]
+    assert receipt.json[stop_key] == signed[stop_key]
     assert [r["estimate"] for r in receipt.json["legs"]] == [r["estimate"] for r in signed["legs"]]
+    after = balances()
+    assert after == (
+        before[0] - signed["cost"],
+        before[1] - signed["estimate"]["cost"],
+        len(signed["legs"]),
+        1,
+        before[4] + 1,
+    ), (before, after, signed["cost"], signed["estimate"]["cost"])
+    print("Settled", signed["estimate"]["cost"], "company,", signed["cost"], "wallet")
 
     def history():
         with closing(A.db()) as con:
@@ -322,7 +519,7 @@ def routes(A):
         assert snapshot == leg["estimate"]["inputs"]["fuel_pricing"]
         assert snapshot["period_start"] == "2026-12-14" and snapshot["algorithm"] == fuel.ALGORITHM
     assert staff.post(url, json=dict(request, confirmed_seed="regenerated"), headers=headers).status_code == 200
-    assert pay().json == receipt.json and history() == original
+    assert pay().json == receipt.json and history() == original and balances() == after
     with closing(A.db()) as con:
         row = con.execute("SELECT detail FROM pireps WHERE pilot_id='PAC0001'").fetchone()
         assert json.loads(row[0])["economics"] == filed

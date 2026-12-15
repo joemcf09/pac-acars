@@ -43,8 +43,8 @@ EPOCH = date(1970, 1, 5)  # First Monday of 1970, 00:00 UTC.
 def variability_defaults():
     return {
         "persistent": False,
-        "persistent_min": -15,
-        "persistent_max": 35,
+        "persistent_min": -10,
+        "persistent_max": 20,
         "temporary": False,
         "temporary_min": -5,
         "temporary_max": 5,
