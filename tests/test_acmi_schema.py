@@ -1,6 +1,6 @@
 """Offline ACMI foundation checks. Run with python tests/test_acmi_schema.py."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
@@ -18,6 +18,15 @@ import va
 
 TABLES = {"acmi_customers", "acmi_contracts", "acmi_contract_terms", "acmi_tiers",
           "acmi_routes", "acmi_tier_routes", "acmi_history"}
+
+
+@contextmanager
+def rejected(error):
+    try:
+        yield
+    except error:
+        return
+    raise AssertionError(f"Expected {error.__name__}")
 
 
 def tables(con):
@@ -117,8 +126,9 @@ def configuration(app, con):
                  eligible_types=["A306F"], cost_policy={"fuel": "customer"}, routes=[route], current_tier=2,
                  tiers=[tier, higher])
 
-    def validate(data):
-        acmi.validate_contract(con, data, fleet=app.FLEET, airports=app.AIRPORTS)
+    def validate(data, **overrides):
+        acmi.validate_contract(con, data, fleet=app.FLEET, airports=app.AIRPORTS,
+                               settings={**app.settings(), **overrides})
 
     writes = con.total_changes
     validate(terms)
@@ -131,20 +141,37 @@ def configuration(app, con):
                dict(eligible_types=["UNKNOWN"]), dict(cost_policy={"fuel": "unknown"}), dict(approved_aircraft_count=3),
                dict(routes=[route, route]), dict(routes=[dict(route, destination="EDDP")]), dict(routes=[]),
                dict(current_tier=0), dict(current_tier=True), dict(current_tier=3), dict(tiers=[]), dict(tiers=[tier, tier])]
-    for change in (dict(ordinal=3), dict(rate_cents=899999), dict(rate_cents=1050001), dict(rate_cents=950000.5),
-                   dict(target_minutes=-1), dict(target_minutes=0.5), dict(routes=[]), dict(routes=[link, link])):
+    for rate in (899999, 1050001, -1, 0, True, 950000.5, 950000.0, "950000", None):
+        invalid.append(dict(tiers=[tier, dict(higher, rate_cents=rate)]))
+    for change in (dict(ordinal=3), dict(target_minutes=-1), dict(target_minutes=0.5),
+                   dict(routes=[]), dict(routes=[link, link])):
         invalid.append(dict(tiers=[tier, dict(higher, **change)]))
     for change in (dict(frequency=0), dict(frequency=True), dict(operating_days=128), dict(route_id="missing"),
                    dict(start_minute=60, end_minute=60), dict(end_minute=1441)):
         invalid.append(dict(tiers=[tier, dict(higher, routes=[dict(link, **change)])]))
     for change in invalid:
-        try:
+        with rejected(ValueError):
             validate(dict(terms, **change))
-        except ValueError:
-            continue
-        raise AssertionError(change)
+
+    assert acmi.rate_limits({}) == acmi.rate_limits(app.settings()) == (900000, 1050000)
+    for key in ("acmi_min_rate_cents", "acmi_max_rate_cents"):
+        for value in (None, True, False, "900000", 900000.0, 900000.5, 0, -1, 2**63, [], {}):
+            with rejected(ValueError):
+                acmi.rate_limits({key: value})
+    with rejected(ValueError):
+        validate(terms, acmi_min_rate_cents=950000, acmi_max_rate_cents=949999)
+    alternative = dict(acmi_min_rate_cents=1100000, acmi_max_rate_cents=1200000)
+    revised = dict(terms, tiers=[dict(tier, rate_cents=1100000), dict(higher, rate_cents=1200000)])
+    for version in (1, 2):
+        dates = dict(version=version, effective_at=terms["starts_at"] + version - 1)
+        validate(dict(revised, **dates), **alternative)
+        with rejected(ValueError):
+            validate(dict(terms, **dates), **alternative)
+        with rejected(ValueError):
+            validate(dict(revised, **dates), acmi_max_rate_cents=1199999)
+    validate(dict(terms, tiers=[tier], current_tier=1), acmi_max_rate_cents=900000)
     assert con.total_changes == writes
-    print(f"ok  read-only validation, both rate endpoints and {len(invalid)} invalid configurations")
+    print(f"ok  rate settings, new and amended terms, both endpoints and {len(invalid)} invalid proposals")
 
 
 def constraints(con):
@@ -177,7 +204,8 @@ def constraints(con):
     tier = "INSERT INTO acmi_tiers VALUES "
     for data in ("('c',3,1,'Base',600,900000)", "('other',1,1,'Base',600,900000)",
                  "('c',1,0,'Base',600,900000)", "('c',1,1,'Base',1.5,900000)",
-                 "('c',1,1,'Base',600,900000.5)", "('c',1,1,'Base',600,899999)"):
+                 "('c',1,1,'Base',600,900000.5)", "('c',1,1,'Base',600,0)", "('c',1,1,'Base',600,-1)",
+                 "('c',1,1,'Base',600,'wrong')", "('c',1,1,'Base',600,NULL)"):
         reject(tier + data)
     con.execute(tier + "('c',1,1,'Base',600,900000),('c',1,2,'Plus',800,950000),('c',2,1,'New',700,1050000)")
     reject(tier + "('c',1,1,'Duplicate',600,900000)")
@@ -221,16 +249,153 @@ def constraints(con):
     print("ok  keys, cross-contract references, immutable versions, history and repeated migration")
 
 
+def records(con):
+    return {t: sorted(tuple(r) for r in con.execute(f"SELECT * FROM {t}")) for t in TABLES}
+
+
+def draft(con, key, rate=900000):
+    con.execute("""INSERT INTO acmi_contracts(id,customer_id,name,starts_at,ends_at,base)
+                   VALUES (?,'customer','Test',100,200,'EDDP')""", (key,))
+    con.execute("""INSERT INTO acmi_contract_terms(contract_id,version,effective_at,eligible_types,cost_policy)
+                   VALUES (?,1,100,'["A306F"]','{}')""", (key,))
+    con.execute("INSERT INTO acmi_tiers VALUES (?,1,1,'Base',600,?)", (key, rate))
+    con.execute("INSERT INTO acmi_routes VALUES (?,'east','EDDP','EPWA','EX1',90,NULL)", (key,))
+    con.execute("INSERT INTO acmi_tier_routes VALUES (?,1,1,'east',1,31,0,1440)", (key,))
+    con.execute("UPDATE acmi_contracts SET current_version=1,current_tier=1 WHERE id=?", (key,))
+    con.execute("""INSERT INTO acmi_history(id,contract_id,action,actor,reason)
+                   VALUES (?,?,'created','staff','fixture')""", (key, key))
+
+
+def deletion(con):
+    before = records(con)
+    con.execute("""INSERT INTO acmi_contracts(id,customer_id,name,starts_at,ends_at,base)
+                   VALUES ('empty','customer','Test',100,200,'EDDP')""")
+    acmi.delete_draft(con, "empty")
+    with rejected(ValueError):
+        acmi.delete_draft(con, "empty")
+    assert records(con) == before
+
+    draft(con, "discard")
+    full = records(con)
+    # FAIL deliberately leaves earlier statements in the trigger in place
+    # unless the helper rolls them back without losing the caller's changes.
+    con.execute("""CREATE TEMP TRIGGER fail_cleanup BEFORE DELETE ON acmi_history
+                   BEGIN SELECT RAISE(FAIL,'injected'); END""")
+    with rejected(sqlite3.IntegrityError):
+        acmi.delete_draft(con, "discard")
+    assert con.in_transaction and records(con) == full
+    con.execute("DROP TRIGGER temp.fail_cleanup")
+    acmi.delete_draft(con, "discard")
+    assert con.in_transaction and records(con) == before
+
+    draft(con, "keep")
+    for status in ("awarded", "positioning", "active", "suspended", "draining", "completed", "terminated"):
+        con.execute("UPDATE acmi_contracts SET status=? WHERE id='keep'", (status,))
+        established = records(con)
+        with rejected(ValueError):
+            acmi.delete_draft(con, "keep")
+        for sql in ("DELETE FROM acmi_contracts WHERE id='keep'",
+                    "UPDATE acmi_contracts SET status='draft' WHERE id='keep'",
+                    "UPDATE acmi_contracts SET status='draft',current_tier=NULL,current_version=NULL WHERE id='keep'",
+                    """INSERT OR REPLACE INTO acmi_contracts(id,customer_id,name,starts_at,ends_at,base)
+                       VALUES ('keep','customer','Replacement',100,200,'EDDP')""",
+                    "DELETE FROM acmi_history WHERE contract_id='keep'",
+                    "DELETE FROM acmi_contract_terms WHERE contract_id='keep'",
+                    "UPDATE acmi_tiers SET rate_cents=1100000 WHERE contract_id='keep'"):
+            with rejected(sqlite3.IntegrityError):
+                con.execute(sql)
+        assert records(con) == established
+    # A direct delete gets the same cleanup, including all versions of c.
+    con.execute("DELETE FROM acmi_contracts WHERE id='c'")
+    for table in TABLES - {"acmi_contracts", "acmi_customers"}:
+        assert not con.execute(f"SELECT 1 FROM {table} WHERE contract_id='c'").fetchone()
+    assert not con.execute("PRAGMA foreign_key_check").fetchall()
+    assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    print("ok  complete draft cleanup, injected rollback, unrelated rows and every established status protected")
+
+
+def rate_change(app, con):
+    before = records(con)
+    schema = con.execute("PRAGMA schema_version").fetchone()[0]
+    with patch.object(app, "load_json", return_value={"acmi_min_rate_cents": 1100000, "acmi_max_rate_cents": 1200000}):
+        assert acmi.rate_limits(app.settings()) == (1100000, 1200000)
+        acmi.migrate(con)
+        assert records(con) == before
+        draft(con, "new", 1200000)
+    assert acmi.rate_limits(app.settings()) == (900000, 1050000)
+    acmi.migrate(con)
+    assert con.execute("SELECT rate_cents FROM acmi_tiers WHERE contract_id='new'").fetchone()[0] == 1200000
+    assert con.execute("PRAGMA schema_version").fetchone()[0] == schema
+    acmi.delete_draft(con, "new")
+    assert records(con) == before
+    print("ok  changing the hourly range preserves old rates without schema changes")
+
+
+def development_upgrade(mode):
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute(f"PRAGMA foreign_keys={mode}")
+        con.execute("BEGIN IMMEDIATE")
+        acmi.migrate(con)
+        # Reproduce the original constraint and blanket retention triggers in
+        # an empty synthetic logbook, without depending on Git at test time.
+        con.execute("DROP TABLE acmi_tiers")
+        con.execute("""CREATE TABLE acmi_tiers (
+            contract_id TEXT NOT NULL, version INTEGER NOT NULL, ordinal INTEGER NOT NULL,
+            name TEXT NOT NULL, target_minutes INTEGER NOT NULL,
+            rate_cents INTEGER NOT NULL CHECK(typeof(rate_cents)='integer'
+                AND rate_cents BETWEEN 900000 AND 1050000),
+            PRIMARY KEY(contract_id,version,ordinal),
+            FOREIGN KEY(contract_id,version) REFERENCES acmi_contract_terms(contract_id,version)
+        ) WITHOUT ROWID""")
+        con.execute("DROP TRIGGER acmi_no_return_to_draft")
+        con.execute("DROP TRIGGER acmi_discard_draft")
+        for table in TABLES - {"acmi_customers"}:
+            con.execute(f"DROP TRIGGER IF EXISTS {table}_retain")
+            con.execute(f"""CREATE TRIGGER {table}_retain BEFORE DELETE ON {table}
+                            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END""")
+        con.execute("INSERT INTO acmi_customers(id,code,name) VALUES ('customer','EX','Example Express')")
+        draft(con, "old")
+        draft(con, "discard")
+        con.execute("UPDATE acmi_contracts SET status='awarded' WHERE id='old'")
+        con.commit()
+        before = records(con)
+        con.execute("BEGIN IMMEDIATE")
+        acmi.migrate(con)
+        con.rollback()
+        assert records(con) == before
+        with rejected(sqlite3.IntegrityError):
+            con.execute("DELETE FROM acmi_contracts WHERE id='discard'")
+        con.rollback()
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            acmi.migrate(con)
+            acmi.migrate(con)
+            assert con.execute("PRAGMA defer_foreign_keys").fetchone()[0] == 0
+        assert records(con) == before
+        assert con.execute("PRAGMA foreign_keys").fetchone()[0] == (mode == "ON")
+        acmi.delete_draft(con, "discard")
+        with rejected(sqlite3.IntegrityError):
+            con.execute("UPDATE acmi_contracts SET status='draft' WHERE id='old'")
+        with rejected(sqlite3.IntegrityError):
+            con.execute("DELETE FROM acmi_contracts WHERE id='old'")
+        draft(con, "wider", 1250000)
+        assert not con.execute("PRAGMA foreign_key_check").fetchall()
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        print(f"ok  pre-review schema upgrade, rollback and retained terms with foreign_keys={mode}")
+
+
 def exercise(app):
     assert app.DEFAULT_SETTINGS["acmi_enabled"] is False and not acmi.enabled(app.settings())
     for value in ("true", 1, False, None, "false"):
         assert not acmi.enabled({"acmi_enabled": value})
     assert not acmi.enabled({}) and acmi.enabled({"acmi_enabled": True})
-    assert "acmi_enabled" not in app.public_settings({"acmi_enabled": True})
-    with app.app.test_request_context("/api/settings", method="POST", json={"acmi_enabled": True}):
+    private = dict(acmi_enabled=True, acmi_min_rate_cents=1, acmi_max_rate_cents=2)
+    assert private.keys().isdisjoint(app.public_settings(private))
+    with app.app.test_request_context("/api/settings", method="POST", json=private):
         with patch("auth.is_staff", return_value=True):
-            assert "acmi_enabled" not in app.save_settings().get_json()
+            assert private.keys().isdisjoint(app.save_settings().get_json())
     assert not acmi.enabled(app.settings())
+    assert acmi.rate_limits(app.settings()) == (900000, 1050000)
     with closing(app.db()) as con:
         empty(con)
         assert con.execute("SELECT name FROM pilots WHERE id='PAC0001'").fetchone()[0] == app.DEFAULT_PROFILE["name"]
@@ -238,6 +403,7 @@ def exercise(app):
     fresh_start(app)
     migration(app, app.DATA / "existing.db")
     for mode in ("OFF", "ON"):
+        development_upgrade(mode)
         with closing(sqlite3.connect(":memory:")) as con:
             con.execute(f"PRAGMA foreign_keys={mode}")
             con.execute("BEGIN IMMEDIATE")
@@ -245,6 +411,8 @@ def exercise(app):
             empty(con)
             configuration(app, con)
             constraints(con)
+            deletion(con)
+            rate_change(app, con)
             con.rollback()
             assert not tables(con)
 

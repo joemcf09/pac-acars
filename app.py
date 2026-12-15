@@ -189,7 +189,7 @@ apply_divisions()
 DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username": "", "simbrief_userid": "",
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
-                    "acmi_enabled": False,
+                    **acmi.DEFAULT_SETTINGS,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -327,7 +327,8 @@ def pilot_settings(st=None, pid=None):
 def public_settings(st=None):
     """Settings as the browser sees them: passwords and webhook addresses are secrets, so only whether they're set."""
     st = pilot_settings(st)
-    st.pop("acmi_enabled", None)  # Internal configuration only.
+    for key in acmi.DEFAULT_SETTINGS:  # Internal configuration only.
+        st.pop(key, None)
     st["discord_enabled"] = bool(st.get("discord_webhook"))
     st["mail_ready"] = mailer.config_ready(st)
     st["si_ready"] = bool(st.get("si_enabled") and (st.get("si_va_key") or "").strip())
@@ -1965,7 +1966,7 @@ def bootstrap():
 
 
 STAFF_ONLY_SETTINGS = ("discord_webhook", "discord_departures", "discord_arrivals",  # changed through their own staff pages only
-                       "acmi_enabled",
+                       *acmi.DEFAULT_SETTINGS,
                        "mail_from", "mail_from_name", "mail_reply_to", "smtp_host", "smtp_port", "smtp_security",
                        "smtp_user", "smtp_pass", "mail_auto_welcome", "mail_auto_decline")
 

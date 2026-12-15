@@ -6,10 +6,14 @@ the terms. Selecting (current_version, current_tier) seals that version.
 """
 import re
 
-MIN_RATE_CENTS = 900_000
-MAX_RATE_CENTS = 1_050_000
+DEFAULT_SETTINGS = {
+    "acmi_enabled": False,
+    "acmi_min_rate_cents": 900_000,
+    "acmi_max_rate_cents": 1_050_000,
+}
 MAX_TIMESTAMP = 253402300799  # last second of year 9999 UTC
 STATUSES = ("draft", "awarded", "positioning", "active", "suspended", "draining", "completed", "terminated")
+_DEPENDENTS = ("tier_routes", "tiers", "routes", "contract_terms", "history")
 
 
 def enabled(settings):
@@ -52,16 +56,7 @@ def migrate(con):
         PRIMARY KEY(contract_id,version),
         UNIQUE(contract_id,effective_at)
     ) WITHOUT ROWID""")
-    con.execute(f"""CREATE TABLE IF NOT EXISTS acmi_tiers (
-        contract_id TEXT NOT NULL, version INTEGER NOT NULL,
-        ordinal INTEGER NOT NULL CHECK(typeof(ordinal)='integer' AND ordinal > 0),
-        name TEXT NOT NULL CHECK(length(trim(name)) > 0),
-        target_minutes INTEGER NOT NULL CHECK(typeof(target_minutes)='integer' AND target_minutes > 0),
-        rate_cents INTEGER NOT NULL CHECK(typeof(rate_cents)='integer'
-            AND rate_cents BETWEEN {MIN_RATE_CENTS} AND {MAX_RATE_CENTS}),
-        PRIMARY KEY(contract_id,version,ordinal),
-        FOREIGN KEY(contract_id,version) REFERENCES acmi_contract_terms(contract_id,version)
-    ) WITHOUT ROWID""")
+    _migrate_tiers(con)
     con.execute("""CREATE TABLE IF NOT EXISTS acmi_routes (
         contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),
         route_id TEXT NOT NULL CHECK(length(trim(route_id)) > 0),
@@ -99,6 +94,37 @@ def migrate(con):
     _integrity(con)
 
 
+def _migrate_tiers(con):
+    # Only pre-review development logbooks have the original commercial CHECK.
+    # SQLite cannot remove it in place. Keep the same table name for both
+    # inbound references, and restore sealed tiers before installing triggers.
+    legacy = con.execute("""SELECT 1 FROM sqlite_master WHERE type='table' AND name='acmi_tiers'
+                            AND sql LIKE '%rate_cents BETWEEN%'""").fetchone()
+    if legacy:
+        if not con.in_transaction:
+            raise RuntimeError("Upgrade the original ACMI schema inside database preparation")
+        deferred = con.execute("PRAGMA defer_foreign_keys").fetchone()[0]
+        con.execute("PRAGMA defer_foreign_keys=ON")
+        con.execute("CREATE TEMP TABLE acmi_old_tiers AS SELECT * FROM acmi_tiers")
+        con.execute("DROP TABLE acmi_tiers")
+        for table in ("contracts", *_DEPENDENTS):
+            con.execute(f"DROP TRIGGER IF EXISTS acmi_{table}_retain")
+    con.execute("""CREATE TABLE IF NOT EXISTS acmi_tiers (
+        contract_id TEXT NOT NULL, version INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL CHECK(typeof(ordinal)='integer' AND ordinal > 0),
+        name TEXT NOT NULL CHECK(length(trim(name)) > 0),
+        target_minutes INTEGER NOT NULL CHECK(typeof(target_minutes)='integer' AND target_minutes > 0),
+        rate_cents INTEGER NOT NULL CHECK(typeof(rate_cents)='integer' AND rate_cents > 0),
+        PRIMARY KEY(contract_id,version,ordinal),
+        FOREIGN KEY(contract_id,version) REFERENCES acmi_contract_terms(contract_id,version)
+    ) WITHOUT ROWID""")
+    if legacy:
+        con.execute("INSERT INTO acmi_tiers SELECT * FROM temp.acmi_old_tiers")
+        con.execute("DROP TABLE temp.acmi_old_tiers")
+        if not deferred:
+            con.execute("PRAGMA defer_foreign_keys=OFF")
+
+
 def _integrity(con):
     # PAC connections do not enable foreign_keys. Enforce these references
     # locally without changing delete/update behaviour on unrelated tables.
@@ -112,8 +138,6 @@ def _integrity(con):
         "tier_routes": "contract_id=NEW.contract_id AND version=NEW.version AND ordinal=NEW.ordinal AND route_id=NEW.route_id",
     }
     for table in (*identities, "contract_terms"):
-        con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_{table}_retain BEFORE DELETE ON acmi_{table}
-            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END""")
         fields = {"customers": " OF id,code", "contracts": " OF id,customer_id"}.get(table, "")
         con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_{table}_immutable BEFORE UPDATE{fields} ON acmi_{table}
             BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END""")
@@ -121,6 +145,24 @@ def _integrity(con):
         con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_{table}_duplicate BEFORE INSERT ON acmi_{table}
             WHEN EXISTS (SELECT 1 FROM acmi_{table} WHERE {match})
             BEGIN SELECT RAISE(ABORT,'Duplicate ACMI identity'); END""")
+
+    con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_customers_retain BEFORE DELETE ON acmi_customers
+        BEGIN SELECT RAISE(ABORT,'Retain ACMI customers'); END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_no_return_to_draft BEFORE UPDATE OF status ON acmi_contracts
+        WHEN OLD.status <> 'draft' AND NEW.status = 'draft'
+        BEGIN SELECT RAISE(ABORT,'Cannot return an established contract to draft'); END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_contracts_retain BEFORE DELETE ON acmi_contracts
+        WHEN OLD.status <> 'draft'
+        BEGIN SELECT RAISE(ABORT,'Only draft contracts can be deleted'); END""")
+    # Delete dependents only after the draft parent is gone, in the same SQL
+    # statement. Even draft history cannot be edited or removed separately.
+    for table in _DEPENDENTS:
+        con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_{table}_retain BEFORE DELETE ON acmi_{table}
+            WHEN EXISTS (SELECT 1 FROM acmi_contracts WHERE id=OLD.contract_id)
+            BEGIN SELECT RAISE(ABORT,'Retain ACMI records'); END""")
+    cleanup = "\n".join(f"DELETE FROM acmi_{table} WHERE contract_id=OLD.id;" for table in _DEPENDENTS)
+    con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_discard_draft AFTER DELETE ON acmi_contracts
+        BEGIN {cleanup} END""")
 
     con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_contract_parent BEFORE INSERT ON acmi_contracts
         WHEN NEW.current_version IS NOT NULL OR NOT EXISTS (SELECT 1 FROM acmi_customers WHERE id=NEW.customer_id)
@@ -160,6 +202,25 @@ def _integrity(con):
             BEGIN SELECT RAISE(ABORT,'Create a new terms version'); END""")
 
 
+def delete_draft(con, contract_id):
+    """Discard a never-awarded draft with its configuration and draft-only history.
+
+    A savepoint also rolls back partial trigger work on SQLite RAISE(FAIL).
+    An enclosing transaction, if present, remains owned by the caller.
+    """
+    con.execute("SAVEPOINT acmi_delete_draft")
+    try:
+        deleted = con.execute("DELETE FROM acmi_contracts WHERE id=? AND status='draft'", (contract_id,))
+        if deleted.rowcount != 1:
+            raise ValueError("No such draft contract")
+    except BaseException:
+        if con.in_transaction:  # A SQLite transaction rollback also removes the savepoint.
+            con.execute("ROLLBACK TO acmi_delete_draft")
+            con.execute("RELEASE acmi_delete_draft")
+        raise
+    con.execute("RELEASE acmi_delete_draft")
+
+
 def _text(row, key):
     value = row.get(key)
     if not isinstance(value, str) or not value.strip() or value != value.strip():
@@ -180,10 +241,21 @@ def _rows(row, key):
     return values
 
 
-def validate_contract(con, terms, *, fleet, airports):
+def rate_limits(settings):
+    """Validate PAC's current rate policy for new and amended terms only."""
+    if not isinstance(settings, dict):
+        raise ValueError("Expected ACMI rate settings")
+    low, high = "acmi_min_rate_cents", "acmi_max_rate_cents"
+    minimum = _whole(settings.get(low, DEFAULT_SETTINGS[low]), low)
+    maximum = _whole(settings.get(high, DEFAULT_SETTINGS[high]), high, minimum)
+    return minimum, maximum
+
+
+def validate_contract(con, terms, *, fleet, airports, settings):
     """Check a complete proposed configuration without writing to the logbook.
 
-    Supply PAC's fleet and airport mappings. Each tier's routes are entitlements
+    Supply PAC's fleet, airport mappings and current server settings. Validate
+    only proposed versions, never reprice stored terms. Tier routes are entitlements
     referencing the top-level route definitions by route_id. Rates are US cents
     per block hour and targets are monthly block minutes.
     """
@@ -234,13 +306,14 @@ def validate_contract(con, terms, *, fleet, airports):
             _text(route, "payload_profile")
         _whole(route.get("planned_minutes"), "planned_minutes")
 
+    minimum, maximum = rate_limits(settings)
     tiers = _rows(terms, "tiers")
     _whole(terms.get("current_tier"), "current_tier", 1, len(tiers))
     for ordinal, tier in enumerate(tiers, 1):
         _whole(tier.get("ordinal"), "ordinal", ordinal, ordinal)
         _text(tier, "name")
         _whole(tier.get("target_minutes"), "target_minutes")
-        _whole(tier.get("rate_cents"), "rate_cents", MIN_RATE_CENTS, MAX_RATE_CENTS)
+        _whole(tier.get("rate_cents"), "rate_cents", minimum, maximum)
         entitled = set()
         for item in _rows(tier, "routes"):
             route_id = _text(item, "route_id")
