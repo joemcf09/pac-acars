@@ -115,11 +115,11 @@ def detail_record(row):
     return flight
 
 
-def estimate_reposition(code, airframe_type, distance_nm, settings):
+def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None):
     """Estimate a zero-payload flight with PAC's existing performance and cost model."""
     import economics
 
-    fuel_price = float(settings.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE)
+    fuel_price = fuel["price"] if fuel else float(settings.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE)
     multiplier = float(settings.get("auto_ferry_cost_multiplier", 1))
     block_min = economics.planned_block(airframe_type, distance_nm)
     airborne_min = block_min - economics.PLANNED_BLOCK_ALLOWANCE_MIN
@@ -129,6 +129,8 @@ def estimate_reposition(code, airframe_type, distance_nm, settings):
     costs = {k: round(v * multiplier) for k, v in lines.items()}
     inputs = {k: airframe_type.get(k) for k in ("cruise_ktas", "fuel_burn_pph", "range_nm", "min_rwy_ft", "mtow_lbs",
                                                "maint_per_bh", "ownership_per_bh", "max_payload_lbs", "division")}
+    if fuel:
+        inputs["fuel_pricing"] = fuel
     inputs.update(fuel_usd_per_gal=fuel_price, cost_multiplier=multiplier,
                   block_allowance_min=economics.PLANNED_BLOCK_ALLOWANCE_MIN,
                   routing_factor=economics.PLANNED_ROUTE_FACTOR, navigation_distance="great_circle")

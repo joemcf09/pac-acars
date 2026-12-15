@@ -20,6 +20,7 @@ import conflict_zones
 import heavy_check
 import economics
 import ferry_routes
+import fuel_pricing
 import system_flights
 
 import va
@@ -346,7 +347,7 @@ def _ferry_destination(con, pid, requested):
     return requested or location, location
 
 
-def reposition_terms(con, reg, pid, now, destination, itinerary=None):
+def reposition_terms(con, reg, pid, now, destination, itinerary=None, locked_fuel=None):
     rules = va.C["settings"]()
     if not rules.get("shop_enabled", True):
         raise ValueError("The PAC shop is closed at the moment.")
@@ -390,11 +391,23 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None):
 
     zone_policy = {key: rules.get(key) for key in ("conflict_zones_enabled", "conflict_zone_overrides")}
 
+    pricing = fuel_pricing.context(rules, va.C["AIRPORTS"], _db) if itinerary is None else None
+
+    @lru_cache(maxsize=None)
+    def station_price(code):
+        if pricing:
+            return pricing.at(code)
+        if locked_fuel is None:  # Prior-release quote: reproduce its manual inputs and revision exactly.
+            return None
+        if code not in locked_fuel:
+            raise ValueError(QUOTE_CHANGED)
+        return locked_fuel[code]
+
     def leg(a, b, check_airspace=True):
         nm = airport_distance(a, b)
         if nm * economics.PLANNED_ROUTE_FACTOR > ac["range_nm"]:
             raise ValueError(f"This route exceeds the modeled single-leg range of the {tail['type']}.")
-        estimate = system_flights.estimate_reposition(tail["type"], ac, nm, rules)
+        estimate = system_flights.estimate_reposition(tail["type"], ac, nm, rules, fuel=station_price(a["icao"]))
         return {"from": a["icao"], "to": b["icao"], "estimate": estimate,
                 "cautions": ferry_cautions(a, b, zone_policy) if check_airspace else []}
 
@@ -463,9 +476,11 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None):
                         and not conflict_zones.restricted_airport(a["icao"], zone_policy))
             distance_limit = ac["range_nm"] / economics.PLANNED_ROUTE_FACTOR
 
+            minimum = {"price": pricing.minimum()}
+
             @lru_cache(maxsize=None)
             def cost_to_go(nm):
-                return system_flights.estimate_reposition(tail["type"], ac, nm, rules)["cost"]
+                return system_flights.estimate_reposition(tail["type"], ac, nm, rules, fuel=minimum)["cost"]
 
             if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
                 raise ValueError("Ferry route planning is busy. Request a new quote in a moment.") from None
@@ -533,6 +548,7 @@ def reposition_quote(reg, pid, destination=None):
     return {**terms, "cautions": cautions, "token": _quote_signer().dumps({
         "key": uuid4().hex, "reg": reg, "requester": pid, "issued": now, "cautions": cautions,
         "revision": revision, "destination": target, "pilot_location": location,
+        "fuel": {leg["from"]: leg["estimate"]["inputs"]["fuel_pricing"] for leg in legs},
         "itinerary": [terms["from"], *(leg["to"] for leg in legs)] if len(legs) > 1 else None,
     })}
 
@@ -566,7 +582,7 @@ def reposition(pid, reg, expected=None):
             raise ValueError(QUOTE_CHANGED)
         path = quote.get("itinerary")
         try:
-            q, tail, policy, legs = reposition_terms(con, reg, pid, now, target, path or ())
+            q, tail, policy, legs = reposition_terms(con, reg, pid, now, target, path or (), quote.get("fuel"))
         except ValueError as exc:
             if str(exc) == QUOTE_CHANGED:
                 raise

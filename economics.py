@@ -9,8 +9,9 @@ from __future__ import annotations
 import math
 
 import volume
+import fuel_pricing
 
-DEFAULT_FUEL_PRICE = 2.85        # USD per US gallon of Jet-A
+DEFAULT_FUEL_PRICE = fuel_pricing.DEFAULT_FUEL_PRICE
 DEFAULT_CHARTER_RESERVATION_FACTOR = 0.95
 DEFAULT_START_CAPITAL = 100_000_000
 LB_PER_GAL = 6.7
@@ -109,7 +110,7 @@ def freight_terms(mission, code, fleet, settings, distance_nm, *, wet_lease=Fals
     if (mission.get("charter") or {}).get("dedicated_aircraft") is True:
         factor = float(settings.get("charter_reservation_factor", DEFAULT_CHARTER_RESERVATION_FACTOR))
         block = round(planned_block(ac, distance_nm))
-        fuel_price = float(settings.get("fuel_price_gal") or DEFAULT_FUEL_PRICE)
+        fuel_price = fuel_pricing.departure(settings, mission)["price"]
         aircraft_cost = sum(cost_lines(code, ac, distance_nm, block, planned_fuel(ac, block), 0, fuel_price).values())
         floor = aircraft_cost * factor
         if not math.isfinite(floor) or floor < 0:
@@ -194,7 +195,7 @@ def contract(mission, fleet, settings, distance_nm):
 
 
 def _legacy_contract(mission, fleet, settings, distance_nm):
-    fuel_price = float(settings.get("fuel_price_gal") or DEFAULT_FUEL_PRICE)
+    fuel_price = fuel_pricing.departure(settings, mission)["price"]
     payload = mission.get("payload_lbs") or 0
     live = {k: v for k, v in fleet.items() if not v.get("retired")}
     cands = [c for c in mission.get("aircraft", []) if c in live]
@@ -231,11 +232,12 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
     m = booking["mission"]
     code = booking["aircraft"]
     ac = fleet.get(code, {})
-    fuel_price = float(settings.get("fuel_price_gal") or DEFAULT_FUEL_PRICE)
     if m.get("contract"):
         fee = crew_fee(code, ac, p.get("block_min") or 0)
         return _result(fee, {}, [f"Crew contract for {m['operator']['name']}: they pay for the aircraft, fuel and fees. PAC earns a crew placement fee."],
                        0, {"contract_price": fee, "priced_on": code})
+    snapshot = fuel_pricing.departure(settings, m, p.get("dep"))
+    fuel_price = snapshot["price"]
     ferry = m.get("category") == "Ferry"
     delivered = 0 if ferry else (p.get("payload_lbs") or 0)
     wanted = m.get("payload_lbs") or delivered or 1
@@ -284,6 +286,7 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
     import insurance
     insurance.apply(costs, wide, notes)          # repairs above the deductible go to the insurer
     return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_price": fuel_price,
+                                                "fuel_pricing": snapshot,
                                                 "distance_nm": round(distance_nm), **extra})
 
 
@@ -300,7 +303,8 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
         fee = crew_fee(code, ac, blk)
         return _result(fee, {}, [f"Crew contract for {mission['operator']['name']}: they pay for the aircraft, fuel and fees."], 0,
                        {"contract_price": fee, "priced_on": code, "block_min": blk})
-    fuel_price = float(settings.get("fuel_price_gal") or DEFAULT_FUEL_PRICE)
+    snapshot = fuel_pricing.departure(settings, mission)
+    fuel_price = snapshot["price"]
     ferry = mission.get("category") == "Ferry"
     wanted = mission.get("payload_lbs") or 0
     carried = 0 if ferry else min(payload_lbs if payload_lbs is not None else wanted, ac.get("max_payload_lbs", wanted), wanted or 10 ** 9)
@@ -324,4 +328,5 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
     kg = carried / volume.LB_PER_KG
     costs = cost_lines(code, ac, distance_nm, block, fuel, kg, fuel_price)
     return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_lbs": round(fuel),
+                                               "fuel_pricing": snapshot,
                                                "block_min": block, "payload_lbs": round(carried), **extra})
