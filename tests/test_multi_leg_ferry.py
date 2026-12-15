@@ -118,9 +118,13 @@ def exercise(A):
         assert client.post("/api/settings", json={"auto_ferry_max_legs":1}).status_code == 200
         assert "single-leg" in quote().json["error"]
         assert client.post("/api/settings", json={"auto_ferry_max_legs":2}).status_code == 200
+        # Run the full rollback and financial reconciliation on a costlier preferred route.
+        policy = dict(A.settings()["technical_stop_policy"], airports=[{"icao": "KABQ", "classification": "preferred"}])
+        assert client.post("/api/settings", json={"technical_stop_policy": policy}).status_code == 200
         response = quote()
         assert response.status_code == 200, response.json
         q = response.json
+        assert q["estimate"]["cost"] > q["technical_stop_policy"]["reference"]["cost"]
         assert q["leg_count"] == 2 and q["from"] == "KCVG" and q["to"] == "KSFO"
         assert q["legs"][0]["to"] == q["legs"][1]["from"]
         assert quote().json["legs"] == q["legs"]
@@ -160,6 +164,10 @@ def exercise(A):
         receipt = a.json
         assert confirm(client, q).json == receipt
 
+    defaults = A.DEFAULT_SETTINGS["technical_stop_policy"]
+    policy = dict(defaults, airports=[{"icao": k, "classification": v} for k, v in defaults["airports"].items()])
+    assert client.post("/api/settings", json={"technical_stop_policy": policy}).status_code == 200
+    assert confirm(client, q).json == receipt
     after = state()
     assert after[0][:2] == ("KSFO", 10)
     assert abs(after[0][2] - before[0][2] - q["estimate"]["flight_min"] / 60) < 1e-9
