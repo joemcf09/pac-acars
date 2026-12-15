@@ -41,6 +41,11 @@ There are two repositories (GitHub owner `joemcf09`):
 - Never delete or overwrite data without asking.
 - Branch from `main` for every change. Never commit straight to `main`.
 
+For new website display labels that repeat an identity field already covered by
+[the display identity contract](docs/display-identity.md), use that boundary and test PAC fallback.
+Keep literal PAC defaults in the shipped shell. Leave operational identifiers and staff-owned copy
+with their existing owners. Review any new display slot separately.
+
 ## 3. Workflow for a change (pac-acars)
 
 ```bash

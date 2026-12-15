@@ -8,6 +8,7 @@ browser is the interface. Everything the airline knows lives in `data/`.
 | File | What it does |
 |---|---|
 | `app.py` | Flask app: loads data files, serves pages and the core API (bookings, ACARS tracking, PIREPs, logbook, weather, finance, dispatch, fleet admin, backups). Builds each PIREP from the flight recorder. |
+| `display_identity.py` | Optional read-only [website display labels](docs/display-identity.md). The existing PAC shell supplies all defaults. |
 | `auth.py` | Sign-in: passwords (salted hashes), sessions, one-time links for new pilots and resets, keys for PAC ACARS, and the gatekeeper that sorts every request into public, members and staff. |
 | `va.py` | The virtual-airline layer (a Flask blueprint): pilots, ranks, careers, awards, events, tours and rotations, airframes, review queue, staff tools, pay and wallet, jumpseats, urgent requests, the job board and partner crew requests, news and NOTAMs, the gallery, ACARS dispatch messages and maintenance. |
 | `tests/flightgen.py`, `tests/test_flights.py` | Scripted realistic flights on real runway geometry, run through the real tracker, scoring, analysis, economics, pay, dispatch messages and maintenance. |

@@ -19,6 +19,7 @@ import sqlite3
 import time
 import hmac
 import hashlib
+from io import BytesIO
 from html import escape as html_escape
 import urllib.error
 import urllib.parse
@@ -67,6 +68,7 @@ import conflict_zones  # noqa: E402  (restricted and caution airspace)
 BASE = Path(__file__).parent
 RESOURCE_DATA = BASE / "data"
 DATA = Path(os.environ.get("PAC_DATA_DIR") or RESOURCE_DATA).expanduser().resolve()
+DISPLAY_IDENTITY_PATH = DATA / "display_identity.json"
 DB_PATH = DATA / "logbook.db"
 SETTINGS_PATH = DATA / "settings.json"
 BOOKING_PATH = DATA / "booking.json"
@@ -1817,9 +1819,25 @@ def api_error(e):
     return msg, 500
 
 
+# Keep the optional renderer off the normal PAC startup path.
+_display_page = None
+if os.path.lexists(DISPLAY_IDENTITY_PATH):
+    import display_identity
+
+    _display_page = display_identity.load_page(DISPLAY_IDENTITY_PATH, Path(app.static_folder))
+
+
 @app.get("/")
 def index():
+    if _display_page is not None:
+        return send_file(BytesIO(_display_page.body), download_name="index.html", mimetype="text/html",
+                         etag=_display_page.etag, conditional=True)
     return send_from_directory(app.static_folder, "index.html")
+
+
+if _display_page is not None:
+    # Only an opted-in installation needs to override Flask's existing static file handler.
+    app.add_url_rule("/static/index.html", view_func=index)
 
 
 @app.get("/static/app.js")
