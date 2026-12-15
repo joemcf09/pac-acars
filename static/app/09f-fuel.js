@@ -1,4 +1,4 @@
-/* Staff > Settings. Prices and previews always come from the saved server policy. */
+/* Staff > Settings. Preview drafts on the server. Lookups always use saved prices. */
 async function staffFuel() {
   const pane = $("#staffBody"), path = "/api/staff/fuel";
   pane.innerHTML = '<div id="fuelDesk">Loading fuel prices…</div>';
@@ -15,8 +15,13 @@ async function staffFuel() {
   function render(d, message = "") {
     if (!host.isConnected) return;
     data = d;
-    const p = d.policy, m = d.market, manual = p.mode === "manual";
+    const p = d.policy, v = p.variability, m = d.market, manual = p.mode === "manual";
     const warning = m.freshness !== "fresh" || m.status === "failed";
+    const bounds = (kind, title, hint) => `<div class="fuel-bounds">
+      <div><label><input form="fuelPolicy" type="checkbox" id="fuel-${kind}" ${v[kind] ? "checked" : ""}> ${title}</label>
+        <p>${hint}</p></div>
+      ${["min","max"].map(k => input(`fuel-${kind}-${k}`, k === "min" ? "Minimum %" : "Maximum %",
+        v[`${kind}_${k}`], -100, 100)).join("")}</div>`;
     host.innerHTML = `<div class="fuel-title"><h2>Fuel economy</h2><span class="muted">USD per US gallon</span></div>
       <div class="two-col">
         <section class="panel">
@@ -43,6 +48,30 @@ async function staffFuel() {
         </section>
       </div>
       <div role="status" aria-live="polite">${esc(message)}</div>
+      <section class="panel fuel-local">
+        <div class="fuel-title"><h2>Airport variability</h2><span class="muted">Regional mode only</span></div>
+        <p>PAC adds the two percentages and applies them to the regional rate before any airport adjustment. Fixed prices stay fixed. All rates are simulated.</p>
+        <div class="two-col">
+          <div id="fuelOptions">
+            ${bounds("persistent", "Persistent airport variance", "Each airport keeps its own percentage until you change the seed or bounds.")}
+            ${bounds("temporary", "Temporary fluctuations", "Each airport gets a new percentage at the start of each UTC period.")}
+            <div class="fuel-seed">
+              <div class="field"><label for="fuelSeed">Simulation seed</label><input id="fuelSeed" form="fuelPolicy"
+                maxlength="64" required value="${esc(v.seed)}"></div>
+              ${input("fuelDays","Period (UTC days)",v.days,1,365)}
+            </div>
+            <div class="row"><button class="btn small ghost" id="fuelRegenerate">Regenerate characteristics</button>
+              <button class="btn small ghost" id="fuelCPX">Use CPX bounds</button></div>
+            <p>The CPX example sets persistent bounds to −25% and +62.5%. It approximates the outer limits only. PAC uses a different distribution. Save to apply.</p>
+            <button class="btn small" form="fuelPolicy" type="submit">Save settings</button>
+          </div>
+          <div class="fuel-preview">
+            <div class="fuel-title"><h3>Catalogue preview</h3><button class="btn small ghost" id="fuelPreview">Preview price distribution</button></div>
+            <p>Check the current form across all PAC airports without saving. Prices use the cached benchmark and your selected mode.</p>
+            <div id="fuelDistribution" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
       <div class="two-col">
         <section class="panel">
           <h2>Regional pricing</h2>
@@ -77,25 +106,68 @@ async function staffFuel() {
         </div>
       </div>`;
     $("#fuelMode").value = p.mode;
+    const form = $("#fuelPolicy");
+    host.querySelectorAll("#fuelOptions input[type=number]").forEach(field => field.setAttribute("form", form.id));
+    $("#fuelDays").step = "1";
     const save = async (policy, manualPrice = d.manual) => {
+      const body = { policy, manual: manualPrice };
+      if (policy.variability.seed !== v.seed) {
+        if (!confirm(`Change the simulation seed from ${v.seed} to ${policy.variability.seed}? This regenerates airport characteristics for future pricing. Signed quotes and settled flights keep their rates.`)) return;
+        body.confirmed_seed = v.seed;
+      }
       try {
-        const saved = await post("", { policy, manual: manualPrice });
+        const saved = await post("", body);
         S.settings.fuel_price_gal = saved.manual;
         render(saved, "Settings saved.");
       } catch (e) { status(e.message); toast(e.message); }
     };
-    const form = $("#fuelPolicy");
-    let dirty = false;
-    host.oninput = e => { if (e.target.form === form) dirty = true; };
-    form.onsubmit = e => {
-      e.preventDefault();
+    let revision = 0;
+    const changed = () => {
+      revision++;
+      $("#fuelDistribution").textContent = "Settings changed. Preview again to update prices.";
+    };
+    host.oninput = e => { if (e.target.form === form) changed(); };
+    const draft = () => {
       const regions = {};
       d.regions.forEach(({region}, i) => {
         regions[region] = { multiplier: $(`#fuel-${i}-multiplier`).valueAsNumber, premium: $(`#fuel-${i}-premium`).valueAsNumber };
       });
-      save({ ...p, mode: $("#fuelMode").value, worldwide: $("#fuelWorld").valueAsNumber, regions }, $("#fuelManual").valueAsNumber);
+      const variability = { seed: $("#fuelSeed").value, days: $("#fuelDays").valueAsNumber };
+      for (const kind of ["persistent", "temporary"]) {
+        variability[kind] = $(`#fuel-${kind}`).checked;
+        for (const k of ["min", "max"]) variability[`${kind}_${k}`] = $(`#fuel-${kind}-${k}`).valueAsNumber;
+      }
+      return { ...p, mode: $("#fuelMode").value, worldwide: $("#fuelWorld").valueAsNumber, regions, variability };
     };
-    const clean = () => { if (dirty) toast("Save the pricing policy first."); return !dirty; };
+    form.onsubmit = e => { e.preventDefault(); save(draft(), $("#fuelManual").valueAsNumber); };
+    $("#fuelCPX").onclick = () => {
+      $("#fuel-persistent-min").value = -25;
+      $("#fuel-persistent-max").value = 62.5;
+      changed();
+    };
+    $("#fuelRegenerate").onclick = () => {
+      $("#fuelSeed").value = Array.from(crypto.getRandomValues(new Uint8Array(8)), n => n.toString(16).padStart(2,"0")).join("");
+      changed();
+      $("#fuelDistribution").textContent = "New seed proposed. Preview the rates, then save and confirm to regenerate.";
+    };
+    $("#fuelPreview").onclick = async e => {
+      if (!form.reportValidity()) return;
+      const out = $("#fuelDistribution"), current = revision, button = e.currentTarget;
+      button.disabled = true;
+      try {
+        const stats = await post("/preview", { policy: draft(), manual: $("#fuelManual").valueAsNumber });
+        if (revision !== current) return;
+        out.innerHTML = `<b>${fmt(stats.count)} airports</b> · ${stats.period_start ? "UTC period from " + esc(stats.period_start) : "No active fluctuation period"}
+          ${stats.fallbacks ? `<p class="tag amber">${fmt(stats.fallbacks)} airports on fallback pricing</p>` : ""}
+          <div class="fuel-stats">${[["Minimum","minimum"],["Maximum","maximum"],["Mean","mean"],["Median","median"],["Std. dev.","stddev"]]
+            .map(([name,key]) => `<span>${name}<b>${usd(stats[key])}</b></span>`).join("")}</div>
+          <table><thead><tr><th>Region</th><th>Lowest</th><th>Highest</th></tr></thead><tbody>
+            ${stats.regions.map(r => `<tr><td>${esc(r.name)}</td>${[r.low,r.high].map(([price,code]) =>
+              `<td>${esc(code)} ${usd(price)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      } catch (err) { out.textContent = err.message; }
+      finally { button.disabled = false; }
+    };
+    const clean = () => { if (revision) toast("Save the pricing policy first."); return !revision; };
     $("#airportRule").onsubmit = e => {
       e.preventDefault();
       if (!clean()) return;
@@ -120,7 +192,9 @@ async function staffFuel() {
       const out = $("#fuelResult");
       try {
         const v = await api(path + "?icao=" + encodeURIComponent($("#fuelCode").value));
-        out.textContent = [v.region, fuelLabel(v), v.multiplier != null ? `Benchmark × ${v.multiplier} + ${v.premium} premium · airport adjustment ${v.adjustment}` : ""].filter(Boolean).join(" · ");
+        out.textContent = [v.region, fuelLabel(v), v.multiplier != null ? `Benchmark × ${v.multiplier} + ${v.premium} premium` : "",
+          v.algorithm ? `Persistent ${v.persistent_pct}% · temporary ${v.temporary_pct}%${v.period_start ? " from " + v.period_start + " UTC" : ""}` : "",
+          v.adjustment != null ? `Airport adjustment ${v.adjustment}` : ""].filter(Boolean).join(" · ");
       } catch (e) { out.textContent = e.message; }
     };
     $("#fuelRefresh").onclick = async e => {
@@ -137,7 +211,7 @@ async function staffFuel() {
       try {
         const current = await api(path);
         if (current.market.status === "refreshing") setTimeout(poll, 1000);
-        else if (dirty) status("Refresh complete. Save your edits to see updated prices.");
+        else if (revision) status("Refresh complete. Save your edits to see updated prices.");
         else render(current, "Refresh complete.");
       } catch (e) { status(e.message); }
     }
