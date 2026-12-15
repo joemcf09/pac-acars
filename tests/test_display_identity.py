@@ -117,3 +117,42 @@ def test_unavailable_resources(tmp_path):
         path.unlink()
     path.mkdir()
     assert resolve(tmp_path, ROOT / "static") is None
+
+
+def test_projection_and_drift(tmp_path):
+    from display_identity import load_page
+
+    static = tmp_path / "static"
+    static.mkdir()
+    for image in ("pac-logo.png", "pac-wordmark-white.png", "pac-wordmark-red.png", "favicon.png", "pac-share.jpg"):
+        shutil.copy2(ROOT / "static" / image, static)
+    path = tmp_path / "display_identity.json"
+    index = static / "index.html"
+    index.write_bytes(SHELL)
+    path.write_bytes(manifest())
+    page = load_page(tmp_path, static)
+    name = b"Fixture &quot;\xc3\x89lan&quot; &amp; Partners"
+    expected = SHELL.replace(b"Pagani Air Cargo \xc2\xb7 Virtual Cargo Airline for MSFS &amp; X-Plane",
+                             "A &amp; B&#x27;s flights · 試験".encode())
+    for attr in (b'content', b'aria-label', b'alt'):
+        old = attr + b'="Pagani Air Cargo' + (b' home' if attr == b'aria-label' else b'') + b'"'
+        assert expected.count(old) == 1
+        expected = expected.replace(old, old.replace(b"Pagani Air Cargo", name))
+    expected = expected.replace(b'"name":"Pagani Air Cargo"', r'"name":"Fixture \"Élan\" \u0026 Partners"'.encode())
+    assert page.body == expected
+    assert json.loads(re.search(rb'ld\+json">(.*?)</script>', page.body)[1])["name"] == json.loads(manifest())["displayName"]
+    assert load_page(tmp_path, static) == page
+    for change in ({"revision": 8}, {"displayName": "A different fixture"}):
+        path.write_bytes(manifest(**change))
+        assert load_page(tmp_path, static).etag != page.etag
+    path.write_bytes(manifest())
+    index.write_bytes(SHELL + b"\n")
+    assert load_page(tmp_path, static).etag != page.etag
+    for line in SHELL.splitlines(keepends=True):
+        if line.lstrip().startswith((b'<title>', b'<meta property="og:site_name"', b'<script type="application/ld+json"', b'<a class="brand"')):
+            for changed in (b"", line * 2, line.replace(b"Pagani Air Cargo", b"unexpected")):
+                index.write_bytes(SHELL.replace(line, changed))
+                assert load_page(tmp_path, static) is None
+    index.write_bytes(SHELL)
+    (static / "pac-wordmark-white.png").unlink()
+    assert load_page(tmp_path, static) is None

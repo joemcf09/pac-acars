@@ -19,6 +19,7 @@ import sqlite3
 import time
 import hmac
 import hashlib
+from io import BytesIO
 from html import escape as html_escape
 import urllib.error
 import urllib.parse
@@ -33,6 +34,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 from sim_sources import Telemetry, gc_distance_nm
 from tracker import FlightRecorder, PHASES, zulu, expected_engines
+import display_identity
 import flight_timing
 import volume
 import va
@@ -1817,9 +1819,20 @@ def api_error(e):
     return msg, 500
 
 
+_display_page = display_identity.load_page(DATA, Path(app.static_folder))
+
+
 @app.get("/")
 def index():
+    if _display_page is not None:
+        return send_file(BytesIO(_display_page.body), download_name="index.html", mimetype="text/html",
+                         etag=_display_page.etag, conditional=True)
     return send_from_directory(app.static_folder, "index.html")
+
+
+if _display_page is not None:
+    # Only an opted-in installation needs to override Flask's existing static file handler.
+    app.add_url_rule("/static/index.html", view_func=index)
 
 
 @app.get("/static/app.js")

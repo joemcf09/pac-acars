@@ -1,5 +1,7 @@
 """Optional, installation-owned website labels. The unmodified static shell is the PAC default."""
 from dataclasses import dataclass
+from hashlib import sha256
+from html import escape
 import json
 import logging
 from pathlib import Path
@@ -73,4 +75,55 @@ def resolve(data: Path, static: Path):
         return identity
     except (ValueError, OSError, RecursionError):
         logging.getLogger(__name__).warning("Display identity unavailable. Using the bundled PAC page.")
+        return None
+
+
+def _render(source: str, identity: Identity) -> bytes:
+    """Replace only reviewed, unambiguous fragments. Preserve all surrounding source bytes."""
+    title = "<title>Pagani Air Cargo · Virtual Cargo Airline for MSFS &amp; X-Plane</title>"
+    site = '<meta property="og:site_name" content="Pagani Air Cargo">'
+    brand = ('<a class="brand" href="#home" aria-label="Pagani Air Cargo home" '
+             'style="color:inherit;text-decoration:none"><img src="/static/pac-wordmark-white.png" '
+             'alt="Pagani Air Cargo"><span>Flight Operations</span></a>')
+    for pattern, slot in ((r"<title\b", title), (r"<meta\b[^>]*og:site_name", site),
+                          (r"""<a\b[^>]*class\s*=\s*["']brand["']""", brand)):
+        if len(re.findall(pattern, source, re.I)) != 1 or source.count(slot) != 1:
+            raise ValueError("ambiguous shell slot")
+
+    if len(re.findall(r"<script\b[^>]*application/ld\+json", source, re.I)) != 1:
+        raise ValueError("ambiguous structured data")
+    match = re.search(r'<script type="application/ld\+json">([^<]+)</script>', source)
+    if not match:
+        raise ValueError("unexpected structured data")
+    org = json.loads(match[1], object_pairs_hook=_unique)
+    if not isinstance(org, dict) or org.get("@type") != "Organization" or org.get("name") != "Pagani Air Cargo":
+        raise ValueError("unexpected organization")
+    org["name"] = identity.name
+    encoded = json.dumps(org, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    encoded = encoded.replace("&", r"\u0026").replace("<", r"\u003c").replace(">", r"\u003e")
+    page = source[:match.start(1)] + encoded + source[match.end(1):]
+    name = escape(identity.name)
+    page = page.replace(title, f"<title>{escape(identity.title)}</title>", 1)
+    page = page.replace(site, f'<meta property="og:site_name" content="{name}">', 1)
+    return page.replace(brand, brand.replace("Pagani Air Cargo", name), 1).encode("utf-8")
+
+
+@dataclass(frozen=True)
+class Page:
+    body: bytes
+    etag: str
+
+
+def load_page(data: Path, static: Path):
+    """One immutable snapshot per worker. Never read a viewer's preferences or session."""
+    identity = resolve(data, static)
+    if identity is None:
+        return None
+    try:
+        source = (static / "index.html").read_bytes()
+        body = _render(source.decode("utf-8"), identity)
+        key = sha256(source + str(identity.revision).encode() + body).hexdigest()
+        return Page(body, key)
+    except (ValueError, OSError, RecursionError):
+        logging.getLogger(__name__).warning("Incompatible display identity shell. Using the bundled PAC page.")
         return None
