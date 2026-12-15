@@ -88,6 +88,48 @@ def exercise(app, url):
         expect(pane.get_by_role("spinbutton", name="Company cost multiplier")).to_have_value("1")
         assert pane.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
 
+        editor = pane.locator("#afStops")
+        search = editor.get_by_label("Find airport")
+        search.fill("Anchorage")
+        expect(editor.get_by_label("Classification for PANC")).to_have_value("preferred")
+        expect(editor.get_by_label("Classification for PADK")).to_have_count(0)
+        search.fill("")
+        editor.get_by_label("Filter classification").select_option("last_resort")
+        expect(editor.get_by_label("Classification for PANC")).to_have_count(0)
+        editor.get_by_label("Classification for PADK").select_option("prohibited")
+        editor.get_by_label("Filter classification").select_option("prohibited")
+        expect(editor.get_by_label("Classification for PADK")).to_have_value("prohibited")
+        editor.get_by_label("Remove PADK").click()
+        expect(editor.get_by_label("Classification for PADK")).to_have_count(0)
+        save = editor.get_by_role("button", name="Save stop policy")
+        corridor = editor.get_by_label("Preferred corridor")
+        corridor.fill("1001")
+        save.click()
+        assert not corridor.evaluate("el => el.validity.valid")
+        corridor.fill("200")
+        save.click()
+        expect(editor.locator("#afStopMessage")).to_contain_text("Saved")
+        assert "PADK" not in app.settings()["technical_stop_policy"]["airports"]
+        restore = editor.get_by_role("button", name="Restore suggested")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        restore.click()
+        expect(corridor).to_have_value("200")
+        page.once("dialog", accept)
+        restore.click()
+        expect(corridor).to_have_value("300")
+        expect(editor.get_by_label("Classification for PADK")).to_have_value("last_resort")
+        assert app.settings()["technical_stop_policy"]["corridor_nm"] == 200
+        assert editor.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        editor.get_by_label("Airport ICAO").fill("ZZZZ")
+        editor.get_by_role("button", name="Add airport").click()
+        expect(editor.locator("#afStopMessage")).to_contain_text("Unknown airport")
+        editor.get_by_label("Airport ICAO").fill("kabq")
+        editor.get_by_role("button", name="Add airport").click()
+        expect(editor.get_by_label("Classification for KABQ")).to_have_value("preferred")
+        save.click()
+        expect(editor.locator("#afStopMessage")).to_contain_text("Saved")
+        assert app.settings()["technical_stop_policy"]["airports"]["PADK"] == "last_resort"
+
         page.set_viewport_size({"width": 1366, "height": 900})
         pane.get_by_role("spinbutton", name="Maximum ferry legs").fill("2")
         pane.get_by_role("button", name="Save", exact=True).click()
@@ -103,6 +145,7 @@ def exercise(app, url):
             with page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
                 picker.get_by_role("button", name="Review delivery quote").click()
             assert response.value.json()["leg_count"] == 2
+            assert "Preferred technical stop" in messages[-1] and "KABQ" in messages[-1]
             assert "Technical stops: 1" in messages[-1] and "Aircraft cycles: +2" in messages[-1]
         page.goto("/#staff")
         page.locator('[data-sg="Fleet"]').click()
@@ -121,6 +164,11 @@ def exercise(app, url):
         page.set_viewport_size({"width": 375, "height": 812})
         assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
 
+        page.keyboard.press("Escape")
+        editor.get_by_label("Classification for KABQ").select_option("last_resort")
+        save.click()
+        expect(editor.locator("#afStopMessage")).to_contain_text("Saved")
+
         password = "Ferry-Browser-Pilot-123"
         with app.db() as con:
             con.execute("INSERT INTO pilots(id,name,status,password_hash,location) VALUES (?,?,?,?,?)",
@@ -133,7 +181,10 @@ def exercise(app, url):
         assert login.ok and not login.json()["pilot"]["staff"]
         pilot_page = pilot.new_page()
         pilot_page.set_default_timeout(12_000)
-        with patch.dict(app.FLEET["B738F"], range_nm=1220):
+        assert pilot.request.get("/api/staff/automated-operations").status == 403
+        import va
+        with patch.dict(app.FLEET["B738F"], range_nm=1220), patch.dict(va.C, AIRPORTS={
+                code: app.AIRPORTS[code] for code in ("KCVG", "KSFO", "KABQ")}):
             pilot_page.goto("/#shop")
             pilot_page.locator("#consentOk").click()
             pilot_page.get_by_role("button", name="Choose an aircraft").click()
@@ -145,6 +196,9 @@ def exercise(app, url):
             with pilot_page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
                 picker.get_by_role("button", name="Review delivery quote").click()
             receipt = response.value.json()
+            assert "Warning: Last-resort stop at KABQ" in messages[-1]
+            assert "planning limits" in messages[-1]
+            expect(pilot_page.locator("#afStops")).to_have_count(0)
             assert receipt["to"] == "KSFO" and receipt["leg_count"] == 2
         browser.close()
 

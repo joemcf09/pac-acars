@@ -322,9 +322,17 @@ async function confirmReposition(preselect, after, destination) {
   try {
     const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase(), destination } });
     const estimate = q.estimate;
-    const routing = q.legs ? "\n" + q.legs.map((leg, index) =>
-      `${index + 1}. ${leg.from} → ${leg.to} · ${fmt(Math.round(leg.estimate.distance_nm))} nm · ${hm(leg.estimate.block_min)} block`).join("\n")
-      + `\nTechnical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}\nPredicted arrival: ${q.arrival_status}` : "";
+    const stops = q.technical_stop_policy?.stops || [];
+    const kinds = {preferred: "Preferred", standard: "Standard", last_resort: "Last-resort"};
+    const fallback = stops.filter(s => s.classification === "last_resort").map(s => s.icao);
+    const routing = q.legs ? "\n" + q.legs.map((leg, index) => {
+      const stop = stops[index];
+      return `${index + 1}. ${leg.from} → ${leg.to} · ${fmt(Math.round(leg.estimate.distance_nm))} nm · ${hm(leg.estimate.block_min)} block`
+        + (stop ? `\n   ${stop.name} — ${kinds[stop.classification]} technical stop` : "");
+    }).join("\n")
+      + `\nTechnical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}\nPredicted arrival: ${q.arrival_status}`
+      + (stops.some(s => s.classification === "preferred") ? "\nPreferred stop within company operating limits." : "")
+      + (fallback.length ? `\nWarning: Last-resort stop at ${fallback.join(", ")}. No normal itinerary was found within the current planning limits.` : "") : "";
     if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?${routing}\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
     const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: q.token } });
     toast(`${r.legs ? r.operation_id : r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
