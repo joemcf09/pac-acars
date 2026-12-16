@@ -174,7 +174,7 @@ def _flight_block(pid, booking):
     else:
         lines.append("No SimBrief plan imported into PAC yet.")
     price = st.get("fuel_price_gal")
-    if price:
+    if price and (st.get("fuel_economy") or {}).get("mode", "manual") == "manual":
         lines.append(f"PAC's contract jet fuel price: ${float(price):.2f} per US gallon")
     return "\n".join(lines)
 

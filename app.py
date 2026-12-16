@@ -56,6 +56,9 @@ import online  # noqa: E402  (VATSIM and IVAO feeds)
 import weather
 import shutil
 import economics
+import fuel_market
+import fuel_pricing
+import fuel_admin
 import system_flights
 import ferry_routes
 import technical_stops
@@ -339,6 +342,8 @@ def public_settings(st=None):
     st["simbrief_api"] = bool(simbrief_api_key())
     st["hoppie"] = bool(__import__("hoppie").logon(DATA))   # one-click OFP generation (the key itself never leaves the server)
     st["staging"] = __import__("site_mode").staging()        # the test copy shows a banner and sends nothing out
+    st.pop("fuel_economy", None)
+    st.pop("fuel_variability", None)
     st.pop("technical_stop_policy", None)
     for k in SECRET_SETTINGS:
         st.pop(k, None)
@@ -357,6 +362,7 @@ def prepare_database(con):
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
         system_flights.migrate(con)
+        fuel_market.migrate(con)
         con.execute("""UPDATE bookings SET requested_at=COALESCE(
             CASE WHEN json_valid(data) THEN json_extract(data,'$.requested_at') END, ?) WHERE requested_at IS NULL""",
                     (time.time(),))
@@ -660,6 +666,10 @@ def flight_configuration(rec):
             "dep_config": departure, "arr_config": arrival}
 
 
+def economic_rules(rules):
+    return dict(rules, _fuel_pricing=fuel_pricing.context(rules, AIRPORTS, db))
+
+
 def build_pirep(booking, rec: FlightRecorder):
     m, ofp = booking["mission"], booking.get("ofp") or {}
     o, f = rec.oooi, rec.fuel
@@ -825,7 +835,7 @@ def build_pirep(booking, rec: FlightRecorder):
     p = va.enrich_pirep(p, booking, rec)
     m_ = booking["mission"]
     dist = gc_distance_nm(m_["origin"]["lat"], m_["origin"]["lon"], m_["destination"]["lat"], m_["destination"]["lon"])
-    p["economics"] = economics.flight_economics(p, booking, FLEET, settings(), dist)
+    p["economics"] = economics.flight_economics(p, booking, FLEET, economic_rules(settings()), dist)
     m_ = booking["mission"]
     rank_ = va.career(va.current_pilot_id())["rank"]
     if p.get("demo"):
@@ -2064,6 +2074,15 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
+    if "fuel_economy" in b or "fuel_variability" in b:
+        return jsonify(error="Use the staff Fuel economy page."), 403
+    if "fuel_price_gal" in airline:
+        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+            return jsonify(error="Use the PAC settings page."), 403
+        try:
+            b["fuel_price_gal"] = fuel_pricing.number(b["fuel_price_gal"], "a manual fuel price", 0.5, 10)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
     if "directional_cargo_demand" in airline and type(b["directional_cargo_demand"]) is not bool:
         return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
     if "technical_stop_policy" in airline:
@@ -2330,7 +2349,7 @@ def create_booking():
     if volume.enabled(rules):
         dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
         try:
-            booking.update(economics.freight_terms(m, ac, FLEET, rules, dist, wet_lease=wet_lease))
+            booking.update(economics.freight_terms(m, ac, FLEET, economic_rules(rules), dist, wet_lease=wet_lease))
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
     if zone:
@@ -5162,6 +5181,13 @@ def file_pirep():
         if not filed:
             raise RuntimeError("PIREP filing did not create or find its booking record.")
         pid = filed["id"]
+        if not inserted.rowcount:
+            # A previous attempt committed before booking cleanup. Return its actual charges
+            # even if fuel prices or the airline policy changed before this retry.
+            stored = con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()
+            previous = json.loads(stored["detail"] or "{}").get("economics")
+            if previous is not None:
+                p["economics"] = previous
         if asset_id:
             con.execute("UPDATE pireps SET asset_id=? WHERE id=? AND asset_id IS NULL", (asset_id, pid))
         cargo_network.record_flight(con, booking, p, pid, pid_)
@@ -5423,7 +5449,7 @@ def estimate_mission(m, body):
     if code not in FLEET:
         raise ValueError("Unknown aircraft.")
     ofp = body.get("ofp") or {}
-    rules = settings()
+    rules = economic_rules(settings())
     dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
     booking = load_booking()
     if (booking and booking["aircraft"] == code
@@ -5500,7 +5526,9 @@ def finance():
                         "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
                         "timeline": timeline, "my_share": round(mine), "my_flights": my_flights,
                         "best_type": ({"aircraft": max(by_type.items(), key=lambda kv: kv[1]["profit"])[0]} if by_type else None)})
-    return jsonify({"cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares), "fuel_price": float(s.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE),
+    return jsonify({"cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares),
+                    "fuel_mode": (s.get("fuel_economy") or {}).get("mode", "manual"),
+                    "fuel_price": float(s.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE),
                     "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
                     "months": [{"month": k, **v} for k, v in sorted(months.items())], "timeline": timeline,
                     "by_type": [{"aircraft": k, **v} for k, v in sorted(by_type.items(), key=lambda kv: -kv[1]["profit"])],
@@ -6330,6 +6358,7 @@ staff_flight_ops.register(app, globals())
 import ops_exception_desk
 ops_exception_desk.register(app, globals())
 staff_hoppie.register(app, db, DATA, _hoppie_booking_index)
+fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
 
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
@@ -6346,6 +6375,7 @@ if __name__ == "__main__":
     if paid:
         print(f"  Paid {len(paid)} earlier flights into your pilot wallet (${sum(x['total'] for x in paid):,.0f}).")
     restore_flight_state()
+    threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()

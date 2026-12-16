@@ -313,6 +313,49 @@ async function afterShop() {
   try { const r = await api("/api/profile"); S.profile = r.profile; renderPilot(); } catch (e) { /* not fatal */ }
   renderShop();
 }
+// Multi-leg quotes can be longer than a browser confirmation box, especially on phones.
+function reviewFerryItinerary(q) {
+  const policy = q.technical_stop_policy;
+  const kinds = {preferred: "Preferred", standard: "Standard", last_resort: "Last-resort"};
+  const reference = policy.reference;
+  const substituted = reference && q.legs.some((leg, i) => leg.to !== reference.itinerary[i + 1]);
+  const fallback = policy.stops.filter(s => s.classification === "last_resort").map(s => s.icao);
+  const dlg = document.createElement("dialog");
+  dlg.className = "shop-aircraft-picker ferry-review";
+  dlg.setAttribute("aria-labelledby", "ferryReviewTitle");
+  const legs = q.legs.map((leg, i) => {
+    const stop = policy.stops[i], e = leg.estimate;
+    return `<li><div><b>${esc(leg.from)} → ${esc(leg.to)}</b>
+      <span>${fmt(Math.round(e.distance_nm))} nm · ${hm(e.block_min)} block</span></div>
+      <div><span>${esc(fuelLabel(e.inputs.fuel_pricing))}</span><b>${money(e.costs.fuel,true)} fuel</b></div>
+      ${stop ? `<small>${esc(stop.name)} · ${kinds[stop.classification]} technical stop</small>` : ""}</li>`;
+  }).join("");
+  const estimate = q.estimate;
+  dlg.innerHTML = `<h2 id="ferryReviewTitle">Ferry ${esc(q.reg)} · ${esc(q.from)} → ${esc(q.to)}</h2>
+    <p>${esc(S.fleet[q.type]?.name || q.type)} · ${fmt(q.distance_nm)} nm · Technical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}</p>
+    ${fallback.length ? `<p class="ferry-alert">Warning: Last-resort stop at ${esc(fallback.join(", "))}. No normal itinerary was found within the current planning limits.</p>` : ""}
+    ${q.cautions.length ? `<p class="ferry-alert">Caution areas: ${esc(q.cautions.join(", "))}</p>` : ""}
+    <ol>${legs}</ol>
+    ${policy.enabled ? `<p>Preferred stop limits · ${policy.corridor_nm} nm corridor · up to ${policy.max_extra_distance_pct}% extra distance and ${policy.max_extra_cost_pct}% extra cost</p>` : ""}
+    ${substituted ? `<p>Preferred stop within company operating limits.<br>Reference · ${esc(reference.itinerary.join(" → "))} · ${fmt(Math.round(reference.distance_nm))} nm · ${money(reference.cost,true)}</p>` : ""}
+    <p>${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block · Predicted arrival: ${esc(q.arrival_status)}</p>
+    ${q.arrival_note ? `<p class="ferry-alert">${esc(q.arrival_note)}</p>` : ""}
+    <div class="ferry-total"><span>Estimated fuel · ${fmt(Math.round(estimate.fuel_used_lbs))} lb · rates locked per leg</span><b>${money(estimate.costs.fuel,true)}</b></div>
+    <div class="ferry-total"><span>Company operating cost</span><b>${money(estimate.cost,true)}</b></div>
+    <div class="ferry-total"><span>Regular wallet fee</span><b>${money(q.regular_cost,true)}</b></div>
+    ${q.use_pass ? `<p>One ferry pass will be used to save ${money(q.savings,true)} (25%).</p>` : ""}
+    <div class="ferry-total"><b>Final wallet charge</b><b>${money(q.cost,true)}</b></div>
+    <p>The aircraft moves immediately after confirmation.</p>
+    <form method="dialog"><button class="btn ghost" value="cancel" autofocus>Cancel</button>
+      <button class="btn" value="confirm">Confirm ferry</button></form>`;
+  document.body.append(dlg);
+  return new Promise(resolve => {
+    dlg.onclose = () => { dlg.remove(); resolve(dlg.returnValue === "confirm"); };
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  });
+}
+
 async function confirmReposition(preselect, after, destination) {
   const here = destination || S.shop?.location || S.me?.location?.icao;
   const list = (S.airframes || []).filter(a => a.status === "Available" && a.location !== here);
@@ -322,18 +365,9 @@ async function confirmReposition(preselect, after, destination) {
   try {
     const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase(), destination } });
     const estimate = q.estimate;
-    const stops = q.technical_stop_policy?.stops || [];
-    const kinds = {preferred: "Preferred", standard: "Standard", last_resort: "Last-resort"};
-    const fallback = stops.filter(s => s.classification === "last_resort").map(s => s.icao);
-    const routing = q.legs ? "\n" + q.legs.map((leg, index) => {
-      const stop = stops[index];
-      return `${index + 1}. ${leg.from} → ${leg.to} · ${fmt(Math.round(leg.estimate.distance_nm))} nm · ${hm(leg.estimate.block_min)} block`
-        + (stop ? `\n   ${stop.name} — ${kinds[stop.classification]} technical stop` : "");
-    }).join("\n")
-      + `\nTechnical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}\nPredicted arrival: ${q.arrival_status}`
-      + (stops.some(s => s.classification === "preferred") ? "\nPreferred stop within company operating limits." : "")
-      + (fallback.length ? `\nWarning: Last-resort stop at ${fallback.join(", ")}. No normal itinerary was found within the current planning limits.` : "") : "";
-    if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?${routing}\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
+    if (q.legs) {
+      if (!await reviewFerryItinerary(q)) return;
+    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
     const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: q.token } });
     toast(`${r.legs ? r.operation_id : r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
     try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }
@@ -349,12 +383,19 @@ const moneyCls = v => v > 0 ? "pos-money" : v < 0 ? "neg-money" : "";
 const COST_NAMES = { fuel: "Fuel", ownership: "Aircraft ownership", maintenance: "Maintenance", crew: "Crew", overhead: "Overhead", landing_fees: "Landing fees",
   navigation: "Navigation", handling: "Cargo handling", hard_landing_inspection: "Hard landing inspection", tail_strike_repairs: "Tail strike repairs",
   damage_repairs: "Damage repairs (deductible)", diversion: "Diversion costs" };
-function econBox(e, title = "PAC's flight economics", note = "") {
+function fuelLabel(p) {
+  if (!p) return "";
+  const basis = { manual: "Manual", worldwide: "Market indexed", regional: "Regional market indexed", fixed: "Airport fixed" };
+  return [p.airport, "$" + Number(p.price).toFixed(3) + "/US gal", basis[p.rule], p.observation_date,
+    p.freshness && p.freshness !== "fresh" ? p.freshness : "", p.fallback].filter(Boolean).join(" · ");
+}
+function econBox(e, title = "PAC's flight economics", note = "", settled = false) {
   if (!e) return "";
   return `<div class="econ-box"><div class="econ-head">
       <div><span>${esc(title)}</span><b style="font-size:15px">${e.yield_per_kg != null ? `$${e.yield_per_kg}/kg` : ""}</b></div>
       <div><span>Revenue</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
       <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
+    ${e.fuel_pricing ? `<div class="econ-lines"><span>${settled ? "Settled" : "Estimated"} fuel · ${esc(fuelLabel(e.fuel_pricing))}</span></div>` : ""}
     <div class="econ-lines">${Object.entries(e.costs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${esc(COST_NAMES[k] || k)} <b>${money(v, true)}</b></span>`).join("")}</div>
     ${(e.notes || []).some(n => !/^Contract priced on the /i.test(n)) || note ? `<div style="padding:0 14px 10px;font-size:13px;color:var(--steel)">${esc([...(e.notes || []).filter(n => !/^Contract priced on the /i.test(n)), note].filter(Boolean).join(" · "))}</div>` : ""}</div>`;
 }
@@ -389,7 +430,7 @@ function renderFinance(f) {
     <td class="r">${money(r.revenue)}</td><td class="r">${money(r.cost)}</td><td class="r ${moneyCls(r.profit)}"><b>${money(r.profit)}</b></td><td class="r">${r.revenue ? Math.round(r.profit / r.revenue * 100) + "%" : "–"}</td>
     <td class="r ${moneyCls(r.profit)}">${r.block_h ? money(r.profit / r.block_h, true) : "–"}</td></tr>`).join("");
   $("#financeRoot").innerHTML = `
-  <div class="profile-bar"><h1>Finance</h1><span class="muted">Jet fuel $${Number(f.fuel_price).toFixed(2)}/gal · change prices in Staff › Site and rules</span></div>
+  <div class="profile-bar"><h1>Finance</h1><span class="muted">${f.fuel_mode === "manual" ? `Jet fuel $${Number(f.fuel_price).toFixed(2)}/US gal` : "Indexed jet fuel · see each flight for its rate"} · Staff › Settings › Fuel economy</span></div>
   <div class="fin-hero">
     <div class="cash"><span>Company cash</span><b>${money(f.cash)}</b><span style="margin-top:4px">started with ${money(f.starting_capital)}${f.profit_share_paid ? ` · ${money(f.profit_share_paid)} shared with pilots` : ""}</span></div>
     <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} operations${mth.ferries ? ` · ${mth.ferries} auto ferries` : ""}</span></div>
@@ -1269,7 +1310,7 @@ async function openDetail(id) {
       <div><span>Block / flight</span><b>${hm(p.block_min)} / ${hm(p.flight_min)}</b></div><div><span>Distance</span><b>${fmt(p.distance_nm)} nm</b></div>
     </div>
     ${pacDebrief(p, d)}
-    ${econBox(d.economics)}
+    ${econBox(d.economics, "PAC's flight economics", "", true)}
     ${integrityNote(d.integrity)}
     ${d.online ? `<div class="muted" style="font-size:14px">${d.online.share >= 0.6 ? `Flown online on ${esc(d.online.network)}${d.online.callsign ? " as " + esc(d.online.callsign) : ""}.` : `Seen on ${esc(d.online.network || "the network")} for ${Math.round((d.online.share || 0) * 100)}% of the flight (60% earns the online bonus).`}</div>` : ""}
     <h3 style="margin:8px 0 0;font-size:18px">Landing</h3>
