@@ -361,6 +361,8 @@ def prepare_database(con):
             landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
+        import shop
+        shop.init_db(con)
         system_flights.migrate(con)
         fuel_market.migrate(con)
         con.execute("""UPDATE bookings SET requested_at=COALESCE(
@@ -6197,8 +6199,6 @@ bridge.init({"db": db, "settings": settings, "save_settings": lambda s: save_jso
              "routes": lambda: list(ROUTES.values()), "airports": AIRPORTS, "fleet": FLEET})
 app.register_blueprint(bridge.bp)
 import shop  # noqa: E402
-with db() as _con:
-    shop.init_db(_con)
 app.register_blueprint(shop.bp)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})

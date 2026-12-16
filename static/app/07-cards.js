@@ -193,6 +193,27 @@ async function loadShop() {
 }
 const SHOP_TABS = [["all", "Everything"], ["passes", "Passes"], ["gear", "Pilot gear"], ["collectibles", "Collectibles"], ["patches", "Patches"], ["frames", "Badge frames"], ["services", "Aircraft"], ["mine", "My collection"]];
 function shopDate(t) { return new Date(t * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }); }
+// Keep the same confirmation key if the response was lost after settlement.
+async function shopCheckout(button, path, fields) {
+  const fingerprint = JSON.stringify(fields);
+  if (button.dataset.order !== fingerprint) {
+    button.dataset.order = fingerprint;
+    button.dataset.requestKey = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  }
+  button.disabled = true;
+  try {
+    S.shop = await api(path, { method: "POST", body: { ...fields, request_key: button.dataset.requestKey } });
+    delete button.dataset.order;
+    return true;
+  } catch (e) {
+    if (e.status === 409) await loadShop();
+    toast(e.message);
+    return false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function renderShop() {
   const c = S.shop, bal = c.balance, tab = S.shopTab || "all";
   const collectibles = c.collectibles || [];
@@ -228,14 +249,14 @@ function renderShop() {
         !f.owned ? priceBtn(f) + need(f) : f.worn ? `<span class="tag green">Wearing</span> <button class="btn ghost small" type="button" data-wear="">Take off</button>`
           : `<button class="btn ghost small" type="button" data-wear="${f.id}">Wear</button>`, f.owned ? "owned" : "")).join("")}</div>`,
     services: `<div class="shop-training"><h3>Taking a type checkride?</h3><p>Check <a href="#career/qualifications">free company travel in Qualifications</a> first. It moves you to an available training aircraft. Aircraft delivery moves the aircraft to your current station and costs wallet funds.</p></div><div class="shop-grid wide">
-      ${card({ cat: "services", label: "Service", name: "Aircraft reposition" }, `<div class="gear-art">🛫</div>`,
-        `Have a PAC aircraft ferried to you at <b>${esc(c.location)}</b>, ready to fly. ${money(c.reposition.base)} plus ${money(c.reposition.per_nm * 100)} per 100 nm.`,
-        `<button class="btn small" type="button" id="shopRepo" ${c.enabled && c.automatic_repositioning ? "" : "disabled"}>${c.automatic_repositioning ? "Choose an aircraft" : "Repositioning disabled"}</button>`)}
-      <article class="shop-item" data-cat="services"><div class="shop-art"><div class="gear-art">🏷️</div></div><div class="shop-kind">Naming rights</div><h3>Name a PAC aircraft</h3>
-        <p>It shows wherever the registration does, with your name beside it. Renaming one you named is free; staff can remove unsuitable names.</p>
+      ${card({ cat: "services", label: "Service", name: c.services?.reposition.name ?? "Aircraft reposition" }, `<div class="gear-art">🛫</div>`,
+        `${esc(c.services?.reposition.blurb ?? "Have a PAC aircraft ferried to you")} at <b>${esc(c.location)}</b>, ready to fly. ${money(c.reposition.base)} plus ${money(c.reposition.per_nm * 100)} per 100 nm.`,
+        `<button class="btn small" type="button" id="shopRepo" ${c.enabled && c.automatic_repositioning && c.ferry_available !== false ? "" : "disabled"}>${c.automatic_repositioning ? "Choose an aircraft" : "Repositioning disabled"}</button>`)}
+      <article class="shop-item" data-cat="services"><div class="shop-art"><div class="gear-art">🏷️</div></div><div class="shop-kind">Naming rights</div><h3>${esc(c.services?.naming.name ?? "Name a PAC aircraft")}</h3>
+        <p>${esc(c.services?.naming.blurb ?? "It shows wherever the registration does, with your name beside it. Renaming one you named is free; staff can remove unsuitable names.")}</p>
         <div class="field" style="margin:6px 0 0"><label for="nmReg">Aircraft</label><select id="nmReg">${(S.airframes || []).filter(a => !a.name || a.named_by === S.me?.id).map(a => `<option value="${a.reg}">${a.reg} · ${esc(S.fleet[a.type]?.name || a.type)}${a.name ? ` · “${esc(a.name)}”` : ""}</option>`).join("")}</select></div>
         <div class="field" style="margin:6px 0 0"><label for="nmName">Name</label><input id="nmName" maxlength="24" placeholder="Spirit of Cincinnati"></div>
-        <div class="shop-act"><button class="btn small" type="button" id="nmGo" ${c.enabled ? "" : "disabled"}>Name it · ${money(c.naming_price)}</button>${bal < c.naming_price ? `<small class="muted">${money(c.naming_price - bal)} to go</small>` : ""}
+        <div class="shop-act"><button class="btn small" type="button" id="nmGo" ${c.enabled && c.naming_available !== false ? "" : "disabled"}>Name it · ${money(c.naming_price)}</button>${bal < c.naming_price ? `<small class="muted">${money(c.naming_price - bal)} to go</small>` : ""}
         ${c.named.length ? `<small>Yours: ${c.named.map(a => `<b>${esc(a.reg)}</b> “${esc(a.name)}”`).join(", ")}</small>` : ""}</div></article>
     </div>`,
   };
@@ -246,7 +267,7 @@ function renderShop() {
   }
   const mine = [
     ...collectibles.filter(i=>i.owned).map(i=>["✈",i.name,i.displayed?"on your shelf":"owned collectible"]),
-    ...c.gear.filter(g => g.expires).map(g => [g.icon, g.name, `+${g.bonus}% pay until ${shopDate(g.expires)}`]),
+    ...c.gear.filter(g => g.expires).map(g => [g.icon, g.name, `+${g.active_bonus ?? g.bonus}% pay until ${shopDate(g.expires)}`]),
     ...c.timed.filter(t => t.expires).map(t => [t.icon, t.name, `active until ${shopDate(t.expires)}`]),
     ...c.perks.filter(p => p.owned).map(p => [p.icon, p.name, `${p.owned} to use`]),
     ...c.frames.filter(f => f.owned).map(f => ["🪪", `${f.name} frame`, f.worn ? "wearing" : "owned"]),
@@ -277,9 +298,10 @@ function renderShop() {
   document.querySelectorAll("[data-buy]").forEach(b => b.onclick = async () => {
     const it = [...collectibles, ...c.patches, ...c.frames, ...c.perks, ...c.timed, ...c.gear].find(x => x.id === b.dataset.buy);
     if (!confirm(`Buy ${it.name} for ${money(it.price, true)}? Your wallet after purchase: ${money(bal-it.price, true)}.${it.kind === "collectible" ? " Cosmetic only; display it on your profile shelf." : ""}`)) return;
-    b.disabled = true;
-    try { S.shop = await api("/api/shop/buy", { method: "POST", body: { item: it.id } }); toast(`${it.name} is yours.`); await afterShop(); }
-    catch (e) { toast(e.message); b.disabled = false; }
+    if (await shopCheckout(b, "/api/shop/buy", { item: it.id, revision: it.revision })) {
+      toast(`${it.name} is yours.`);
+      await afterShop();
+    }
   });
   document.querySelectorAll("[data-shelf]").forEach(b=>b.onclick=async()=>{
     const items=[...(c.shelf||[])], id=b.dataset.shelf, at=items.indexOf(id);
@@ -303,8 +325,10 @@ function renderShop() {
     if (!reg || !name) { toast("Choose an aircraft and type a name."); return; }
     const renaming = (S.airframes || []).some(a => a.reg === reg && a.named_by === S.me?.id);
     if (!confirm(renaming ? `Rename ${reg} “${name}”? It's free.` : `Name ${reg} “${name}” for ${money(c.naming_price)}?`)) return;
-    try { S.shop = await api("/api/shop/name", { method: "POST", body: { reg, name } }); toast(`${reg} is now “${name}”.`); await afterShop(); }
-    catch (e) { toast(e.message); }
+    if (await shopCheckout($("#nmGo"), "/api/shop/name", { reg, name, renaming, revision: c.naming_revision })) {
+      toast(`${reg} is now “${name}”.`);
+      await afterShop();
+    }
   };
 }
 async function afterShop() {
