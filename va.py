@@ -306,9 +306,10 @@ def migrate(con):
     st = C["settings"]()
     con.execute("UPDATE pireps SET pilot_id=? WHERE pilot_id IS NULL", (st.get("pilot_id") or "PAC0001",))
     if not con.execute("SELECT 1 FROM pilots LIMIT 1").fetchone():
-        prof = C["load_profile"](st.get("pilot_id") or "PAC0001")
+        # Loading the full profile here reopens the database under our own BEGIN IMMEDIATE.
+        founder = C["founder_name"]()
         con.execute("INSERT INTO pilots (id, name, email, hub, joined, status, checkride, transfer_hours, staff, rank_override) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (st.get("pilot_id") or "PAC0001", f"{prof.get('name', 'Founder')}", "", "KCVG", time.time(), "Active", "Waived", 0, 1, "Senior Captain"))
+                    (st.get("pilot_id") or "PAC0001", str(founder), "", "KCVG", time.time(), "Active", "Waived", 0, 1, "Senior Captain"))
     for (pid_,) in con.execute("SELECT id FROM pilots WHERE location IS NULL").fetchall():
         last = con.execute("SELECT arr FROM pireps WHERE pilot_id=? AND demo=0 AND review_status!='Rejected' AND arr!='UNKNOWN' "
                            "ORDER BY filed_at DESC LIMIT 1", (pid_,)).fetchone()

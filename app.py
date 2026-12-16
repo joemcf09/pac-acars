@@ -41,6 +41,7 @@ import dispatch
 import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_network
+import acmi
 import cargo_demand
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import seasons  # noqa: E402  (real air cargo seasons)
@@ -189,6 +190,7 @@ apply_divisions()
 DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username": "", "simbrief_userid": "",
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
+                    **acmi.DEFAULT_SETTINGS,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -327,6 +329,8 @@ def pilot_settings(st=None, pid=None):
 def public_settings(st=None):
     """Settings as the browser sees them: passwords and webhook addresses are secrets, so only whether they're set."""
     st = pilot_settings(st)
+    for key in acmi.DEFAULT_SETTINGS:  # Internal configuration only.
+        st.pop(key, None)
     st["discord_enabled"] = bool(st.get("discord_webhook"))
     st["mail_ready"] = mailer.config_ready(st)
     st["si_ready"] = bool(st.get("si_enabled") and (st.get("si_va_key") or "").strip())
@@ -381,6 +385,7 @@ def prepare_database(con):
         import ops_exception_desk
         ops_exception_desk.migrate(con)
         cargo_network.migrate(con)
+        acmi.migrate(con)
         _hoppie_inbox_init(con)
 
 
@@ -1425,6 +1430,12 @@ def _pilot_role_titles(pid):
         return []
 
 
+def founder_name():
+    """Read the seed name without looking up career data during database preparation."""
+    profile = load_json(PROFILE_PATH, None)
+    return (DEFAULT_PROFILE if profile is None else profile).get("name", "Founder")
+
+
 def load_profile(pid=None):
     """A pilot's profile: the founder's is the airline's public face (profile.json); every other pilot has their own,
     starting from their pilot record."""
@@ -1958,6 +1969,7 @@ def bootstrap():
 
 
 STAFF_ONLY_SETTINGS = ("discord_webhook", "discord_departures", "discord_arrivals",  # changed through their own staff pages only
+                       *acmi.DEFAULT_SETTINGS,
                        "mail_from", "mail_from_name", "mail_reply_to", "smtp_host", "smtp_port", "smtp_security",
                        "smtp_user", "smtp_pass", "mail_auto_welcome", "mail_auto_decline")
 
@@ -6144,6 +6156,7 @@ def logbook_delete(pid):
 
 
 va.init({"db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
+         "founder_name": founder_name,
          "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
 app.register_blueprint(va.bp)
