@@ -20,6 +20,8 @@ class QuietRequests(WSGIRequestHandler):
 
 
 def exercise(app, url):
+    import va
+    from test_ferry_bring_home import insert_job, recovery_job
     from va import add_tx, set_location
 
     with sync_playwright() as playwright:
@@ -32,6 +34,8 @@ def exercise(app, url):
         with app.db() as con:
             con.execute("""UPDATE airframes SET status='Available', location='KCVG', hours_since_check=10,
                            hours_since_heavy=10 WHERE reg='N738PC'""")
+            direct_mission = recovery_job(app, va, con)
+            insert_job(va, con, direct_mission)
 
         page = context.new_page()
         page.set_default_timeout(12_000)
@@ -47,12 +51,20 @@ def exercise(app, url):
             messages.append(dialog.message)
             dialog.accept()
 
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        with page.expect_event("dialog"):
+            picker.get_by_role("button", name="Review delivery quote").click()
+        assert va.job_by_id(direct_mission["id"])[1] == "open"
+        page.get_by_role("button", name="Choose an aircraft").click()
+        picker.get_by_role("searchbox").fill("N738PC")
         page.once("dialog", accept)
         with page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
             picker.get_by_role("button", name="Review delivery quote").click()
         flight = response.value.json()
         assert "Estimated fuel" in messages[0] and "Company operating cost" in messages[0]
+        assert f"ferry to KMIA will withdraw Bring It Home mission {direct_mission['id']} (KCVG → KJFK)" in messages[0]
         assert flight["arrival_status"] == "Available"
+        assert va.job_by_id(direct_mission["id"])[1] == "expired"
 
         page.goto("/#staff")
         page.locator('[data-sg="Fleet"]').click()
@@ -208,6 +220,8 @@ def exercise(app, url):
             con.execute("INSERT INTO pilots(id,name,status,password_hash,location) VALUES (?,?,?,?,?)",
                         ("PAC0091", "Browser pilot", "Active", generate_password_hash(password), "KSFO"))
             con.execute("UPDATE airframes SET location='KCVG' WHERE reg='N738PC'")
+            multi_mission = recovery_job(app, va, con)
+            insert_job(va, con, multi_mission)
         add_tx("PAC0091", "adjustment", 10_000, "Fixture credit")
         pilot = browser.new_context(base_url=url, viewport={"width":375, "height":812})
         pilot.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
@@ -216,7 +230,6 @@ def exercise(app, url):
         pilot_page = pilot.new_page()
         pilot_page.set_default_timeout(12_000)
         assert pilot.request.get("/api/staff/automated-operations").status == 403
-        import va
         with patch.dict(app.FLEET["B738F"], range_nm=1220), patch.dict(va.C, AIRPORTS={
                 code: app.AIRPORTS[code] for code in ("KCVG", "KSFO", "KABQ")}):
             pilot_page.goto("/#shop")
@@ -232,12 +245,15 @@ def exercise(app, url):
             expect(review).to_contain_text("planning limits")
             expect(review).to_contain_text("KABQ · $3.100/US gal")
             expect(review).to_contain_text("Company operating cost")
+            expect(review).to_contain_text(
+                f"ferry to KSFO will withdraw Bring It Home mission {multi_mission['id']} (KCVG → KJFK)")
             assert review.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
             if evidence:
                 pilot_page.screenshot(path=dest / "last-resort-ferry-mobile.png", animations="disabled")
             with pilot_page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
-                review.get_by_role("button", name="Confirm ferry").click()
+                review.get_by_role("button", name="Confirm ferry and withdraw mission").click()
             receipt = response.value.json()
+            assert va.job_by_id(multi_mission["id"])[1] == "expired"
             expect(pilot_page.locator("#afStops")).to_have_count(0)
             assert receipt["to"] == "KSFO" and receipt["leg_count"] == 2
         browser.close()

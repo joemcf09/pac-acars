@@ -415,6 +415,30 @@ def _ferry_destination(con, pid, requested):
     return requested or location, location
 
 
+def _reposition_mission(con, reg, now):
+    """Return the single unclaimed recovery job that a ferry may replace."""
+    withdrawal = None
+    rows = con.execute("""SELECT * FROM jobs WHERE status IN ('open','booked') AND json_valid(data)
+                          AND json_extract(data,'$.fixed_airframe')=?
+                          AND (status='booked' OR COALESCE(json_extract(data,'$.expires'),?)>=?)""",
+                       (reg, now, now))
+    for row in rows:
+        job = json.loads(row["data"])
+        if (withdrawal or row["status"] != "open" or row["pilot_id"] is not None
+                or row["kind"] != "ferry" or job.get("job_kind") != "ferry"
+                or job.get("job") is not True or job.get("bring_home") is not True
+                or job.get("id") != row["id"] or job.get("heavy_check") or job.get("contract")
+                or con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
+                                  AND json_extract(data,'$.mission.id')=? LIMIT 1""", (row["id"],)).fetchone()):
+            raise ValueError(f"{reg} has an existing aircraft assignment.")
+        # Board numbers are recycled. Include the creation time and stored content
+        # (including the instance ID on newly generated jobs).
+        revision = hashlib.sha256(json.dumps([row["day"], row["created"], job], sort_keys=True).encode()).hexdigest()
+        withdrawal = {"id": row["id"], "from": job["origin"]["icao"], "to": job["destination"]["icao"],
+                      "revision": revision}
+    return withdrawal
+
+
 def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, reference=None, locked_fuel=None):
     rules = va.C["settings"]()
     if not rules.get("shop_enabled", True):
@@ -437,11 +461,7 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         raise ValueError(f"{reg} has a maintenance check due.")
     if va.blocking_airframe_writeup(con, tail["asset_id"], now):
         raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
-    if con.execute("""SELECT 1 FROM jobs WHERE status IN ('open','booked') AND json_valid(data)
-                      AND json_extract(data,'$.fixed_airframe')=?
-                      AND (status='booked' OR COALESCE(json_extract(data,'$.expires'),?)>=?)""",
-                   (reg, now, now)).fetchone():
-        raise ValueError(f"{reg} has an existing aircraft assignment.")
+    withdrawal = _reposition_mission(con, reg, now)
     if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
         raise ValueError(f"{reg} has an open AOG case.")
     if tail["location"] == destination:
@@ -590,6 +610,8 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
     terms = {"reg": reg, "type": tail["type"], "from": origin["icao"], "to": destination,
              "distance_nm": round(estimate["distance_nm"]), "regular_cost": regular, "cost": cost, "savings": regular - cost,
              "use_pass": use, "estimate": estimate, "arrival_status": state["status"], "arrival_note": state["note"]}
+    if withdrawal:
+        terms["withdrawn_mission"] = withdrawal
     if service["revision"] != 1:
         terms["service_revision"] = service["revision"]
     stops = [item["to"] for item in legs[:-1]]
@@ -639,7 +661,7 @@ def reposition_quote(reg, pid, destination=None):
     })}
 
 
-def reposition(pid, reg, expected=None):
+def reposition(pid, reg, expected=None, *, withdraw_mission=None):
     token = expected.get("token") if isinstance(expected, dict) else expected
     try:
         quote = _quote_signer().loads(token)
@@ -694,6 +716,11 @@ def reposition(pid, reg, expected=None):
         if (_reposition_revision(con, q, tail, policy) != quote["revision"]
                 or sorted({name for leg in legs for name in leg["cautions"]}) != sorted(quote["cautions"])):
             raise ValueError(QUOTE_CHANGED)
+        withdrawal = q.get("withdrawn_mission")
+        if withdrawal:
+            if withdraw_mission != withdrawal["id"]:
+                raise ValueError(f"Confirm withdrawal of mission {withdrawal['id']} to purchase this ferry.")
+            con.execute("UPDATE jobs SET status='expired' WHERE id=?", (withdrawal["id"],))
         operation_id = "AFR-" + uuid4().hex.upper()
         con.execute("""INSERT INTO system_flight_operations
             (id,request_key,requester,asset_id,origin,destination,leg_count,wallet_fee,wallet_discount,
@@ -848,7 +875,8 @@ def shop_reposition():
             raise ValueError("Enter an aircraft and quote.")
         if body.keys() & {"itinerary", "legs", "technical_stop_policy", "stops", "airports", "fuel", "reference"}:
             raise ValueError(QUOTE_CHANGED)
-        return jsonify(reposition(auth.current_id(), str(body.get("reg") or "").upper(), body.get("quote")))
+        return jsonify(reposition(auth.current_id(), str(body.get("reg") or "").upper(), body.get("quote"),
+                                  withdraw_mission=body.get("withdraw_mission")))
     except FerryAuthorizationError as e:
         return _err(e, 403)
     except sqlite3.OperationalError as e:
