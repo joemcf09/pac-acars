@@ -63,16 +63,16 @@ if ($("#themeSel")) {
 
 /* ================= Sign-in ================= */
 function applyAuth() {
-  if (!hasCap("hoppie_comms")) closeStaffHoppie(true);
+  if (!hasCap("hoppie_comms") && !S.me?.staff_observer) closeStaffHoppie(true);
   updateNewsBadge();
-  const me = S.me, staff = !!me?.staff;
+  const me = S.me, staff = !!me?.staff, observer = !!me?.staff_observer;
   document.body.classList.toggle("guest", !me);
   const caps = me?.staff_caps || [];
   document.querySelectorAll("nav button[data-view]").forEach(b => {
     const v = b.dataset.view, cap = b.dataset.cap;
     // cap-gated items (a scoped role section) show for full admins or a holder of that capability
     const capHidden = cap ? !(staff || caps.includes(cap)) : false;
-    b.classList.toggle("auth-hidden", (!me && !PUBLIC_VIEWS.includes(v)) || (v === "staff" && !staff) || capHidden);
+    b.classList.toggle("auth-hidden", (!me && !PUBLIC_VIEWS.includes(v)) || (v === "staff" && !(staff || observer)) || capHidden);
   });
   compactMgmt();
   $("#pilotChip").hidden = !me; $("#openSettings").hidden = !me; $("#signOutBtn").hidden = !me; $("#signInBtn").hidden = !!me;

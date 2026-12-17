@@ -26,7 +26,7 @@ function hccUtc(value) {
 
 function staffHoppieCenter(host = $("#staffBody")) {
   const view = host?.closest(".view");
-  if (!view || view.hidden || !hasCap("hoppie_comms")) return;
+  if (!view || view.hidden || !(hasCap("hoppie_comms") || S.me?.staff_observer)) return;
   closeStaffHoppie();
   const context = S.me.staff ? "Company TELEX and saved ACARS activity" : "Dispatcher workspace · Company TELEX and station health";
   const state = hoppieCenterPreferences;
@@ -61,7 +61,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
   const dialog = el("hccDialog"), filters = el("hccFilters"), rows = el("hccRows"), notice = el("hccNotice");
   const lifetime = new AbortController();
   let page = 1, controller, closed = false, timer, stations = [], canConfigure = false, csrf, selected, records = [];
-  const valid = () => !closed && root.isConnected && !view.hidden && hasCap("hoppie_comms");
+  const valid = () => !closed && root.isConnected && !view.hidden && (hasCap("hoppie_comms") || S.me?.staff_observer);
   const available = station => stations.some(item => item.station === station && item.can_send);
   const lookup = record => record.direction === "in" ? `${record.callsign || "—"} → ${record.station}` : `${record.station} → ${record.callsign || "—"}`;
   const status = record => HCC_LABELS[record.status] || record.status || "Unavailable";

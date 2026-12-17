@@ -106,13 +106,16 @@ def _session_pilot(pid, con=None):
 
 def public_pilot(r):
     caps = []
+    observer = False
     try:
         import company
         with C["db"]() as con:
             caps = company.caps_of(con, r["id"])
+            observer = company.is_observer(con, r["id"])
     except Exception:
         caps = []
-    return {"id": r["id"], "name": r["name"], "staff": bool(r.get("staff")), "status": r.get("status"), "staff_caps": caps}
+    return {"id": r["id"], "name": r["name"], "staff": bool(r.get("staff")), "staff_observer": observer,
+            "status": r.get("status"), "staff_caps": caps}
 
 
 def active_pilot(pilot):
@@ -161,12 +164,16 @@ def is_staff():
 
 def may_staff_path(con, pilot, path, method):
     import company
+    import observer_access
 
-    return bool(pilot["staff"]) or company.may_path(con, pilot["id"], path, method)
+    return (bool(pilot["staff"]) or company.may_path(con, pilot["id"], path, method)
+            or (session.get("pid") == pilot["id"] and company.is_observer(con, pilot["id"])
+                and observer_access.observer_read_allowed(request.url_rule.rule if request.url_rule else "", method)))
 
 
 def gatekeeper():
     """Runs before every request."""
+    import company
     path, method = request.path, request.method
     # Public handbook rules contain no pilot records or credentials.
     if path == "/api/va/config" and method == "GET":
@@ -195,6 +202,7 @@ def gatekeeper():
                 try:
                     with closing(C["db"]()) as con, con:
                         if may_staff_path(con, p, path, method):
+                            g.observer_access = company.is_observer(con, p["id"])
                             return None
                 except Exception:
                     pass

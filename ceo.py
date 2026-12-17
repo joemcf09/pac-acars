@@ -376,7 +376,10 @@ def register(app, g):
         return round(start + prof - shares + company.ledger_total(con))
 
     def deny(con, what):
-        if not company.may(con, pid(), what):
+        import observer_access
+        if (not company.may(con, pid(), what)
+                and not (company.is_observer(con, pid()) and
+                         observer_access.observer_read_allowed(request.url_rule.rule, request.method))):
             return jsonify({"error": "This is for the CEO (or the role it's been handed to)."}), 403
 
     def _quote(con, to):

@@ -15,6 +15,7 @@ import json
 import math
 import re
 import time
+from threading import Lock
 import training
 
 from contextlib import closing
@@ -151,24 +152,50 @@ class ProgrammeSnapshot(NamedTuple):
     legs: dict
     history: tuple
     badges: tuple
+    signature: tuple
 
 
-def programme_snapshot():
-    """One committed catalogue per request, including across worker processes."""
-    if has_request_context() and "programme_snapshot" in g:
-        return g.programme_snapshot
-    with closing(C["db"]()) as con:
-        history = programmes.catalogue(con)
+_programme_lock = Lock()
+_programme_cache = None
+
+
+def _build_programme_snapshot(history, signature, fleet):
     tours = tuple(row for row in history if row["kind"] == "tour")
     rotations = tuple(row for row in history if row["kind"] == "rotation")
-    legs = build_tour_legs(tours) | build_rotation_legs(rotations)
-    snapshot = ProgrammeSnapshot(
+    legs = build_tour_legs(tours, fleet=fleet) | build_rotation_legs(rotations, fleet=fleet)
+    return ProgrammeSnapshot(
         tuple(row for row in tours if row["state"] == "published"),
         tuple(row for row in rotations if row["state"] == "published"),
         legs, tuple(history),
         tuple(BASE_BADGES) + tuple((f"tour_{row['id']}", row["name"], f"Complete the {row['name']} tour.")
                                   for row in tours),
+        signature,
     )
+
+
+def programme_snapshot():
+    """Share one built snapshot per process and pin it for each request."""
+    global _programme_cache
+    if has_request_context() and "programme_snapshot" in g:
+        return g.programme_snapshot
+    with _programme_lock:
+        while True:
+            identity = C["programme_database_identity"]()
+            fleet = C["programme_fleet"]()
+            fleet_signature = tuple((code, tuple(aircraft.get(field) for field in
+                                    ("name", "retired", "range_nm", "min_rwy_ft", "max_payload_lbs", "cruise_ktas")))
+                                    for code, aircraft in fleet.items())
+            with closing(C["db"]()) as con:
+                con.execute("BEGIN")
+                generation = con.execute("SELECT generation FROM operational_programme_cache WHERE singleton=1").fetchone()[0]
+                if identity != C["programme_database_identity"]():
+                    continue
+                signature = (identity, generation, fleet_signature)
+                if _programme_cache is None or _programme_cache.signature != signature:
+                    history = programmes.catalogue(con)
+                    _programme_cache = _build_programme_snapshot(history, signature, fleet)
+                snapshot = _programme_cache
+                break
     if has_request_context():
         g.programme_snapshot = snapshot
     return snapshot
@@ -290,24 +317,24 @@ def today():
 
 
 # ---------------------------------------------------------------- tours and featured routes
-def programme_aircraft(stops, permitted, *, legacy_aircraft=()):
+def programme_aircraft(stops, permitted, *, legacy_aircraft=(), fleet=None):
     airports = [C["airport_obj"](code) for code in stops]
     if not all(airports):
         return []
     sectors = [(o, d, C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"]))
                for o, d in zip(airports, airports[1:])]
-    fleet = C["FLEET"]
+    fleet = C["programme_fleet"]() if fleet is None else fleet
     return [code for code in permitted if code in fleet and not fleet[code].get("retired")
-            and (code in legacy_aircraft or all(_fit_types(o, d, 0, distance, [code]) for o, d, distance in sectors))]
+            and (code in legacy_aircraft or all(_fit_types(o, d, 0, distance, [code], fleet=fleet) for o, d, distance in sectors))]
 
 
-def build_tour_legs(programmes=None):
+def build_tour_legs(programmes=None, *, fleet=None):
     legs = {}
-    F = C["FLEET"]
+    F = C["programme_fleet"]() if fleet is None else fleet
     for t in (programmes if programmes is not None else programme_snapshot().tours):
         # Only the tour's types still in the fleet. Staff can delete or retire a type a tour lists; the tour then
         # flies with whatever is left, or is paused (no legs) until a type comes back. Progress is kept either way.
-        t["flyable"] = programme_aircraft(t["legs"], t["aircraft"], legacy_aircraft=t.get("legacy_aircraft", ()))
+        t["flyable"] = programme_aircraft(t["legs"], t["aircraft"], legacy_aircraft=t.get("legacy_aircraft", ()), fleet=F)
         if not t["flyable"]:
             continue
         n = len(t["legs"]) - 1
@@ -333,10 +360,10 @@ def build_tour_legs(programmes=None):
     return legs
 
 
-def build_rotation_legs(programmes=None):
+def build_rotation_legs(programmes=None, *, fleet=None):
     """The legs of every rotation. Sets each rotation's aircraft: the listed types that can fly every leg."""
     legs = {}
-    F = C["FLEET"]
+    F = C["programme_fleet"]() if fleet is None else fleet
     for r in (programmes if programmes is not None else programme_snapshot().rotations):
         stops = [C["airport_obj"](i) for i in r["legs"]]
         if not all(stops):
@@ -344,7 +371,7 @@ def build_rotation_legs(programmes=None):
             continue
         sectors = list(zip(stops, stops[1:]))
         dists = [C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"]) for o, d in sectors]
-        r["aircraft"] = programme_aircraft(r["legs"], r["types"])
+        r["aircraft"] = programme_aircraft(r["legs"], r["types"], fleet=F)
         if not r["aircraft"]:
             continue
         cap = min(F[k]["max_payload_lbs"] for k in r["aircraft"])
@@ -376,25 +403,43 @@ def _programme_progress(pilot_id, kind, con=None):
         with closing(C["db"]()) as connection:
             return _programme_progress(pilot_id, kind, connection)
     history = programme_snapshot().history
-    rows = con.execute("""SELECT l.programme_id, l.leg
-        FROM pireps p JOIN operational_programme_leg l ON l.mission_id=p.mission_id
-        WHERE p.pilot_id=? AND p.category=? AND p.demo=0 AND p.status!='Failed'
-            AND p.review_status!='Rejected'
-            AND (p.dep IS NULL OR p.dep=l.origin)
-            AND (COALESCE(NULLIF(p.planned_arr,''),p.arr) IS NULL
-                OR COALESCE(NULLIF(p.planned_arr,''),p.arr)=l.destination)
-        ORDER BY p.filed_at,p.id""", (pilot_id, kind.title()))
+    rows = con.execute("""WITH flights AS (
+            SELECT l.programme_id, l.leg, p.category, p.dep, p.arr, p.planned_arr,
+                l.origin, l.destination, p.filed_at, p.id,
+                p.id<=mark.legacy_pirep_max AND programme.created_by='migration' AS legacy
+            FROM pireps p JOIN operational_programme_leg l ON l.mission_id=p.mission_id
+            JOIN operational_programme programme ON programme.id=l.programme_id
+            CROSS JOIN operational_programme_cache mark
+            WHERE p.pilot_id=? AND programme.kind=? AND p.demo=0 AND p.status!='Failed'
+                AND p.review_status!='Rejected')
+        SELECT programme_id, leg, legacy FROM flights
+        WHERE (legacy AND (?='tour' OR category='Rotation'))
+            OR (NOT legacy AND category=? AND dep=origin
+                AND COALESCE(NULLIF(planned_arr,''),arr)=destination)
+        ORDER BY filed_at,id""", (pilot_id, kind, kind, kind.title())).fetchall()
+    historical_tour_legs = {}
+    if kind == "tour":
+        for programme_id, leg, legacy in rows:
+            if legacy:
+                historical_tour_legs.setdefault(programme_id, set()).add(leg)
+
+    def historical_prefix(programme_id, done):
+        flown = historical_tour_legs.get(programme_id, ())
+        while done + 1 in flown:
+            done += 1
+        return done
+
     results = {}
     for programme in history:
         if programme["kind"] == kind:
             ids = programmes.mission_ids(programme["series"], len(programme["legs"])-1)
-            results[programme["id"]] = (ids, 0, 0)
-    for programme_id, leg in rows:
-        if programme_id not in results:
+            results[programme["id"]] = (ids, historical_prefix(programme["id"], 0), 0)
+    for programme_id, leg, legacy in rows:
+        if programme_id not in results or (legacy and kind == "tour"):
             continue
         ids, done, laps = results[programme_id]
         if leg == done + 1:
-            done += 1
+            done = historical_prefix(programme_id, done + 1)
             if kind == "rotation" and done == len(ids):
                 done, laps = 0, laps + 1
             results[programme_id] = ids, done, laps
@@ -847,8 +892,8 @@ CONTRACT_RATE_MULT = 1.5
 FERRY_BONUS = 150
 
 
-def _fit_types(o, d, payload, dist, allowed=None):
-    F = C["FLEET"]
+def _fit_types(o, d, payload, dist, allowed=None, *, fleet=None):
+    F = C["FLEET"] if fleet is None else fleet
     rwy = min(o.get("rwy_ft") or 99999, d.get("rwy_ft") or 99999)
     out = [k for k, v in F.items() if not v.get("retired") and (allowed is None or k in allowed)
            and v["range_nm"] >= dist * 1.05 and v["min_rwy_ft"] <= rwy and v["max_payload_lbs"] >= payload]

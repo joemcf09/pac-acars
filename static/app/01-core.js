@@ -44,7 +44,7 @@ function show(view) {
   if (/^career\/(overview|qualifications|wallet|activities|awards)$/.test(view)) {
     S.careerSection = view.split('/')[1]; view = 'career';
   }
-  if (view === "staff" && S.me && !S.me.staff) view = "home";   // the staff area isn't there for pilots
+  if (view === "staff" && S.me && !(S.me.staff || S.me.staff_observer)) view = "home";
   if (view === "liverylib" && S.me && !hasCap("liveries")) view = "home";   // scoped section: full admin or the Livery Manager only
   if (view === "creative" && S.me && !hasCap("creative")) view = "home";   // scoped section: full admin or the Creative / Media Director only
   if (view === "commercial" && S.me && !hasCap("commercial")) view = "home";   // scoped section: full admin or the Commercial Director only

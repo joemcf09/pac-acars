@@ -9,7 +9,7 @@ URGENT_NUMBERS = range(9410, 9500)
 JOB_NUMBERS = range(9600, 10000)
 # AOG and relief share the top of the live allocator's range.
 EXCLUSIVE_DYNAMIC_NUMBERS = (range(8800, 9000), URGENT_NUMBERS, JOB_NUMBERS)
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class Conflict(ValueError):
@@ -20,6 +20,21 @@ def migrate(con):
     con.execute("CREATE TABLE IF NOT EXISTS operational_programme_schema(version INTEGER PRIMARY KEY)")
     if con.execute("SELECT version FROM operational_programme_schema WHERE version=?", (SCHEMA_VERSION,)).fetchone():
         return
+    if not con.execute("SELECT 1 FROM operational_programme_schema WHERE version=1").fetchone():
+        _migrate_catalogue(con)
+        con.execute("INSERT INTO operational_programme_schema VALUES(1)")
+    con.execute("""CREATE TABLE operational_programme_cache(
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        generation INTEGER NOT NULL, legacy_pirep_max INTEGER NOT NULL)""")
+    con.execute("""INSERT INTO operational_programme_cache
+        SELECT 1,0,COALESCE(max(id),0) FROM pireps""")
+    con.execute("""CREATE TRIGGER programme_generation AFTER UPDATE OF current_revision ON operational_programme
+        WHEN NEW.current_revision IS NOT OLD.current_revision
+        BEGIN UPDATE operational_programme_cache SET generation=generation+1 WHERE singleton=1; END""")
+    con.execute("INSERT INTO operational_programme_schema VALUES(?)", (SCHEMA_VERSION,))
+
+
+def _migrate_catalogue(con):
     con.execute("""CREATE TABLE IF NOT EXISTS operational_programme(
         id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('tour','rotation')),
         created REAL NOT NULL, created_by TEXT NOT NULL, current_revision INTEGER,
@@ -79,7 +94,6 @@ def migrate(con):
                     (item["id"], now))
     for item in catalogue(con):
         reserve_legs(con, item, item["legs"])
-    con.execute("INSERT INTO operational_programme_schema VALUES(?)", (SCHEMA_VERSION,))
 
 
 def mission_ids(series, count):
@@ -228,8 +242,9 @@ def validate(item, terms, context, con, publishing=False):
     if type(series) is not int or series < 6000 or series + len(stops) - 1 > 9999:
         raise ValueError("The mission-number series must generate PAC6001 through PAC9999.")
     aircraft = terms[aircraft_field]
+    fleet = context["programme_fleet"]()
     if (not isinstance(aircraft, list) or not aircraft
-            or any(not isinstance(code, str) or code not in context["FLEET"] for code in aircraft)
+            or any(not isinstance(code, str) or code not in fleet for code in aircraft)
             or len(set(aircraft)) != len(aircraft)):
         raise ValueError("Select distinct aircraft types currently in the fleet.")
     if kind == "rotation":
@@ -243,9 +258,9 @@ def validate(item, terms, context, con, publishing=False):
         terms["cargo"] = [text.strip() for text in cargo]
     if publishing:
         import va
-        if any(context["FLEET"][code].get("retired") for code in aircraft):
+        if any(fleet[code].get("retired") for code in aircraft):
             raise ValueError("Remove retired aircraft types before publishing.")
-        if not va.programme_aircraft(stops, aircraft, legacy_aircraft=item.get("legacy_aircraft", ())):
+        if not va.programme_aircraft(stops, aircraft, legacy_aircraft=item.get("legacy_aircraft", ()), fleet=fleet):
             raise ValueError("At least one active aircraft type must be able to operate every sector.")
         require_available_numbers(con, context, item, stops)
     return terms

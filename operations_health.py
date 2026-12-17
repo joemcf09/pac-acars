@@ -5,7 +5,7 @@ import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path
-from flask import jsonify
+from flask import jsonify, request
 
 
 def timestamp(value):
@@ -111,7 +111,12 @@ def register(app, context):
     def health():
         import auth, botlink
         who=auth.current()
-        if not who or not who.get('staff'):return jsonify({'error':'Staff access required.'}),403
+        if not who:return jsonify({'error':'Staff access required.'}),403
+        if not who.get('staff'):
+            from contextlib import closing
+            with closing(context['db']()) as con:
+                if not auth.may_staff_path(con, who, request.path, request.method):
+                    return jsonify({'error':'Staff access required.'}),403
         now=time.time()
         def safe(fn):
             try:return fn()
@@ -174,7 +179,12 @@ def register(app, context):
         """The flight list VATSIM's audit asks for: callsign, origin, destination and date (no pilot names)."""
         import auth
         who=auth.current()
-        if not who or not who.get('staff'):return jsonify({'error':'Staff access required.'}),403
+        if not who:return jsonify({'error':'Staff access required.'}),403
+        if not who.get('staff'):
+            from contextlib import closing
+            with closing(context['db']()) as con:
+                if not auth.may_staff_path(con, who, request.path, request.method):
+                    return jsonify({'error':'Staff access required.'}),403
         _,flights=vatsim_flights(context['DB_PATH'],context['filing_icao'](),time.time())
         lines=['callsign,origin,destination,date']+[f"{f['callsign']},{f['dep']},{f['arr']},{f['date']}" for f in flights if f['counts']]
         return '\n'.join(lines)+'\n',200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="pac-vatsim-flights.csv"'}

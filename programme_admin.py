@@ -15,8 +15,14 @@ def register(app, db, context):
     scope=lambda: [auth.current_id(),session.get('hoppie_csrf_scope')]
     @bp.before_request
     def authorize():
-        if not auth.is_staff() or session.get('pid') != auth.current_id(): return jsonify(error='Full staff sign-in required.'),403
-        if request.method=='POST':
+        pilot = auth.current()
+        if not pilot or session.get("pid") != pilot["id"]:
+            return jsonify(error="Staff sign-in required."), 403
+        if not pilot["staff"]:
+            with closing(db()) as con:
+                if request.method != "GET" or not auth.may_staff_path(con, pilot, request.path, "GET"):
+                    return jsonify(error="Full staff sign-in required."), 403
+        if request.method == "POST":
             try:
                 token=request.headers.get('X-Programme-CSRF','')
                 if len(token)<=400 and request.headers.get('Sec-Fetch-Site')!='cross-site' and signer().loads(token,max_age=3600)==scope(): return None
@@ -32,13 +38,15 @@ def register(app, db, context):
             active = {row["id"]: row["state"] for row in store.catalogue(con)}
             for row in rows:
                 row["current_state"] = active.get(row["id"])
+            if not auth.is_staff():
+                return jsonify(programmes=rows)
             busy = store.occupied_numbers(con, context)
             for row in rows:
                 busy.update(store.mission_ids(row["series"], len(row["legs"])-1))
             suggestions = {count: store.available_series(count, busy)
                            for count in range(2, 30)}
             token = signer().dumps(scope())
-        return jsonify(programmes=rows,series_suggestions=suggestions,csrf=token,aircraft=[dict(id=k,name=v.get('name',k),retired=bool(v.get('retired'))) for k,v in context['FLEET'].items()])
+        return jsonify(programmes=rows,series_suggestions=suggestions,csrf=token,aircraft=[dict(id=k,name=v.get('name',k),retired=bool(v.get('retired'))) for k,v in context['programme_fleet']().items()])
     @bp.post('')
     def change():
         body = request.get_json(silent=True)

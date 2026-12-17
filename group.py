@@ -419,8 +419,13 @@ def metar():
 # ---------------------------------------------------------------- staff
 @bp.get("/api/staff/group")
 def staff_group():
+    import auth
     s = C["settings"]()
-    return jsonify({"enabled": bool(s.get("group_feed_enabled")), "key": _key(), "url": _base_url() + FEED_PATH,
+    # _key() creates and saves a new credential. Observation must leave the
+    # airline configuration untouched when no key has been provisioned.
+    key = _key() if auth.is_staff() else ""
+    return jsonify({"enabled": bool(s.get("group_feed_enabled")), "key": key,
+                    "key_configured": bool(s.get("group_feed_key") or key), "url": _base_url() + FEED_PATH,
                     "hub_url": s.get("group_hub_url") or ""})
 
 
@@ -527,8 +532,11 @@ def pra_pass_issue():
 
 @bp.get("/api/staff/pra-pass")
 def staff_pra_pass():
+    import auth
     s = C["settings"]()
-    return jsonify({"enabled": bool(s.get("pra_pass_enabled")), "pra_url": _pra_url(), "secret": _pass_secret()})
+    secret = _pass_secret() if auth.is_staff() else ""
+    return jsonify({"enabled": bool(s.get("pra_pass_enabled")), "pra_url": _pra_url(), "secret": secret,
+                    "secret_configured": bool(s.get("pra_pass_secret") or secret)})
 
 
 @bp.post("/api/staff/pra-pass")

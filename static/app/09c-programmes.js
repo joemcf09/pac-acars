@@ -3,27 +3,45 @@ async function staffProgrammes() {
   try {
     const data = await api('/api/staff/programmes');
     if (!host.isConnected || S.staffTab !== 'programmes') return;
+    const canEdit = !!data.csrf && !!S.me?.staff;
     const call = async body => {
       const r = await fetch('/api/staff/programmes', {method:'POST', headers:{'Content-Type':'application/json','X-Programme-CSRF':data.csrf}, body:JSON.stringify(body)});
       const j=await r.json(); if(!r.ok) throw new Error(j.error || 'Request failed'); return j;
     };
     let filterKind='', filterState='', query='';
     host.innerHTML=`<section class="panel programme-management"><h2>Tours &amp; Rotations</h2><p>Manage published programmes and drafts. Published definitions appear to pilots immediately.</p>
-      <div class="row"><button class="btn" data-new="tour">Create tour</button><button class="btn" data-new="rotation">Create rotation</button></div>
-      <div class="row"><label>Kind <select data-kind><option value="">All</option><option>tour</option><option>rotation</option></select></label>
+      ${canEdit ? '<div class="row"><button class="btn" data-new="tour">Create tour</button><button class="btn" data-new="rotation">Create rotation</button></div>' : ""}
+      <div class="row programme-filters"><label>Kind <select data-kind><option value="">All</option><option>tour</option><option>rotation</option></select></label>
       <label>Status <select data-state><option value="">All</option><option>draft</option><option>published</option><option>retired</option></select></label>
       <label>Search <input type="search" data-query></label></div><div data-list></div><dialog data-editor class="programme-editor"></dialog></section>`;
     const list=host.querySelector('[data-list]'), dialog=host.querySelector('dialog');
     function draw(){
       const rows=data.programmes.filter(p=>(!filterKind||p.kind===filterKind)&&(!filterState||p.state===filterState)&&
         (`${p.id} ${p.name} ${p.legs.join(' ')} ${Array.from({length:p.legs.length-1},(_,i)=>`PAC${p.series+i+1}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())));
-      list.innerHTML=rows.length?`<div class="table-wrap programme-table-wrap"><table><thead><tr><th>ID</th><th>Programme</th><th>Route</th><th>Series</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.name)}<small>${esc(p.kind)} · rev ${p.revision}</small></td><td>${p.legs.map(esc).join(' → ')}</td><td>PAC${p.series+1}</td><td>${esc(p.state)}</td><td><button class="btn ghost small" data-edit="${esc(p.id)}">Edit / preview</button> <button class="btn ghost small" data-duplicate="${esc(p.id)}">Duplicate</button></td></tr>`).join('')}</tbody></table></div>`:'<p>No matching programmes.</p>';
-      list.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editor(rows.find(p=>p.id===b.dataset.edit)));
+      list.innerHTML=rows.length?`<div class="table-wrap programme-table-wrap"><table><thead><tr><th>ID</th><th>Programme</th><th>Route</th><th>Series</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.name)}<small>${esc(p.kind)} · rev ${p.revision}</small></td><td>${p.legs.map(esc).join(' → ')}</td><td>PAC${p.series+1}</td><td>${esc(p.state)}</td><td><button class="btn ghost small" data-programme-inspect="${esc(p.id)}">${canEdit ? "Edit / preview" : "Inspect"}</button> ${canEdit ? `<button class="btn ghost small" data-duplicate="${esc(p.id)}">Duplicate</button>` : ""}</td></tr>`).join('')}</tbody></table></div>`:'<p>No matching programmes.</p>';
+      list.querySelectorAll('[data-programme-inspect]').forEach(button => button.onclick = () => {
+        const row = rows.find(p => p.id === button.dataset.programmeInspect);
+        if (canEdit) editor(row);
+        else inspect(row);
+      });
       list.querySelectorAll('[data-duplicate]').forEach(b=>b.onclick=()=>editor(rows.find(p=>p.id===b.dataset.duplicate),true));
     }
     host.querySelector('[data-kind]').onchange=e=>{filterKind=e.target.value;draw()}; host.querySelector('[data-state]').onchange=e=>{filterState=e.target.value;draw()};
     host.querySelector('[data-query]').oninput=e=>{query=e.target.value;draw()};
     host.querySelectorAll('[data-new]').forEach(b=>b.onclick=()=>editor(null,false,b.dataset.new)); draw();
+    function inspect(row) {
+      const aircraft = row.kind === "tour" ? row.aircraft : row.types;
+      dialog.innerHTML = `<h2>${esc(row.name)}</h2>
+        <p>${esc(row.id)} · ${esc(row.state)} · Revision ${row.revision}</p>
+        <p>${esc(row.description)}</p>
+        <p>Completion bonus ${row.bonus.toLocaleString()} points · Permitted aircraft ${aircraft.map(esc).join(", ")}</p>
+        <ol>${row.legs.slice(1).map((stop, i) => `<li>PAC${row.series + i + 1} ·
+          ${esc(row.legs[i])} → ${esc(stop)} · ${esc(row.cargo?.[i] || "Tour freight")}</li>`).join("")}</ol>
+        <button type="button" class="btn ghost" data-programme-close>Close</button>`;
+      dialog.querySelector("[data-programme-close]").onclick = () => dialog.close();
+      dialog.showModal();
+    }
+
     function editor(row,duplicate=false,newKind='tour'){
       const freshSeries = data.series_suggestions[duplicate ? row.legs.length - 1 : 2] ?? "";
       const p=row||{id:'',kind:newKind,series:freshSeries,revision:0,state:'draft',position:100,name:'',description:'',bonus:0,legs:['KCVG','KMIA','KCVG'],aircraft:[],types:[],cargo:[]};

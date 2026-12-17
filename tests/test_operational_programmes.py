@@ -15,6 +15,13 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
+def record_legs(con, pilot, category, entries):
+    con.executemany("""INSERT INTO pireps(pilot_id,filed_at,demo,review_status,mission_id,category,status,dep,arr)
+        SELECT ?,?,0,'Accepted',mission_id,?,'Delivered',origin,destination
+        FROM operational_programme_leg WHERE mission_id=?""",
+        [(pilot, time, category, mission) for time, mission in entries])
+
+
 def run(app):
     import auth, va, programme_seed
     from programme_catalogue import catalogue, migrate
@@ -33,9 +40,8 @@ def run(app):
         fields=('id','name','description','bonus','series','legs','aircraft') if p['kind']=='tour' else ('id','name','description','bonus','series','legs','types','cargo')
         assert all(p[k]==legacy[k] for k in fields), (p['id'],fields)
     with closing(app.db()) as con, con:
-        con.execute("INSERT INTO pireps(pilot_id,filed_at,demo,review_status,mission_id,category,status) VALUES('PAC0001',1,0,'Accepted','PAC9101','Tour','Delivered')")
-        con.executemany("INSERT INTO pireps(pilot_id,filed_at,demo,review_status,mission_id,category,status) VALUES('PAC0001',?,0,'Accepted',?,'Rotation','Delivered')",
-                        [(i+2,f'PAC{9001+i}') for i in range(4)])
+        record_legs(con, "PAC0001", "Tour", [(1, "PAC9101")])
+        record_legs(con, "PAC0001", "Rotation", [(i+2, f"PAC{9001+i}") for i in range(4)])
     before=(va.tour_progress('PAC0001')['ATW'],va.rotation_progress('PAC0001')['R1'])
     with closing(app.db()) as con:
         migrate(con); con.commit(); assert len(catalogue(con,True))==22
@@ -65,7 +71,7 @@ def run(app):
     assert 'TST' in {p['id'] for p in va.TOURS} and 'PAC8101' in va.TOUR_LEGS
     assert command(action='publish',id='TST',expected=1,position=100,terms=terms).status_code==409
     with closing(app.db()) as con, con:
-        con.execute("INSERT INTO pireps(pilot_id,filed_at,demo,review_status,mission_id,category,status) VALUES('PAC0098',1,0,'Accepted','PAC8101','Tour','Delivered')")
+        record_legs(con, "PAC0098", "Tour", [(1, "PAC8101")])
     with closing(app.db()) as con, con:
         con.execute("""INSERT INTO pireps(pilot_id,filed_at,demo,review_status,mission_id,category,status)
                        VALUES('PAC0098',2,0,'Accepted','PAC8102','Cargo','Delivered')""")
@@ -119,9 +125,8 @@ def run(app):
     assert preview.status_code == 200 and all(leg["aircraft"] == ["B738F"] for leg in preview.json["legs"])
     assert command(action="publish", id="RNEW", expected=1, terms=rotation).status_code == 200
     with closing(app.db()) as con, con:
-        con.executemany("""INSERT INTO pireps(pilot_id,filed_at,demo,review_status,mission_id,category,status)
-                           VALUES('PAC0001',?,0,'Accepted',?,'Rotation','Delivered')""",
-                        [(20+i, mid) for i, mid in enumerate(("PAC8302","PAC8301","PAC8302","PAC8301","PAC8302"))])
+        record_legs(con, "PAC0001", "Rotation",
+                    [(20+i, mid) for i, mid in enumerate(("PAC8302","PAC8301","PAC8302","PAC8301","PAC8302"))])
     assert va.rotation_progress("PAC0001")["RNEW"]["laps"] == 2
 
     # The programme is retired in a different request after the offer was resolved.
@@ -153,9 +158,7 @@ def run(app):
     assert len(outcome)==1 and outcome[0].status_code==409 and "changed while planning" in outcome[0].json["error"], outcome
 
     with closing(app.db()) as con, con:
-        con.executemany("""INSERT INTO pireps(pilot_id,filed_at,demo,review_status,mission_id,category,status)
-                           VALUES('PAC0001',?,0,'Accepted',?,'Tour','Delivered')""",
-                        [(30+i, f"PAC{9102+i}") for i in range(4)])
+        record_legs(con, "PAC0001", "Tour", [(30+i, f"PAC{9102+i}") for i in range(4)])
     exercise_restore(app, staff, command, catalogue, legacy_tours)
     print("ok number reservation, revision race, booking bonus, retired awards, validation and staged restores")
 
@@ -178,7 +181,7 @@ def exercise_restore(app, staff, command, catalogue, legacy_tours):
         with closing(sqlite3.connect(legacy_db)) as con, con:
             con.execute("DELETE FROM bookings")
             con.execute("DELETE FROM pireps WHERE mission_id LIKE 'PAC8%'")
-            for table in ("leg","audit","revision","schema",""):
+            for table in ("leg","audit","revision","schema","cache",""):
                 con.execute("DROP TABLE operational_programme" + ("_" + table if table else ""))
             # A booking made before revisions existed still carries its original mission.
             mission = dict(va.TOUR_LEGS["PAC9101"])
