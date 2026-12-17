@@ -6314,6 +6314,14 @@ def security_headers(resp):
 auth.init({"db": db, "settings": settings, "load_json": load_json, "DATA": DATA})
 app.register_blueprint(auth.bp)
 app.before_request(auth.gatekeeper)
+
+@app.after_request
+def observer_response(resp):
+    if g.get("observer_access"):
+        import observer_access
+        return observer_access.sanitize_response(resp)
+    return resp
+
 import speedup  # noqa: E402  (short cache for start-up data, browser caching)
 speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp, principal=auth.current)
 

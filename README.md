@@ -295,12 +295,18 @@ Discord invite and signature under Staff › Site and rules › Letters and link
 them to sign in first. The founder's profile is the airline's public face on Home; other pilots' photos are for
 members only.
 
-**Pilots** get every page except Staff (which isn't in their menu, and sends them to Home if they type the address).
+**Pilots without Staff Observer or full Staff** do not see the Staff panel (a direct address sends them Home).
 They change only their own things: their profile (photo, biography and secondary base; name, pilot ID, rank,
 title, callsign, home base, join date, type ratings and credentials come from their record, ratings and staff), their SimBrief, VATSIM and IVAO details and map style, their bookings and their own screenshots. Their logbook shows only their own flights (staff can open anyone's).
 
-**Staff only:** the Staff area, airline rules and economics, editing fleet types, deleting PIREPs, featuring
-screenshots on Home, and anything under `/api/staff/`. The server enforces all of this, not just the menu.
+**Full Staff** can administer the airline: airline rules and economics, fleet types, PIREPs, pilot records,
+and the other Staff actions. Functional management roles grant only their existing scoped sections and actions.
+**Staff Observer** is an optional, airline-wide read-only view of the Staff panel. It adds no administrative
+write authority, CEO authority, or stipend; a pilot who also holds Dispatcher, Fleet Manager, or another
+functional role keeps that role's actions. The CEO assigns or removes it under Staff › Roles. Credential,
+invitation, full-backup, and privileged diagnostic operations are excluded. See
+[Staff Observer authorization](docs/staff-observer.md) for the permission matrix and route policy.
+The server enforces these permissions, not just the menu.
 `python tests/test_permissions.py` tries every route as a visitor and as a pilot.
 
 ## Discord bot

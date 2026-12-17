@@ -15,6 +15,7 @@ import time
 
 OWNER = "PAC0001"
 ROLES = {
+    "staff_observer": ("Staff Observer", "Airline-wide read-only Staff panel access for observation, auditing and feature development"),
     "ceo": ("Chief Executive Officer", "Hub visits, key accounts, fleet purchases and leases, the monthly letter"),
     "chief_pilot": ("Chief Pilot", "Checkrides, landing reviews, safety stand-downs"),
     "dir_ops": ("Director of Operations", "Mission boards, events, group flights, campaigns"),
@@ -29,6 +30,7 @@ ROLES = {
 # Shown to each role holder on their dashboard. Keep the action and escalation
 # explicit; a role title alone does not tell a new staff member what to do.
 ROLE_PLAYBOOK = {
+    "staff_observer": ("Inspect current airline operations and policies without changing them.", "Escalate findings to the responsible manager; actions from other assigned roles remain available."),
     "ceo": ("Review unresolved staff alerts and decisions; assign an owner for each issue.", "Use Staff for cross-team review and approve spending or exceptions that need owner authority."),
     "chief_pilot": ("Review flight safety concerns referred by Operations or Maintenance.", "Ask the CEO for the relevant PIREP, contact the pilot for context, and escalate any safety restriction; do not clear maintenance write-ups."),
     "dir_ops": ("Follow diversions, delayed freight and AOG cases in Ops desk → Exceptions.", "Record a hold, onward carriage or recovery decision and send the pilot an OCC instruction. Publish a separate company NOTAM or announcement when all pilots need an update; confirm cargo movement through the accepted PIREP flow."),
@@ -120,6 +122,10 @@ def may_path(con, pid, path, method=None):
 
 def migrate(con):
     con.execute("CREATE TABLE IF NOT EXISTS roles (pilot_id TEXT, role TEXT, note TEXT, since REAL, PRIMARY KEY (pilot_id, role))")
+    # The roles table predates foreign keys. A reused pilot ID must never inherit
+    # management access from the account that previously held that ID.
+    con.execute("""CREATE TRIGGER IF NOT EXISTS company_revoke_roles_on_pilot_delete
+        AFTER DELETE ON pilots BEGIN DELETE FROM roles WHERE pilot_id=OLD.id; END""")
     con.execute("""CREATE TABLE IF NOT EXISTS company_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, kind TEXT, amount REAL,
         description TEXT, ref TEXT, by_pilot TEXT)""")
     if not con.execute("SELECT 1 FROM roles WHERE role='ceo'").fetchone():
@@ -129,6 +135,11 @@ def migrate(con):
 def roles_of(con, pid):
     migrate(con)
     return {r[0] for r in con.execute("SELECT role FROM roles WHERE pilot_id=?", (pid,))}
+
+
+def is_observer(con, pid):
+    """Read current role state on each request, including after revocation."""
+    return bool(con.execute("SELECT 1 FROM roles WHERE pilot_id=? AND role='staff_observer'", (pid,)).fetchone())
 
 
 def may(con, pid, what):

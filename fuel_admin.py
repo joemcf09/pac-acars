@@ -51,8 +51,13 @@ def register(app, db, settings, save, airports):
 
     @bp.before_request
     def authorize():
-        if not auth.is_staff() or session.get("pid") != auth.current_id():
+        pilot = auth.current()
+        if not pilot or session.get("pid") != pilot["id"]:
             return jsonify(error="Sign in as staff."), 403
+        if not pilot["staff"]:
+            with closing(db()) as con:
+                if not auth.may_staff_path(con, pilot, request.path, request.method):
+                    return jsonify(error="Sign in as staff."), 403
         if request.method == "POST":
             token = request.headers.get("X-Fuel-CSRF", "")
             try:

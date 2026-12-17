@@ -147,7 +147,7 @@ async function renderGroupBox(g) {
   const save = async body => { try { renderGroupBox(await api("/api/staff/group", { method: "POST", body })); } catch (e) { toast(e.message); } };
   box.innerHTML = `<label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="grpOn" ${g.enabled ? "checked" : ""}><span><b>Share PAC with the group hub</b><br><span class="muted" style="font-size:13px">Off: the feed answers nobody, even with the key.</span></span></label>
     <div class="field" style="margin:0 0 8px"><label for="grpUrl">Feed address</label><input id="grpUrl" readonly value="${esc(g.url)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
-    <div class="field" style="margin:0 0 8px"><label for="grpKey">Group key</label><input id="grpKey" readonly value="${esc(g.key)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
+    <div class="field" style="margin:0 0 8px"><label for="grpKey">Group key</label><input id="grpKey" readonly value="${esc(g.key || (g.key_configured ? "********" : "Not configured"))}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
     <div class="row" style="gap:8px;margin:0 0 6px"><button class="btn small" type="button" id="grpCopy">Copy address and key</button>
       <button class="btn ghost small" type="button" id="grpNew" title="The old key stops working at once">New key</button></div>
     <p class="muted" style="font-size:13px;margin:4px 0 0">In the hub, open <b>Settings</b> and paste both. Keep the key to people you'd show the roster to: anyone with it can see pilots' names and hours.</p>
@@ -166,7 +166,7 @@ async function renderPraPassBox(g) {
   const save = async body => { try { renderPraPassBox(await api("/api/staff/pra-pass", { method: "POST", body })); return true; } catch (e) { toast(e.message); return false; } };
   box.innerHTML = `<label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="ppOn" ${g.enabled ? "checked" : ""}><span><b>Show "Fly for PRA" on pilots' Career page</b><br><span class="muted" style="font-size:13px">Current PAC pilots who've passed their checkride get a signed pass that signs them in to PRA without applying. Switch on once PRA accepts passes.</span></span></label>
     <div class="field" style="margin:0 0 8px"><label for="ppUrl">PRA's address</label><input id="ppUrl" value="${esc(g.pra_url)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
-    <div class="field" style="margin:0 0 8px"><label for="ppSecret">Pass secret (PRA keeps it as PAC_PASS_SECRET)</label><input id="ppSecret" readonly value="${esc(g.secret)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
+    <div class="field" style="margin:0 0 8px"><label for="ppSecret">Pass secret (PRA keeps it as PAC_PASS_SECRET)</label><input id="ppSecret" readonly value="${esc(g.secret || (g.secret_configured ? "********" : "Not configured"))}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
     <div class="row" style="gap:8px"><button class="btn small" type="button" id="ppSave">Save address</button><button class="btn ghost small" type="button" id="ppCopy">Copy secret</button>
       <button class="btn ghost small" type="button" id="ppNew" title="Passes signed with the old secret stop working">New secret</button></div>`;
   $("#ppOn").onchange = async e => { if (!(await save({ enabled: e.target.checked }))) e.target.checked = !e.target.checked; };
@@ -183,7 +183,7 @@ async function renderBridgeBox(g) {
   const st = g.status || {}, n = g.counts || {};
   const when = t => t ? new Date(t * 1000).toLocaleString() : "never";
   const health = !g.enabled ? `<span class="muted">Off.</span>`
-    : st.last_error ? `<span style="color:var(--red)"><b>Last try failed:</b> ${esc(st.last_error)}</span>`
+    : st.last_error || st.error_present ? `<span style="color:var(--red)"><b>Last try failed:</b> ${esc(st.last_error || "Details are available to full Staff in the server journal.")}</span>`
     : `<span style="color:var(--ok-ink)">Working. Last checked ${esc(when(st.last_ok))}.</span>`;
   box.innerHTML = `<label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="brOn" ${g.enabled ? "checked" : ""}><span><b>Trade freight with Interline members through the Bridge</b><br><span class="muted" style="font-size:13px">${health}</span></span></label>
     <div class="field" style="margin:0 0 8px"><label for="brUrl">Bridge address</label><input id="brUrl" value="${esc(g.url)}" placeholder="https://bridge.pac-va.com" style="width:100%;font-family:var(--mono);font-size:12px"></div>

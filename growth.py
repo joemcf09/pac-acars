@@ -237,7 +237,7 @@ def register(app, g):
     def growth_desk():
         with g["db"]() as con:
             migrate(con)
-            if not company.may(con, pid(), "ceo_desk"):
+            if not (company.may(con, pid(), "ceo_desk") or company.is_observer(con, pid())):
                 return jsonify({"error": "This is for the CEO (or the role it's been handed to)."}), 403
             names = {r[0]: r[1] for r in con.execute("SELECT id, name FROM pilots")}
             return jsonify({
