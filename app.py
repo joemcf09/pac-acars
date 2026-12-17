@@ -365,6 +365,8 @@ def prepare_database(con):
         shop.init_db(con)
         import shop_admin
         shop_admin.migrate(con)
+        import programme_catalogue
+        programme_catalogue.migrate(con)
         system_flights.migrate(con)
         fuel_market.migrate(con)
         con.execute("""UPDATE bookings SET requested_at=COALESCE(
@@ -1912,6 +1914,7 @@ _STATIC_ESTIMATES = {}   # bootstrap: freight estimates for routes and tour legs
 
 @app.get("/api/bootstrap")
 def bootstrap():
+    va.refresh_programmes()
     import auth
     if not auth.current():  # visitors: what the public pages need, nothing personal
         prof = load_profile(founder_pid())
@@ -1969,7 +1972,7 @@ def bootstrap():
            "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
            "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", ROUTES.values()), []), "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),
-           "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", va.TOUR_LEGS.values()), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
+           "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", (m for m in va.TOUR_LEGS.values() if m.get("programme_state") == "published")), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
            "active_events": part("events", va.active_events, []), "career": part("career", lambda: va.career(pid), {}),
            "ranks": va.ranks_effective(), "checkride_id": va.CHECKRIDE_ID,
            "tour_progress": part("tours", lambda: va.tour_progress(pid), {}),
@@ -2299,6 +2302,7 @@ def create_booking():
     if body.get('training') is not None:
         try:return jsonify(va.training.book(va, body['training'], body.get('ofp'), globals()))
         except ValueError as e:return jsonify({'error':str(e)}),409
+    va.refresh_programmes()
     try:
         m = resolve_mission(body)
     except ValueError as e:
@@ -6215,6 +6219,8 @@ app.register_blueprint(shop.bp)
 import shop_admin  # noqa: E402
 import shop_art  # noqa: E402
 shop_admin.register(app, db, settings, DATA / shop_art.DIRECTORY)
+import programme_admin
+programme_admin.register(app, db, va.C)
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})

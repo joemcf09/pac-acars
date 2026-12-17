@@ -21,6 +21,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 bp = Blueprint("va", __name__)
 C = {}  # shared context from app.py: db, settings, FLEET, MISSIONS, ROUTES, AIRPORTS, ...
+PROGRAMME_HISTORY = []
 
 # ---------------------------------------------------------------- rules
 RANKS = [
@@ -231,11 +232,27 @@ BADGES = [
 # ---------------------------------------------------------------- setup
 def init(ctx):
     C.update(ctx)
-    global TOUR_LEGS
-    TOUR_LEGS = build_tour_legs()
-    TOUR_LEGS.update(build_rotation_legs())   # rotation legs are looked up wherever tour legs are
+    refresh_programmes()
 
 
+def refresh_programmes():
+    """Reload published operational programmes after startup or a staff write."""
+    global TOURS, ROTATIONS, TOUR_LEGS, BADGES, PROGRAMME_HISTORY
+    try:
+        import programme_catalogue
+        with C["db"]() as con:
+            rows = programme_catalogue.catalogue(con, False)
+        PROGRAMME_HISTORY = [dict(r) for r in rows if r['state'] in ('published','retired')]
+        historical = [dict(r) for r in rows if r['kind'] == 'tour']
+        historical_rotations = [dict(r) for r in rows if r['kind'] == 'rotation']
+        TOURS = [r for r in historical if r['state'] == 'published']
+        ROTATIONS = [r for r in historical_rotations if r['state'] == 'published']
+        TOUR_LEGS = build_tour_legs(historical)
+        TOUR_LEGS.update(build_rotation_legs(historical_rotations))
+        BADGES = [b for b in BADGES if not b[0].startswith('tour_')] + [
+            (f"tour_{t['id']}", t['name'], f"Complete the {t['name']} tour.") for t in historical]
+    except (KeyError, RuntimeError):
+        return
 def migrate(con):
     cols = {r[1] for r in con.execute("PRAGMA table_info(pireps)")}
     for col, decl in [("pilot_id", "TEXT"), ("review_status", "TEXT DEFAULT 'Accepted'"), ("review_note", "TEXT"),
@@ -344,10 +361,10 @@ def today():
 
 
 # ---------------------------------------------------------------- tours and featured routes
-def build_tour_legs():
+def build_tour_legs(programmes=None):
     legs = {}
     F = C["FLEET"]
-    for t in TOURS:
+    for t in (programmes if programmes is not None else TOURS):
         # Only the tour's types still in the fleet. Staff can delete or retire a type a tour lists; the tour then
         # flies with whatever is left, or is paused (no legs) until a type comes back. Progress is kept either way.
         t["flyable"] = [a for a in t["aircraft"] if a in F and not F[a].get("retired")]
@@ -365,6 +382,8 @@ def build_tour_legs():
             legs[mid] = {
                 "id": mid, "title": f"{t['name']} · leg {i + 1} of {n}: {o['city'] or o['icao']} to {d['city'] or d['icao']}",
                 "category": "Tour", "priority": "Standard", "tour": t["id"], "leg": i + 1, "legs": n,
+                "programme_state": t.get("state", "published"),
+                "programme_revision": t.get("revision"), "programme_name": t["name"], "programme_bonus": t["bonus"],
                 "origin": o, "destination": d, "aircraft": list(t["flyable"]), "cargo": "Tour freight",
                 "payload_lbs": payload, "distance_nm": round(dist),
                 "target_block_min": round(45 + dist / ac["cruise_ktas"] * 60 * 1.05),
@@ -377,11 +396,11 @@ def build_tour_legs():
 TOUR_LEGS = {}
 
 
-def build_rotation_legs():
+def build_rotation_legs(programmes=None):
     """The legs of every rotation. Sets each rotation's aircraft: the listed types that can fly every leg."""
     legs = {}
     F = C["FLEET"]
-    for r in ROTATIONS:
+    for r in (programmes if programmes is not None else ROTATIONS):
         stops = [C["airport_obj"](i) for i in r["legs"]]
         if not all(stops):
             r["aircraft"] = []
@@ -403,6 +422,8 @@ def build_rotation_legs():
             legs[mid] = {
                 "id": mid, "title": f"{r['name']} · leg {i + 1} of {n}: {o['city'] or o['icao']} to {d['city'] or d['icao']}",
                 "category": "Rotation", "priority": "Standard", "rotation": r["id"], "leg": i + 1, "legs": n,
+                "programme_state": r.get("state", "published"),
+                "programme_revision": r.get("revision"), "programme_name": r["name"], "programme_bonus": r["bonus"],
                 "origin": o, "destination": d, "aircraft": list(r["aircraft"]), "cargo": cargo,
                 "payload_lbs": payload, "distance_nm": round(dist),
                 "target_block_min": round(45 + dist / lead["cruise_ktas"] * 60 * 1.05),
@@ -427,7 +448,7 @@ def rotation_progress(pilot_id, con=None):
         con.close()
     flown = [r["mission_id"] for r in rows]
     out = {}
-    for r in ROTATIONS:
+    for r in [p for p in PROGRAMME_HISTORY if p['kind']=='rotation'] or ROTATIONS:
         ids = [f"PAC{r['series'] + i + 1}" for i in range(len(r["legs"]) - 1)]
         done, laps = 0, 0
         for mid in flown:
@@ -481,7 +502,7 @@ def tour_progress(pilot_id, con=None):
     if own:
         con.close()
     out = {}
-    for t in TOURS:
+    for t in [p for p in PROGRAMME_HISTORY if p['kind']=='tour'] or TOURS:
         ids = [f"PAC{t['series'] + i + 1}" for i in range(len(t["legs"]) - 1)]
         completed = 0
         for mid in ids:
@@ -1976,6 +1997,7 @@ def pilot_record(pilot_id, con=None):
 
 
 def career(pilot_id, con=None):
+    refresh_programmes()
     own = con is None
     con = con or C["db"]()
     p = pilot_record(pilot_id, con)
@@ -2097,10 +2119,13 @@ def airframes(con=None, reg=None):
 
 
 def check_booking(m, ac, reg, st):
+    refresh_programmes()
     if m.get("type_checkride") or m.get("id") == CHECKRIDE_ID:
         return "Start this checkride from Career > Qualifications to choose company-funded training.", None
     """Returns (error, airframe_row). Enforces rank and airframe rules when switched on."""
     pid = current_pilot_id()
+    if m.get("programme_state") == "retired":
+        return "This tour or rotation has been retired and is no longer available for booking.", None
     if m.get("tour"):
         if ac not in m["aircraft"]:
             return f"This tour is flown with the {' or '.join(C['FLEET'].get(a, {}).get('name', a) for a in m['aircraft'])}.", None
@@ -2239,13 +2264,13 @@ def enrich_pirep(p, booking, rec):
         if m.get("tour"):
             prog = tour_progress(pid)[m["tour"]]
             if prog["next"] == m["id"] and prog["completed"] + 1 == prog["total"]:
-                t = next(t for t in TOURS if t["id"] == m["tour"])
-                bonuses.append([f"Tour complete: {t['name']}", t["bonus"], "tour"])
+                t = next((t for t in PROGRAMME_HISTORY if t["id"] == m["tour"] and t["kind"] == "tour"), {})
+                bonuses.append([f"Tour complete: {m.get('programme_name',t.get('name',m['tour']))}", m.get("programme_bonus",t.get("bonus",0)), "tour"])
         if m.get("rotation"):
             prog = rotation_progress(pid)[m["rotation"]]
             if prog["next"] == m["id"] and prog["completed"] + 1 == prog["total"]:
-                r = next(r for r in ROTATIONS if r["id"] == m["rotation"])
-                bonuses.append([f"Rotation complete: {r['name']}", r["bonus"], "tour"])
+                r = next((r for r in PROGRAMME_HISTORY if r["id"] == m["rotation"] and r["kind"] == "rotation"), {})
+                bonuses.append([f"Rotation complete: {m.get('programme_name',r.get('name',m['rotation']))}", m.get("programme_bonus",r.get("bonus",0)), "tour"])
     if m.get("urgent") and not m.get("relief") and p["status"] != "Failed" and not p.get("demo"):   # relief flights earn no bonus
         on_time = bool(rec.oooi.get("in")) and rec.oooi["in"] <= m["deliver_by"] and p["status"] != "Diverted"
         p["urgent_on_time"] = on_time
@@ -3125,7 +3150,7 @@ def site():
 def va_config():
     return jsonify({"ranks": ranks_effective(), "avg_window": AVG_WINDOW, "avg_min_flights": AVG_MIN_FLIGHTS, "review": REVIEW,
                     "checkride": {**CHECKRIDE, "mission": C["MISSIONS"].get(CHECKRIDE_ID)}, "type_checkride": TYPE_CHECKRIDE, "a_check_hours": A_CHECK_HOURS,
-                    "featured_mult": FEATURED_MULT, "type_ratings_required": bool(C["settings"]().get("require_type_ratings", False)), "direct_entry": direct_entry(), "tours": TOURS, "tour_legs": list(TOUR_LEGS.values()), "rotations": ROTATIONS,
+                    "featured_mult": FEATURED_MULT, "type_ratings_required": bool(C["settings"]().get("require_type_ratings", False)), "direct_entry": direct_entry(), "tours": TOURS, "tour_legs": [m for m in TOUR_LEGS.values() if m.get("programme_state") == "published"], "rotations": ROTATIONS,
                     "badges": [{"id": b, "name": n, "description": d} for b, n, d in BADGES]})
 
 
@@ -4403,6 +4428,7 @@ def _board_read(sql, params=()):
 
 
 def mission_board():
+    refresh_programmes()
     board = _board_read("SELECT data FROM live_missions WHERE (status='open' AND expires>=?) OR (status='booked' AND pilot_id=?) ORDER BY created DESC", (time.time(), current_pilot_id()))
     ck = C["MISSIONS"].get(CHECKRIDE_ID)
     return ([ck] if ck else []) + board
