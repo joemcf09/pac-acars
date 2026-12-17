@@ -215,6 +215,7 @@ def recycle(app):
                                                      "password": "Former-Link-Must-Fail-123"}).status_code == 410
     assert successor.post("/api/auth/login", json=dict(pilot_id=pid, password="Second-Fixture-Password")).status_code == 200
     assert successor.post("/api/auth/badge/issue").status_code == 200
+    assert successor.post("/api/auth/badge/tap").status_code == 200
     successor_key = successor.post("/api/auth/token", json={"pilot_id": pid, "password": "Second-Fixture-Password",
                                                             "label": "successor fixture"}).get_json()["token"]
     assert successor.get("/api/shop", headers={"Authorization": "Bearer " + successor_key}).status_code == 200
