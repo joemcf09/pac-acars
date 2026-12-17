@@ -2249,3 +2249,34 @@ html[data-theme="dark"] .cgo-note-list li{background:var(--note-wash);color:var(
 .shop-management-thumb .shop-ticket{display:grid;grid-template-columns:1fr}
 .shop-management-thumb .shop-ticket :is(.tk-name,.tk-stub){display:none}
 .shop-management-thumb .gear-art{font-size:28px}
+
+.shop-image-box{display:inline-grid;position:relative;vertical-align:middle;max-width:100%;place-items:center}
+.shop-image-fallback{display:contents}
+.shop-image-ready>.shop-image-fallback{visibility:hidden}
+.shop-custom-image{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;visibility:hidden}
+.shop-image-ready>.shop-custom-image{visibility:visible}
+.shop-image-square{width:96px;height:96px}
+.shop-image-collectible{width:100%;max-width:230px;height:120px}
+.shop-image-tile{width:100%;height:104px}
+.shop-image-inventory{width:26px;height:22px}
+.shop-image-inventory .mi{width:auto}
+.shop-frame-overlay{position:absolute;inset:0;pointer-events:none;z-index:2}
+.crewid-face>.shop-frame-overlay{position:absolute;z-index:2}
+.crewid:has(.shop-frame-overlay.shop-image-ready) .crewid-face{box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.frame-demo:has(.shop-frame-overlay){position:relative}
+.frame-demo .shop-frame-overlay>.shop-custom-image{object-fit:contain}
+.shop-framed-portrait{display:block;position:relative;width:100%}
+.crew-photo .shop-framed-portrait>.shop-frame-overlay>img{width:100%;height:100%;border:0;background:none;object-fit:contain}
+.crew-photo .shop-framed-portrait>img{display:block;width:100%}
+.shop-framed-portrait:has(.shop-image-ready)>img,.frame-demo:has(.shop-image-ready){box-shadow:none!important;border-color:transparent!important}
+@media(max-width:1080px){.crew-photo .shop-framed-portrait{width:160px}}
+@media(max-width:420px){.crew-photo .shop-framed-portrait{width:140px}}
+.shop-management-thumb .shop-image-box{width:72px;height:48px}
+.shop-artwork-sizes{display:flex;flex-wrap:wrap;align-items:end;gap:16px}
+.shop-artwork-sizes figure{margin:0;min-width:0;max-width:100%}
+.shop-artwork-sizes figcaption{font-size:.85rem;margin-top:6px}
+.shop-art-controls{display:grid;gap:8px;margin-bottom:12px}
+.shop-badge-overlay-preview{position:relative;width:78px;height:120px;border-radius:5px;background:var(--paper);border:1px solid var(--line)}
+.shop-image-patch svg{display:block}
+.crewid-areas .shop-image-patch{padding:0;margin-left:3px;background:none}
+.crewid-areas .shop-image-patch .patch{margin-left:0}

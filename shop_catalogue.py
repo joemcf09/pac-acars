@@ -9,6 +9,8 @@ import re
 import time
 from uuid import uuid4
 
+import shop_art
+
 
 PASS_LIMITS = {"ferry_discount_pass": 3, "jumpseat_pass": 5, "hard_landing_pass": 3}
 
@@ -21,6 +23,7 @@ def migrate(con, groups):
     con.execute("CREATE TABLE IF NOT EXISTS shop_schema(version INTEGER PRIMARY KEY)")
     version = con.execute("SELECT max(version) FROM shop_schema").fetchone()[0]
     if version == 1:
+        shop_art.migrate(con)
         return
     if version is not None:
         raise ValueError("Unsupported shop schema version")
@@ -135,6 +138,7 @@ def migrate(con, groups):
         FROM shop_owned o JOIN shop_subject s ON s.pilot_id=o.pilot_id
         JOIN shop_product p ON p.id=o.item WHERE o.qty>0 AND (COALESCE(o.expires,0)=0 OR o.expires>?)""", (now, now))
     con.execute("INSERT INTO shop_schema VALUES(1)")
+    shop_art.migrate(con)
 
 
 def subject(con, pid):

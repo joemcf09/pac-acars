@@ -3603,7 +3603,7 @@ def backup_data(reason="startup"):
             shutil.copy2(DATA / f, dest / f)
     for f in DATA.glob("pilot_photo.*"):
         shutil.copy2(f, dest / f.name)
-    for d in ("fleet_photos",):
+    for d in ("fleet_photos", shop_art.DIRECTORY):
         if (DATA / d).exists():
             shutil.copytree(DATA / d, dest / d, dirs_exist_ok=True)
     for f in DATA.glob("pilot_photo.*"):
@@ -3647,10 +3647,15 @@ def full_backup_zip(path):
         for f in DATA.glob("pilot_photo.*"):
             z.write(f, f.name)
             files.append(f.name)
-        for d in USER_DIRS:
+        for d in (*USER_DIRS, shop_art.DIRECTORY):
             for f in (DATA / d).rglob("*") if (DATA / d).exists() else []:
-                if f.is_file():
-                    z.write(f, f"{d}/{f.relative_to(DATA / d).as_posix()}")
+                if f.is_file() and (d != shop_art.DIRECTORY or shop_art.ASSET_FILE.fullmatch(f.name)):
+                    try:
+                        z.write(f, f"{d}/{f.relative_to(DATA / d).as_posix()}")
+                    except FileNotFoundError:
+                        if d != shop_art.DIRECTORY:
+                            raise
+                        continue
                     files.append(f"{d}/…")
         z.writestr(BACKUP_MARK, json.dumps({"airline": "Pagani Air Cargo", "created": time.time(), "files": sorted(set(files))}, indent=2))
     return path
@@ -3703,6 +3708,11 @@ def backup_restore():
                 ok = False
             if not ok:
                 return jsonify({"error": "The backup logbook could not be validated or migrated. The current logbook was kept."}), 400
+            try:
+                with closing(_sq.connect(staged)) as con:
+                    restored_art = shop_art.restore_members(z, con, DATA / shop_art.DIRECTORY)
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
             before = backup_data("before-restore")  # the current state, in case you want it back
             for d in USER_DIRS:
                 if any(n.startswith(d + "/") for n in names) and (DATA / d).exists():
@@ -3710,7 +3720,7 @@ def backup_restore():
             if any(n.startswith("pilot_photo.") for n in names):
                 for old in DATA.glob("pilot_photo.*"):
                     old.unlink()
-            restored = 0
+            restored = restored_art
             for n in names:
                 if n == "logbook.db" or not _safe_member(n):
                     continue
@@ -6203,7 +6213,9 @@ app.register_blueprint(bridge.bp)
 import shop  # noqa: E402
 app.register_blueprint(shop.bp)
 import shop_admin  # noqa: E402
-shop_admin.register(app, db, settings)
+import shop_art  # noqa: E402
+shop_admin.register(app, db, settings, DATA / shop_art.DIRECTORY)
+shop_art.register(app, db, DATA / shop_art.DIRECTORY)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
 app.register_blueprint(liveries.bp)

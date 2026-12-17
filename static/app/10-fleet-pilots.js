@@ -222,7 +222,7 @@ async function renderPilotPage(pid) {
     <div class="row">${mine ? `<button class="btn ghost small" type="button" onclick="show('profile')">Edit my profile</button>` : ""}</div></div>
   <article class="crew-card">
     <div class="crew-photo">
-      <img src="${esc(p.photo || "/static/pilot-photo-default.svg")}" alt="Portrait of ${esc(p.name)}" class="${frameCls(p.flair)}">
+      ${shopPortrait(p.flair, p.photo || "/static/pilot-photo-default.svg", p.name)}
       <div class="profile-rank-block">${c.rank ? rankImg(c.rank) : `<img class="wm" src="/static/pac-wordmark-white.png" alt="">`}<span class="profile-rank-caption">${esc(c.rank || p.rank || "PAC pilot")}</span><span class="profile-pilot-id">${esc(p.pilot_id)}</span></div>
     </div>
     <div class="crew-main">
@@ -464,7 +464,7 @@ function renderProfile() {
   <div class="profile-bar"><h1>Pilot profile</h1><div class="row"><button class="btn" id="openLicence">Pilot license</button><button class="btn ghost" id="goSbSetup">SimBrief setup</button><button class="btn ghost" id="editProfile">Edit profile</button></div></div>
   <article class="crew-card">
     <div class="crew-photo">
-      <img src="${esc(p.photo)}" alt="Portrait of ${esc(displayName(p))}" class="${frameCls(p.flair)}">
+      ${shopPortrait(p.flair, p.photo, displayName(p))}
       <div class="profile-rank-block">${S.career?.rank ? rankImg(S.career.rank) : `<img class="wm" src="/static/pac-wordmark-white.png" alt="">`}<span class="profile-rank-caption">${esc(S.career?.rank || p.rank || "PAC pilot")}</span><span class="profile-pilot-id">${esc(p.pilot_id)}</span></div>
     </div>
     <div class="crew-main">

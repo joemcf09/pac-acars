@@ -9,6 +9,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
 import shop_catalogue as store
+import shop_art
 
 CHOICES = {
     "mark": ("star", "moon", "cross", "jet", "hub", "crown", "palm", "mountain", "box", "waves", "sun"),
@@ -58,7 +59,9 @@ def definitions(con):
 def validate(definition, terms, position):
     kind, item = definition["kind"], definition["id"]
     previous = definition["terms"]
-    fields = {"name", "blurb", "start", "end"}
+    fields = {"name", "blurb", "start", "end", "artwork"}
+    if kind == "frame":
+        fields.update(("badge_overlay", "portrait_overlay"))
     fields |= ({"base", "per_nm"} if item == "reposition" else {"price"})
     fields.update(DEFAULTS.get(kind, {}))
     if not isinstance(terms, dict) or terms.keys() - fields:
@@ -121,7 +124,7 @@ def deletion_reason(con, item):
     return ""
 
 
-def change(con, body, actor):
+def change(con, body, actor, artwork_root):
     if not isinstance(body, dict):
         raise ValueError("Expected a product command.")
     action, item = body.get("action"), body.get("id")
@@ -173,6 +176,9 @@ def change(con, body, actor):
             terms, position = body.get("terms"), body.get("position")
     if action in ("save", "publish", "create", "duplicate"):
         terms = validate(definition, terms, position)
+        for slot in shop_art.SLOTS:
+            if slot in terms and (source or terms[slot] != definition["terms"].get(slot)):
+                shop_art.validate_reference(con, artwork_root, terms[slot], slot)
     revision = (before["revision"] if before else 0) + 1
     if before is None:
         con.execute("INSERT INTO shop_product VALUES(?,?,?,0)", (item, definition["kind"], 100001))
@@ -185,7 +191,7 @@ def change(con, body, actor):
     return revision
 
 
-def register(app, db, settings):
+def register(app, db, settings, artwork_root):
     bp = Blueprint("shop_admin", __name__, url_prefix="/api/staff/shop")
     def signer():
         return URLSafeTimedSerializer(app.secret_key, salt="pac-shop-admin-v1")
@@ -200,7 +206,8 @@ def register(app, db, settings):
         if request.method == "POST":
             try:
                 token = request.headers.get("X-Shop-CSRF", "")
-                if (request.is_json and request.headers.get("Sec-Fetch-Site") != "cross-site"
+                if ((request.is_json or request.endpoint == "shop_admin.upload")
+                        and request.headers.get("Sec-Fetch-Site") != "cross-site"
                         and len(token) <= 400 and signer().loads(token, max_age=3600) == scope()):
                     return None
             except BadData:
@@ -237,12 +244,42 @@ def register(app, db, settings):
         try:
             with closing(db()) as con, con:
                 con.execute("BEGIN IMMEDIATE")
-                revision = change(con, request.get_json(), auth.current_id())
+                revision = change(con, request.get_json(), auth.current_id(), artwork_root)
             return jsonify(revision=revision)
         except store.Conflict as exc:
             return jsonify(error=str(exc)), 409
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
+
+    @bp.post("/artwork")
+    def upload():
+        if request.content_length is None:
+            return jsonify(error="The upload must include a content length."), 411
+        if request.content_length > shop_art.MAX_BYTES + 64 * 1024:
+            return jsonify(error="Images must be 10 MB or smaller."), 413
+        image = request.files.get("image")
+        if not image:
+            return jsonify(error="Choose an image to upload."), 400
+        try:
+            size, variants = shop_art.normalize(image.stream, request.form.get("slot", "artwork"))
+            with closing(db()) as con, con:
+                con.execute("BEGIN IMMEDIATE")
+                asset = shop_art.save(con, artwork_root, size, variants)
+            return jsonify(id=asset, width=size[0], height=size[1])
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
+    @bp.get("/artwork/<asset>/<variant>")
+    def preview_art(asset, variant):
+        with closing(db()) as con:
+            return shop_art.deliver(con, artwork_root, asset, variant, private=True)
+
+    @bp.post("/artwork/cleanup")
+    def cleanup_art():
+        with closing(db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            count = shop_art.collect(con, artwork_root, time.time())
+        return jsonify(removed=count)
 
     @bp.get("/history")
     def history():

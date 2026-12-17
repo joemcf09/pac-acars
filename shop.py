@@ -26,6 +26,7 @@ import system_flights
 
 import va
 import shop_catalogue as store
+import shop_art
 
 bp = Blueprint("shop", __name__)
 log = logging.getLogger(__name__)
@@ -244,9 +245,10 @@ def flair(pid):
     except Exception:
         return {"patches": [], "frame": None}
     frame_style = products["frame"][frame].get("style", frame) if frame in products["frame"] and frame in have else None
-    patches = [{"id": k, **{x: v[x] for x in ("name", "colour", "accent", "mark", "blurb")}} for k, v in products["patch"].items() if k in have]
+    patches = [{"id": k, **{x: v[x] for x in ("name", "colour", "accent", "mark", "blurb")}, **shop_art.projections(v)} for k, v in products["patch"].items() if k in have]
     return {"patches": [next(p for p in patches if p["id"] == k) for k in featured], "patch_count": len(patches), "frame": frame if frame_style else None, "frame_style": frame_style,
-            "shelf": [{"id": k, **{x: products["collectible"][k][x] for x in ("name", "art", "price", "blurb")}} for k in shelf]}
+            "frame_art": shop_art.projections(products["frame"][frame]) if frame_style else {},
+            "shelf": [{"id": k, **{x: products["collectible"][k][x] for x in ("name", "art", "price", "blurb")}, **shop_art.projections(products["collectible"][k])} for k in shelf]}
 
 
 def catalogue(pid):
@@ -274,7 +276,7 @@ def catalogue(pid):
 
     def entry(kind, k, v, **extra):
         return {"id": k, "kind": kind, "name": v["name"], "price": v["price"], "blurb": v["blurb"], "owned": have.get(k, 0),
-                "revision": v["revision"], "on_sale": store.available(v, now), "start": v.get("start"), "end": v.get("end"), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **extra}
+                "revision": v["revision"], "on_sale": store.available(v, now), "start": v.get("start"), "end": v.get("end"), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **shop_art.projections(v), **extra}
     return {"enabled": _enabled(), "automatic_repositioning": va.C["settings"]().get("auto_ferry_enabled", True), "balance": balance,
             "collectibles": [entry("collectible", k, v, art=v["art"], displayed=k in shelf) for k,v in products["collectible"].items()],
             "shelf": shelf, "featured_patches": featured,
@@ -287,7 +289,7 @@ def catalogue(pid):
             "gear": [entry("gear", k, v, bonus=v["bonus"], active_bonus=rates.get(k), days=v["days"]) for k, v in products["gear"].items()],
             "gear_bonus": min(GEAR_CAP, sum(rates.values())), "gear_cap": GEAR_CAP, "fleet_pass": fleet, "landing_eligible": eligible,
             "reposition": {k: ferry[k] for k in ("base", "per_nm")}, "naming_price": naming["price"],
-            "services": {key: {"name": row["name"], "blurb": row["blurb"]}
+            "services": {key: {"name": row["name"], "blurb": row["blurb"], **shop_art.projections(row)}
                          for key, row in products["service"].items()},
             "naming_revision": naming["revision"], "naming_available": store.available(naming, now),
             "ferry_available": store.available(ferry, now), "named": named, "location": va.pilot_location(pid)}
