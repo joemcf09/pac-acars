@@ -109,7 +109,10 @@ try:
             company.unassign(con, "PAC0002", "staff_observer")
         assert context.request.get("/api/staff/programmes").status == 403
         page.reload()
-        expect(page.locator("#view-home")).to_be_visible()
+        # Revocation may redirect the active tab before reload. Verify that
+        # reload lands on an ordinary pilot view in either navigation order.
+        expect(page.locator("#view-home:visible, #view-dashboard:visible")).to_be_visible()
+        expect(page.locator("#view-staff")).not_to_be_visible()
         expect(page.locator('#mainNav [data-view="staff"]')).to_be_hidden()
         context.close()
 
