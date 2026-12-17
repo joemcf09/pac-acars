@@ -149,7 +149,7 @@ function patchSVG(p, size = 64) {
     <text font-size="${p.name.length > 14 ? 7.8 : 9.5}" font-weight="800" letter-spacing="${p.name.length > 14 ? 0.4 : 1}" fill="${p.accent}" font-family="var(--sans, sans-serif)"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${esc(p.name.toUpperCase().slice(0, 18))}</textPath></text>
   </svg>`;
 }
-const frameCls = flair => flair?.frame ? `frame-${flair.frame}` : "";
+const frameCls = flair => flair?.frame ? `frame-${flair.frame_style || flair.frame}` : "";
 // a patch with a hover (and keyboard-focus) card saying what it is
 const patchTip = (p, size) => `<span class="patch-tip" tabindex="0">${patchSVG(p, size)}<span class="tip" role="tooltip"><b>${esc(p.name)}</b>${p.blurb ? `<span>${esc(p.blurb)}</span>` : ""}<small>PAC shop patch</small></span></span>`;
 const patchStrip = (flair, size = 40) => flair?.patches?.length ? `<div class="patch-strip">${flair.patches.map(p => patchTip(p, size)).join("")}</div>` : "";
@@ -158,8 +158,8 @@ function collectibleArt(i){let shape='';
 if(i.art==='mug')shape='<path d="M130 38h18a20 20 0 0 1 0 40h-18" fill="none" stroke="#a90000" stroke-width="10"/><path d="M66 25h70v64q0 20-35 20T66 89z" fill="#c80000"/><ellipse cx="101" cy="25" rx="35" ry="8" fill="#f8e8df"/><text x="101" y="68">PAC</text>';
 if(i.art==='tag')shape='<path d="M40 40l25-20h120v74H65L40 74z" fill="#c80000"/><circle cx="58" cy="57" r="6" fill="white"/><text x="124" y="53">PAC</text><text x="124" y="76" style="font-size:10px">REMOVE BEFORE FLIGHT</text>';
 if(i.art==='uld')shape='<path d="M58 103V45L85 20h75v83z" fill="#c5cbd0" stroke="#62717f" stroke-width="3"/><path d="M84 22v79M59 52h100M60 96h100" stroke="#929ba5" stroke-width="3"/><rect x="99" y="59" width="48" height="25" fill="#c80000"/><text x="123" y="77" style="font-size:16px">PAC</text>';
-if(i.art==='plane')shape='<path d="M104 90v18M76 111h58" stroke="#6d7883" stroke-width="5"/><path d="M26 65q0-9 30-9h91l25-32h18l-10 35 23 8-28 9H55q-29-1-29-11" fill="#c80000"/><path d="M95 66l-27 26h24l37-25" fill="#b5c0ca"/><text x="172" y="50" style="font-size:11px">PAC</text><text x="110" y="38" style="fill:#263849;font-size:13px">'+(i.id==='model727'?'727 CLASSICS':'737 FREIGHTER')+'</text>';
-if(i.art==='pennant')shape='<path d="M49 20v95" stroke="#d5ac69" stroke-width="6"/><path d="M53 23h137l-35 35 35 35H53z" fill="'+(i.id==='miami'?'#146f76':'#c80000')+'"/><text x="110" y="53">PAC</text><text x="110" y="77" style="font-size:13px">'+(i.id==='miami'?'MIAMI':'CVG CREW')+'</text>';
+if(i.art==='plane')shape='<path d="M104 90v18M76 111h58" stroke="#6d7883" stroke-width="5"/><path d="M26 65q0-9 30-9h91l25-32h18l-10 35 23 8-28 9H55q-29-1-29-11" fill="#c80000"/><path d="M95 66l-27 26h24l37-25" fill="#b5c0ca"/><text x="172" y="50" style="font-size:11px">PAC</text><text x="110" y="38" style="fill:#263849;font-size:13px">'+(i.id==='model727'?'727 CLASSICS':i.id==='model737'?'737 FREIGHTER':'DESK MODEL')+'</text>';
+if(i.art==='pennant')shape='<path d="M49 20v95" stroke="#d5ac69" stroke-width="6"/><path d="M53 23h137l-35 35 35 35H53z" fill="'+(i.id==='miami'?'#146f76':'#c80000')+'"/><text x="110" y="53">PAC</text><text x="110" y="77" style="font-size:13px">'+(i.id==='miami'?'MIAMI':i.id==='pennant'?'CVG CREW':'PAC CREW')+'</text>';
 if(i.art==='plaque')shape='<rect x="37" y="28" width="147" height="69" rx="5" fill="#27394b" stroke="#c3a465" stroke-width="5"/><text x="110" y="59">PAC</text><text x="110" y="80" style="font-size:12px">CARGO CREW</text>';
 return `<svg viewBox="0 0 220 130" role="img" aria-label="${esc(i.name)}" class="collectible-art"><ellipse cx="110" cy="118" rx="70" ry="5" fill="#24384a" opacity=".08"/><g font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="white" font-size="24">${shape}</g></svg>`;}
 
@@ -214,6 +214,8 @@ async function shopCheckout(button, path, fields) {
   }
 }
 
+function shopTicket(it, art) { return `<div class="shop-ticket"><span class="tk-icon">${art}</span><span class="tk-name">${esc(it.name.split(" · ")[0].toUpperCase())}</span><span class="tk-stub">${it.days ? `${it.days} DAYS` : it.max ? `×${it.max} MAX` : "PAC"}</span></div>`; }
+
 function renderShop() {
   const c = S.shop, bal = c.balance, tab = S.shopTab || "all";
   const collectibles = c.collectibles || [];
@@ -222,20 +224,21 @@ function renderShop() {
   const within = prices.filter(p => p <= bal).length, next = prices.filter(p => p > bal).sort((a, b) => a - b)[0];
   const pctNext = next ? Math.min(100, Math.round(bal / next * 100)) : 100;
   const need = it => bal < it.price && it.on_sale ? `<small class="muted">${money(it.price - bal)} to go</small>` : "";
-  const priceBtn = (it, label = "Buy") => !it.on_sale ? `<span class="tag grey">No longer on sale</span>`
+  const priceBtn = (it, label = "Buy") => !it.on_sale ? `<span class="tag grey">${it.start > Date.now()/1000 ? "On sale from " + new Date(it.start*1000).toISOString().slice(0,16).replace("T"," ") + " UTC" : "Unavailable"}</span>`
     : `<button class="btn small" type="button" data-buy="${it.id}" ${bal < it.price || !c.enabled ? "disabled" : ""}>${label} · ${money(it.price)}</button>`;
-  const ticket = (it, art) => `<div class="shop-ticket"><span class="tk-icon">${art}</span><span class="tk-name">${esc(it.name.split(" · ")[0].toUpperCase())}</span><span class="tk-stub">${it.days ? `${it.days} DAYS` : it.max ? `×${it.max} MAX` : "PAC"}</span></div>`;
+
   const card = (it, art, body, act, cls = "") => `<article class="shop-item ${cls}" data-cat="${it.cat}">
     <div class="shop-art">${art}</div><div class="shop-kind">${it.label}</div><h3>${esc(it.name)}</h3><p>${body}</p><div class="shop-act">${act}</div></article>`;
 
+  const landingPass = c.perks.find(p => p.effect === "hard_landing_pass" && p.owned);
   const sections = {
     collectibles: `<p class="shop-note">Cosmetic keepsakes to collect and display. No pay or qualification advantage.</p><div class="shop-grid">${collectibles.map(i => card({...i,cat:"collectibles",label:"Collectible"},collectibleArt(i),esc(i.blurb),i.owned ? `<span class="tag green">Owned</span><button class="btn ghost small" data-shelf="${i.id}" ${!i.displayed && (c.shelf||[]).length>=3 ? 'disabled' : ''}>${i.displayed?'Remove from shelf':'Display on shelf'}</button>${!i.displayed && (c.shelf||[]).length>=3?'<small>All three spaces are filled. Remove an item first.</small>':''}` : priceBtn(i)+need(i),i.owned?'owned':'')).join('')}</div>`,
     passes: `<div class="shop-grid">
-      ${c.perks.map(p => card({ ...p, cat: "passes", label: "Pass" }, ticket(p, p.icon),
-        esc(p.blurb) + (p.id === "hard_landing_pass" && c.landing_eligible.length ? `<br><b>${c.landing_eligible.length} of your PIREPs qualify.</b>` : ""),
-        p.owned >= p.max ? `<span class="tag green">You have ${p.owned}, the most you can hold</span>${p.id === "hard_landing_pass" ? useLanding(p) : ""}`
-          : `${priceBtn(p, p.owned ? `Buy another (you have ${p.owned})` : "Buy")}${need(p)}${p.id === "hard_landing_pass" && p.owned ? useLanding(p) : ""}`)).join("")}
-      ${c.timed.map(p => card({ ...p, cat: "passes", label: "Timed pass" }, ticket(p, p.icon), esc(p.blurb),
+      ${c.perks.map(p => card({ ...p, cat: "passes", label: "Pass" }, shopTicket(p, p.icon),
+        esc(p.blurb) + (p === landingPass && c.landing_eligible.length ? `<br><b>${c.landing_eligible.length} of your PIREPs qualify.</b>` : ""),
+        p.owned >= p.max || p.effect_full ? `<span class="tag green">Pass limit reached · you own ${p.owned}</span>${p === landingPass ? useLanding(p) : ""}`
+          : `${priceBtn(p, p.owned ? `Buy another (you have ${p.owned})` : "Buy")}${need(p)}${p === landingPass && p.owned ? useLanding(p) : ""}`)).join("")}
+      ${c.timed.map(p => card({ ...p, cat: "passes", label: "Timed pass" }, shopTicket(p, p.icon), esc(p.blurb),
         `${p.expires ? `<span class="tag green">Active until ${shopDate(p.expires)}</span>` : ""}${priceBtn(p, p.expires ? `Add ${p.days} days` : "Buy")}${need(p)}`, p.expires ? "owned" : "")).join("")}
     </div>`,
     gear: `<p class="shop-note">Each piece adds to the pay of every flight you file while it lasts. Your gear adds <b>+${c.gear_bonus}%</b> right now; all gear together tops out at +${c.gear_cap}%.</p>
@@ -245,7 +248,7 @@ function renderShop() {
         esc(p.blurb) + (p.until && p.on_sale ? `<br><b class="shop-limited">On sale until ${shopDate(Date.parse(p.until + "T00:00:00Z") / 1000)}</b>` : ""),
         p.owned ? `<span class="tag green">${(c.featured_patches||[]).includes(p.id)?"Featured on profile":"Owned"}</span>` : priceBtn(p) + need(p), p.owned ? "owned" : "")).join("")}</div>`,
     frames: `<div class="shop-grid">${c.frames.map(f => card({ ...f, cat: "frames", label: "Crew badge frame" },
-        `<div class="frame-demo frame-${f.id}"><img src="${esc(S.profile?.photo || "/static/pilot-photo-default.svg")}" alt=""></div>`, esc(f.blurb),
+        `<div class="frame-demo frame-${f.style || f.id}"><img src="${esc(S.profile?.photo || "/static/pilot-photo-default.svg")}" alt=""></div>`, esc(f.blurb),
         !f.owned ? priceBtn(f) + need(f) : f.worn ? `<span class="tag green">Wearing</span> <button class="btn ghost small" type="button" data-wear="">Take off</button>`
           : `<button class="btn ghost small" type="button" data-wear="${f.id}">Wear</button>`, f.owned ? "owned" : "")).join("")}</div>`,
     services: `<div class="shop-training"><h3>Taking a type checkride?</h3><p>Check <a href="#career/qualifications">free company travel in Qualifications</a> first. It moves you to an available training aircraft. Aircraft delivery moves the aircraft to your current station and costs wallet funds.</p></div><div class="shop-grid wide">

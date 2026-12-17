@@ -363,6 +363,8 @@ def prepare_database(con):
         va.migrate(con)
         import shop
         shop.init_db(con)
+        import shop_admin
+        shop_admin.migrate(con)
         system_flights.migrate(con)
         fuel_market.migrate(con)
         con.execute("""UPDATE bookings SET requested_at=COALESCE(
@@ -6200,6 +6202,8 @@ bridge.init({"db": db, "settings": settings, "save_settings": lambda s: save_jso
 app.register_blueprint(bridge.bp)
 import shop  # noqa: E402
 app.register_blueprint(shop.bp)
+import shop_admin  # noqa: E402
+shop_admin.register(app, db, settings)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
 app.register_blueprint(liveries.bp)

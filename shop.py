@@ -215,8 +215,7 @@ def use_landing_pass(pid, pirep_id):
         if pirep_id not in ok:
             raise ValueError("A hard landing pass works on your own PIREPs from the last 14 days that were held or rejected "
                              "only because of the landing.")
-        if not con.execute("UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='hard_landing_pass' AND qty>0",
-                           (pid,)).rowcount:
+        if not consume_pass(con, pid, "hard_landing_pass"):
             raise ValueError("You don't have a hard landing pass. They're in the PAC shop.")
         con.execute("UPDATE pireps SET review_status='Accepted', review_note=?, reviewed_at=? WHERE id=?",
                     ("Accepted with a hard landing pass from the PAC shop.", time.time(), pirep_id))
@@ -244,8 +243,9 @@ def flair(pid):
             featured = _featured_patches(pid, con, have, products["patch"])
     except Exception:
         return {"patches": [], "frame": None}
+    frame_style = products["frame"][frame].get("style", frame) if frame in products["frame"] and frame in have else None
     patches = [{"id": k, **{x: v[x] for x in ("name", "colour", "accent", "mark", "blurb")}} for k, v in products["patch"].items() if k in have]
-    return {"patches": [next(p for p in patches if p["id"] == k) for k in featured], "patch_count": len(patches), "frame": frame if frame in products["frame"] and frame in have else None,
+    return {"patches": [next(p for p in patches if p["id"] == k) for k in featured], "patch_count": len(patches), "frame": frame if frame_style else None, "frame_style": frame_style,
             "shelf": [{"id": k, **{x: products["collectible"][k][x] for x in ("name", "art", "price", "blurb")}} for k in shelf]}
 
 
@@ -254,6 +254,7 @@ def catalogue(pid):
         con.execute("BEGIN")
         products = store.resolve(con)
         rates = gear_rates(pid, con)
+        pass_counts = {effect: pass_count(con, pid, effect) for effect in store.PASS_LIMITS}
         fleet = fleet_pass(pid, con)
         have = owned(pid, con)
         frame = _prefs(pid, con).get("frame")
@@ -273,13 +274,15 @@ def catalogue(pid):
 
     def entry(kind, k, v, **extra):
         return {"id": k, "kind": kind, "name": v["name"], "price": v["price"], "blurb": v["blurb"], "owned": have.get(k, 0),
-                "revision": v["revision"], "on_sale": store.available(v, now), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **extra}
+                "revision": v["revision"], "on_sale": store.available(v, now), "start": v.get("start"), "end": v.get("end"), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **extra}
     return {"enabled": _enabled(), "automatic_repositioning": va.C["settings"]().get("auto_ferry_enabled", True), "balance": balance,
             "collectibles": [entry("collectible", k, v, art=v["art"], displayed=k in shelf) for k,v in products["collectible"].items()],
             "shelf": shelf, "featured_patches": featured,
             "patches": [entry("patch", k, v, colour=v["colour"], accent=v["accent"], mark=v["mark"]) for k, v in products["patch"].items()],
-            "frames": [entry("frame", k, v, worn=frame == k) for k, v in products["frame"].items()],
-            "perks": [entry("perk", k, v, max=v["max"]) for k, v in products["perk"].items()],
+            "frames": [entry("frame", k, v, worn=frame == k, style=v.get("style", k)) for k, v in products["frame"].items()],
+            "perks": [entry("perk", k, v, max=v["max"], effect=v.get("effect", k),
+                            effect_full=pass_counts[v.get("effect", k)] >= store.PASS_LIMITS[v.get("effect", k)])
+                      for k, v in products["perk"].items()],
             "timed": [entry("timed", k, v, days=v["days"]) for k, v in products["timed"].items()],
             "gear": [entry("gear", k, v, bonus=v["bonus"], active_bonus=rates.get(k), days=v["days"]) for k, v in products["gear"].items()],
             "gear_bonus": min(GEAR_CAP, sum(rates.values())), "gear_cap": GEAR_CAP, "fleet_pass": fleet, "landing_eligible": eligible,
@@ -322,6 +325,10 @@ def buy(pid, item_id, body=None):
             end = start + item["days"] * 86400
         elif owned(pid, con).get(item_id, 0) >= item.get("max", 1):
             raise ValueError(f"You already hold the maximum quantity of {item['name']}.")
+        if kind == "perk":
+            effect = item.get("effect", item_id)
+            if pass_count(con, pid, effect) >= store.PASS_LIMITS[effect]:
+                raise ValueError("You already hold the maximum quantity of this pass effect.")
         wallet = _charge(con, pid, item["price"], f"PAC shop: {item['name']}")
         con.execute("""INSERT INTO shop_owned(pilot_id,item,qty,bought,expires) VALUES(?,?,1,?,?)
             ON CONFLICT(pilot_id,item) DO UPDATE SET
@@ -361,10 +368,27 @@ def wear(pid, frame):
     return catalogue(pid)
 
 
+def pass_stock(con, pid, effect):
+    """Resolve held consumables by their immutable effect, including retired SKUs."""
+    return con.execute("""SELECT o.item,o.qty FROM shop_owned o
+        JOIN shop_product p ON p.id=o.item AND p.kind='perk'
+        JOIN shop_revision r ON r.item=o.item AND r.revision=1
+        WHERE o.pilot_id=? AND o.qty>0 AND COALESCE(json_extract(r.terms,'$.effect'),o.item)=?
+        ORDER BY o.bought,o.item""", (pid, effect)).fetchall()
+
+
+def pass_count(con, pid, effect):
+    return sum(row["qty"] for row in pass_stock(con, pid, effect))
+
+
+def consume_pass(con, pid, effect):
+    stock = pass_stock(con, pid, effect)
+    return bool(stock and con.execute("UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item=? AND qty>0",
+                                      (pid, stock[0]["item"])).rowcount)
+
+
 def use_pass(con, pid):
-    """Spend one jumpseat pass. Returns False if the pilot has none."""
-    cur = con.execute("UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='jumpseat_pass' AND qty>0", (pid,))
-    return cur.rowcount > 0
+    return consume_pass(con, pid, "jumpseat_pass")
 
 
 REPOSITION_QUOTE_SECONDS = 600
@@ -559,7 +583,7 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         estimate["costs"] = {key: sum(candidate["estimate"]["costs"][key] for candidate in legs)
                              for key in estimate["costs"]}
     regular = round(service["base"] + service["per_nm"] * distance)
-    use = bool(owned(pid, con).get("ferry_discount_pass", 0))
+    use = bool(pass_count(con, pid, "ferry_discount_pass"))
     cost = round(regular * .75) if use else regular
     terms = {"reg": reg, "type": tail["type"], "from": origin["icao"], "to": destination,
              "distance_nm": round(estimate["distance_nm"]), "regular_cost": regular, "cost": cost, "savings": regular - cost,
@@ -681,9 +705,7 @@ def reposition(pid, reg, expected=None):
         wallet = _charge(con, pid, q["cost"], note)
         store.record(con, owner, "ferry:" + quote["key"], "reposition",
                      q.get("service_revision", 1), q["cost"], wallet, operation_id)
-        if q["use_pass"] and con.execute(
-                "UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='ferry_discount_pass' AND qty>0",
-                (pid,)).rowcount != 1:
+        if q["use_pass"] and not consume_pass(con, pid, "ferry_discount_pass"):
             raise ValueError(QUOTE_CHANGED)
         completed = []
         for seq, candidate in enumerate(legs, 1):

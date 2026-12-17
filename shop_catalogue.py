@@ -10,6 +10,9 @@ import time
 from uuid import uuid4
 
 
+PASS_LIMITS = {"ferry_discount_pass": 3, "jumpseat_pass": 5, "hard_landing_pass": 3}
+
+
 class Conflict(ValueError):
     pass
 
