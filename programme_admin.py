@@ -1,5 +1,8 @@
 """Staff API for persistent PAC tours and rotations."""
-import json, re, time
+from contextlib import closing
+import json
+import re
+import time
 from flask import Blueprint, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 import auth
@@ -23,21 +26,39 @@ def register(app, db, context):
     def no_cache(response): response.headers['Cache-Control']='private, no-store'; return response
     @bp.get('')
     def listing():
-        with db() as con:
-            rows=store.catalogue(con,True)
-            token=signer().dumps(scope())
-        return jsonify(programmes=rows,csrf=token,aircraft=[dict(id=k,name=v.get('name',k),retired=bool(v.get('retired'))) for k,v in context['FLEET'].items()])
+        with closing(db()) as con, con:
+            con.execute("BEGIN")
+            rows = store.catalogue(con, True)
+            active = {row["id"]: row["state"] for row in store.catalogue(con)}
+            for row in rows:
+                row["current_state"] = active.get(row["id"])
+            busy = store.occupied_numbers(con, context)
+            for row in rows:
+                busy.update(store.mission_ids(row["series"], len(row["legs"])-1))
+            suggestions = {count: store.available_series(count, busy)
+                           for count in range(2, 30)}
+            token = signer().dumps(scope())
+        return jsonify(programmes=rows,series_suggestions=suggestions,csrf=token,aircraft=[dict(id=k,name=v.get('name',k),retired=bool(v.get('retired'))) for k,v in context['FLEET'].items()])
     @bp.post('')
     def change():
-        body=request.get_json(silent=True) or {}; action=body.get('action'); actor=auth.current_id()
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error="Expected a programme command."), 400
+        action = body.get("action")
+        actor = auth.current_id()
         try:
-            with db() as con:
-                con.execute('BEGIN IMMEDIATE')
+            with closing(db()) as con, con:
+                con.execute("BEGIN" if action == "preview" else "BEGIN IMMEDIATE")
                 pid=body.get('id')
                 if action=='preview':
-                    item={'id':pid or 'PREVIEW','kind':body.get('kind'),'series':body.get('series')}
+                    item = {"id": pid, "kind": body.get("kind"), "series": body.get("series")}
+                    existing = next((p for p in store.catalogue(con) if p["id"] == pid), None)
+                    if existing and not body.get("source"):
+                        if item["kind"] != existing["kind"] or item["series"] != existing["series"]:
+                            raise ValueError("The programme kind and series are fixed.")
+                        item = existing
                     terms=store.validate(item,body.get('terms'),context,con,True)
-                    candidate={**terms,'id':item['id'],'series':item['series'],'state':'published'}
+                    candidate={**terms,'id':item['id'],'series':item['series'],'state':'published','legacy_aircraft':item.get('legacy_aircraft',())}
                     import va
                     legs=(va.build_tour_legs([candidate]) if item['kind']=='tour' else va.build_rotation_legs([candidate]))
                     con.rollback()
@@ -47,8 +68,9 @@ def register(app, db, context):
                 if action in ('create','duplicate'):
                     if not isinstance(pid,str) or not re.fullmatch(r'[A-Z][A-Z0-9]{1,7}',pid): raise ValueError('Use a 2–8 character uppercase programme ID.')
                     if con.execute('SELECT 1 FROM operational_programme WHERE id=? UNION ALL SELECT 1 FROM operational_programme_audit WHERE programme_id=? LIMIT 1',(pid,pid)).fetchone(): raise store.Conflict('That programme ID is reserved.')
-                    source = next((p for p in store.catalogue(con,False) if p['id']==body.get('source')),None) if action=='duplicate' else None
-                    if action=='duplicate' and not source: raise ValueError('Choose an existing published programme to duplicate.')
+                    source = next((p for p in store.catalogue(con,True) if p['id']==body.get('source')),None) if action=='duplicate' else None
+                    if action == "duplicate" and (not source or source["revision"] != body.get("expected")):
+                        raise store.Conflict("The source programme changed. Reload before duplicating.")
                     kind=source['kind'] if source else body.get('kind')
                     if kind not in ('tour','rotation'): raise ValueError('Choose Tour or Rotation.')
                     series=body.get('series')
@@ -56,7 +78,9 @@ def register(app, db, context):
                     position=body.get('position',100)
                     if type(position) is not int or not 0<=position<=100000: raise ValueError('Display order must be a whole number from 0 to 100000.')
                     item={'id':pid,'kind':kind,'series':series}
-                    terms=store.validate(item,body.get('terms',source),context,con)
+                    terms = store.validate(item, body.get("terms", store.definition_terms(source) if source else None), context, con)
+                    if action == "duplicate":
+                        store.require_available_numbers(con, context, item, terms["legs"])
                     now=time.time(); con.execute('INSERT INTO operational_programme(id,kind,created,created_by,current_revision,reserved_series) VALUES(?,?,?,?,NULL,?)',(pid,item['kind'],now,actor,series))
                     con.execute('INSERT INTO operational_programme_revision VALUES(?,1,\'draft\',?,?,?,?)',(pid,position,json.dumps(terms,allow_nan=False),actor,now)); rev=1
                     con.execute('INSERT INTO operational_programme_audit(programme_id,revision,action,actor,occurred) VALUES(?,?,?,?,?)',(pid,rev,'duplicate' if action=='duplicate' else 'create',actor,now))
@@ -68,16 +92,26 @@ def register(app, db, context):
                         con.execute('DELETE FROM operational_programme_revision WHERE programme_id=?',(pid,)); con.execute('DELETE FROM operational_programme WHERE id=?',(pid,)); rev=old['revision']
                         con.execute('INSERT INTO operational_programme_audit(programme_id,revision,action,actor,occurred) VALUES(?,?,?,?,?)',(pid,rev,'delete',actor,time.time()))
                     else:
-                        allowed={'save':('draft','published'),'publish':('draft',),'retire':('published',),'restore':('retired',)}
+                        allowed={'save':('draft','published'),'publish':('draft',),'retire':('published','draft'),'restore':('retired',)}
                         if action not in allowed or old['state'] not in allowed[action]:
                             raise ValueError('That lifecycle transition is not allowed. Reload the programme and try again.')
                         state={'save':'draft','publish':'published','retire':'retired','restore':'published'}.get(action)
                         if not state: raise ValueError('Unknown programme action.')
                         published=next((p for p in store.catalogue(con,False) if p['id']==pid),None)
-                        if published and body.get('terms',old).get('legs') != published['legs']:
-                            raise ValueError('Published sector identity is permanent. Duplicate the programme to change its route.')
-                        terms=store.validate(old,body.get('terms',old),context,con, state=='published')
-                        pos=body.get('position',old['position'])
+                        if action == "retire":
+                            if not published or published["state"] != "published":
+                                raise ValueError("Only a published programme can be retired.")
+                            terms, pos = store.definition_terms(published), published["position"]
+                        else:
+                            if body.get("series", old["series"]) != old["series"]:
+                                raise ValueError("The programme series is fixed. Duplicate it to allocate new mission numbers.")
+                            terms = store.validate(old, body.get("terms", store.definition_terms(old)),
+                                                   context, con, state == "published")
+                            if published and terms["legs"] != published["legs"]:
+                                raise ValueError("Published sector identity is permanent. Duplicate the programme to change its route.")
+                            pos = body.get("position", old["position"])
+                            if state == "published":
+                                store.reserve_legs(con, old, terms["legs"])
                         if type(pos) is not int or not 0<=pos<=100000: raise ValueError('Display order must be a whole number from 0 to 100000.')
                         rev=old['revision']+1; now=time.time()
                         con.execute('INSERT INTO operational_programme_revision VALUES(?,?,?,?,?,?,?)',(pid,rev,state,pos,json.dumps(terms,allow_nan=False),actor,now))
@@ -85,9 +119,6 @@ def register(app, db, context):
                             con.execute('UPDATE operational_programme SET current_revision=? WHERE id=?',(rev,pid))
                         con.execute('INSERT INTO operational_programme_audit(programme_id,revision,action,actor,occurred) VALUES(?,?,?,?,?)',(pid,rev,action,actor,now))
                 con.commit()
-            import va; va.refresh_programmes()
-            import app as application
-            application._STATIC_ESTIMATES.pop('tour_legs',None)
             return jsonify(ok=True,revision=rev)
         except store.Conflict as e: return jsonify(error=str(e)),409
         except (ValueError,TypeError,KeyError) as e: return jsonify(error=str(e)),400

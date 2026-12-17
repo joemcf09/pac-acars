@@ -35,7 +35,7 @@ def exercise(app):
             if dest:
                 Path(dest).mkdir(parents=True,exist_ok=True); page.screenshot(path=str(Path(dest)/'tours-rotations-desktop.png'),full_page=True)
             pane.get_by_role('button',name='Create rotation').click()
-            form=page.locator('dialog form'); form.locator('[name=id]').fill('UIR1'); form.locator('[name=series]').fill('9800')
+            form=page.locator('dialog form'); form.locator('[name=id]').fill('UIR1'); expect(form.locator('[name=series]')).to_have_value('8000')
             form.locator('[name=name]').fill('Browser freight loop'); form.locator('[name=description]').fill('Three sector managed rotation.')
             form.locator('[name=bonus]').fill('300'); form.locator('[name=types]').fill('B738F')
             stops=form.locator('[name=airportStop]'); stops.nth(0).fill('KCVG'); stops.nth(1).fill('KMIA'); stops.nth(2).fill('KJFK')
@@ -44,7 +44,7 @@ def exercise(app):
             # Reorder the second and third sectors, preserving an explicit route.
             form.locator('[data-down="1"]').click()
             form.get_by_role('button',name='Refresh preview').click()
-            expect(form.locator('[data-preview]')).to_contain_text('PAC9801')
+            expect(form.locator('[data-preview]')).to_contain_text('PAC8001')
             expect(form.locator('[data-preview]')).to_contain_text('nm')
             form.get_by_role('button',name='Save draft').click(); expect(pane.get_by_text('UIR1',exact=True)).to_be_visible()
             pane.get_by_role('button',name='Edit / preview').last.click()
@@ -58,6 +58,8 @@ def exercise(app):
             page.set_viewport_size({'width':390,'height':844}); assert pane.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
             if dest: page.screenshot(path=str(Path(dest)/'tours-rotations-mobile.png'),full_page=True)
             pane.get_by_role('button',name='Edit / preview').last.click(); form=page.locator('dialog form'); form.get_by_role('button',name='Retire').click()
+            expect(pane.get_by_role('row').filter(has_text='UIR1').get_by_text('retired',exact=True)).to_be_visible()
+            assert pilot.request.post('/api/booking',data={'mission_id':'PAC8001','aircraft':'B738F'}).status in (400,409)
             assert not any(r['id']=='UIR1' for r in pilot.request.get('/api/bootstrap').json()['rotations'])
             assert not [e for e in errors if '09c-programmes.js' in e], errors
             browser.close()

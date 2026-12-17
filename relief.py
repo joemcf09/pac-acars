@@ -256,7 +256,8 @@ def post(con, did, checks, ctx, now=None):
     o, dest = ctx["airport_obj"](d["origin"]), ctx["airport_obj"](d["destination"])
     ac = ctx["fleet"][d["aircraft"]]
     busy = {x[0] for x in con.execute("SELECT id FROM urgent WHERE status IN ('open','booked') OR created > ?", (now - 2 * 86400,))}
-    n = next((n for n in RELIEF_IDS if f"PAC{n}" not in busy), None)
+    from programme_catalogue import is_reserved
+    n = next((n for n in RELIEF_IDS if f"PAC{n}" not in busy and not is_reserved(con, f"PAC{n}")), None)
     if n is None:
         raise ValueError("No free relief flight number. Close an older relief mission first.")
     block = round(45 + d["distance_nm"] / (ac.get("cruise_ktas") or 450) * 60 * 1.05)

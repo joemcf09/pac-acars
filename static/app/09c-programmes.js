@@ -25,23 +25,23 @@ async function staffProgrammes() {
     host.querySelector('[data-query]').oninput=e=>{query=e.target.value;draw()};
     host.querySelectorAll('[data-new]').forEach(b=>b.onclick=()=>editor(null,false,b.dataset.new)); draw();
     function editor(row,duplicate=false,newKind='tour'){
-      let freshSeries=9600; while(data.programmes.some(p=>p.series===freshSeries)&&freshSeries<9900) freshSeries+=10;
+      const freshSeries = data.series_suggestions[duplicate ? row.legs.length - 1 : 2] ?? "";
       const p=row||{id:'',kind:newKind,series:freshSeries,revision:0,state:'draft',position:100,name:'',description:'',bonus:0,legs:['KCVG','KMIA','KCVG'],aircraft:[],types:[],cargo:[]};
       let types=p.kind==='tour'?(p.aircraft||[]):(p.types||[]);
-      dialog.innerHTML=`<form method="dialog"><h2>${duplicate?'Duplicate':row?'Edit / preview':'Create'} ${p.kind}</h2>
+      dialog.innerHTML=`<form method="dialog"><h2>${duplicate?'Duplicate':row?'Edit / preview':'Create'} ${esc(p.kind)}</h2>
         <label>Programme ID <input name="id" required maxlength="8" pattern="[A-Z][A-Z0-9]{1,7}" value="${duplicate?'':esc(p.id)}" ${row&&!duplicate?'readonly':''}></label>
-        <label>Mission number series <input name="series" type="number" min="6000" max="9998" required value="${duplicate?freshSeries:p.series}"></label>
+        <label>Mission number series <input name="series" type="number" min="6000" max="9998" required value="${esc(duplicate?freshSeries:p.series)}" ${row&&!duplicate?'readonly':''}></label>
         <label>Name <input name="name" required maxlength="100" value="${esc(p.name)}"></label>
         <label>Description <textarea name="description" required maxlength="1000">${esc(p.description)}</textarea></label>
         <label>Completion bonus <input name="bonus" type="number" min="0" max="100000" value="${p.bonus}"></label>
         <label>Ordered airport stops</label><div data-stop-list></div><div class="row"><button type="button" class="btn ghost" data-add-stop>Add stop</button><button type="button" class="btn ghost" data-remove-stop>Remove last stop</button></div>
-        <label>Permitted aircraft types, comma separated <input name="types" value="${types.join(', ')}" placeholder="B77F, B748F"></label>
-        ${p.kind==='rotation'?`<label>Cargo descriptions, one per sector in order <textarea name="cargo">${(p.cargo||[]).join('\n')}</textarea></label>`:''}
+        <label>Permitted aircraft types, comma separated <input name="types" value="${esc(types.join(', '))}" placeholder="B77F, B748F"></label>
+        ${p.kind==='rotation'?`<label>Cargo descriptions, one per sector in order <textarea name="cargo">${esc((p.cargo||[]).join('\n'))}</textarea></label>`:''}
         <label>Display order <input name="position" type="number" min="0" max="100000" value="${p.position}"></label>
-        <h3>Preview</h3><div data-preview></div><p class="muted">Mission numbers are PAC${Number(dialog.querySelector?.('[name=series]')?.value||p.series)+1} onward. Server validation is authoritative.</p>
+        <h3>Preview</h3><div data-preview></div>
         <div class="row"><button type="button" class="btn ghost" data-preview-btn>Refresh preview</button><button type="button" class="btn" data-save>Save draft</button>
         ${row&&!duplicate&&p.state==='draft'?'<button type="button" class="btn" data-publish>Publish</button>':''}
-        ${row&&!duplicate&&p.state==='published'?'<button type="button" class="btn" data-retire>Retire</button>':''}
+        ${row&&!duplicate&&p.current_state==='published'?'<button type="button" class="btn" data-retire>Retire</button>':''}
         ${row&&!duplicate&&p.state==='retired'?'<button type="button" class="btn" data-restore>Restore</button>':''}
         ${row&&!duplicate&&p.state==='draft'?'<button type="button" class="btn ghost" data-delete>Delete draft</button>':''}
         <button type="button" class="btn ghost" data-close>Close</button></div></form>`;
@@ -54,12 +54,13 @@ async function staffProgrammes() {
       dialog.querySelector('[data-stop-list]').onclick=e=>{const up=e.target.closest('[data-up]'),down=e.target.closest('[data-down]');if(up||down){syncStops();const i=Number((up||down).dataset[up?'up':'down']);if(up)[stops[i-1],stops[i]]=[stops[i],stops[i-1]];else[stops[i],stops[i+1]]=[stops[i+1],stops[i]];drawStops();}};
       drawStops();
       const value=()=>{const v=Object.fromEntries(new FormData(form)), legs=Array.from(form.querySelectorAll('[name=airportStop]'),x=>x.value.trim().toUpperCase()).filter(Boolean), aircraft=v.types.split(',').map(x=>x.trim()).filter(Boolean); return {id:v.id,kind:p.kind,series:Number(v.series),position:Number(v.position),terms:{name:v.name,description:v.description,bonus:Number(v.bonus),legs,...(p.kind==='tour'?{aircraft}:{types:aircraft,cargo:v.cargo.split('\n').map(x=>x.trim())})}}};
-      const preview=async()=>{try{const result=await call({action:'preview',...value()}),total=result.legs.reduce((n,m)=>n+m.distance_nm,0); previewBox.innerHTML=`<p><b>Total distance:</b> ${total.toLocaleString()} nm · <b>Completion bonus:</b> ${Number(result.bonus).toLocaleString()}</p><p><b>Permitted aircraft:</b> ${result.permitted_aircraft.map(esc).join(', ')} · <b>Currently flyable:</b> ${[...new Set(result.legs.flatMap(m=>m.aircraft))].map(esc).join(', ')||'None'}</p>`+(result.legs.map(m=>`<p><b>${esc(m.id)}</b> · Leg ${m.leg}: ${esc(m.origin)} → ${esc(m.destination)} · ${Number(m.distance_nm).toLocaleString()} nm · ${esc(m.cargo)} · ${m.aircraft.map(esc).join(', ')}</p>`).join('')||'<p>No usable legs. Check the airports and aircraft.</p>');}catch(e){previewBox.innerHTML=`<p class="error">${esc(e.message)}</p>`;}};
+      let previewRequest = 0, previewTimer;
+      const preview=async()=>{const requestId=++previewRequest; try{const result=await call({action:'preview',...value(),source:duplicate?p.id:undefined}),total=result.legs.reduce((n,m)=>n+m.distance_nm,0); if(requestId!==previewRequest) return; previewBox.innerHTML=`<p><b>Total distance:</b> ${total.toLocaleString()} nm · <b>Completion bonus:</b> ${Number(result.bonus).toLocaleString()}</p><p><b>Permitted aircraft:</b> ${result.permitted_aircraft.map(esc).join(', ')} · <b>Currently flyable:</b> ${[...new Set(result.legs.flatMap(m=>m.aircraft))].map(esc).join(', ')||'None'}</p>`+(result.legs.map(m=>`<p><b>${esc(m.id)}</b> · Leg ${m.leg}: ${esc(m.origin)} → ${esc(m.destination)} · ${Number(m.distance_nm).toLocaleString()} nm · ${esc(m.cargo)} · ${m.aircraft.map(esc).join(', ')}</p>`).join('')||'<p>No usable legs. Check the airports and aircraft.</p>');}catch(e){if(requestId!==previewRequest) return; previewBox.innerHTML=`<p class="error">${esc(e.message)}</p>`;}};
       const run=async action=>{try{const x=value(); await call({action,...x,expected:p.revision,source:duplicate?p.id:undefined}); toast('Programme updated.'); dialog.close(); await staffProgrammes();}catch(e){toast(e.message)}};
       dialog.querySelector('[data-preview-btn]').onclick=preview; dialog.querySelector('[data-close]').onclick=()=>dialog.close();
       dialog.querySelector('[data-save]').onclick=()=>run(duplicate?'duplicate':!row?'create':'save');
       for(const action of ['publish','retire','restore','delete']) dialog.querySelector(`[data-${action}]`)?.addEventListener('click',()=>run(action));
-      form.oninput=()=>setTimeout(preview,250); preview(); dialog.showModal();
+      form.oninput=()=>{++previewRequest; clearTimeout(previewTimer); previewTimer=setTimeout(preview,250);}; preview(); dialog.showModal();
     }
   } catch(e){host.textContent=e.message;}
 }

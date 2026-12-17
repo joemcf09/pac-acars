@@ -53,7 +53,7 @@ def init(app, bootstrap_stamp=None, *, principal=None):
             return None
         pid, staff = scope
         key = (request.path, request.query_string, pid, staff)
-        if pid and request.path == BOOTSTRAP and bootstrap_stamp:
+        if request.path == BOOTSTRAP and bootstrap_stamp:
             key += (bootstrap_stamp(),)
         g.pac_speedup_key = (key, bool(pid))
         with _lock:

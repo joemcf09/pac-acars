@@ -959,7 +959,7 @@ def repair_logbook():
             if notes:
                 items.append([f"Corrected by ACARS update: {', '.join(notes)}", 0])
             grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
-            reward = (MISSIONS.get(row["mission_id"]) or va.live_mission(row["mission_id"], True) or ROUTES.get(row["mission_id"]) or va.TOUR_LEGS.get(row["mission_id"]) or {}).get("reward", 0)
+            reward = (MISSIONS.get(row["mission_id"]) or va.live_mission(row["mission_id"], True) or ROUTES.get(row["mission_id"]) or va.programme_snapshot().legs.get(row["mission_id"]) or {}).get("reward", 0)
             points = 0 if status == "Failed" else round(reward * score / 100)
             d["breakdown"], d["v"] = items, 2
             con.execute("UPDATE pireps SET landing_rate=?, score=?, grade=?, status=?, points=?, detail=? WHERE id=?",
@@ -1000,7 +1000,10 @@ def scheduled_context(rules):
 def bootstrap_cargo_stamp():
     context = scheduled_context(settings())
     g.scheduled_demand = context
-    return (context[0], context[1].revision, context[2]) if context else None
+    demand = (context[0], context[1].revision, context[2]) if context else None
+    snapshot = va.programme_snapshot()
+    stamp = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+    return demand, stamp
 
 
 def scheduled_offer(route, context):
@@ -1085,7 +1088,10 @@ def resolve_mission(body):
             return booked["mission"]
         rules = settings()
         return pinned_scheduled_offer(route, token, rules) if token is not None else scheduled_offer(route, scheduled_context(rules))
-    m = m or va.TOUR_LEGS.get(mid)
+    if not m and mid:
+        if booked and booked["mission"]["id"] == mid and (booked["mission"].get("tour") or booked["mission"].get("rotation")):
+            return booked["mission"]
+        m = va.programme_snapshot().legs.get(mid)
     if not m and str(body.get("mission_id", "")).startswith("TR-"):  # a type-rating checkride
         m = va.checkride_mission(va.current_pilot_id(), body.get("mission_id"))
     if not m and body.get("mission_id"):
@@ -1914,14 +1920,13 @@ _STATIC_ESTIMATES = {}   # bootstrap: freight estimates for routes and tour legs
 
 @app.get("/api/bootstrap")
 def bootstrap():
-    va.refresh_programmes()
     import auth
     if not auth.current():  # visitors: what the public pages need, nothing personal
         prof = load_profile(founder_pid())
         return jsonify({"guest": True, "missions": [], "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": {}, "phases": PHASES, "hubs": __import__("hubs").names(), "booking": None,
-                        "routes": [], "cargo_types": CARGO_TYPES, "airframes": va.airframes(), "tour_legs": [], "tours": va.TOURS,
+                        "routes": [], "cargo_types": CARGO_TYPES, "airframes": va.airframes(), "tour_legs": [], "tours": va.programme_snapshot().tours,
                         "featured": va.featured_routes(), "active_events": va.active_events(), "career": None, "ranks": va.ranks_effective(),
-                        "checkride_id": va.CHECKRIDE_ID, "tour_progress": None, "rotations": va.ROTATIONS, "rotation_progress": None, "live_public": bool(settings().get("live_map_public")),
+                        "checkride_id": va.CHECKRIDE_ID, "tour_progress": None, "rotations": va.programme_snapshot().rotations, "rotation_progress": None, "live_public": bool(settings().get("live_map_public")),
                         "profile": {k: prof.get(k) for k in ("name", "first_name", "last_name", "title", "photo", "pilot_id", "bio", "rank") if k in prof}})
     pid = va.current_pilot_id()
     failed = []
@@ -1972,11 +1977,11 @@ def bootstrap():
            "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
            "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", ROUTES.values()), []), "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),
-           "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", (m for m in va.TOUR_LEGS.values() if m.get("programme_state") == "published")), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
+           "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", (m for m in va.programme_snapshot().legs.values() if m.get("programme_state") == "published")), []), "tours": va.programme_snapshot().tours, "featured": part("featured", va.featured_routes, []),
            "active_events": part("events", va.active_events, []), "career": part("career", lambda: va.career(pid), {}),
            "ranks": va.ranks_effective(), "checkride_id": va.CHECKRIDE_ID,
            "tour_progress": part("tours", lambda: va.tour_progress(pid), {}),
-           "rotations": va.ROTATIONS, "rotation_progress": part("rotations", lambda: va.rotation_progress(pid), {})}
+           "rotations": va.programme_snapshot().rotations, "rotation_progress": part("rotations", lambda: va.rotation_progress(pid), {})}
     if failed:
         out["partial"] = failed
         resp = jsonify(out)
@@ -2302,11 +2307,13 @@ def create_booking():
     if body.get('training') is not None:
         try:return jsonify(va.training.book(va, body['training'], body.get('ofp'), globals()))
         except ValueError as e:return jsonify({'error':str(e)}),409
-    va.refresh_programmes()
     try:
         m = resolve_mission(body)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
+    offered_revision = body.get("programme_revision")
+    if offered_revision is not None and offered_revision != m.get("programme_revision"):
+        return jsonify(error="This tour or rotation changed. Refresh the mission board."), 409
     ac = body.get("aircraft")
     if m.get("charter"):
         ac = m["aircraft"][0]
@@ -3408,6 +3415,7 @@ def commit_booking(booking, frame, rules, offer=None):
         shipments.enrich(booking["dispatch"])
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
+        va.programmes.require_current_offer(con, mission)
         if con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
             raise ValueError("You already hold a mission. Cancel it or fly it first.")
         if rules.get("enforce_pilot_location", True) and va.pilot_location(pid, con) != mission["origin"]["icao"]:

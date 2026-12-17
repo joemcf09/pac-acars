@@ -1,7 +1,15 @@
 """Persistent, revisioned tour and rotation definitions."""
+from contextlib import closing
 import json
 import re
 import time
+
+
+URGENT_NUMBERS = range(9410, 9500)
+JOB_NUMBERS = range(9600, 10000)
+# AOG and relief share the top of the live allocator's range.
+EXCLUSIVE_DYNAMIC_NUMBERS = (range(8800, 9000), URGENT_NUMBERS, JOB_NUMBERS)
+SCHEMA_VERSION = 1
 
 
 class Conflict(ValueError):
@@ -9,6 +17,9 @@ class Conflict(ValueError):
 
 
 def migrate(con):
+    con.execute("CREATE TABLE IF NOT EXISTS operational_programme_schema(version INTEGER PRIMARY KEY)")
+    if con.execute("SELECT version FROM operational_programme_schema WHERE version=?", (SCHEMA_VERSION,)).fetchone():
+        return
     con.execute("""CREATE TABLE IF NOT EXISTS operational_programme(
         id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('tour','rotation')),
         created REAL NOT NULL, created_by TEXT NOT NULL, current_revision INTEGER,
@@ -44,100 +55,197 @@ def migrate(con):
     con.execute("""CREATE TRIGGER IF NOT EXISTS programme_audit_immutable_delete
         BEFORE DELETE ON operational_programme_audit
         BEGIN SELECT RAISE(ABORT,'Programme audit is immutable'); END""")
-    if con.execute("SELECT 1 FROM operational_programme LIMIT 1").fetchone():
+    con.execute("""CREATE TABLE operational_programme_leg(
+        mission_id TEXT PRIMARY KEY NOT NULL,
+        programme_id TEXT NOT NULL REFERENCES operational_programme(id),
+        leg INTEGER NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,
+        UNIQUE(programme_id, leg))""")
+    for operation in ("UPDATE", "DELETE"):
+        con.execute(f"""CREATE TRIGGER programme_leg_no_{operation} BEFORE {operation} ON operational_programme_leg
+            BEGIN SELECT RAISE(ABORT,'Reserved programme leg is immutable'); END""")
+
+    if not con.execute("SELECT 1 FROM operational_programme LIMIT 1").fetchone():
+        import programme_seed
+        now = time.time()
+        for kind, items in (("tour", programme_seed.tours()), ("rotation", programme_seed.rotations())):
+            for position, item in enumerate(items):
+                con.execute("""INSERT INTO operational_programme
+                    (id,kind,created,created_by,current_revision,reserved_series) VALUES(?,?,?,?,?,?)""",
+                    (item["id"], kind, now, "migration", 1, item["series"]))
+                con.execute("INSERT INTO operational_programme_revision VALUES(?,1,'published',?,?,?,?)",
+                            (item["id"], position, json.dumps(item, allow_nan=False), "migration", now))
+                con.execute("""INSERT INTO operational_programme_audit
+                    (programme_id,revision,action,actor,occurred) VALUES(?,1,'seed','migration',?)""",
+                    (item["id"], now))
+    for item in catalogue(con):
+        reserve_legs(con, item, item["legs"])
+    con.execute("INSERT INTO operational_programme_schema VALUES(?)", (SCHEMA_VERSION,))
+
+
+def mission_ids(series, count):
+    return [f"PAC{series + leg}" for leg in range(1, count + 1)]
+
+
+def reserve_legs(con, item, stops):
+    if con.execute("SELECT 1 FROM operational_programme_leg WHERE programme_id=?", (item["id"],)).fetchone():
         return
-    import va
-    now = time.time()
-    for kind, items in (("tour", va.TOURS), ("rotation", va.ROTATIONS)):
-        for position, item in enumerate(items):
-            terms = dict(item)
-            con.execute("INSERT INTO operational_programme(id,kind,created,created_by,current_revision,reserved_series) VALUES(?,?,?,?,?,?)",
-                        (item['id'], kind, now, 'migration', 1, item['series']))
-            con.execute("INSERT INTO operational_programme_revision VALUES(?,1,'published',?,?,?,?)",
-                        (item['id'], position, json.dumps(terms, allow_nan=False), 'migration', now))
-            con.execute("INSERT INTO operational_programme_audit(programme_id,revision,action,actor,occurred) VALUES(?,1,'seed','migration',?)",
-                        (item['id'], now))
+    con.executemany("INSERT INTO operational_programme_leg VALUES(?,?,?,?,?)", [
+        (mid, item["id"], leg, stops[leg - 1], stops[leg])
+        for leg, mid in enumerate(mission_ids(item["series"], len(stops) - 1), 1)
+    ])
+
+
+def is_reserved(con, mid):
+    return con.execute("SELECT 1 FROM operational_programme_leg WHERE mission_id=?", (mid,)).fetchone() is not None
+
+
+def require_current_offer(con, mission):
+    kind = "tour" if mission.get("tour") else "rotation" if mission.get("rotation") else None
+    if not kind:
+        return
+    current = con.execute("""SELECT p.id,p.kind,r.state,r.revision FROM operational_programme_leg l
+        JOIN operational_programme p ON p.id=l.programme_id
+        JOIN operational_programme_revision r ON r.programme_id=p.id AND r.revision=p.current_revision
+        WHERE l.mission_id=?""", (mission["id"],)).fetchone()
+    if current is None or tuple(current) != (mission[kind], kind, "published", mission.get("programme_revision")):
+        raise Conflict("This tour or rotation changed while planning. Refresh the mission board.")
+
+
+def booking_terms(db, mission, kind):
+    if "programme_bonus" in mission:
+        return mission["programme_name"], mission["programme_bonus"]
+    # Bookings from before versioning were always made against the original terms.
+    with closing(db()) as con:
+        row = con.execute("""SELECT terms FROM operational_programme_revision
+            WHERE programme_id=? AND state='published' ORDER BY revision LIMIT 1""", (mission[kind],)).fetchone()
+    terms = json.loads(row[0]) if row else {}
+    return terms.get("name", mission[kind]), terms.get("bonus", 0)
 
 
 def catalogue(con, include_drafts=False):
-    latest = "max(revision)" if include_drafts else "max(revision) FILTER (WHERE state!='draft')"
+    latest = "(SELECT max(revision) FROM operational_programme_revision WHERE programme_id=p.id)" if include_drafts else "p.current_revision"
     predicate = "" if include_drafts else "AND r.state!='draft'"
-    rows = con.execute(f"""SELECT p.id,p.kind,p.reserved_series,r.revision,r.state,r.position,r.terms
+    rows = con.execute(f"""SELECT p.id,p.kind,p.reserved_series,r.revision,r.state,r.position,r.terms,seed.terms
         FROM operational_programme p JOIN operational_programme_revision r ON r.programme_id=p.id
-        WHERE r.revision=(SELECT {latest} FROM operational_programme_revision WHERE programme_id=p.id)
+        LEFT JOIN operational_programme_revision seed ON seed.programme_id=p.id
+            AND seed.revision=1 AND seed.actor='migration' AND p.kind='tour'
+        WHERE r.revision={latest}
         {predicate} ORDER BY r.position,p.id""").fetchall()
     result=[]
     for r in rows:
         terms=json.loads(r[6])
-        terms.update(id=r[0],kind=r[1],series=r[2],revision=r[3],state=r[4],position=r[5])
+        terms.update(id=r[0], kind=r[1], series=r[2], revision=r[3], state=r[4], position=r[5])
+        if r[7]:
+            # Seed tours used a different runway/range policy. Keep their
+            # original permitted types when staff make descriptive edits.
+            terms["legacy_aircraft"] = json.loads(r[7])["aircraft"]
         result.append(terms)
     return result
 
 
 def references(con, item):
-    ids = [f"PAC{item['series'] + i + 1}" for i in range(len(item['legs']) - 1)]
+    ids = mission_ids(item['series'], len(item['legs']) - 1)
     marks = ','.join('?' for _ in ids)
     return bool(con.execute(f"SELECT 1 FROM bookings WHERE json_extract(data,'$.mission.id') IN ({marks}) LIMIT 1", ids).fetchone() or
                 con.execute(f"SELECT 1 FROM pireps WHERE mission_id IN ({marks}) LIMIT 1", ids).fetchone())
 
 
+def occupied_numbers(con, context, programme_id=None):
+    """Sources of permanent or current ownership, excluding this programme's own records."""
+    owned = {row[0] for row in con.execute(
+        "SELECT mission_id FROM operational_programme_leg WHERE programme_id IS ?", (programme_id,))}
+    busy = set(context["ROUTES"]) | set(context["MISSIONS"])
+    busy.update(f"PAC{n}" for numbers in EXCLUSIVE_DYNAMIC_NUMBERS for n in numbers if f"PAC{n}" not in owned)
+    for table in ("live_missions", "jobs", "urgent"):
+        busy.update(row[0] for row in con.execute(f"SELECT id FROM {table}"))
+    busy.update(row[0] for row in con.execute(
+        "SELECT mission_id FROM operational_programme_leg WHERE programme_id IS NOT ?", (programme_id,)))
+    busy.update(row[0] for row in con.execute("""SELECT DISTINCT p.mission_id FROM pireps p
+        LEFT JOIN operational_programme_leg l ON l.mission_id=p.mission_id AND l.programme_id=?
+        LEFT JOIN operational_programme o ON o.id=l.programme_id
+        WHERE l.mission_id IS NULL OR p.category IS NOT
+            CASE o.kind WHEN 'tour' THEN 'Tour' ELSE 'Rotation' END
+            OR (p.dep IS NOT NULL AND p.dep!=l.origin)
+            OR COALESCE(NULLIF(p.planned_arr,''),p.arr,l.destination)!=l.destination""", (programme_id,)))
+    busy.update(row[0] for row in con.execute("""SELECT json_extract(b.data,'$.mission.id') AS mid
+        FROM bookings b LEFT JOIN operational_programme_leg l
+            ON l.mission_id=json_extract(b.data,'$.mission.id') AND l.programme_id=?
+        LEFT JOIN operational_programme p ON p.id=l.programme_id
+        WHERE json_valid(b.data) AND mid IS NOT NULL AND (
+            l.mission_id IS NULL OR json_extract(b.data,'$.mission.'||p.kind) IS NOT p.id
+            OR json_extract(b.data,'$.mission.origin.icao') IS NOT l.origin
+            OR json_extract(b.data,'$.mission.destination.icao') IS NOT l.destination)""", (programme_id,)))
+    return busy
+
+
+def require_available_numbers(con, context, item, stops):
+    collisions = set(mission_ids(item["series"], len(stops)-1)) & occupied_numbers(con, context, item["id"])
+    if collisions:
+        raise ValueError("Mission number collision: " + ", ".join(sorted(collisions)))
+
+
+def available_series(count, busy):
+    for series in range(8000, 10000 - count):
+        if busy.isdisjoint(mission_ids(series, count)):
+            return series
+    return None
+
+
+def definition_terms(row):
+    fields = ("name", "description", "bonus", "legs")
+    fields += ("aircraft",) if row["kind"] == "tour" else ("types", "cargo")
+    return {field: row[field] for field in fields}
+
+
 def validate(item, terms, context, con, publishing=False):
-    if not isinstance(terms, dict):
-        raise ValueError('Programme definition must be an object.')
-    allowed={'id','kind','series','name','description','bonus','legs'} | ({'aircraft'} if item['kind']=='tour' else {'types','cargo'})
-    if terms.keys()-allowed:
-        raise ValueError('Unexpected programme fields.')
-    required = ('name','description','bonus','legs')
-    if any(not terms.get(k) for k in required):
-        raise ValueError('Name, description, bonus and route stops are required.')
-    if not isinstance(terms['name'], str) or len(terms['name']) > 100 or len(terms['description']) > 1000:
-        raise ValueError('Name or description is too long.')
-    bonus = terms['bonus']
+    kind = item.get("kind")
+    if kind not in ("tour", "rotation"):
+        raise ValueError("Choose Tour or Rotation.")
+    aircraft_field = "aircraft" if kind == "tour" else "types"
+    fields = {"name", "description", "bonus", "legs", aircraft_field}
+    if kind == "rotation":
+        fields.add("cargo")
+    if not isinstance(terms, dict) or terms.keys() != fields:
+        raise ValueError("Supply only the required programme definition fields.")
+    terms = dict(terms)
+    for field, limit in (("name", 100), ("description", 1000)):
+        value = terms[field]
+        if not isinstance(value, str) or not value.strip() or len(value) > limit:
+            raise ValueError(f"Enter a {field} of 1 to {limit} characters.")
+        terms[field] = value.strip()
+    bonus = terms["bonus"]
     if type(bonus) is not int or not 0 <= bonus <= 100000:
-        raise ValueError('Bonus must be a whole number from 0 to 100000.')
-    stops = terms['legs']
-    if not isinstance(stops,list) or len(stops)<3 or len(stops)>30 or any(not isinstance(x,str) for x in stops):
-        raise ValueError('Enter 3 to 30 ordered airport stops.')
-    if type(item.get('series')) is not int or item['series'] < 6000 or item['series'] + len(stops)-1 > 9999:
-        raise ValueError('The mission-number series must generate PAC6001 through PAC9999.')
-    if any(a == b for a,b in zip(stops,stops[1:])):
-        raise ValueError('Consecutive airport stops must be different.')
-    if any(not re.fullmatch(r'[A-Z0-9]{4}',icao) for icao in stops):
-        raise ValueError('Airport stops must be four-character ICAO codes.')
-    if any(not context['airport_obj'](icao) for icao in stops):
-        raise ValueError('Every stop must be a valid PAC airport ICAO.')
-    aircraft = terms.get('aircraft') if item['kind']=='tour' else terms.get('types')
-    if not isinstance(aircraft,list) or not aircraft or any(a not in context['FLEET'] for a in aircraft):
-        raise ValueError('Select at least one aircraft type currently in the fleet.')
-    if item['kind']=='rotation' and (not isinstance(terms.get('cargo'),list) or len(terms['cargo']) != len(stops)-1):
-        raise ValueError('A rotation needs one cargo description per sector.')
+        raise ValueError("Bonus must be a whole number from 0 to 100000.")
+    stops = terms["legs"]
+    if not isinstance(stops, list) or not 3 <= len(stops) <= 30:
+        raise ValueError("Enter 3 to 30 ordered airport stops.")
+    if any(not isinstance(code, str) or not re.fullmatch(r"[A-Z0-9]{4}", code)
+           or not context["airport_obj"](code) for code in stops):
+        raise ValueError("Every stop must be a valid PAC airport ICAO.")
+    if any(a == b for a, b in zip(stops, stops[1:])):
+        raise ValueError("Consecutive airport stops must be different.")
+    series = item.get("series")
+    if type(series) is not int or series < 6000 or series + len(stops) - 1 > 9999:
+        raise ValueError("The mission-number series must generate PAC6001 through PAC9999.")
+    aircraft = terms[aircraft_field]
+    if (not isinstance(aircraft, list) or not aircraft
+            or any(not isinstance(code, str) or code not in context["FLEET"] for code in aircraft)
+            or len(set(aircraft)) != len(aircraft)):
+        raise ValueError("Select distinct aircraft types currently in the fleet.")
+    if kind == "rotation":
+        if stops[0] != stops[-1]:
+            raise ValueError("A rotation must end at its starting airport.")
+        cargo = terms["cargo"]
+        if (not isinstance(cargo, list) or len(cargo) != len(stops)-1
+                or any(not isinstance(text, str) or not text.strip() or len(text) > 250
+                       or "\n" in text or "\r" in text for text in cargo)):
+            raise ValueError("Enter one nonempty cargo description of up to 250 characters per sector.")
+        terms["cargo"] = [text.strip() for text in cargo]
     if publishing:
-        if any(context['FLEET'][a].get('retired') for a in aircraft):
-            raise ValueError('Remove retired aircraft types before publishing.')
-        if not any(a in context['FLEET'] and not context['FLEET'][a].get('retired') for a in aircraft):
-            raise ValueError('At least one selected type must be active in the fleet.')
         import va
-        sectors=[(context['airport_obj'](a),context['airport_obj'](b)) for a,b in zip(stops,stops[1:])]
-        distances=[context['gc_distance_nm'](o['lat'],o['lon'],d['lat'],d['lon']) for o,d in sectors]
-        capable=[]
-        for ac in aircraft:
-            if ac not in context['FLEET'] or context['FLEET'][ac].get('retired'): continue
-            if all(va._fit_types(o,d,0,dist,[ac]) for (o,d),dist in zip(sectors,distances)): capable.append(ac)
-        if not capable:
-            raise ValueError('At least one active aircraft type must be able to operate every sector.')
-        mission_ids = [f"PAC{item['series']+i+1}" for i in range(len(stops)-1)]
-        collisions=[]
-        for mid in mission_ids:
-            if mid in context['ROUTES'] or mid in context['MISSIONS']:
-                collisions.append(mid)
-        for table in ('live_missions','jobs','urgent'):
-            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
-                collisions.extend(r[0] for r in con.execute(f"SELECT id FROM {table} WHERE id IN ({','.join('?' for _ in mission_ids)})",mission_ids))
-        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bookings'").fetchone():
-            collisions.extend(r[0] for r in con.execute(f"SELECT json_extract(data,'$.mission.id') FROM bookings WHERE json_extract(data,'$.mission.id') IN ({','.join('?' for _ in mission_ids)})",mission_ids))
-        other = {x for p in catalogue(con) if p['id'] != item['id'] for x in
-                 (f"PAC{p['series']+i+1}" for i in range(len(p['legs'])-1))}
-        collisions += [x for x in mission_ids if x in other]
-        if collisions:
-            raise ValueError('Mission number collision: ' + ', '.join(sorted(set(collisions))))
-    return dict(terms)
+        if any(context["FLEET"][code].get("retired") for code in aircraft):
+            raise ValueError("Remove retired aircraft types before publishing.")
+        if not va.programme_aircraft(stops, aircraft, legacy_aircraft=item.get("legacy_aircraft", ())):
+            raise ValueError("At least one active aircraft type must be able to operate every sector.")
+        require_available_numbers(con, context, item, stops)
+    return terms

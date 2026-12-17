@@ -17,11 +17,15 @@ import re
 import time
 import training
 
-from flask import Blueprint, jsonify, request, send_from_directory
+from contextlib import closing
+from typing import NamedTuple
+
+from flask import Blueprint, g, has_request_context, jsonify, request, send_from_directory
+
+import programme_catalogue as programmes
 
 bp = Blueprint("va", __name__)
 C = {}  # shared context from app.py: db, settings, FLEET, MISSIONS, ROUTES, AIRPORTS, ...
-PROGRAMME_HISTORY = []
 
 # ---------------------------------------------------------------- rules
 RANKS = [
@@ -71,99 +75,6 @@ DEFAULT_EVENTS = [
      "description": "Holiday e-commerce volumes peak across the Pacific. Transpacific routes pay 30% extra points."},
 ]
 
-TOURS = [
-    {"id": "ATW", "name": "Around the world in the 777F", "aircraft": ["B77F"], "bonus": 1500, "series": 9100,
-     "legs": ["KCVG", "LIMC", "OMDW", "VHHH", "PANC", "KCVG"],
-     "description": "Six sectors, four continents, one airframe. Cincinnati to Milan, Dubai, Hong Kong and home over the Pacific via Anchorage."},
-    {"id": "CRB", "name": "Caribbean relief circuit", "aircraft": ["B738F", "B722F", "B733F", "B752F"], "bonus": 600, "series": 9200,
-     "legs": ["KMIA", "MTPP", "MDSD", "TJSJ", "MKJP", "KMIA"],
-     "description": "A post-hurricane supply loop from Miami through Haiti, the Dominican Republic, Puerto Rico and Jamaica."},
-    {"id": "AKB", "name": "Alaska bush run", "aircraft": ["B722F", "B738F", "B732F"], "bonus": 600, "series": 9300,
-     "legs": ["KSEA", "PANC", "PABE", "PAOM", "PAFA", "PANC"],
-     "description": "Food, fuel parts and mail for communities with no road in. Short runways, fast-changing weather."},
-    {"id": "EUX", "name": "European express loop", "aircraft": ["A306F", "B738F", "B752F", "B763F"], "bonus": 500, "series": 9400,
-     "legs": ["LIMC", "EDDP", "EBLG", "EGSS", "LEMD", "LIMC"],
-     "description": "A night-sort rotation through the big European express hubs, starting and ending at Malpensa."},
-]
-
-# Rotations: a real freighter's working pattern, several legs flown in order and back to the start. Unlike tours they can be
-# flown again and again; every full lap pays the rotation bonus. Each rotation offers the types (from "types") that can fly
-# every leg. Leg numbers come from "series" (PAC9001 up): 9000-9099 and 9500-9599 are kept for rotations.
-ROTATIONS = [
-    {"id": "R1", "name": "Pacific gateway", "series": 9000, "bonus": 900, "types": ["B77F", "B748F"],
-     "legs": ["VHHH", "PANC", "KCVG", "PANC", "VHHH"],
-     "cargo": ["Electronics and e-commerce for the US", "Transpacific e-commerce for the hub", "US exports: machinery and pharmaceuticals", "Cherries and seafood for Asia"],
-     "description": "The classic heavy freighter loop: Hong Kong to the US hub through Anchorage, and back."},
-    {"id": "R2", "name": "Narita–Chicago classic", "series": 9010, "bonus": 700, "types": ["MD11F", "B742F", "B763F", "B77F"],
-     "legs": ["RJAA", "PANC", "KORD", "PANC", "RJAA"],
-     "cargo": ["Automotive and precision parts", "Precision parts for the Midwest", "Machinery and pharmaceuticals for Asia", "Beef and fruit for Japan"],
-     "description": "The way the jumbo freighters always did it: Tokyo to Chicago with a fuel and crew stop in Anchorage."},
-    {"id": "R3", "name": "Flower run", "series": 9020, "bonus": 450, "types": ["A306F", "B752F", "B763F", "B722F", "MD11F"],
-     "legs": ["KMIA", "SKBO", "SEQM", "KMIA"],
-     "cargo": ["Consumer goods and machinery", "Empty flower boxes and packaging", "Long-stem roses for the US"],
-     "description": "Down to Bogotá, across to Quito and home to Miami full of roses. Two high-altitude airports on one lap."},
-    {"id": "R4", "name": "South American circle", "series": 9030, "bonus": 800, "types": ["MD11F", "B742F", "B77F"],
-     "legs": ["KMIA", "SPJC", "SCEL", "SAEZ", "SBGR", "KMIA"],
-     "cargo": ["Mining spares and electronics", "Asparagus for onward connection", "Salmon and wine", "Beef and leather", "Fruit, flowers and auto parts"],
-     "description": "A big loop round the continent: Lima, Santiago, Buenos Aires and São Paulo before the long sector home."},
-    {"id": "R5", "name": "Caribbean island hopper", "series": 9040, "bonus": 450, "types": ["B732F", "B733F", "B738F", "B722F"],
-     "legs": ["TJSJ", "TNCM", "TAPA", "TBPB", "TTPP", "TJSJ"],
-     "cargo": ["Island resupply", "Island resupply and mail", "General cargo", "Inter-island freight", "Seafood and returns"],
-     "description": "Five short sectors down the island chain, starting with the beach approach into St Maarten."},
-    {"id": "R6", "name": "Night sort, Europe", "series": 9050, "bonus": 400, "types": ["A306F", "B752F", "B738F", "B733F"],
-     "legs": ["EDDP", "EGNX", "EIDW", "EBLG", "EDDP"],
-     "cargo": ["Express parcels", "Express parcels and mail", "Express parcels", "E-commerce parcels"],
-     "description": "An overnight express loop through the big European sorting hubs and back to Leipzig before dawn."},
-    {"id": "R7", "name": "Arctic Norway", "series": 9060, "bonus": 500, "types": ["B733F", "B732F", "B738F", "B722F"],
-     "legs": ["ENGM", "ENBO", "ENTC", "ENSB", "ENTC", "ENGM"],
-     "cargo": ["North Norway resupply", "Arctic freight", "Svalbard resupply", "Research samples and returns", "Fresh fish"],
-     "description": "Up the coast of Norway to Svalbard at 78° north and back again. Short days in winter, midnight sun in summer."},
-    {"id": "R8", "name": "North Slope", "series": 9070, "bonus": 500, "types": ["B732F", "B733F", "B738F"],
-     "legs": ["PANC", "PASC", "PABR", "PAOT", "PANC"],
-     "cargo": ["Oil-field equipment", "Arctic community freight", "Village resupply", "Returns and mail"],
-     "description": "Oil-field freight to Deadhorse, then the Arctic coast villages. A job for the gravel-kit 737-200."},
-    {"id": "R9", "name": "Gulf to East Africa", "series": 9080, "bonus": 550, "types": ["A306F", "B752F", "B763F", "MD11F"],
-     "legs": ["OMDW", "HAAB", "HKJK", "HTDA", "OMDW"],
-     "cargo": ["Consumer electronics and relief stock", "Regional transshipment freight", "General cargo", "Cashews and spices"],
-     "description": "Dubai to Addis Ababa, Nairobi and Dar es Salaam: hot and high in Ethiopia, then down to the coast."},
-    {"id": "R10", "name": "Copperbelt", "series": 9090, "bonus": 450, "types": ["B738F", "B733F", "B722F", "B752F"],
-     "legs": ["FAOR", "FZQA", "FLKK", "FVRG", "FAOR"],
-     "cargo": ["Mining equipment", "Copper cathode samples", "General cargo", "Tobacco and returns"],
-     "description": "Mining freight from Johannesburg to the Copperbelt and back through Lusaka and Harare."},
-    {"id": "R11", "name": "Himalayan circuit", "series": 9500, "bonus": 700, "types": ["B738F", "B733F", "B752F", "B732F"],
-     "legs": ["VIDP", "VNKT", "VQPR", "VECC", "VIDP"],
-     "cargo": ["Relief and consumer goods for Nepal", "Bhutan resupply", "Returns and handicrafts", "Tea and general cargo"],
-     "description": "Kathmandu and then Paro, the hardest approach in the network, before heading down to Kolkata and back to Delhi."},
-    {"id": "R12", "name": "South-East Asia loop", "series": 9510, "bonus": 450, "types": ["A306F", "B752F", "B763F", "B738F"],
-     "legs": ["WSSS", "VTBS", "VVTS", "VHHH", "WSSS"],
-     "cargo": ["Electronics components", "Hard drives and fresh fruit", "Garments and electronics", "Semiconductors"],
-     "description": "The electronics belt: Singapore, Bangkok, Ho Chi Minh City and Hong Kong."},
-    {"id": "R13", "name": "South Pacific islands", "series": 9520, "bonus": 550, "types": ["B752F", "B738F", "B733F", "B732F"],
-     "legs": ["NZAA", "NFFN", "NSFA", "NFTF", "NZAA"],
-     "cargo": ["Island resupply", "Island freight and mail", "General cargo", "Fresh fish and produce"],
-     "description": "Fiji, Samoa and Tonga from Auckland. Long overwater sectors with few alternates."},
-    {"id": "R14", "name": "Around Australia", "series": 9530, "bonus": 650, "types": ["A306F", "B738F", "B752F", "B763F"],
-     "legs": ["YSSY", "YBBN", "YBCS", "YPDN", "YPPH", "YMML", "YSSY"],
-     "cargo": ["Domestic express freight", "Far North Queensland freight", "Top End resupply", "Mining spares", "Crayfish and returns", "Domestic express freight"],
-     "description": "Six sectors round the continent: up the east coast, across the Top End to Perth and back over the Nullarbor."},
-    {"id": "R15", "name": "North Atlantic triangle", "series": 9540, "bonus": 650, "types": ["MD11F", "B763F", "B742F", "B77F"],
-     "legs": ["KJFK", "BIKF", "EGSS", "KJFK"],
-     "cargo": ["Retail goods and mail", "Fresh Icelandic seafood", "Machinery and documents"],
-     "description": "New York to Keflavík, on to London and back across the Atlantic."},
-    {"id": "R16", "name": "US overnight west", "series": 9550, "bonus": 450, "types": ["B752F", "B763F", "A306F", "B738F"],
-     "legs": ["KCVG", "KSEA", "KOAK", "KPHX", "KCVG"],
-     "cargo": ["Overnight express parcels", "Express parcels", "Express parcels and mail", "E-commerce parcels for the hub"],
-     "description": "Out of the Cincinnati hub to Seattle, down the coast to Oakland, across to Phoenix and home for the sort."},
-    {"id": "R17", "name": "High Arctic Canada", "series": 9560, "bonus": 550, "types": ["B733F", "B732F", "B752F"],
-     "legs": ["CYUL", "CYFB", "CYRB", "CYFB", "CYUL"],
-     "cargo": ["Arctic resupply", "Research station supplies", "Returns and samples", "Returns and mail"],
-     "description": "Montréal to Iqaluit, then on to the gravel strip at Resolute Bay, one of the northernmost airports in Canada."},
-    {"id": "R18", "name": "Mediterranean islands", "series": 9570, "bonus": 400, "types": ["B738F", "B722F", "B733F", "A306F"],
-     "legs": ["LIMC", "LMML", "LICC", "LIEE", "LIMC"],
-     "cargo": ["Island resupply", "General cargo", "Sicilian citrus", "Sardinian produce"],
-     "description": "From the Milan hub to Malta, Sicily and Sardinia."},
-]
-
 DEFAULT_AIRFRAMES = [
     ("N738PC", "B738F", "KCVG"), ("N739PC", "B738F", "KCVG"), ("N740PC", "B738F", "KMIA"), ("N741PC", "B738F", "LIMC"),
     ("N600PC", "B722F", "KCVG"), ("N601PC", "B722F", "PANC"), ("N602PC", "B722F", "KMIA"),
@@ -199,7 +110,7 @@ DEFAULT_SITE = {
                    "You don't need real-world experience. You need to enjoy getting it right."),
 }
 
-BADGES = [
+BASE_BADGES = [
     ("first_flight", "First delivery", "File your first accepted PIREP."),
     ("checkride", "Checkride passed", "Pass the 737 line checkride."),
     ("flights_10", "10 flights", "Complete 10 accepted flights."),
@@ -226,33 +137,51 @@ BADGES = [
     ("event", "Event flyer", "Earn an event bonus."),
     ("rotation", "Rotation", "Fly a full multi-leg rotation."),
     ("rotations_5", "Line pilot", "Fly five full rotations."),
-] + [(f"tour_{t['id']}", t["name"], f"Complete the {t['name']} tour.") for t in TOURS]
+]
 
 
 # ---------------------------------------------------------------- setup
 def init(ctx):
     C.update(ctx)
-    refresh_programmes()
 
 
-def refresh_programmes():
-    """Reload published operational programmes after startup or a staff write."""
-    global TOURS, ROTATIONS, TOUR_LEGS, BADGES, PROGRAMME_HISTORY
-    try:
-        import programme_catalogue
-        with C["db"]() as con:
-            rows = programme_catalogue.catalogue(con, False)
-        PROGRAMME_HISTORY = [dict(r) for r in rows if r['state'] in ('published','retired')]
-        historical = [dict(r) for r in rows if r['kind'] == 'tour']
-        historical_rotations = [dict(r) for r in rows if r['kind'] == 'rotation']
-        TOURS = [r for r in historical if r['state'] == 'published']
-        ROTATIONS = [r for r in historical_rotations if r['state'] == 'published']
-        TOUR_LEGS = build_tour_legs(historical)
-        TOUR_LEGS.update(build_rotation_legs(historical_rotations))
-        BADGES = [b for b in BADGES if not b[0].startswith('tour_')] + [
-            (f"tour_{t['id']}", t['name'], f"Complete the {t['name']} tour.") for t in historical]
-    except (KeyError, RuntimeError):
-        return
+class ProgrammeSnapshot(NamedTuple):
+    tours: tuple
+    rotations: tuple
+    legs: dict
+    history: tuple
+    badges: tuple
+
+
+def programme_snapshot():
+    """One committed catalogue per request, including across worker processes."""
+    if has_request_context() and "programme_snapshot" in g:
+        return g.programme_snapshot
+    with closing(C["db"]()) as con:
+        history = programmes.catalogue(con)
+    tours = tuple(row for row in history if row["kind"] == "tour")
+    rotations = tuple(row for row in history if row["kind"] == "rotation")
+    legs = build_tour_legs(tours) | build_rotation_legs(rotations)
+    snapshot = ProgrammeSnapshot(
+        tuple(row for row in tours if row["state"] == "published"),
+        tuple(row for row in rotations if row["state"] == "published"),
+        legs, tuple(history),
+        tuple(BASE_BADGES) + tuple((f"tour_{row['id']}", row["name"], f"Complete the {row['name']} tour.")
+                                  for row in tours),
+    )
+    if has_request_context():
+        g.programme_snapshot = snapshot
+    return snapshot
+
+
+def __getattr__(name):
+    # Preserve read access for integrations that imported the original catalogue names.
+    fields = {"TOURS": "tours", "ROTATIONS": "rotations", "TOUR_LEGS": "legs", "BADGES": "badges"}
+    if name in fields:
+        return getattr(programme_snapshot(), fields[name])
+    raise AttributeError(name)
+
+
 def migrate(con):
     cols = {r[1] for r in con.execute("PRAGMA table_info(pireps)")}
     for col, decl in [("pilot_id", "TEXT"), ("review_status", "TEXT DEFAULT 'Accepted'"), ("review_note", "TEXT"),
@@ -361,13 +290,24 @@ def today():
 
 
 # ---------------------------------------------------------------- tours and featured routes
+def programme_aircraft(stops, permitted, *, legacy_aircraft=()):
+    airports = [C["airport_obj"](code) for code in stops]
+    if not all(airports):
+        return []
+    sectors = [(o, d, C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"]))
+               for o, d in zip(airports, airports[1:])]
+    fleet = C["FLEET"]
+    return [code for code in permitted if code in fleet and not fleet[code].get("retired")
+            and (code in legacy_aircraft or all(_fit_types(o, d, 0, distance, [code]) for o, d, distance in sectors))]
+
+
 def build_tour_legs(programmes=None):
     legs = {}
     F = C["FLEET"]
-    for t in (programmes if programmes is not None else TOURS):
+    for t in (programmes if programmes is not None else programme_snapshot().tours):
         # Only the tour's types still in the fleet. Staff can delete or retire a type a tour lists; the tour then
         # flies with whatever is left, or is paused (no legs) until a type comes back. Progress is kept either way.
-        t["flyable"] = [a for a in t["aircraft"] if a in F and not F[a].get("retired")]
+        t["flyable"] = programme_aircraft(t["legs"], t["aircraft"], legacy_aircraft=t.get("legacy_aircraft", ()))
         if not t["flyable"]:
             continue
         n = len(t["legs"]) - 1
@@ -393,22 +333,18 @@ def build_tour_legs(programmes=None):
     return legs
 
 
-TOUR_LEGS = {}
-
-
 def build_rotation_legs(programmes=None):
     """The legs of every rotation. Sets each rotation's aircraft: the listed types that can fly every leg."""
     legs = {}
     F = C["FLEET"]
-    for r in (programmes if programmes is not None else ROTATIONS):
+    for r in (programmes if programmes is not None else programme_snapshot().rotations):
         stops = [C["airport_obj"](i) for i in r["legs"]]
         if not all(stops):
             r["aircraft"] = []
             continue
         sectors = list(zip(stops, stops[1:]))
         dists = [C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"]) for o, d in sectors]
-        r["aircraft"] = [k for k in r["types"] if k in F and not F[k].get("retired")
-                         and all(_fit_types(o, d, 0, dist, [k]) for (o, d), dist in zip(sectors, dists))]
+        r["aircraft"] = programme_aircraft(r["legs"], r["types"])
         if not r["aircraft"]:
             continue
         cap = min(F[k]["max_payload_lbs"] for k in r["aircraft"])
@@ -435,29 +371,40 @@ def build_rotation_legs(programmes=None):
     return legs
 
 
-def rotation_progress(pilot_id, con=None):
-    """Where each pilot is in each rotation: legs flown on the current lap, the next leg and full laps flown.
+def _programme_progress(pilot_id, kind, con=None):
+    if con is None:
+        with closing(C["db"]()) as connection:
+            return _programme_progress(pilot_id, kind, connection)
+    history = programme_snapshot().history
+    rows = con.execute("""SELECT l.programme_id, l.leg
+        FROM pireps p JOIN operational_programme_leg l ON l.mission_id=p.mission_id
+        WHERE p.pilot_id=? AND p.category=? AND p.demo=0 AND p.status!='Failed'
+            AND p.review_status!='Rejected'
+            AND (p.dep IS NULL OR p.dep=l.origin)
+            AND (COALESCE(NULLIF(p.planned_arr,''),p.arr) IS NULL
+                OR COALESCE(NULLIF(p.planned_arr,''),p.arr)=l.destination)
+        ORDER BY p.filed_at,p.id""", (pilot_id, kind.title()))
+    results = {}
+    for programme in history:
+        if programme["kind"] == kind:
+            ids = programmes.mission_ids(programme["series"], len(programme["legs"])-1)
+            results[programme["id"]] = (ids, 0, 0)
+    for programme_id, leg in rows:
+        if programme_id not in results:
+            continue
+        ids, done, laps = results[programme_id]
+        if leg == done + 1:
+            done += 1
+            if kind == "rotation" and done == len(ids):
+                done, laps = 0, laps + 1
+            results[programme_id] = ids, done, laps
+    return {pid: dict(completed=done, total=len(ids), next=ids[done] if done < len(ids) else None,
+                      **({"laps": laps} if kind == "rotation" else {}))
+            for pid, (ids, done, laps) in results.items()}
 
-    Legs count only in order; a leg flown out of order (which booking prevents) is ignored."""
-    own = con is None
-    con = con or C["db"]()
-    rows = con.execute(
-        "SELECT mission_id FROM pireps WHERE pilot_id=? AND demo=0 AND status!='Failed' AND review_status!='Rejected' AND mission_id LIKE 'PAC9%' "
-        "AND category='Rotation' ORDER BY filed_at, id", (pilot_id,)).fetchall()
-    if own:
-        con.close()
-    flown = [r["mission_id"] for r in rows]
-    out = {}
-    for r in [p for p in PROGRAMME_HISTORY if p['kind']=='rotation'] or ROTATIONS:
-        ids = [f"PAC{r['series'] + i + 1}" for i in range(len(r["legs"]) - 1)]
-        done, laps = 0, 0
-        for mid in flown:
-            if mid == ids[done]:
-                done += 1
-                if done == len(ids):
-                    done, laps = 0, laps + 1
-        out[r["id"]] = {"completed": done, "total": len(ids), "next": ids[done], "laps": laps}
-    return out
+
+def rotation_progress(pilot_id, con=None):
+    return _programme_progress(pilot_id, "rotation", con)
 
 
 def featured_routes(month=None):
@@ -494,24 +441,7 @@ def event_matches(e, m):
 
 
 def tour_progress(pilot_id, con=None):
-    own = con is None
-    con = con or C["db"]()
-    done = {r["mission_id"] for r in con.execute(
-        "SELECT mission_id FROM pireps WHERE pilot_id=? AND demo=0 AND status!='Failed' AND review_status!='Rejected' AND mission_id LIKE 'PAC9%'",
-        (pilot_id,))}
-    if own:
-        con.close()
-    out = {}
-    for t in [p for p in PROGRAMME_HISTORY if p['kind']=='tour'] or TOURS:
-        ids = [f"PAC{t['series'] + i + 1}" for i in range(len(t["legs"]) - 1)]
-        completed = 0
-        for mid in ids:
-            if mid in done:
-                completed += 1
-            else:
-                break
-        out[t["id"]] = {"completed": completed, "total": len(ids), "next": ids[completed] if completed < len(ids) else None}
-    return out
+    return _programme_progress(pilot_id, "tour", con)
 
 
 # ---------------------------------------------------------------- pilot pay, wallet, location, jumpseat
@@ -935,9 +865,9 @@ def _day_end():
 
 
 def _next_job_id(con, used):
-    for n in range(9600, 10000):
+    for n in programmes.JOB_NUMBERS:
         jid = f"PAC{n}"
-        if jid not in used and not con.execute("SELECT 1 FROM jobs WHERE id=? AND status IN ('open','booked')", (jid,)).fetchone():
+        if jid not in used and not programmes.is_reserved(con, jid) and not con.execute("SELECT 1 FROM jobs WHERE id=? AND status IN ('open','booked')", (jid,)).fetchone():
             used.add(jid)
             return jid
     return None
@@ -1263,7 +1193,7 @@ def contract_pay(block_min, rank, bonus, mult=CONTRACT_RATE_MULT):
 
 # ---------------------------------------------------------------- dynamic urgent missions
 URGENT_MAX = 6
-URGENT_IDS = range(9410, 9500)   # PAC9410-9499: clear of tours (9101-9405), rotations (9001-9099, 9501-9599) and jobs (9600+)
+URGENT_IDS = programmes.URGENT_NUMBERS
 URGENT_EVERY_S = 40 * 60
 URGENT_KINDS = [
     {"kind": "AOG", "title": "AOG: spare engine to {city}", "cargo": "Spare engine on transport stand and change tooling", "mult": 2.0,
@@ -1785,7 +1715,7 @@ def _race_flyaway_leg(now_dt):
 def _new_live_id(con, rng):
     for _ in range(200):
         mid = f"PAC{rng.randint(6000, 8999)}"
-        if mid not in C["MISSIONS"] and mid not in C["ROUTES"] and not con.execute("SELECT 1 FROM live_missions WHERE id=?", (mid,)).fetchone():
+        if mid not in C["MISSIONS"] and mid not in C["ROUTES"] and not programmes.is_reserved(con, mid) and not con.execute("SELECT 1 FROM live_missions WHERE id=?", (mid,)).fetchone():
             return mid
     return None
 
@@ -1928,7 +1858,7 @@ def _make_urgent(con, rng, now):
         deliver_by = expires + block * 60 + rng.choice([45, 60, 75, 90, 120]) * 60
         # a free number: not open or booked, and not used in the last two days (so recent PIREPs stay unambiguous)
         busy = {r[0] for r in con.execute("SELECT id FROM urgent WHERE status IN ('open','booked') OR created > ?", (now - 2 * 86400,))}
-        free = [n for n in URGENT_IDS if f"PAC{n}" not in busy]
+        free = [n for n in URGENT_IDS if f"PAC{n}" not in busy and not programmes.is_reserved(con, f"PAC{n}")]
         if not free:
             return None
         n = rng.choice(free)
@@ -1997,7 +1927,6 @@ def pilot_record(pilot_id, con=None):
 
 
 def career(pilot_id, con=None):
-    refresh_programmes()
     own = con is None
     con = con or C["db"]()
     p = pilot_record(pilot_id, con)
@@ -2119,7 +2048,6 @@ def airframes(con=None, reg=None):
 
 
 def check_booking(m, ac, reg, st):
-    refresh_programmes()
     if m.get("type_checkride") or m.get("id") == CHECKRIDE_ID:
         return "Start this checkride from Career > Qualifications to choose company-funded training.", None
     """Returns (error, airframe_row). Enforces rank and airframe rules when switched on."""
@@ -2261,16 +2189,13 @@ def enrich_pirep(p, booking, rec):
                 bonuses.append([f"{e['name']} ×{e['multiplier']}", round(base * (e["multiplier"] - 1)), "event"])
         if m["id"] in featured_routes():
             bonuses.append([f"Featured route of the month ×{FEATURED_MULT}", round(base * (FEATURED_MULT - 1)), "featured"])
-        if m.get("tour"):
-            prog = tour_progress(pid)[m["tour"]]
-            if prog["next"] == m["id"] and prog["completed"] + 1 == prog["total"]:
-                t = next((t for t in PROGRAMME_HISTORY if t["id"] == m["tour"] and t["kind"] == "tour"), {})
-                bonuses.append([f"Tour complete: {m.get('programme_name',t.get('name',m['tour']))}", m.get("programme_bonus",t.get("bonus",0)), "tour"])
-        if m.get("rotation"):
-            prog = rotation_progress(pid)[m["rotation"]]
-            if prog["next"] == m["id"] and prog["completed"] + 1 == prog["total"]:
-                r = next((r for r in PROGRAMME_HISTORY if r["id"] == m["rotation"] and r["kind"] == "rotation"), {})
-                bonuses.append([f"Rotation complete: {m.get('programme_name',r.get('name',m['rotation']))}", m.get("programme_bonus",r.get("bonus",0)), "tour"])
+        for kind, progress in (("tour", tour_progress), ("rotation", rotation_progress)):
+            if not m.get(kind):
+                continue
+            prog = progress(pid).get(m[kind])
+            if prog and prog["next"] == m["id"] and prog["completed"] + 1 == prog["total"]:
+                name, bonus = programmes.booking_terms(C["db"], m, kind)
+                bonuses.append([f"{kind.title()} complete: {name}", bonus, "tour"])
     if m.get("urgent") and not m.get("relief") and p["status"] != "Failed" and not p.get("demo"):   # relief flights earn no bonus
         on_time = bool(rec.oooi.get("in")) and rec.oooi["in"] <= m["deliver_by"] and p["status"] != "Diverted"
         p["urgent_on_time"] = on_time
@@ -2526,11 +2451,13 @@ def badges(pilot_id):
         "on_time_25": (sum(1 for r in ok if r["status"] == "Delivered"), 25),
         "event": (1 if any((r["bonus_points"] or 0) > 0 for r in ok) else 0, 1),
     }
-    for t in TOURS:
+    for t in programme_snapshot().history:
+        if t["kind"] != "tour":
+            continue
         pr = tours[t["id"]]
         have[f"tour_{t['id']}"] = (pr["completed"], pr["total"])
     return [{"id": b, "name": n, "description": d, "value": have[b][0], "target": have[b][1], "earned": have[b][0] >= have[b][1]}
-            for b, n, d in BADGES]
+            for b, n, d in programme_snapshot().badges]
 
 
 # ---------------------------------------------------------------- type ratings and type checkrides
@@ -3150,8 +3077,8 @@ def site():
 def va_config():
     return jsonify({"ranks": ranks_effective(), "avg_window": AVG_WINDOW, "avg_min_flights": AVG_MIN_FLIGHTS, "review": REVIEW,
                     "checkride": {**CHECKRIDE, "mission": C["MISSIONS"].get(CHECKRIDE_ID)}, "type_checkride": TYPE_CHECKRIDE, "a_check_hours": A_CHECK_HOURS,
-                    "featured_mult": FEATURED_MULT, "type_ratings_required": bool(C["settings"]().get("require_type_ratings", False)), "direct_entry": direct_entry(), "tours": TOURS, "tour_legs": [m for m in TOUR_LEGS.values() if m.get("programme_state") == "published"], "rotations": ROTATIONS,
-                    "badges": [{"id": b, "name": n, "description": d} for b, n, d in BADGES]})
+                    "featured_mult": FEATURED_MULT, "type_ratings_required": bool(C["settings"]().get("require_type_ratings", False)), "direct_entry": direct_entry(), "tours": programme_snapshot().tours, "tour_legs": [m for m in programme_snapshot().legs.values() if m.get("programme_state") == "published"], "rotations": programme_snapshot().rotations,
+                    "badges": [{"id": b, "name": n, "description": d} for b, n, d in programme_snapshot().badges]})
 
 
 # ---------------------------------------------------------------- network partners (the VATSIM logo)
@@ -3308,8 +3235,8 @@ def va_career():
     d = today().isoformat()
     return jsonify({"career": career(pid), "badges": badges(pid), "leaderboards": leaderboards(),
                     "events": [dict(e, state="active" if e["start"] <= d <= e["end"] else "upcoming" if e["start"] > d else "past") for e in evs],
-                    "featured": featured_routes(), "tours": TOURS, "tour_progress": tour_progress(pid),
-                    "rotations": ROTATIONS, "rotation_progress": rotation_progress(pid),
+                    "featured": featured_routes(), "tours": programme_snapshot().tours, "tour_progress": tour_progress(pid),
+                    "rotations": programme_snapshot().rotations, "rotation_progress": rotation_progress(pid),
                     "enforce_ranks": bool(C["settings"]().get("enforce_ranks"))})
 
 
@@ -3465,7 +3392,7 @@ def staff_waive(pid):
             score = 0
         grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
         old_base = d.get("base_points", row["points"])
-        m = C["MISSIONS"].get(row["mission_id"]) or live_mission(row["mission_id"], True) or C["ROUTES"].get(row["mission_id"]) or TOUR_LEGS.get(row["mission_id"]) or {}
+        m = C["MISSIONS"].get(row["mission_id"]) or live_mission(row["mission_id"], True) or C["ROUTES"].get(row["mission_id"]) or programme_snapshot().legs.get(row["mission_id"]) or {}
         reward = (old_base * 100 / old_score) if old_score else m.get("reward", 0)
         base = 0 if status == "Failed" else round(reward * score / 100)
         bonuses = []
@@ -4428,7 +4355,6 @@ def _board_read(sql, params=()):
 
 
 def mission_board():
-    refresh_programmes()
     board = _board_read("SELECT data FROM live_missions WHERE (status='open' AND expires>=?) OR (status='booked' AND pilot_id=?) ORDER BY created DESC", (time.time(), current_pilot_id()))
     ck = C["MISSIONS"].get(CHECKRIDE_ID)
     return ([ck] if ck else []) + board
