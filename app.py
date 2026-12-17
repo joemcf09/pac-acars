@@ -50,6 +50,7 @@ import lanes as lane_rep  # noqa: E402  (lane reputation)
 import warehouses  # noqa: E402  (cargo sheds that fill up)
 import debrief  # noqa: E402  (after-action review: planned vs actual, customer and dispatcher comments)
 import paperwork_release as releases
+import release_view  # the release as the paperwork and the cockpit tablet both read it
 import discord_post  # noqa: E402  (flights to a Discord channel)
 import mailer  # noqa: E402  (letters by email)
 import online  # noqa: E402  (VATSIM and IVAO feeds)
@@ -367,6 +368,8 @@ def prepare_database(con):
         shop_admin.migrate(con)
         system_flights.migrate(con)
         fuel_market.migrate(con)
+        import tablet
+        tablet.migrate(con)
         con.execute("""UPDATE bookings SET requested_at=COALESCE(
             CASE WHEN json_valid(data) THEN json_extract(data,'$.requested_at') END, ?) WHERE requested_at IS NULL""",
                     (time.time(),))
@@ -2521,9 +2524,19 @@ def dispatch_current():
         except ValueError as e:
             return jsonify({"error": str(e)}), 409
         update_booking(booking)
+    d = release_document(booking, va.current_pilot_id())
+    d["hoppie"] = bool(__import__("hoppie").logon(DATA))
+    d["hoppie_auto"], d["hoppie_callsign"] = hoppie_auto_pref()
+    d["hoppie_last"] = booking.get("hoppie_last")
+    return jsonify(d)
+
+
+def release_document(booking, pid):
+    """The booked flight's dispatch release, exactly as the printed paperwork (dispatch.html) shows it. The cockpit
+    tablet's JSON (tablet.py) is made from this too, so the two can't disagree. Reads only: nothing is saved."""
     d = dict(booking["dispatch"])
     d["defects"] = va.open_items(booking["airframe"]) if booking.get("airframe") else []
-    d["paper"] = dispatch.paperwork(d, FLEET, booking, va.active_notams(), va.career(va.current_pilot_id())["rank"], AIRPORTS,
+    d["paper"] = dispatch.paperwork(d, FLEET, booking, va.active_notams(), va.career(pid)["rank"], AIRPORTS,
                                     dow_override=(learned_dow(booking["aircraft"]) or {}).get("dow"))
     if releases.valid_signature(booking):
         frozen_paper = (booking["dispatch"].get("signed_snapshot") or {}).get("paper")
@@ -2546,10 +2559,9 @@ def dispatch_current():
         d["load_factors"] = None
     d["release_amended"] = bool(booking.get("release_amended"))
     d["signature_required"] = signature_required(booking)
-    d["hoppie"] = bool(__import__("hoppie").logon(DATA))
-    d["hoppie_auto"], d["hoppie_callsign"] = hoppie_auto_pref()
-    d["hoppie_last"] = booking.get("hoppie_last")
-    return jsonify(d)
+    d["edition"] = releases.edition(booking)
+    d["updated_at"] = booking.get("release_updated_at") or booking.get("requested_at")
+    return release_view.complete(d)
 
 
 @app.get('/load-planner')
@@ -3283,15 +3295,22 @@ def dispatch_pirep(pid):
     d = json.loads(r["detail"] or "{}") if r else {}
     if not d.get("dispatch"):
         return jsonify({"error": "This flight was filed before dispatch paperwork existed."}), 404
-    out = dict(d["dispatch"])
+    return jsonify(archived_release(d))
+
+
+def archived_release(detail):
+    """A filed flight's dispatch release (from its PIREP detail), as the paperwork and the cockpit tablet show it."""
+    out = dict(detail["dispatch"])
     frozen = out.get("signed_snapshot") or {}
-    out["paper"] = frozen.get("paper") or dispatch.paperwork(out, FLEET, None, [], d.get("pilot_rank"), AIRPORTS)
-    out["navlog"] = (d.get("ofp") or {}).get("route_points") or []
-    out.setdefault("requested_at", d.get("requested_at"))
+    out["paper"] = frozen.get("paper") or dispatch.paperwork(out, FLEET, None, [], detail.get("pilot_rank"), AIRPORTS)
+    out["navlog"] = (detail.get("ofp") or {}).get("route_points") or []
+    out.setdefault("requested_at", detail.get("requested_at"))
     shipments.enrich(out)
     ac = FLEET.get(out.get("aircraft"), {})
     out["perf"] = {"burn_pph": ac.get("fuel_burn_pph"), "ktas": ac.get("cruise_ktas")}
-    return jsonify(out)
+    out["edition"] = int(out.get("edition") or 1)
+    out["updated_at"] = out.get("updated_at") or out.get("requested_at")
+    return release_view.complete(out)
 
 
 @app.delete("/api/booking")
@@ -6212,6 +6231,13 @@ bridge.init({"db": db, "settings": settings, "save_settings": lambda s: save_jso
 app.register_blueprint(bridge.bp)
 import shop  # noqa: E402
 app.register_blueprint(shop.bp)
+import tablet  # noqa: E402  (read-only dispatch release JSON for a cockpit tablet, with personal tablet keys)
+from client_ip import client_ip as _client_ip  # noqa: E402
+tablet.init({"db": db, "load_booking": load_booking, "release_document": release_document, "archived_release": archived_release,
+             "callsign": atc_callsign,
+             "release_callsign": lambda d: f"{(d.get('operator') or {}).get('code') or filing_icao()}{''.join(ch for ch in str(d.get('flight') or '') if ch.isdigit())}",
+             "current_pilot_id": va.current_pilot_id, "client_ip": _client_ip})
+app.register_blueprint(tablet.bp)
 import shop_admin  # noqa: E402
 import shop_art  # noqa: E402
 shop_admin.register(app, db, settings, DATA / shop_art.DIRECTORY)

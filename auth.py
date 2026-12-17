@@ -184,6 +184,8 @@ def gatekeeper():
         return None if current() else ("Sign in to see the dispatch release.", 401)
     if path.startswith("/api/group/") and method in ("GET", "OPTIONS"):
         return None  # the group hub feed checks its own key
+    if path.startswith("/api/tablet/") and method in ("GET", "OPTIONS"):
+        return None  # the cockpit tablet's release checks its own tablet key (tablet.py), never the session
     if method == "GET" and any(path == p or path.startswith(p.rstrip("/") + "/") or (p.endswith("/") and path.startswith(p))
                                for p in PUBLIC_GET):
         return None

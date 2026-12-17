@@ -21,10 +21,17 @@ def valid_signature(booking):
  s=booking.get('signed') or {}
  return bool(s.get('revision')==revision(booking) and (not (booking.get('dispatch') or {}).get('dg') or s.get('notoc') is True))
 
+def edition(booking):
+ """Edition 1 is the first release the captain receives; each amendment or reissue after a signature is the next."""
+ return int(booking.get('release_edition') or 1)
+
 def invalidate(booking):
- if booking.pop('signed',None):booking['release_amended']=True
+ was_signed=bool(booking.pop('signed',None))
+ if was_signed:booking['release_amended']=True;booking['release_edition']=edition(booking)+1
+ booking['release_updated_at']=time.time()
  d=booking.get('dispatch') or {}
  d.pop('signed',None);d.pop('signed_snapshot',None)
+ if d:d['edition']=edition(booking);d['updated_at']=booking['release_updated_at']
 
 def sign(booking,body,pilot):
  if not isinstance(body,dict) or body.get('requested_at')!=booking.get('requested_at') or body.get('revision')!=revision(booking):

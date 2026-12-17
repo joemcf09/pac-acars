@@ -710,6 +710,11 @@ def attach_transfers(d, shipments, booking):
         shipment["weight_lbs"] = sum(p["weight_lbs"] for p in loaded_units)
         shipment["no"] = len(d["shipments"]) + 1
         awb_doc = shipment.get("awb_doc") or {}
+        handlers = d.get("handlers") or {}
+        if awb_doc.get("vol_m3") is not None:   # a full waybill from an earlier leg: this flight's stations handle it now
+            awb_doc["origin_handler"] = (handlers.get("origin") or awb_doc.get("origin_handler") or "").upper()
+            awb_doc["dest_handler"] = (handlers.get("destination") or awb_doc.get("dest_handler") or "").upper()
+            shipment["awb_doc"] = awb_doc
         track = awb_doc.get("track") or []
         manifest_event = f"MANIFESTED ON {d.get('flight', '')}"
         if not any(event.get("what") == manifest_event for event in track):

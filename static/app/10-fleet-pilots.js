@@ -533,9 +533,11 @@ function renderProfile() {
       </section>
     </div>
   </div>
-  <section class="panel" id="sbSetup" style="margin-top:18px"><h2>My SimBrief setup</h2><p class="panel-sub">Loading…</p></section>`;
+  <section class="panel" id="sbSetup" style="margin-top:18px"><h2>My SimBrief setup</h2><p class="panel-sub">Loading…</p></section>
+  <section class="panel" id="tabletKey" style="margin-top:18px"><h2>Cockpit tablet</h2><p class="panel-sub">Loading…</p></section>`;
   wireBadge();
   loadSbSetup();
+  loadTabletKey();
   $("#goSbSetup").onclick = () => $("#sbSetup").scrollIntoView({ behavior: "smooth", block: "start" });
   $("#openLicence").onclick = () => openLicence();
   $("#editProfile").onclick = () => { S.editingProfile = true; S.draft = JSON.parse(JSON.stringify(S.profile)); renderProfileEdit(); };

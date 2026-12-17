@@ -192,7 +192,7 @@ function releasePage(d) {
   const RANK_WORD = /^(senior|sr\.?|chief|captain|capt\.?|cpt\.?|first|second|officer|f\/o|s\/o|cadet|trainee)\s+/i;
   let capName = String(cap.name || "").trim(); while (RANK_WORD.test(capName)) capName = capName.replace(RANK_WORD, "");
   const capShort = U(capName.replace(/^(\S)\S*\s+/, "$1. "));
-  const block = f.block_fuel_lbs || ls.block, taxi = f.taxi_fuel_lbs || ls.taxi, trip = f.trip_fuel_lbs || ls.trip;
+  const block = ls.block, taxi = ls.taxi, trip = ls.trip;   // the loadsheet figures: the same numbers the loadsheet page and the cockpit tablet show
   const burn = d.perf?.burn_pph || (trip / Math.max(.5, (d.block_min - 20) / 60));
   const finres = f.reserve_fuel_lbs || Math.round(burn * .5);
   const cont = p.contingency || Math.round(trip * .05);
@@ -243,12 +243,12 @@ function releasePage(d) {
   fl("BLOCK FUEL", "", block, true);
   d._minFuel = mintof;
   out.push(esc(L(`MINIMUM RELEASE FUEL ${N(mintof)} LBS`, 44) + R(`(${N(block / 2.20462)} KG BLOCK)`, 26)));
-  const pl = [w.zfw_lbs || ls.zfw, w.tow_lbs || ls.tow, w.ldw_lbs || ls.law], lm = [lim.mzfw, lim.mtow, lim.mlw];
+  const pl = [ls.zfw, ls.tow, ls.law], lm = [lim.mzfw, lim.mtow, lim.mlw];
   const marg = pl.map((v, i) => lm[i] - v), lowest = Math.min(...marg);
   out.push("", `<b>${esc(L("WEIGHTS", 30) + R("PLANNED", 14) + R("LIMIT", 14) + R("MARGIN", 14))}</b>`);
   ["ZERO FUEL WEIGHT", "TAKEOFF WEIGHT", "LANDING WEIGHT"].forEach((k, i) =>
     out.push(esc(L(k, 30) + R(N(pl[i]), 14) + R(N(lm[i]), 14) + R(N(marg[i]), 14) + (marg[i] === lowest ? "  L" : ""))));
-  out.push(esc(L("PAYLOAD", 30) + R(N(w.payload_lbs || ls.payload), 14) + R(N(lim.max_payload), 14)));
+  out.push(esc(L("PAYLOAD", 30) + R(N(ls.payload), 14) + R(N(lim.max_payload), 14)));
   out.push("", "<b>MEL / CDL / DEFERRED ITEMS</b>");
   if (!(d.defects || []).length) out.push("NIL");
   (d.defects || []).forEach(x => {
@@ -473,7 +473,7 @@ function lirLines(d) {
   out.push(esc(L("LOWER", 12) + R(N(lower), 10) + R("......", 10)));
   out.push(esc(L("TOTAL", 12) + R(N(d.totals.weight_lbs), 10) + R("......", 10)), "");
   wrap("ALL COMPARTMENTS CHECKED FREE OF ITEMS THAT DO NOT BELONG THERE BEFORE LOADING. ULDS AND BULK LOAD SECURED IN ACCORDANCE WITH COMPANY INSTRUCTIONS. THIS AIRCRAFT HAS BEEN LOADED IN ACCORDANCE WITH THESE INSTRUCTIONS AND THE DEVIATIONS RECORDED ABOVE.", W).forEach(l => out.push(esc(l)));
-  out.push("", esc(L("LOADING SUPERVISOR", 22) + L("R. OKAFOR  " + ia(d.origin.icao), 26) + "SIGNATURE .............."));
+  out.push("", esc(L("LOADING SUPERVISOR", 22) + L(d.staff.loading_supervisor + "  " + ia(d.origin.icao), 26) + "SIGNATURE .............."));
   out.push(esc(L("LOAD CONTROL", 22) + L(p.dispatcher ? p.dispatcher.name : "", 26) + "/S/ ELECTRONIC"));
   return out;
 }
@@ -509,19 +509,19 @@ function notocLines(d) {
   out.push(esc(L(`STATION OF LOADING ${ia(d.origin.icao)}`, 26) + L(`FLIGHT ${d.flight}`, 16) + L(`DATE ${d.date.replace(/ /g, "")}`, 18) + L(`A/C REG ${d.tail}`, 24)), "");
   out.push("<b>DANGEROUS GOODS</b>");
   out.push(`<b>${esc(L("TO", 5) + L("AWB", 14) + L("CL", 4) + L("UN/ID", 8) + R("PCS", 4) + R("NET QTY", 9) + "  " + L("IMP", 5) + L("CAO", 5) + L("ERG", 6) + L("POS", 5) + "PROPER SHIPPING NAME")}</b>`);
-  if (!(d.dg || []).length) out.push("NIL");
-  (d.dg || []).forEach(g => {
-    const e = (p.erg || {})[g.un] || {};
-    out.push(esc(L(ia(d.destination.icao), 5) + L(g.awb, 14) + L(g.cls, 4) + L(g.un, 8) + R(g.pieces, 4) + R(U(g.net), 9) + "  " + L(g.imp, 5) + L(g.cao ? "YES" : "NO", 5) + L(e.erg || "", 6) + L(g.pos || "", 5)));
+  // the rows come from the server (release_view.notoc), so the cockpit tablet's NOTOC is the same list
+  const n = d.notoc || { dg: [], other: [] };
+  if (!n.dg.length) out.push("NIL");
+  n.dg.forEach(g => {
+    out.push(esc(L(ia(d.destination.icao), 5) + L(g.awb, 14) + L(g.cls, 4) + L(g.un, 8) + R(g.pieces, 4) + R(U(g.net), 9) + "  " + L(g.imp, 5) + L(g.cao ? "YES" : "NO", 5) + L(g.erg || "", 6) + L(g.pos || "", 5)));
     wrap(g.name, W, 8).forEach(l => out.push(esc(l)));
   });
   out.push("", "<b>OTHER SPECIAL LOAD</b>");
-  const other = (d.positions || []).filter(x => !x.dg && (x.shc || []).some(c => !["RLI", "RLM", "RCL", "RFL", "ICE", "RCM"].includes(c)));
-  if (!other.length) out.push("NIL");
-  other.slice(0, 12).forEach(x => out.push(esc(L(ia(d.destination.icao), 5) + L(x.awb, 14) + L((x.shc || []).join(" "), 12) + L(x.pos, 5) + U(x.contents).slice(0, W - 36))));
+  if (!n.other.length) out.push("NIL");
+  n.other.forEach(x => out.push(esc(L(ia(d.destination.icao), 5) + L(x.awb, 14) + L((x.shc || []).join(" "), 12) + L(x.pos, 5) + U(x.contents).slice(0, W - 36))));
   out.push("");
   wrap("THERE IS NO EVIDENCE THAT ANY DAMAGED OR LEAKING PACKAGES CONTAINING DANGEROUS GOODS HAVE BEEN LOADED ON THIS AIRCRAFT. IN AN EMERGENCY, INFORM ATC OF THE DANGEROUS GOODS ON BOARD USING THIS NOTOC.", W).forEach(l => out.push(esc(l)));
-  out.push("", esc(L("LOADING SUPERVISOR", 22) + L("R. OKAFOR  " + ia(d.origin.icao), 26) + "SIGNATURE .............."));
+  out.push("", esc(L("LOADING SUPERVISOR", 22) + L(d.staff.loading_supervisor + "  " + ia(d.origin.icao), 26) + "SIGNATURE .............."));
   out.push("", esc(L("CAPTAIN", 22) + L("NOTOC RECEIVED", 26) + (d.signed && (d.dg || []).length ? `/S/ ${zulu(d.signed.at)}` : "SIGNATURE ..............")));
   return out;
 }
