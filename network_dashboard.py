@@ -242,7 +242,10 @@ def register(app, context):
     @app.get(endpoint)
     def staff_network_dashboard():
         if not auth.is_staff():
-            return jsonify(error='Staff access required.'), 403
+            from contextlib import closing
+            with closing(context['db']()) as con:
+                if not auth.may_staff_path(con, auth.current(), request.path, request.method):
+                    return jsonify(error='Staff access required.'), 403
         values = request.args.getlist('days') or ['30']
         if len(values) != 1 or values[0] not in ('7', '30', '90'):
             return jsonify(error='Choose a reporting period of 7, 30 or 90 days.'), 400

@@ -61,7 +61,7 @@ def _last_flight(con, pid):
     return r[0] if r and r[0] else None
 
 
-def state(pid, con=None, now=None, st=None):
+def state(pid, con=None, now=None, st=None, *, apply_changes=True):
     """The pilot's activity: when the next flight is due and whether they're on leave. Tidies up a leave that has ended."""
     now = now or time.time()
     pol = policy(st)
@@ -82,12 +82,15 @@ def state(pid, con=None, now=None, st=None):
             prefs["leave_history"] = prefs["leave_history"][-12:]
             prefs.pop("leave", None)
             leave = None
-            _save_prefs(con, pid, prefs)
+            if apply_changes:
+                _save_prefs(con, pid, prefs)
             if status == "On leave":
-                con.execute("UPDATE pilots SET status='Active' WHERE id=?", (pid,))
+                if apply_changes:
+                    con.execute("UPDATE pilots SET status='Active' WHERE id=?", (pid,))
                 status = "Active"
         if status == "Inactive" and last and pol["auto_inactive"] and last > (prefs.get("inactive_at") or 0):
-            con.execute("UPDATE pilots SET status='Active' WHERE id=?", (pid,))     # back flying: active again
+            if apply_changes:
+                con.execute("UPDATE pilots SET status='Active' WHERE id=?", (pid,))     # back flying: active again
             status = "Active"
         hist = prefs.get("leave_history") or []
         last_leave_end = max((h[1] for h in hist), default=0)
@@ -171,7 +174,7 @@ def end_leave():
     return jsonify(public(out))
 
 
-def sweep(now=None):
+def sweep(now=None, *, apply_changes=True):
     """Every pilot's activity, worst first. With auto-inactive on, overdue pilots are marked Inactive."""
     now = now or time.time()
     pol = policy()
@@ -179,10 +182,10 @@ def sweep(now=None):
     with C["db"]() as con:
         ids = [r[0] for r in con.execute("SELECT id FROM pilots WHERE COALESCE(status,'Active') NOT IN ('Removed','Suspended')")]
         for pid in ids:
-            s = state(pid, con, now)
+            s = state(pid, con, now, apply_changes=apply_changes)
             if not s:
                 continue
-            if pol["enabled"] and pol["auto_inactive"] and s["state"] == "overdue" and s["status"] == "Active":
+            if apply_changes and pol["enabled"] and pol["auto_inactive"] and s["state"] == "overdue" and s["status"] == "Active":
                 con.execute("UPDATE pilots SET status='Inactive' WHERE id=?", (pid,))
                 row = con.execute("SELECT prefs FROM pilots WHERE id=?", (pid,)).fetchone()
                 prefs = _prefs(row)
@@ -197,7 +200,8 @@ def sweep(now=None):
 
 @bp.get("/api/staff/activity")
 def staff_activity():
-    rows = [public(s) for s in sweep()]
+    import auth
+    rows = [public(s) for s in sweep(apply_changes=auth.is_staff())]
     return jsonify({"policy": policy(), "pilots": rows,
                     "counts": {k: sum(1 for s in rows if s["state"] == k) for k in ("overdue", "soon", "leave", "ok")}})
 

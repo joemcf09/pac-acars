@@ -213,13 +213,16 @@ def register(app,context):
 
     def staff_or(cap):
         """Full admin, or a non-admin role-holder scoped to `cap` (Operations for cargo campaigns)."""
-        import auth,company
+        import auth,company,observer_access
         p=auth.current()
         if not p:return None,reply({'error':'Please sign in.'},401)
         if p.get('staff'):return p,None
         try:
             with closing(db()) as con:
                 if cap in company.caps_of(con,p['id']):return p,None
+                if (company.is_observer(con, p['id']) and
+                        observer_access.observer_read_allowed(request.url_rule.rule, request.method)):
+                    return p,None
         except Exception:pass
         return None,reply({'error':'Staff access required.'},403)
 
@@ -250,7 +253,13 @@ def register(app,context):
         p,error=staff_or('operations')
         if error is not None:return error
         if request.method=='GET':
-            close_ended()
+            # Advancing campaign state is an airline action, so an observer
+            # read only takes the current snapshot. An Operations role keeps
+            # its existing lifecycle behavior.
+            import auth, company
+            with closing(db()) as con:
+                can_manage = auth.is_staff() or 'operations' in company.caps_of(con, p['id'])
+            if can_manage: close_ended()
             with closing(db()) as con:data=campaigns(con,p['id'],True)
             return reply({'campaigns':data})
         try:values=campaign_input(request.get_json(silent=True),context['AIRPORTS'])

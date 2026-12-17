@@ -71,13 +71,16 @@ def register(app,context):
 
     def staff_or(cap):
         """Full admin, or a non-admin role-holder scoped to `cap` (e.g. Commercial for featured shipments)."""
-        import auth,company
+        import auth,company,observer_access
         p=auth.current()
         if not p:return None,reply({'error':'Please sign in.'},401)
         if p.get('staff'):return p,None
         try:
             with closing(db()) as con:
                 if cap in company.caps_of(con,p['id']):return p,None
+                if (company.is_observer(con,p['id']) and
+                        observer_access.observer_read_allowed(request.url_rule.rule,request.method)):
+                    return p,None
         except Exception:pass
         return None,reply({'error':'Staff access required.'},403)
 

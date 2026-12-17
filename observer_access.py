@@ -1,0 +1,280 @@
+"""Explicit Staff Observer route policy and response projections.
+
+Each Staff operation is classified by its route rule and method. A new route is
+denied to observers until it is reviewed and added here. The route inventory
+test also makes additions visible during development.
+"""
+from __future__ import annotations
+
+from flask import jsonify, request
+
+
+def _rules(value):
+    return frozenset(value.split())
+
+
+# These handlers only inspect operational state. See the inventory test before
+# adding a route; HTTP GET alone is not evidence that a handler is safe.
+SAFE_READ = _rules("""
+/api/staff/academy
+/api/staff/accounts /api/staff/activity /api/staff/airframes
+/api/staff/automated-operations /api/staff/automated-operations/analytics
+/api/staff/cargo-campaigns /api/staff/cargo-stock /api/staff/ceo
+/api/staff/ceo/travel /api/staff/complaints /api/staff/conflict-zones
+/api/staff/discord-bot /api/staff/engagement/roster /api/staff/events
+/api/staff/featured-shipments /api/staff/fleet-catalog /api/staff/fleet-recs
+/api/staff/fleet-types /api/staff/flight-incidents/<int:iid>/evidence
+/api/staff/flight-ops /api/staff/growth /api/staff/hoppie
+/api/staff/hoppie/audit /api/staff/hoppie/stations /api/staff/lanes
+/api/staff/maintenance/<int:iid>/context
+/api/staff/market /api/staff/market/positioning /api/staff/network-dashboard
+/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions
+/api/staff/partner-photos /api/staff/pilot-support/<pid>
+/api/staff/pilots/<pid>/footprint /api/staff/problem-reports
+/api/staff/relief /api/staff/roles /api/staff/shop/artwork/<asset>/<variant>
+/api/staff/shop/history /api/staff/statements /api/staff/transfers
+/api/staff/usage /api/staff/vatsim-flights.csv /api/staff/weekly-recap
+""")
+
+# These handlers return useful read-only data, but their normal response has
+# credentials, contact details, local paths, or session-bound write tokens.
+REDACTED_READ = _rules("""
+/api/staff/overview /api/staff/backups /api/staff/bridge
+/api/staff/discord /api/staff/fuel /api/staff/group /api/staff/mail
+/api/staff/pra-pass /api/staff/shop/products
+""")
+
+# Privileged reads cannot be safely turned into an observer view. The letter
+# route creates a sign-in invitation, backup/download creates a full export,
+# monthly preview includes an unsubscribe token, and the self-test reaches an
+# external service. Photo browse/preview may make external requests.
+PRIVILEGED_READ = _rules("""
+/api/staff/backup/download /api/staff/letter/<kind>/<pid>
+/api/staff/letter/rejected /api/staff/monthly-report/preview
+/api/staff/academy/attachments/<int:attachment_id>
+/api/staff/partner-photos/<key>/<ac>/browse
+/api/staff/partner-photos/preview /api/staff/roster.csv
+""")
+SIDE_EFFECT_GET = _rules("""
+/api/staff/monthly-report/send-test /api/staff/unicom/atc-selftest
+""")
+
+
+def observer_read_allowed(rule, method):
+    return method == "GET" and rule in SAFE_READ | REDACTED_READ
+
+
+_ROSTER_FIELDS = _rules("""
+id name hub status joined staff country location checkride rank rank_override
+hours flights avg_score balance transfer_hours pra vatsim_cid ivao_vid
+""")
+_APPLICATION_FIELDS = _rules("""
+id name status submitted pilot_id on_roster hub country simulator source
+""")
+
+
+def project(rule, data):
+    """Return an explicit observer projection for a sensitive JSON response."""
+    if rule == "/api/staff/overview":
+        out = dict(data)
+        out["roster"] = [{k: p[k] for k in _ROSTER_FIELDS if k in p} for p in data.get("roster", [])]
+        out["applications"] = [{k: a[k] for k in _APPLICATION_FIELDS if k in a}
+                               for a in data.get("applications", [])]
+        site_fields = ("tagline", "intro", "story", "recruiting", "public_url",
+                       "contact_email", "letters_from", "discord_invite",
+                       "discord_widget", "interline_badge")
+        out["site"] = {k: data["site"][k] for k in site_fields if k in data.get("site", {})}
+        return out
+    if rule == "/api/staff/backups":
+        return {"keep": data.get("keep"), "backups": [
+            {k: b[k] for k in ("name", "size_kb") if k in b} for b in data.get("backups", [])]}
+    if rule == "/api/staff/bridge":
+        keys = ("enabled", "url", "has_key", "counts", "recent", "inbound",
+                "inbound_recent", "partners", "gateway", "gateways")
+        status = data.get("status") or {}
+        return {**{k: data[k] for k in keys if k in data},
+                "status": {"last_ok": status.get("last_ok"), "last_try": status.get("last_try"),
+                           "sent": status.get("sent"), "error_present": bool(status.get("last_error"))}}
+    if rule == "/api/staff/discord":
+        return {k: data[k] for k in ("webhook_set", "departures", "arrivals") if k in data}
+    if rule == "/api/staff/mail":
+        fields = ("mail_from", "mail_from_name", "mail_reply_to", "smtp_host",
+                  "smtp_port", "smtp_security", "smtp_user", "password_set", "ready",
+                  "auto_welcome", "auto_decline")
+        return {k: data[k] for k in fields if k in data}
+    if rule == "/api/staff/group":
+        return {"enabled": data.get("enabled"), "url": data.get("url"),
+                "hub_url": data.get("hub_url"), "key_configured": bool(data.get("key_configured") or data.get("key"))}
+    if rule == "/api/staff/pra-pass":
+        return {"enabled": data.get("enabled"), "pra_url": data.get("pra_url"),
+                "secret_configured": bool(data.get("secret_configured") or data.get("secret"))}
+    if rule == "/api/staff/fuel":
+        if "icao" in request.args:
+            fields = ("airport", "region", "mode", "price", "fallback", "rule", "algorithm",
+                      "persistent_pct", "temporary_pct", "period_start", "period_days", "provider",
+                      "observation_date", "freshness", "adjustment", "multiplier", "premium")
+        else:
+            fields = ("policy", "manual", "market", "configured", "airports", "regions")
+        return {k: data[k] for k in fields if k in data}
+    if rule == "/api/staff/shop/products":
+        return {k: data[k] for k in ("products", "choices", "defaults", "effects", "enabled") if k in data}
+    raise ValueError(f"No observer projection for {rule}")
+
+
+def sanitize_response(response):
+    """Called after the route, before bytes can leave the server."""
+    if request.method != "GET":
+        return response
+    rule = request.url_rule.rule if request.url_rule else ""
+    response.headers["Cache-Control"] = "private, no-store"
+    if response.status_code != 200 or not response.is_json:
+        return response
+    data = response.get_json(silent=True)
+    if not isinstance(data, dict):
+        return response
+    if rule in REDACTED_READ:
+        response.set_data(jsonify(project(rule, data)).get_data())
+    elif rule == "/api/staff/hoppie/stations":
+        # Dispatchers need the station token for their independently authorized
+        # send/review actions. An observer without that role has no use for it.
+        import auth
+        import company
+        from contextlib import closing
+        with closing(auth.C["db"]()) as con:
+            if "hoppie_comms" not in company.caps_of(con, auth.current_id()):
+                data.pop("csrf_token", None)
+                response.set_data(jsonify(data).get_data())
+    return response
+
+
+# Frozen inventory of all Staff write routes. Keep it in sync with the actual
+# route map; the regression test fails when a new route is unclassified.
+MUTATIONS = frozenset({
+    ('DELETE', '/api/staff/academy/<int:item_id>'),
+    ('DELETE', '/api/staff/academy/attachments/<int:attachment_id>'),
+    ('DELETE', '/api/staff/acars/build/<path:name>'),
+    ('DELETE', '/api/staff/airframes/<reg>'),
+    ('DELETE', '/api/staff/applications/<int:aid>'),
+    ('DELETE', '/api/staff/cargo/notes/<int:nid>'),
+    ('DELETE', '/api/staff/downloads/<int:fid>'),
+    ('DELETE', '/api/staff/events/<eid>'),
+    ('DELETE', '/api/staff/fleet-types/<code>'),
+    ('DELETE', '/api/staff/liveries/<lid>'),
+    ('DELETE', '/api/staff/network-logo'),
+    ('DELETE', '/api/staff/news/<int:nid>'),
+    ('DELETE', '/api/staff/pilots/<pid>'),
+    ('POST', '/api/staff/academy'),
+    ('POST', '/api/staff/academy/<int:item_id>/attachments'),
+    ('POST', '/api/staff/academy/<int:item_id>/file'),
+    ('POST', '/api/staff/acars/build'),
+    ('POST', '/api/staff/airframes'),
+    ('POST', '/api/staff/airframes/<reg>/rename'),
+    ('POST', '/api/staff/applications/<int:aid>'),
+    ('POST', '/api/staff/applications/clear-old'),
+    ('POST', '/api/staff/backup/restore'),
+    ('POST', '/api/staff/backups'),
+    ('POST', '/api/staff/booking/release'),
+    ('POST', '/api/staff/bridge'),
+    ('POST', '/api/staff/bridge/sync'),
+    ('POST', '/api/staff/cargo-campaigns'),
+    ('POST', '/api/staff/cargo-campaigns/<int:cid>'),
+    ('POST', '/api/staff/cargo-stock/restock'),
+    ('POST', '/api/staff/ceo/hub'),
+    ('POST', '/api/staff/ceo/letter'),
+    ('POST', '/api/staff/ceo/travel'),
+    ('POST', '/api/staff/complaints/<int:cid>'),
+    ('POST', '/api/staff/conflict-zones'),
+    ('POST', '/api/staff/discord'),
+    ('POST', '/api/staff/discord/test'),
+    ('POST', '/api/staff/downloads'),
+    ('POST', '/api/staff/downloads/<int:fid>'),
+    ('POST', '/api/staff/engagement/nudge'),
+    ('POST', '/api/staff/engagement/send-test'),
+    ('POST', '/api/staff/events'),
+    ('POST', '/api/staff/featured-shipments'),
+    ('POST', '/api/staff/featured-shipments/<int:fid>'),
+    ('POST', '/api/staff/fleet-recs'),
+    ('POST', '/api/staff/fleet-types'),
+    ('POST', '/api/staff/fleet-types/<code>/heritage'),
+    ('POST', '/api/staff/fleet-types/<code>/retire'),
+    ('POST', '/api/staff/flight-incidents'),
+    ('POST', '/api/staff/flight-incidents/<int:iid>/close'),
+    ('POST', '/api/staff/flight-incidents/<int:iid>/goodwill'),
+    ('POST', '/api/staff/flight-ops/<pid>/intervene'),
+    ('POST', '/api/staff/fuel'),
+    ('POST', '/api/staff/fuel/preview'),
+    ('POST', '/api/staff/fuel/refresh'),
+    ('POST', '/api/staff/group'),
+    ('POST', '/api/staff/group-flight'),
+    ('POST', '/api/staff/group-flight/discord'),
+    ('POST', '/api/staff/growth/<action>'),
+    ('POST', '/api/staff/hoppie'),
+    ('POST', '/api/staff/hoppie/review'),
+    ('POST', '/api/staff/hoppie/send'),
+    ('POST', '/api/staff/hoppie/stations/<station>'),
+    ('POST', '/api/staff/letter/send'),
+    ('POST', '/api/staff/liveries'),
+    ('POST', '/api/staff/liveries/<lid>'),
+    ('POST', '/api/staff/mail'),
+    ('POST', '/api/staff/mail/diagnose'),
+    ('POST', '/api/staff/mail/test'),
+    ('POST', '/api/staff/maintenance/<int:iid>'),
+    ('POST', '/api/staff/market/order'),
+    ('POST', '/api/staff/market/rec/<int:rid>'),
+    ('POST', '/api/staff/market/return/<reg>'),
+    ('POST', '/api/staff/network-logo'),
+    ('POST', '/api/staff/news'),
+    ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
+    ('POST', '/api/staff/partner-photos/<key>/<ac>'),
+    ('POST', '/api/staff/pilots/<pid>/signin-link'),
+    ('POST', '/api/staff/pra-pass'),
+    ('POST', '/api/staff/problem-reports/<int:rid>'),
+    ('POST', '/api/staff/ratings/<pid>'),
+    ('POST', '/api/staff/relief/<path:did>/<action>'),
+    ('POST', '/api/staff/reviews/<int:pid>'),
+    ('POST', '/api/staff/reviews/<int:pid>/waive'),
+    ('POST', '/api/staff/roles'),
+    ('POST', '/api/staff/roster/<pid>'),
+    ('POST', '/api/staff/shop/artwork'),
+    ('POST', '/api/staff/shop/artwork/cleanup'),
+    ('POST', '/api/staff/shop/name'),
+    ('POST', '/api/staff/shop/products'),
+    ('POST', '/api/staff/site'),
+    ('POST', '/api/staff/stations/<icao>/stands'),
+    ('POST', '/api/staff/transfers/<int:rid>'),
+    ('POST', '/api/staff/wallet/<pid>'),
+})
+
+# POST requests that communicate externally or invoke integration work are
+# distinguished from ordinary administrative writes. None is observer-safe.
+EXTERNAL_MUTATIONS = frozenset({
+    ("POST", "/api/staff/bridge/sync"),
+    ("POST", "/api/staff/discord/test"),
+    ("POST", "/api/staff/engagement/nudge"),
+    ("POST", "/api/staff/engagement/send-test"),
+    ("POST", "/api/staff/hoppie/send"),
+    ("POST", "/api/staff/letter/send"),
+    ("POST", "/api/staff/mail/test"),
+    ("POST", "/api/staff/mail/diagnose"),
+})
+PRIVILEGED_OPERATIONS = frozenset({("POST", "/api/staff/fuel/preview")})
+
+
+def classification(method, rule):
+    """Classify a Staff route for review; None means it needs classification."""
+    if method == "GET":
+        if rule in SAFE_READ:
+            return "read"
+        if rule in REDACTED_READ:
+            return "redacted_read"
+        if rule in SIDE_EFFECT_GET:
+            return "external_effect"
+        if rule in PRIVILEGED_READ:
+            return "privileged_read"
+    if (method, rule) in EXTERNAL_MUTATIONS:
+        return "external_effect"
+    if (method, rule) in PRIVILEGED_OPERATIONS:
+        return "privileged_read"
+    if (method, rule) in MUTATIONS:
+        return "mutation"
+    return None

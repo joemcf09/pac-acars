@@ -2280,3 +2280,4 @@ html[data-theme="dark"] .cgo-note-list li{background:var(--note-wash);color:var(
 .shop-image-patch svg{display:block}
 .crewid-areas .shop-image-patch{padding:0;margin-left:3px;background:none}
 .crewid-areas .shop-image-patch .patch{margin-left:0}
+.observer-disabled { opacity:.45; pointer-events:none; cursor:not-allowed; }

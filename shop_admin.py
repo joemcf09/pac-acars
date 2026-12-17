@@ -201,8 +201,13 @@ def register(app, db, settings, artwork_root):
 
     @bp.before_request
     def authorize():
-        if not auth.is_staff() or session.get("pid") != auth.current_id():
+        pilot = auth.current()
+        if not pilot or session.get("pid") != pilot["id"]:
             return jsonify(error="Full administrator sign-in required."), 403
+        if not pilot["staff"]:
+            with closing(db()) as con:
+                if not auth.may_staff_path(con, pilot, request.path, request.method):
+                    return jsonify(error="Full administrator sign-in required."), 403
         if request.method == "POST":
             try:
                 token = request.headers.get("X-Shop-CSRF", "")

@@ -319,7 +319,13 @@ def register(app, data_dir, partners, fleet):
 
     @app.get("/api/staff/partner-photos")
     def partner_photos_staff():
-        pp.ensure_all()
+        from contextlib import closing
+        import auth
+        import company
+        with closing(auth.C["db"]()) as con:
+            may_manage = auth.is_staff() or "creative" in company.caps_of(con, auth.current_id())
+        if may_manage:
+            pp.ensure_all()
         return jsonify(pp.staff_view())
 
     @app.get("/api/staff/partner-photos/<key>/<ac>/browse")

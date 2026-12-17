@@ -88,7 +88,8 @@ def register(app,context):
         return reply({'reports':[public(r) for r in rows],'page':page,'pages':max(1,(total+19)//20),'total':total})
     @app.get('/api/staff/problem-reports')
     def staff_problem_reports():
-        p,e=user(True)
+        # The gatekeeper already checked the explicit observer read policy.
+        p,e=user()
         return e if e is not None else listing(p,True)
     @app.post('/api/staff/problem-reports/<int:rid>')
     def update_problem_report(rid):

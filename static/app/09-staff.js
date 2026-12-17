@@ -209,32 +209,102 @@ async function loadStaff() {
   try {
     staffOverviewRequest = api("/api/staff/overview");
     S.staff = await staffOverviewRequest;
-    if (!$("#view-staff").hidden && S.me?.staff) renderStaff();
-  } catch (e) { toast(e.message); }
+    if (!$("#view-staff").hidden && (S.me?.staff || S.me?.staff_observer)) renderStaff();
+  } catch (e) {
+    S.staff = null;
+    if (e.status === 403 && S.me?.staff_observer) {
+      S.me.staff_observer = false; applyAuth();
+      $("#staffRoot").innerHTML = '<div class="notice">Staff Observer access has ended.</div>';
+    }
+    toast(e.message);
+  }
   finally { staffOverviewRequest = null; }
 }
+let staffObserverWatch;
+async function switchStaffTab(next) {
+  if (S.me?.staff_observer && !S.me?.staff) {
+    try {
+      const current = (await api("/api/auth/me")).pilot;
+      S.me = current;
+      if (!current?.staff_observer && !current?.staff) {
+        S.staff = null; applyAuth(); show("home");
+        toast("Staff Observer access has ended.");
+        return;
+      }
+      applyAuth(); // also picks up revoked or newly assigned functional roles
+    } catch (e) { toast(e.message); return; }
+  }
+  S.staffTab = next;
+  renderStaff();
+}
+function staffObserverCanEdit(tab) {
+  if (S.me?.staff) return true;
+  const caps = S.me?.staff_caps || [];
+  const cap = {complaints: "commercial", hoppie: "hoppie_comms", exceptions: "operations",
+    campaigns: "operations", relief: "operations", events: "operations", news: "notices",
+    types: "fleet", airframes: "fleet", mx: "fleet", pphotos: "creative"}[tab];
+  return !!cap && caps.includes(cap);
+}
+function staffObserverControls() {
+  if (!S.me?.staff_observer || S.me?.staff) return;
+  const root = $("#staffBody");
+  if (!root) return;
+  // Naming rights are sold through the Shop, even when a Fleet Manager may
+  // edit the rest of an airframe record.
+  root.querySelectorAll("[data-af-unname]").forEach(el => {
+    el.removeAttribute("href"); el.tabIndex = -1;
+    el.setAttribute("aria-disabled", "true"); el.classList.add("observer-disabled");
+    el.title = "Removing an aircraft name requires full Staff access.";
+  });
+  if (staffObserverCanEdit(S.staffTab)) return;
+  const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview]";
+  root.querySelectorAll("button, input, select, textarea").forEach(el => {
+    const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters") ||
+      el.matches("#hccAuto, #supportPilot, #plMonth");
+    if (!keep && !el.disabled) {
+      el.disabled = true;
+      el.title ||= "Staff Observer: this action needs a management role.";
+    }
+    if (!keep && el.type === "file") el.closest("label.btn")?.classList.add("observer-disabled");
+  });
+  root.querySelectorAll('a[href="/api/staff/backup/download"], a[href="/api/staff/roster.csv"]').forEach(el => {
+    el.removeAttribute("href"); el.removeAttribute("download");
+    el.setAttribute("aria-disabled", "true");
+    el.tabIndex = -1; el.classList.add("observer-disabled");
+    el.title = "Staff Observer: this download requires full Staff access.";
+  });
+}
 function renderStaff() {
+  staffObserverWatch?.disconnect();
   closeStaffHoppie();
   const d = S.staff;
   const pendingReviews = d.reviews.filter(r => r.review_status === "Pending").length;
   const pendingApps = d.applications.filter(a => a.status === "Pending").length;
   const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["hoppie", "Hoppie Communications Center", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["networkdashboard", "Network Dashboard", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
-    ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0], ["fuel", "Fuel economy", 0], ...(S.me?.staff ? [["shopadmin", "Shop Management", 0]] : [])];
+    ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0], ["fuel", "Fuel economy", 0], ["shopadmin", "Shop Management", 0]];
   const GROUPS = [["Company", ["ceo", "market", "complaints", "roles"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
     ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel", "shopadmin"]]];
   const ceoOnly = ["ceo", "market", "roles"];   // the CEO's desk, spending company money and handing out roles
-  const T = Object.fromEntries(tabs.filter(t => d.is_ceo || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
+  const T = Object.fromEntries(tabs.filter(t => d.is_ceo || S.me?.staff_observer || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
   if (!T[S.staffTab]) S.staffTab = "reviews";
   const groupOf = k => (GROUPS.find(([, ks]) => ks.includes(k)) || GROUPS[0])[0];
   const cur = groupOf(S.staffTab);
   const gCount = ks => ks.reduce((n, k) => n + (T[k]?.[2] || 0), 0);
-  $("#staffRoot").innerHTML = `<div class="profile-bar"><h1>Staff</h1><span class="muted">Running the airline. Only staff accounts can see this area.</span></div>
+  const observerNotice = S.me?.staff_observer && !S.me?.staff
+    ? `Staff Observer — Read-only access${(S.me.staff_caps || []).length ? ". Actions from your assigned management roles remain available." : "."}`
+    : "Running the airline. Only staff accounts can see this area.";
+  $("#staffRoot").innerHTML = `<div class="profile-bar"><h1>Staff</h1><span class="muted">${observerNotice}</span></div>
     <div class="staff-groups" role="tablist">${GROUPS.map(([g, ks]) => `<button role="tab" data-sg="${g}" aria-selected="${g === cur}">${g}${gCount(ks) ? `<span class="count">${gCount(ks)}</span>` : ""}</button>`).join("")}</div>
     <div class="staff-tabs" role="tablist">${GROUPS.find(([g]) => g === cur)[1].map(k => T[k]).filter(Boolean).map(([k, t, n]) => `<button role="tab" data-st="${k}" aria-selected="${S.staffTab === k}">${t}${n ? `<span class="count">${n}</span>` : ""}</button>`).join("")}</div>
     <div id="staffBody"></div>`;
-  document.querySelectorAll("[data-sg]").forEach(b => b.onclick = () => { const ks = GROUPS.find(([g]) => g === b.dataset.sg)[1]; S.staffTab = ks.find(k => T[k]?.[2]) || ks.find(k => T[k]) || ks[0]; renderStaff(); });
-  document.querySelectorAll("[data-st]").forEach(b => b.onclick = () => { S.staffTab = b.dataset.st; renderStaff(); });
+  document.querySelectorAll("[data-sg]").forEach(b => b.onclick = () => { const ks = GROUPS.find(([g]) => g === b.dataset.sg)[1]; switchStaffTab(ks.find(k => T[k]?.[2]) || ks.find(k => T[k]) || ks[0]); });
+  document.querySelectorAll("[data-st]").forEach(b => b.onclick = () => switchStaffTab(b.dataset.st));
+  if (S.me?.staff_observer && !S.me?.staff) {
+    staffObserverWatch = new MutationObserver(staffObserverControls);
+    staffObserverWatch.observe($("#staffBody"), {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
+  }
   ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop })[S.staffTab]();
+  staffObserverControls();
 }
 async function staffPilotSupport() {
   const host = $("#staffBody");
@@ -1054,7 +1124,7 @@ function staffSite() {
       el.disabled = false;
     }
   });
-  const showBackups = r => { $("#backupList").innerHTML = `<div>Folder: <span style="font-family:var(--mono);font-size:12px">${esc(r.folder)}</span></div>` +
+  const showBackups = r => { $("#backupList").innerHTML = (r.folder ? `<div>Folder: <span style="font-family:var(--mono);font-size:12px">${esc(r.folder)}</span></div>` : `<div>Backup history</div>`) +
     (r.backups.length ? `<ul style="margin:6px 0 0;padding-left:18px">${r.backups.slice(0, 6).map(b => `<li>${esc(b.name)} · ${fmt(b.size_kb)} KB</li>`).join("")}</ul>${r.backups.length > 6 ? `<div>…and ${r.backups.length - 6} older</div>` : ""}` : "<div>No backups yet.</div>") +
     `<div style="margin-top:6px">To restore, close ACARS and copy the files from a backup folder back into <span style="font-family:var(--mono);font-size:12px">data</span>.</div>`; };
   api("/api/staff/backups").then(showBackups).catch(() => {});
