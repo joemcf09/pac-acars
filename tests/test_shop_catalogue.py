@@ -177,12 +177,18 @@ def services(app, client):
 
 
 def recycle(app):
+    import auth
+
     pid = "PAC0033"
     with closing(app.db()) as con, con:
         con.execute("INSERT INTO pilots(id,name) VALUES(?, 'First')", (pid,))
         va.add_tx(pid, "adjustment", 100000, "Fixture", con=con)
         reg = con.execute("SELECT reg FROM airframes WHERE reg!='N738PC' LIMIT 1").fetchone()[0]
         original = store.subject(con, pid)
+    auth._set_password(pid, "First-Fixture-Password")
+    prior = app.app.test_client()
+    assert prior.post("/api/auth/login", json=dict(pilot_id=pid, password="First-Fixture-Password")).status_code == 200
+    assert prior.post("/api/auth/badge/issue").status_code == 200
     for item in ("gold", "night_cargo", "model737", "fleet_pass_7", "jumpseat_pass", "efb_tablet"):
         shop.buy(pid, item, {"revision": 2 if item == "efb_tablet" else 1, "request_key": item})
     shop.set_shelf(pid, ["model737"])
@@ -194,7 +200,12 @@ def recycle(app):
         assert store.subject(con, pid) != original
         assert con.execute("SELECT count(*) FROM shop_purchase WHERE subject=?", (original,)).fetchone()[0] == 7
         assert con.execute("SELECT count(*) FROM shop_owned WHERE pilot_id=?", ("archived:" + original,)).fetchone()[0] == 6
-    c = shop.catalogue(pid)
+    auth._set_password(pid, "Second-Fixture-Password")
+    assert prior.get("/api/shop").status_code == 401
+    assert prior.post("/api/auth/badge/tap").status_code == 401
+    successor = app.app.test_client()
+    assert successor.post("/api/auth/login", json=dict(pilot_id=pid, password="Second-Fixture-Password")).status_code == 200
+    c = successor.get("/api/shop").json
     assert not shop.owned(pid) and not c["named"] and not c["gear_bonus"] and not c["fleet_pass"]
     assert not c["featured_patches"] and not c["shelf"] and not shop.flair(pid)["frame"]
     print("ok  recycled callsign cannot inherit inventory, benefits, preferences or naming rights")

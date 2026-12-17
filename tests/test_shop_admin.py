@@ -52,11 +52,13 @@ def exercise(app):
     assert buy("test_patch", 2, "live-while-draft").status_code == 200
     assert buy("test_model", 2, "model").status_code == 200
     assert pilot.post("/api/shop/shelf", json={"items":["test_model"]}).status_code == 200
-    assert command("retire", "test_model", expected=2).status_code == 200
+    assert command("disable", "test_model", expected=2).status_code == 200
+    assert buy("test_model", 3, "disabled").status_code == 400
+    assert command("retire", "test_model", expected=3).status_code == 200
     owned = next(i for i in pilot.get("/api/shop").json["collectibles"] if i["id"] == "test_model")
     assert owned["owned"] == 1 and owned["displayed"] and not owned["on_sale"]
-    assert command("delete", "test_model", expected=3).status_code == 400
-    assert command("duplicate", "draft_model", source="test_model", expected=3).status_code == 200
+    assert command("delete", "test_model", expected=4).status_code == 400
+    assert command("duplicate", "draft_model", source="test_model", expected=4).status_code == 200
     assert command("delete", "draft_model", expected=1).status_code == 200
     assert command("create", "draft_model", kind="collectible", position=4, terms=model).status_code == 409
     assert command("create", "bad_patch", kind="patch", position=4, terms={**patch,"colour":"wrong"}).status_code == 400
@@ -98,8 +100,8 @@ def exercise(app):
     assert command("publish","fleet14",expected=1,position=2,terms=timed).status_code == 200
     assert buy("fleet14",2,"timed").json["fleet_pass"]
     history = staff.get("/api/staff/shop/history?id=test_model").json["history"]
-    assert [(r["action"],r["actor"]) for r in history] == [(a,"PAC0001") for a in ("retire","publish","create")]
-    assert history[0]["before_state"] == "active" and history[0]["state"] == "retired"
+    assert [(r["action"],r["actor"]) for r in history] == [(a,"PAC0001") for a in ("retire","disable","publish","create")]
+    assert history[0]["before_state"] == "disabled" and history[0]["state"] == "retired"
     print("ok staff authorization, draft/publish separation, lifecycle, audit, ownership, stale checkout and effect aliases")
 
 

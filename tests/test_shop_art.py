@@ -4,11 +4,9 @@ from io import BytesIO
 import os
 from pathlib import Path
 import shutil
-import sqlite3
 import sys
 import tempfile
 import time
-from zipfile import ZipFile
 
 from PIL import Image, ImageDraw
 
@@ -40,7 +38,7 @@ def exercise(app):
         con.execute("INSERT INTO pilots(id,name,status) VALUES ('PAC0088','Test Pilot','Active')")
     auth._set_password("PAC0088", password)
     assert pilot.post("/api/auth/login", json=dict(pilot_id="PAC0088", password=password)).status_code == 200
-    va.add_tx("PAC0088", "adjustment", 500, "Fixture")
+    va.add_tx("PAC0088", "adjustment", 2500, "Fixture")
     path = "/api/staff/shop"
     token = staff.get(path + "/products").json["csrf"]
     headers = {"X-Shop-CSRF": token}
@@ -51,6 +49,7 @@ def exercise(app):
 
     assert upload(image_file(), pilot).status_code == 403
     assert upload(image_file(), auth_headers={}).status_code == 403
+    assert upload(image_file(), auth_headers={**headers, "Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert upload(BytesIO(b"<svg/>")).status_code == 400
     assert upload(BytesIO(b"bad" * 3600000)).status_code == 413
     assert upload(image_file(size=(4097, 20))).status_code == 400
@@ -88,21 +87,40 @@ def exercise(app):
     assert guest.get(alternative).status_code == 200
     assert command("retire", expected=4).status_code == 200 and guest.get(alternative).status_code == 200
 
-    archive = app.full_backup_zip(app.DATA / "verify.zip")
+    assert pilot.post("/api/shop/buy", json=dict(item="fleet_pass_7", revision=1, request_key="timed")).status_code == 200
+    expiry = pilot.get("/api/shop").json["fleet_pass"]
+    assert expiry > time.time()
+
+    def records():
+        with closing(app.db()) as con:
+            return {table: [tuple(row) for row in con.execute(f"SELECT * FROM {table} ORDER BY rowid")]
+                    for table in ("shop_product", "shop_revision", "shop_purchase", "shop_owned",
+                                  "shop_asset", "shop_admin_audit", "wallet")}
+
+    before = records()
+    archive = staff.get("/api/staff/backup/download")
+    assert archive.status_code == 200
     root = app.DATA / shop_art.DIRECTORY
     safety = app.backup_data("art-test")
     assert (safety / shop_art.DIRECTORY / shop_art.filename(replacement, "card")).is_file()
     (root / shop_art.filename(replacement, "card")).unlink()
     assert guest.get(alternative).status_code == 404
-    with ZipFile(archive) as z:
-        target = app.DATA / "restored-art"
-        z.extract("logbook.db", target)
-        with closing(sqlite3.connect(target / "logbook.db")) as con:
-            assert shop_art.restore_members(z, con, root) >= 8
-    assert guest.get(alternative).status_code == 200
     assert command("publish", terms=terms, expected=5, position=3).status_code == 200
     patch = next(row for row in pilot.get("/api/shop").json["patches"] if row["id"] == "fixture_art")
-    assert "artwork" not in patch and patch["owned"] == 1 and va.balance("PAC0088") == 400
+    assert "artwork" not in patch and patch["owned"] == 1 and va.balance("PAC0088") == 900
+
+    restored = staff.post("/api/staff/backup/restore",
+                          data={"backup": (BytesIO(archive.data), "fixture.zip")})
+    assert restored.status_code == 200, restored.json
+    assert records() == before
+    assert guest.get(alternative).status_code == 200
+    catalogue = pilot.get("/api/shop").json
+    patch = next(row for row in catalogue["patches"] if row["id"] == "fixture_art")
+    assert patch["artwork"] == f"/media/shop/{replacement}" and patch["owned"] == 1 and not patch["on_sale"]
+    assert catalogue["balance"] == 900 and catalogue["fleet_pass"] == expiry
+    with closing(app.db()) as con:
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert not con.execute("PRAGMA foreign_key_check").fetchall()
     orphan = upload(image_file(color="#004411")).json["id"]
     with closing(app.db()) as con, con:
         con.execute("BEGIN IMMEDIATE")

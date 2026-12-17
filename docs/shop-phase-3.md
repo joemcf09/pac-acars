@@ -12,3 +12,9 @@ Uploads are limited to 10 MiB, 4096 pixels per axis and 16 million pixels total.
 The authenticated cleanup endpoint is POST /api/staff/shop/artwork/cleanup with the same CSRF token as catalogue edits. It prunes unattached images after 24 hours. All revision references, including superseded and draft revisions, protect assets. To verify recovery, restore a matched SQLite backup and shop_assets directory into an isolated installation. Runtime fallback also covers absent assets from older archives.
 
 Phase 4 adds comprehensive release and recovery verification. Test products and sample artwork are isolated fixtures.
+
+## Phase 4A integration
+
+The upstream baseline is 65afd797 and is already an ancestor of the accepted Phase 3 commit. Browser sign-ins now bind to the existing shop enrollment identity. Recycled IDs require a new sign-in, and removing a pilot revokes their badge credentials. Legacy associations without surviving evidence of earlier enrollment remain subject to the Phase 1 migration limits.
+
+The shop artwork regression exercises the staff ZIP download and restore routes on a disposable installation. It compares catalogue, revision, ownership, wallet, audit and asset rows, checks the exact timed entitlement expiry, and verifies that the restored image returns at its original URL. The focused browser workflow also checks a missing image in the profile and exported badge.
