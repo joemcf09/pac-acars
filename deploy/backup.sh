@@ -39,7 +39,7 @@ fi
 FILES=()
 [ -f "$SNAP" ] && FILES+=("-C" "/tmp" "pac-logbook-$STAMP.db")
 for rel in settings.json profile.json site.json fleet_custom.json secret_key \
-           stand_positions.json gallery fleet_photos downloads; do
+           stand_positions.json gallery fleet_photos downloads shop_assets; do
   [ -e "$DATA/$rel" ] && FILES+=("-C" "$DATA" "$rel")
 done
 ARCHIVE="$OUT/pac-$STAMP.tar.gz"

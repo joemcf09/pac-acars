@@ -59,8 +59,17 @@ def migrate(con):
         last_used REAL, agent TEXT)""")
     if "every_visit" not in {r[1] for r in con.execute("PRAGMA table_info(badge_tokens)")}:
         con.execute("ALTER TABLE badge_tokens ADD COLUMN every_visit INTEGER DEFAULT 0")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS auth_revoke_badges_on_pilot_delete
+        AFTER DELETE ON pilots BEGIN DELETE FROM badge_tokens WHERE pilot_id=OLD.id; END""")
     con.execute("""CREATE TABLE IF NOT EXISTS api_keys (key_hash TEXT PRIMARY KEY, pilot_id TEXT, label TEXT, created REAL,
         last_used REAL)""")
+    # Credentials are pilot-scoped.  Keep this invariant at the database boundary as
+    # well as in the staff deletion route: maintenance scripts and legacy code may
+    # remove a pilot row directly, and a recycled ID must not inherit credentials.
+    con.execute("""CREATE TRIGGER IF NOT EXISTS auth_revoke_invites_on_pilot_delete
+        AFTER DELETE ON pilots BEGIN DELETE FROM invites WHERE pilot_id=OLD.id; END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS auth_revoke_api_keys_on_pilot_delete
+        AFTER DELETE ON pilots BEGIN DELETE FROM api_keys WHERE pilot_id=OLD.id; END""")
 
 
 def _hash_token(t):
@@ -83,6 +92,16 @@ def pilot_row(pid, con=None):
         return dict(r) if r else None
     with C["db"]() as con:
         return pilot_row(pid, con)
+
+
+def _session_pilot(pid, con=None):
+    if con is None:
+        with closing(C["db"]()) as db:
+            return _session_pilot(pid, db)
+    row = con.execute("""SELECT p.*, s.subject AS session_subject,
+        EXISTS(SELECT 1 FROM shop_subject WHERE former_id=p.id) AS recycled
+        FROM pilots p LEFT JOIN shop_subject s ON s.pilot_id=p.id WHERE p.id=?""", (pid,)).fetchone()
+    return dict(row) if row else None
 
 
 def public_pilot(r):
@@ -115,8 +134,15 @@ def current():
                 pid = k["pilot_id"]
                 con.execute("UPDATE api_keys SET last_used=? WHERE key_hash=?", (time.time(), kh))
     if pid:
-        r = pilot_row(pid)
+        session_pid = session.get("pid")
+        r = _session_pilot(pid) if session_pid else pilot_row(pid)
         if active_pilot(r):
+            if session_pid:
+                signed_subject = session.get("pilot_subject")
+                if (signed_subject is None and r["recycled"]) or (
+                        signed_subject is not None and signed_subject != r["session_subject"]):
+                    session.clear()
+                    return None
             g.pilot = r
         elif pid == session.get("pid"):
             session.clear()
@@ -190,9 +216,10 @@ def _check_new_password(pw):
     return None
 
 
-def _sign_in(pid, remember):
+def _sign_in(pilot, remember):
     session.clear()
-    session["pid"] = pid
+    session["pid"] = pilot["id"]
+    session["pilot_subject"] = pilot["session_subject"]
     session["hoppie_csrf_scope"] = secrets.token_urlsafe(18)
     session.permanent = bool(remember)
 
@@ -229,7 +256,7 @@ def setup():
             return jsonify({"error": f"Pilot {pid} wasn't found in the logbook."}), 500
         con.execute("UPDATE pilots SET staff=1 WHERE id=?", (pid,))
     _set_password(pid, b["password"])
-    _sign_in(pid, True)
+    _sign_in(_session_pilot(pid), True)
     return jsonify({"ok": True, "pilot": public_pilot(pilot_row(pid))})
 
 
@@ -240,14 +267,14 @@ def login():
     if _too_many(key):
         return jsonify({"error": "Too many attempts. Wait 15 minutes and try again."}), 429
     pid = str(b.get("pilot_id") or "").strip().upper()
-    r = pilot_row(pid)
+    r = _session_pilot(pid)
     if not r or not r.get("password_hash") or not check_password_hash(r["password_hash"], str(b.get("password") or "")):
         _attempts.setdefault(key, []).append(time.time())
         return jsonify({"error": "That pilot ID and password don't match."}), 401
     if r.get("status") in ("Suspended", "Removed"):
         return jsonify({"error": "This account isn't active. Contact PAC staff."}), 403
     _attempts.pop(key, None)
-    _sign_in(pid, b.get("remember", True))
+    _sign_in(r, b.get("remember", True))
     return jsonify({"ok": True, "pilot": public_pilot(r)})
 
 
@@ -343,7 +370,7 @@ def accept():
     _set_password(i["pilot_id"], b["password"])
     with C["db"]() as con:
         con.execute("UPDATE invites SET used=? WHERE token_hash=?", (time.time(), th))
-    _sign_in(i["pilot_id"], True)
+    _sign_in(_session_pilot(i["pilot_id"]), True)
     return jsonify({"ok": True, "pilot": public_pilot(pilot_row(i["pilot_id"]))})
 
 
@@ -389,10 +416,12 @@ def _badge_pilot():
     if not tok:
         return None, None
     with C["db"]() as con:
-        r = con.execute("SELECT pilot_id, every_visit FROM badge_tokens WHERE token_hash=?", (_hash_token(tok),)).fetchone()
-    if not r:
-        return None, tok
-    p = pilot_row(r[0])
+        con.execute("BEGIN")
+        r = con.execute("""SELECT b.pilot_id,b.every_visit FROM badge_tokens b JOIN pilots p ON p.id=b.pilot_id
+            WHERE b.token_hash=? AND (p.joined IS NULL OR b.created>=p.joined)""", (_hash_token(tok),)).fetchone()
+        if not r:
+            return None, tok
+        p = _session_pilot(r[0], con)
     if p:
         p = dict(p, every_visit=bool(r[1]))
     return p, tok
@@ -438,7 +467,7 @@ def badge_tap():
         return jsonify({"error": "Access denied. See PAC Operations.", "light": "red"}), 403
     with C["db"]() as con:
         con.execute("UPDATE badge_tokens SET last_used=? WHERE token_hash=?", (time.time(), _hash_token(tok)))
-    _sign_in(r["id"], not r.get("every_visit"))      # every visit: the session ends when the browser closes
+    _sign_in(r, not r.get("every_visit"))      # every visit: the session ends when the browser closes
     return jsonify({"ok": True, "light": "green", "pilot": public_pilot(r)})
 
 

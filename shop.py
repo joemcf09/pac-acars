@@ -25,6 +25,8 @@ import technical_stops
 import system_flights
 
 import va
+import shop_catalogue as store
+import shop_art
 
 bp = Blueprint("shop", __name__)
 log = logging.getLogger(__name__)
@@ -114,6 +116,18 @@ def init_db(con):
         con.execute("ALTER TABLE airframes ADD COLUMN name TEXT")
         con.execute("ALTER TABLE airframes ADD COLUMN named_by TEXT")
 
+    store.migrate(con, {
+        "patch": PATCHES, "frame": FRAMES, "perk": PERKS, "timed": TIMED,
+        "gear": GEAR, "collectible": COLLECTIBLES,
+        "service": {
+            "reposition": dict(REPOSITION, name="Aircraft reposition", icon="🛫",
+                               blurb="Have a PAC aircraft ferried to you"),
+            "naming": dict(price=NAMING_PRICE, name="Name a PAC aircraft", icon="🏷️",
+                           blurb="It shows wherever the registration does, with your name beside it. "
+                                 "Renaming one you named is free; staff can remove unsuitable names."),
+        },
+    })
+
 
 def owned(pid, con=None):
     """What the pilot has: one-off items and passes by count, timed items only while they last."""
@@ -129,32 +143,43 @@ def expiries(pid, con=None):
                                                           (pid, time.time()))}
 
 
+def gear_rates(pid, con):
+    # Each renewal starts when the previous interval ends. The stock row
+    # still gates expiry and permits old canonical fixture/import rows.
+    now = time.time()
+    return dict(con.execute("""
+        SELECT o.item,json_extract(r.terms,'$.bonus')
+        FROM shop_owned o JOIN shop_product d ON d.id=o.item AND d.kind='gear'
+        JOIN shop_subject s ON s.pilot_id=o.pilot_id
+        JOIN shop_revision r ON r.item=o.item AND r.revision=COALESCE((
+            SELECT g.revision FROM shop_purchase g WHERE g.subject=s.subject AND g.item=o.item
+            AND g.starts<=? AND (g.expires IS NULL OR g.expires>?)
+            ORDER BY g.starts DESC LIMIT 1),1)
+        WHERE o.pilot_id=? AND o.qty>0 AND (COALESCE(o.expires,0)=0 OR o.expires>?)""", (now, now, pid, now)))
+
+
 def gear_bonus(pid):
-    """Extra flight pay from the pilot's active gear, in per cent (capped)."""
-    try:
-        have = owned(pid)
-    except Exception:
-        return 0
-    return min(GEAR_CAP, sum(v["bonus"] for k, v in GEAR.items() if k in have))
+    with closing(_db()) as con:
+        return min(GEAR_CAP, sum(gear_rates(pid, con).values()))
 
 
-def fleet_pass(pid):
-    """When the pilot's fleet pass runs out (a timestamp), or None."""
-    try:
-        exp = expiries(pid)
-    except Exception:
-        return None
-    t = max([exp[k] for k in TIMED if k in exp] or [0])
-    return t or None
+def fleet_pass(pid, con=None):
+    if con is None:
+        with closing(_db()) as db:
+            return fleet_pass(pid, db)
+    return con.execute("""SELECT max(o.expires) FROM shop_owned o
+        JOIN shop_product p ON p.id=o.item AND p.kind='timed'
+        WHERE o.pilot_id=? AND o.qty>0 AND o.expires>?""", (pid, time.time())).fetchone()[0]
 
 
 def pay_gear_bonus(pirep_id):
     """Called once a PIREP is paid: add the pilot's gear bonus on top of their flight pay and profit share."""
     with _db() as con:
+        con.execute("BEGIN IMMEDIATE")
         r = con.execute("SELECT pilot_id, flight_number FROM pireps WHERE id=?", (pirep_id,)).fetchone()
         if not r or con.execute("SELECT 1 FROM wallet WHERE pirep_id=? AND kind='gear_bonus'", (pirep_id,)).fetchone():
             return
-        pct = gear_bonus(r["pilot_id"])
+        pct = min(GEAR_CAP, sum(gear_rates(r["pilot_id"], con).values()))
         if not pct:
             return
         base = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE pirep_id=? AND kind IN ('flight_pay','profit_share')",
@@ -186,12 +211,12 @@ def landing_pass_eligible(pid, con=None):
 
 def use_landing_pass(pid, pirep_id):
     with _db() as con:
+        con.execute("BEGIN IMMEDIATE")
         ok = {p["id"] for p in landing_pass_eligible(pid, con)}
         if pirep_id not in ok:
             raise ValueError("A hard landing pass works on your own PIREPs from the last 14 days that were held or rejected "
                              "only because of the landing.")
-        if not con.execute("UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='hard_landing_pass' AND qty>0",
-                           (pid,)).rowcount:
+        if not consume_pass(con, pid, "hard_landing_pass"):
             raise ValueError("You don't have a hard landing pass. They're in the PAC shop.")
         con.execute("UPDATE pireps SET review_status='Accepted', review_note=?, reviewed_at=? WHERE id=?",
                     ("Accepted with a hard landing pass from the PAC shop.", time.time(), pirep_id))
@@ -212,44 +237,62 @@ def flair(pid):
     """What a pilot wears: their patches and the frame they've chosen. Shown on their profile and crew badge."""
     try:
         with _db() as con:
+            products = store.resolve(con)
             have = owned(pid, con)
             frame = _prefs(pid, con).get("frame")
-            shelf = _shelf(pid, con, have)
-            featured = _featured_patches(pid, con, have)
+            shelf = _shelf(pid, con, have, products["collectible"])
+            featured = _featured_patches(pid, con, have, products["patch"])
     except Exception:
         return {"patches": [], "frame": None}
-    patches = [{"id": k, **{x: v[x] for x in ("name", "colour", "accent", "mark", "blurb")}} for k, v in PATCHES.items() if k in have]
-    return {"patches": [next(p for p in patches if p["id"] == k) for k in featured], "patch_count": len(patches), "frame": frame if frame in FRAMES and frame in have else None,
-            "shelf": [{"id": k, **COLLECTIBLES[k]} for k in shelf]}
-
-
-def _on_sale(item):
-    until = item.get("until")
-    return not until or time.strftime("%Y-%m-%d", time.gmtime()) <= until
+    frame_style = products["frame"][frame].get("style", frame) if frame in products["frame"] and frame in have else None
+    patches = [{"id": k, **{x: v[x] for x in ("name", "colour", "accent", "mark", "blurb")}, **shop_art.projections(v)} for k, v in products["patch"].items() if k in have]
+    return {"patches": [next(p for p in patches if p["id"] == k) for k in featured], "patch_count": len(patches), "frame": frame if frame_style else None, "frame_style": frame_style,
+            "frame_art": shop_art.projections(products["frame"][frame]) if frame_style else {},
+            "shelf": [{"id": k, **{x: products["collectible"][k][x] for x in ("name", "art", "price", "blurb")}, **shop_art.projections(products["collectible"][k])} for k in shelf]}
 
 
 def catalogue(pid):
-    with _db() as con:
+    with closing(_db()) as con:
+        con.execute("BEGIN")
+        products = store.resolve(con)
+        rates = gear_rates(pid, con)
+        pass_counts = {effect: pass_count(con, pid, effect) for effect in store.PASS_LIMITS}
+        fleet = fleet_pass(pid, con)
         have = owned(pid, con)
         frame = _prefs(pid, con).get("frame")
-        shelf = _shelf(pid, con, have)
-        featured = _featured_patches(pid, con, have)
+        shelf = _shelf(pid, con, have, products["collectible"])
+        featured = _featured_patches(pid, con, have, products["patch"])
         named = [dict(r) for r in con.execute("SELECT reg, type, name FROM airframes WHERE named_by=? AND name IS NOT NULL", (pid,))]
+        balance = va.balance(pid, con)
         exp = expiries(pid, con)
         eligible = landing_pass_eligible(pid, con)
+    now = time.time()
+    for kind, group in products.items():
+        for key, row in list(group.items()):
+            if row["state"] != "active" and key not in have and kind != "service":
+                del group[key]
+    ferry = products["service"]["reposition"]
+    naming = products["service"]["naming"]
+
     def entry(kind, k, v, **extra):
         return {"id": k, "kind": kind, "name": v["name"], "price": v["price"], "blurb": v["blurb"], "owned": have.get(k, 0),
-                "on_sale": _on_sale(v), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **extra}
-    return {"enabled": _enabled(), "automatic_repositioning": va.C["settings"]().get("auto_ferry_enabled", True), "balance": va.balance(pid),
-            "collectibles": [entry("collectible", k, v, art=v["art"], displayed=k in shelf) for k,v in COLLECTIBLES.items()],
+                "revision": v["revision"], "on_sale": store.available(v, now), "start": v.get("start"), "end": v.get("end"), "until": v.get("until"), "icon": v.get("icon"), "expires": exp.get(k), **shop_art.projections(v), **extra}
+    return {"enabled": _enabled(), "automatic_repositioning": va.C["settings"]().get("auto_ferry_enabled", True), "balance": balance,
+            "collectibles": [entry("collectible", k, v, art=v["art"], displayed=k in shelf) for k,v in products["collectible"].items()],
             "shelf": shelf, "featured_patches": featured,
-            "patches": [entry("patch", k, v, colour=v["colour"], accent=v["accent"], mark=v["mark"]) for k, v in PATCHES.items()],
-            "frames": [entry("frame", k, v, worn=frame == k) for k, v in FRAMES.items()],
-            "perks": [entry("perk", k, v, max=v["max"]) for k, v in PERKS.items()],
-            "timed": [entry("timed", k, v, days=v["days"]) for k, v in TIMED.items()],
-            "gear": [entry("gear", k, v, bonus=v["bonus"], days=v["days"]) for k, v in GEAR.items()],
-            "gear_bonus": gear_bonus(pid), "gear_cap": GEAR_CAP, "fleet_pass": fleet_pass(pid), "landing_eligible": eligible,
-            "reposition": REPOSITION, "naming_price": NAMING_PRICE, "named": named, "location": va.pilot_location(pid)}
+            "patches": [entry("patch", k, v, colour=v["colour"], accent=v["accent"], mark=v["mark"]) for k, v in products["patch"].items()],
+            "frames": [entry("frame", k, v, worn=frame == k, style=v.get("style", k)) for k, v in products["frame"].items()],
+            "perks": [entry("perk", k, v, max=v["max"], effect=v.get("effect", k),
+                            effect_full=pass_counts[v.get("effect", k)] >= store.PASS_LIMITS[v.get("effect", k)])
+                      for k, v in products["perk"].items()],
+            "timed": [entry("timed", k, v, days=v["days"]) for k, v in products["timed"].items()],
+            "gear": [entry("gear", k, v, bonus=v["bonus"], active_bonus=rates.get(k), days=v["days"]) for k, v in products["gear"].items()],
+            "gear_bonus": min(GEAR_CAP, sum(rates.values())), "gear_cap": GEAR_CAP, "fleet_pass": fleet, "landing_eligible": eligible,
+            "reposition": {k: ferry[k] for k in ("base", "per_nm")}, "naming_price": naming["price"],
+            "services": {key: {"name": row["name"], "blurb": row["blurb"], **shop_art.projections(row)}
+                         for key, row in products["service"].items()},
+            "naming_revision": naming["revision"], "naming_available": store.available(naming, now),
+            "ferry_available": store.available(ferry, now), "named": named, "location": va.pilot_location(pid)}
 
 
 def _charge(con, pid, price, what):
@@ -257,41 +300,47 @@ def _charge(con, pid, price, what):
     if bal < price:
         raise ValueError(f"{what} costs ${price:,} and your wallet has ${bal:,.0f}. A few more flights and it's yours.")
     va.add_tx(pid, "shop", -price, what, None, con)
+    return con.execute("SELECT last_insert_rowid()").fetchone()[0]
 
 
-def buy(pid, item_id):
-    if not _enabled():
-        raise ValueError("The PAC shop is closed at the moment.")
-    item = PATCHES.get(item_id) or FRAMES.get(item_id) or PERKS.get(item_id) or TIMED.get(item_id) or GEAR.get(item_id) or COLLECTIBLES.get(item_id)
-    if not item:
-        raise ValueError("That isn't in the PAC shop.")
-    if not _on_sale(item):
-        raise ValueError(f"{item['name']} is no longer on sale.")
-    if item.get("days"):                          # timed: buying again adds the days on
-        with _db() as con:
-            con.execute("BEGIN IMMEDIATE")
-            _charge(con, pid, item["price"], f"PAC shop: {item['name']}")
-            cur = con.execute("SELECT expires FROM shop_owned WHERE pilot_id=? AND item=?", (pid, item_id)).fetchone()
-            start = max(time.time(), (cur and cur["expires"]) or 0)
-            con.execute("""INSERT INTO shop_owned (pilot_id, item, qty, bought, expires) VALUES (?,?,1,?,?)
-                ON CONFLICT(pilot_id, item) DO UPDATE SET qty=1, bought=excluded.bought, expires=excluded.expires""",
-                        (pid, item_id, time.time(), start + item["days"] * 86400))
-        if item_id in GEAR:
-            _announce(pid, item["name"], "gear")
-        return catalogue(pid)
-    with _db() as con:
+def buy(pid, item_id, body=None):
+    body = body or {}
+    with closing(_db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
-        have = owned(pid, con).get(item_id, 0)
-        limit = item.get("max", 1)
-        if have >= limit:
-            raise ValueError(f"You already have {item['name']}." if limit == 1 else f"You can hold up to {limit} {item['name'].lower()}es.")
-        _charge(con, pid, item["price"], f"PAC shop: {item['name']}")
-        con.execute("""INSERT INTO shop_owned (pilot_id, item, qty, bought) VALUES (?,?,1,?)
-            ON CONFLICT(pilot_id, item) DO UPDATE SET qty=qty+1, bought=excluded.bought""", (pid, item_id, time.time()))
-        if item_id in FRAMES and not _prefs(pid, con).get("frame"):
-            _wear(con, pid, item_id)          # the first frame bought goes straight on
-    if item_id in PATCHES or item_id in FRAMES:
-        _announce(pid, item["name"], "patch" if item_id in PATCHES else "frame")
+        owner, key, revision, done = store.confirmation(con, pid, item_id, body)
+        if done:
+            con.rollback()
+            return catalogue(pid)
+        if not _enabled():
+            raise ValueError("The PAC shop is closed at the moment.")
+        products = store.resolve(con, item_id)
+        kind = next((k for k, rows in products.items() if item_id in rows), None)
+        if not kind or kind == "service":
+            raise ValueError("That isn't in the PAC shop.")
+        item = products[kind][item_id]
+        store.check(item, revision, body)
+        now = time.time()
+        start = end = None
+        if kind in ("timed", "gear"):
+            cur = con.execute("SELECT expires FROM shop_owned WHERE pilot_id=? AND item=?", (pid, item_id)).fetchone()
+            start = max(now, (cur and cur[0]) or 0)
+            end = start + item["days"] * 86400
+        elif owned(pid, con).get(item_id, 0) >= item.get("max", 1):
+            raise ValueError(f"You already hold the maximum quantity of {item['name']}.")
+        if kind == "perk":
+            effect = item.get("effect", item_id)
+            if pass_count(con, pid, effect) >= store.PASS_LIMITS[effect]:
+                raise ValueError("You already hold the maximum quantity of this pass effect.")
+        wallet = _charge(con, pid, item["price"], f"PAC shop: {item['name']}")
+        con.execute("""INSERT INTO shop_owned(pilot_id,item,qty,bought,expires) VALUES(?,?,1,?,?)
+            ON CONFLICT(pilot_id,item) DO UPDATE SET
+            qty=CASE WHEN excluded.expires IS NULL THEN qty+1 ELSE 1 END,
+            bought=excluded.bought, expires=excluded.expires""", (pid, item_id, now, end))
+        store.record(con, owner, key, item_id, revision, item["price"], wallet, start=start, end=end)
+        if kind == "frame" and not _prefs(pid, con).get("frame"):
+            _wear(con, pid, item_id)
+    if kind in ("patch", "frame", "gear"):
+        _announce(pid, item["name"], kind)
     return catalogue(pid)
 
 
@@ -314,16 +363,34 @@ def _wear(con, pid, frame):
 
 def wear(pid, frame):
     with _db() as con:
-        if frame and (frame not in FRAMES or not owned(pid, con).get(frame)):
+        con.execute("BEGIN IMMEDIATE")
+        if frame and (not isinstance(frame, str) or frame not in store.resolve(con, frame)["frame"] or not owned(pid, con).get(frame)):
             raise ValueError("Buy that frame first.")
         _wear(con, pid, frame or None)
     return catalogue(pid)
 
 
+def pass_stock(con, pid, effect):
+    """Resolve held consumables by their immutable effect, including retired SKUs."""
+    return con.execute("""SELECT o.item,o.qty FROM shop_owned o
+        JOIN shop_product p ON p.id=o.item AND p.kind='perk'
+        JOIN shop_revision r ON r.item=o.item AND r.revision=1
+        WHERE o.pilot_id=? AND o.qty>0 AND COALESCE(json_extract(r.terms,'$.effect'),o.item)=?
+        ORDER BY o.bought,o.item""", (pid, effect)).fetchall()
+
+
+def pass_count(con, pid, effect):
+    return sum(row["qty"] for row in pass_stock(con, pid, effect))
+
+
+def consume_pass(con, pid, effect):
+    stock = pass_stock(con, pid, effect)
+    return bool(stock and con.execute("UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item=? AND qty>0",
+                                      (pid, stock[0]["item"])).rowcount)
+
+
 def use_pass(con, pid):
-    """Spend one jumpseat pass. Returns False if the pilot has none."""
-    cur = con.execute("UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='jumpseat_pass' AND qty>0", (pid,))
-    return cur.rowcount > 0
+    return consume_pass(con, pid, "jumpseat_pass")
 
 
 REPOSITION_QUOTE_SECONDS = 600
@@ -354,6 +421,9 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         raise ValueError("The PAC shop is closed at the moment.")
     if not rules.get("auto_ferry_enabled", True):
         raise ValueError("Automatic aircraft repositioning is disabled.")
+    service = store.resolve(con, "reposition")["service"]["reposition"]
+    if not store.available(service, now):
+        raise ValueError("Aircraft repositioning is unavailable.")
     tail = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
     if not tail:
         raise ValueError("That aircraft isn't in the PAC fleet.")
@@ -514,12 +584,14 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
             estimate[key] = sum(candidate["estimate"][key] for candidate in legs)
         estimate["costs"] = {key: sum(candidate["estimate"]["costs"][key] for candidate in legs)
                              for key in estimate["costs"]}
-    regular = round(REPOSITION["base"] + REPOSITION["per_nm"] * distance)
-    use = bool(owned(pid, con).get("ferry_discount_pass", 0))
+    regular = round(service["base"] + service["per_nm"] * distance)
+    use = bool(pass_count(con, pid, "ferry_discount_pass"))
     cost = round(regular * .75) if use else regular
     terms = {"reg": reg, "type": tail["type"], "from": origin["icao"], "to": destination,
              "distance_nm": round(estimate["distance_nm"]), "regular_cost": regular, "cost": cost, "savings": regular - cost,
              "use_pass": use, "estimate": estimate, "arrival_status": state["status"], "arrival_note": state["note"]}
+    if service["revision"] != 1:
+        terms["service_revision"] = service["revision"]
     stops = [item["to"] for item in legs[:-1]]
     snapshot = technical_stops.snapshot(stop_policy, stops, va.C["AIRPORTS"])
     terms["technical_stop_policy"] = snapshot
@@ -555,10 +627,11 @@ def reposition_quote(reg, pid, destination=None):
     with closing(_db()) as con:
         target, location = _ferry_destination(con, pid, destination)
         terms, tail, policy, legs = reposition_terms(con, reg, pid, now, target)
+        owner = store.subject(con, pid)
         revision = _reposition_revision(con, terms, tail, policy)
     cautions = sorted({name for leg in legs for name in leg["cautions"]})
     return {**terms, "cautions": cautions, "token": _quote_signer().dumps({
-        "key": uuid4().hex, "reg": reg, "requester": pid, "issued": now, "cautions": cautions,
+        "key": uuid4().hex, "reg": reg, "requester": pid, "subject": owner, "issued": now, "cautions": cautions,
         "revision": revision, "destination": target, "pilot_location": location,
         "fuel": {leg["from"]: leg["estimate"]["inputs"]["fuel_pricing"] for leg in legs},
         "reference": terms["technical_stop_policy"].get("reference"),
@@ -583,6 +656,9 @@ def reposition(pid, reg, expected=None):
         raise ValueError(QUOTE_CHANGED) from None
     with closing(_db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
+        owner = store.subject(con, pid)
+        if quote.get("subject", owner) != owner:
+            raise ValueError(QUOTE_CHANGED)
         done = con.execute("SELECT receipt FROM system_flight_operations WHERE request_key=? AND requester=?",
                            (quote["key"], pid)).fetchone()
         if done:
@@ -628,10 +704,10 @@ def reposition(pid, reg, expected=None):
         note = f"PAC shop: {reg} ferried {q['from']} to {q['to']} ({q['distance_nm']:,} nm)"
         if q["use_pass"]:
             note += f" · ferry pass saved USD {q['savings']}"
-        _charge(con, pid, q["cost"], note)
-        if q["use_pass"] and con.execute(
-                "UPDATE shop_owned SET qty=qty-1 WHERE pilot_id=? AND item='ferry_discount_pass' AND qty>0",
-                (pid,)).rowcount != 1:
+        wallet = _charge(con, pid, q["cost"], note)
+        store.record(con, owner, "ferry:" + quote["key"], "reposition",
+                     q.get("service_revision", 1), q["cost"], wallet, operation_id)
+        if q["use_pass"] and not consume_pass(con, pid, "ferry_discount_pass"):
             raise ValueError(QUOTE_CHANGED)
         completed = []
         for seq, candidate in enumerate(legs, 1):
@@ -663,13 +739,22 @@ def reposition(pid, reg, expected=None):
     return receipt
 
 
-def name_airframe(pid, reg, name):
-    if not _enabled():
-        raise ValueError("The PAC shop is closed at the moment.")
+def name_airframe(pid, reg, name, body=None):
+    body = body or {}
     name = " ".join(str(name or "").split())
     if not NAME_RE.match(name):
         raise ValueError("Names are 3 to 24 letters, numbers, spaces and simple punctuation.")
-    with _db() as con:
+    with closing(_db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        detail = json.dumps([reg, name])
+        owner, key, revision, done = store.confirmation(con, pid, "naming", body, detail)
+        if done:
+            con.rollback()
+            return catalogue(pid)
+        if not _enabled():
+            raise ValueError("The PAC shop is closed at the moment.")
+        service = store.resolve(con, "naming")["service"]["naming"]
+        store.check(service, revision, body)
         a = con.execute("SELECT reg, name, named_by FROM airframes WHERE reg=?", (reg,)).fetchone()
         if not a:
             raise ValueError("That aircraft isn't in the PAC fleet.")
@@ -678,7 +763,11 @@ def name_airframe(pid, reg, name):
         if con.execute("SELECT 1 FROM airframes WHERE lower(name)=lower(?) AND reg!=?", (name, reg)).fetchone():
             raise ValueError("Another PAC aircraft already has that name.")
         renaming = a["name"] and a["named_by"] == pid
-        _charge(con, pid, 0 if renaming else NAMING_PRICE, f"PAC shop: naming rights to {reg} (“{name}”)")
+        price = 0 if renaming else service["price"]
+        if "renaming" in body and body["renaming"] is not bool(renaming):
+            raise store.Conflict("Naming rights changed. Refresh and confirm again.")
+        wallet = _charge(con, pid, price, f"PAC shop: naming rights to {reg} (“{name}”)")
+        store.record(con, owner, key, "naming", revision, price, wallet, detail)
         con.execute("UPDATE airframes SET name=?, named_by=? WHERE reg=?", (name, pid, reg))
     if not renaming:
         _announce(pid, name, "naming", reg)
@@ -698,7 +787,16 @@ def shop_get():
 @bp.post("/api/shop/buy")
 def shop_buy():
     try:
-        return jsonify(buy(va.current_pilot_id(), str((request.json or {}).get("item") or "")))
+        b = request.json or {}
+        if not isinstance(b, dict):
+            raise ValueError("Invalid purchase.")
+        return jsonify(buy(va.current_pilot_id(), str(b.get("item") or ""), b))
+    except sqlite3.OperationalError as e:
+        if "locked" in str(e).lower() or "busy" in str(e).lower():
+            return _err("The shop is busy. Retry the same confirmation.", 503)
+        raise
+    except store.Conflict as e:
+        return _err(e, 409)
     except ValueError as e:
         return _err(e)
 
@@ -765,7 +863,15 @@ def shop_reposition():
 def shop_name():
     b = request.json or {}
     try:
-        return jsonify(name_airframe(va.current_pilot_id(), str(b.get("reg") or "").upper(), b.get("name")))
+        if not isinstance(b, dict):
+            raise ValueError("Invalid naming request.")
+        return jsonify(name_airframe(va.current_pilot_id(), str(b.get("reg") or "").upper(), b.get("name"), b))
+    except sqlite3.OperationalError as e:
+        if "locked" in str(e).lower() or "busy" in str(e).lower():
+            return _err("The shop is busy. Retry the same confirmation.", 503)
+        raise
+    except store.Conflict as e:
+        return _err(e, 409)
     except ValueError as e:
         return _err(e)
 
@@ -779,13 +885,13 @@ def staff_clear_name():
     return jsonify({"ok": True})
 
 
-def _shelf(pid, con, have):
+def _shelf(pid, con, have, collectibles):
     saved = _prefs(pid, con).get("shelf", [])
     if not isinstance(saved, list):
         return []
     result = []
     for k in saved:
-        if isinstance(k, str) and k in COLLECTIBLES and have.get(k) and k not in result:
+        if isinstance(k, str) and k in collectibles and have.get(k) and k not in result:
             result.append(k)
     return result[:3]
 
@@ -798,7 +904,8 @@ def set_shelf(pid, items):
     with _db() as con:
         con.execute("BEGIN IMMEDIATE")
         have = owned(pid, con)
-        if any(k not in COLLECTIBLES or not have.get(k) for k in items):
+        definitions = store.resolve(con)["collectible"]
+        if any(k not in definitions or not have.get(k) for k in items):
             raise ValueError("Buy each collectible before displaying it.")
         prefs = _prefs(pid, con)
         prefs["shelf"] = items
@@ -817,15 +924,15 @@ def shop_shelf():
 
 
 
-def _featured_patches(pid, con, have):
+def _featured_patches(pid, con, have, patches):
     saved = _prefs(pid, con).get("featured_patches")
     if saved is None:
-        return [k for k in PATCHES if have.get(k)][:3]
+        return [k for k in sorted(patches, key=lambda k: patches[k]["seed_order"]) if have.get(k)][:3]
     if not isinstance(saved, list):
         return []
     result = []
     for k in saved:
-        if isinstance(k, str) and k in PATCHES and have.get(k) and k not in result:
+        if isinstance(k, str) and k in patches and have.get(k) and k not in result:
             result.append(k)
     return result[:3]
 
@@ -838,7 +945,8 @@ def set_featured_patches(pid, items):
     with _db() as con:
         con.execute("BEGIN IMMEDIATE")
         have = owned(pid, con)
-        if any(k not in PATCHES or not have.get(k) for k in items):
+        definitions = store.resolve(con)["patch"]
+        if any(k not in definitions or not have.get(k) for k in items):
             raise ValueError("You can only feature patches you own.")
         prefs = _prefs(pid, con)
         prefs["featured_patches"] = items

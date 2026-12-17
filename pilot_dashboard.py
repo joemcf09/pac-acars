@@ -3,7 +3,6 @@ from collections import defaultdict
 from contextlib import closing
 import json
 import sqlite3
-import time
 
 from flask import jsonify
 
@@ -71,9 +70,8 @@ def register(app, context):
             booking = json.loads(held[0]) if held else None
             rated = set(va.type_ratings(pid))
             direct_types = set(va.rated_types(pid))
-            passes = shop.expiries(pid, con)
             filed = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND COALESCE(demo,0)=0", (pid,)).fetchone()[0]
-            fleet_pass = car["rank_index"] > 0 and any(passes.get(k, 0) > time.time() for k in shop.TIMED)
+            fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid, con))
             staff_playbook = company.playbook_for(con, pid)
         settings = context["settings"]()
         fleet = context["FLEET"]

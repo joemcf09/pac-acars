@@ -645,8 +645,8 @@ def backpay():
 def _passes(pid):
     try:
         with C["db"]() as con:
-            r = con.execute("SELECT qty FROM shop_owned WHERE pilot_id=? AND item='jumpseat_pass'", (pid,)).fetchone()
-        return r["qty"] if r else 0
+            import shop
+            return shop.pass_count(con, pid, "jumpseat_pass")
     except Exception:
         return 0
 
@@ -688,6 +688,7 @@ def jumpseat(pid, to, kind):
     if kind == "pass":
         import shop
         with C["db"]() as con:
+            con.execute("BEGIN IMMEDIATE")
             if not shop.use_pass(con, pid):
                 raise ValueError("You don't have a jumpseat pass left.")
             add_tx(pid, "jumpseat", 0, f"Jumpseat pass: {frm} to {q['to']['icao']} ({q['distance_nm']:,} nm)", None, con)
