@@ -95,9 +95,9 @@ try:
         expect(page.locator("#hccRefresh")).to_be_enabled()
         with A.db() as con:
             company.unassign(con, "PAC0002", "staff_observer")
-        if not page.locator("#view-home").is_visible():
-            page.locator('[data-sg="Company"]').click()
+        page.reload()
         expect(page.locator("#view-home")).to_be_visible()
+        expect(page.locator('#mainNav [data-view="staff"]')).to_be_hidden()
         context.close()
 
         context, page = signin(browser, "PAC0003")
