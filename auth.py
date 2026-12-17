@@ -63,6 +63,13 @@ def migrate(con):
         AFTER DELETE ON pilots BEGIN DELETE FROM badge_tokens WHERE pilot_id=OLD.id; END""")
     con.execute("""CREATE TABLE IF NOT EXISTS api_keys (key_hash TEXT PRIMARY KEY, pilot_id TEXT, label TEXT, created REAL,
         last_used REAL)""")
+    # Credentials are pilot-scoped.  Keep this invariant at the database boundary as
+    # well as in the staff deletion route: maintenance scripts and legacy code may
+    # remove a pilot row directly, and a recycled ID must not inherit credentials.
+    con.execute("""CREATE TRIGGER IF NOT EXISTS auth_revoke_invites_on_pilot_delete
+        AFTER DELETE ON pilots BEGIN DELETE FROM invites WHERE pilot_id=OLD.id; END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS auth_revoke_api_keys_on_pilot_delete
+        AFTER DELETE ON pilots BEGIN DELETE FROM api_keys WHERE pilot_id=OLD.id; END""")
 
 
 def _hash_token(t):

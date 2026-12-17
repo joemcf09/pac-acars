@@ -189,6 +189,11 @@ def recycle(app):
     prior = app.app.test_client()
     assert prior.post("/api/auth/login", json=dict(pilot_id=pid, password="First-Fixture-Password")).status_code == 200
     assert prior.post("/api/auth/badge/issue").status_code == 200
+    api_key = prior.post("/api/auth/token", json={"pilot_id": pid, "password": "First-Fixture-Password",
+                                                  "label": "recycle fixture"}).get_json()["token"]
+    with app.app.test_request_context("/"):
+        invite_link, _row, _purpose = auth.make_invite(pid)
+    invite_token = invite_link.split("set-password=", 1)[1]
     for item in ("gold", "night_cargo", "model737", "fleet_pass_7", "jumpseat_pass", "efb_tablet"):
         shop.buy(pid, item, {"revision": 2 if item == "efb_tablet" else 1, "request_key": item})
     shop.set_shelf(pid, ["model737"])
@@ -203,8 +208,19 @@ def recycle(app):
     auth._set_password(pid, "Second-Fixture-Password")
     assert prior.get("/api/shop").status_code == 401
     assert prior.post("/api/auth/badge/tap").status_code == 401
+    assert prior.get("/api/shop", headers={"Authorization": "Bearer " + api_key}).status_code == 401
     successor = app.app.test_client()
+    assert successor.get("/api/auth/invite/" + invite_token).status_code == 410
+    assert successor.post("/api/auth/accept", json={"token": invite_token,
+                                                     "password": "Former-Link-Must-Fail-123"}).status_code == 410
     assert successor.post("/api/auth/login", json=dict(pilot_id=pid, password="Second-Fixture-Password")).status_code == 200
+    assert successor.post("/api/auth/badge/issue").status_code == 200
+    successor_key = successor.post("/api/auth/token", json={"pilot_id": pid, "password": "Second-Fixture-Password",
+                                                            "label": "successor fixture"}).get_json()["token"]
+    assert successor.get("/api/shop", headers={"Authorization": "Bearer " + successor_key}).status_code == 200
+    with app.app.test_request_context("/"):
+        successor_invite, _row, _purpose = auth.make_invite(pid)
+    assert successor.get("/api/auth/invite/" + successor_invite.split("set-password=", 1)[1]).status_code == 200
     c = successor.get("/api/shop").json
     assert not shop.owned(pid) and not c["named"] and not c["gear_bonus"] and not c["fleet_pass"]
     assert not c["featured_patches"] and not c["shelf"] and not shop.flair(pid)["frame"]
