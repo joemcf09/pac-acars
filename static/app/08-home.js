@@ -14,6 +14,7 @@ function applyCore(d) {
     rotationNext: Object.fromEntries(Object.entries(d.rotation_progress || {}).map(([k, v]) => [k, v.next])) });
 }
 async function refreshCore({profileOnly = false} = {}) {
+  const current = currentView("missions");
   if (!initialCoreNavigation) {
   try { const d = await api("/api/bootstrap"); S.settings = d.settings; S.booking = d.booking; applyCore(d); } catch (e) { /* offline */ }
   }
@@ -30,7 +31,7 @@ async function refreshCore({profileOnly = false} = {}) {
   if (!S.planningDraftChecked) {
     if (S.selected) S.planningDraftChecked = true;
     else if (S.board !== 'training') await restorePlanningDraft(true);
-    if (!$("#view-missions").hidden) renderMissions();
+    if (current()) renderMissions();
   }
 }
 function eventMatches(e, m) {
@@ -221,25 +222,32 @@ function tickClock() {
 }
 
 /* ================= Home ================= */
-let homeLoadPending = null;
+let homeLoadPending = null, homeLoadVisit;
 function loadHome() {
-  if (homeLoadPending) return homeLoadPending;
-  homeLoadPending = (async () => {
+  if (homeLoadPending && homeLoadVisit === viewVisit) return homeLoadPending;
+  const current = currentView("home");
+  homeLoadVisit = viewVisit;
+  const pending = homeLoadPending = (async () => {
     try {
       // Bootstrap already supplies fleet/routes. Home does not need checkride/job-board data.
       const [h, st, urgent] = await Promise.all([
         api("/api/va/home"), api("/api/acars/status").catch(() => ({})),
         S.me ? api("/api/urgent").catch(() => []) : Promise.resolve([])
       ]);
+      if (!current()) return;
       S.home = h; S.urgent = urgent;
-      await renderHome(h, st);
-    } catch (e) { toast(e.message); }
-  })().finally(() => { homeLoadPending = null; });
-  return homeLoadPending;
+      await renderHome(h, st, current);
+    } catch (e) { if (current()) toast(e.message); }
+  })().finally(() => { if (homeLoadPending === pending) homeLoadPending = null; });
+  return pending;
 }
 let homeWeatherObserver = null;
+function closeHomeMap() {
+  homeWeatherObserver?.disconnect(); homeWeatherObserver = null;
+  S.homeMap = removeMap(S.homeMap);
+  S.homeDots = [];
+}
 function whenHomeMapVisible(callback) {
-  if (homeWeatherObserver) { homeWeatherObserver.disconnect(); homeWeatherObserver = null; }
   const element = $("#homeMap");
   if (!element) return;
   if (!("IntersectionObserver" in window)) { callback(); return; }
@@ -294,7 +302,7 @@ const TECH_PARTNERS = [
     desc: "PAC also flies on IVAO's online network." },
 ];
 
-async function renderHome(h, st) {
+async function renderHome(h, st, current) {
   const t = h.totals, f = h.founder || {}, site = h.site;
   const codes = fleetCodes();
   const heroAc = S.fleet.B77F || S.fleet[codes[0]];
@@ -304,6 +312,8 @@ async function renderHome(h, st) {
     ...Object.entries(S.hubs || {}).filter(([k]) => !["KCVG", "LIMC", "KMIA", "OMDW", "VHHH", "PANC"].includes(k)).map(([k, v]) => [k, v, "PAC hub"])];
   const routeCount = ic => S.routes.filter(r => r.origin.icao === ic || r.destination.icao === ic).length;
   const [news, shots] = await Promise.all([loadNews(), api("/api/gallery?limit=8").catch(() => [])]);
+  if (!current()) return;
+  closeHomeMap();
   $("#homeRoot").innerHTML = `
   <section class="hero${S.me ? " hero-slim" : ""}">
     <img class="bg" fetchpriority="high" decoding="async" ${illSrc(S.me ? "ill-briefing-room" : "ill-ramp-night", "100vw", "20261113")} alt=""><span class="ill-tag">Illustration</span>
@@ -458,10 +468,10 @@ async function renderHome(h, st) {
     } catch (err) { toast(err.message); }
   };
   if (HAS_MAP) {
-    if (S.homeMap) S.homeMap.remove();
-    S.homeDots = [];
     const base = makeBaseMap($("#homeMap"), { theme: "light", style: S.settings.map_style === "dark" ? "light" : (S.settings.map_style || "light") });
-    S.homeMap = base.map; S.homeMap.setView([30, 5], 2); S.homeMap.scrollWheelZoom.disable(); setTimeout(() => S.homeMap && S.homeMap.invalidateSize(), 200); try { new ResizeObserver(() => S.homeMap && S.homeMap.invalidateSize()).observe($("#homeMap")); } catch (e) { /* older browsers */ }
+    const map = S.homeMap = base.map;
+    map.setView([30, 5], 2); map.scrollWheelZoom.disable();
+    observeMapSize(map); resizeMapSoon(map, 60, current);
     const count = {};
     S.routes.forEach(r => {
       L.polyline(gcPath(r.origin, r.destination), { color: "#C80000", weight: 1, opacity: .3, interactive: false }).addTo(S.homeMap);
@@ -472,9 +482,8 @@ async function renderHome(h, st) {
       (S.homeDots ||= []).push([a.icao, L.circleMarker([a.lat, a.lon], { radius: main ? 9 : hub ? 6 : 3, color: "#fff", weight: main ? 3 : 1, fillColor: hub ? "#C80000" : "#1E2126", fillOpacity: 1 })
         .bindTooltip(`${a.icao} · ${esc(a.city)} (${n})`, { className: "stn-tip", direction: "top" }).addTo(S.homeMap)]);
     });
-    setTimeout(() => S.homeMap.invalidateSize(), 60);
-    whenHomeMapVisible(() => loadNetworkWx(() => {
-      if (!S.netWx || !S.homeMap) return;
+    whenHomeMapVisible(() => loadNetworkWx().then(() => {
+      if (!S.netWx || !current() || S.homeMap !== map) return;
       (S.homeDots || []).forEach(([ic, mk]) => { const c = wxColor(ic); if (c) mk.setStyle({ color: c, weight: 2.5 }); });
       wxLegend(S.homeMap);
     }));
@@ -574,7 +583,9 @@ function openTransferForm() {
 
 /* ================= Career ================= */
 async function loadCareer() {
-  try { const [c, , , wallet] = await Promise.all([api("/api/va/career"), refreshCore(), loadMe(), api("/api/pilot/wallet-transactions?page=1")]); S.careerData = c; S.walletData = wallet; renderCareer(c); renderPraPassCard(); S.statsData = null; fillCollection(); fillRatings(); fillCargoAwards(); fillTransfers(); } catch (e) {
+  const current = currentView("career");
+  try { const [c, , , wallet] = await Promise.all([api("/api/va/career"), refreshCore(), loadMe(), api("/api/pilot/wallet-transactions?page=1")]); if (!current()) return; S.careerData = c; S.walletData = wallet; renderCareer(c); renderPraPassCard(); S.statsData = null; fillCollection(); fillRatings(); fillCargoAwards(); fillTransfers(); } catch (e) {
+    if (!current()) return;
     $('#careerRoot').innerHTML = '<div class="journey-intro"><div><h1>Career is temporarily unavailable</h1><p role="status">We could not load your career information. Your progress has not changed.</p></div><button class="btn" onclick="loadCareer()">Try again</button></div>';
   }
 }

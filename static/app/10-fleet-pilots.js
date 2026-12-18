@@ -10,11 +10,13 @@ const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven"
 S.fleetSim = "All";
 const tonnes = lb => (lb / 2204.62).toFixed(1);
 async function loadFleet() {
+  const current = currentView("fleet");
   try {
     const [r] = await Promise.all([api("/api/fleet"), refreshCore()]);
+    if (!current()) return;
     S.fleet = r.fleet; S.fleetStats = r.stats; S.liveries = r.liveries || []; S.discordInvite = r.discord_invite || ""; S.liveryMaxMb = r.livery_max_mb;
     renderFleet();
-  } catch (e) { toast(e.message); }
+  } catch (e) { if (current()) toast(e.message); }
 }
 function fleetCodes(includeRetired = false) {
   const all = [...FLEET_ORDER.filter(k => S.fleet[k]), ...Object.keys(S.fleet).filter(k => !FLEET_ORDER.includes(k))];
@@ -42,6 +44,7 @@ function aogBoard() {
   </section>`;
 }
 function renderFleet() {
+  const root = $("#fleetRoot");
   const all = fleetCodes(), st = S.fleetStats || {};
   const divNames = divisions().map(d => d.name);
   const bySim = S.fleetSim === "All" ? all : all.filter(k => (S.fleet[k].sim || "MSFS").includes(S.fleetSim));
@@ -50,7 +53,7 @@ function renderFleet() {
   const flights = codes.reduce((a, k) => a + (st[k]?.flights || 0), 0), hours = codes.reduce((a, k) => a + (st[k]?.block_hours || 0), 0);
   const longest = codes.reduce((a, k) => S.fleet[k].range_nm > S.fleet[a].range_nm ? k : a, codes[0]);
   const heaviest = codes.reduce((a, k) => S.fleet[k].max_payload_lbs > S.fleet[a].max_payload_lbs ? k : a, codes[0]);
-  $("#fleetRoot").innerHTML = `
+  root.innerHTML = `
   <div class="fleet-head">
     <div><h1>The fleet</h1><p class="muted" style="margin:6px 0 0">${NUM_WORDS[all.length] ? NUM_WORDS[all.length][0].toUpperCase() + NUM_WORDS[all.length].slice(1) : all.length} freighter types, from a gravel-kit 737-200 to the nose-loading 747s.</p>${liveryCredits()}
       <div class="filters" style="margin-top:12px">${[["All", all.length], ["MSFS", simCount("MSFS")], ["X-Plane", simCount("X-Plane")]].map(([k, n]) => `<button class="chip" data-fsim="${k}" aria-pressed="${S.fleetSim === k}">${k === "All" ? "Whole fleet" : k} (${n})</button>`).join("")}</div>
@@ -66,19 +69,19 @@ function renderFleet() {
   <nav class="fleet-jump" aria-label="Jump to aircraft">${codes.map(k => `<a href="#ac-${k}" data-jump="${k}"><img src="${esc(displayPhoto(S.fleet[k].thumb || S.fleet[k].photo, 400))}" alt="" loading="lazy"><span>${esc(S.fleet[k].icao)}${S.fleet[k].sim === "X-Plane" ? ' <span class="tag dark" style="font-size:10px;padding:1px 5px">XP</span>' : ""}<small>${esc(S.fleet[k].name)}</small></span></a>`).join("")}</nav>
   ${codes.map((k, i) => (i === 0 || divOf(k) !== divOf(codes[i - 1]) ? divisionHead(divOf(k)) : "") + fleetSheet(k)).join("") || `<p class="muted">No aircraft in that division for this simulator.</p>`}
   ${fleetCodes(true).some(k => S.fleet[k].retired) ? `<p class="muted" style="font-size:14px">Retired from the fleet: ${fleetCodes(true).filter(k => S.fleet[k].retired).map(k => esc(S.fleet[k].name)).join(", ")}. Past flights on these types stay in the logbook.</p>` : ""}`;
-  document.querySelectorAll("#fleetRoot [data-af]").forEach(b => { b.onclick = () => openAirframe(b.dataset.af); b.onkeydown = e => { if (e.key === "Enter") openAirframe(b.dataset.af); }; });
-  document.querySelectorAll("[data-fsim]").forEach(b => b.onclick = () => { S.fleetSim = b.dataset.fsim; renderFleet(); });
-  document.querySelectorAll("[data-fdiv]").forEach(b => b.onclick = () => { S.fleetDiv = b.dataset.fdiv; renderFleet(); });
-  document.querySelectorAll("[data-jump]").forEach(a => a.onclick = e => { e.preventDefault(); $("#ac-" + a.dataset.jump).scrollIntoView({ behavior: "smooth" }); });
-  document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { const a = S.fleet[b.dataset.zoom]; $("#photoBig").src = a.photo; $("#photoBig").alt = a.name; $("#photoCap").textContent = `${a.name}${a.registrations?.length ? " · " + a.registrations.join(", ") : ""}`; $("#photoDlg").showModal(); });
-  document.querySelectorAll("[data-routes]").forEach(b => b.onclick = () => { S.board = "network"; S.acFilter = b.dataset.routes; S.region = "All"; S.netSearch = ""; S.selected = null; show("missions"); });
-  document.querySelectorAll("[data-charter]").forEach(b => b.onclick = () => {
+  root.querySelectorAll("[data-af]").forEach(b => { b.onclick = () => openAirframe(b.dataset.af); b.onkeydown = e => { if (e.key === "Enter") openAirframe(b.dataset.af); }; });
+  root.querySelectorAll("[data-fsim]").forEach(b => b.onclick = () => { S.fleetSim = b.dataset.fsim; renderFleet(); });
+  root.querySelectorAll("[data-fdiv]").forEach(b => b.onclick = () => { S.fleetDiv = b.dataset.fdiv; renderFleet(); });
+  root.querySelectorAll("[data-jump]").forEach(a => a.onclick = e => { e.preventDefault(); $("#ac-" + a.dataset.jump).scrollIntoView({ behavior: "smooth" }); });
+  root.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { const a = S.fleet[b.dataset.zoom]; $("#photoBig").src = a.photo; $("#photoBig").alt = a.name; $("#photoCap").textContent = `${a.name}${a.registrations?.length ? " · " + a.registrations.join(", ") : ""}`; $("#photoDlg").showModal(); });
+  root.querySelectorAll("[data-routes]").forEach(b => b.onclick = () => { S.board = "network"; S.acFilter = b.dataset.routes; S.region = "All"; S.netSearch = ""; S.selected = null; show("missions"); });
+  root.querySelectorAll("[data-charter]").forEach(b => b.onclick = () => {
     S.charterSpec = { ...(S.charterSpec || { origin: "", destination: "", payload_lbs: "", cargo: "General cargo", priority: "Standard", flight_number: "", _o: null, _d: null }), aircraft: b.dataset.charter };
     S.board = "charter"; S.selected = S.charterMission || null; show("missions");
   });
-  document.querySelectorAll("[data-edit-ac]").forEach(b => b.onclick = () => { S.editingAc = b.dataset.editAc; renderFleet(); $("#ac-" + S.editingAc).scrollIntoView({ block: "nearest" }); });
+  root.querySelectorAll("[data-edit-ac]").forEach(b => b.onclick = () => { S.editingAc = b.dataset.editAc; renderFleet(); $("#ac-" + S.editingAc).scrollIntoView({ block: "nearest" }); });
   if (S.editingAc) bindFleetEdit(S.editingAc);
-  bindLiveries();
+  bindLiveries(root);
 }
 function divisionHead(name) {
   const d = divisions().find(x => x.name === name);
@@ -143,33 +146,42 @@ function fleetSheet(k) {
   </article>`;
 }
 function bindFleetEdit(k) {
-  const f = $("#acEdit"); if (!f) return;
+  const f = $("#fleetRoot #acEdit"); if (!f) return;
+  const current = currentView("fleet"), active = () => current() && f.isConnected;
   f.onsubmit = async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f).entries());
-    try { S.fleet[k] = await api("/api/fleet/" + k, { method: "POST", body }); S.editingAc = null; renderFleet(); toast(`${S.fleet[k].name} saved.`); }
+    try { S.fleet[k] = await api("/api/fleet/" + k, { method: "POST", body }); if (active()) { S.editingAc = null; renderFleet(); } toast(`${S.fleet[k].name} saved.`); }
     catch (err) { toast(err.message); }
   };
-  $("#ae_cancel").onclick = () => { S.editingAc = null; renderFleet(); };
-  $("#ae_photo").onchange = async e => {
+  f.querySelector("#ae_cancel").onclick = () => { S.editingAc = null; renderFleet(); };
+  f.querySelector("#ae_photo").onchange = async e => {
     const file = e.target.files[0]; if (!file) return;
     const fd = new FormData(); fd.append("photo", file);
     try {
       const res = await fetch(`/api/fleet/${k}/photo`, { method: "POST", body: fd }); const d = await res.json();
       if (!res.ok) throw new Error(d.error);
-      S.fleet[k] = d; renderFleet(); toast("Photo updated.");
+      S.fleet[k] = d; if (active()) renderFleet(); toast("Photo updated.");
     } catch (err) { toast(err.message); }
   };
-  $("#ae_photo_reset").onclick = async () => { S.fleet[k] = await api(`/api/fleet/${k}/photo`, { method: "DELETE" }); renderFleet(); toast("Original photo restored."); };
+  f.querySelector("#ae_photo_reset").onclick = async () => {
+    try { S.fleet[k] = await api(`/api/fleet/${k}/photo`, { method: "DELETE" }); if (active()) renderFleet(); toast("Original photo restored."); }
+    catch (e) { toast(e.message); }
+  };
 }
 
 /* ---------------- Pilots: the roster and other pilots' profiles ---------------- */
 function openPilot(pid) { S.pilotOpen = pid; show("pilots"); }
 async function loadPilots(pid) {
-  const root = $("#pilotsRoot");
-  if (pid) return renderPilotPage(pid);
+  const root = $("#pilotsRoot"), current = currentView("pilots");
+  S.pilotMap = removeMap(S.pilotMap);
+  if (pid) return renderPilotPage(pid, current);
   root.innerHTML = `<div class="profile-bar"><h1>Pilots</h1></div><p class="muted">Loading the roster…</p>`;
-  try { S.pilots = (await api("/api/pilots")).pilots; } catch (e) { root.innerHTML = `<div class="profile-bar"><h1>Pilots</h1></div><p class="muted">${esc(e.message)}</p>`; return; }
+  let d;
+  try { d = await api("/api/pilots"); }
+  catch (e) { if (current()) root.innerHTML = `<div class="profile-bar"><h1>Pilots</h1></div><p class="muted">${esc(e.message)}</p>`; return; }
+  if (!current()) return;
+  S.pilots = d.pilots;
   renderRoster();
 }
 const ROSTER_SORTS = [["hours", "Most hours"], ["flights", "Most flights"], ["recent", "Flown recently"], ["joined", "Newest"], ["id", "Pilot ID"]];
@@ -207,13 +219,13 @@ function renderRoster() {
     tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPilot(tr.dataset.pilotOpen); } };
   });
 }
-async function renderPilotPage(pid) {
+async function renderPilotPage(pid, current) {
   const root = $("#pilotsRoot");
   root.innerHTML = `<div class="profile-bar"><h1>Pilot</h1></div><p class="muted">Loading…</p>`;
   let d; try { d = await api("/api/pilots/" + encodeURIComponent(pid)); }
-  catch (e) { root.innerHTML = `<div class="profile-bar"><button class="btn ghost small" type="button" id="backRoster">← All pilots</button></div><p class="muted">${esc(e.message)}</p>`;
-              $("#backRoster").onclick = () => { S.pilotOpen = null; show("pilots"); }; return; }
-  if (S.pilotOpen !== pid) return;                      // they've moved on while this loaded
+  catch (e) { if (!current()) return; root.innerHTML = `<div class="profile-bar"><button class="btn ghost small" type="button" id="backRoster">← All pilots</button></div><p class="muted">${esc(e.message)}</p>`;
+              root.querySelector("#backRoster").onclick = () => { S.pilotOpen = null; show("pilots"); }; return; }
+  if (!current()) return;
   const p = d.profile, c = d.career, t = d.stats.totals, mine = d.you;
   const since = p.member_since ? new Date(p.member_since + "T00:00:00").toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" }) : "–";
   const ratings = [...new Map((p.type_ratings || []).filter(r => r.status !== "Inactive").map(r => [r.type, r])).values()];
@@ -293,14 +305,13 @@ async function renderPilotPage(pid) {
     <p class="panel-sub">${fmt(d.collection.airports)} airports in ${fmt(d.collection.countries)} ${d.collection.countries === 1 ? "country" : "countries"}.</p>
     <div class="stats-map pilot-map" id="pilotMap"></div>
   </section>`;
-  $("#backRoster").onclick = () => { S.pilotOpen = null; show("pilots"); };
+  root.querySelector("#backRoster").onclick = () => { S.pilotOpen = null; show("pilots"); };
   wireBadge();
   root.querySelectorAll("[data-pirep-open]").forEach(li => {
     li.onclick = () => openDetail(+li.dataset.pirepOpen);
     li.onkeydown = e => { if (e.key === "Enter") openDetail(+li.dataset.pirepOpen); };
   });
   if (HAS_MAP) {
-    if (S.pilotMap) { S.pilotMap.remove(); S.pilotMap = null; }
     const m = S.pilotMap = makeBaseMap($("#pilotMap"), { theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light" }).map;
     const wrap = (a, b) => { const lon = b[1] - a[1] > 180 ? b[1] - 360 : b[1] - a[1] < -180 ? b[1] + 360 : b[1]; return [a, [b[0], lon]]; };
     d.map.routes.forEach(x => L.polyline(wrap(x.from, x.to), { color: "#C80000", weight: Math.min(5, 1.2 + x.flights * 0.6), opacity: 0.65 })
@@ -393,17 +404,18 @@ function sendForm(url, fd, onProgress) {
     x.send(fd);
   });
 }
-function bindLiveries() {
-  document.querySelectorAll("[data-liv-signin]").forEach(b => b.onclick = () => openSignIn("Sign in to download PAC liveries."));
-  document.querySelectorAll("[data-liv-add]").forEach(b => b.onclick = () => { S.liveryForm = { type: b.dataset.livAdd, id: null }; renderFleet(); $("#livForm")?.scrollIntoView({ block: "nearest" }); $("#lv_painter")?.focus(); });
-  document.querySelectorAll("[data-liv-edit]").forEach(b => b.onclick = () => { const l = S.liveries.find(x => x.id === b.dataset.livEdit); S.liveryForm = { type: l.type, id: l.id }; renderFleet(); $("#livForm")?.scrollIntoView({ block: "nearest" }); });
-  document.querySelectorAll("[data-liv-del]").forEach(b => b.onclick = async () => {
+function bindLiveries(root) {
+  const current = currentView("fleet");
+  root.querySelectorAll("[data-liv-signin]").forEach(b => b.onclick = () => openSignIn("Sign in to download PAC liveries."));
+  root.querySelectorAll("[data-liv-add]").forEach(b => b.onclick = () => { S.liveryForm = { type: b.dataset.livAdd, id: null }; renderFleet(); $("#livForm")?.scrollIntoView({ block: "nearest" }); $("#lv_painter")?.focus(); });
+  root.querySelectorAll("[data-liv-edit]").forEach(b => b.onclick = () => { const l = S.liveries.find(x => x.id === b.dataset.livEdit); S.liveryForm = { type: l.type, id: l.id }; renderFleet(); $("#livForm")?.scrollIntoView({ block: "nearest" }); });
+  root.querySelectorAll("[data-liv-del]").forEach(b => b.onclick = async () => {
     const l = S.liveries.find(x => x.id === b.dataset.livDel);
     if (!confirm(`Remove “${l.title}” by ${l.painter}? Its file is deleted from the server.`)) return;
-    try { S.liveries = (await api(`/api/staff/liveries/${l.id}`, { method: "DELETE" })).liveries; renderFleet(); toast("Livery removed."); }
+    try { S.liveries = (await api(`/api/staff/liveries/${l.id}`, { method: "DELETE" })).liveries; if (current() && b.isConnected) renderFleet(); toast("Livery removed."); }
     catch (err) { toast(err.message); }
   });
-  const f = $("#livForm"); if (!f) return;
+  const f = root.querySelector("#livForm"); if (!f) return;
   const keep = () => { S.liveryForm.draft = Object.fromEntries([...new FormData(f).entries()].filter(([, v]) => typeof v === "string")); };
   f.querySelectorAll("input[name=src]").forEach(r => r.onchange = () => { keep(); S.liveryForm.src = r.value; renderFleet(); restoreDraft(); });
   function restoreDraft() {
@@ -424,8 +436,11 @@ function bindLiveries() {
     btn.disabled = true; prog.textContent = file ? "Uploading… 0%" : "Saving…";
     try {
       const url = S.liveryForm.id ? `/api/staff/liveries/${S.liveryForm.id}` : "/api/staff/liveries";
-      const d = await sendForm(url, fd, p => { prog.textContent = p < 1 ? `Uploading… ${Math.round(p * 100)}%` : "Checking the file…"; });
-      S.liveries = d.liveries; S.liveryForm = null; renderFleet(); toast(`Livery by ${d.livery.painter} ${url.endsWith("liveries") ? "added" : "saved"}.`);
+      const d = await sendForm(url, fd, p => { if (current() && f.isConnected) prog.textContent = p < 1 ? `Uploading… ${Math.round(p * 100)}%` : "Checking the file…"; });
+      S.liveries = d.liveries;
+      toast(`Livery by ${d.livery.painter} ${url.endsWith("liveries") ? "added" : "saved"}.`);
+      if (!current() || !f.isConnected) return;
+      S.liveryForm = null; renderFleet();
       $("#liv-" + d.livery.id)?.scrollIntoView({ block: "nearest" });
     } catch (err) { btn.disabled = false; prog.textContent = ""; toast(err.message); }
   };
@@ -436,12 +451,14 @@ const RANKS = ["Cadet", "Second Officer", "First Officer", "Senior First Officer
 const RATING_STATUS = ["Active", "In training", "Lapsed", "Inactive"];
 
 async function loadProfile() {
+  const current = currentView("profile");
   try {
     const [r] = await Promise.all([api("/api/profile"), refreshCore({profileOnly: true})]);
+    if (!current()) return;
     S.profile = r.profile; S.pstats = r.stats;
     if (!S.editingProfile) renderProfile();
     renderPilot();
-  } catch (e) { toast(e.message); }
+  } catch (e) { if (current()) toast(e.message); }
 }
 function ratingHours(r, stats = S.pstats) {
   // a rating covers its whole family (the B757/767 rating flies both), so add up every type in it
@@ -460,7 +477,8 @@ const esch = n => (Math.round(n * 10) / 10).toLocaleString("en-US", { minimumFra
 function renderProfile() {
   const p = S.profile, st = S.pstats || { totals: {}, by_aircraft: {}, recent: [] }, t = st.totals;
   const totalHours = (p.type_ratings || []).reduce((sum, r) => sum + (Number(r.prior_hours) || 0), 0) + (t.block_hours || 0);
-  $("#profileRoot").innerHTML = `
+  const root = $("#profileRoot");
+  root.innerHTML = `
   <div class="profile-bar"><h1>Pilot profile</h1><div class="row"><button class="btn" id="openLicence">Pilot license</button><button class="btn ghost" id="goSbSetup">SimBrief setup</button><button class="btn ghost" id="editProfile">Edit profile</button></div></div>
   <article class="crew-card">
     <div class="crew-photo">
@@ -538,9 +556,9 @@ function renderProfile() {
   wireBadge();
   loadSbSetup();
   loadTabletKey();
-  $("#goSbSetup").onclick = () => $("#sbSetup").scrollIntoView({ behavior: "smooth", block: "start" });
-  $("#openLicence").onclick = () => openLicence();
-  $("#editProfile").onclick = () => { S.editingProfile = true; S.draft = JSON.parse(JSON.stringify(S.profile)); renderProfileEdit(); };
+  root.querySelector("#goSbSetup").onclick = () => root.querySelector("#sbSetup").scrollIntoView({ behavior: "smooth", block: "start" });
+  root.querySelector("#openLicence").onclick = () => openLicence();
+  root.querySelector("#editProfile").onclick = () => { S.editingProfile = true; S.draft = JSON.parse(JSON.stringify(S.profile)); renderProfileEdit(); };
 }
 
 function renderProfileEdit() {
@@ -645,25 +663,28 @@ ${isFounder() ? `      <section class="panel">
     renderProfileEdit(); toast("Added. Save the profile to keep them.");
   };
   if ($("#addCred")) $("#addCred").onclick = () => { p.credentials.push({ label: "", value: "", detail: "", expires: "" }); renderProfileEdit(); root.querySelectorAll(".cred-edit")[p.credentials.length - 1]?.querySelector("input").focus(); };
+  const preview = root.querySelector("#photoPreview"), current = currentView("profile");
+  const active = () => current() && preview.isConnected;
   $("#photoInput").onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     const fd = new FormData(); fd.append("photo", f);
     try {
       const res = await fetch("/api/profile/photo", { method: "POST", body: fd });
       const d = await res.json(); if (!res.ok) throw new Error(d.error);
-      p.photo = S.profile.photo = d.photo; $("#photoPreview").src = d.photo; renderPilot(); toast("Photo updated.");
+      S.profile.photo = d.photo; if (active()) { p.photo = d.photo; preview.src = d.photo; } renderPilot(); toast("Photo updated.");
     } catch (err) { toast(err.message); }
   };
   $("#photoReset").onclick = async () => {
     const d = await api("/api/profile/photo", { method: "DELETE" });
-    p.photo = S.profile.photo = d.photo; $("#photoPreview").src = d.photo; renderPilot(); toast("Original photo restored.");
+    S.profile.photo = d.photo; if (active()) { p.photo = d.photo; preview.src = d.photo; } renderPilot(); toast("Original photo restored.");
   };
   $("#cancelProfile").onclick = () => { S.editingProfile = false; renderProfile(); };
   $("#saveProfile").onclick = async () => {
     try {
       const r = await api("/api/profile", { method: "POST", body: p });
-      S.profile = r.profile; S.settings = r.settings; S.pstats = r.stats; S.editingProfile = false;
-      renderPilot(); renderProfile(); toast("Profile saved."); scrollTo({ top: 0, behavior: "smooth" });
+      S.profile = r.profile; S.settings = r.settings; S.pstats = r.stats;
+      renderPilot(); toast("Profile saved.");
+      if (active()) { S.editingProfile = false; renderProfile(); scrollTo({ top: 0, behavior: "smooth" }); }
     } catch (e) { toast(e.message); }
   };
 }
@@ -671,12 +692,17 @@ ${isFounder() ? `      <section class="panel">
 
 
 /* Profile › My SimBrief setup: the airframe each type plans with, and what the pilot's latest plan showed about it */
+let sbSetupRequest = 0;
 async function loadSbSetup() {
   const box = $("#sbSetup"); if (!box) return;
-  let d; try { d = await api("/api/my/simbrief-setup"); } catch (e) { box.innerHTML = `<h2>My SimBrief setup</h2><p class="panel-sub">${esc(e.message)}</p>`; return; }
+  const current = currentView("profile"), request = ++sbSetupRequest;
+  const active = () => current() && request === sbSetupRequest && box.isConnected;
+  let d; try { d = await api("/api/my/simbrief-setup"); }
+  catch (e) { if (active()) box.innerHTML = `<h2>My SimBrief setup</h2><p class="panel-sub">${esc(e.message)}</p>`; return; }
+  if (!active()) return;
   S.sbSetup = d; S.sbOpen = S.sbOpen || {};
-  renderSbSetup();
-  if (S.scrollSbSetup) { S.scrollSbSetup = false; setTimeout(() => $("#sbSetup")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); }
+  renderSbSetup(box);
+  if (S.scrollSbSetup) { S.scrollSbSetup = false; setTimeout(() => { if (active()) box.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80); }
 }
 function sbStatus(c) {
   if (!c || c.stale) return { cls: "", pill: "NOT CHECKED", dot: "–",
@@ -687,8 +713,8 @@ function sbStatus(c) {
   if (c.status === "heavy") return { cls: "warn", pill: "TOO HEAVY", dot: "!", text: `Reached its max ZFW at ${fmt(c.carried)} of ${fmt(c.requested)} lb · ${when}` };
   return { cls: "warn", pill: "SHORT", dot: "!", text: `Last plan carried ${fmt(c.carried)} of ${fmt(c.requested)} lb · ${when}` };
 }
-function renderSbSetup() {
-  const d = S.sbSetup, box = $("#sbSetup"); if (!d || !box) return;
+function renderSbSetup(box) {
+  const d = S.sbSetup, current = currentView("profile");
   const rows = [...d.rows, ...(S.sbAdded || []).filter(c => !d.rows.some(r => r.code === c)).map(c => ({ code: c, name: S.fleet[c]?.name || c, icao: S.fleet[c]?.icao,
     flights: 0, sims: ["MSFS", "X-Plane"].filter(z => fliesIn(c, z)), airframes: {}, pac_airframe: S.fleet[c]?.simbrief_airframe || "", pac_airframe_xp: S.fleet[c]?.simbrief_airframe_xp || "", simbrief_type: S.fleet[c]?.simbrief_type || S.fleet[c]?.icao, spec: {}, check: null }))];
   const warnN = rows.filter(r => sbStatus(r.check).cls === "warn").length, okN = rows.filter(r => sbStatus(r.check).cls === "ok").length;
@@ -722,13 +748,14 @@ function renderSbSetup() {
     ${rows.map(row).join("")}
     <div class="sbs-row" style="grid-template-columns:1fr auto"><select id="sbsAddSel" style="max-width:340px;padding:7px 9px;border:1px solid var(--line);border-radius:3px"><option value="">Add another type…</option>${d.types.filter(t => !rows.some(r => r.code === t.code)).map(t => `<option value="${esc(t.code)}">${esc(t.name)}</option>`).join("")}</select>
       <span class="muted" style="font-size:13px">PAC's weights and loading sheets for every type are in <a href="#downloads" onclick="show('downloads');return false">Downloads › SimBrief airframes</a>.</span></div>`;
-  $("#sbsSettings").onclick = () => $("#openSettings").click();
-  $("#sbsAddSel").onchange = e => { const c = e.target.value; if (!c) return; (S.sbAdded = S.sbAdded || []).push(c); S.sbOpen[c] = true; renderSbSetup(); };
-  box.querySelectorAll("[data-sbs-toggle]").forEach(b => b.onclick = () => { S.sbOpen[b.dataset.sbsToggle] = !S.sbOpen[b.dataset.sbsToggle]; renderSbSetup(); });
+  box.querySelector("#sbsSettings").onclick = () => $("#openSettings").click();
+  box.querySelector("#sbsAddSel").onchange = e => { const c = e.target.value; if (!c) return; (S.sbAdded = S.sbAdded || []).push(c); S.sbOpen[c] = true; renderSbSetup(box); };
+  box.querySelectorAll("[data-sbs-toggle]").forEach(b => b.onclick = () => { S.sbOpen[b.dataset.sbsToggle] = !S.sbOpen[b.dataset.sbsToggle]; renderSbSetup(box); });
   const save = async (code, v, msg) => {
     try {
       const r = await api("/api/my/airframes", { method: "POST", body: { type: code, airframes: v } });
-      S.settings.simbrief_airframes = r.simbrief_airframes; S.sbOpen[code] = false; toast(msg); loadSbSetup();
+      S.settings.simbrief_airframes = r.simbrief_airframes; toast(msg);
+      if (current() && box.isConnected) { S.sbOpen[code] = false; loadSbSetup(); }
     } catch (e) { toast(e.message); }
   };
   box.querySelectorAll("[data-sbs-save]").forEach(b => b.onclick = () => { const v = {};
