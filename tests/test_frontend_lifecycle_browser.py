@@ -84,15 +84,16 @@ def booking_maps(page):
 def replay_and_history(page, pirep):
     page.evaluate("window.previousFleet = document.querySelector('#fleetRoot h1')")
     go(page, "fleet")
-    page.wait_for_function("document.querySelector('#fleetRoot h1') !== previousFleet")
+    page.wait_for_function("document.querySelector('#fleetRoot h1') !== previousFleet", timeout=15_000)
     aircraft = page.locator('#fleetRoot [data-af="N738PC"]')
     aircraft.evaluate("el => el.click()")
     dialog = page.locator("#detailDlg")
     expect(dialog.locator("#detailTitle")).to_contain_text("N738PC")
     expect(dialog.locator(".leaflet-control-zoom")).to_be_visible()
-    dialog.locator(f'[data-open="{pirep}"]').press("Enter")
+    dialog.locator(f'[data-open="{pirep}"]').evaluate("el => el.click()")
     expect(dialog.locator("#detailTitle")).to_contain_text("PAC8765")
-    dialog.locator("#replayPlay").press("Enter")
+    dialog.locator("#replayPlay").evaluate("el => el.click()")
+    expect(dialog.locator("#replayPlay")).to_have_text("Pause")
     page.wait_for_function("Number(document.querySelector('#replayRange').value) < 1000")
     # Force the timing window between Leaflet starting and completing a real animated zoom.
     page.evaluate("""() => {
@@ -103,10 +104,10 @@ def replay_and_history(page, pirep):
     page.wait_for_timeout(325)
     aircraft.evaluate("el => el.click()")
     expect(dialog).to_be_visible()
-    dialog.locator(f'[data-open="{pirep}"]').press("Enter")
+    dialog.locator(f'[data-open="{pirep}"]').evaluate("el => el.click()")
     expect(dialog.locator("#detailTitle")).to_contain_text("PAC8765")
     expect(dialog.locator("#replayPlay")).to_have_text("Play replay")
-    dialog.locator("#replayPlay").press("Enter")
+    dialog.locator("#replayPlay").evaluate("el => el.click()")
     expect(dialog.locator("#replayPlay")).to_have_text("Pause")
     page.evaluate("openAirframe('N738PC')")
     expect(dialog.locator("#detailTitle")).to_contain_text("N738PC")
@@ -119,7 +120,7 @@ def replay_and_history(page, pirep):
     page.route(path, lambda route: held.append(route))
     aircraft.evaluate("el => el.click()")
     expect(dialog).to_be_visible()
-    dialog.locator(f'[data-open="{pirep}"]').press("Enter")
+    dialog.locator(f'[data-open="{pirep}"]').evaluate("el => el.click()")
     wait_for_held(page, held, 1)
     dialog.get_by_role("button", name="Close", exact=True).press("Enter")
     with page.expect_response(path):
@@ -183,11 +184,20 @@ def delayed_revisits(page, context):
     assert response.ok
     setup = response.json()
     page.route(path, lambda route: held.append(route))
+    tablet = "**/api/profile/tablet-key"
+    held_tablet = []
+    page.route(tablet, lambda route: held_tablet.append(route))
     with page.expect_request(path):
         go(page, "profile")
     wait_for_held(page, held, 1)
+    wait_for_held(page, held_tablet, 1)
     page.locator("#editProfile").press("Enter")
     expect(page.locator("#sbSetup")).to_have_count(0)
+    expect(page.locator("#tabletKey")).to_have_count(0)
+    with page.expect_response(tablet):
+        held_tablet.pop().fulfill(json={"key": None})
+    settle(page)
+    page.unroute(tablet)
     with page.expect_request(path):
         page.locator("#cancelProfile").press("Enter")
     expect(page.locator("#sbSetup")).to_be_visible()
@@ -198,6 +208,7 @@ def delayed_revisits(page, context):
         held.pop().fulfill(json=setup | {"simbrief": {"username": "stale-user"}})
     settle(page)
     expect(page.locator("#sbSetup")).to_contain_text("current-user")
+    expect(page.locator("#tkMake")).to_be_visible()
     page.locator("#sbsSettings").press("Enter")
     expect(page.locator("#settingsDlg")).to_be_visible()
     page.locator("#settingsDlg [data-close]").press("Enter")

@@ -1,8 +1,10 @@
 /* Profile › Cockpit tablet: the pilot's personal key for reading their dispatch release as JSON (tablet.py) */
 async function loadTabletKey(fresh) {
-  const box = $("#tabletKey"); if (!box) return;
+  const box = $("#tabletKey"), current = currentView("profile"); if (!box) return;
+  const active = () => current() && box.isConnected;
   let d = fresh;
-  if (!d) { try { d = await api("/api/profile/tablet-key"); } catch (e) { box.innerHTML = `<h2>Cockpit tablet</h2><p class="panel-sub">${esc(e.message)}</p>`; return; } }
+  if (!d) { try { d = await api("/api/profile/tablet-key"); } catch (e) { if (active()) box.innerHTML = `<h2>Cockpit tablet</h2><p class="panel-sub">${esc(e.message)}</p>`; return; } }
+  if (!active()) return;
   const base = location.origin;
   const k = d.key, when = t => t ? new Date(t * 1000).toLocaleString() : "never";
   box.innerHTML = `<h2>Cockpit tablet</h2>
@@ -21,18 +23,25 @@ async function loadTabletKey(fresh) {
         Your booked flight: <code>GET ${esc(base)}/api/tablet/release/current</code><br>
         A flight by number (booked or filed): <code>GET ${esc(base)}/api/tablet/release/PAC9644</code></p>
     </div>`;
-  const copy = $("#tkCopy");
+  const copy = box.querySelector("#tkCopy");
   if (copy) copy.onclick = async () => {
     try { await navigator.clipboard.writeText(d.new_key); toast("Key copied."); }
-    catch (e) { const r = document.createRange(); r.selectNodeContents($("#tkValue")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Press Ctrl+C to copy the key."); }
+    catch (e) { if (!active() || !copy.isConnected) return; const r = document.createRange(); r.selectNodeContents(box.querySelector("#tkValue")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Press Ctrl+C to copy the key."); }
   };
-  $("#tkMake").onclick = async () => {
+  box.querySelector("#tkMake").onclick = async () => {
     if (k && !confirm("Make a new key? Your current key stops working at once.")) return;
-    try { loadTabletKey(await api("/api/profile/tablet-key", { method: "POST" })); } catch (e) { toast(e.message); }
+    try {
+      const data = await api("/api/profile/tablet-key", { method: "POST" });
+      if (active()) loadTabletKey(data);
+    } catch (e) { toast(e.message); }
   };
-  const revoke = $("#tkRevoke");
+  const revoke = box.querySelector("#tkRevoke");
   if (revoke) revoke.onclick = async () => {
     if (!confirm("Revoke your tablet key? Your tablet stops loading the release until you make a new key.")) return;
-    try { loadTabletKey(await api("/api/profile/tablet-key", { method: "DELETE" })); toast("Tablet key revoked."); } catch (e) { toast(e.message); }
+    try {
+      const data = await api("/api/profile/tablet-key", { method: "DELETE" });
+      if (active()) loadTabletKey(data);
+      toast("Tablet key revoked.");
+    } catch (e) { toast(e.message); }
   };
 }
