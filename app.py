@@ -58,6 +58,7 @@ import online  # noqa: E402  (VATSIM and IVAO feeds)
 import weather
 import shutil
 import economics
+import aircraft_fuel
 import fuel_market
 import fuel_pricing
 import fuel_admin
@@ -401,6 +402,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import programme_catalogue
         programme_catalogue.migrate(con)
         system_flights.migrate(con)
+        aircraft_fuel.migrate(con)
         fuel_market.migrate(con)
         import tablet
         tablet.migrate(con)
