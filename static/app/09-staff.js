@@ -216,6 +216,8 @@ async function loadStaff() {
       S.me.staff_observer = false; applyAuth();
       $("#staffRoot").innerHTML = '<div class="notice">Staff Observer access has ended.</div>';
     }
+    const loading = $("#staffOverviewLoading");
+    if (loading && !$("#view-staff").hidden) loading.textContent = e.message;
     toast(e.message);
   }
   finally { staffOverviewRequest = null; }

@@ -145,6 +145,7 @@ function dossierHeader(m) {
 }
 function renderDossier() {
   const m = S.selected, d = $("#dossier");
+  S.bkMap = removeMap(S.bkMap);
   $("#missionBrowse").hidden = !!m;
   d.hidden = !m;
   if (!m) { d.innerHTML = `<div class="d-body"><h2>Choose a mission</h2><p class="muted">Pick a waybill from the list to read the briefing, plan it in SimBrief and request it for your next flight.</p></div>`; return; }
@@ -167,14 +168,15 @@ function renderDossier() {
   <div class="dp-foot">${prev ? `<button type="button" class="btn ghost small" data-go="${prev[0]}">← ${prev[1]}</button>` : "<span></span>"}
     ${next && !(held && ix >= 0) ? `<button type="button" class="btn" data-go="${next[0]}">Next: ${next[1]} →</button>` : ""}</div>`;
   loadDossierEcon(m);
-  if (tab === "book") { loadDossierWx(m); fillZoneBrief(m); drawBookMap(m); }
-  else if (S.bkMap) { try { S.bkMap.remove(); } catch (_) {} S.bkMap = null; }
+  if (tab === "book") { loadDossierWx(m); fillZoneBrief(m); if (currentView("missions")()) drawBookMap(m); }
   if (tab === "load" && !held) loadLoadsheet(m);
   if (tab === "plan" && !held) {
     loadPlanHelper(m);
-    const key = lsKey(m);
-    ensureLoadsheet(m).then(() => { if (S.selected === m && lsKey(m) === key) { updateDossierTabStatus(m); planVsLoad(m); } }).catch(error => {
-      if (m.scheduled_demand && S.selected === m && lsKey(m) === key && $("#sbCargo")) $("#sbCargo").textContent = error.message;
+    const key = lsKey(m), pane = $("#dpPane"), current = currentView("missions");
+    const active = () => current() && pane.isConnected && lsKey(m) === key;
+    ensureLoadsheet(m).then(() => { if (active()) { updateDossierTabStatus(m); planVsLoad(m); } }).catch(error => {
+      const cargo = pane.querySelector("#sbCargo");
+      if (m.scheduled_demand && cargo && active()) cargo.textContent = error.message;
     });
   }
   const go = t => { if (tab === "book" && t !== "book") S.briefReviewed = true; S.dTab = t; renderDossier(); const top = $("#dossier").getBoundingClientRect().top; if (top < 0) $("#dossier").scrollIntoView({ behavior: "smooth", block: "start" }); $("#dpPane")?.focus({ preventScroll: true }); };
@@ -192,7 +194,9 @@ function renderDossier() {
   if (tab !== "plan") return;
   $("#sbPlan").onclick = e => {
     if (e.currentTarget.getAttribute("aria-disabled") === "true") { e.preventDefault(); return; }
-    S.planned = true; startDossierWatch(); setTimeout(renderDossier, 300);
+    S.planned = true; startDossierWatch();
+    const current = currentView("missions"), pane = $("#dpPane");
+    setTimeout(() => { if (current() && pane.isConnected) renderDossier(); }, 300);
   };
   if ($("#sbGen")) $("#sbGen").onclick = () => simbriefGenerate(m);
   wireCapBox(d);
@@ -281,10 +285,11 @@ async function ensureLoadsheet(m) {
 }
 async function loadLoadsheet(m) {
   const el = $("#lsPanel"); if (!el) return;
-  const key = lsKey(m);
+  const key = lsKey(m), current = currentView("missions");
+  const active = () => current() && el.isConnected && lsKey(m) === key;
   try {
     const ls = await ensureLoadsheet(m);
-    if ($("#lsPanel") !== el || lsKey(m) !== key) return;
+    if (!active()) return;
     if (S.cargoPending?.missionId === m.id) {
       S.cargoChange = cargoChangeMessage(S.cargoPending, ls);
       S.cargoPending = null;
@@ -298,6 +303,7 @@ async function loadLoadsheet(m) {
     wireCargoFolder(el, ls);
     wireLsTabs(el, ls);
   } catch (e) {
+    if (!active()) return;
     S.cargoPending = null;
     const pre = S.accountPreselected;
     if (pre?.missionId === m.id && String(S.cargoTransferIds?.[m.id] || []) === String(pre.ids)) {
@@ -618,9 +624,10 @@ function planVsLoad(m) {
     <small class="muted">${off ? "Your OFP's payload is different from the load sheet, so the release re-weighs the units to match SimBrief. If you didn't mean to change the load, generate the OFP again. " : "Payload matches, which is the line that counts. "}The other rows compare PAC's early estimate (its own empty weight and fuel rules) with your plan, so they'll rarely match exactly, and they don't need to: the release uses your OFP's fuel and weights. No need to change your SimBrief settings to chase them.</small></div>`;
 }
 async function loadDossierEcon(m) {
-  const el = $("#econPanel"), chip = $("#payChip");
+  const el = $("#econPanel"), chip = $("#payChip"), current = currentView("missions");
   if (!el && !chip) return;
-  const setChip = (v, t) => { const c = $("#payChip"); if (c) { c.querySelector("b").textContent = v; if (t) c.title = t; } };
+  const active = () => current() && (el || chip).isConnected;
+  const setChip = (v, t) => { if (chip) { chip.querySelector("b").textContent = v; if (t) chip.title = t; } };
   if (isTrainingMission(m)) { if (el) el.innerHTML = "<p>Company-funded training. Accepted reports earn standard flight pay and applicable skill or gear bonuses. There is no profit share, reward points or commercial cargo credit.</p>"; setChip("Training", "Company-funded: standard flight pay if accepted"); return; }
   const ac = m.charter ? m.aircraft[0] : S.aircraft, ofp = S.ofp && !S.ofpErrors?.length ? S.ofp : null;
   const loadKey = lsKey(m), seed = S.lsCache?.[loadKey]?.seed;
@@ -636,12 +643,13 @@ async function loadDossierEcon(m) {
     S.volCap ||= {};
     const had = JSON.stringify(S.volCap[vk] || null);
     if (e.volume_cap) S.volCap[vk] = e.volume_cap; else delete S.volCap[vk];
-    if (S.selected?.id !== m.id || lsKey(m) !== loadKey) return;
+    if (!active() || S.selected?.id !== m.id || lsKey(m) !== loadKey) return;
     if (had !== JSON.stringify(S.volCap[vk] || null)) {   // the payload that fits changed: refresh the note and the SimBrief link
       const vn = $("#volNote"); if (vn) vn.innerHTML = volNoteHtml(S.volCap[vk], m);
       refreshSimbriefLoad(m);
     }
     const me = S.me || await loadMe();
+    if (!active()) return;
     const hrs = (e.block_min || m.target_block_min || 60) / 60;
     let payLine = "", total = null;
     if (me && m.contract) {
@@ -655,13 +663,12 @@ async function loadDossierEcon(m) {
       payLine = `<div class="notice" style="border-color:#1f9d55;background:var(--ok-wash);margin-top:10px"><b>Your pay:</b> ${money(hrs * me.pay_rate, true)} (${hrs.toFixed(1)} h at $${me.pay_rate}/h)${m.ferry_bonus ? ` + ${money(m.ferry_bonus, true)} ferry bonus` : ""}. Ferry flights earn PAC nothing, but you're still paid.</div>`;
     }
     setChip(total == null ? "–" : money(total, true), "Before skill bonuses (up to $475). Details under PAC's economics on the Mission &amp; aircraft step.");
-    const box = $("#econPanel");
     const zq = zoneFor(m);
     if (zq && zq.level === "caution" && total != null) payLine = payLine.replace("</div>", ` <b>+ ${zq.pct}% hazard pay</b> for the caution area.</div>`);
     if (zq?.level === "restricted") setChip("$0 · not credited", "Restricted airspace: this flight is rejected automatically when filed, so it pays nothing.");
     else if (zq?.level === "caution" && total != null) setChip(money(total + hrs * (me?.pay_rate || 0) * zq.pct / 100, true), `Includes ${zq.pct}% hazard pay. Skill bonuses come on top.`);
-    if (box) box.innerHTML = payLine + econBox(e, `${S.fleet[ac]?.icao || ""} plan`, ofp ? "Based on your OFP" : "Based on typical fuel burn and the mission load");
-  } catch (err) { if ($("#econPanel")) $("#econPanel").innerHTML = `<span class="muted" style="font-size:13px">${esc(err.message)}</span>`; setChip("–"); }
+    if (el) el.innerHTML = payLine + econBox(e, `${S.fleet[ac]?.icao || ""} plan`, ofp ? "Based on your OFP" : "Based on typical fuel burn and the mission load");
+  } catch (err) { if (active()) { if (el) el.innerHTML = `<span class="muted" style="font-size:13px">${esc(err.message)}</span>`; setChip("–"); } }
 }
 function defaultAirframe(m, ac) {
   if(m.training)return m.training.reg||null;
@@ -711,13 +718,13 @@ const wxCard = (label, icao, w) => {
 };
 /* Flight planning helper: cruise level, fuel estimate, likely runways and an alternate */
 async function loadPlanHelper(m) {
-  const el = $("#planPanel"); if (!el) return;
+  const el = $("#planPanel"), current = currentView("missions"); if (!el) return;
   const ac = S.aircraft || m.aircraft[0], key = volumeFitKey(m, ac);
   S.planHelp ||= {};
   try {
     const h = S.planHelp[key] || await api("/api/plan/helper", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter ? S.charterSpec : undefined, aircraft: ac, airframe: S.airframe } });
     S.planHelp[key] = h;
-    if ($("#planPanel") !== el) return;
+    if (!current() || !el.isConnected) return;
     const f = h.fuel, rw = (label, r) => `<div class="ph-rwy"><span>${label} ${esc(r.icao)}</span><b>${r.runway ? "Rwy " + esc(r.runway) : "–"}</b>
         <small>${r.headwind_kt != null ? `${r.headwind_kt >= 0 ? r.headwind_kt + " kt headwind" : Math.abs(r.headwind_kt) + " kt TAILWIND"} · ${r.crosswind_kt} kt crosswind from the ${r.cross_from}${r.gust_kt ? ` · gusting ${r.gust_kt}` : ""}` : esc(r.note || "")}</small>
         ${r.wind ? `<small>Wind ${esc(r.wind)}</small>` : ""}</div>`;
@@ -734,19 +741,19 @@ async function loadPlanHelper(m) {
       <p class="muted" style="margin:0;font-size:12px">Estimates to plan with. SimBrief works out the real numbers from winds, weights and the route; runways follow the current wind${h.weather_ok ? "" : " (no live weather right now)"}, but ATC decides.</p></div>`;
     $("#usePlan").onchange = e => { S.usePlanHelp = e.target.checked; refreshSimbriefLoad(m); };
     refreshSimbriefLoad(m);
-  } catch (e) { el.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; }
+  } catch (e) { if (current() && el.isConnected) el.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; }
 }
 async function loadDossierWx(m) {
-  const el = $("#wxPanel"); if (!el) return;
+  const el = $("#wxPanel"), current = currentView("missions"); if (!el) return;
   const alt = S.ofp?.alternate?.icao || (S.booking?.mission?.id === m.id ? S.booking.ofp?.alternate?.icao : null);
   const ids = [m.origin.icao, m.destination.icao, alt].filter(Boolean);
   const key = ids.join(",");
   try {
     const w = (S.wxCache?.[key] && Date.now() - S.wxCache[key].t < 300000) ? S.wxCache[key].d : await api("/api/weather?taf=1&ids=" + key);
     (S.wxCache ||= {})[key] = { t: Date.now(), d: w };
-    if ($("#wxPanel") !== el) return;
+    if (!current() || !el.isConnected) return;
     el.innerHTML = wxCard("Departure", m.origin.icao, w[m.origin.icao]) + wxCard("Destination", m.destination.icao, w[m.destination.icao]) + (alt ? wxCard("Alternate", alt, w[alt]) : "");
-  } catch (e) { el.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; }
+  } catch (e) { if (current() && el.isConnected) el.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; }
 }
 /* Heritage aircraft: retired types a pilot may fly in place of the modern types they stand in for. The pilot books a
    real tail of the modern type (it gets the hours, wear and new position); the flight is planned, loaded and logged as

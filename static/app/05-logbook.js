@@ -1,10 +1,19 @@
 /* ---------------- Logbook ---------------- */
+let logbookRequest = 0;
 async function loadLogbook() {
+  const current = currentView("logbook"), request = ++logbookRequest;
+  const active = () => current() && request === logbookRequest;
+  if (!active()) return;
   if (!$("#manualPirepOpen")) { $("#lbNote").insertAdjacentHTML("beforebegin", '<button type="button" class="btn ghost" id="manualPirepOpen">Submit a manual PIREP</button>'); $("#manualPirepOpen").onclick=openManualReport; }
   const who = S.me?.staff && S.lbPilot && S.lbPilot !== S.me.id ? S.lbPilot : "";
-  const { pireps, totals: t } = await api("/api/logbook" + (who ? `?pilot=${encodeURIComponent(who)}` : ""));
+  let data;
+  try { data = await api("/api/logbook" + (who ? `?pilot=${encodeURIComponent(who)}` : "")); }
+  catch (e) { if (active()) toast(e.message); return; }
+  if (!active()) return;
+  const { pireps, totals: t } = data;
   if (S.me?.staff) {                     // staff can open any pilot's logbook
     if (!S.lbRoster) { try { S.lbRoster = (await api("/api/staff/overview")).roster || []; } catch (e) { S.lbRoster = []; } }
+    if (!active() || !S.me?.staff) return;
     const opts = S.lbRoster.map(p => `<option value="${esc(p.id)}" ${p.id === (who || S.me.id) ? "selected" : ""}>${esc(p.id)} · ${esc(p.name)}${p.id === S.me.id ? " (you)" : ""}</option>`).join("");
     if (opts && !$("#lbWho")) $("#lbNote").insertAdjacentHTML("beforebegin", `<div class="field" style="max-width:340px;margin:8px 0 0"><label for="lbWho">Pilot <span class="tag grey">Staff</span></label><select id="lbWho"></select></div>`);
     if ($("#lbWho")) { $("#lbWho").innerHTML = opts; $("#lbWho").onchange = e => { S.lbPilot = e.target.value; loadLogbook(); }; }
@@ -24,7 +33,25 @@ async function loadLogbook() {
     || `<tr><td colspan="12" class="empty">No flights logged yet. Fly a mission and file the PIREP to start your logbook.</td></tr>`;
   document.querySelectorAll("#lbBody tr[data-id]").forEach(tr => tr.onclick = () => openDetail(tr.dataset.id));
 }
-let detailMap;
+const detailDialog = $("#detailDlg");
+let detailMap, detailRequest;
+function clearDetailMap() {
+  detailMap = removeMap(detailMap);
+}
+function closeDetail() {
+  detailRequest = null;
+  clearDetailMap();
+  if (detailDialog.open) detailDialog.close();
+}
+function beginDetailRequest() {
+  const request = detailRequest = { fromDialog: detailDialog.open };
+  return () => detailRequest === request && (!request.fromDialog || detailDialog.open);
+}
+detailDialog.addEventListener("close", () => {
+  if (detailDialog.open) return;
+  clearDetailMap();
+  if (detailRequest?.fromDialog) detailRequest = null;
+});
 function tickCountdowns() {
   const now = Date.now() / 1000;
   document.querySelectorAll("[data-countdown]").forEach(el => {
@@ -56,8 +83,11 @@ function showReveal(u) {
 
 /* ================= Airframe pages ================= */
 async function openAirframe(reg, page = 1) {
+  const current = beginDetailRequest();
   try {
     const h = await api("/api/airframes/" + encodeURIComponent(reg) + "?page=" + page), a = h.airframe, ac = S.fleet[a.type] || {}, t = h.totals;
+    if (!current()) return;
+    clearDetailMap();
     $("#detailTitle").textContent = `${a.reg}${a.name ? ` “${a.name}”` : ""} · ${ac.name || a.type}`;
     $("#detailBody").innerHTML = `
       <div class="landing-wrap" style="grid-template-columns:minmax(220px,340px) minmax(0,1fr)">
@@ -100,13 +130,13 @@ async function openAirframe(reg, page = 1) {
       try {
         const r = await api("/api/staff/booking/release", { method: "POST", body: { reg: a.reg, requested_at: a.reservation?.requested_at ?? null } });
         toast(r.had_booking ? `${a.reg} freed. Cancelled ${esc(r.flight || "a flight")} (${esc(r.pilot || "")}).` : `${a.reg} is available again.`);
-        $("#detailDlg").close();
+        if (current()) closeDetail();
         try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }
         if (S.view === "fleet") show("fleet");
       } catch (e) { toast(e.message); relBtn.disabled = false; relBtn.textContent = "Cancel booking & free this aircraft"; }
     };
-    api(`/api/maintenance?reg=${encodeURIComponent(a.reg)}&all=1`).then(r => { const el = $("#afMx"); if (el) el.innerHTML = mxItems(r.items); }).catch(() => {});
-    if (detailMap) detailMap.remove();
+    const mx = $("#afMx");
+    api(`/api/maintenance?reg=${encodeURIComponent(a.reg)}&all=1`).then(r => { if (mx && current() && detailDialog.open) mx.innerHTML = mxItems(r.items); }).catch(() => {});
     if (!HAS_MAP) return;
     detailMap = makeBaseMap($("#detailMap"), { theme: "light", style: "light" }).map;
     const bounds = [];
@@ -116,17 +146,19 @@ async function openAirframe(reg, page = 1) {
     const here = AIRPORT_LL(a);
     if (bounds.length) detailMap.fitBounds(L.latLngBounds(bounds), { padding: [24, 24] }); else if (here) detailMap.setView(here, 5); else detailMap.setView([30, 0], 2);
     if (!h.airports[a.location] && here) L.circleMarker(here, { radius: 8, color: "#fff", weight: 2, fillColor: "#C80000", fillOpacity: 1 }).bindTooltip(a.location + " · here now", { permanent: true, direction: "top", className: "stn-tip" }).addTo(detailMap);
-    setTimeout(() => detailMap.invalidateSize(), 80);
-  } catch (e) { toast(e.message); }
+    resizeMapSoon(detailMap, 80, () => detailDialog.open);
+  } catch (e) { if (current()) toast(e.message); }
 }
 async function openSystemFlight(id, back) {
+  const current = beginDetailRequest();
   try {
     const f = await api("/api/system-flights/" + encodeURIComponent(id)), d = f.detail;
     const multi = d.leg_count > 1;
     const wallet = f.wallet_fee == null ? "" : multi && f.leg_sequence > 1
       ? "<small>Wallet charge included in the parent repositioning purchase.</small>"
       : `<small>${multi ? "Total purchase wallet fee" : "Wallet fee"} ${money(f.wallet_fee, multi)} · discount ${money(f.wallet_discount, multi)}</small>`;
-    if (detailMap) { detailMap.remove(); detailMap = null; }
+    if (!current()) return;
+    clearDetailMap();
     $("#detailTitle").textContent = `${f.flight_number} · Automatic ferry`;
     $("#detailBody").innerHTML = `
       ${back ? '<button class="btn ghost small" id="afBack" type="button">Back to history</button>' : ""}
@@ -147,7 +179,7 @@ async function openSystemFlight(id, back) {
       <p class="muted">Model version ${f.method_version}. Simulator telemetry and a flight score are unavailable for this operation.</p>`;
     if (!$("#detailDlg").open) $("#detailDlg").showModal();
     if (back) $("#afBack").onclick = back;
-  } catch (e) { toast(e.message); }
+  } catch (e) { if (current()) toast(e.message); }
 }
 
 const AIRPORT_LL = a => a.lat != null ? [a.lat, a.lon] : null;
@@ -211,15 +243,16 @@ async function staffMx(host = $("#staffBody")) {
 
 /* ================= My stats, records, airport collection and monthly recap ================= */
 async function loadStats() {
-  const version = ++cargoStatsVersion, pilot = S.me?.id;
-  if (S.cargoMap) { S.cargoMap.remove(); S.cargoMap = null; }
-  if (S.statsMap) { S.statsMap.remove(); S.statsMap = null; }
-  if (S.statsTab === 'passport' || S.statsTab === 'campaigns') return loadCargoPanel(version);
+  const version = ++cargoStatsVersion, pilot = S.me?.id, current = currentView("stats");
+  const active = () => current() && version === cargoStatsVersion && S.me?.id === pilot;
+  S.cargoMap = removeMap(S.cargoMap);
+  S.statsMap = removeMap(S.statsMap);
+  if (S.statsTab === 'passport' || S.statsTab === 'campaigns') return loadCargoPanel(version, current);
   const root = $("#statsRoot");
   root.innerHTML = `<div class="profile-bar"><h1>My stats</h1></div><p class="muted">Loading…</p>`;
   let s, r;
-  try { [s, r] = await Promise.all([api("/api/stats"), api("/api/recap")]); } catch (e) { root.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
-  if (version !== cargoStatsVersion || S.me?.id !== pilot) return;
+  try { [s, r] = await Promise.all([api("/api/stats"), api("/api/recap")]); } catch (e) { if (active()) root.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  if (!active()) return;
   S.statsData = s;
   const t = s.totals, c = s.collection, rec = s.records;
   const tile = (label, value, sub = "") => `<div><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
@@ -273,11 +306,10 @@ async function loadStats() {
       <select id="recapMonth" aria-label="Month">${(r.months.length ? r.months : [r.month]).map(m => `<option value="${m}" ${m === r.month ? "selected" : ""}>${new Date(m + "-01T00:00Z").toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}</option>`).join("")}</select></div>
     <div id="recapBody"></div>`;
   root.querySelectorAll("[data-pirep]").forEach(b => b.onclick = () => openDetail(+b.dataset.pirep));
-  $("#recapMonth").onchange = async e => { const month = e.target.value; try { const recap = await api(`/api/recap?month=${month}`); if (version === cargoStatsVersion && $('#recapMonth')?.value === month && S.me?.id === pilot) renderRecap(recap); } catch (err) { toast(err.message); } };
+  $("#recapMonth").onchange = async e => { const month = e.target.value; try { const recap = await api(`/api/recap?month=${month}`); if (active() && e.target.value === month) renderRecap(recap); } catch (err) { toast(err.message); } };
   renderRecap(r);
   loadGoals();
   if (HAS_MAP) {
-    if (S.statsMap) { S.statsMap.remove(); S.statsMap = null; }
     const base = makeBaseMap($("#statsMap"), { theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light" });
     const m = S.statsMap = base.map;
     // routes across the date line (Hong Kong to Anchorage, say) go over the Pacific, not the long way round
@@ -382,12 +414,13 @@ async function recapCanvas(r) {
 
 /* type ratings on the Career page */
 async function fillRatings() {
- const el=$('#ratingsGrid');if(!el)return;
- try{const [ratings,career]=await Promise.all([api('/api/ratings'),api('/api/va/career')]);S.ratings=ratings;S.career=career.career;S.checkrides=S.ratings.families.map(f=>f.mission).filter(Boolean);
- $('#ratingsText').textContent='Company-funded checkrides. Choose a dedicated training session or an available fleet aircraft. Both use the same passing standards.';
+ const el=$('#ratingsGrid'), text=$('#ratingsText'), current=currentView("career");if(!el||!text)return;
+ const active=()=>current()&&el.isConnected;
+ try{const [ratings,career]=await Promise.all([api('/api/ratings'),api('/api/va/career')]);if(!active())return;S.ratings=ratings;S.career=career.career;S.checkrides=S.ratings.families.map(f=>f.mission).filter(Boolean);
+ text.textContent='Company-funded checkrides. Choose a dedicated training session or an available fleet aircraft. Both use the same passing standards.';
  el.innerHTML=lineCheckrideCard(S.career?.checkride,S.career?.checkride_via)+S.ratings.families.map(typeRatingCard).join('');
  wireTrainingCourses(el);
- }catch(e){$('#ratingsText').textContent=e.message;el.innerHTML='<button class="btn" onclick="fillRatings()">Retry qualifications</button>';}
+ }catch(e){if(!active())return;text.textContent=e.message;el.innerHTML='<button class="btn" onclick="fillRatings()">Retry qualifications</button>';}
 }
 
 /* the airport collection on the Career page */
@@ -396,10 +429,13 @@ function collectionPanel() {
     <div class="coll-grid" id="collCareer"></div>`;
 }
 async function fillCollection() {
-  const el = $("#collCareer"); if (!el) return;
+  const el = $("#collCareer"), text = $("#collText"), current = currentView("career");
+  if (!el || !text) return;
   try {
-    const s = S.statsData || await api("/api/stats"); S.statsData = s; const c = s.collection;
-    $("#collText").textContent = `${c.airports} airports in ${c.countries} ${c.countries === 1 ? "country" : "countries"} on ${c.continents} ${c.continents === 1 ? "continent" : "continents"}.`;
+    const s = S.statsData || await api("/api/stats");
+    if (!current() || !el.isConnected) return;
+    S.statsData = s; const c = s.collection;
+    text.textContent = `${c.airports} airports in ${c.countries} ${c.countries === 1 ? "country" : "countries"} on ${c.continents} ${c.continents === 1 ? "continent" : "continents"}.`;
     const bar = (label, have, steps) => { const n = steps.find(x => x > have), prev = [...steps].reverse().find(x => x <= have) || 0;
       return `<div class="coll"><div class="row" style="justify-content:space-between"><b>${label}</b><span>${have}${n ? ` / ${n}` : " · all milestones"}</span></div>
         <div class="coll-bar"><i style="width:${n ? Math.round((have - prev) / (n - prev) * 100) : 100}%"></i></div></div>`; };
@@ -410,10 +446,22 @@ async function fillCollection() {
 /* ================= Station guides ================= */
 document.addEventListener("click", e => { const a = e.target.closest("[data-station]"); if (!a) return; e.preventDefault(); openStation(a.dataset.station); });
 function openStation(icao) { S.stationIcao = icao; show("stations"); }
+let stationRequest = 0;
+function closeStationMap() {
+  S.stMap = removeMap(S.stMap);
+  S.stLayer = null; S.stMarkers = {}; S.stEditing = false;
+}
 async function loadStations() {
   const root = $("#stationsRoot");
   if (S.stationIcao) return loadStation(S.stationIcao);
-  let list; try { list = S.stationList || (S.stationList = await api("/api/stations")); } catch (e) { root.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  closeStationMap();
+  const current = currentView("stations"), request = ++stationRequest;
+  const active = () => current() && request === stationRequest;
+  let list;
+  try { list = S.stationList || await api("/api/stations"); }
+  catch (e) { if (active()) root.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  if (!active()) return;
+  S.stationList = list;
   root.innerHTML = `<div class="profile-bar"><h1>Stations</h1><span class="muted">${list.length} airports in PAC's network. KCVG has a full station guide.</span></div>
     <input id="stSearch" class="st-search" placeholder="Search by ICAO, city or airport name" aria-label="Search stations">
     <div class="st-grid" id="stGrid"></div>`;
@@ -434,6 +482,7 @@ async function loadStations() {
 async function loadCargo() {
   const root = $("#cargoRoot");
   if (!root) return;
+  const current = currentView("cargo");
   S.cargoView = S.cargoView || "waiting";
   root.innerHTML = `<div class="profile-bar"><h1>Cargo inventory</h1><span class="muted">Every PAC shipment keeps its air waybill from first pickup to final delivery, across pilots and flights. <a href="#cargoguide" onclick="show('cargoguide');return false">How cargo works →</a></span></div>
     <div class="cgo-tabs" role="tablist" aria-label="Cargo inventory sections">
@@ -463,6 +512,7 @@ async function loadCargo() {
     </div>
     <p class="muted cargo-note">Movements are recorded when a PIREP is filed. Shippers and consignees are real companies chosen to fit the route; the shipments are fictional.</p>`;
   const station = $("#cargoStation"), search = $("#cargoSearch");
+  const active = () => current() && search.isConnected;
   const cargoTab = t => {
     S.cargoTab = t; try { localStorage.setItem("pac-cargo-tab", t); } catch (e) { /* private window */ }
     root.querySelectorAll("[data-cgo-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.cgoTab === t)));
@@ -478,12 +528,13 @@ async function loadCargo() {
     try { lastSeen = Number(localStorage.getItem(seenKey)) || 0; } catch (e) { /* private window */ }
     if (!Number.isFinite(lastSeen)) lastSeen = 0;
     const [stations, ov] = await Promise.all([api("/api/cargo/stations"), api("/api/cargo/overview" + (lastSeen ? `?since=${encodeURIComponent(lastSeen)}` : ""))]);
+    if (!active()) return;
     overview = ov;
     renderCargoActivity(ov, lastSeen);
     try { localStorage.setItem(seenKey, String(ov.activity_at)); } catch (e) { /* private window */ }
     station.innerHTML = `<option value="ALL">All stations</option>` + stations.map(x => `<option value="${esc(x.icao)}">${esc(x.icao)} · ${fmt(x.shipments)}</option>`).join("");
     if (stations.some(x => x.icao === S.cargoStation)) station.value = S.cargoStation;
-  } catch (e) { $("#cargoResults").textContent = e.message; return; }
+  } catch (e) { if (active()) $("#cargoResults").textContent = e.message; return; }
   if (S.cargoSearch) search.value = S.cargoSearch;
   const c = overview.counts;
   const views = [["waiting", "Waiting for onward flight", c.waiting, c.overdue ? `${c.overdue} over ${overview.overdue_hours} h` : "at PAC stations"],
@@ -566,6 +617,7 @@ async function loadCargo() {
   let requestNo = 0, searchTimer;
   const statusWord = { AT_STATION: "Waiting", HELD_AT_STATION: "Held (diversion)", BOOKED: "On a booked flight", DELIVERED: "Delivered", DELIVERED_LATE: "Delivered late", EXCEPTION: "Exception" };
   const refresh = async () => {
+    if (!active()) return;
     const request = ++requestNo;
     S.cargoStation = station.value; S.cargoSearch = search.value.trim();
     $("#cgoAllWrap").hidden = S.cargoView !== "delivered";
@@ -573,7 +625,7 @@ async function loadCargo() {
     $("#cargoResults").textContent = "Loading cargo…";
     try {
       const result = await api(`/api/cargo/shipments?${params}`);
-      if (request !== requestNo || $("#view-cargo").hidden) return;
+      if (request !== requestNo || !active()) return;
       const shown = result.shipments || [];
       $("#cargoResults").innerHTML = (result.total ? `${fmt(result.total)} shipment${result.total === 1 ? "" : "s"}${result.total > result.limit ? ` (showing the first ${result.limit})` : ""}` : "No shipments here right now.")
         + (dest ? ` going to <b>${esc(dest)}</b> · <button type="button" class="linkish" id="cgoClearDest">show all destinations</button>` : "");
@@ -595,7 +647,7 @@ async function loadCargo() {
         tr.onclick = e => { if (!e.target.closest("a")) toggle(); }; tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
       });
     } catch (e) {
-      if (request === requestNo) { $("#cargoResults").textContent = "Cargo inventory could not be loaded."; $("#cargoList").innerHTML = `<tr><td colspan="6"><p class="notice err">${esc(e.message)}</p></td></tr>`; }
+      if (request === requestNo && active()) { $("#cargoResults").textContent = "Cargo inventory could not be loaded."; $("#cargoList").innerHTML = `<tr><td colspan="6"><p class="notice err">${esc(e.message)}</p></td></tr>`; }
     }
   };
   $("#cgoStrip").onclick = e => { const b = e.target.closest("[data-cgo-view]"); if (!b) return; S.cargoView = b.dataset.cgoView; dest = ""; drawStrip(); refresh(); };
@@ -706,6 +758,7 @@ async function toggleCargoHistory(tr) {
 
 /* PAC's stands on the station map: emblems with the stand number; staff can drag them into place */
 function drawStands(m, d) {
+  const current = () => S.stMap === m && mapIsActive(m);
   const icon = x => L.divIcon({ className: "pac-stand-ic", iconSize: [36, 44], iconAnchor: [18, 22],
     html: `<div class="pac-stand${x.placed ? "" : " approx"}"><span class="pac-logo" aria-hidden="true"></span><b>${esc(x.stand)}</b></div>` });
   if (S.stLayer) S.stLayer.remove();
@@ -745,12 +798,12 @@ function drawStands(m, d) {
   $("#stPlaceCancel").onclick = () => { S.stEditing = false; loadStation(d.icao); };
   $("#stPlaceSave").onclick = async () => {
     const positions = Object.fromEntries(Object.entries(S.stMarkers).map(([n, mk]) => { const ll = mk.getLatLng(); return [n, [ll.lat, ll.lng]]; }));
-    try { await api(`/api/staff/stations/${d.icao}/stands`, { method: "POST", body: { positions } }); S.stEditing = false; toast("Stand positions saved."); loadStation(d.icao); }
+    try { await api(`/api/staff/stations/${d.icao}/stands`, { method: "POST", body: { positions } }); toast("Stand positions saved."); if (current()) loadStation(d.icao); }
     catch (e) { toast(e.message, 8000); }
   };
   $("#stPlaceReset").onclick = async () => {
     if (!confirm("Put the stands back in the approximate row?")) return;
-    try { await api(`/api/staff/stations/${d.icao}/stands`, { method: "POST", body: { reset: true } }); loadStation(d.icao); } catch (e) { toast(e.message); }
+    try { await api(`/api/staff/stations/${d.icao}/stands`, { method: "POST", body: { reset: true } }); if (current()) loadStation(d.icao); } catch (e) { toast(e.message); }
   };
 }
 /* Describe where PAC's stands are, from their positions on the map: rows (north to south) and order along each row */
@@ -828,9 +881,13 @@ function standLayout(sm) {
   return { sentence, describe };
 }
 async function loadStation(icao) {
-  const root = $("#stationsRoot");
+  const root = $("#stationsRoot"), current = currentView("stations"), request = ++stationRequest;
+  const active = () => current() && request === stationRequest;
+  closeStationMap();
   root.innerHTML = `<p class="muted">Loading ${esc(icao)}…</p>`;
-  let d; try { d = await api(`/api/stations/${encodeURIComponent(icao)}`); } catch (e) { root.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  let d; try { d = await api(`/api/stations/${encodeURIComponent(icao)}`); }
+  catch (e) { if (active()) root.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  if (!active()) return;
   const g = d.guide, st = d.stats, lay = standLayout(d.stand_map);
   const fill = t => lay ? String(t).replace("{stand_layout}", lay.sentence) : String(t).replace("{stand_layout}", "");
   const withWhere = sct => !sct.stand_where || !lay ? sct.table
@@ -874,7 +931,6 @@ async function loadStation(icao) {
   root.querySelectorAll("[data-pirep]").forEach(a => a.onclick = e => { e.preventDefault(); openDetail(+a.dataset.pirep); });
   // satellite map with the runways drawn on
   if (HAS_MAP && d.runways.length) {
-    if (S.stMap) { S.stMap.remove(); S.stMap = null; }
     const m = S.stMap = L.map("stMap", { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
     MAP_STYLES.satellite.layers.forEach(([u, z], i) => L.tileLayer(u, { maxNativeZoom: z, maxZoom: 19, attribution: i ? "" : MAP_STYLES.satellite.attr }).addTo(m));
     const pts = [];
@@ -888,12 +944,14 @@ async function loadStation(icao) {
     if (d.stand_map) drawStands(m, d);
   } else if (!HAS_MAP) $("#stMap").innerHTML = `<p class="muted" style="padding:20px">The map needs an internet connection.</p>`;
   // live weather
+  const wx = root.querySelector("#stWx");
   try {
     const w = (await api(`/api/weather?taf=1&ids=${encodeURIComponent(d.icao)}`))[d.icao] || {};
-    $("#stWx").classList.remove("muted");
-    $("#stWx").innerHTML = `<div class="mono">${esc(w.metar?.raw || "No METAR available")}</div>${w.metar?.summary ? `<p>${esc(w.metar.summary)}</p>` : ""}
+    if (!active()) return;
+    wx.classList.remove("muted");
+    wx.innerHTML = `<div class="mono">${esc(w.metar?.raw || "No METAR available")}</div>${w.metar?.summary ? `<p>${esc(w.metar.summary)}</p>` : ""}
       ${w.taf?.lines?.length ? `<div class="mono st-taf">${w.taf.lines.map(esc).join("<br>")}</div>` : ""}`;
-  } catch (e) { $("#stWx").textContent = "Weather isn't available right now."; }
+  } catch (e) { if (active()) wx.textContent = "Weather isn't available right now."; }
 }
 
 /* ================= Downloads center ================= */

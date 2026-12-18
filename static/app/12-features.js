@@ -732,7 +732,7 @@ function manualReportDetail(p){
  const m=p.detail.manual;
  $('#detailTitle').textContent=`Manual report · ${p.flight_number}`;
  $('#detailBody').innerHTML=`<p><b>${esc(p.review_status)}</b> · ${esc(p.dep)} → ${esc(p.arr)} · ${esc(p.airframe)} · ${hm(p.block_min)}</p><p>Departure: ${new Date(m.departed*1000).toUTCString()}</p><h3>Why ACARS was not used</h3><p style="white-space:pre-wrap">${esc(m.reason)}</p><h3>Supporting information</h3><p style="white-space:pre-wrap">${esc(m.evidence_note||'No supporting information supplied.')}</p>${m.has_screenshot?`<a href="/api/manual-pireps/${Number(p.id)}/evidence" target="_blank" rel="noopener">Open supporting screenshot</a>`:''}<p>Staff note: ${esc(p.review_note||'Awaiting review')}</p><p>Manual reports have no ACARS score, landing measurements, performance bonuses or checkride credit. Approval awards block hours and basic flight pay.${m.completed ? ` Staff also completed the flight: ${m.completed.cargo ? `${m.completed.cargo} shipment${m.completed.cargo === 1 ? "" : "s"} delivered, ` : ""}${m.completed.aircraft_moved ? "aircraft moved, " : ""}${m.completed.booking_closed ? "booking closed" : "no matching booking"}.` : " When they approve it, staff can also deliver the booked cargo and move the aircraft."}</p>`;
- $('#detailDlg').showModal();
+ if (!detailDialog.open) detailDialog.showModal();
 }
 function openManualReport(){
  let dlg=$('#manualPirepDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='manualPirepDlg';dlg.style.cssText='width:min(640px,94vw);max-height:90vh;overflow:auto;padding:24px';document.body.append(dlg);}
@@ -1046,18 +1046,19 @@ function pacParkedInit() {
   document.getElementById('pmFit').onclick=()=>liveFit(live.parkedPoints||[]);
 }
 async function pacParkedRefresh(force=false) {
-  const live=S.live;if(!live || live.parkedBusy)return;
+  const live=S.live, current=currentView("live");
+  if(!live || !current() || live.parkedBusy===viewVisit)return;
   pacParkedInit();
   if(!force && live.parkedAt && Date.now()-live.parkedAt<30000){pacParkedRender();return;}
-  live.parkedBusy=true;
+  const visit=viewVisit;live.parkedBusy=visit;
   try {
-    const frames=await api('/api/airframes');if(S.live!==live)return;
+    const frames=await api('/api/airframes');if(!current())return;
     live.parkedFrames=frames;S.airframes=frames;
     const codes=[...new Set(frames.map(a=>a.location).filter(Boolean))];
-    for(let i=0;i<codes.length;i+=3){await Promise.all(codes.slice(i,i+3).map(async code=>{if(live.airportCache[code])return;try{const a=await api('/api/stations/'+encodeURIComponent(code));if(Number.isFinite(a.lat)&&Number.isFinite(a.lon))live.airportCache[code]=a;}catch(e){/* listed below with coordinates unavailable */}}));}
-    live.parkedAt=Date.now();live.parkedError='';pacParkedRender();
-  }catch(e){live.parkedError='Fleet refresh failed. Displayed positions may be out of date.';pacParkedRender();}
-  finally{live.parkedBusy=false;}
+    for(let i=0;i<codes.length&&current();i+=3){await Promise.all(codes.slice(i,i+3).map(async code=>{if(live.airportCache[code])return;try{const a=await api('/api/stations/'+encodeURIComponent(code));if(current()&&Number.isFinite(a.lat)&&Number.isFinite(a.lon))live.airportCache[code]=a;}catch(e){/* listed below with coordinates unavailable */}}));}
+    if(current()){live.parkedAt=Date.now();live.parkedError='';pacParkedRender();}
+  }catch(e){if(current()){live.parkedError='Fleet refresh failed. Displayed positions may be out of date.';pacParkedRender();}}
+  finally{if(live.parkedBusy===visit)live.parkedBusy=null;}
 }
 function pacParkedGroups(frames,flights,type,qualified,available) {
   const active=new Set((flights||[]).map(f=>f.reg).filter(Boolean));const groups={};
@@ -1264,16 +1265,17 @@ function gfArc(a, b, n = 64) {
   });
 }
 async function loadGroupFlight() {
-  const root = $("#groupFlightRoot");
+  const root = $("#groupFlightRoot"), current = currentView("groupflight");
   if (!root.innerHTML) root.innerHTML = `<p class="muted" role="status">Loading the group flight…</p>`;
   let d;
-  try { d = await api("/api/public/group-flight"); } catch (e) { root.innerHTML = `<p class="notice err">${esc(e.message)}</p>`; return; }
+  try { d = await api("/api/public/group-flight"); } catch (e) { if (current()) root.innerHTML = `<p class="notice err">${esc(e.message)}</p>`; return; }
+  if (!current()) return;
   S.groupFlight = d;
   renderGroupFlight(d);
 }
 function renderGroupFlight(d) {
-  const root = $("#groupFlightRoot");
-  if (S.gfMap) { try { S.gfMap.remove(); } catch (e) { /* already gone */ } S.gfMap = null; }
+  const root = $("#groupFlightRoot"), current = currentView("groupflight");
+  S.gfMap = removeMap(S.gfMap);
   if (!d.enabled) {
     root.innerHTML = `<div class="profile-bar"><h1>Weekly group flight</h1></div><p class="muted">There's no group flight scheduled right now.</p>${d.staff ? gfStaffPanel(d) : ""}`;
     gfBindStaff(d); return;
@@ -1323,15 +1325,15 @@ function renderGroupFlight(d) {
     [[e.dep, "dep"], [e.arr, "arr"]].forEach(([a, k]) => L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "gf-pin " + k, html: `<span>${esc(a.icao)}</span>`, iconSize: [60, 24], iconAnchor: [30, 12] }) }).addTo(base.map));
     base.map.fitBounds(arc, { padding: [40, 40], maxZoom: 6 });
     S.gfMap = base.map;
-    setTimeout(() => S.gfMap?.invalidateSize(), 60);
+    resizeMapSoon(S.gfMap, 60, current);
   }
   clearInterval(S.gfTimer);
   S.gfTimer = setInterval(() => { const c = $("#gfCount"); if (!c || $("#view-groupflight").hidden) { clearInterval(S.gfTimer); return; } c.textContent = gfCountdown(e.start); }, 30000);
   const on = (id, fn) => { const b = $("#" + id); if (b) b.onclick = fn; };
   on("gfApply", () => { show("home"); setTimeout(() => $("#apply")?.scrollIntoView({ behavior: "smooth" }), 400); });
   on("gfSignin", () => openSignIn(null, "groupflight"));
-  on("gfJoin", async () => { try { renderGroupFlight(await api("/api/group-flight/join", { method: "POST", body: { aircraft: $("#gfAc")?.value || "" } })); toast("You're on the list."); } catch (err) { toast(err.message); } });
-  on("gfLeave", async () => { try { renderGroupFlight(await api("/api/group-flight/leave", { method: "POST", body: {} })); toast("Off the list."); } catch (err) { toast(err.message); } });
+  on("gfJoin", async () => { try { const data = await api("/api/group-flight/join", { method: "POST", body: { aircraft: $("#gfAc")?.value || "" } }); if (current()) renderGroupFlight(data); toast("You're on the list."); } catch (err) { toast(err.message); } });
+  on("gfLeave", async () => { try { const data = await api("/api/group-flight/leave", { method: "POST", body: {} }); if (current()) renderGroupFlight(data); toast("Off the list."); } catch (err) { toast(err.message); } });
   on("gfTravel", () => openJumpseat(e.dep.icao));
   on("gfShare", () => navigator.clipboard.writeText(location.origin + "/#groupflight").then(() => toast("Link copied."), () => toast(location.origin + "/#groupflight")));
   on("gfBook", () => gfBook(e));
@@ -1377,7 +1379,8 @@ function gfStaffPanel(d) {
 function gfBindStaff(d) {
   if (!d.staff) return;
   const det = $(".gf-staff"); if (det) det.ontoggle = () => S.gfStaffOpen = det.open;
-  const send = async body => { try { renderGroupFlight(await api("/api/staff/group-flight", { method: "POST", body })); toast("Saved."); } catch (err) { toast(err.message); } };
+  const current = currentView("groupflight");
+  const send = async body => { try { const data = await api("/api/staff/group-flight", { method: "POST", body }); if (current()) renderGroupFlight(data); toast("Saved."); } catch (err) { toast(err.message); } };
   const cfg = $("#gfCfg");
   if (cfg) cfg.onsubmit = ev => { ev.preventDefault(); const f = new FormData(cfg); send({ config: { enabled: cfg.enabled.checked, weekday: Number(f.get("weekday")), time: f.get("time"), network: f.get("network"), voice: f.get("voice"), briefing: f.get("briefing") } }); };
   const ov = $("#gfOv");
@@ -1449,11 +1452,12 @@ async function setLiveView(v) {
   live.view = v; setLiveViewPref(v);
   document.querySelectorAll("[data-liveview]").forEach(b => b.setAttribute("aria-pressed", b.dataset.liveview === v));
   $("#liveMap").hidden = v === "globe"; $("#liveGlobe").hidden = v !== "globe";
-  if (v === "flat") { setTimeout(() => live.base.map.invalidateSize(), 30); return; }
+  const current = currentView("live"), showMode = () => current() && live.view === v;
+  if (v === "flat") { resizeMapSoon(live.base.map, 30, showMode); return; }
   if (!live.globe) {
     $("#liveGlobe").innerHTML = `<p class="globe-loading">Loading the globe…</p>`;
-    try { await loadGlobeLib(); } catch (e) { $("#liveGlobe").innerHTML = `<p class="globe-loading">${esc(e.message)}</p>`; return; }
-    if (S.live !== live) return;
+    try { await loadGlobeLib(); } catch (e) { if (showMode()) $("#liveGlobe").innerHTML = `<p class="globe-loading">${esc(e.message)}</p>`; return; }
+    if (!showMode() || live.globe) return;
     $("#liveGlobe").innerHTML = "";
     const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
     let map;
@@ -1494,7 +1498,7 @@ async function setLiveView(v) {
       dayNightSync();
     });
   } else {
-    setTimeout(() => live.globe.map.resize(), 30);
+    setTimeout(() => { if (showMode()) live.globe.map.resize(); }, 30);
     globeSync();
   }
 }

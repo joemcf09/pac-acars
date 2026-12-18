@@ -39,6 +39,12 @@ function toast(msg, ms = 5200) { const t = $("#toast"); t.textContent = msg; t.h
 
 /* ---------------- navigation ---------------- */
 const PUBLIC_VIEWS = ["home", "network", "track", "fleet", "handbook", "cargoguide", "gallery", "privacy", "piracy", "roster"];   // "live" joins when staff make the live map public
+let viewVisit = 0;
+function currentView(view) {
+  const visit = viewVisit;
+  const root = $("#view-" + view);
+  return () => visit === viewVisit && root && !root.hidden;
+}
 function show(view) {
   if (view === "reports" && location.hash !== "#reports") captureReportContext();
   if (/^career\/(overview|qualifications|wallet|activities|awards)$/.test(view)) {
@@ -60,11 +66,34 @@ function show(view) {
   closeNavigation();
   document.querySelectorAll('#mainNav .nav-group').forEach(g => g.querySelector('.nav-disclosure').classList.toggle('nav-current', !!g.querySelector('[data-view="' + view + '"]')));
   closeStaffHoppie();
+  viewVisit++;
+  closeDetail();
+  clearTimeout(S.pollTimer);
+  clearTimeout(S._nt);
+  if (view !== "missions") {
+    stopDossierWatch();
+    S.bkMap = removeMap(S.bkMap);
+  }
+  if (view !== "stations") closeStationMap();
+  if (view !== "pilots") S.pilotMap = removeMap(S.pilotMap);
+  if (view !== "home" && S.homeMap) closeHomeMap();
+  if (view !== "stats") {
+    S.statsMap = removeMap(S.statsMap);
+    S.cargoMap = removeMap(S.cargoMap);
+  }
+  if (view !== "groupflight") S.gfMap = removeMap(S.gfMap);
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "view-" + view);
   if (view === "network" || view === "track") {   // the public pages, shown inside the site so the menu stays
     const f = document.getElementById(view + "Frame"); if (f && !f.src) f.src = "/" + view + "?embed=1";
   }
-  if (view === "acars") { renderAcars(); poll(); setTimeout(() => S.map && S.map.invalidateSize(), 50); }
+  if (view === "acars") {
+    const map = S.map;
+    renderAcars(); poll();
+    if (S.map) {
+      resizeMapSoon(S.map, 50, currentView("acars"));
+      if (map === S.map) { refreshTraffic(); refreshRadar(); }
+    }
+  }
   if (view === "logbook") loadLogbook();
   if (view === "profile") loadProfile();
   if (view === "fleet") loadFleet();
@@ -88,7 +117,11 @@ function show(view) {
   if (view === "privacy") renderPrivacy();
   if (view === "piracy") renderPiracy();
   if (view === "roster") loadRoster();
-  if (view === "staff") loadStaff();
+  if (view === "staff") {
+    // The overview rebuilds the tab. Don't leave the previous visit's form editable while it loads.
+    $("#staffRoot").innerHTML = '<p class="muted" role="status" id="staffOverviewLoading">Loading staff overview…</p>';
+    loadStaff();
+  }
   if (view === "hoppie") staffHoppieCenter($("#hoppieRoot"));
   if (view === "liverylib") loadLiveryLib();
   if (view === "creative") loadCreative();
@@ -102,7 +135,7 @@ function show(view) {
   if (view === "crewplans") loadCrewPlans();
   if (view === "groupflight") loadGroupFlight();
   scrollTo({ top: 0 });
-  if (view === "missions") { renderPilotStrip(); renderMissions(); refreshCore().then(() => { if (!$("#view-missions").hidden) renderMissions(); }); }
+  if (view === "missions") { const current = currentView("missions"); renderPilotStrip(); renderMissions(); refreshCore().then(() => { if (current()) renderMissions(); }); }
   location.hash = view === "career" ? "career/" + (S.careerSection || "overview") : view === "pilots" && S.pilotOpen ? "pilots/" + S.pilotOpen : view;
   usageView(view);
 }
@@ -162,7 +195,7 @@ addEventListener("hashchange", () => {
     else show(v);
     return;
   }
-  const cur = document.querySelector("nav button[aria-current='true']")?.dataset.view;
+  const cur = $(".view:not([hidden])")?.id.slice("view-".length);
   if (v && v !== cur && document.getElementById("view-" + v)) show(v);
 });
 
