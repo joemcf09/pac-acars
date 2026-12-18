@@ -350,6 +350,11 @@ async function afterShop() {
   try { const r = await api("/api/profile"); S.profile = r.profile; renderPilot(); } catch (e) { /* not fatal */ }
   renderShop();
 }
+function ferryWithdrawalNotice(q) {
+  const mission = q.withdrawn_mission;
+  return mission ? `Completing this ferry to ${q.to} will withdraw Bring It Home mission ${mission.id} (${mission.from} → ${mission.to}) from the mission board.` : "";
+}
+
 // Multi-leg quotes can be longer than a browser confirmation box, especially on phones.
 function reviewFerryItinerary(q) {
   const policy = q.technical_stop_policy;
@@ -383,8 +388,9 @@ function reviewFerryItinerary(q) {
     ${q.use_pass ? `<p>One ferry pass will be used to save ${money(q.savings,true)} (25%).</p>` : ""}
     <div class="ferry-total"><b>Final wallet charge</b><b>${money(q.cost,true)}</b></div>
     <p>The aircraft moves immediately after confirmation.</p>
+    ${q.withdrawn_mission ? `<p class="ferry-alert">${esc(ferryWithdrawalNotice(q))}</p>` : ""}
     <form method="dialog"><button class="btn ghost" value="cancel" autofocus>Cancel</button>
-      <button class="btn" value="confirm">Confirm ferry</button></form>`;
+      <button class="btn" value="confirm">${q.withdrawn_mission ? "Confirm ferry and withdraw mission" : "Confirm ferry"}</button></form>`;
   document.body.append(dlg);
   return new Promise(resolve => {
     dlg.onclose = () => { dlg.remove(); resolve(dlg.returnValue === "confirm"); };
@@ -402,10 +408,13 @@ async function confirmReposition(preselect, after, destination) {
   try {
     const q = await api("/api/shop/reposition/quote", { method: "POST", body: { reg: pick.trim().toUpperCase(), destination } });
     const estimate = q.estimate;
+    const withdrawal = q.withdrawn_mission ? `\n\n${ferryWithdrawalNotice(q)} Choose OK to accept withdrawal and purchase the ferry.` : "";
     if (q.legs) {
       if (!await reviewFerryItinerary(q)) return;
-    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.`)) return;
-    const r = await api("/api/shop/reposition", { method: "POST", body: { reg: q.reg, quote: q.token } });
+    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.${withdrawal}`)) return;
+    const r = await api("/api/shop/reposition", { method: "POST", body: {
+      reg: q.reg, quote: q.token, withdraw_mission: q.withdrawn_mission?.id
+    } });
     toast(`${r.legs ? r.operation_id : r.flight_number} recorded. ${r.reg} is at ${r.to} (${r.arrival_status}). ${money(r.cost)} spent.`);
     try { S.airframes = await api("/api/airframes"); } catch (e) { /* keep */ }
     await loadMe();

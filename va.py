@@ -16,6 +16,7 @@ import math
 import re
 import time
 from threading import Lock
+from uuid import uuid4
 import training
 
 from contextlib import closing
@@ -910,9 +911,16 @@ def _day_end():
 
 
 def _next_job_id(con, used):
+    now = time.time()
     for n in programmes.JOB_NUMBERS:
         jid = f"PAC{n}"
-        if jid not in used and not programmes.is_reserved(con, jid) and not con.execute("SELECT 1 FROM jobs WHERE id=? AND status IN ('open','booked')", (jid,)).fetchone():
+        # Keep a withdrawn recovery job's number reserved through its original offer window.
+        if jid in used or programmes.is_reserved(con, jid):
+            continue
+        if not con.execute(
+                """SELECT 1 FROM jobs WHERE id=? AND (status IN ('open','booked')
+                   OR (status='expired' AND json_valid(data) AND json_type(data,'$.bring_home')='true'
+                       AND json_extract(data,'$.expires') > ?))""", (jid, now)).fetchone():
             used.add(jid)
             return jid
     return None
@@ -1051,6 +1059,7 @@ def _bring_home_jobs(con, used, new=()):
         far = nm > (ac.get("range_nm") or 9e9) * 0.95
         jobs.append({"id": _next_job_id(con, used), "title": f"Bring {fr['reg']} home: {o['icao']} to {d.get('city') or dest}",
                      "category": "Ferry", "priority": "High", "job": True, "job_kind": "ferry", "bring_home": True,
+                     "bring_home_instance": uuid4().hex,
                      "origin": o, "destination": d, "aircraft": [fr["type"]], "suggested_airframe": fr["reg"], "fixed_airframe": fr["reg"],
                      "cargo": "Ferry flight (no cargo)", "payload_lbs": 0, "distance_nm": round(nm),
                      "target_block_min": round(45 + nm / (ac.get("cruise_ktas") or 450) * 60 * 1.05), "expires": _day_end(),

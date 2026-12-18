@@ -223,7 +223,7 @@ function render(d) {
         <td>${(x.shc || []).map(c => `<span class="shc">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(x.pcs)}</td><td class="num">${fmt(x.lb)}</td></tr>`).join("")}
     </tbody></table>` : ""}
     ${d.dg.length ? `<p class="brief" style="margin-top:4mm;border-color:var(--red)"><b>Dangerous goods on board.</b> See the NOTOC on the next page before departure.</p>` : `<p class="brief" style="margin-top:4mm">No dangerous goods on board.</p>`}`}
-    <div class="sig"><div><span class="hand">R. Okafor</span>Loading supervisor · ${esc(d.origin.icao)}</div><div><span class="hand"></span>Pilot in command · load accepted</div></div>
+    <div class="sig"><div><span class="hand">${esc(d.staff?.loading_supervisor ? d.staff.loading_supervisor.replace(/\b(\w)(\w*)/g, (m, a, b) => a + b.toLowerCase()) : "R. Okafor")}</span>Loading supervisor · ${esc(d.origin.icao)}</div><div><span class="hand"></span>Pilot in command · load accepted</div></div>
     ${foot(2)}</section>`;
 
   if (d.dg.length) {
@@ -236,10 +236,10 @@ function render(d) {
       </tbody></table>
       <h2>Other special loads</h2>
       <table><thead><tr><th>Pos</th><th>Contents</th><th>SHC</th><th class="num">Weight lb</th></tr></thead><tbody>
-        ${d.positions.filter(p => !p.dg && p.shc.some(c => !["GEN", "COU", "MAL", "ECC"].includes(c))).slice(0, 10).map(p => `<tr><td class="mono"><b>${esc(p.pos)}</b></td><td>${esc(p.contents)}</td><td>${p.shc.map(c => `<span class="shc">${esc(c)}</span>`).join("")}</td><td class="num">${fmt(p.weight_lbs)}</td></tr>`).join("") || `<tr><td colspan="4">None</td></tr>`}
+        ${(d.notoc?.other || []).map(x => `<tr><td class="mono"><b>${esc(x.pos)}</b></td><td>${esc(x.contents)}</td><td>${x.shc.map(c => `<span class="shc">${esc(c)}</span>`).join("")}</td><td class="num">${x.transfer ? "in unit" : fmt((d.positions.find(p => p.pos === x.pos) || {}).weight_lbs || 0)}</td></tr>`).join("") || `<tr><td colspan="4">None</td></tr>`}
       </tbody></table>
       <p class="brief" style="margin-top:5mm;border-color:var(--red)">There is no evidence that any damaged or leaking packages containing dangerous goods have been loaded on this aircraft. In an emergency, inform ATC of the dangerous goods on board and their positions.</p>
-      <div class="sig"><div><span class="hand">R. Okafor</span>Loading supervisor · ${esc(d.origin.icao)}</div><div><span class="hand"></span>Pilot in command · NOTOC received</div></div>
+      <div class="sig"><div><span class="hand">${esc(d.staff?.loading_supervisor ? d.staff.loading_supervisor.replace(/\b(\w)(\w*)/g, (m, a, b) => a + b.toLowerCase()) : "R. Okafor")}</span>Loading supervisor · ${esc(d.origin.icao)}</div><div><span class="hand"></span>Pilot in command · NOTOC received</div></div>
       ${foot(3)}</section>`;
   }
   $("#doc").innerHTML = html;

@@ -48,8 +48,7 @@ def register(app, C):
         rec = s.get("recorder")
         remote_seen = s.get("remote_seen") or 0
         remote_live = bool(s.get("remote") and time.time() - remote_seen < 60)
-        cp = C["load_json"](C["CHECKPOINT_PATH"], None) if booking else None
-        checkpoint = cp if cp and cp.get("requested_at") == booking.get("requested_at") else None
+        checkpoint = C["checkpoint_meta"](booking, pid=pid)
         saved_path = C["DATA"] / "flights" / f"{pid}.pkl"
         signed = bool(booking and C["releases"].valid_signature(booking))
         sign_required = bool(booking and C["signature_required"](booking))
@@ -76,15 +75,16 @@ def register(app, C):
     @app.get("/api/staff/flight-ops")
     def staff_flight_ops_list():
         with C["db"]() as con:
-            bookings = con.execute("""SELECT b.pilot_id, b.data, p.name FROM bookings b
-                LEFT JOIN pilots p ON p.id=b.pilot_id ORDER BY b.requested_at DESC""").fetchall()
+            bookings = con.execute("""SELECT b.pilot_id, b.data, p.name, c.data AS checkpoint FROM bookings b
+                LEFT JOIN pilots p ON p.id=b.pilot_id
+                LEFT JOIN acars_checkpoints c ON c.pilot_id=b.pilot_id AND c.booking_at=b.requested_at
+                ORDER BY b.requested_at DESC""").fetchall()
             incidents = con.execute("""SELECT i.id,i.created_at,i.created_by,i.pilot_id,p.name AS pilot,
                 i.flight,i.kind,i.summary,i.evidence_note,i.evidence_mime,i.status,
                 i.goodwill_amount,i.goodwill_at,i.goodwill_by,i.goodwill_note,
                 i.closed_at,i.closed_by,i.resolution FROM flight_incidents i
                 LEFT JOIN pilots p ON p.id=i.pilot_id ORDER BY (i.status='Open') DESC,i.created_at DESC LIMIT 100""").fetchall()
             actions = con.execute("""SELECT * FROM flight_interventions ORDER BY at DESC LIMIT 30""").fetchall()
-        cp = C["load_json"](C["CHECKPOINT_PATH"], None)
         flights = []
         for row in bookings:
             b = json.loads(row["data"])
@@ -93,7 +93,7 @@ def register(app, C):
             rec = s.get("recorder")
             remote = s.get("remote") or {}
             status = s.get("remote_status") or {}
-            checkpoint = cp if cp and cp.get("requested_at") == b.get("requested_at") else None
+            checkpoint = json.loads(row["checkpoint"]) if row["checkpoint"] is not None else None
             m = b.get("mission") or {}
             flights.append({"pilot_id": pid, "pilot": row["name"] or pid,
                 "booking_key": b.get("requested_at"), "flight": b.get("flight_number"),
@@ -129,9 +129,8 @@ def register(app, C):
             return jsonify(error="This booking changed. Refresh the desk before intervening."), 409
         s.update(recorder=None, remote=None, remote_status=None, remote_seen=0)
         C["clear_flight_state"](pid)
-        cp = C["load_json"](C["CHECKPOINT_PATH"], None)
-        if cp and cp.get("requested_at") == booking.get("requested_at"):
-            C["clear_checkpoint"]()
+        if action == "clear_draft":
+            C["clear_booking_checkpoint"](booking, pid=pid)
         with C["db"]() as con:
             con.execute("INSERT INTO flight_interventions (at,actor,pilot_id,flight,action,reason) VALUES (?,?,?,?,?,?)",
                 (time.time(), C["va"].current_pilot_id(), pid, booking.get("flight_number"), action, reason))
