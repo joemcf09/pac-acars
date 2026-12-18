@@ -18,6 +18,10 @@ expect.set_options(timeout=15_000)
 
 
 def seed(app):
+    # Keep the real map and endpoint code, with only enough routes to exercise it.
+    routes = list(app.ROUTES.items())
+    app.ROUTES.clear()
+    app.ROUTES.update([(key, route) for key, route in routes if route["origin"]["icao"] == "KCVG"][:32])
     now = time.time()
     mission = next(m for m in app.MISSIONS.values() if m["origin"]["icao"] == "KCVG" and m["category"] != "Checkride")
     app.save_booking({"mission": mission, "aircraft": mission["aircraft"][0], "ofp": None,
@@ -56,6 +60,9 @@ def booking_maps(page):
     go(page, "missions")
     page.locator('[data-board="network"]').click()
     expect(page.locator("#netMap .leaflet-control-zoom")).to_be_visible()
+    # Replace and close a preview in the same task, before its initial fit runs.
+    page.evaluate("() => { selectMission(S.booking.mission.id); renderDossier(); backToFlights(); }")
+    expect(page.locator("#bkMap")).to_have_count(0)
     for _ in range(3):
         open_preview(page)
         page.evaluate("backToFlights()")
@@ -75,7 +82,9 @@ def booking_maps(page):
 
 
 def replay_and_history(page, pirep):
+    page.evaluate("window.previousFleet = document.querySelector('#fleetRoot h1')")
     go(page, "fleet")
+    page.wait_for_function("document.querySelector('#fleetRoot h1') !== previousFleet")
     aircraft = page.locator('#fleetRoot [data-af="N738PC"]')
     aircraft.evaluate("el => el.click()")
     dialog = page.locator("#detailDlg")
@@ -95,8 +104,10 @@ def replay_and_history(page, pirep):
     aircraft.evaluate("el => el.click()")
     expect(dialog).to_be_visible()
     dialog.locator(f'[data-open="{pirep}"]').press("Enter")
+    expect(dialog.locator("#detailTitle")).to_contain_text("PAC8765")
     expect(dialog.locator("#replayPlay")).to_have_text("Play replay")
     dialog.locator("#replayPlay").press("Enter")
+    expect(dialog.locator("#replayPlay")).to_have_text("Pause")
     page.evaluate("openAirframe('N738PC')")
     expect(dialog.locator("#detailTitle")).to_contain_text("N738PC")
     expect(dialog.locator("#replayPlay")).to_have_count(0)
@@ -241,6 +252,7 @@ def exercise(app, url):
         context.route("**/api/weather/network", lambda route: route.fulfill(json={"KCVG": "VFR"}))
         context.route("**/api/jobs", lambda route: route.fulfill(json=[]))
         context.route("**/api/urgent", lambda route: route.fulfill(json=[]))
+        context.route("**/api/public/group-flight", lambda route: route.fulfill(json={"enabled": False}))
         assert context.request.post("/api/auth/setup", data={"password": "Lifecycle-Browser-Staff-123"}).ok
         pirep = seed(app)
         page = context.new_page()
