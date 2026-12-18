@@ -15,6 +15,7 @@ import json
 import math
 import re
 import time
+from uuid import uuid4
 import training
 
 from flask import Blueprint, jsonify, request, send_from_directory
@@ -914,9 +915,14 @@ def _day_end():
 
 
 def _next_job_id(con, used):
+    now = time.time()
     for n in range(9600, 10000):
         jid = f"PAC{n}"
-        if jid not in used and not con.execute("SELECT 1 FROM jobs WHERE id=? AND status IN ('open','booked')", (jid,)).fetchone():
+        # Keep a withdrawn recovery job's number reserved through its original offer window.
+        if jid not in used and not con.execute(
+                """SELECT 1 FROM jobs WHERE id=? AND (status IN ('open','booked')
+                   OR (status='expired' AND json_valid(data) AND json_type(data,'$.bring_home')='true'
+                       AND json_extract(data,'$.expires') > ?))""", (jid, now)).fetchone():
             used.add(jid)
             return jid
     return None
@@ -1055,6 +1061,7 @@ def _bring_home_jobs(con, used, new=()):
         far = nm > (ac.get("range_nm") or 9e9) * 0.95
         jobs.append({"id": _next_job_id(con, used), "title": f"Bring {fr['reg']} home: {o['icao']} to {d.get('city') or dest}",
                      "category": "Ferry", "priority": "High", "job": True, "job_kind": "ferry", "bring_home": True,
+                     "bring_home_instance": uuid4().hex,
                      "origin": o, "destination": d, "aircraft": [fr["type"]], "suggested_airframe": fr["reg"], "fixed_airframe": fr["reg"],
                      "cargo": "Ferry flight (no cargo)", "payload_lbs": 0, "distance_nm": round(nm),
                      "target_block_min": round(45 + nm / (ac.get("cruise_ktas") or 450) * 60 * 1.05), "expires": _day_end(),
