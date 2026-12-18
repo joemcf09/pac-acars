@@ -432,7 +432,8 @@ const COST_NAMES = { fuel: "Fuel", ownership: "Aircraft ownership", maintenance:
 function fuelLabel(p) {
   if (!p) return "";
   const basis = { manual: "Manual", worldwide: "Market indexed", regional: "Regional market indexed", fixed: "Airport fixed" };
-  return [p.airport, "$" + Number(p.price).toFixed(3) + "/US gal", basis[p.rule], p.observation_date,
+  const label = p.mode === "manual_regional" && p.rule !== "fixed" ? "Manual Regional" : basis[p.rule];
+  return [p.airport, "$" + Number(p.price).toFixed(3) + "/US gal", label, p.provider === "staff" ? "Staff configured" : p.observation_date,
     p.freshness && p.freshness !== "fresh" ? p.freshness : "", p.fallback].filter(Boolean).join(" · ");
 }
 function econBox(e, title = "PAC's flight economics", note = "", settled = false) {
@@ -476,7 +477,7 @@ function renderFinance(f) {
     <td class="r">${money(r.revenue)}</td><td class="r">${money(r.cost)}</td><td class="r ${moneyCls(r.profit)}"><b>${money(r.profit)}</b></td><td class="r">${r.revenue ? Math.round(r.profit / r.revenue * 100) + "%" : "–"}</td>
     <td class="r ${moneyCls(r.profit)}">${r.block_h ? money(r.profit / r.block_h, true) : "–"}</td></tr>`).join("");
   $("#financeRoot").innerHTML = `
-  <div class="profile-bar"><h1>Finance</h1><span class="muted">${f.fuel_mode === "manual" ? `Jet fuel $${Number(f.fuel_price).toFixed(2)}/US gal` : "Indexed jet fuel · see each flight for its rate"} · Staff › Settings › Fuel economy</span></div>
+  <div class="profile-bar"><h1>Finance</h1><span class="muted">${f.fuel_mode === "manual" ? `Jet fuel $${Number(f.fuel_price).toFixed(2)}/US gal` : f.fuel_mode === "manual_regional" ? "Manual Regional · see each flight for its rate" : "Indexed jet fuel · see each flight for its rate"} · Staff › Settings › Fuel economy</span></div>
   <div class="fin-hero">
     <div class="cash"><span>Company cash</span><b>${money(f.cash)}</b><span style="margin-top:4px">started with ${money(f.starting_capital)}${f.profit_share_paid ? ` · ${money(f.profit_share_paid)} shared with pilots` : ""}</span></div>
     <div><span>Profit this month</span><b class="${moneyCls(mth.profit)}">${money(mth.profit)}</b><span>${mth.flights} operations${mth.ferries ? ` · ${mth.ferries} auto ferries` : ""}</span></div>

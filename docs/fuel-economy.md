@@ -7,8 +7,13 @@ New sites and upgrades from before v1.0 start in **Manual**. Upgrades from v1.0 
 | Mode | PAC price in USD per US gallon |
 |---|---|
 | Manual | Saved `fuel_price_gal`, initially 2.85. No EIA requests. |
+| Manual Regional | Staff-configured manual benchmark × regional multiplier + regional premium, then optional airport percentages and airport adjustment. Fixed rules take priority. Unmapped airports use the manual benchmark plus worldwide premium. |
 | Market Indexed | Latest valid benchmark + worldwide premium. All airports use this rate. |
 | Regional Market Indexed | Airport fixed price first. Otherwise apply the optional airport percentages to the regional rate, then add the airport adjustment. Unassigned regions use the worldwide indexed rate. |
+
+**Offline operation.** Select **Manual Regional** and enter the benchmark in USD per US gallon. Save before editing individual airport rules. Neither manual mode initiates EIA refreshes. The last indexed observation stays cached for later use. Manual Regional snapshots record the staff source and benchmark. With equal benchmark values, the two regional modes use identical prices and airport characteristics. Both variability switches remain optional.
+
+**Downgrade.** Before starting older code, save ordinary Manual, confirm the fallback rate, let outstanding quotes expire and back up the settings and logbook together. Older releases do not recognize `manual_regional`. Keep the current backup and reselect the desired mode after returning to this build.
 
 1. For indexed pricing, [register for a free EIA key](https://www.eia.gov/opendata/register.php). Set `EIA_API_KEY` in the environment of the PAC **website** process only. For systemd use a restricted, untracked service environment file referenced by a `pac.service` drop-in. An empty example is `EIA_API_KEY=`. Reload systemd after unit changes and restart PAC. Keep staging and production credentials separate. Never put the key in PAC settings, the desktop client, logs, screenshots or the release package.
 2. Open **Staff → Settings → Fuel economy** as a full staff member. Confirm the credential status, select a mode, edit the manual price, worldwide premium and regional fields, then **Save settings**. Regional rows preview the saved regional calculation before airport rules. Check **Price lookup** for the actual saved rate at a departure.
@@ -43,7 +48,7 @@ Adding $0.20 at PANC, $0.45 at PHNL and $0.15 at EGLL gives $3.45, $4.40 and $3.
 
 ### Airport variability in v1.2
 
-Both switches start **off**, including on sites that already use regional pricing. They work independently in **Regional Market Indexed**. No per-airport data entry or migration is needed. Existing settings, including explicitly saved −15%/+35% bounds, are preserved. There is no automatic regeneration.
+Both switches start **off**, including on sites that already use regional pricing. They work independently in **Manual Regional** and **Regional Market Indexed**. No per-airport data entry or migration is needed. Existing settings, including explicitly saved −15%/+35% bounds, are preserved. There is no automatic regeneration.
 
 Regional multipliers and premiums model differences in wholesale prices. The airport percentages are separate simulation inputs. IATA regional averages do not establish the distribution of individual airport prices. Under PAC's uniform mapping, the theoretical persistent markup is the midpoint of the range. Narrowing the initial range from −15%/+35% to −10%/+20% lowers that midpoint from +10% to +5%. Temporary fluctuations have a midpoint of zero. The finite catalogue, explicit rules and fallback rates can move the actual mean.
 

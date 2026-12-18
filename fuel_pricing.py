@@ -10,8 +10,20 @@ import fuel_market
 
 DEFAULT_FUEL_PRICE = 2.85
 MANUAL = "manual"
+MANUAL_REGIONAL = "manual_regional"
 MARKET = "market_indexed"
 REGIONAL = "regional_market_indexed"
+MODES = (MANUAL, MANUAL_REGIONAL, MARKET, REGIONAL)
+
+
+def uses_market_benchmark(mode):
+    return mode in (MARKET, REGIONAL)
+
+
+def uses_regional_pricing(mode):
+    return mode in (MANUAL_REGIONAL, REGIONAL)
+
+
 NA, LATIN, EUROPE, MIDDLE, AFRICA, ASIA, OCEANIA = REGIONS = (
     "North America",
     "Latin America and Caribbean",
@@ -108,13 +120,13 @@ def number(value, label, low, high):
     return float(value)
 
 
-def validate(policy, airports, market):
+def validate(policy, airports, market, *, manual=DEFAULT_FUEL_PRICE):
     if isinstance(policy, dict) and "variability" not in policy:
         policy = dict(policy, variability=variability_defaults())
     if (
         not isinstance(policy, dict)
         or set(policy) != {"mode", "worldwide", "regions", "airports", "variability"}
-        or policy["mode"] not in (MANUAL, MARKET, REGIONAL)
+        or policy["mode"] not in MODES
     ):
         raise ValueError("Choose a valid fuel pricing mode.")
     result = defaults()
@@ -130,7 +142,7 @@ def validate(policy, airports, market):
             "multiplier": number(entry["multiplier"], "a multiplier", 0.01, 10),
             "premium": number(entry["premium"], "a regional premium", 0, 100),
         }
-    pricing = Pricing({"fuel_economy": result}, airports, market)
+    pricing = Pricing({"fuel_economy": result, "fuel_price_gal": manual}, airports, market)
     for code, entry in rules.items():
         if code not in airports or not isinstance(entry, dict) or set(entry) not in ({"fixed"}, {"adjustment"}):
             raise ValueError("Choose a known PAC airport and one rule per airport.")
@@ -140,7 +152,7 @@ def validate(policy, airports, market):
             adjustment = number(entry["adjustment"], "an adjustment", -100, 100)
             result["airports"][code] = {"adjustment": adjustment}
             snapshot = pricing.at(code)
-            if result["mode"] == REGIONAL and snapshot["fallback"] == "invalid adjustment":
+            if uses_regional_pricing(result["mode"]) and snapshot["fallback"] == "invalid adjustment":
                 raise ValueError(f"The adjustment for {code} would give a nonpositive price.")
     return result
 
@@ -151,12 +163,15 @@ def resolve(icao, area, policy, market, manual, *, period=None, lower_bound=Fals
     out = {"airport": icao, "region": area, "mode": mode, "price": manual, "fallback": None, "rule": "manual"}
     if mode == MANUAL:
         return out
-    airport = policy["airports"].get(icao, {}) if mode == REGIONAL else {}
+    airport = policy["airports"].get(icao, {}) if uses_regional_pricing(mode) else {}
     if "fixed" in airport:
         return dict(out, rule="fixed", price=airport["fixed"])
+    if mode == MANUAL_REGIONAL:
+        market = {"benchmark": manual, "provider": "staff", "observation_date": None, "freshness": None}
+        out["benchmark"] = manual
     if not market.get("benchmark"):
         return dict(out, fallback="no benchmark")
-    regional = mode == REGIONAL and area in REGIONS
+    regional = uses_regional_pricing(mode) and area in REGIONS
     params = policy["regions"][area] if regional else {"multiplier": 1, "premium": policy["worldwide"]}
     adjustment = airport.get("adjustment", 0) if regional else 0
     base = market["benchmark"] * params["multiplier"] + params["premium"]
@@ -193,7 +208,7 @@ def resolve(icao, area, policy, market, manual, *, period=None, lower_bound=Fals
         return dict(out, price=max(0, price))
     if price <= 0 or not math.isfinite(price):
         return dict(out, fallback="invalid adjustment")
-    if market["freshness"] != "fresh" or market["status"] == "failed":
+    if uses_market_benchmark(mode) and (market["freshness"] != "fresh" or market["status"] == "failed"):
         out["fallback"] = "last known"
     return dict(out, rule="regional" if regional else "worldwide", price=price)
 
@@ -217,7 +232,7 @@ class Pricing:
         self.market = market
         options = self.policy.get("variability") or {}
         self.period = None
-        if self.policy["mode"] == REGIONAL and options.get("temporary"):
+        if uses_regional_pricing(self.policy["mode"]) and options.get("temporary"):
             self.period = period_start(options, day or fuel_market.today())
 
     def at(self, icao):
@@ -238,7 +253,7 @@ class Pricing:
 
 def context(settings, airports, db):
     market = {}
-    if (settings.get("fuel_economy") or {}).get("mode", MANUAL) != MANUAL:
+    if uses_market_benchmark(policy_from(settings).get("mode")):
         with closing(db()) as con:
             market = fuel_market.read(con)
     return Pricing(settings, airports, market)
