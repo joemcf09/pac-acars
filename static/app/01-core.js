@@ -117,7 +117,11 @@ function show(view) {
   if (view === "privacy") renderPrivacy();
   if (view === "piracy") renderPiracy();
   if (view === "roster") loadRoster();
-  if (view === "staff") loadStaff();
+  if (view === "staff") {
+    // The overview rebuilds the tab. Don't leave the previous visit's form editable while it loads.
+    $("#staffRoot").innerHTML = '<p class="muted" role="status" id="staffOverviewLoading">Loading staff overview…</p>';
+    loadStaff();
+  }
   if (view === "hoppie") staffHoppieCenter($("#hoppieRoot"));
   if (view === "liverylib") loadLiveryLib();
   if (view === "creative") loadCreative();
