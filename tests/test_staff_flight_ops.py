@@ -54,7 +54,8 @@ s = A.session("PAC0014")
 s["recorder"] = SimpleNamespace(complete=True, phase="ARRIVED")
 saved = A.flight_state_path("PAC0014")
 saved.write_bytes(b"test draft")
-A.save_json(A.CHECKPOINT_PATH, {"requested_at": key, "phase": "APPROACH", "saved_at": time.time()})
+assert pilot.post("/api/acars/app/checkpoint", json={"requested_at": key,
+                  "record": {"phase": "APPROACH"}}).status_code == 200
 support = founder.get(support_url).get_json()
 assert support["booking"]["number"] == "PAC4321"
 assert support["acars"]["unfiled_draft"] and support["acars"]["saved_state"]
@@ -70,7 +71,8 @@ assert founder.post(path, json=payload).status_code == 409
 s.update(remote=None, remote_seen=0)
 assert founder.post(path, json={**payload, "booking_key": key - 1}).status_code == 409
 assert founder.post(path, json=payload).status_code == 200
-assert s["recorder"] is None and not saved.exists() and not A.CHECKPOINT_PATH.exists()
+assert s["recorder"] is None and not saved.exists()
+assert pilot.get("/api/acars/app/checkpoint").status_code == 404
 assert A.load_booking("PAC0014") is not None
 
 png = b"\x89PNG\r\n\x1a\n" + b"test evidence"

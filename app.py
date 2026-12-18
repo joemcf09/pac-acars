@@ -51,6 +51,7 @@ import warehouses  # noqa: E402  (cargo sheds that fill up)
 import debrief  # noqa: E402  (after-action review: planned vs actual, customer and dispatcher comments)
 import paperwork_release as releases
 import release_view  # the release as the paperwork and the cockpit tablet both read it
+import acars_checkpoints
 import discord_post  # noqa: E402  (flights to a Discord channel)
 import mailer  # noqa: E402  (letters by email)
 import online  # noqa: E402  (VATSIM and IVAO feeds)
@@ -351,7 +352,7 @@ def public_settings(st=None):
     return st
 
 
-def prepare_database(con):
+def prepare_database(con, *, legacy_checkpoint=None):
     """Serialize schema changes across processes and commit before publishing readiness."""
     with con:
         con.execute("BEGIN IMMEDIATE")
@@ -373,6 +374,7 @@ def prepare_database(con):
         con.execute("""UPDATE bookings SET requested_at=COALESCE(
             CASE WHEN json_valid(data) THEN json_extract(data,'$.requested_at') END, ?) WHERE requested_at IS NULL""",
                     (time.time(),))
+        acars_checkpoints.migrate(con, legacy_checkpoint)
         import aog
         aog.init(con)
         # Each flight's row carries its whole recorded track, so finding flights by pilot or review status without an index
@@ -423,7 +425,7 @@ def db():
                 con.close()
                 continue
             if _MIGRATED.get(path) != opened:
-                prepare_database(con)
+                prepare_database(con, legacy_checkpoint=DATA / acars_checkpoints.LEGACY_NAME)
                 _MIGRATED[path] = opened
             return con
         except BaseException:
@@ -3326,7 +3328,6 @@ def cancel_booking():
             raise BookingConflict("This booking changed. Refresh before releasing it.")
     stop_tracking()
     state.update(remote=None, remote_status=None, recorder=None)
-    clear_booking_checkpoint(expected)
     clear_flight_state()
     return jsonify({"ok": True})
 
@@ -3366,7 +3367,6 @@ def staff_booking_release():
         if held_pid == va.current_pilot_id():                 # the dispatcher is cancelling their own flight
             stop_tracking()
             state.update(remote=None, remote_status=None, recorder=None)
-            clear_booking_checkpoint(booking.get("requested_at"))
         out.update(had_booking=True, pilot=held_pid, flight=booking.get("flight_number"))
     out["reg"] = reg
     return jsonify(out)
@@ -3407,10 +3407,13 @@ def booking_board_table(mission):
 def persist_booking(con, booking, pid, *, new=False):
     if (booking.get("dispatch") or {}).get("shipments"):
         cargo_network.register_booking(con, booking, pid)
-    verb = "INSERT" if new else "INSERT OR REPLACE"
     data = json.dumps(booking)
-    con.execute(f"{verb} INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)",
-                (pid, data, booking["requested_at"]))
+    sql = "INSERT INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)"
+    if not new:
+        # An edit keeps the booking row and its checkpoint. A different
+        # requested_at is a replacement and clears the previous checkpoint.
+        sql += " ON CONFLICT(pilot_id) DO UPDATE SET data=excluded.data, requested_at=excluded.requested_at"
+    con.execute(sql, (pid, data, booking["requested_at"]))
     manual_pireps.remember_booking(con, pid, booking)
     return data
 
@@ -3617,7 +3620,7 @@ def backup_data(reason="startup"):
     src.close()
     dst.close()
     for f in ("profile.json", "settings.json", "fleet_custom.json", "site.json", "booking.json", "secret_key", "stand_positions.json",
-              "liveries.json"):
+              "liveries.json", acars_checkpoints.LEGACY_NAME):
         if (DATA / f).exists():
             shutil.copy2(DATA / f, dest / f)
     for f in DATA.glob("pilot_photo.*"):
@@ -3636,7 +3639,7 @@ def backup_data(reason="startup"):
 
 # ---------------------------------------------------------------- full backup and restore (download / upload)
 USER_FILES = ("logbook.db", "settings.json", "profile.json", "site.json", "fleet_custom.json", "booking.json", "secret_key",
-              "flight_checkpoint.json", "stand_positions.json", "liveries.json")
+              acars_checkpoints.LEGACY_NAME, "stand_positions.json", "liveries.json")
 USER_DIRS = ("fleet_photos", "gallery", "downloads", "flights", "acars-builds", "profiles", "liveries", "network_logos", "transfers")
 BACKUP_MARK = "pac-backup.json"
 
@@ -3714,6 +3717,8 @@ def backup_restore():
             if BACKUP_MARK not in names or "logbook.db" not in names:
                 return jsonify({"error": "That isn't a PAC backup (made with Download a full backup)."}), 400
             z.extract("logbook.db", tmpdir)
+            if acars_checkpoints.LEGACY_NAME in names:
+                z.extract(acars_checkpoints.LEGACY_NAME, tmpdir)
             from contextlib import closing
             staged = tmpdir / "logbook.db"
             try:
@@ -3721,7 +3726,7 @@ def backup_restore():
                     con.row_factory = _sq.Row
                     ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT COUNT(*) FROM pilots").fetchone()[0]
                     if ok:
-                        prepare_database(con)
+                        prepare_database(con, legacy_checkpoint=tmpdir / acars_checkpoints.LEGACY_NAME)
             except _sq.Error:
                 app.logger.exception("Backup database validation or migration failed")
                 ok = False
@@ -4525,25 +4530,22 @@ def ofp_watch_api():
 
 
 # ---------------------------------------------------------------- PAC ACARS app
-CHECKPOINT_PATH = DATA / "flight_checkpoint.json"
+def load_checkpoint(pid, booking):
+    if booking:
+        with closing(db()) as con:
+            return acars_checkpoints.load(con, pid, booking["requested_at"])
 
 
-def checkpoint_meta(booking=None):
-    """The in-progress flight the ACARS app saved here, if it belongs to the current booking."""
-    booking = booking or load_booking()
-    cp = load_json(CHECKPOINT_PATH, None)
-    if not booking or not cp or cp.get("requested_at") != booking.get("requested_at"):
-        return None
-    return {k: cp.get(k) for k in ("flight", "phase", "saved_at", "source")}
+def checkpoint_meta(booking, *, pid=None):
+    """The website's in-progress checkpoint for this pilot and booking."""
+    cp = load_checkpoint(_booking_pid(pid), booking)
+    return {k: cp.get(k) for k in ("flight", "phase", "saved_at", "source")} if cp else None
 
 
-def clear_booking_checkpoint(requested_at):
-    if requested_at is not None and (load_json(CHECKPOINT_PATH, None) or {}).get("requested_at") == requested_at:
-        clear_checkpoint()
-
-
-def clear_checkpoint():
-    CHECKPOINT_PATH.unlink(missing_ok=True)
+def clear_booking_checkpoint(booking, *, pid=None):
+    if booking:
+        with closing(db()) as con, con:
+            acars_checkpoints.close(con, _booking_pid(pid), booking["requested_at"])
 
 
 ACARS_BUILD_DIR = DATA / "acars-builds"      # kept with your data, so updates never remove the installer
@@ -4694,6 +4696,8 @@ def acars_app_start():
                         "needs_signature": True}), 409
     releases.mark_started(booking)
     update_booking(booking)
+    with closing(db()) as con, con:
+        acars_checkpoints.reopen(con, va.current_pilot_id(), booking["requested_at"])
     if not booking.get("hoppie_edno"):
         hoppie_auto_send(booking)        # the final loadsheet goes to the cockpit as the crew starts up (once: resuming
                                          # after a reconnect or site restart doesn't issue an identical new edition)
@@ -4770,8 +4774,8 @@ def readopt_remote(st, expected=None):
     if (not booking or expected not in (None, booking["requested_at"]) or not releases.started(booking)
             or state.get("recorder") or not st.get("phase")):
         return False
-    cp = load_json(CHECKPOINT_PATH, {}) or {}
-    source = cp.get("source") if cp.get("requested_at") == booking.get("requested_at") else None
+    cp = checkpoint_meta(booking)
+    source = cp.get("source") if cp else None
     state.update(remote={"source": source or state.get("source_name") or "ACARS app",
                          "started": (booking.get("release_start") or {}).get("at") or time.time(),
                          "requested_at": booking.get("requested_at"), "flight": booking["flight_number"], "readopted": True},
@@ -4962,6 +4966,7 @@ def display_pilot_name():
 
 
 @app.post("/api/acars/app/complete")
+@releases.serialized
 def acars_app_complete():
     """The ACARS app hands over the finished flight record; the website scores it."""
     booking = load_booking()
@@ -4982,34 +4987,48 @@ def acars_app_complete():
     state.update(recorder=rec, source_name=source, remote=None, remote_status=None)
     save_flight_state(rec)
     if rec.complete:
-        clear_checkpoint()
+        clear_booking_checkpoint(booking)
     if not rec.complete and not (b.get("force") and rec.oooi["on"]):
         return jsonify({"ok": True, "draft": None})
     return jsonify({"ok": True, "draft": build_pirep(booking, rec)})
 
 
 @app.post("/api/acars/app/checkpoint")
+@releases.serialized
 def acars_app_checkpoint_save():
     """The ACARS app saves the flight in progress here every minute, so any copy of the app can resume it."""
-    booking = load_booking()
+    import auth
+    pid = auth.current_id()
+    if not pid:
+        return jsonify({"error": "Please sign in.", "signin": True}), 401
+    booking = load_booking(pid)
     b = request.json or {}
     if not booking or b.get("requested_at") != booking.get("requested_at"):
         return jsonify({"error": "This flight record belongs to a different booking."}), 409
     rec = b.get("record") or {}
     if rec.get("complete"):
         return jsonify({"ok": True})
-    save_json(CHECKPOINT_PATH, {"requested_at": booking.get("requested_at"), "flight": booking["flight_number"], "phase": rec.get("phase"),
-                                "saved_at": time.time(), "source": str(b.get("source") or "")[:20], "record": rec})
+    checkpoint = {"requested_at": booking["requested_at"], "flight": booking["flight_number"], "phase": rec.get("phase"),
+                  "saved_at": time.time(), "source": str(b.get("source") or "")[:20], "record": rec}
+    with closing(db()) as con, con:
+        if not acars_checkpoints.save(con, pid, checkpoint):
+            return jsonify({"error": "This flight's booking or tracking state changed. Start tracking again."}), 409
     return jsonify({"ok": True})
 
 
 @app.get("/api/acars/app/checkpoint")
 def acars_app_checkpoint_get():
-    booking = load_booking()
-    cp = load_json(CHECKPOINT_PATH, None)
-    if not booking or not cp or cp.get("requested_at") != booking.get("requested_at"):
+    import auth
+    pid = auth.current_id()
+    if not pid:
+        return jsonify({"error": "Please sign in.", "signin": True}), 401
+    cp = load_checkpoint(pid, load_booking(pid))
+    if not cp:
         return jsonify({"error": "No saved flight on the website for this booking."}), 404
-    return jsonify(cp)
+    response = jsonify(cp)
+    response.cache_control.private = True
+    response.cache_control.no_store = True
+    return response
 
 
 @app.post("/api/acars/app/ofp")
@@ -5091,7 +5110,7 @@ def acars_app_abort():
         update_booking(booking)
     state.update(recorder=None, remote=None, remote_status=None)
     clear_flight_state()
-    clear_checkpoint()
+    clear_booking_checkpoint(booking)
     return jsonify({"ok": True})
 
 
@@ -5107,7 +5126,7 @@ def acars_stop():
     stop_tracking()
     clear_flight_state()
     state.update(recorder=None, remote=None, remote_status=None)
-    clear_checkpoint()
+    clear_booking_checkpoint(booking)
     return jsonify({"ok": True})
 
 
