@@ -99,8 +99,8 @@ def register(app, db, settings, save, airports):
                 proposed = body["policy"]
                 if isinstance(proposed, dict) and "variability" not in proposed:
                     proposed = dict(proposed, variability=options)
-                policy = fuel.validate(proposed, airports, market)
                 manual = fuel.number(body["manual"], "a manual price", 0.5, 10)
+                policy = fuel.validate(proposed, airports, market, manual=manual)
             except ValueError as exc:
                 return jsonify(error=str(exc)), 400
             rules.update(fuel_economy=policy, fuel_price_gal=manual)
@@ -119,9 +119,15 @@ def register(app, db, settings, save, airports):
             if code not in airports:
                 return jsonify(error="Enter a known PAC airport."), 400
             return jsonify(prices.at(code))
-        regional = dict(policy, mode=fuel.REGIONAL)
+        regional = dict(
+            policy, mode=fuel.MANUAL_REGIONAL if policy["mode"] == fuel.MANUAL_REGIONAL else fuel.REGIONAL
+        )
         return jsonify(
             policy=policy,
+            modes={
+                mode: {"market": fuel.uses_market_benchmark(mode), "regional": fuel.uses_regional_pricing(mode)}
+                for mode in fuel.MODES
+            },
             manual=prices.manual,
             market=market,
             configured=fuel_market.configured(),
@@ -134,7 +140,7 @@ def register(app, db, settings, save, airports):
     def refresh():
         if request.get_json(silent=True) != {}:
             return jsonify(error="Unexpected refresh parameters."), 400
-        if (settings().get("fuel_economy") or {}).get("mode", fuel.MANUAL) == fuel.MANUAL:
+        if not fuel_market.enabled(settings):
             return jsonify(error="Save an indexed mode before refreshing."), 400
         attempt = fuel_market.claim(db, settings, manual=True)
         if not attempt:
