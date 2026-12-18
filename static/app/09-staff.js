@@ -927,8 +927,8 @@ async function staffAirframes(host = $("#staffBody")) {
     const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
     const observed = a.fuel_updated_at == null ? "No observation" : new Date(a.fuel_updated_at * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
     return `<small>
-      Fuel on board: <b>${pounds == null ? "Unknown" : fmt(pounds) + " lb observed"}</b><br>
-      Acquisition value: ${value == null ? "Unknown" : money.format(value) + (pounds ? " estimated" : "")}<br>
+      FOB: <b>${pounds == null ? "Unknown" : fmt(pounds) + " lb observed"}</b><br>
+      FOB Value: ${value == null ? "Unknown" : money.format(value) + (pounds ? " estimated" : "")}<br>
       Average: ${value != null && pounds > 0 ? "$" + (value / pounds).toFixed(4) + "/lb" : "Unknown"}<br>
       ${observed}${a.fuel_observation_pirep_id ? " · PIREP " + esc(a.fuel_observation_pirep_id) : ""}
     </small>`;
