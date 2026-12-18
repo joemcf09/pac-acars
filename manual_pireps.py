@@ -102,6 +102,10 @@ def complete(con, r):
             AND (asset_id=? OR (? IS NULL AND legacy_history=1))""",
                             (arr, r['flight_number'], pilot, now, r['registration'], r['aircraft'], dep,
                              r['asset_id'], r['asset_id'])).rowcount
+        if moved:
+            import aircraft_fuel
+            tail = con.execute("SELECT asset_id FROM airframes WHERE reg=?", (r['registration'],)).fetchone()
+            aircraft_fuel.invalidate(con, tail["asset_id"], now, "Manual flight without IN fuel")
         out['aircraft_moved'] = bool(moved)
     out['pilot_moved'] = bool(con.execute("UPDATE pilots SET location=? WHERE id=? AND (location=? OR location IS NULL OR location='')", (arr, pilot, dep)).rowcount)
     return out

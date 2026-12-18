@@ -8,6 +8,7 @@ The data model is multi-pilot (every PIREP carries a pilot ID) so it can move to
 a hosted server later without a rewrite. Today it runs locally for one pilot.
 """
 from __future__ import annotations
+import aircraft_fuel
 
 import datetime as dt
 import hashlib
@@ -2060,7 +2061,7 @@ def heal_booked(con, now=None):
     return freed
 
 
-def airframes(con=None, reg=None):
+def airframes(con=None, reg=None, *, include_fuel=False):
     if con is None:
         enforce_overdue()
         try:
@@ -2089,6 +2090,9 @@ def airframes(con=None, reg=None):
     except Exception as e:
         print("AOG list:", e)
     for r in rows:
+        if not include_fuel:
+            for key in aircraft_fuel.COLUMNS:
+                r.pop(key, None)
         r["open_items"] = items.get(r["reg"], [])
         r["aog"] = aog_open.get(r["reg"])
         if r.get("named_by"):
@@ -2360,7 +2364,8 @@ def movement_projection(row, destination, airborne_min, now, status="Available",
 
 
 def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *, arrival_status="Available",
-                            arrival_note=None, stand=None, pilot_id=None, pirep_id=None, system_flight_id=None):
+                            arrival_note=None, stand=None, pilot_id=None, pirep_id=None, system_flight_id=None,
+                            fuel_observation=None):
     """Update the tail and its checks inside the caller's transaction."""
     movement = movement_projection(row, destination, airborne_min, now, arrival_status, arrival_note)
     con.execute("""UPDATE airframes SET location=?, status=?, hours=hours+?, cycles=cycles+1, hours_since_check=?,
@@ -2372,6 +2377,11 @@ def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *,
     if movement["status"] == "A-check due":
         create_item(con, row["reg"], 5, movement["note"], "grounding", source="system" if system_flight_id else "acars",
                     flight=flight, pirep_id=pirep_id, when=now, system_flight_id=system_flight_id)
+    if fuel_observation is not None:
+        p, rec = fuel_observation
+        aircraft_fuel.observe(con, row, p, rec, pirep_id, now, destination, C["FLEET"].get(row["type"], {}).get("mtow_lbs"))
+    elif system_flight_id:
+        aircraft_fuel.invalidate(con, row["asset_id"], now, "Automated movement without IN fuel")
     return movement
 
 
@@ -2412,7 +2422,9 @@ def apply_pirep_effects(con, p, booking, rec, pirep_id):
                 parked = arr_st.get("stand") if arr_st.get("icao") == loc else None
                 moved = apply_airframe_movement(con, row, loc, p.get("flight_min") or 0, p["flight_number"],
                                                 time.time(), arrival_status=status, arrival_note=note, stand=parked,
-                                                pilot_id=pid, pirep_id=pirep_id)
+                                                pilot_id=pid, pirep_id=pirep_id,
+                                                fuel_observation=(p, rec) if not booking["mission"].get("contract")
+                                                and booking.get("asset_id") in (None, row["asset_id"]) else None)
                 status, note = moved["status"], moved["note"]
                 auto = {"Damaged": (5, note), "Inspection": (53 if "Tail strike" in (note or "") else 5, note)}
                 if status in auto:
@@ -3356,7 +3368,7 @@ def staff_overview():
     import company
     with C["db"]() as con:
         is_ceo = company.may(con, current_pilot_id(), "ceo_desk")
-    return jsonify({"is_ceo": is_ceo, "reviews": reviews, "applications": apps, "roster": roster, "airframes": airframes(), "transfer_pending": transfer_pending, "activity_overdue": _overdue_count(), "aborts": C["recent_aborts"]() if "recent_aborts" in C else [],
+    return jsonify({"is_ceo": is_ceo, "reviews": reviews, "applications": apps, "roster": roster, "airframes": airframes(include_fuel=True), "transfer_pending": transfer_pending, "activity_overdue": _overdue_count(), "aborts": C["recent_aborts"]() if "recent_aborts" in C else [],
                     "events": sorted(load_events(), key=lambda e: e["start"]), "site": site(),
                     "rules": {"enforce_ranks": bool(s.get("enforce_ranks")), "enforce_airframes": bool(s.get("enforce_airframes", True)),
                               "allow_ground_reposition": bool(s.get("allow_ground_reposition", True)),
@@ -4201,7 +4213,7 @@ def jumpseat_go():
 @bp.get("/api/staff/airframes")
 def staff_airframes_list():
     """The fleet roster for the Fleet section, so a scoped Fleet Manager doesn't need the admin overview feed."""
-    return jsonify({"airframes": airframes()})
+    return jsonify({"airframes": airframes(include_fuel=True)})
 
 
 @bp.post("/api/staff/airframes")
@@ -4223,9 +4235,11 @@ def staff_airframe_save():
             reset = b.get("reset_check")
             con.execute("UPDATE airframes SET type=?, location=?, status=?, note=?, updated=?, hours_since_check=CASE WHEN ? THEN 0 ELSE hours_since_check END WHERE reg=?",
                         (typ, loc, status, None if status == "Available" else old["note"], time.time(), 1 if reset else 0, reg))
+            if (typ, loc) != (old["type"], old["location"]):
+                aircraft_fuel.invalidate(con, old["asset_id"], time.time(), "Staff location or type change")
         else:
             con.execute("INSERT INTO airframes (reg, type, location, status, updated) VALUES (?,?,?,?,?)", (reg, typ, loc, status, time.time()))
-    return jsonify(airframes())
+    return jsonify(airframes(include_fuel=True))
 
 
 def _clean_reg(v):
@@ -4336,7 +4350,7 @@ def staff_airframe_rename(reg):
         out = rename_airframe(reg, (request.json or {}).get("to"))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
-    return jsonify({"renamed": out, "airframes": airframes()})
+    return jsonify({"renamed": out, "airframes": airframes(include_fuel=True)})
 
 
 @bp.delete("/api/staff/airframes/<reg>")
@@ -4349,7 +4363,7 @@ def staff_airframe_delete(reg):
         if con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone():
             return jsonify({"error": f"{reg} has an open AOG case."}), 409
         con.execute("DELETE FROM airframes WHERE reg=?", (reg,))
-    return jsonify(airframes())
+    return jsonify(airframes(include_fuel=True))
 
 
 @bp.get("/api/staff/events")

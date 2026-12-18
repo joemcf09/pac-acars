@@ -1,0 +1,11 @@
+# Persistent aircraft fuel inventory · Phase 1A
+
+Management → Staff → Fleet → Airframes shows the latest company aircraft fuel inventory. Fuel on board comes from the ACARS IN event. Acquisition value and average cost are estimates. A valid zero remains visible. Missing quantities or values appear as Unknown.
+
+PAC stores the five nullable inventory fields on the airframe row. Existing airframes start with unknown inventory. SQLite backups include these fields. The immutable asset ID follows a registration rename. A deleted aircraft's replacement gets a different asset ID and starts unknown.
+
+The website reads the existing ACARS OUT and IN observations on filing, including when a recording has been restored from a checkpoint. Filing uses the existing aircraft movement transaction and its PIREP effects marker. The latest observation timestamp guards against older writes. Automated ferries, manual aircraft movements, deliveries and staff changes of location or type clear the inventory when no trustworthy arrival observation is available. Demo flights and aircraft operated under outside ownership are excluded from observed company inventory.
+
+Opening inventory uses the departure price already captured in the filed flight's economics. Later flights retain the previous cost basis, add any estimated uplift at that flight's departure price and assign the remaining fuel its share of the combined value. If departure FOB is lower than the previous observation, the corresponding portion of the prior value is removed. Reconciliation uses PAC's 6.7 lb per US gallon and rounds the inventory value to cents. Missing or inconsistent telemetry can leave a known quantity with an unknown value. PAC requires a new cost basis when continuity cannot be established and will keep an unknown basis if it still carries fuel of unknown cost. Tank-capacity checks are limited to a gross sanity check against available fleet MTOW.
+
+These values are informational. The existing financial settlement, signed quotes and payments continue to use their existing inputs. Phase 1B can add modeled arrival observations to the movement handler and should validate fuel capacity and the provenance of fuel carried forward before considering inventory-based settlement.
