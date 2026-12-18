@@ -41,7 +41,7 @@ SAFE_READ = _rules("""
 REDACTED_READ = _rules("""
 /api/staff/overview /api/staff/backups /api/staff/bridge
 /api/staff/discord /api/staff/fuel /api/staff/group /api/staff/mail
-/api/staff/pra-pass /api/staff/shop/products
+/api/staff/pra-pass /api/staff/shop/products /api/staff/programmes
 """)
 
 # Privileged reads cannot be safely turned into an observer view. The letter
@@ -116,6 +116,8 @@ def project(rule, data):
         else:
             fields = ("policy", "manual", "market", "configured", "airports", "regions")
         return {k: data[k] for k in fields if k in data}
+    if rule == "/api/staff/programmes":
+        return {"programmes": data["programmes"]}
     if rule == "/api/staff/shop/products":
         return {k: data[k] for k in ("products", "choices", "defaults", "effects", "enabled") if k in data}
     raise ValueError(f"No observer projection for {rule}")
@@ -228,6 +230,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/partner-photos/<key>/<ac>'),
     ('POST', '/api/staff/pilots/<pid>/signin-link'),
     ('POST', '/api/staff/pra-pass'),
+    ('POST', '/api/staff/programmes'),
     ('POST', '/api/staff/problem-reports/<int:rid>'),
     ('POST', '/api/staff/ratings/<pid>'),
     ('POST', '/api/staff/relief/<path:did>/<action>'),

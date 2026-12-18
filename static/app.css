@@ -2280,4 +2280,19 @@ html[data-theme="dark"] .cgo-note-list li{background:var(--note-wash);color:var(
 .shop-image-patch svg{display:block}
 .crewid-areas .shop-image-patch{padding:0;margin-left:3px;background:none}
 .crewid-areas .shop-image-patch .patch{margin-left:0}
+
+/* Staff managed operational programmes */
+.programme-management{min-width:0}
+.programme-table-wrap{max-width:100%;overflow-x:auto}
+.programme-table-wrap table{min-width:900px;table-layout:auto}
+.programme-editor{width:min(760px,calc(100vw - 24px));max-width:760px;max-height:90vh;overflow:auto;padding:20px;background:var(--paper);color:var(--ink)}
+.programme-editor form{display:grid;gap:12px;min-width:0}
+.programme-editor form>label{display:grid;gap:5px}
+.programme-editor input,.programme-editor textarea,.programme-editor select{box-sizing:border-box;width:100%;min-width:0}
+.programme-editor textarea{min-height:72px}
+.programme-editor [data-stop-list] .row{display:grid;grid-template-columns:30px minmax(80px,1fr) 42px 42px;align-items:center;gap:6px;margin:5px 0}
+.programme-editor [data-stop-list] input{max-width:none}
+.programme-editor [data-preview]{overflow-wrap:anywhere}
+.programme-editor .row{flex-wrap:wrap}
+@media(max-width:600px){.programme-editor{padding:14px}.programme-editor .row>.btn{flex:1 1 auto}.programme-management .row{flex-wrap:wrap}.programme-management .row label{flex:1 1 135px}.programme-table-wrap{overflow:visible}.programme-table-wrap table{min-width:0;width:100%}.programme-table-wrap thead{display:none}.programme-table-wrap tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid var(--line);padding:8px 0}.programme-table-wrap tbody td{display:block;min-width:0;padding:4px;border:0}.programme-table-wrap tbody td:nth-child(2),.programme-table-wrap tbody td:nth-child(6){grid-column:1/-1}.programme-table-wrap tbody td:nth-child(3){display:none}.programme-table-wrap tbody td:nth-child(4),.programme-table-wrap tbody td:nth-child(5){text-align:right}.programme-table-wrap tbody td:nth-child(6) .btn{min-width:0;padding:7px 9px}}
 .observer-disabled { opacity:.45; pointer-events:none; cursor:not-allowed; }

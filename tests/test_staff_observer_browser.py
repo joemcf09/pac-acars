@@ -88,6 +88,18 @@ try:
         page.locator('[data-st="shopadmin"]').click()
         expect(page.locator("[data-shop-new]")).to_be_disabled()
         expect(page.locator(".shop-management-filters input")).to_be_enabled()
+        page.locator('[data-st="programmes"]').click()
+        expect(page.get_by_role("heading", name="Tours & Rotations")).to_be_visible()
+        page.locator("[data-kind]").select_option("tour")
+        page.locator("[data-state]").select_option("published")
+        page.locator("[data-query]").fill("PAC9101")
+        expect(page.locator("[data-programme-inspect]")).to_have_count(1)
+        page.get_by_role("button", name="Inspect").click()
+        expect(page.locator(".programme-editor")).to_contain_text("PAC9101")
+        expect(page.locator("[data-save], [data-new], [data-duplicate]")).to_have_count(0)
+        page.get_by_role("button", name="Close", exact=True).click()
+        expect(page.locator(".programme-editor")).not_to_be_visible()
+        assert "csrf" not in context.request.get("/api/staff/programmes").json()
         page.locator('[data-sg="Operations"]').click()
         page.locator('[data-st="hoppie"]').click()
         expect(page.locator("#hccTitle")).to_have_text("Hoppie Communications Center")
@@ -95,8 +107,12 @@ try:
         expect(page.locator("#hccRefresh")).to_be_enabled()
         with A.db() as con:
             company.unassign(con, "PAC0002", "staff_observer")
+        assert context.request.get("/api/staff/programmes").status == 403
         page.reload()
-        expect(page.locator("#view-home")).to_be_visible()
+        # Revocation may redirect the active tab before reload. Verify that
+        # reload lands on an ordinary pilot view in either navigation order.
+        expect(page.locator("#view-home:visible, #view-dashboard:visible")).to_be_visible()
+        expect(page.locator("#view-staff")).not_to_be_visible()
         expect(page.locator('#mainNav [data-view="staff"]')).to_be_hidden()
         context.close()
 

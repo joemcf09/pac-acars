@@ -109,7 +109,8 @@ def _mission(con, case, kit, hub, ctx, now):
         return None
     types.sort(key=lambda c: fleet[c].get("max_payload_lbs") or 0)   # smallest suitable first
     busy = {r[0] for r in con.execute("SELECT id FROM urgent WHERE status IN ('open','booked') OR created > ?", (now - 2 * 86400,))}
-    n = next((n for n in AOG_IDS if f"PAC{n}" not in busy), None)
+    from programme_catalogue import is_reserved
+    n = next((n for n in AOG_IDS if f"PAC{n}" not in busy and not is_reserved(con, f"PAC{n}")), None)
     if n is None:
         return None
     frame = con.execute("SELECT reg, type FROM airframes WHERE status='Available' AND location=? AND type IN (%s) ORDER BY type"

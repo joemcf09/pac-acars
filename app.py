@@ -138,7 +138,7 @@ CARGO_TYPES = ["General cargo", "Express parcels", "E-commerce parcels", "Mail",
                "Seafood", "Pharmaceuticals (temperature controlled)", "Medical supplies", "Humanitarian relief",
                "Livestock", "Dangerous goods", "Automotive parts", "Aircraft spares (AOG)", "Electronics",
                "Oversized / heavy machinery", "Valuables", "Military logistics", "Ferry flight (no cargo)"]
-FLEET = json.loads((RESOURCE_DATA / "fleet.json").read_text(encoding="utf-8"))
+_BASE_FLEET = json.loads((RESOURCE_DATA / "fleet.json").read_text(encoding="utf-8"))
 FLEET_CUSTOM_PATH = DATA / "fleet_custom.json"   # your edits, kept apart so updates don't overwrite them
 FLEET_PHOTO_DIR = DATA / "fleet_photos"
 FLEET_TEXT = ("role", "division", "description", "engines", "crew", "main_deck", "sim", "sim_model", "name", "icao", "simbrief_type",
@@ -146,19 +146,50 @@ FLEET_TEXT = ("role", "division", "description", "engines", "crew", "main_deck",
 FLEET_NUM = ("max_payload_lbs", "mtow_lbs", "range_nm", "min_rwy_ft", "cruise_ktas", "mach", "tailstrike_pitch", "fuel_burn_pph",
              "maint_per_bh", "ownership_per_bh", "entered_service", "cargo_volume_ft3")
 FLEET_EDITABLE = FLEET_TEXT + FLEET_NUM + ("registrations", "photo", "thumb", "retired", "volume_provisional")
-FLEET_BASE_CODES = set(FLEET)
+FLEET_BASE_CODES = set(_BASE_FLEET)
 TYPE_DEFAULTS = {"sim": "MSFS", "sim_model": "", "role": "", "division": "PAC", "description": "", "engines": "", "crew": "2 (Captain, First Officer)",
                  "main_deck": "", "mach": 0.8, "entered_service": None, "registrations": [], "photo": "/static/pac-logo.png",
                  "thumb": "/static/pac-logo.png", "tailstrike_pitch": 11.0, "retired": False,
                  "simbrief_airframe": "",    # a shared SimBrief custom airframe ID (e.g. 277074_1793915409207): plans use its weights
                  "simbrief_airframe_xp": ""}  # PAC's X-Plane airframe for a type flown in both sims (empty: the one above for both)
-for _code, _edits in (json.loads(FLEET_CUSTOM_PATH.read_text(encoding="utf-8")) if FLEET_CUSTOM_PATH.exists() else {}).items():
-    if _edits.get("deleted"):
-        FLEET.pop(_code, None)
-    elif _code in FLEET:
-        FLEET[_code].update({k: v for k, v in _edits.items() if k in FLEET_EDITABLE})
-    elif _edits.get("custom_type"):
-        FLEET[_code] = {**TYPE_DEFAULTS, **{k: v for k, v in _edits.items() if k in FLEET_EDITABLE}, "custom_type": True}
+def _fleet_with_overrides():
+    fleet = {code: dict(aircraft) for code, aircraft in _BASE_FLEET.items()}
+    for code, edits in load_json_file(FLEET_CUSTOM_PATH, {}).items():
+        if edits.get("deleted"):
+            fleet.pop(code, None)
+        elif code in fleet:
+            fleet[code].update({k: v for k, v in edits.items() if k in FLEET_EDITABLE})
+        elif edits.get("custom_type"):
+            fleet[code] = {**TYPE_DEFAULTS, **{k: v for k, v in edits.items() if k in FLEET_EDITABLE},
+                           "custom_type": True}
+    return fleet
+
+
+def _fleet_file_stamp():
+    try:
+        stat = FLEET_CUSTOM_PATH.stat()
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+    except FileNotFoundError:
+        return None
+
+
+_programme_fleet_lock = threading.RLock()
+_local_fleet_stamp = _fleet_file_stamp()
+_external_fleet = None
+FLEET = _fleet_with_overrides()
+
+
+def programme_fleet():
+    """Use committed fleet overrides even when they were changed by another worker."""
+    global _external_fleet
+    with _programme_fleet_lock:
+        stamp = _fleet_file_stamp()
+        if stamp == _local_fleet_stamp:
+            return {code: dict(aircraft) for code, aircraft in FLEET.items()}
+        if _external_fleet is None or stamp != _external_fleet[0]:
+            _external_fleet = stamp, _fleet_with_overrides()
+        return _external_fleet[1]
+
 
 # PAC's fleet divisions: a label for each type, used on the fleet page, flights, logbook and stats. Staff can move a
 # type by setting its Division to one of these names in Staff › Fleet types; anything else falls back to the default below.
@@ -267,10 +298,10 @@ def load_json(path, default):
 
 def save_json(path, obj):
     data = json.dumps(obj, indent=2)
-    if path != SETTINGS_PATH:
+    if path not in (SETTINGS_PATH, FLEET_CUSTOM_PATH):
         path.write_text(data, encoding="utf-8")
         return
-    # A concurrent worker must see either complete policy, including during quote confirmation.
+    # A concurrent worker must see complete settings and fleet overrides.
     import tempfile
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
         staged = Path(file.name)
@@ -367,6 +398,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         shop.init_db(con)
         import shop_admin
         shop_admin.migrate(con)
+        import programme_catalogue
+        programme_catalogue.migrate(con)
         system_flights.migrate(con)
         fuel_market.migrate(con)
         import tablet
@@ -962,7 +995,7 @@ def repair_logbook():
             if notes:
                 items.append([f"Corrected by ACARS update: {', '.join(notes)}", 0])
             grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
-            reward = (MISSIONS.get(row["mission_id"]) or va.live_mission(row["mission_id"], True) or ROUTES.get(row["mission_id"]) or va.TOUR_LEGS.get(row["mission_id"]) or {}).get("reward", 0)
+            reward = (MISSIONS.get(row["mission_id"]) or va.live_mission(row["mission_id"], True) or ROUTES.get(row["mission_id"]) or va.programme_snapshot().legs.get(row["mission_id"]) or {}).get("reward", 0)
             points = 0 if status == "Failed" else round(reward * score / 100)
             d["breakdown"], d["v"] = items, 2
             con.execute("UPDATE pireps SET landing_rate=?, score=?, grade=?, status=?, points=?, detail=? WHERE id=?",
@@ -1000,10 +1033,14 @@ def scheduled_context(rules):
     return (cargo_demand.operating_day(), policy, scheduled_fleet_revision()) if policy else None
 
 
-def bootstrap_cargo_stamp():
-    context = scheduled_context(settings())
-    g.scheduled_demand = context
-    return (context[0], context[1].revision, context[2]) if context else None
+def bootstrap_cargo_stamp(pid):
+    demand = None
+    if pid:
+        context = scheduled_context(settings())
+        g.scheduled_demand = context
+        if context:
+            demand = context[0], context[1].revision, context[2]
+    return demand, va.programme_snapshot().signature
 
 
 def scheduled_offer(route, context):
@@ -1088,7 +1125,10 @@ def resolve_mission(body):
             return booked["mission"]
         rules = settings()
         return pinned_scheduled_offer(route, token, rules) if token is not None else scheduled_offer(route, scheduled_context(rules))
-    m = m or va.TOUR_LEGS.get(mid)
+    if not m and mid:
+        if booked and booked["mission"]["id"] == mid and (booked["mission"].get("tour") or booked["mission"].get("rotation")):
+            return booked["mission"]
+        m = va.programme_snapshot().legs.get(mid)
     if not m and str(body.get("mission_id", "")).startswith("TR-"):  # a type-rating checkride
         m = va.checkride_mission(va.current_pilot_id(), body.get("mission_id"))
     if not m and body.get("mission_id"):
@@ -1209,11 +1249,16 @@ def serialize_fleet():
 
 
 def save_fleet_custom(code, edits):
-    custom = load_json(FLEET_CUSTOM_PATH, {})
-    custom.setdefault(code, {}).update(edits)
-    save_json(FLEET_CUSTOM_PATH, custom)
-    FLEET.setdefault(code, dict(TYPE_DEFAULTS)).update(edits)
-    apply_divisions()
+    global _local_fleet_stamp
+    with _programme_fleet_lock:
+        custom = load_json(FLEET_CUSTOM_PATH, {})
+        custom.setdefault(code, {}).update(edits)
+        previous_stamp = _fleet_file_stamp()
+        save_json(FLEET_CUSTOM_PATH, custom)
+        FLEET.setdefault(code, dict(TYPE_DEFAULTS)).update(edits)
+        apply_divisions()
+        if _local_fleet_stamp == previous_stamp:
+            _local_fleet_stamp = _fleet_file_stamp()
 
 
 def _type_counts():
@@ -1344,13 +1389,18 @@ def staff_fleet_type_delete(code):
         return jsonify({"error": f"Remove its {af[code]} airframes in Staff › Airframes first, or retire the type instead."}), 409
     if pr.get(code):
         return jsonify({"error": f"{pr[code]} logbook flights use this type, so it can't be deleted. Retire it instead: it stays in the logbook but can't be booked."}), 409
-    custom = load_json(FLEET_CUSTOM_PATH, {})
-    if code in FLEET_BASE_CODES:
-        custom[code] = {"deleted": True}
-    else:
-        custom.pop(code, None)
-    save_json(FLEET_CUSTOM_PATH, custom)
-    FLEET.pop(code, None)
+    global _local_fleet_stamp
+    with _programme_fleet_lock:
+        previous_stamp = _fleet_file_stamp()
+        custom = load_json(FLEET_CUSTOM_PATH, {})
+        if code in FLEET_BASE_CODES:
+            custom[code] = {"deleted": True}
+        else:
+            custom.pop(code, None)
+        save_json(FLEET_CUSTOM_PATH, custom)
+        FLEET.pop(code, None)
+        if _local_fleet_stamp == previous_stamp:
+            _local_fleet_stamp = _fleet_file_stamp()
     return jsonify({"ok": True})
 
 
@@ -1921,9 +1971,9 @@ def bootstrap():
     if not auth.current():  # visitors: what the public pages need, nothing personal
         prof = load_profile(founder_pid())
         return jsonify({"guest": True, "missions": [], "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": {}, "phases": PHASES, "hubs": __import__("hubs").names(), "booking": None,
-                        "routes": [], "cargo_types": CARGO_TYPES, "airframes": va.airframes(), "tour_legs": [], "tours": va.TOURS,
+                        "routes": [], "cargo_types": CARGO_TYPES, "airframes": va.airframes(), "tour_legs": [], "tours": va.programme_snapshot().tours,
                         "featured": va.featured_routes(), "active_events": va.active_events(), "career": None, "ranks": va.ranks_effective(),
-                        "checkride_id": va.CHECKRIDE_ID, "tour_progress": None, "rotations": va.ROTATIONS, "rotation_progress": None, "live_public": bool(settings().get("live_map_public")),
+                        "checkride_id": va.CHECKRIDE_ID, "tour_progress": None, "rotations": va.programme_snapshot().rotations, "rotation_progress": None, "live_public": bool(settings().get("live_map_public")),
                         "profile": {k: prof.get(k) for k in ("name", "first_name", "last_name", "title", "photo", "pilot_id", "bio", "rank") if k in prof}})
     pid = va.current_pilot_id()
     failed = []
@@ -1943,16 +1993,18 @@ def bootstrap():
     def load_estimates(missions):
         return [volume.with_mission_load_estimate(m, rules) for m in missions]
 
-    def static_estimates(name, items):
+    def static_estimates(name, items, signature=None):
         # The 1,000+ scheduled routes and the tour legs don't change between page loads, but working out each one's
         # freight density took about a second per signed-in page load once volumetric loading came in. Worked out
         # once and reused until a route or the volumetric switch changes.
-        items = list(items)
         context = None
         if name == "routes":
             context = g.scheduled_demand if hasattr(g, "scheduled_demand") else scheduled_context(rules)
         demand_key = (context[0], context[1].revision, context[2]) if context else None
-        key = (volume.enabled(rules), demand_key, hashlib.md5(json.dumps(items, sort_keys=True, default=str).encode()).hexdigest())
+        if signature is None:
+            items = list(items)
+            signature = hashlib.md5(json.dumps(items, sort_keys=True, default=str).encode()).hexdigest()
+        key = volume.enabled(rules), demand_key, signature
         hit = _STATIC_ESTIMATES.get(name)
         if hit and hit[0] == key:
             return hit[1]
@@ -1970,15 +2022,17 @@ def bootstrap():
         _STATIC_ESTIMATES[name] = (key, out)
         return out
 
+    snapshot = va.programme_snapshot()
+    offered_legs = (m for m in snapshot.legs.values() if m["programme_state"] == "published")
     out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
            "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
            "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", ROUTES.values()), []), "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),
-           "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", va.TOUR_LEGS.values()), []), "tours": va.TOURS, "featured": part("featured", va.featured_routes, []),
+           "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", offered_legs, snapshot.signature), []), "tours": va.programme_snapshot().tours, "featured": part("featured", va.featured_routes, []),
            "active_events": part("events", va.active_events, []), "career": part("career", lambda: va.career(pid), {}),
            "ranks": va.ranks_effective(), "checkride_id": va.CHECKRIDE_ID,
            "tour_progress": part("tours", lambda: va.tour_progress(pid), {}),
-           "rotations": va.ROTATIONS, "rotation_progress": part("rotations", lambda: va.rotation_progress(pid), {})}
+           "rotations": va.programme_snapshot().rotations, "rotation_progress": part("rotations", lambda: va.rotation_progress(pid), {})}
     if failed:
         out["partial"] = failed
         resp = jsonify(out)
@@ -2308,6 +2362,9 @@ def create_booking():
         m = resolve_mission(body)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
+    offered_revision = body.get("programme_revision")
+    if offered_revision is not None and offered_revision != m.get("programme_revision"):
+        return jsonify(error="This tour or rotation changed. Refresh the mission board."), 409
     if "bring_home_instance" in body and (m.get("bring_home") is not True
             or m.get("bring_home_instance") != body["bring_home_instance"]):
         return jsonify({"error": "This assignment changed or expired. Refresh the mission board."}), 409
@@ -3429,6 +3486,7 @@ def commit_booking(booking, frame, rules, offer=None):
         shipments.enrich(booking["dispatch"])
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
+        va.programmes.require_current_offer(con, mission)
         if con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
             raise ValueError("You already hold a mission. Cancel it or fly it first.")
         if rules.get("enforce_pilot_location", True) and va.pilot_location(pid, con) != mission["origin"]["icao"]:
@@ -6244,7 +6302,15 @@ def logbook_delete(pid):
     return jsonify({"ok": True})
 
 
-va.init({"db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
+def programme_database_identity():
+    try:
+        return database_identity(DB_PATH)
+    except FileNotFoundError:
+        return None
+
+
+va.init({"programme_database_identity": programme_database_identity, "programme_fleet": programme_fleet,
+         "db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
          "founder_name": founder_name,
          "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
@@ -6269,6 +6335,8 @@ app.register_blueprint(tablet.bp)
 import shop_admin  # noqa: E402
 import shop_art  # noqa: E402
 shop_admin.register(app, db, settings, DATA / shop_art.DIRECTORY)
+import programme_admin
+programme_admin.register(app, db, va.C)
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
