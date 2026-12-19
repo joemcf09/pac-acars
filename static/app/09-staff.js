@@ -932,7 +932,7 @@ async function staffAirframes(host = $("#staffBody")) {
       FOB: <b>${pounds == null ? "Unknown" : fmt(pounds) + " lb observed"}</b><br>
       FOB Value: ${value == null ? "Unknown" : money.format(value) + (pounds ? " estimated" : "")}<br>
       Average: ${value != null && pounds > 0 ? "$" + (value / pounds).toFixed(4) + "/lb" : "Unknown"}<br>
-      ${observed}${a.fuel_observation_pirep_id ? " · PIREP " + esc(a.fuel_observation_pirep_id) : ""}
+      ${observed}${pounds != null && !a.fuel_continuity ? " · Prior observation" : ""}${a.fuel_observation_pirep_id ? " · PIREP " + esc(a.fuel_observation_pirep_id) : ""}
     </small>`;
   };
   host.innerHTML = `<form class="form-card" id="afAdd"><div class="field"><label for="af_reg">Registration</label><input id="af_reg" name="reg" placeholder="N805PC" required></div>

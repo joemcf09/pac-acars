@@ -34,6 +34,9 @@ async function staffFuel() {
             <div class="grid2">${input("fuelManual","Manual fuel price",d.manual,0.5,10)}
               ${input("fuelWorld","Worldwide premium",p.worldwide,0,100)}</div>
             <p>Manual uses one price worldwide. Manual Regional uses that price as the benchmark for regional and airport pricing. Market Indexed adds the worldwide premium. Without a benchmark, calculated rates fall back to the manual price. Fixed airport prices take priority in regional mode.</p>
+            <label class="row"><input type="checkbox" id="fuelInventoryAccounting" ${d.fuel_inventory_accounting_enabled ? "checked" : ""}>
+              Use persistent fuel inventory for financial settlement</label>
+            <p class="muted">Use weighted average fuel cost on eligible newly filed flights.</p>
             <button class="btn small">Save settings</button>
           </form>
         </section>
@@ -124,8 +127,9 @@ async function staffFuel() {
     const form = $("#fuelPolicy");
     host.querySelectorAll("#fuelOptions input[type=number]").forEach(field => field.setAttribute("form", form.id));
     $("#fuelDays").step = "1";
-    const save = async (policy, manualPrice = d.manual) => {
+    const save = async (policy, manualPrice = d.manual, inventoryAccounting) => {
       const body = { policy, manual: manualPrice };
+      if (inventoryAccounting != null) body.fuel_inventory_accounting_enabled = inventoryAccounting;
       if (policy.variability.seed !== v.seed) {
         if (!confirm(`Change the simulation seed from ${v.seed} to ${policy.variability.seed}? This regenerates airport characteristics for future pricing. Signed quotes and settled flights keep their rates.`)) return;
         body.confirmed_seed = v.seed;
@@ -154,7 +158,7 @@ async function staffFuel() {
       }
       return { ...p, mode: $("#fuelMode").value, worldwide: $("#fuelWorld").valueAsNumber, regions, variability };
     };
-    form.onsubmit = e => { e.preventDefault(); save(draft(), $("#fuelManual").valueAsNumber); };
+    form.onsubmit = e => { e.preventDefault(); save(draft(), $("#fuelManual").valueAsNumber, $("#fuelInventoryAccounting").checked); };
     $("#fuelCPX").onclick = () => {
       $("#fuel-persistent-min").value = -25;
       $("#fuel-persistent-max").value = 62.5;

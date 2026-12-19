@@ -63,6 +63,16 @@ def exercise(A, base):
                 desk.locator(selector).click()
             expect(desk.get_by_role("status")).to_contain_text("Settings saved")
 
+        toggle = desk.locator("#fuelInventoryAccounting")
+        expect(toggle).not_to_be_checked()
+        toggle.check()
+        submit("#fuelPolicy button")
+        expect(toggle).to_be_checked()
+        assert A.settings()["fuel_inventory_accounting_enabled"] is True
+        toggle.uncheck()
+        submit("#fuelPolicy button")
+        assert A.settings()["fuel_inventory_accounting_enabled"] is False
+
         shot("manual")
         mode.select_option("manual_regional")
         expect(desk.locator("#fuelOffline")).to_be_visible()

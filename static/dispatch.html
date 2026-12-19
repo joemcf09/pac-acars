@@ -437,6 +437,19 @@ function loadsheetLines(d) {
   out.push(esc(`-${ia(d.destination.icao)}  C ${N(d.totals.weight_lbs)}  MAIN/${N(d.totals.main_lbs)} LOWER/${N(d.totals.lower_lbs)}  PCS ${d.totals.pieces}  ULD ${d.totals.units}`));
   out.push(esc(`SI  SHC ${(d.shc || []).map(s => s.code).join(" ") || "NIL"}${(d.dg || []).length ? "  DG ON BOARD SEE NOTOC" : ""}`));
   out.push(esc(`    BLOCK FUEL ${N(ls.block)}  TAXI ${N(ls.taxi)}  MIN RELEASE FUEL ${N(d._minFuel ?? p.min_release_fuel)}`), "");
+  const fuelOrder = d.fuel_order;
+  if (fuelOrder) {
+    const lb = n => n == null ? "UNKNOWN" : N(n) + " LB";
+    const usd = n => n == null ? "UNKNOWN" : "$" + Number(n).toFixed(2);
+    const rate = n => n == null ? "UNKNOWN" : "$" + Number(n).toFixed(4) + "/LB";
+    out.push(esc(`FUEL ORDER · ${fuelOrder.registration || "UNASSIGNED"} (ESTIMATE)`),
+      esc(`    FOB ${lb(fuelOrder.existing_fob_lbs)} · PLAN ${lb(fuelOrder.planned_block_lbs)} · ${fuelOrder.estimated_uplift_lbs == null ? "UPLIFT" : "EST. UPLIFT"} ${lb(fuelOrder.required_uplift_lbs ?? fuelOrder.estimated_uplift_lbs)}`),
+      esc(`    DEPARTURE ${rate(fuelOrder.departure_usd_per_lb)} · ${usd(fuelOrder.departure_usd_per_gal)}/US GAL`),
+      esc(`    UPLIFT VALUE ${usd(fuelOrder.uplift_value_usd)} · RETAINED ${usd(fuelOrder.retained_value_usd)} · BLENDED ${rate(fuelOrder.blended_usd_per_lb)}`));
+    if (fuelOrder.surplus_lbs) out.push(esc(`    FUEL ABOVE PLAN ${lb(fuelOrder.surplus_lbs)}`));
+    out.push("");
+  }
+
   out.push(esc(L("PREPARED BY", 14) + L("LOAD CONTROL " + ia(d.origin.icao), 28) + "CAPTAINS SIGNATURE"));
   out.push(esc(L("", 14) + L("/S/ ELECTRONIC", 28) + "..................."), "", "END");
   return out;

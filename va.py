@@ -2376,7 +2376,9 @@ def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *,
                     flight=flight, pirep_id=pirep_id, when=now, system_flight_id=system_flight_id)
     if fuel_observation is not None:
         p, rec = fuel_observation
-        aircraft_fuel.observe(con, row, p, rec, pirep_id, now, destination, C["FLEET"].get(row["type"], {}).get("mtow_lbs"))
+        ac = C["FLEET"].get(row["type"], {})
+        aircraft_fuel.observe(con, row, p, rec, pirep_id, now, destination,
+                              ac.get("usable_fuel_lbs") or ac.get("mtow_lbs"))
     elif system_flight_id:
         aircraft_fuel.invalidate(con, row["asset_id"], now, "Automated movement without IN fuel")
     return movement
