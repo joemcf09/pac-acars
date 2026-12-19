@@ -2,14 +2,18 @@
 const RAIL = ["PREFLIGHT","PUSHBACK","TAXI_OUT","TAKEOFF","INITIAL_CLIMB","CLIMB","CRUISE","DESCENT","APPROACH","LANDING","TAXI_IN","ARRIVED"];
 function phaseName(k) { return (S.phases.find(p => p[0] === k) || [k, k])[1]; }
 
+let acarsBookingKey;
 function renderAcars() {
   const a = $("#acars"), b = S.booking;
   if (!b) {
-    if (S.map) { S.map.remove(); S.map = null; }
+    S.map = removeMap(S.map);
     a.innerHTML = `<div class="empty-acars"><h2>No mission loaded</h2><p>Request a mission from the board. It will appear here, ready to track from pushback to on-block.</p><button class="btn" onclick="show('missions')">Go to the mission board</button></div>`;
     $("#pirepPanel").innerHTML = ""; return;
   }
-  if ($("#acarsReady")) return; // already built, poll() updates it
+  const key = `${b.flight_number}|${b.requested_at}`;
+  if ($("#acarsReady") && acarsBookingKey === key) return; // already built, poll() updates it
+  acarsBookingKey = key;
+  S.map = removeMap(S.map);
   const m = b.mission, o = b.ofp;
   a.innerHTML = `<div id="acarsReady">
     <div id="releasePreflight">${paperNote(b)}</div>
@@ -125,9 +129,33 @@ function zoneLegendHtml(on) {
   return `<label class="zone-legend"><input type="checkbox" data-zone-toggle ${on ? "checked" : ""}><b>Conflict zones</b>
     <span><i style="--c:${ZONE_COL.restricted}"></i>Restricted</span><span><i style="--c:${ZONE_COL.caution}"></i>Caution</span></label>`;
 }
+const removedMaps = new WeakSet();
+function mapIsActive(map) {
+  return !removedMaps.has(map) && map.getContainer().isConnected;
+}
+function removeMap(map) {
+  if (map) {
+    removedMaps.add(map);
+    // Leaflet 1.9 leaves its zoom transition timeout queued after remove().
+    // Finish the transition while its panes and layers still exist.
+    if (map._animatingZoom) map._onZoomTransitionEnd();
+    map.remove();
+  }
+  return null;
+}
+function resizeMapSoon(map, delay, current = () => true) {
+  setTimeout(() => { if (mapIsActive(map) && current()) map.invalidateSize(); }, delay);
+}
+function observeMapSize(map) {
+  if (!window.ResizeObserver) return;
+  const observer = new ResizeObserver(() => { if (mapIsActive(map) && !map.getContainer().closest("[hidden]")) map.invalidateSize(); });
+  observer.observe(map.getContainer());
+  map.once("unload", () => observer.disconnect());
+}
+
 async function addZoneOverlay(map) {
   const data = await loadZoneMap();
-  if (!data?.features?.length || !map._container?.isConnected) return;
+  if (!data?.features?.length || !mapIsActive(map)) return;
   zoneHatchDefs();
   map.createPane("zones").style.zIndex = 350;
   const layer = L.geoJSON(data, { pane: "zones", renderer: L.svg({ pane: "zones" }),
@@ -180,17 +208,16 @@ function makeBaseMap(el, { theme = "dark", style } = {}) {
   const dark = theme === "dark";
   el.style.background = dark ? "#14171b" : "#dfe6ec";
   loadWorld().then(w => {
-    if (!w) return;
-    try {
+    if (!w || !mapIsActive(map)) return;
     const r = L.canvas({ pane: "world" });
     L.geoJSON(w.land, { pane: "world", renderer: r, interactive: false,
       style: { color: dark ? "#4a515c" : "#aab2bc", weight: 0.8, fillColor: dark ? "#262a31" : "#f4f5f7", fillOpacity: 1 } }).addTo(map);
     L.geoJSON(w.borders, { pane: "world", renderer: r, interactive: false,
       style: { color: dark ? "#3a4049" : "#c3c9d0", weight: 0.6, dashArray: "2 3" } }).addTo(map);
-    } catch (e) { /* map was closed before the outline loaded */ }
   });
   const base = { map, tiles: [], note: null };
   base.setStyle = key => {
+    if (!mapIsActive(map)) return;
     const st = MAP_STYLES[key] || MAP_STYLES.dark;
     base.tiles.forEach(t => map.removeLayer(t)); base.tiles = [];
     if (base.note) { base.note.remove(); base.note = null; }
@@ -200,7 +227,7 @@ function makeBaseMap(el, { theme = "dark", style } = {}) {
       t.on("tileload", () => loaded++);
       t.on("tileerror", () => {
         failed++;
-        if (failed >= 6 && loaded === 0 && !base.note) {
+        if (mapIsActive(map) && base.tiles.includes(t) && failed >= 6 && loaded === 0 && !base.note) {
           base.tiles.forEach(x => map.removeLayer(x)); base.tiles = [];
           base.note = L.control({ position: "bottomleft" });
           base.note.onAdd = () => { const d = L.DomUtil.create("div", "map-note"); d.textContent = `${st.label} tiles are unavailable. Showing the offline outline map.`; return d; };
@@ -216,11 +243,10 @@ function makeBaseMap(el, { theme = "dark", style } = {}) {
 }
 
 function initMap() {
-  if (S.map) S.map.remove();
-  S.map = null;
+  S.map = removeMap(S.map);
   if (!HAS_MAP) { $("#map").innerHTML = '<p style="padding:20px;color:var(--scope-dim)">The map library did not load. Restart the ACARS server.</p>'; return; }
   const base = makeBaseMap($("#map"), { theme: "dark", style: S.settings.map_style || "dark" });
-  S.map = base.map; S.base = base; S.follow = S.follow ?? false;
+  const map = S.map = base.map; S.base = base; S.layers = {}; S.follow = S.follow ?? false;
   const b = S.booking, m = b.mission, rp = b.ofp?.route_points || [];
   const plan = [[m.origin.lat, m.origin.lon], ...rp.map(p => [p[0], p[1]]), [m.destination.lat, m.destination.lon]];
   S.layers.plan = L.polyline(unwrap(plan), { color: "#FFFFFF", weight: 1.8, opacity: .8, dashArray: "6 6" }).addTo(S.map);
@@ -263,9 +289,19 @@ function initMap() {
   S.layers.traffic = L.layerGroup().addTo(S.map);
   clearInterval(S.trafficT); clearInterval(S.radarT);
   S.trafficT = setInterval(refreshTraffic, 30000); S.radarT = setInterval(refreshRadar, 600000);
-  let moveT; S.map.on("moveend", () => { clearTimeout(moveT); moveT = setTimeout(refreshTraffic, 600); });
+  let moveT;
+  const refreshAfterMove = () => {
+    clearTimeout(moveT);
+    const current = currentView("acars");
+    moveT = setTimeout(() => { if (current() && mapIsActive(map)) refreshTraffic(); }, 600);
+  };
+  map.on("moveend", refreshAfterMove);
+  map.once("unload", () => {
+    map.off("moveend", refreshAfterMove);
+    clearTimeout(moveT); clearInterval(S.trafficT); clearInterval(S.radarT);
+  });
   refreshTraffic(); refreshRadar();
-  new ResizeObserver(() => S.map && S.map.invalidateSize()).observe($("#map"));
+  observeMapSize(map);
 }
 /* ---------------- live traffic (VATSIM / IVAO) and weather radar on the ACARS map ---------------- */
 function liveNote(t) { const n = $("#liveNote"); if (n) n.textContent = t || ""; }
@@ -273,16 +309,20 @@ function trafficIcon(h) {
   return L.divIcon({ className: "traffic-ic", iconSize: [18, 18], iconAnchor: [9, 9],
     html: `<svg width="18" height="18" viewBox="0 0 24 24" style="transform:rotate(${h || 0}deg)"><path d="M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.4v2l-7.7-2.3v4.6l2.2 1.6v1.6L12 20.2l-3.5 1v-1.6l2.2-1.6v-4.6L3 15.6v-2l7.7-4.4V4c0-1.1.5-2 1.3-2z"/></svg>` });
 }
+let trafficRequest = 0, radarRequest = 0, acarsPollRequest = 0;
 async function refreshTraffic() {
-  if (!S.map || !S.layers?.traffic || $("#view-acars").hidden || document.hidden) return;
+  const map = S.map, current = currentView("acars");
+  if (!map || !mapIsActive(map) || !current() || document.hidden) return;
+  const request = ++trafficRequest;
   const net = localStorage.getItem("pac-traffic") || "";
   if (!net) { S.layers.traffic.clearLayers(); liveNote(""); return; }
-  const b = S.map.getBounds().pad(0.1);
+  const active = () => request === trafficRequest && current() && map === S.map && mapIsActive(map) && localStorage.getItem("pac-traffic") === net;
+  const b = map.getBounds().pad(0.1);
   const wrap = v => ((v + 540) % 360) - 180;
   const bbox = [Math.max(-90, b.getSouth()), wrap(b.getWest()), Math.min(90, b.getNorth()), wrap(b.getEast())].map(v => v.toFixed(3)).join(",");
   try {
     const r = net === "PAC" ? await api("/api/live") : await api(`/api/traffic?net=${net}&bbox=${bbox}`);
-    if (localStorage.getItem("pac-traffic") !== net || !S.layers?.traffic) return;
+    if (!active()) return;
     S.layers.traffic.clearLayers();
     const planes = net === "PAC"
       ? (r.flights || []).filter(p => p.lat != null && p.lon != null && b.contains([p.lat, p.lon]))
@@ -298,23 +338,27 @@ async function refreshTraffic() {
     });
     liveNote(net === "PAC" ? `${shown} PAC pilot${shown === 1 ? "" : "s"} nearby` : `${r.count} on ${net}`);
   } catch (e) {
-    if (localStorage.getItem("pac-traffic") !== net) return;
+    if (!active()) return;
     S.layers.traffic.clearLayers(); liveNote(`${net} unavailable`);
   }
 }
 async function refreshRadar() {
-  if (!S.map) return;
+  const map = S.map, current = currentView("acars");
+  if (!map || !mapIsActive(map) || !current()) return;
+  const request = ++radarRequest;
+  const active = () => request === radarRequest && current() && map === S.map && mapIsActive(map);
   const on = localStorage.getItem("pac-radar") === "1";
   if (!on) { if (S.layers?.radar) { S.layers.radar.remove(); S.layers.radar = null; } return; }
   try {
     const res = await fetch("https://api.rainviewer.com/public/weather-maps.json");
     const w = await res.json(), last = (w.radar?.past || []).slice(-1)[0];
+    if (!active()) return;
     if (!last) throw new Error("no radar frames");
     if (S.layers.radar) S.layers.radar.remove();
     // RainViewer radar: free tiles up to zoom 7, stretched beyond; color scheme 2, smoothed, with snow
     S.layers.radar = L.tileLayer(`${w.host}${last.path}/256/{z}/{x}/{y}/2/1_1.png`, { opacity: 0.6, maxNativeZoom: 7, maxZoom: 18, zIndex: 350,
       attribution: 'Radar <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>' }).addTo(S.map);
-  } catch (e) { liveNote("Radar unavailable"); }
+  } catch (e) { if (active()) liveNote("Radar unavailable"); }
 }
 
 function unwrap(pts) { // keep lines continuous across the antimeridian
@@ -332,20 +376,23 @@ async function cancelMission() {
   if (!confirm(tracking ? "Abort this flight and release the mission? Nothing is logged." : "Release this mission back to the board?")) return;
   await api("/api/booking", { method: "DELETE", body: { requested_at: S.booking?.requested_at } });
   S.booking = null; S.status = null; S.pirep = null;
-  if (S.map) { S.map.remove(); S.map = null; }
+  S.map = removeMap(S.map);
   $("#acars").innerHTML = ""; renderAcars(); toast("Mission released."); paintBid();
   if (!$("#view-bids").hidden) loadBids();
 }
 async function poll() {
   clearTimeout(S.pollTimer);
-  if ($("#view-acars").hidden || !S.booking) return;
-  try {
-    const st = await api("/api/acars/status");
+  const current = currentView("acars"), booking = S.booking, request = ++acarsPollRequest;
+  const active = () => request === acarsPollRequest && current() && S.booking && S.booking.requested_at === booking.requested_at;
+  if (!current() || !booking) return;
+  let st;
+  try { st = await api("/api/acars/status"); } catch (e) { /* server restarting */ }
+  if (active() && st) {
     S.status = st;
     paintStatus(st);
     paintBid();
-  } catch (e) { /* server restarting */ }
-  S.pollTimer = setTimeout(poll, 1000);
+  }
+  if (active()) S.pollTimer = setTimeout(poll, 1000);
 }
 function paintStatus(st) {
   if (!$("#acarsReady")) return;
@@ -512,7 +559,7 @@ async function filePirep() {
     refreshCore();
     showReveal(r.unlocked);
     S.booking = null; S.status = null; S.pirep = null;
-    if (S.map) { S.map.remove(); S.map = null; }
+    S.map = removeMap(S.map);
     $("#acars").innerHTML = ""; $("#pirepPanel").innerHTML = "";
     show("logbook");
     offerDeliveryReceipt(r.id);

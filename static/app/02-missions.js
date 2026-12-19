@@ -130,10 +130,11 @@ function zoneBriefing(m, a) {
     ${why(c) ? `<h4>Why it's a caution area</h4><ul>${why(c)}</ul>` : ""}</div></section>`;
 }
 async function fillZoneBrief(m) {
-  if (!S.zones?.enabled || !m?.origin || !m?.destination) return;
+  const el = $("#zoneBrief"), current = currentView("missions");
+  if (!el || !S.zones?.enabled || !m?.origin || !m?.destination) return;
   try {
     const r = await api(`/api/conflict-zones?dep=${encodeURIComponent(m.origin.icao)}&arr=${encodeURIComponent(m.destination.icao)}`);
-    const el = $("#zoneBrief"); if (!el || el.dataset.for !== m.id) return;
+    if (!current() || !el.isConnected || el.dataset.for !== m.id) return;
     el.innerHTML = r.assessment ? zoneBriefing(m, r.assessment) : "";
   } catch (e) { /* the airport check above still shows */ }
 }
@@ -195,6 +196,7 @@ function renderMissions() {
   if (!training) loadBoardCampaigns();
   renderBoardCampaigns();
   clearTimeout(S._boardSearchTimer);
+  clearTimeout(S._nt);
   renderBoardTools();
   renderMissionChoiceBar();
   updateBrowseSummary();
@@ -350,7 +352,8 @@ function renderMissions() {
 
 /* network map */
 function drawNetwork(list) {
-  if (!HAS_MAP) return;
+  const current = currentView("missions");
+  if (!HAS_MAP || !current()) return;
   if (!S.netMap) {
     const base = makeBaseMap($("#netMap"), { theme: "light", style: S.settings.map_style === "dark" ? "light" : (S.settings.map_style || "light") });
     S.netMap = base.map; S.netMap.setView([30, 10], 2);
@@ -359,8 +362,11 @@ function drawNetwork(list) {
     lg.onAdd = () => { const d = L.DomUtil.create("div", "net-legend"); d.textContent = "Click a station to list its routes"; return d; };
     lg.addTo(S.netMap);
   }
-  setTimeout(() => S.netMap.invalidateSize(), 30);
-  if (S.netWx === undefined) loadNetworkWx(() => { S._netKey = null; if (S.board === "network") drawNetwork(list); });
+  const map = S.netMap;
+  S.netMapRoutes = list;
+  const active = () => current() && S.board === "network" && !S.selected && S.netMapRoutes === list;
+  resizeMapSoon(map, 30, active);
+  if (S.netWx === undefined) loadNetworkWx().then(() => { if (active()) drawNetwork(list); });
   wxLegend(S.netMap);
   const key = list.map(r => r.id).join(",") + (S.netWx ? ":wx" : "");
   if (S._netKey !== key) {
@@ -387,11 +393,9 @@ function drawNetwork(list) {
 }
 const WX_COLORS = { VFR: "#1f9d55", MVFR: "#2b6fd6", IFR: "#d62b2b", LIFR: "#b02bd6" };
 function wxColor(icao) { return S.netWx && WX_COLORS[S.netWx[icao]]; }
-async function loadNetworkWx(after) {
-  if (S.netWx !== undefined) { after && after(); return; }
-  S.netWx = null;
-  try { const r = await api("/api/weather/network"); S.netWx = r; } catch (e) { S.netWx = null; }
-  after && after();
+let networkWeather;
+function loadNetworkWx() {
+  return networkWeather ||= api("/api/weather/network").then(r => { S.netWx = r; }, () => { S.netWx = null; });
 }
 function wxLegend(map) {
   if (!S.netWx || map._wxLegend) return;
@@ -515,7 +519,7 @@ function renderHeld() {
     <div class="row">${isTrainingMission(b.mission) ? `<button class="btn ghost" onclick="show('bids')">Review in My Bids</button>` : ""}<button class="btn" onclick="show('acars')">Open ACARS</button></div></div>` : "";
 }
 async function selectMission(id, offerId) {
-  const selection = S.missionSelection = (S.missionSelection || 0) + 1;
+  const current = currentView("missions"), selection = S.missionSelection = (S.missionSelection || 0) + 1;
   let m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
   if (isCheckrideId(id) || isTrainingMission(m)) {
     if (S.board !== "training") selectMissionBoard("training");
@@ -533,13 +537,13 @@ async function selectMission(id, offerId) {
     try {
       m = await openScheduledOffer(m, draft, offerId);
     } catch (error) {
-      if (S.missionSelection !== selection || $("#view-missions").hidden) return;
+      if (S.missionSelection !== selection || !current()) return;
       if (draft?.missionId !== id || !draft.demandPlan) { toast(error.message); return; }
       clearPlanningDraft(); draft = null;
       toast(error.message, 8000);
       return;
     }
-    if (S.missionSelection !== selection || $("#view-missions").hidden) return;
+    if (S.missionSelection !== selection || !current()) return;
   }
   if (!S.selected && !$("#view-missions").hidden) S.missionBrowseScrollY = window.scrollY;
   if (S.selected?.id !== id) { S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; S.aircraft = m.aircraft[0]; S.airframe = S.pendingAirframe || (m.urgent && m.suggested_airframe) || defaultAirframe(m, S.aircraft); S.pendingAirframe = null; S.briefReviewed = false; S.plannerDraftRestored = false; S.cargoChange = null; S.cargoPending = null; }
@@ -568,7 +572,9 @@ function backToFlights() {
     S._netKey = null;
     renderMissions();
   }
+  const current = currentView("missions");
   requestAnimationFrame(() => {
+    if (!current() || S.selected) return;
     window.scrollTo({ top: S.missionBrowseScrollY || 0 });
     $(S.board === "training" ? "#trainingBoard" : "#manifest").focus({ preventScroll: true });
   });

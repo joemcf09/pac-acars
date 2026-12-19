@@ -117,7 +117,6 @@ function bookRangeRing(o, nm) {   // {line, fill}: the ring at `nm` from o; when
 }
 function drawBookMap(m) {
   const el = $("#bkMap"); if (!el || !HAS_MAP) return;
-  if (S.bkMap) { try { S.bkMap.remove(); } catch (_) {} S.bkMap = null; }
   const dark = document.documentElement.dataset.theme === "dark" || document.body.classList.contains("dark");
   const map = makeBaseMap(el, { theme: dark ? "dark" : "light", style: S.settings.map_style === "dark" ? "light" : (S.settings.map_style || "light") }).map;
   S.bkMap = map;
@@ -132,5 +131,9 @@ function drawBookMap(m) {
   [[o, west ? "right" : "left"], [dst, west ? "left" : "right"]].forEach(([a, dir]) => L.circleMarker([a.lat, a.lon], { radius: 6, color: "#1E2126", weight: 2, fillColor: "#fff", fillOpacity: 1 })
     .bindTooltip(`${a.icao}${a.city ? " · " + esc(a.city) : ""}`, { permanent: true, direction: dir, className: "bk-lbl", offset: [dir === "left" ? -8 : 8, 0] }).addTo(map));
   const fit = line.getBounds().pad(r.dist < 400 ? 1.2 : 0.5);
-  setTimeout(() => { map.invalidateSize(); map.fitBounds(fit, { maxZoom: 7 }); }, 30);
+  const current = currentView("missions");
+  setTimeout(() => {
+    if (!current() || !mapIsActive(map)) return;
+    map.invalidateSize(); map.fitBounds(fit, { maxZoom: 7 });
+  }, 30);
 }

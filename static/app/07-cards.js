@@ -69,9 +69,10 @@ function openLive() {
     S.live = { base, markers: {}, layer: L.layerGroup().addTo(base.map), sel: null, fitted: false, view: "flat" };
     liveViewSwitch();
   }
-  setTimeout(() => S.live?.base.map.invalidateSize(), 50);
-  if (liveViewPref() === "globe" && S.live.view !== "globe") setLiveView("globe");
-  else if (S.live.view === "globe") setTimeout(() => S.live?.globe?.map.resize(), 50);
+  const current = currentView("live");
+  resizeMapSoon(S.live.base.map, 50, current);
+  if (liveViewPref() === "globe" && (S.live.view !== "globe" || !S.live.globe)) setLiveView("globe");
+  else if (S.live.view === "globe") setTimeout(() => { if (current()) S.live.globe?.map.resize(); }, 50);
   pacParkedInit();
   pacParkedRefresh(true);
   pollLive();
@@ -84,10 +85,15 @@ function liveTrack(f) {
   return shift ? t.map(([la, lo]) => [la, lo + shift]) : t;
 }
 function closeLive() { clearInterval(S.liveTimer); S.liveTimer = null; }
+let liveRequest = 0;
 async function pollLive() {
-  if (!S.live) return;
-  let d; try { d = await api("/api/live"); } catch (e) { $("#liveCount").textContent = e.message; return; }
-  const L_ = S.live, map = L_.base.map, flights = d.flights;
+  const L_ = S.live, current = currentView("live"), request = ++liveRequest;
+  const active = () => current() && request === liveRequest;
+  if (!L_ || !active()) return;
+  let d; try { d = await api("/api/live"); }
+  catch (e) { if (active()) $("#liveCount").textContent = e.message; return; }
+  if (!active()) return;
+  const map = L_.base.map, flights = d.flights;
   L_.flights = flights;
   pacParkedRefresh();
   $("#liveCount").textContent = flights.length ? `${flights.length} PAC flight${flights.length === 1 ? "" : "s"} in the air or on the move` : "Nobody's flying for PAC right now.";
@@ -1237,7 +1243,7 @@ async function loadGlideChart(id) {
   const el = $("#glideChart"); if (!el) return;
   let r;
   try { r = await api(`/api/pireps/${id}/approach`); } catch (e) { return; }
-  if ($("#glideChart") !== el || !r.approach) return;
+  if (!detailDialog.open || $("#glideChart") !== el || !r.approach) return;
   el.innerHTML = glideChartHtml(r.approach);
 }
 function glideChartHtml(a) {
@@ -1333,9 +1339,7 @@ function cardData(src) {
     date: new Date((src.filed_at || Date.now() / 1000) * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) };
 }
 
-let replayTimer = null;
 function setupReplay(map, profile, fallbackTrack) {
-  clearInterval(replayTimer);
   const pts = (profile?.length > 2 ? profile.map(p => ({ t: p[0], lat: p[1], lon: p[2], alt: p[3], ias: p[5], gs: p[6], vs: p[7], hdg: p[8] }))
     : (fallbackTrack || []).map((p, i) => ({ t: i * 30, lat: p[0], lon: p[1], alt: p[2], ias: null, gs: null, vs: null, hdg: 0 })));
   if (pts.length < 2) return;
@@ -1345,7 +1349,9 @@ function setupReplay(map, profile, fallbackTrack) {
   const flown = L.polyline([], { color: "#C80000", weight: 3.5 }).addTo(map);
   const plane = L.marker([pts[0].lat, pts[0].lon], { icon: planeIcon(pts[0].hdg), zIndexOffset: 1000 }).addTo(map);
   const T = pts[pts.length - 1].t, bar = $("#replayRange"), read = $("#replayRead"), btn = $("#replayPlay");
-  let cur = T, playing = false;
+  const speed = $("#replaySpeed");
+  let cur = T, playing = false, replayTimer;
+  map.once("unload", () => clearInterval(replayTimer));
   const at = t => { let i = pts.findIndex(p => p.t >= t); if (i <= 0) return [pts[Math.max(0, i)], Math.max(0, i)]; const a = pts[i - 1], b = pts[i], f = (t - a.t) / ((b.t - a.t) || 1);
     return [{ lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, alt: a.alt + (b.alt - a.alt) * f, ias: b.ias, gs: b.gs, vs: b.vs, hdg: b.hdg }, i]; };
   const draw = () => {
@@ -1360,14 +1366,23 @@ function setupReplay(map, profile, fallbackTrack) {
     playing = !playing; btn.textContent = playing ? "Pause" : "Play replay";
     if (playing && cur >= T) cur = 0;
     clearInterval(replayTimer);
-    if (playing) replayTimer = setInterval(() => { cur = Math.min(T, cur + (+$("#replaySpeed").value) * 0.05); draw(); if (cur >= T) { playing = false; btn.textContent = "Play replay"; clearInterval(replayTimer); } }, 50);
+    if (playing) replayTimer = setInterval(() => {
+      if (!detailDialog.open || !mapIsActive(map)) { clearInterval(replayTimer); return; }
+      cur = Math.min(T, cur + (+speed.value) * 0.05);
+      draw();
+      if (cur >= T) { playing = false; btn.textContent = "Play replay"; clearInterval(replayTimer); }
+    }, 50);
   };
   draw();
 }
-$("#detailDlg").addEventListener("close", () => clearInterval(replayTimer));
 
 async function openDetail(id) {
-  const p = await api("/api/logbook/" + id), d = p.detail;
+  const current = beginDetailRequest();
+  let p; try { p = await api("/api/logbook/" + id); }
+  catch (e) { if (current()) toast(e.message); return; }
+  if (!current()) return;
+  clearDetailMap();
+  const d = p.detail;
   if (p.source === "Manual") { manualReportDetail(p); return; }
   p.landing_analysis = d.landing_analysis; p.pilot_rank = d.pilot_rank; p.takeoff_analysis = d.takeoff_analysis;
   const c = cardData(p);
@@ -1418,19 +1433,19 @@ async function openDetail(id) {
   bindCard("cardDetail", c);
   if (d.takeoff_analysis) bindTakeoffCard("toDetail", c);
   loadGlideChart(id);
+  const el = $("#pirepShots");
   const loadPirepShots = async () => {
     const list = await api(`/api/gallery?pirep=${id}`).catch(() => []);
-    const el = $("#pirepShots"); if (!el) return;
+    if (!current() || !detailDialog.open || !el?.isConnected) return;
     el.innerHTML = `<div class="upload-row"><input id="psCap" placeholder="Caption (optional)" style="border:1px solid var(--line);border-radius:3px;padding:7px 10px;min-width:240px">
         <label class="btn small" style="cursor:pointer">Add screenshots<input type="file" id="psFile" accept="image/jpeg,image/png,image/webp" multiple hidden></label></div>
       ${list.length ? shotTiles(list) : `<p class="muted" style="margin:0;font-size:14px">No screenshots for this flight yet.</p>`}`;
-    $("#psFile").onchange = async e => { if (await uploadShots(e.target, id, $("#psCap").value)) loadPirepShots(); };
+    el.querySelector("#psFile").onchange = async e => { if (await uploadShots(e.target, id, el.querySelector("#psCap").value) && current()) loadPirepShots(); };
     bindShots(el, list, loadPirepShots);
   };
   loadPirepShots();
   if ($("#pirepFault")) $("#pirepFault").onclick = () => openFaultAfter(p.airframe, id, p.flight_number);
-  if ($("#delPirep")) $("#delPirep").onclick = async () => { if (!confirm("Delete this PIREP? It comes off the pilot's logbook and career.")) return; await api("/api/logbook/" + id, { method: "DELETE" }); $("#detailDlg").close(); loadLogbook(); };
-  if (detailMap) detailMap.remove();
+  if ($("#delPirep")) $("#delPirep").onclick = async () => { if (!confirm("Delete this PIREP? It comes off the pilot's logbook and career.")) return; await api("/api/logbook/" + id, { method: "DELETE" }); if (current() && detailDialog.open) { closeDetail(); loadLogbook(); } };
   if (!HAS_MAP) return;
   const lightStyle = { dark: "light", street: "street", satellite: "satellite", offline: "offline" }[S.settings.map_style] || "light";
   detailMap = makeBaseMap($("#detailMap"), { theme: "light", style: lightStyle }).map;
@@ -1440,7 +1455,7 @@ async function openDetail(id) {
   const line = L.polyline(unwrap((d.profile?.length > 2 ? d.profile.map(q => [q[1], q[2]]) : d.track.map(t => [t[0], t[1]]))), { opacity: 0 }).addTo(detailMap);
   if (line.getLatLngs().length > 1) detailMap.fitBounds(line.getBounds(), { padding: [24, 24] }); else detailMap.setView([20, 0], 2);
   setupReplay(detailMap, d.profile, d.track);
-  setTimeout(() => detailMap.invalidateSize(), 80);
+  resizeMapSoon(detailMap, 80, () => detailDialog.open);
 }
 
 /* ================= VA core ================= */

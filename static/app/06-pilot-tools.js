@@ -471,7 +471,8 @@ function paintBid() {
   pill.title = `Your bid: ${b.flight_number} ${b.mission.origin.icao} to ${b.mission.destination.icao}${live && st.phase_label ? ", " + st.phase_label : ""}`;
 }
 async function loadBids() {
-  const root = $("#bidsRoot");
+  const root = $("#bidsRoot"), current = currentView("bids");
+  if (!current()) return;
   const b = S.booking;
   if (!b) {
     root.innerHTML = `<div class="profile-bar"><h1>My bids</h1></div>
@@ -481,6 +482,7 @@ async function loadBids() {
   }
   let st = {}, hello = {}, statusAvailable = false;
   try { [st, hello] = await Promise.all([api("/api/acars/status"), api("/api/acars/app/hello")]); statusAvailable = true; } catch (e) { /* explicitly show unavailable status */ }
+  if (!current() || S.booking?.requested_at !== b.requested_at) return;
   if (st.booking?.requested_at === b.requested_at && st.booking?.flight_number === b.flight_number) { b.signed=st.booking.signed; b.release_amended=st.booking.release_amended; }
   S.status = st; paintBid();
   const m = b.mission, cp = hello.checkpoint, ac = S.fleet[b.aircraft] || {};
