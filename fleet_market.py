@@ -246,6 +246,8 @@ def tick(con, news, now=None):
     for r in con.execute("SELECT * FROM airframes WHERE status=? AND deliver_at<=?", (ON_ORDER, now)).fetchall():
         r = dict(r)
         con.execute("UPDATE airframes SET status='Available', note=NULL, location=?, updated=? WHERE reg=?", (r["deliver_to"], now, r["reg"]))
+        import aircraft_fuel
+        aircraft_fuel.invalidate(con, r["asset_id"], now, "Aircraft delivery without IN fuel")
         how = {"owned": "joins the fleet", "leased": "joins the fleet on lease", "wet_lease": "arrives on a wet lease"}.get(r["ownership"], "joins the fleet")
         who = COMPANIES.get(r.get("owner_company") or "", (None,))[0]
         news(f"{r['reg']} {how}", f"PAC's new {r['type']} {r['reg']}{' from ' + who if who else ''} is ready at {r['deliver_to']}."
