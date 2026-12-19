@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 TAIL = "NTESTPC"
 
 
-def run(settle=False):
+def run(settle=False, aircraft=None):
     import analysis
     import app as A
     import va
@@ -27,7 +27,7 @@ def run(settle=False):
 
     baseline = os.getenv("PAC_INVENTORY_BASELINE") == "1"
     compare_only = os.getenv("PAC_SETTLEMENT_COMPARE_ONLY") == "1"
-    code = "B738F" if settle else "B733F"
+    code = aircraft or ("B738F" if settle else "B733F")
     if not baseline:
         import aircraft_fuel as fuel
 
@@ -147,7 +147,7 @@ def run(settle=False):
             stored = json.loads(row["detail"])
             assert stored["economics"] == b and row["cost"] == b["total_cost"] and row["profit"] == b["profit"]
         assert ["profit_share", round(b["profit"] * va.PROFIT_SHARE, 2)] in finances[1]["wallet"]
-        print("ok  Weighted settlement used $0.75/lb and posted $4,500 fuel expense. Retry preserved the original policy and price.")
+        print(f"ok  {code} settled at $0.75/lb and posted $4,500 fuel expense. Retry preserved policy and price.")
         return
     assert first["fuel_onboard_lbs"] == 4000 and first["fuel_value_usd"] == 2000, {k: first[k] for k in fuel.COLUMNS}
     assert second["fuel_onboard_lbs"] == 2000 and second["fuel_value_usd"] == 1500, {k: second[k] for k in fuel.COLUMNS}
@@ -222,7 +222,9 @@ def verify_planning(A, staff, pilot, password, code, first):
     assert order["uplift_value_usd"] == 2500
     surplus = A.planning_fuel_order(mission, code, TAIL, 3000)
     assert surplus["required_uplift_lbs"] == 0 and surplus["surplus_lbs"] == 1000
-    assert A.planning_fuel_order(mission, code, TAIL, 49000).get("required_uplift_lbs") is None
+    capacity = A.FLEET[code]["usable_fuel_lbs"]
+    assert A.planning_fuel_order(mission, code, TAIL, capacity)["required_uplift_lbs"] == capacity - 4000
+    assert A.planning_fuel_order(mission, code, TAIL, capacity + 1).get("required_uplift_lbs") is None
     assert A.planning_fuel_order(mission, "B733F", TAIL, 9000)["existing_fob_lbs"] is None
 
     now = time.time()
@@ -230,12 +232,12 @@ def verify_planning(A, staff, pilot, password, code, first):
     booking = {"mission": mission, "asset_id": first["asset_id"], "airframe": TAIL}
     rec = SimpleNamespace(booking=booking, oooi={"in": now-1, "out": now-10}, fuel={"out": 3000, "in": 2000})
     with closing(A.db()) as con:
-        assert fuel.settlement(con, first, booking, report, rec, 46062, True, now)["recognized_expense_usd"] == 500
-        for altered, capacity in [(dict(first, fuel_value_usd=-1), 46062),
-                                  (dict(first, fuel_continuity=0), 46062),
-                                  (dict(first, fuel_onboard_lbs=50000), 46062),
-                                  (dict(first, fuel_updated_at=now-5), 46062), (first, None)]:
-            assert fuel.settlement(con, altered, booking, report, rec, capacity, True, now)["method"] == "departure_price"
+        assert fuel.settlement(con, first, booking, report, rec, capacity, True, now)["recognized_expense_usd"] == 500
+        for altered, test_limit in [(dict(first, fuel_value_usd=-1), capacity),
+                                    (dict(first, fuel_continuity=0), capacity),
+                                    (dict(first, fuel_onboard_lbs=capacity + 1), capacity),
+                                    (dict(first, fuel_updated_at=now-5), capacity), (first, None)]:
+            assert fuel.settlement(con, altered, booking, report, rec, test_limit, True, now)["method"] == "departure_price"
         db_row = con.execute("SELECT * FROM airframes WHERE asset_id=?", (first["asset_id"],)).fetchone()
         assert db_row["fuel_value_usd"] == first["fuel_value_usd"]
         # A failed observation write cannot arm an earlier observation after movement.
@@ -247,7 +249,7 @@ def verify_planning(A, staff, pilot, password, code, first):
             fuel._store(con, first["asset_id"], now, 1000, 500, first["fuel_observation_pirep_id"], "Failure fixture")
         stale = con.execute("SELECT * FROM airframes WHERE asset_id=?", (first["asset_id"],)).fetchone()
         assert stale["fuel_onboard_lbs"] == 4000 and stale["fuel_continuity"] == 0
-        assert fuel.retained_inventory(con, stale, "KCLT", 46062, now+1)[0] is None
+        assert fuel.retained_inventory(con, stale, "KCLT", capacity, now+1)[0] is None
         con.execute("ROLLBACK TO simulate_movement")
         con.execute("RELEASE simulate_movement")
     print("ok  Preliminary and OFP orders, surplus, defueling, capacity fallback, and failed-write continuity guard")
