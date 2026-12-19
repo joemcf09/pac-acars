@@ -286,6 +286,7 @@ def scenarios(codes, defaults):
         "KDEN": "standard",
     }
     preferred = dict(defaults, airports=choices)
+    yield "offline", dict(policy(), mode=fuel.MANUAL_REGIONAL), preferred, {}
     yield "manual", fuel.defaults(), preferred, {}
     yield "worldwide", dict(policy(), mode=fuel.MARKET, worldwide=0.5), preferred, MARKET
     yield "persistent", policy(temporary=False), preferred, MARKET
@@ -338,6 +339,45 @@ def human_filing(A, staff):
     return result
 
 
+def offline(A, staff, headers):
+    url = "/api/staff/fuel"
+    p = dict(policy(), mode=fuel.MANUAL_REGIONAL)
+    for region, multiplier in zip(fuel.REGIONS, (1, 1.05, 1.03, 0.89, 1.05, 0.97, 0.97)):
+        p["regions"][region]["multiplier"] = multiplier
+    request = {"manual": 3, "policy": p}
+    with patch.object(fuel_market, "fetch", side_effect=AssertionError("External request")):
+        assert staff.post(url, json=request, headers=headers).status_code == 200
+        assert fuel_market.claim(A.db, A.settings) is None
+        assert staff.post(url + "/refresh", json={}, headers=headers).status_code == 400
+        assert staff.get(url + "?icao=KJFK").json["provider"] == "staff"
+        stale = dict(MARKET, benchmark=8, freshness="critically stale")
+        settings = A.settings()
+        a = fuel.Pricing(settings, A.AIRPORTS, stale, day=MONDAY)
+        b = prices(A.AIRPORTS, dict(p, mode=fuel.REGIONAL))
+        future = fuel.Pricing(settings, A.AIRPORTS, {}, day=MONDAY + timedelta(days=7))
+        higher = fuel.Pricing(dict(settings, fuel_price_gal=4), A.AIRPORTS, {}, day=MONDAY)
+        low = float("inf")
+        for code in A.AIRPORTS:
+            now, later, moved = a.at(code), future.at(code), higher.at(code)
+            assert now["price"] == b.at(code)["price"]
+            assert now.get("persistent_pct") == later.get("persistent_pct") == moved.get("persistent_pct")
+            assert now.get("temporary_pct") == moved.get("temporary_pct")
+            low = min(low, now["price"])
+        assert a.minimum() <= low
+        assert a.at("ZZZZ")["price"] == 3
+        assert a.at("KJFK")["price"] != a.at("KLAX")["price"]
+        assert a.at("KJFK")["price"] != future.at("KJFK")["price"]
+        stats = staff.post(url + "/preview", json=request, headers=headers).json
+        assert stats == json.loads(json.dumps(fuel_admin.distribution(a)))
+        print("ok  Offline catalogue matches the synthetic market benchmark")
+        p["airports"] = {"KJFK": {"fixed": 2.8}, "KLAX": {"adjustment": 0.25}}
+        assert staff.post(url, json=request, headers=headers).status_code == 200
+        assert staff.get(url + "?icao=KJFK").json["price"] == 2.8
+        assert staff.get(url + "?icao=KLAX").json["price"] == round(a.at("KLAX")["price"] + 0.25, 8)
+        p["airports"]["KLAX"]["adjustment"] = -5
+        assert staff.post(url, json=request, headers=headers).status_code == 400
+
+
 def routes(A):
     import va
 
@@ -350,6 +390,7 @@ def routes(A):
         )
     url = "/api/staff/fuel"
     headers = {"X-Fuel-CSRF": staff.get(url).json["csrf"]}
+    offline(A, staff, headers)
     request = {"manual": 2.85, "policy": policy()}
     assert staff.post(url + "/preview", json=request).status_code == 403
     assert staff.post(url, json=request, headers=headers).status_code == 200
@@ -411,7 +452,7 @@ def routes(A):
                 ref, chosen, count = exhaustive(A, airports, destination, settings, max_legs, market)
                 with patch.object(fuel_market, "read", return_value=market) as read:
                     q = staff.post("/api/shop/reposition/quote", json={"reg": "N738PC", "destination": destination})
-                    assert read.call_count == int(p["mode"] != fuel.MANUAL)
+                    assert read.call_count == int(fuel.uses_market_benchmark(p["mode"]))
                 assert q.status_code == 200, q.json.get("error")
                 data = q.json
                 actual = (data["from"], *(leg["to"] for leg in data["legs"]))

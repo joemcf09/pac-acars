@@ -130,9 +130,15 @@ def fetch():
         return None, "Unable to read EIA response."
 
 
+def enabled(settings):
+    from fuel_pricing import uses_market_benchmark
+
+    return uses_market_benchmark((settings().get("fuel_economy") or {}).get("mode"))
+
+
 def claim(db, settings, *, manual=False):
     """A single conditional write is the cross-worker lease. Never wait on EIA under a DB lock."""
-    if (settings().get("fuel_economy") or {}).get("mode", "manual") == "manual":
+    if not enabled(settings):
         return None
     now = time.time()
     cutoff = now - (COOLDOWN if manual else INTERVAL)
@@ -149,7 +155,7 @@ def claim(db, settings, *, manual=False):
 
 
 def refresh(db, settings, attempt):
-    if (settings().get("fuel_economy") or {}).get("mode", "manual") == "manual":
+    if not enabled(settings):
         result, error = None, "Manual pricing selected."
     else:
         result, error = fetch()

@@ -15,7 +15,7 @@ async function staffFuel() {
   function render(d, message = "") {
     if (!host.isConnected) return;
     data = d;
-    const p = d.policy, v = p.variability, m = d.market, manual = p.mode === "manual";
+    const p = d.policy, v = p.variability, m = d.market, manual = !d.modes[p.mode].market;
     const warning = m.freshness !== "fresh" || m.status === "failed";
     const bounds = (kind, title, hint) => `<div class="fuel-bounds">
       <div><label><input form="fuelPolicy" type="checkbox" id="fuel-${kind}" ${v[kind] ? "checked" : ""}> ${title}</label>
@@ -29,27 +29,30 @@ async function staffFuel() {
           <form id="fuelPolicy">
             <div class="field"><label for="fuelMode">Pricing mode</label>
               <select id="fuelMode"><option value="manual">Manual</option><option value="market_indexed">Market Indexed</option>
-                <option value="regional_market_indexed">Regional Market Indexed</option></select></div>
+                <option value="regional_market_indexed">Regional Market Indexed</option>
+                <option value="manual_regional">Manual Regional (with variability)</option></select></div>
             <div class="grid2">${input("fuelManual","Manual fuel price",d.manual,0.5,10)}
               ${input("fuelWorld","Worldwide premium",p.worldwide,0,100)}</div>
-            <p>Manual uses one price worldwide. Market Indexed adds the worldwide premium. Without a benchmark, calculated rates fall back to the manual price. Fixed airport prices take priority in regional mode.</p>
+            <p>Manual uses one price worldwide. Manual Regional uses that price as the benchmark for regional and airport pricing. Market Indexed adds the worldwide premium. Without a benchmark, calculated rates fall back to the manual price. Fixed airport prices take priority in regional mode.</p>
             <button class="btn small">Save settings</button>
           </form>
         </section>
         <section class="panel">
-          <div class="fuel-title"><h2>Market data</h2><b class="tag ${warning ? "amber" : "green"}">${esc(m.freshness)}</b></div>
+          <div id="fuelOffline"><h2>Staff Configured</h2>
+            <p>API credential · Not Required</p><p>No external service is needed. Automatic refresh is off.</p></div>
+          <div id="fuelExternal"><div class="fuel-title"><h2>Market data</h2><b class="tag ${warning ? "amber" : "green"}">${esc(m.freshness)}</b></div>
           <p>U.S. Gulf Coast jet fuel · wholesale spot price from the U.S. Energy Information Administration (EIA)</p>
           <div class="fuel-title"><strong>${usd(m.benchmark)}</strong><span>Observed ${esc(m.observation_date || "—")}</span></div>
           <div class="fuel-title"><span>Last successful sync</span>${stamp(m.retrieved_at)}</div>
           <div class="fuel-title"><span>Last attempt</span>${stamp(m.attempted_at)}</div>
           <div class="fuel-title"><span>API credential · ${d.configured ? "Configured" : "Missing"}</span><span>${manual ? "Automatic refresh off" : "Every 24 hours"}</span></div>
           <p id="fuelState">Sync status · ${esc(m.status)} ${esc(m.error || "")} ${m.benchmark && warning ? "Using the last valid observation when indexed." : ""}</p>
-          <button class="btn ghost small" id="fuelRefresh" ${manual || m.status === "refreshing" ? "disabled" : ""}>Refresh market data</button>
+          </div><button class="btn ghost small" id="fuelRefresh" ${manual || m.status === "refreshing" ? "disabled" : ""}>Refresh market data</button>
         </section>
       </div>
       <div role="status" aria-live="polite">${esc(message)}</div>
       <section class="panel fuel-local">
-        <div class="fuel-title"><h2>Airport variability</h2><span class="muted">Regional mode only</span></div>
+        <div class="fuel-title"><h2>Airport variability</h2><span class="muted">Regional modes only</span></div>
         <p>PAC adds the two percentages and applies them to the regional rate before any airport adjustment. Fixed prices stay fixed. All rates are simulated.</p>
         <div class="two-col">
           <div id="fuelOptions">
@@ -67,7 +70,7 @@ async function staffFuel() {
           </div>
           <div class="fuel-preview">
             <div class="fuel-title"><h3>Catalogue preview</h3><button class="btn small ghost" id="fuelPreview">Preview price distribution</button></div>
-            <p>Check the current form across all PAC airports without saving. Prices use the cached benchmark and your selected mode.</p>
+            <p>Check the current form across all PAC airports without saving. Indexed modes use the cached market observation. Manual modes use the entered price.</p>
             <div id="fuelDistribution" aria-live="polite"></div>
           </div>
         </div>
@@ -105,7 +108,19 @@ async function staffFuel() {
           </section>
         </div>
       </div>`;
-    $("#fuelMode").value = p.mode;
+    const mode = $("#fuelMode");
+    mode.value = p.mode;
+    function updateSource() {
+      const selected = d.modes[mode.value];
+      const manualRegional = selected.regional && !selected.market;
+      $("#fuelOffline").hidden = !manualRegional;
+      $("#fuelExternal").hidden = manualRegional;
+      $("#fuelRefresh").disabled = !selected.market || manual || m.status === "refreshing";
+      host.querySelector('label[for="fuelManual"]').textContent = selected.market ? "Manual fallback" :
+        selected.regional ? "Manual benchmark" : "Manual fuel price";
+    }
+    mode.onchange = updateSource;
+    updateSource();
     const form = $("#fuelPolicy");
     host.querySelectorAll("#fuelOptions input[type=number]").forEach(field => field.setAttribute("form", form.id));
     $("#fuelDays").step = "1";
@@ -215,7 +230,7 @@ async function staffFuel() {
         else render(current, "Refresh complete.");
       } catch (e) { status(e.message); }
     }
-    if (m.status === "refreshing") setTimeout(poll, 1000);
+    if (!manual && m.status === "refreshing") setTimeout(poll, 1000);
   }
   try { render(await api(path)); } catch (e) { host.textContent = e.message; }
 }
