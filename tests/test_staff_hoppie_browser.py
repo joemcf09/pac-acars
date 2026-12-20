@@ -169,7 +169,7 @@ def exercise(app, url, sent, poll_count):
         page.get_by_role("button", name="Assignments", exact=True).click()
         assignment = page.locator("#roleAssign")
         assignment.get_by_label("Pilot ID", exact=True).fill("PAC0002")
-        assignment.get_by_label("Role", exact=True).select_option("dispatcher")
+        assignment.locator('select[name="role"]').select_option("dispatcher")
         assignment.get_by_role("button", name="Review assignment").click()
         page.get_by_role("dialog", name="Effective access preview").get_by_role("button", name="Assign role").click()
         revoke = page.locator('[data-revoke-pilot="PAC0002"][data-revoke-role="dispatcher"]')
