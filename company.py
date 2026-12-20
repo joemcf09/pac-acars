@@ -261,10 +261,12 @@ def register(app, g):
     @app.get("/api/staff/roles")
     def roles_list():
         import payroll
+        import staff_role_permissions
         with g["db"]() as con:
             return jsonify({"roles": [{"key": k, "title": v[0], "does": v[1], "pay": payroll.ROLE_STIPEND.get(k, 0),
                                       "watch": ROLE_PLAYBOOK[k][0], "action": ROLE_PLAYBOOK[k][1]} for k, v in ROLES.items()],
-                            "holders": holders(con), "mine": sorted(roles_of(con, pid())), "can_assign": may(con, pid(), "roles")})
+                            "holders": holders(con), "mine": sorted(roles_of(con, pid())), "can_assign": may(con, pid(), "roles"),
+                            "permissions": staff_role_permissions.metadata(app.url_map)})
 
     @app.post("/api/staff/roles")
     def roles_change():

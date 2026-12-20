@@ -1,0 +1,131 @@
+"""Informational Staff permission catalogue. Never used to authorize requests.
+
+The group labels and handler-level qualifications are editorial; route access
+comes from company.SCOPE/CAN, the registered routes and observer_access.
+Columns represent one role in isolation, or the staff flag without a role.
+"""
+import company
+import observer_access as observer
+
+# Group first path segments by the actual Staff navigation and scoped desks.
+# A route that does not match a group is surfaced in Other rather than omitted.
+GROUPS = (
+    ("Company", (
+        ("CEO desk and growth", "ceo growth", "Hub decisions, visits and letters require both Full Staff and CEO."),
+        ("Fleet market", "market", "Purchases, leases, returns and approval of recommendations require Full Staff and CEO."),
+        ("Roles and assignments", "roles", "Assignment and revocation require Full Staff and CEO; the last CEO cannot be removed."),
+        ("Complaints, accounts and lanes", "complaints accounts lanes", "Complaint responses require CEO or Commercial, including for Full Staff."),
+        ("Financial statements", "statements", "Observer can inspect statements, not change finances."),
+    )),
+    ("Pilots", (
+        ("Roster, applications and pilot support", "overview roster roster.csv applications pilots pilot-support ratings wallet letter", "Observer sees projected roster and applications, not private contact details, invitations or roster export."),
+        ("PIREP reviews and flight incidents", "reviews flight-incidents", "Observer sees reviews and evidence, not acceptance, waiver or incident decisions."),
+        ("Transfer hours, activity and engagement", "transfers activity engagement weekly-recap vatsim-flights.csv", "Observer cannot approve transfers or send nudges."),
+    )),
+    ("Operations", (
+        ("Flight support and releases", "flight-ops booking", "Intervention and forced booking release require Full Staff."),
+        ("Hoppie Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Full Staff. Sending depends on enabled service and station policy."),
+        ("Exception desk", "ops-exceptions", "Operations may record decisions, not approve PIREPs or directly confirm cargo movement."),
+        ("Health, network, usage and reports", "operations-health network-dashboard usage problem-reports", "Observer can inspect operational data, not resolve reports."),
+        ("Events", "events", "Event management is scoped to Operations; group-flight setup is separate."),
+        ("News and NOTAMs", "news", "Shared by Operations and Creative / Media."),
+        ("Group flights", "group group-flight", "Full Staff manages group flights; Observer sees only projected connection status."),
+    )),
+    ("Cargo", (
+        ("Cargo campaigns and relief", "cargo-campaigns relief", "Operations manages campaigns and reviews relief drafts."),
+        ("Featured shipments", "featured-shipments", "Commercial manages featured shipments."),
+        ("Cargo stock and notes", "cargo-stock cargo", "Restocking and cargo note removal require Full Staff."),
+    )),
+    ("Fleet", (
+        ("Airframes, types and maintenance", "airframes fleet-types maintenance", "Fleet Manager can edit fleet records, rename registrations and rectify maintenance; booked aircraft and open AOG cases restrict deletion. Shop naming rights are separate."),
+        ("Aircraft offers and recommendations", "fleet-recs fleet-catalog", "Fleet Manager may browse offers and submit recommendations, not approve or execute purchases; Full Staff also needs CEO or Fleet Manager to use recommendations."),
+        ("Automated Operations and station stands", "automated-operations stations", "Observer can inspect automation, not configure stands."),
+        ("Partner photos", "partner-photos", "Creative can manage photos; Observer cannot browse external sources or request previews."),
+    )),
+    ("Settings", (
+        ("Site, rules and branding", "site conflict-zones network-logo", "Observer sees public site fields and rules, not protected settings."),
+        ("Fuel economy", "fuel", "Observer can inspect saved prices and the inventory settlement setting. Policy edits, previews, market refreshes and changes to inventory settlement require Full Staff. Market prices depend on provider configuration."),
+        ("Shop and aircraft naming rights", "shop", "Observer gets catalogue/history without write tokens; management, artwork and name removal require Full Staff."),
+        ("Tours & Rotations", "programmes", "Observer sees programmes without write tokens; publish and modify require Full Staff."),
+        ("Integrations and external messaging", "bridge mail discord discord-bot pra-pass unicom", "Observer sees sanitized connection status; secrets, tests and synchronization remain Full Staff. Available actions depend on configuration."),
+        ("Backups, downloads and reports", "backup backups downloads acars monthly-report", "Observer sees backup metadata only; exports, restore, build upload and sending reports require Full Staff."),
+    )),
+    ("Other scoped management", (
+        ("Livery library", "liveries", "Livery Manager publishes and removes liveries; ordinary library browsing is not a staff grant."),
+        ("Academy", "academy", "Academy Director publishes lessons and attachments; Observer cannot retrieve privileged staff attachments."),
+    )),
+)
+
+# Extra checks inside handlers, after the generic gate. The CEO is included
+# by company.may even when not explicitly listed in CAN.
+HANDLER_CHECK = {"ceo": "ceo_desk", "growth": "ceo_desk", "market": "fleet_market",
+                 "complaints": "complaints", "accounts": "complaints", "lanes": "complaints",
+                 "fleet-recs": "fleet_recs", "fleet-catalog": "fleet_recs"}
+
+
+def _head(rule):
+    return rule.split("/", 4)[3]
+
+
+def _access(routes, role):
+    """Summarize the existing gates, not the permissions of a particular pilot."""
+    allowed = []
+    conditional = False
+    for method, rule in routes:
+        head = _head(rule)
+        check = HANDLER_CHECK.get(head)
+        if head == "roles" and method != "GET":
+            check = "roles"
+        cap = company.capability_for(rule, method)
+        scoped = bool(cap and role in company.SCOPE[cap]["roles"])
+        handler_roles = company.CAN.get(check, set()) | {"ceo"} if check else set()
+        if role == "staff_observer":
+            grant = observer.observer_read_allowed(rule, method)
+        elif role == "full_staff":
+            grant = not check
+            conditional |= bool(check)
+        else:
+            grant = scoped and (not check or role in handler_roles)
+            # CEO and Full Staff are independent. A CEO title alone cannot
+            # enter the Staff panel or pass an unscoped route's gate.
+            conditional |= bool(check and role == "ceo" and not scoped)
+        if grant:
+            allowed.append((method, rule))
+    if not allowed:
+        return "conditional" if conditional else "none"
+    if role == "staff_observer":
+        return "read"
+    if conditional or len(allowed) < len(routes):
+        return "conditional"
+    return "manage" if any(m != "GET" or observer.classification(m, r) == "external_effect"
+                           for m, r in allowed) else "read"
+
+
+def metadata(url_map):
+    roles = list(company.ROLES) + ["full_staff"]
+    routes = {(m, r.rule) for r in url_map.iter_rules() if r.rule.startswith("/api/staff/")
+              for m in r.methods - {"HEAD", "OPTIONS"}}
+    assigned = set()
+    groups = []
+    for group, entries in GROUPS:
+        rows = []
+        for title, heads, note in entries:
+            matches = {pair for pair in routes if _head(pair[1]) in heads.split()}
+            if not matches:
+                continue
+            assigned |= matches
+            # Some Staff tabs read their data from the common overview rather
+            # than a GET on their own mutation endpoint (e.g. PIREP review).
+            # Reuse its classification for those views, not for their writes.
+            if any(h in heads.split() for h in ("reviews", "site")):
+                matches |= {pair for pair in routes if pair == ("GET", "/api/staff/overview")}
+            rows.append({"title": title, "note": note,
+                         "access": {role: _access(matches, role) for role in roles}})
+        groups.append({"title": group, "rows": rows})
+    for head in sorted({_head(rule) for _, rule in routes - assigned}):
+        matches = {pair for pair in routes - assigned if _head(pair[1]) == head}
+        groups[-1]["rows"].append({"title": head.replace("-", " ").capitalize(),
+                                  "note": "Subject to existing route and feature checks.",
+                                  "access": {role: _access(matches, role) for role in roles}})
+    return {"groups": groups, "columns": [{"key": key, "title": company.ROLES[key][0] if key in company.ROLES
+                                             else "Full Staff (no role)"} for key in roles]}
