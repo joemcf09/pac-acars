@@ -75,6 +75,30 @@ try:
         expect(page.locator('[data-st="ceo"]')).to_be_visible()
         expect(page.locator('[data-st="market"]')).to_be_visible()
         expect(page.locator('[data-st="roles"]')).to_be_visible()
+        page.locator('[data-st="roles"]').click()
+        expect(page.locator("#rolePermissionMatrix")).to_be_visible()
+        if images and os.environ.get("PAC_ROLES_BASELINE"):
+            # Render the exact baseline Roles function against the same synthetic
+            # data, then restore the current view for like-for-like screenshots.
+            old = subprocess.check_output(["git", "show", os.environ["PAC_ROLES_BASELINE"] + ":static/app/13-company.js"], cwd=ROOT).decode("utf-8")
+            old = old[old.index("async function staffRoles()") : old.index("async function staffRelief(")]
+            page.evaluate("src => new Function(src + ';return staffRoles()')()", old)
+            expect(page.locator("#staffBody")).to_contain_text("What they own")
+            page.screenshot(path=str(images / "roles-before.png"), animations="disabled")
+            page.evaluate("() => staffRoles()")
+            expect(page.locator("#rolePermissionMatrix")).to_be_visible()
+        expect(page.locator("#staffBody")).to_contain_text("No additional software permissions")
+        expect(page.locator("#staffBody")).to_contain_text("Staff panel — read-only")
+        expect(page.locator("#roGo")).to_have_count(0)
+        if images:
+            page.screenshot(path=str(images / "roles-after.png"), animations="disabled")
+        page.locator("#rolePermissionMatrix summary").click()
+        expect(page.locator("#rolePermissionTable")).to_be_visible()
+        expect(page.locator("#rolePermissionTable")).to_contain_text("Full Staff (no role)")
+        expect(page.locator("#rolePermissionTable")).to_contain_text("Restricted / Conditional")
+        assert page.locator("#rolePermissionTable").evaluate("el => el.scrollWidth > el.parentElement.clientWidth")
+        if images:
+            page.screenshot(path=str(images / "roles-matrix-after.png"), animations="disabled")
         page.locator('[data-st="ceo"]').click()
         expect(page.locator("#ceoPost")).to_be_disabled()
         page.locator('[data-sg="Settings"]').click()
