@@ -97,7 +97,12 @@ async function refreshStaffAuthorization() {
         location.hash === "#" + view) {
       S.staff = null;
       if ($("#staffRoleDialog")?.open) $("#staffRoleDialog").close();
-      show(view);
+      if (view === "hoppie" && pilot && !hasCap("hoppie_comms")) {
+        show("dashboard");
+        toast("Your Communications Center access has ended.");
+      } else {
+        show(view);
+      }
     }
   } catch (e) { console.warn("Authorization refresh failed", e); }
 }
