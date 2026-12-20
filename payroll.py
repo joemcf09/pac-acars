@@ -10,7 +10,7 @@ payroll_runs table records what was issued, so running the tick repeatedly is sa
 week in the recent lookback window that a pilot flew in and has not yet been paid for, so a quiet server that
 misses a week still catches up without ever double-paying.
 
-Staff who hold a management role also draw a weekly stipend (ROLE_STIPEND), on top of flight and base pay, for as
+Staff who hold a management role also draw a weekly role stipend, on top of flight and base pay, for as
 long as they hold the role, out of the treasury and rank-independent. It is tracked in role_pay_runs and shows as
 its own pay-statement line.
 """
@@ -26,8 +26,8 @@ DEFAULT_BASE = 500
 LOOKBACK_WEEKS = 4
 
 # Weekly staff stipend, USD, paid on top of flight and base pay to whoever holds the role, out of the treasury,
-# for as long as they hold it (rank-independent: it pays for the job, not the rank). Keys match company.ROLES.
-# The owner's CEO role draws nothing. Tune these freely.
+# for as long as they hold it (rank-independent: it pays for the job, not the rank). Migration v1 seed only.
+# The owner's CEO role draws nothing. Edit current stipends in Staff Roles.
 ROLE_STIPEND = {"ceo": 0, "staff_observer": 0, "chief_pilot": 2500, "dir_ops": 2500, "fleet_mgr": 2500, "commercial": 2500,
                 "academy_director": 3000,
                 "creative": 1500, "livery_mgr": 1500, "hub_mgr": 1500}
@@ -121,21 +121,29 @@ def _pay_role_stipends(con, add_tx, rank_of, now):
     """Pay each staff role-holder their weekly stipend for any recent complete week they held the role, out of the
     treasury, rank-independent. A stipend-only staffer (held the role but didn't fly that week) still gets a pay
     run so the paycheck notice and statement fire. Idempotent per pilot, role and period."""
-    import company
-    try:
-        holders = con.execute("SELECT pilot_id, role, since FROM roles").fetchall()
-    except Exception:
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE name IN ('roles','staff_role_definitions')")}
+    if "roles" not in tables:
         return
+    if "staff_role_definitions" not in tables:
+        # Standalone payroll can open a legacy logbook without the site startup.
+        # Use the versioned migration rather than paying from a second catalogue.
+        import company
+        if not con.in_transaction:
+            con.execute("BEGIN IMMEDIATE")
+        company.migrate(con)
     for key, start, end in recent_periods(now):
         we = _epoch(end)
-        for h in holders:
-            pid, role, since = h[0], h[1], (h[2] or 0)
-            amt = ROLE_STIPEND.get(role, 0)
-            if not pid or amt <= 0 or since >= we:          # not held by the end of that completed week: no back-pay
+        holders = con.execute("""SELECT r.pilot_id, r.role, d.title, (
+            SELECT stipend_cents FROM staff_role_rates s WHERE s.role_id=r.role AND s.effective_at<?
+            ORDER BY effective_at DESC LIMIT 1)
+            FROM roles r JOIN staff_role_definitions d ON d.role_id=r.role
+            WHERE d.status='active' AND d.activated_at<? AND COALESCE(r.since,0)<?""", (we, we, we))
+        for pid, role, title, cents in holders:
+            if not pid or not cents:
                 continue
+            amt = cents / 100
             if con.execute("SELECT 1 FROM role_pay_runs WHERE pilot_id=? AND role=? AND period=?", (pid, role, key)).fetchone():
                 continue
-            title = company.ROLES.get(role, (role,))[0]
             add_tx(pid, "role_stipend", amt, f"{title} stipend for {period_label(start)}", None, con)
             con.execute("INSERT OR IGNORE INTO role_pay_runs (pilot_id, role, period, issued_at, amount) VALUES (?,?,?,?,?)",
                         (pid, role, key, now, amt))

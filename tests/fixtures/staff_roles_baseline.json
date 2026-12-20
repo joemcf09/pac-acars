@@ -1,0 +1,376 @@
+{
+  "roles": {
+    "academy_director": [
+      "Academy Director",
+      "Build and publish PAC Academy courses, lessons and training resources"
+    ],
+    "ceo": [
+      "Chief Executive Officer",
+      "Hub visits, key accounts, fleet purchases and leases, the monthly letter"
+    ],
+    "chief_pilot": [
+      "Chief Pilot",
+      "Checkrides, landing reviews, safety stand-downs"
+    ],
+    "commercial": [
+      "Commercial Director",
+      "Shipper accounts, complaints, partner airlines"
+    ],
+    "creative": [
+      "Creative / Media Director",
+      "Screenshots, promo graphics and social media; site announcements and company NOTAMs; promoting PAC on forums and social channels"
+    ],
+    "dir_ops": [
+      "Director of Operations",
+      "Mission boards, events, group flights, campaigns"
+    ],
+    "dispatcher": [
+      "Dispatcher",
+      "Monitor company ACARS traffic and respond to aircraft operational messages"
+    ],
+    "fleet_mgr": [
+      "Fleet & Maintenance Manager",
+      "Heavy checks, AOG recovery, aircraft retirements"
+    ],
+    "hub_mgr": [
+      "Hub Manager",
+      "A hub's station report, backlog and regular pilots"
+    ],
+    "livery_mgr": [
+      "Livery Manager",
+      "The PAC livery library and paint kits, across MSFS and X-Plane"
+    ],
+    "staff_observer": [
+      "Staff Observer",
+      "Airline-wide read-only Staff panel access for observation, auditing and feature development"
+    ]
+  },
+  "pay": {
+    "academy_director": 3000,
+    "ceo": 0,
+    "chief_pilot": 2500,
+    "commercial": 2500,
+    "creative": 1500,
+    "dir_ops": 2500,
+    "fleet_mgr": 2500,
+    "hub_mgr": 1500,
+    "livery_mgr": 1500,
+    "staff_observer": 0
+  },
+  "checks": {
+    "academy_director": {
+      "caps": [
+        "academy"
+      ],
+      "handler": [],
+      "observer": false
+    },
+    "ceo": {
+      "caps": [],
+      "handler": [
+        "ceo_desk",
+        "complaints",
+        "fleet_market",
+        "fleet_recs",
+        "roles"
+      ],
+      "observer": false
+    },
+    "chief_pilot": {
+      "caps": [],
+      "handler": [],
+      "observer": false
+    },
+    "commercial": {
+      "caps": [
+        "commercial"
+      ],
+      "handler": [
+        "complaints"
+      ],
+      "observer": false
+    },
+    "creative": {
+      "caps": [
+        "creative",
+        "notices"
+      ],
+      "handler": [],
+      "observer": false
+    },
+    "dir_ops": {
+      "caps": [
+        "notices",
+        "operations"
+      ],
+      "handler": [],
+      "observer": false
+    },
+    "dispatcher": {
+      "caps": [
+        "hoppie_comms"
+      ],
+      "handler": [],
+      "observer": false
+    },
+    "fleet_mgr": {
+      "caps": [
+        "fleet"
+      ],
+      "handler": [
+        "fleet_recs"
+      ],
+      "observer": false
+    },
+    "hub_mgr": {
+      "caps": [],
+      "handler": [],
+      "observer": false
+    },
+    "livery_mgr": {
+      "caps": [
+        "liveries"
+      ],
+      "handler": [],
+      "observer": false
+    },
+    "staff_observer": {
+      "caps": [],
+      "handler": [],
+      "observer": true
+    }
+  },
+  "commit": "737ec9da13909745978a3245e1f06ba58a736146",
+  "scope": {
+    "academy": [
+      ["DELETE", "/api/staff/academy/<int:item_id>"],
+      ["DELETE", "/api/staff/academy/attachments/<int:attachment_id>"],
+      ["GET", "/api/staff/academy"],
+      ["GET", "/api/staff/academy/attachments/<int:attachment_id>"],
+      ["POST", "/api/staff/academy"],
+      ["POST", "/api/staff/academy/<int:item_id>/attachments"],
+      ["POST", "/api/staff/academy/<int:item_id>/file"]
+    ],
+    "commercial": [
+      ["GET", "/api/staff/accounts"],
+      ["GET", "/api/staff/complaints"],
+      ["GET", "/api/staff/featured-shipments"],
+      ["GET", "/api/staff/lanes"],
+      ["POST", "/api/staff/complaints/<int:cid>"],
+      ["POST", "/api/staff/featured-shipments"],
+      ["POST", "/api/staff/featured-shipments/<int:fid>"]
+    ],
+    "creative": [
+      ["GET", "/api/staff/partner-photos"],
+      ["GET", "/api/staff/partner-photos/<key>/<ac>/browse"],
+      ["GET", "/api/staff/partner-photos/preview"],
+      ["POST", "/api/staff/partner-photos/<key>/<ac>"]
+    ],
+    "fleet": [
+      ["DELETE", "/api/staff/airframes/<reg>"],
+      ["DELETE", "/api/staff/fleet-types/<code>"],
+      ["GET", "/api/staff/airframes"],
+      ["GET", "/api/staff/fleet-catalog"],
+      ["GET", "/api/staff/fleet-recs"],
+      ["GET", "/api/staff/fleet-types"],
+      ["GET", "/api/staff/maintenance/<int:iid>/context"],
+      ["POST", "/api/staff/airframes"],
+      ["POST", "/api/staff/airframes/<reg>/rename"],
+      ["POST", "/api/staff/fleet-recs"],
+      ["POST", "/api/staff/fleet-types"],
+      ["POST", "/api/staff/fleet-types/<code>/heritage"],
+      ["POST", "/api/staff/fleet-types/<code>/retire"],
+      ["POST", "/api/staff/maintenance/<int:iid>"]
+    ],
+    "hoppie_comms": [
+      ["GET", "/api/staff/hoppie/audit"],
+      ["GET", "/api/staff/hoppie/stations"],
+      ["POST", "/api/staff/hoppie/review"],
+      ["POST", "/api/staff/hoppie/send"]
+    ],
+    "liveries": [
+      ["DELETE", "/api/staff/liveries/<lid>"],
+      ["POST", "/api/staff/liveries"],
+      ["POST", "/api/staff/liveries/<lid>"]
+    ],
+    "notices": [
+      ["DELETE", "/api/staff/news/<int:nid>"],
+      ["GET", "/api/staff/news"],
+      ["POST", "/api/staff/news"]
+    ],
+    "operations": [
+      ["DELETE", "/api/staff/events/<eid>"],
+      ["GET", "/api/staff/cargo-campaigns"],
+      ["GET", "/api/staff/events"],
+      ["GET", "/api/staff/ops-exceptions"],
+      ["GET", "/api/staff/relief"],
+      ["POST", "/api/staff/cargo-campaigns"],
+      ["POST", "/api/staff/cargo-campaigns/<int:cid>"],
+      ["POST", "/api/staff/events"],
+      ["POST", "/api/staff/ops-exceptions/<case_key>/decision"],
+      ["POST", "/api/staff/relief/<path:did>/<action>"]
+    ]
+  },
+  "routes": [
+    ["DELETE", "/api/staff/academy/<int:item_id>"],
+    ["DELETE", "/api/staff/academy/attachments/<int:attachment_id>"],
+    ["DELETE", "/api/staff/acars/build/<path:name>"],
+    ["DELETE", "/api/staff/airframes/<reg>"],
+    ["DELETE", "/api/staff/applications/<int:aid>"],
+    ["DELETE", "/api/staff/cargo/notes/<int:nid>"],
+    ["DELETE", "/api/staff/downloads/<int:fid>"],
+    ["DELETE", "/api/staff/events/<eid>"],
+    ["DELETE", "/api/staff/fleet-types/<code>"],
+    ["DELETE", "/api/staff/liveries/<lid>"],
+    ["DELETE", "/api/staff/network-logo"],
+    ["DELETE", "/api/staff/news/<int:nid>"],
+    ["DELETE", "/api/staff/pilots/<pid>"],
+    ["GET", "/api/staff/academy"],
+    ["GET", "/api/staff/academy/attachments/<int:attachment_id>"],
+    ["GET", "/api/staff/accounts"],
+    ["GET", "/api/staff/activity"],
+    ["GET", "/api/staff/airframes"],
+    ["GET", "/api/staff/automated-operations"],
+    ["GET", "/api/staff/automated-operations/analytics"],
+    ["GET", "/api/staff/backup/download"],
+    ["GET", "/api/staff/backups"],
+    ["GET", "/api/staff/bridge"],
+    ["GET", "/api/staff/cargo-campaigns"],
+    ["GET", "/api/staff/cargo-stock"],
+    ["GET", "/api/staff/ceo"],
+    ["GET", "/api/staff/ceo/travel"],
+    ["GET", "/api/staff/complaints"],
+    ["GET", "/api/staff/conflict-zones"],
+    ["GET", "/api/staff/discord"],
+    ["GET", "/api/staff/discord-bot"],
+    ["GET", "/api/staff/engagement/roster"],
+    ["GET", "/api/staff/events"],
+    ["GET", "/api/staff/featured-shipments"],
+    ["GET", "/api/staff/fleet-catalog"],
+    ["GET", "/api/staff/fleet-recs"],
+    ["GET", "/api/staff/fleet-types"],
+    ["GET", "/api/staff/flight-incidents/<int:iid>/evidence"],
+    ["GET", "/api/staff/flight-ops"],
+    ["GET", "/api/staff/fuel"],
+    ["GET", "/api/staff/group"],
+    ["GET", "/api/staff/growth"],
+    ["GET", "/api/staff/hoppie"],
+    ["GET", "/api/staff/hoppie/audit"],
+    ["GET", "/api/staff/hoppie/stations"],
+    ["GET", "/api/staff/lanes"],
+    ["GET", "/api/staff/letter/<kind>/<pid>"],
+    ["GET", "/api/staff/letter/rejected"],
+    ["GET", "/api/staff/mail"],
+    ["GET", "/api/staff/maintenance/<int:iid>/context"],
+    ["GET", "/api/staff/market"],
+    ["GET", "/api/staff/market/positioning"],
+    ["GET", "/api/staff/monthly-report/preview"],
+    ["GET", "/api/staff/monthly-report/send-test"],
+    ["GET", "/api/staff/network-dashboard"],
+    ["GET", "/api/staff/news"],
+    ["GET", "/api/staff/operations-health"],
+    ["GET", "/api/staff/ops-exceptions"],
+    ["GET", "/api/staff/overview"],
+    ["GET", "/api/staff/partner-photos"],
+    ["GET", "/api/staff/partner-photos/<key>/<ac>/browse"],
+    ["GET", "/api/staff/partner-photos/preview"],
+    ["GET", "/api/staff/pilot-support/<pid>"],
+    ["GET", "/api/staff/pilots/<pid>/footprint"],
+    ["GET", "/api/staff/pra-pass"],
+    ["GET", "/api/staff/problem-reports"],
+    ["GET", "/api/staff/programmes"],
+    ["GET", "/api/staff/relief"],
+    ["GET", "/api/staff/roles"],
+    ["GET", "/api/staff/roster.csv"],
+    ["GET", "/api/staff/shop/artwork/<asset>/<variant>"],
+    ["GET", "/api/staff/shop/history"],
+    ["GET", "/api/staff/shop/products"],
+    ["GET", "/api/staff/statements"],
+    ["GET", "/api/staff/transfers"],
+    ["GET", "/api/staff/unicom/atc-selftest"],
+    ["GET", "/api/staff/usage"],
+    ["GET", "/api/staff/vatsim-flights.csv"],
+    ["GET", "/api/staff/weekly-recap"],
+    ["POST", "/api/staff/academy"],
+    ["POST", "/api/staff/academy/<int:item_id>/attachments"],
+    ["POST", "/api/staff/academy/<int:item_id>/file"],
+    ["POST", "/api/staff/acars/build"],
+    ["POST", "/api/staff/airframes"],
+    ["POST", "/api/staff/airframes/<reg>/rename"],
+    ["POST", "/api/staff/applications/<int:aid>"],
+    ["POST", "/api/staff/applications/clear-old"],
+    ["POST", "/api/staff/backup/restore"],
+    ["POST", "/api/staff/backups"],
+    ["POST", "/api/staff/booking/release"],
+    ["POST", "/api/staff/bridge"],
+    ["POST", "/api/staff/bridge/sync"],
+    ["POST", "/api/staff/cargo-campaigns"],
+    ["POST", "/api/staff/cargo-campaigns/<int:cid>"],
+    ["POST", "/api/staff/cargo-stock/restock"],
+    ["POST", "/api/staff/ceo/hub"],
+    ["POST", "/api/staff/ceo/letter"],
+    ["POST", "/api/staff/ceo/travel"],
+    ["POST", "/api/staff/complaints/<int:cid>"],
+    ["POST", "/api/staff/conflict-zones"],
+    ["POST", "/api/staff/discord"],
+    ["POST", "/api/staff/discord/test"],
+    ["POST", "/api/staff/downloads"],
+    ["POST", "/api/staff/downloads/<int:fid>"],
+    ["POST", "/api/staff/engagement/nudge"],
+    ["POST", "/api/staff/engagement/send-test"],
+    ["POST", "/api/staff/events"],
+    ["POST", "/api/staff/featured-shipments"],
+    ["POST", "/api/staff/featured-shipments/<int:fid>"],
+    ["POST", "/api/staff/fleet-recs"],
+    ["POST", "/api/staff/fleet-types"],
+    ["POST", "/api/staff/fleet-types/<code>/heritage"],
+    ["POST", "/api/staff/fleet-types/<code>/retire"],
+    ["POST", "/api/staff/flight-incidents"],
+    ["POST", "/api/staff/flight-incidents/<int:iid>/close"],
+    ["POST", "/api/staff/flight-incidents/<int:iid>/goodwill"],
+    ["POST", "/api/staff/flight-ops/<pid>/intervene"],
+    ["POST", "/api/staff/fuel"],
+    ["POST", "/api/staff/fuel/preview"],
+    ["POST", "/api/staff/fuel/refresh"],
+    ["POST", "/api/staff/group"],
+    ["POST", "/api/staff/group-flight"],
+    ["POST", "/api/staff/group-flight/discord"],
+    ["POST", "/api/staff/growth/<action>"],
+    ["POST", "/api/staff/hoppie"],
+    ["POST", "/api/staff/hoppie/review"],
+    ["POST", "/api/staff/hoppie/send"],
+    ["POST", "/api/staff/hoppie/stations/<station>"],
+    ["POST", "/api/staff/letter/send"],
+    ["POST", "/api/staff/liveries"],
+    ["POST", "/api/staff/liveries/<lid>"],
+    ["POST", "/api/staff/mail"],
+    ["POST", "/api/staff/mail/diagnose"],
+    ["POST", "/api/staff/mail/test"],
+    ["POST", "/api/staff/maintenance/<int:iid>"],
+    ["POST", "/api/staff/market/order"],
+    ["POST", "/api/staff/market/rec/<int:rid>"],
+    ["POST", "/api/staff/market/return/<reg>"],
+    ["POST", "/api/staff/network-logo"],
+    ["POST", "/api/staff/news"],
+    ["POST", "/api/staff/ops-exceptions/<case_key>/decision"],
+    ["POST", "/api/staff/partner-photos/<key>/<ac>"],
+    ["POST", "/api/staff/pilots/<pid>/signin-link"],
+    ["POST", "/api/staff/pra-pass"],
+    ["POST", "/api/staff/problem-reports/<int:rid>"],
+    ["POST", "/api/staff/programmes"],
+    ["POST", "/api/staff/ratings/<pid>"],
+    ["POST", "/api/staff/relief/<path:did>/<action>"],
+    ["POST", "/api/staff/reviews/<int:pid>"],
+    ["POST", "/api/staff/reviews/<int:pid>/waive"],
+    ["POST", "/api/staff/roles"],
+    ["POST", "/api/staff/roster/<pid>"],
+    ["POST", "/api/staff/shop/artwork"],
+    ["POST", "/api/staff/shop/artwork/cleanup"],
+    ["POST", "/api/staff/shop/name"],
+    ["POST", "/api/staff/shop/products"],
+    ["POST", "/api/staff/site"],
+    ["POST", "/api/staff/stations/<icao>/stands"],
+    ["POST", "/api/staff/transfers/<int:rid>"],
+    ["POST", "/api/staff/wallet/<pid>"]
+  ]
+}

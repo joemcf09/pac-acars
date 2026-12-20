@@ -420,6 +420,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         manual_pireps.migrate(con)
         import auth
         auth.migrate(con)
+        import company
+        company.migrate(con)
         import academy_content
         academy_content.migrate(con)
         import group
@@ -1496,7 +1498,7 @@ def _pilot_role_titles(pid):
     try:
         import company
         with db() as con:
-            return [company.ROLES[r][0] for r in sorted(company.roles_of(con, pid)) if r in company.ROLES]
+            return [r["title"] for r in company.playbook_for(con, pid)]
     except Exception:
         return []
 
@@ -5516,7 +5518,7 @@ def system_flight_detail(flight_id):
         import company
         viewer = va.current_pilot_id()
         may_view_wallet = auth.is_staff() or row["requester"] == viewer
-        may_view_requester = may_view_wallet or "fleet" in company.caps_of(con, viewer)
+        may_view_requester = may_view_wallet or "fleet.system_requests.view" in company.grants_of(con, viewer)
         if may_view_requester:
             requester = con.execute("SELECT name FROM pilots WHERE id=?", (row["requester"],)).fetchone()
             record["requester_name"] = requester[0] if requester else row["requester"]

@@ -1,0 +1,171 @@
+"""Chromium acceptance of Staff Roles, scoped navigation and authorization refresh."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server
+
+ROOT = Path(__file__).resolve().parent.parent
+PASSWORD = "Synthetic-Roles-Browser-2026"
+if len(sys.argv) == 1:
+    with tempfile.TemporaryDirectory(prefix="pac-roles-browser-") as temp:
+        data = Path(temp) / "data"
+        data.mkdir()
+        shutil.copy2(ROOT / "data" / "runways.json", data / "runways.json")
+        sys.exit(subprocess.run([sys.executable, __file__, "--isolated"], cwd=ROOT,
+                                env=dict(os.environ, PAC_DATA_DIR=str(data))).returncode)
+sys.path.insert(0, str(ROOT))
+
+import app as A
+import auth
+import relief
+
+relief.fetch_gdacs = lambda *_: []
+
+owner = A.app.test_client()
+assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
+with A.db() as con:
+    con.execute("""INSERT INTO pilots(id,name,email,hub,joined,status,checkride,staff)
+        VALUES ('PAC0002','Morgan Lee','morgan@example.invalid','KCVG',1767225600,'Active','Passed',0)""")
+auth._set_password("PAC0002", PASSWORD)
+
+server = make_server("127.0.0.1", 0, A.app, threaded=True)
+thread = Thread(target=server.serve_forever, daemon=True)
+thread.start()
+url = f"http://127.0.0.1:{server.server_port}"
+images = Path(os.environ["PAC_ROLE_SCREENSHOTS"]) if os.environ.get("PAC_ROLE_SCREENSHOTS") else None
+if images:
+    images.mkdir(parents=True, exist_ok=True)
+
+
+def signin(browser, pilot, view):
+    context = browser.new_context(base_url=url, viewport={"width": 1440, "height": 1000})
+    context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
+    response = context.request.post("/api/auth/login", data={"pilot_id": pilot, "password": PASSWORD})
+    assert response.ok, (pilot, response.status)
+    page = context.new_page()
+    page.set_default_timeout(12000)
+    page.goto(url + "/#" + view)
+    consent = page.locator("#consentOk")
+    if consent.is_visible():
+        consent.click()
+    return context, page
+
+
+def screenshot(page, name):
+    if images:
+        page.screenshot(path=str(images / name), animations="disabled", full_page=name.startswith("01-"))
+
+
+def role_row(page, title):
+    return page.locator("#staffRoleTable tbody tr").filter(has_text=title)
+
+
+try:
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        owner_context, page = signin(browser, "PAC0001", "staff")
+        expect(page.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+        page.locator('[data-sg="Company"]').click()
+        page.locator('[data-st="roles"]').click()
+        expect(role_row(page, "Chief Executive Officer")).to_contain_text("Protected")
+        page.get_by_role("button", name="Create role").click()
+        dlg = page.get_by_role("dialog", name="Create role")
+        dlg.get_by_label("Display title").fill("Cargo Operations Manager")
+        dlg.get_by_label("Weekly stipend (USD)").fill("1250.50")
+        dlg.get_by_label("Position description").fill("Coordinate cargo campaigns and relief operations.")
+        dlg.get_by_label("Operational responsibilities").fill("Review active campaigns and outstanding relief drafts.")
+        dlg.get_by_label("Playbook guidance").fill("Confirm readiness before publishing and record handoffs in Crew Mail.")
+        dlg.locator('input[value="cargo.campaigns.manage"]').check()
+        dlg.locator('input[value="cargo.relief.manage"]').check()
+        dlg.get_by_role("button", name="Create role").click()
+        expect(role_row(page, "Cargo Operations Manager")).to_contain_text("$1,250.50")
+        expect(role_row(page, "Cargo Operations Manager")).to_contain_text("Cargo campaigns, Relief drafts")
+        expect(page.locator("#toast")).to_be_hidden(timeout=8000)
+
+        page.get_by_role("button", name="Assignments", exact=True).click()
+        page.locator("#roleAssign").get_by_label("Pilot ID", exact=True).fill("PAC0002")
+        page.locator("#roleAssign select").select_option(label="Cargo Operations Manager")
+        page.get_by_label("Assignment note").fill("Primary contact for relief campaign planning")
+        page.get_by_role("button", name="Review assignment").click()
+        dlg = page.get_by_role("dialog", name="Effective access preview")
+        expect(dlg).to_contain_text("Gains Cargo campaigns, Relief drafts")
+        dlg.get_by_role("button", name="Assign role", exact=True).click()
+        expect(page.locator("#roleWorkspace")).to_contain_text("Morgan Lee")
+        page.locator('[data-access-pilot="PAC0002"]').click()
+        expect(dlg).to_contain_text("From Cargo Operations Manager")
+        expect(dlg).to_contain_text("$1,250.50")
+        screenshot(page, "04-effective-access.png")
+        dlg.get_by_role("button", name="Close", exact=True).click()
+
+        page.get_by_role("button", name="Manage Roles").click()
+        page.get_by_label("Search roles").fill("cargo")
+        expect(role_row(page, "Cargo Operations Manager")).to_contain_text("1")
+        expect(role_row(page, "Chief Pilot")).to_have_count(0)
+        page.get_by_label("Search roles").clear()
+        screenshot(page, "01-role-catalogue.png")
+        page.get_by_role("button", name="Permissions Matrix").click()
+        matrix = page.locator("#rolePermissionTable")
+        expect(matrix).to_contain_text("Full Staff (no role)")
+        expect(matrix).to_contain_text("Cargo Operations Manager")
+        expect(matrix).to_contain_text("Fleet acquisition approval")
+        assert matrix.evaluate("el => el.scrollWidth > el.parentElement.clientWidth")
+        matrix.evaluate("""el => {
+          const viewport = el.parentElement;
+          const cargo = [...el.querySelectorAll('th[scope=rowgroup]')].find(th => th.textContent === 'Cargo');
+          viewport.scrollLeft = el.scrollWidth;
+          viewport.scrollTop = cargo.offsetTop - el.tHead.offsetHeight;
+        }""")
+        screenshot(page, "03-permissions-matrix.png")
+        matrix.get_by_role("button", name="Cargo Operations Manager").click()
+        edit = page.get_by_role("dialog", name="Edit Cargo Operations Manager")
+        page.evaluate("localStorage.setItem('pac-theme', 'dark'); applyTheme()")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        expect(edit.get_by_text("Role administration", exact=True)).to_be_visible()
+        expect(edit.locator(".role-cap").filter(has_text="Role administration").locator("input")).to_be_disabled()
+        screenshot(page, "02-role-editor.png")
+
+        pilot_context, pilot = signin(browser, "PAC0002", "operations")
+        expect(pilot.locator("#opsRoot h1")).to_have_text("Ops desk", timeout=30000)
+        expect(pilot.locator("#opsRoot [data-otab]")).to_have_count(2)
+        expect(pilot.locator("#opsRoot [data-otab='campaigns']")).to_be_visible()
+        assert pilot_context.request.get("/api/staff/cargo-campaigns").ok
+        assert pilot_context.request.get("/api/staff/events").status == 403
+        edit.locator('input[value="cargo.campaigns.manage"]').uncheck()
+        edit.get_by_role("button", name="Review changes").click()
+        expect(edit).to_contain_text("Loses Cargo campaigns")
+        expect(edit).to_contain_text("Impact on 1 assigned pilot")
+        edit.get_by_role("button", name="Save changes").click()
+        expect(edit).not_to_be_visible()
+        assert pilot_context.request.get("/api/staff/cargo-campaigns").status == 403
+        assert pilot_context.request.get("/api/staff/relief").ok
+        pilot.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(pilot.locator("#opsRoot [data-otab]")).to_have_count(1)
+        expect(pilot.locator("#opsRoot [data-otab='relief']")).to_be_visible()
+
+        page.get_by_role("button", name="Manage Roles").click()
+        role_row(page, "Cargo Operations Manager").get_by_role("button", name="Retire").click()
+        lifecycle = page.get_by_role("dialog", name="Retire Cargo Operations Manager")
+        expect(lifecycle).to_contain_text("Loses Relief drafts")
+        lifecycle.get_by_role("button", name="Retire role").click()
+        expect(role_row(page, "Cargo Operations Manager")).to_contain_text("Retired")
+        pilot.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(pilot.locator("#view-home")).to_be_visible()
+        assert pilot_context.request.get("/api/staff/relief").status == 403
+
+        page.get_by_role("button", name="Audit history").click()
+        audit = page.get_by_role("dialog", name="Role audit history")
+        expect(audit).to_contain_text("retire")
+        expect(audit).to_contain_text("assign")
+        pilot_context.close()
+        owner_context.close()
+        browser.close()
+    print("  ok  Chromium catalogue, editor, matrix, assignments, preview, audit and live navigation refresh")
+finally:
+    server.shutdown()
+    thread.join()

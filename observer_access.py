@@ -54,6 +54,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv
+/api/staff/roles/access/<pid> /api/staff/roles/audit
 """)
 SIDE_EFFECT_GET = _rules("""
 /api/staff/monthly-report/send-test /api/staff/unicom/atc-selftest
@@ -143,7 +144,7 @@ def sanitize_response(response):
         import company
         from contextlib import closing
         with closing(auth.C["db"]()) as con:
-            if "hoppie_comms" not in company.caps_of(con, auth.current_id()):
+            if "operations.hoppie.communicate" not in company.grants_of(con, auth.current_id()):
                 data.pop("csrf_token", None)
                 response.set_data(jsonify(data).get_data())
     return response
@@ -237,6 +238,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/reviews/<int:pid>'),
     ('POST', '/api/staff/reviews/<int:pid>/waive'),
     ('POST', '/api/staff/roles'),
+    ('POST', '/api/staff/roles/catalogue'),
     ('POST', '/api/staff/roster/<pid>'),
     ('POST', '/api/staff/shop/artwork'),
     ('POST', '/api/staff/shop/artwork/cleanup'),

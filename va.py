@@ -3653,12 +3653,15 @@ def staff_pilot_delete(pid):
     """Remove a pilot. keep_flights=True (the default) leaves their flights in the airline's history with the pilot
     shown as a former pilot; keep_flights=False erases everything they ever did."""
     import auth
+    import company
+    import staff_roles
     b = request.get_json(silent=True) or {}
     keep = b.get("keep_flights", True)
     if b.get("confirm") != pid:
         return jsonify({"error": "Type the pilot ID to confirm."}), 400
     me = auth.current_id()
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         r = con.execute("SELECT id, name, staff FROM pilots WHERE id=?", (pid,)).fetchone()
         if not r:
             return jsonify({"error": "Pilot not found."}), 404
@@ -3666,6 +3669,10 @@ def staff_pilot_delete(pid):
             return jsonify({"error": "You can't remove your own account. Ask another staff member."}), 400
         if r["staff"] and con.execute("SELECT COUNT(*) FROM pilots WHERE staff=1").fetchone()[0] <= 1:
             return jsonify({"error": "That's the only staff account. Make someone else staff first."}), 400
+        if staff_roles.is_last_administrator(con, pid):
+            return jsonify(error="Transfer CEO to another authorized Full Staff account before removing this pilot."), 400
+        for held in staff_roles.assignments(con, pid=pid):
+            company.assignment_changed(con, pid, held["role"], {"note": held["note"], "since": held["since"]}, None, me)
         counts = {}
         if keep:   # the flights stay in PAC's history, no longer tied to a person
             counts["pireps_kept"] = con.execute("UPDATE pireps SET pilot_id=? WHERE pilot_id=?", (f"EX-{pid}", pid)).rowcount
@@ -4111,17 +4118,16 @@ def pilot_me():
             unread_messages = messaging.unread_count(con, pid)
         except Exception:
             unread_messages = 0
-        try:
-            import company
-            staff_caps = company.caps_of(con, pid)   # scoped role sections this pilot may reach
-        except Exception as e:
-            print("staff caps:", e); staff_caps = []
+        import auth
+        authorization = auth.public_pilot(auth.current())
     car = career(pid)
     return jsonify({"location": C["airport_obj"](pilot_location(pid)), "balance": balance(pid), "transactions": tx,
                     "earned": round(earned, 2), "spent_travel": round(spent, 2), "spent_shop": round(shop_spent, 2), "rank": car["rank"],
                     "pay_rate": PAY_RATES.get(car["rank"], 55), "profit_share_pct": PROFIT_SHARE * 100,
                     "enforce_location": bool(C["settings"]().get("enforce_pilot_location", True)),
-                    "new_paystub": new_paystub, "unread_messages": unread_messages, "staff_caps": staff_caps, "activity": _activity(pid)})
+                    "new_paystub": new_paystub, "unread_messages": unread_messages, "staff_caps": authorization["staff_caps"],
+                    "staff_grants": authorization["staff_grants"], "staff_observer": authorization["staff_observer"],
+                    "staff_ceo": authorization["staff_ceo"], "staff": authorization["staff"], "activity": _activity(pid)})
 
 
 @bp.get("/api/pilot/paystub")

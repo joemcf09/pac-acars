@@ -96,8 +96,10 @@ async function deleteLivery(l) {
 async function loadCreative() {
   const root = $("#creativeRoot");
   if (!root) return;
-  S.creativeTab = S.creativeTab || "photos";
-  const tabs = [["photos", "Promo photos"], ["news", "Announcements & NOTAMs"]];
+  const tabs = [["photos", "Promo photos", "media.partner_photos.manage"],
+    ["news", "Announcements & NOTAMs", "media.notices.manage"]].filter(([, , key]) => hasRoleGrant(key));
+  if (!tabs.length) return;
+  if (!tabs.some(([key]) => key === S.creativeTab)) S.creativeTab = tabs[0][0];
   root.innerHTML = `<div class="profile-bar"><h1>Media &amp; comms</h1><span class="muted">Promo photos on partner mission cards, plus site announcements and company NOTAMs (also posted to Discord).</span></div>
     <div class="msg-tabs" style="margin-bottom:16px">${tabs.map(([k, t]) => `<button class="${S.creativeTab === k ? "on" : ""}" data-ctab="${k}">${t}</button>`).join("")}</div>
     <div id="creativeBody"></div>`;
@@ -109,8 +111,11 @@ async function loadCreative() {
 async function loadFleetMgr() {
   const root = $("#fleetMgrRoot");
   if (!root) return;
-  S.fleetTab = S.fleetTab || "types";
-  const tabs = [["types", "Fleet types"], ["airframes", "Airframes"], ["mx", "Maintenance"], ["recs", "Recommendations"]];
+  const tabs = [["types", "Fleet types", "fleet.types.manage"], ["airframes", "Airframes", "fleet.airframes.manage"],
+    ["mx", "Maintenance", "fleet.maintenance.manage"], ["recs", "Recommendations", "fleet.acquisition.recommend"]]
+    .filter(([, , key]) => hasRoleGrant(key));
+  if (!tabs.length) return;
+  if (!tabs.some(([key]) => key === S.fleetTab)) S.fleetTab = tabs[0][0];
   root.innerHTML = `<div class="profile-bar"><h1>Fleet &amp; maintenance</h1><span class="muted">Manage aircraft types, the airframe roster and open maintenance write-ups. Buying and leasing aircraft needs the owner's approval.</span></div>
     <div class="msg-tabs" style="margin-bottom:16px">${tabs.map(([k, t]) => `<button class="${S.fleetTab === k ? "on" : ""}" data-ftab="${k}">${t}</button>`).join("")}</div>
     <div id="fleetMgrBody"></div>`;
@@ -190,8 +195,11 @@ async function fleetRecs(body) {
 async function loadOps() {
   const root = $("#opsRoot");
   if (!root) return;
-  S.opsTab = S.opsTab || "events";
-  const tabs = [["exceptions", "Exceptions"], ["notices", "Notices & announcements"], ["events", "Events"], ["campaigns", "Campaigns"], ["relief", "Relief missions"]];
+  const tabs = [["exceptions", "Exceptions", "operations.exceptions.manage"], ["notices", "Notices & announcements", "media.notices.manage"],
+    ["events", "Events", "operations.events.manage"], ["campaigns", "Campaigns", "cargo.campaigns.manage"],
+    ["relief", "Relief missions", "cargo.relief.manage"]].filter(([, , key]) => hasRoleGrant(key));
+  if (!tabs.length) return;
+  if (!tabs.some(([key]) => key === S.opsTab)) S.opsTab = tabs.some(([key]) => key === "events") ? "events" : tabs[0][0];
   root.innerHTML = `<div class="profile-bar"><h1>Ops desk</h1><span class="muted">The airline's operational tempo: points events, cargo campaigns and relief missions.</span></div>
     <div class="msg-tabs" style="margin-bottom:16px">${tabs.map(([k, t]) => `<button class="${S.opsTab === k ? "on" : ""}" data-otab="${k}">${t}</button>`).join("")}</div>
     <div id="opsBody"></div>`;
@@ -227,6 +235,7 @@ async function switchStaffTab(next) {
   if (S.me?.staff_observer && !S.me?.staff) {
     try {
       const current = (await api("/api/auth/me")).pilot;
+      if (current) S.authPilot = current;
       S.me = current;
       if (!current?.staff_observer && !current?.staff) {
         S.staff = null; applyAuth(); show("home");
@@ -241,11 +250,11 @@ async function switchStaffTab(next) {
 }
 function staffObserverCanEdit(tab) {
   if (S.me?.staff) return true;
-  const caps = S.me?.staff_caps || [];
-  const cap = {complaints: "commercial", hoppie: "hoppie_comms", exceptions: "operations",
-    campaigns: "operations", relief: "operations", events: "operations", news: "notices",
-    types: "fleet", airframes: "fleet", mx: "fleet", pphotos: "creative"}[tab];
-  return !!cap && caps.includes(cap);
+  const grant = {complaints: "company.complaints.manage", hoppie: "operations.hoppie.communicate",
+    exceptions: "operations.exceptions.manage", campaigns: "cargo.campaigns.manage", relief: "cargo.relief.manage",
+    events: "operations.events.manage", news: "media.notices.manage", types: "fleet.types.manage",
+    airframes: "fleet.airframes.manage", mx: "fleet.maintenance.manage", pphotos: "media.partner_photos.manage"}[tab];
+  return !!grant && hasRoleGrant(grant);
 }
 function staffObserverControls() {
   if (!S.me?.staff_observer || S.me?.staff) return;
@@ -261,7 +270,7 @@ function staffObserverControls() {
   if (staffObserverCanEdit(S.staffTab)) return;
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-programme-inspect], [data-programme-close]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
-    const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters") ||
+    const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect]") ||
       el.matches("#hccAuto, #supportPilot, #plMonth");
     if (!keep && !el.disabled) {
       el.disabled = true;

@@ -76,7 +76,7 @@ try:
         expect(page.locator('[data-st="market"]')).to_be_visible()
         expect(page.locator('[data-st="roles"]')).to_be_visible()
         page.locator('[data-st="roles"]').click()
-        expect(page.locator("#rolePermissionMatrix")).to_be_visible()
+        expect(page.locator("#staffRoleTable")).to_be_visible()
         if images and os.environ.get("PAC_ROLES_BASELINE"):
             # Render the exact baseline Roles function against the same synthetic
             # data, then restore the current view for like-for-like screenshots.
@@ -86,16 +86,16 @@ try:
             expect(page.locator("#staffBody")).to_contain_text("What they own")
             page.screenshot(path=str(images / "roles-before.png"), animations="disabled")
             page.evaluate("() => staffRoles()")
-            expect(page.locator("#rolePermissionMatrix")).to_be_visible()
+            expect(page.locator("#staffRoleTable")).to_be_visible()
         expect(page.locator("#staffBody")).to_contain_text("No additional software permissions")
         expect(page.locator("#staffBody")).to_contain_text("Staff panel — read-only")
         expect(page.locator("#roGo")).to_have_count(0)
         if images:
             page.screenshot(path=str(images / "roles-after.png"), animations="disabled")
-        page.locator("#rolePermissionMatrix summary").click()
+        page.get_by_role("button", name="Permissions Matrix").click()
         expect(page.locator("#rolePermissionTable")).to_be_visible()
         expect(page.locator("#rolePermissionTable")).to_contain_text("Full Staff (no role)")
-        expect(page.locator("#rolePermissionTable")).to_contain_text("Restricted / Conditional")
+        expect(page.locator("#rolePermissionTable")).to_contain_text("Restricted / conditional")
         assert page.locator("#rolePermissionTable").evaluate("el => el.scrollWidth > el.parentElement.clientWidth")
         if images:
             page.screenshot(path=str(images / "roles-matrix-after.png"), animations="disabled")

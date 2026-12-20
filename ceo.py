@@ -508,12 +508,14 @@ def register(app, g):
 
     @app.get("/api/staff/complaints")
     def complaint_list():
+        import auth
         with g["db"]() as con:
             migrate(con)
             if (r := deny(con, "complaints")):
                 return r
-            fix_false_late(con)
-            scan_complaints(con)
+            if auth.is_staff() or "company.complaints.manage" in company.grants_of(con, pid()):
+                fix_false_late(con)
+                scan_complaints(con)
             import accounts
             acc = accounts.compute(con)
             rows = [dict(r) for r in con.execute("SELECT * FROM complaints ORDER BY status='answered', created DESC LIMIT 40")]
@@ -537,7 +539,7 @@ def register(app, g):
     def shipper_accounts():
         """Commercial: every shipper's 90-day account standing, worst first, with at-risk ones flagged."""
         with g["db"]() as con:
-            if (r := deny(con, "complaints")):
+            if (r := deny(con, "accounts")):
                 return r
             import accounts
             acc = accounts.compute(con)
@@ -549,7 +551,7 @@ def register(app, g):
     def lane_reputation():
         """Commercial: route-level customer reputation, weakest lanes first."""
         with g["db"]() as con:
-            if (r := deny(con, "complaints")):
+            if (r := deny(con, "accounts")):
                 return r
             import lanes
             L = lanes.compute(con)
@@ -581,7 +583,7 @@ def register(app, g):
                 """SELECT fr.*, p.name by_name, d.name decided_name FROM fleet_recs fr
                    LEFT JOIN pilots p ON p.id=fr.by_pilot LEFT JOIN pilots d ON d.id=fr.decided_by
                    ORDER BY fr.status='pending' DESC, fr.created DESC LIMIT 80""")]
-            can_decide = company.may(con, pid(), "fleet_market")
+            can_decide = _is_admin() and company.may(con, pid(), "fleet_market")
         return jsonify({"recs": rows, "can_decide": can_decide})
 
     @app.post("/api/staff/fleet-recs")

@@ -2306,3 +2306,62 @@ html[data-theme="dark"] .cgo-note-list li{background:var(--note-wash);color:var(
 .programme-editor .row{flex-wrap:wrap}
 @media(max-width:600px){.programme-editor{padding:14px}.programme-editor .row>.btn{flex:1 1 auto}.programme-management .row{flex-wrap:wrap}.programme-management .row label{flex:1 1 135px}.programme-table-wrap{overflow:visible}.programme-table-wrap table{min-width:0;width:100%}.programme-table-wrap thead{display:none}.programme-table-wrap tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid var(--line);padding:8px 0}.programme-table-wrap tbody td{display:block;min-width:0;padding:4px;border:0}.programme-table-wrap tbody td:nth-child(2),.programme-table-wrap tbody td:nth-child(6){grid-column:1/-1}.programme-table-wrap tbody td:nth-child(3){display:none}.programme-table-wrap tbody td:nth-child(4),.programme-table-wrap tbody td:nth-child(5){text-align:right}.programme-table-wrap tbody td:nth-child(6) .btn{min-width:0;padding:7px 9px}}
 .observer-disabled { opacity:.45; pointer-events:none; cursor:not-allowed; }
+
+/* Staff > Company > Roles */
+.staff-roles .profile-bar { margin-bottom: 12px; }
+.staff-roles .role-tabs { margin-bottom: 16px; }
+.role-toolbar { align-items: end; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.role-toolbar label, .role-form-fields label, .role-assign-form label { display: grid; gap: 5px; }
+.role-toolbar input, .role-toolbar select, .role-dialog input:not([type=checkbox]), .role-dialog textarea,
+.role-assign-form input, .role-assign-form select {
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--card); color: inherit; font: inherit; min-width: 0;
+}
+.role-table td { vertical-align: top; white-space: normal; }
+.role-table td:first-child { min-width: 205px; }
+.role-table p, .role-table details { margin: 4px 0; }
+.role-table details { color: var(--muted); }
+.role-table .tag + .tag { margin: 4px 0; }
+.role-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.role-actions .btn { white-space: nowrap; }
+#staffRoleTable th:nth-child(2) { width: 132px; }
+.role-editable th:last-child { min-width: 166px; width: 166px; }
+.role-matrix { max-height: min(65dvh, 670px); overflow: auto; }
+.role-matrix table { min-width: max-content; border-collapse: separate; border-spacing: 0; }
+.role-matrix th[scope="row"] { text-align: left; white-space: normal; width: 265px; }
+.role-matrix th[scope="row"] p { font-weight: normal; margin: 4px 0; }
+.role-matrix th[scope="rowgroup"] { text-align: left; background: var(--panel); }
+.role-matrix th[scope="rowgroup"] span { position: sticky; left: 10px; }
+.role-matrix th[scope="col"] {
+  min-width: 110px; text-align: left; position: sticky; top: 0; z-index: 2; background: var(--card);
+}
+.role-matrix th[scope="row"], .role-matrix thead th:first-child {
+  position: sticky; left: 0; background: var(--card); box-shadow: 1px 0 var(--line);
+}
+.role-matrix th[scope="row"] { z-index: 1; }
+.role-matrix thead th:first-child { z-index: 3; }
+.role-dialog textarea { min-height: 0; resize: vertical; }
+.role-assign-form, .role-form-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.role-assign-form { max-width: 700px; margin-bottom: 16px; padding: 14px; }
+.role-dialog { width: min(900px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 22px; }
+.role-dialog h2 { margin: 0; }
+.role-dialog h3 { margin: 16px 0 8px; }
+.role-dialog .full, .role-assign-form .full { grid-column: 1 / -1; }
+.role-cap-groups, .role-preview-summary, .role-audit-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.role-cap-groups { align-items: start; margin-bottom: 14px; }
+.role-cap-groups fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 4px; }
+.role-cap-groups legend { font-weight: bold; }
+.role-cap { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; }
+.role-cap input { margin-top: 4px; }
+.role-cap small, .role-preview-grants small { display: block; color: var(--muted); }
+.role-cap .tag { margin-left: 5px; }
+.role-dialog-footer { justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.role-impact-list { max-height: 280px; overflow: auto; }
+.role-impact-list > div, .role-audit-entry { border-top: 1px solid var(--line); padding: 8px 0; }
+.role-preview-summary > div { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; }
+.role-preview-summary h3, .role-preview-summary p { margin: 0; }
+.role-preview-grants li { margin-bottom: 8px; }
+.role-audit-values pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+@media (max-width: 650px) {
+  .role-cap-groups, .role-preview-summary, .role-audit-values, .role-assign-form, .role-form-fields { grid-template-columns: 1fr; }
+}

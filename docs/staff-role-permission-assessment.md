@@ -27,3 +27,7 @@ Baseline: upstream main `4ad6dcc` (including Staff Observer). This is a descript
 - **Administrative ownership:** reviews, applications, roster, wallets, backups, site, integrations, fuel, shop and Tours & Rotations remain unscoped by default. Observer projections permit selected inspection without conferring management. New capabilities should be individually scoped and tested, rather than making role holders Full Staff by default.
 
 Recommendations are deliberately deferred. No roles, stipends, routes, guard conditions, database schema, or Staff Observer classifications are changed by the presentation.
+
+## Configurable role follow-up
+
+[Staff role management](staff-role-management.md) applies the existing scoped permissions through persisted role grants. The assessment above records the pre-migration behavior. The new capability catalogue lists exact reviewed route and method pairs. The listed gaps for pilot certification, hub scope, dispatch intervention, fleet spending, finance and partner administration remain separate work.

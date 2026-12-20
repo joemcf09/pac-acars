@@ -1,0 +1,347 @@
+"""Staff role migration, authorization parity, lifecycle, payroll and backup regression."""
+from contextlib import closing
+import datetime as dt
+import io
+import itertools
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+if len(sys.argv) == 1:
+    with tempfile.TemporaryDirectory(prefix="pac-staff-roles-") as temp:
+        data = Path(temp) / "data"
+        data.mkdir()
+        shutil.copy2(ROOT / "data" / "runways.json", data / "runways.json")
+        sys.exit(subprocess.run([sys.executable, __file__, "--isolated"], cwd=ROOT,
+                                env=dict(os.environ, PAC_DATA_DIR=str(data))).returncode)
+sys.path.insert(0, str(ROOT))
+
+import app as A
+import auth
+import company
+import observer_access
+import payroll
+import relief
+import staff_capabilities
+import staff_roles
+import va
+
+relief.fetch_gdacs = lambda *_: []
+
+PASSWORD = "Synthetic-Roles-Testing-2026"
+ROLE_URL = "/api/staff/roles"
+CATALOGUE_URL = ROLE_URL + "/catalogue"
+baseline = json.loads((ROOT / "tests/fixtures/staff_roles_baseline.json").read_text())
+owner = A.app.test_client()
+assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
+
+
+def client(pid):
+    c = A.app.test_client()
+    assert c.post("/api/auth/login", json={"password": PASSWORD, "pilot_id": pid}).status_code == 200
+    return c
+
+
+def catalogue():
+    return owner.get(ROLE_URL).get_json()
+
+
+def role(role_id):
+    return next(r for r in catalogue()["roles"] if r["key"] == role_id)
+
+
+def change(operation, status=200, acting=owner, csrf=True, **fields):
+    token = catalogue()["csrf_token"]
+    response = acting.post(CATALOGUE_URL, json={"operation": operation, **fields},
+                           headers={"X-Role-CSRF": token} if csrf else {})
+    assert response.status_code == status, (operation, response.status_code, response.get_json())
+    return response.get_json()
+
+
+def update(role_id, **changes):
+    data = role(role_id)
+    fields = {key: data[key] for key in (*staff_roles.FIELDS, "stipend_cents", "grants", "revision")}
+    return change("edit", role=role_id, **{**fields, **changes})
+
+
+def assign(pid, role_id, status=200, *, remove=False, note=""):
+    response = owner.post(ROLE_URL, json={"pilot_id": pid, "role": role_id, "remove": remove, "note": note})
+    assert response.status_code == status, response.get_json()
+    return response.get_json()
+
+
+def access(pid, **params):
+    return owner.get(ROLE_URL + "/access/" + pid, query_string=params).get_json()
+
+
+for i in range(2, 7):
+    pid = f"PAC{i:04}"
+    with closing(A.db()) as con, con:
+        con.execute("INSERT INTO pilots (id,name,status,checkride,staff) VALUES (?,?,'Active','Passed',?)",
+                    (pid, "Synthetic Pilot " + str(i), int(i in (4, 6))))
+    auth._set_password(pid, PASSWORD)
+pilot, observer, full, ceo_only, second_full = (client(f"PAC{i:04}") for i in range(2, 7))
+
+# Build a pre-v1 backup from an otherwise representative PAC database, including existing
+# timestamps, notes, pay runs and an unknown assignment.
+legacy_db = A.DATA / "legacy-role-test.db"
+with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
+    live.backup(legacy)
+    with legacy:
+        payroll.migrate(legacy)
+        for name in ("staff_role_migrations", "staff_role_definitions", "staff_role_permissions", "staff_role_rates",
+                     "staff_role_tombstones", "staff_role_audit"):
+            legacy.execute("DROP TABLE " + name)
+        legacy.execute("DROP INDEX staff_role_assignments_by_role")
+        legacy.execute("INSERT INTO roles VALUES ('PAC0002','fleet_mgr','original note',123)")
+        legacy.execute("INSERT INTO roles VALUES ('PAC0002','legacy_unknown','preserve this',456)")
+        legacy.execute("INSERT INTO role_pay_runs VALUES ('PAC0002','fleet_mgr','2020-W01',789,2500)")
+    legacy.row_factory = sqlite3.Row
+    # Interrupt migration inside its transaction. Startup must neither mark the
+    # version complete nor leave half-seeded tables behind.
+    with patch.dict(company.ROLE_PLAYBOOK, {"fleet_mgr": (None, "")}):
+        try:
+            A.prepare_database(legacy)
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("Expected migration rollback")
+    assert not legacy.execute("SELECT 1 FROM sqlite_master WHERE name='staff_role_migrations'").fetchone()
+    A.prepare_database(legacy)
+    assert [tuple(r) for r in legacy.execute("SELECT role,note,since FROM roles WHERE pilot_id='PAC0002' ORDER BY role")] == [
+        ("fleet_mgr", "original note", 123.0), ("legacy_unknown", "preserve this", 456.0)]
+    assert staff_roles.assignments(legacy, pid="PAC0002")[1]["status"] == "legacy"
+    assert company.roles_of(legacy, "PAC0002") == {"fleet_mgr"}
+    assert legacy.execute("SELECT amount FROM role_pay_runs WHERE period='2020-W01'").fetchone()[0] == 2500
+
+    # Compare the pre-migration route gate, handler checks, protected identities
+    # and compatibility projections for all single roles and pairs.
+    checks = baseline["checks"]
+    cases = [()] + [(r,) for r in checks] + list(itertools.combinations(checks, 2))
+    con = legacy
+    scope_by_route = {tuple(route): section for section, operations in baseline["scope"].items() for route in operations}
+    known_routes = {tuple(r) for r in baseline["routes"]}
+    app_rules = {(method, rule.rule) for rule in A.app.url_map.iter_rules() for method in rule.methods}
+    assert known_routes <= app_rules
+    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route)
+    assert staff_capabilities.OPERATIONS.keys() <= app_rules
+    assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
+    for roles in cases:
+        with con:
+            con.execute("DELETE FROM roles WHERE pilot_id='PAC0003'")
+            for key in roles:
+                company.assign(con, "PAC0003", key)
+            caps = set().union(*(checks[r]["caps"] for r in roles))
+            handler_checks = set().union(*(checks[r]["handler"] for r in roles))
+            grants = company.grants_of(con, "PAC0003")
+            assert set(company.caps_of(con, "PAC0003")) == caps, roles
+            assert company.is_observer(con, "PAC0003") == ("staff_observer" in roles), roles
+            for check in ("ceo_desk", "fleet_market", "fleet_recs", "complaints", "roles", "accounts"):
+                before = ("complaints" if check == "accounts" else check) in handler_checks
+                assert company.may(con, "PAC0003", check) == before, (roles, check)
+            for method, rule in known_routes:
+                originally_scoped = scope_by_route.get((method, rule)) in caps
+                now_scoped = company.capability_for(rule, method) in grants
+                observe = "staff_observer" in roles and observer_access.observer_read_allowed(rule, method)
+                for full_staff in (False, True):
+                    assert (full_staff or originally_scoped or observe) == (full_staff or now_scoped or observe), (roles, method, rule)
+    defaults = {r["key"]: r for r in staff_roles.definitions(legacy)}
+    assert {key: [r["title"], r["does"]] for key, r in defaults.items()} == baseline["roles"]
+    assert {key: r["pay"] for key, r in defaults.items()} == {key: baseline["pay"].get(key, 0) for key in defaults}
+    with legacy:
+        legacy.execute("UPDATE staff_role_definitions SET title='Saved edit' WHERE role_id='fleet_mgr'")
+    A.prepare_database(legacy)
+    assert next(r for r in staff_roles.definitions(legacy) if r["key"] == "fleet_mgr")["title"] == "Saved edit"
+print(f"  ok  transactional migration and parity across {len(cases)} role combinations, both staff flags and {len(known_routes)} operations")
+
+assert pilot.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}).status_code == 403
+assert full.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}).status_code == 403
+assert full.get(ROLE_URL + "/audit").status_code == 403
+assert full.get(ROLE_URL + "/access/PAC0002").status_code == 403
+assert owner.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"},
+                  headers={"Origin": "https://example.invalid"}).status_code == 403
+assert owner.post(ROLE_URL, data="pilot_id=PAC0002&role=ceo").status_code == 403
+assign("PAC0005", "ceo")
+assert ceo_only.get(ROLE_URL).status_code == 403
+assert ceo_only.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}).status_code == 403
+assert not ceo_only.get("/api/auth/me").get_json()["pilot"]["staff"]
+assign("PAC0001", "ceo", 400, remove=True)
+assert full.delete("/api/staff/pilots/PAC0001", json={"confirm": "PAC0001"}).status_code == 400
+change("create", 403, csrf=False, title="Request missing token")
+change("create", 403, acting=second_full, title="Token from a different session")
+for key in ("full_staff", "roles", "backup.restore", "fleet.acquisition.approve"):
+    change("create", 400, title="Unsupported grant", grants=[key])
+change("create", 400, title="Unexpected field", staff=True)
+change("create", 400, title="Immutable key", role="ceo")
+for cents in (-1, "NaN", "Infinity", 100_000_001, 1.01, True):
+    change("create", 400, title="Invalid stipend", stipend_cents=cents)
+change("delete", 400, role="ceo", revision=role("ceo")["revision"], confirmed=True)
+change("retire", 400, role="staff_observer", revision=role("staff_observer")["revision"], confirmed=True)
+change("duplicate", 400, role="staff_observer", revision=role("staff_observer")["revision"])
+print("  ok  protected role mutations, scoped administration, CSRF, last-administrator and input guards")
+
+cargo_grants = ["cargo.campaigns.manage", "cargo.relief.manage"]
+cargo = change("create", title="Cargo Operations Manager", description="Manage relief and campaigns",
+               watch="Check the relief queue", action="Record campaign decisions", stipend_cents=125050,
+               grants=cargo_grants)["role_id"]
+empty = change("create", title="Responsibilities Only")["role_id"]
+assert not role(empty)["grants"]
+assert access("PAC0002", role=cargo, operation="assign")["projection"]["gained"] == cargo_grants
+assign("PAC0002", cargo, note="Schedule review each Monday")
+assert pilot.get("/api/staff/cargo-campaigns").status_code == 200
+campaign = {"title": "Synthetic cargo campaign", "start_date": "2026-12-01", "end_date": "2026-12-31",
+            "target_lbs": 12000, "destinations": ["KCVG"]}
+assert pilot.post("/api/staff/cargo-campaigns", json=campaign).status_code == 201
+assert pilot.get("/api/staff/relief").status_code == 200
+for unavailable in ("events", "backup/download", "roles", "overview", "market", "fleet-catalog"):
+    assert pilot.get("/api/staff/" + unavailable).status_code == 403, unavailable
+assert pilot.get("/api/auth/me").get_json()["pilot"]["staff_grants"] == cargo_grants
+assert pilot.get("/api/pilot/me").get_json()["staff_grants"] == cargo_grants
+with closing(A.db()) as con:
+    assert company.playbook_for(con, "PAC0002")[0]["watch"] == "Check the relief queue"
+    stamp = company.role_stamp(con, "PAC0002")
+assert access("PAC0002")["pay_cents"] == 125050
+assert access("PAC0002")["grants"] == {key: [cargo] for key in cargo_grants}
+assign("PAC0002", cargo, note="Schedule review each Monday")
+assert len([r for r in catalogue()["holders"] if r["role"] == cargo]) == 1
+before = role(cargo)
+second_admin = client("PAC0006")
+assign("PAC0006", "ceo")
+token_second = second_admin.get(ROLE_URL).get_json()["csrf_token"]
+preview = update(cargo, grants=["cargo.relief.manage"], preview=True)
+assert preview["pilots"][0]["lost"] == ["cargo.campaigns.manage"]
+update(cargo, grants=["cargo.relief.manage"])
+assert pilot.get("/api/staff/cargo-campaigns").status_code == 403
+assert pilot.post("/api/staff/cargo-campaigns", json=campaign).status_code == 403
+assert pilot.get("/api/staff/relief").status_code == 200
+with closing(A.db()) as con:
+    assert company.role_stamp(con, "PAC0002") != stamp
+response = second_admin.post(CATALOGUE_URL, headers={"X-Role-CSRF": token_second}, json={
+    "operation": "edit", "role": cargo, "revision": before["revision"], "title": "Stale edit"})
+assert response.status_code == 409 and role(cargo)["title"] == before["title"]
+print("  ok  granular access, effective preview, immediate revocation and stale revisions across two administrators")
+
+dup = change("duplicate", role=cargo, revision=role(cargo)["revision"])["role_id"]
+assert role(dup)["grants"] == ["cargo.relief.manage"] and role(dup)["stipend_cents"] == 125050
+assert all(r["role"] != dup for r in catalogue()["holders"])
+assign("PAC0002", dup)
+assert access("PAC0002", role=cargo, operation="revoke")["projection"]["retained"] == ["cargo.relief.manage"]
+assign("PAC0002", cargo, remove=True)
+assert pilot.get("/api/staff/relief").status_code == 200
+rev = role(dup)["revision"]
+change("retire", 400, role=dup, revision=rev)
+change("retire", role=dup, revision=rev, confirmed=True)
+assert pilot.get("/api/staff/relief").status_code == 403 and access("PAC0002")["pay_cents"] == 0
+assert access("PAC0002")["assignments"][0]["status"] == "retired"
+assign("PAC0003", dup, 400)
+change("delete", 409, role=dup, revision=role(dup)["revision"], confirmed=True)
+reactivation = change("reactivate", role=dup, revision=role(dup)["revision"], preview=True)
+assert reactivation["pilots"][0]["gained"] == ["cargo.relief.manage"]
+assert reactivation["pilots"][0]["pay_change_cents"] == 125050
+change("reactivate", role=dup, revision=role(dup)["revision"], confirmed=True)
+assert pilot.get("/api/staff/relief").status_code == 200
+assign("PAC0002", dup, remove=True)
+change("delete", role=dup, revision=role(dup)["revision"], confirmed=True)
+assert dup not in {r["key"] for r in catalogue()["roles"]}
+with patch("staff_roles.uuid.uuid4", return_value=SimpleNamespace(hex=dup.removeprefix("role_"))):
+    change("create", 409, title="Retired identifier")
+assign("PAC0002", dup, 400)
+
+assign("PAC0003", "staff_observer")
+with patch.object(relief, "refresh") as refresh:
+    assert observer.get("/api/staff/relief").status_code == 200
+    refresh.assert_not_called()
+assign("PAC0003", cargo)
+assert observer.get("/api/staff/relief").status_code == 200
+assert observer.get("/api/staff/roles/audit").status_code == 403
+assert observer.get("/api/staff/roles/access/PAC0002").status_code == 403
+assert observer.get(ROLE_URL).get_json()["csrf_token"] is None
+assert all("note" not in h for h in observer.get(ROLE_URL).get_json()["holders"])
+assert observer.post("/api/staff/events", json={}).status_code == 403
+with closing(A.db()) as con, con:
+    relief.migrate(con)
+    con.execute("INSERT INTO relief_drafts (id,data,status,created,updated) VALUES ('synthetic-draft','{}','draft',1,1)")
+assert observer.post("/api/staff/relief/synthetic-draft/dismiss", json={}).status_code == 200
+with closing(A.db()) as con:
+    assert con.execute("SELECT status FROM relief_drafts WHERE id='synthetic-draft'").fetchone()[0] == "dismissed"
+assert all("password_hash" not in r for r in observer.get("/api/staff/overview").get_json()["roster"])
+
+commercial = change("create", title="Shipper Account Analyst", grants=["company.accounts.view"])["role_id"]
+assign("PAC0002", commercial)
+assert pilot.get("/api/staff/accounts").status_code == 200
+assert pilot.get("/api/staff/lanes").status_code == 200
+assert pilot.get("/api/staff/complaints").status_code == 403
+recommend = change("create", title="Aircraft Analyst", grants=["fleet.acquisition.recommend"])["role_id"]
+assign("PAC0002", recommend)
+assert pilot.get("/api/staff/fleet-recs").status_code == 200
+assert pilot.get("/api/staff/market").status_code == 403
+assert pilot.get("/api/staff/airframes").status_code == 403
+print("  ok  duplication, union, lifecycle, non-reused IDs, Observer union and independent handler checks")
+
+# Audit and lifecycle commits are atomic, including when audit persistence fails.
+with closing(A.db()) as con:
+    con.execute("""CREATE TEMP TRIGGER simulate_audit_error BEFORE INSERT ON staff_role_audit
+        BEGIN SELECT RAISE(ABORT, 'synthetic audit write failure'); END""")
+    saved = role(empty)
+    try:
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            staff_roles.role_change(con, "PAC0001", {"operation": "edit", "role": empty,
+                                                    "revision": saved["revision"], "title": "Rolled back"})
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError("Expected simulated audit failure")
+assert role(empty)["title"] == "Responsibilities Only"
+
+# Simulate completed weeks with the real payroll writer. Changing the amount
+# after a period cutoff must leave the old rate and historical wallet record alone.
+now = time.time()
+pay_role = change("create", title="Payroll fixture", stipend_cents=12345)["role_id"]
+assign("PAC0002", pay_role)
+today = dt.datetime.fromtimestamp(now, dt.timezone.utc).date()
+first_payout = payroll._epoch(today + dt.timedelta(days=7 - today.weekday())) + 3600
+with closing(A.db()) as con, con:
+    payroll.migrate(con)
+    payroll._pay_role_stipends(con, va.add_tx, lambda *_: "Cadet", first_payout)
+    old = [tuple(r) for r in con.execute("SELECT period,amount FROM role_pay_runs WHERE role=?", (pay_role,))]
+    assert len(old) == 1 and old[0][1] == 123.45, old
+with patch.object(staff_roles, "time", SimpleNamespace(time=lambda: first_payout + 30)):
+    update(pay_role, stipend_cents=27275)
+with closing(A.db()) as con, con:
+    payroll.migrate(con)
+    payroll._pay_role_stipends(con, va.add_tx, lambda *_: "Cadet", first_payout + 14 * 86400)
+    paid = [tuple(r) for r in con.execute("SELECT period,amount FROM role_pay_runs WHERE role=? ORDER BY period", (pay_role,))]
+    assert paid[:1] == old and paid[-1][1] == 272.75, paid
+    assert con.execute("SELECT COUNT(*) FROM wallet WHERE kind='role_stipend' AND amount=123.45").fetchone()[0] == 1
+
+history = owner.get(ROLE_URL + "/audit").get_json()["entries"]
+assert {"create", "duplicate", "assign", "revoke", "edit", "retire", "reactivate", "delete"} <= {e["action"] for e in history}
+assert all(e["actor_pilot_id"] == "PAC0001" for e in history)
+assert all("password_hash" not in json.dumps(e) for e in history)
+assert any(e["pilot_id"] == "PAC0002" and e["action"] == "assign" and e["after_state"]["note"] for e in history)
+
+backup = A.DATA / "staff-role-regression.zip"
+A.full_backup_zip(backup)
+with closing(A.db()) as con:
+    A.prepare_database(con)
+    assert staff_roles.can_administer(con, "PAC0001")
+update(cargo, title="Temporary change before restore")
+response = owner.post("/api/staff/backup/restore", data={"backup": (io.BytesIO(backup.read_bytes()), "backup.zip")})
+assert response.status_code == 200, response.get_json()
+assert role(cargo)["title"] == "Cargo Operations Manager"
+assert access("PAC0003")["grants"] == {"cargo.relief.manage": [cargo]}
+assert access("PAC0002")["pay_cents"] == 27275
+assert len(owner.get(ROLE_URL + "/audit").get_json()["entries"]) == len(history)
+with closing(A.db()) as con:
+    assert con.execute("SELECT 1 FROM staff_role_tombstones WHERE role_id=?", (dup,)).fetchone()
+print("  ok  audited atomic writes, prospective payroll, repeat startup and full backup/restore")

@@ -761,7 +761,7 @@ async function loadGallery() {
 /* ================= Pilot wallet, location and jumpseat ================= */
 async function loadMe() {
   // the career record adds to the sign-in identity (id, name, staff); it must never replace it
-  try { S.me = { ...(S.authPilot || {}), ...(await api("/api/pilot/me")), ...(S.authPilot ? { id: S.authPilot.id, staff: S.authPilot.staff } : {}) }; }
+  try { S.me = { ...(S.authPilot || {}), ...(await api("/api/pilot/me")), ...(S.authPilot ? { id: S.authPilot.id } : {}) }; }
   catch (e) { S.me = S.authPilot || null; }
   renderPilotStrip();
   applyAuth();   // staff_caps arrive with /api/pilot/me, so re-evaluate cap-gated nav (Livery, Media, Commercial, Fleet)
