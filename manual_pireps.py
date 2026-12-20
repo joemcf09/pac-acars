@@ -97,7 +97,7 @@ def complete(con, r):
         return out
     import va
     if not va.airframe_has_booking(con, r['registration']):
-        moved = con.execute("""UPDATE airframes SET location=?, status=CASE WHEN status='Booked' THEN 'Available' ELSE status END,
+        moved = con.execute("""UPDATE airframes SET fuel_continuity=0, location=?, status=CASE WHEN status='Booked' THEN 'Available' ELSE status END,
             last_flight=?, last_pilot=?, updated=? WHERE reg=? AND type=? AND (location=? OR status='Booked')
             AND (asset_id=? OR (? IS NULL AND legacy_history=1))""",
                             (arr, r['flight_number'], pilot, now, r['registration'], r['aircraft'], dep,

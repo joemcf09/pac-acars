@@ -3,6 +3,13 @@ async function staffFuel() {
   const pane = $("#staffBody"), path = "/api/staff/fuel";
   pane.innerHTML = '<div id="fuelDesk">Loading fuel prices…</div>';
   const host = $("#fuelDesk");
+  const modes = {
+    manual: "Manual",
+    market_indexed: "Market Indexed",
+    regional_market_indexed: "Regional Market Indexed",
+    manual_regional: "Manual Regional (with variability)",
+  };
+  const incomplete = "Fuel economy data is incomplete. Reopen this tab to try again.";
   const usd = v => v == null ? "—" : "$" + Number(v).toFixed(3);
   const stamp = t => t ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "Never";
   const input = (id, label, value, min, max) => `<div class="field"><label for="${id}">${label}</label>
@@ -14,8 +21,18 @@ async function staffFuel() {
   const status = message => { host.querySelector("[role=status]").textContent = message; };
   function render(d, message = "") {
     if (!host.isConnected) return;
+    const p = d?.policy, v = p?.variability, m = d?.market;
+    if (!Object.hasOwn(modes, p?.mode) || !v || !p.airports || !d.airports ||
+        !Number.isFinite(d.manual) || !m?.status || !m.freshness ||
+        !Array.isArray(d.regions) || !d.regions.length ||
+        d.regions.some(row => !p.regions?.[row?.region]) ||
+        Object.keys(d.airports).some(code => !p.airports[code] || !d.airports[code]) ||
+        Object.keys(modes).some(key => typeof d.modes?.[key]?.market !== "boolean" ||
+          typeof d.modes?.[key]?.regional !== "boolean")) {
+      throw new Error(incomplete);
+    }
     data = d;
-    const p = d.policy, v = p.variability, m = d.market, manual = !d.modes[p.mode].market;
+    const manual = !d.modes[p.mode].market;
     const warning = m.freshness !== "fresh" || m.status === "failed";
     const bounds = (kind, title, hint) => `<div class="fuel-bounds">
       <div><label><input form="fuelPolicy" type="checkbox" id="fuel-${kind}" ${v[kind] ? "checked" : ""}> ${title}</label>
@@ -28,12 +45,14 @@ async function staffFuel() {
           <h2>Pricing policy</h2>
           <form id="fuelPolicy">
             <div class="field"><label for="fuelMode">Pricing mode</label>
-              <select id="fuelMode"><option value="manual">Manual</option><option value="market_indexed">Market Indexed</option>
-                <option value="regional_market_indexed">Regional Market Indexed</option>
-                <option value="manual_regional">Manual Regional (with variability)</option></select></div>
+              <select id="fuelMode">${Object.entries(modes).map(([key, label]) =>
+                `<option value="${key}">${label}</option>`).join("")}</select></div>
             <div class="grid2">${input("fuelManual","Manual fuel price",d.manual,0.5,10)}
               ${input("fuelWorld","Worldwide premium",p.worldwide,0,100)}</div>
             <p>Manual uses one price worldwide. Manual Regional uses that price as the benchmark for regional and airport pricing. Market Indexed adds the worldwide premium. Without a benchmark, calculated rates fall back to the manual price. Fixed airport prices take priority in regional mode.</p>
+            <label class="row"><input type="checkbox" id="fuelInventoryAccounting" ${d.fuel_inventory_accounting_enabled ? "checked" : ""}>
+              Use persistent fuel inventory for financial settlement</label>
+            <p class="muted">Use weighted average fuel cost on eligible newly filed flights.</p>
             <button class="btn small">Save settings</button>
           </form>
         </section>
@@ -103,7 +122,7 @@ async function staffFuel() {
           <section class="panel">
             <h2>Price lookup</h2>
             <form id="fuelLookup" class="row"><div class="field"><label for="fuelCode">Departure ICAO</label>
-              <input id="fuelCode" required maxlength="4" placeholder="EGLL"></div><button class="btn small ghost">Look up saved price</button></form>
+              <input id="fuelCode" required maxlength="4" placeholder="EGLL"></div><button type="submit" class="btn small ghost">Look up saved price</button></form>
             <div id="fuelResult" aria-live="polite"></div>
           </section>
         </div>
@@ -124,16 +143,17 @@ async function staffFuel() {
     const form = $("#fuelPolicy");
     host.querySelectorAll("#fuelOptions input[type=number]").forEach(field => field.setAttribute("form", form.id));
     $("#fuelDays").step = "1";
-    const save = async (policy, manualPrice = d.manual) => {
+    const save = async (policy, manualPrice = d.manual, inventoryAccounting) => {
       const body = { policy, manual: manualPrice };
+      if (inventoryAccounting != null) body.fuel_inventory_accounting_enabled = inventoryAccounting;
       if (policy.variability.seed !== v.seed) {
         if (!confirm(`Change the simulation seed from ${v.seed} to ${policy.variability.seed}? This regenerates airport characteristics for future pricing. Signed quotes and settled flights keep their rates.`)) return;
         body.confirmed_seed = v.seed;
       }
       try {
         const saved = await post("", body);
-        S.settings.fuel_price_gal = saved.manual;
         render(saved, "Settings saved.");
+        S.settings.fuel_price_gal = saved.manual;
       } catch (e) { status(e.message); toast(e.message); }
     };
     let revision = 0;
@@ -154,7 +174,7 @@ async function staffFuel() {
       }
       return { ...p, mode: $("#fuelMode").value, worldwide: $("#fuelWorld").valueAsNumber, regions, variability };
     };
-    form.onsubmit = e => { e.preventDefault(); save(draft(), $("#fuelManual").valueAsNumber); };
+    form.onsubmit = e => { e.preventDefault(); save(draft(), $("#fuelManual").valueAsNumber, $("#fuelInventoryAccounting").checked); };
     $("#fuelCPX").onclick = () => {
       $("#fuel-persistent-min").value = -25;
       $("#fuel-persistent-max").value = 62.5;
@@ -207,6 +227,9 @@ async function staffFuel() {
       const out = $("#fuelResult");
       try {
         const v = await api(path + "?icao=" + encodeURIComponent($("#fuelCode").value));
+        if (!v?.airport || !v.rule || !Number.isFinite(v.price)) {
+          throw new Error("Saved airport price data is incomplete. Try the lookup again.");
+        }
         out.textContent = [v.region, fuelLabel(v), v.multiplier != null ? `Benchmark × ${v.multiplier} + ${v.premium} premium` : "",
           v.algorithm ? `Persistent ${v.persistent_pct}% · temporary ${v.temporary_pct}%${v.period_start ? " from " + v.period_start + " UTC" : ""}` : "",
           v.adjustment != null ? `Airport adjustment ${v.adjustment}` : ""].filter(Boolean).join(" · ");
@@ -225,6 +248,7 @@ async function staffFuel() {
       if (!host.isConnected) return;
       try {
         const current = await api(path);
+        if (!current?.market?.status) throw new Error(incomplete);
         if (current.market.status === "refreshing") setTimeout(poll, 1000);
         else if (revision) status("Refresh complete. Save your edits to see updated prices.");
         else render(current, "Refresh complete.");
@@ -232,5 +256,9 @@ async function staffFuel() {
     }
     if (!manual && m.status === "refreshing") setTimeout(poll, 1000);
   }
-  try { render(await api(path)); } catch (e) { host.textContent = e.message; }
+  try { render(await api(path)); }
+  catch (e) {
+    host.innerHTML = '<p role="alert"></p>';
+    host.firstElementChild.textContent = e.message;
+  }
 }

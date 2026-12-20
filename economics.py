@@ -330,3 +330,20 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
     return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_lbs": round(fuel),
                                                "fuel_pricing": snapshot,
                                                "block_min": block, "payload_lbs": round(carried), **extra})
+
+
+def with_inventory_fuel(economy, settlement):
+    """Replace fuel consumption expense while preserving the contracted revenue."""
+    if settlement["method"] != "weighted_average":
+        return {**economy, "fuel_settlement": settlement}
+    costs = dict(economy["costs"])
+    fuel = settlement["recognized_expense_usd"]
+    if fuel:
+        costs["fuel"] = fuel
+    else:
+        costs.pop("fuel", None)
+    total = sum(costs.values())
+    revenue = economy["revenue"]
+    profit = revenue - total
+    return {**economy, "costs": costs, "total_cost": total, "profit": profit,
+            "margin": round(profit / revenue * 100, 1) if revenue else None, "fuel_settlement": settlement}

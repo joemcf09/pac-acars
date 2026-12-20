@@ -262,7 +262,7 @@ function staffObserverControls() {
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-programme-inspect], [data-programme-close]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
     const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters") ||
-      el.matches("#hccAuto, #supportPilot, #plMonth");
+      el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit]");
     if (!keep && !el.disabled) {
       el.disabled = true;
       el.title ||= "Staff Observer: this action needs a management role.";
@@ -932,7 +932,7 @@ async function staffAirframes(host = $("#staffBody")) {
       FOB: <b>${pounds == null ? "Unknown" : fmt(pounds) + " lb observed"}</b><br>
       FOB Value: ${value == null ? "Unknown" : money.format(value) + (pounds ? " estimated" : "")}<br>
       Average: ${value != null && pounds > 0 ? "$" + (value / pounds).toFixed(4) + "/lb" : "Unknown"}<br>
-      ${observed}${a.fuel_observation_pirep_id ? " · PIREP " + esc(a.fuel_observation_pirep_id) : ""}
+      ${observed}${pounds != null && !a.fuel_continuity ? " · Prior observation" : ""}${a.fuel_observation_pirep_id ? " · PIREP " + esc(a.fuel_observation_pirep_id) : ""}
     </small>`;
   };
   host.innerHTML = `<form class="form-card" id="afAdd"><div class="field"><label for="af_reg">Registration</label><input id="af_reg" name="reg" placeholder="N805PC" required></div>

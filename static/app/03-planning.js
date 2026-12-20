@@ -86,7 +86,7 @@ function dossierAcReady(m) {
 function lsKey(m) {
   const transfers = (S.cargoTransferIds?.[m.id] || []).slice().sort().join(",");
   const left = (S.offloadUnits?.[m.id] || []).slice().sort().join(",");
-  return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || ""}|${S.airframe || ""}|${transfers}|${left}|${m.charter ? JSON.stringify(m.charter) : ""}`;
+  return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || ""}|${S.airframe || ""}|${transfers}|${left}|${m.charter ? JSON.stringify(m.charter) : ""}|${!S.ofpErrors?.length ? (S.ofp?.block_fuel_lbs ?? "") : ""}`;
 }
 function volumeFitKey(m, ac) { return `${m.id}|${ac}|${m.scheduled_demand?.id || ""}|${m.scheduled_demand ? S.airframe || "" : ""}`; }
 function dossierTabState(m, t) {
@@ -280,7 +280,7 @@ async function ensureLoadsheet(m) {
   // same mission and type with another tail: keep the same units (the seed), just a new tail on the sheet
   const prior = Object.entries(S.lsCache).find(([k]) => k.startsWith(`${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || ""}|`))?.[1];
   const savedSeed = S.planningSeedByMission?.[m.id];
-  const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id] || [], offload_units: S.offloadUnits?.[m.id] || [] } });
+  const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id] || [], offload_units: S.offloadUnits?.[m.id] || [], ofp_block_fuel_lbs: S.ofpErrors?.length ? undefined : S.ofp?.block_fuel_lbs } });
   return (S.lsCache[key] = ls);
 }
 async function loadLoadsheet(m) {
@@ -361,6 +361,28 @@ function wireLsTabs(el, ls) {
     if (p && box) box.innerHTML = `<b class="mono">${esc(p.pos)}</b> · <span class="mono">${esc(p.unit)}</span> · ${esc(p.contents)} · ${fmt(p.weight_lbs)} lb · ${p.pieces} pcs${sh ? ` · ${esc(sh.shipper.name)} → ${esc(sh.consignee.name)}` : ""} · AWB <span class="mono">${esc(p.awb)}</span>`;
   }));
 }
+function fuelOrderHTML(order) {
+  if (!order) return "";
+  const lbs = n => n == null ? "Unknown" : fmt(n) + " lb";
+  const cost = n => n == null ? "Unknown" : "$" + Number(n).toFixed(2);
+  const rate = n => n == null ? "Unknown" : "$" + Number(n).toFixed(4) + "/lb";
+  return `<section class="ls-fuel-order">
+    <h3>Fuel Order · ${esc(order.registration || "Aircraft unassigned")}</h3>
+    <div class="ofp-grid num">
+      <div><span>Existing FOB</span>${lbs(order.existing_fob_lbs)}</div>
+      <div><span>Planned block fuel</span>${lbs(order.planned_block_lbs)}</div>
+      <div><span>${order.estimated_uplift_lbs != null ? "Estimated uplift (full block)" : "Required uplift"}</span>
+        ${lbs(order.required_uplift_lbs ?? order.estimated_uplift_lbs)}</div>
+      <div><span>Departure price</span>${rate(order.departure_usd_per_lb)} · ${cost(order.departure_usd_per_gal)}/US gal</div>
+      <div><span>Estimated uplift value</span>${cost(order.uplift_value_usd)}</div>
+      <div><span>Estimated retained value</span>${cost(order.retained_value_usd)}</div>
+      <div><span>Estimated blended cost</span>${rate(order.blended_usd_per_lb)}</div>
+      ${order.surplus_lbs ? `<div><span>Fuel above plan</span>${lbs(order.surplus_lbs)}</div>` : ""}
+    </div>
+    <small class="muted">${order.inventory_note ? esc(order.inventory_note) + ". " : ""}Planning estimate. Load the total planned block fuel in your simulator.</small>
+  </section>`;
+}
+
 function loadsheetHTML(ls, m) {
   const L = ls.loadsheet, f = ls.fuel, byPos = Object.fromEntries((ls.positions || []).map(p => [p.pos, p]));
   const gauge = c => { const pct = Math.min(100, Math.round(c.value / Math.max(1, c.limit) * 100));
@@ -379,6 +401,7 @@ function loadsheetHTML(ls, m) {
     <p class="muted">${ls.ferry ? "Ferry flight: the hold is empty." : `${units} unit${units === 1 ? "" : "s"} · ${fmt(ls.totals.pieces)} pieces · ${fmt(ls.totals.weight_lbs)} lb · ${(ls.shipments || []).length} shipment${(ls.shipments || []).length === 1 ? "" : "s"}`}</p></div>
     <span class="ls-status ${ls.ok && !balanceIssue ? "ok" : "bad"}">${!ls.ok ? "Over a modeled limit" : balanceIssue ? "Balance needs review" : "Within modeled limits"}</span></div>
   ${ls.usable_cube ? `<div class="notice"><b>Usable cargo volume</b> · ${ls.usable_cube.occupied_m3.toFixed(1)} / ${ls.usable_cube.capacity_m3.toFixed(1)} m³.${ls.usable_cube.ok ? "" : " Leave units or transfers behind before planning."}</div>` : ""}
+  ${fuelOrderHTML(ls.ofp_fuel_order || ls.fuel_order)}
   <details class="ls-guide"><summary><span class="ls-guide-icon" aria-hidden="true">?</span><span><b>Why do these numbers look like this?</b><small>A quick guide to the cargo, fuel and weight checks on this flight</small></span></summary>
     <div class="ls-guide-grid">
       <section><h4>1 · Cargo makes the payload</h4><p>${fmt(Math.max(0, totalPayload - transferWeight))} lb other cargo + ${fmt(transferWeight)} lb selected transfer cargo = <b>${fmt(totalPayload)} lb payload</b>. Checked transfer freight rides on top of the flight's own cargo; the own cargo is trimmed only when the aircraft can't lift both.</p></section>
@@ -610,14 +633,15 @@ function planVsLoad(m) {
   if (ls && !ls.ferry && $("#sbCargo")) $("#sbCargo").innerHTML = `<b>${fmt(ls.totals.weight_lbs)} lb</b> of cargo from your load sheet`;
   if (m.scheduled_demand && ls && !ls.ok && $("#sbCargo")) $("#sbCargo").textContent += ". Review the load sheet limits to enable SimBrief";
   if (m.scheduled_demand) refreshSimbriefLoad(m);
-  if (!el || !ls || !o) return;
+  if (!el || !ls) return;
+  if (!o) { el.innerHTML = fuelOrderHTML(ls.fuel_order); return; }
   // Payload is the only line that has to match: the rest of the load sheet column is PAC's early estimate (its own empty
   // weight and fuel rules), and the release uses SimBrief's numbers. Rayman, 1 Dec 2026: the table looked like a list
   // of mismatches, so pilots tuned their SimBrief reserves to chase it.
   const pd = o.payload_lbs == null ? null : o.payload_lbs - ls.loadsheet.payload, off = pd != null && Math.abs(pd) > 500;
   const est = [["Zero fuel weight", ls.loadsheet.zfw, o.zfw_lbs], ["Block fuel", ls.fuel.block, o.block_fuel_lbs], ["Take-off weight", ls.loadsheet.tow, o.tow_lbs]];
   const sign = (d) => d == null ? "–" : (d > 0 ? "+" : "") + fmt(d);
-  el.innerHTML = `<div class="ls-vs"><b>Load sheet vs. your OFP</b><table><thead><tr><th></th><th class="r">Load sheet</th><th class="r">OFP</th><th class="r">Diff</th><th></th></tr></thead><tbody>
+  el.innerHTML = fuelOrderHTML(ls.ofp_fuel_order || ls.fuel_order) + `<div class="ls-vs"><b>Load sheet vs. your OFP</b><table><thead><tr><th></th><th class="r">Load sheet</th><th class="r">OFP</th><th class="r">Diff</th><th></th></tr></thead><tbody>
     <tr class="${off ? "warn" : "ok"}"><td><b>Payload</b></td><td class="r">${fmt(ls.loadsheet.payload)}</td><td class="r">${fmt(o.payload_lbs)}</td><td class="r">${sign(pd)}</td>
       <td class="lsvs-tag">${pd == null ? "" : off ? "Check this" : "✓ Matches"}</td></tr>
     ${est.map(([k, a, b]) => `<tr class="lsvs-est"><td>${k}</td><td class="r">${fmt(a)}</td><td class="r">${fmt(b)}</td><td class="r">${sign(b == null ? null : b - a)}</td><td class="lsvs-tag">PAC estimate</td></tr>`).join("")}</tbody></table>
