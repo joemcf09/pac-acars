@@ -262,7 +262,7 @@ function staffObserverControls() {
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-programme-inspect], [data-programme-close]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
     const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters") ||
-      el.matches("#hccAuto, #supportPilot, #plMonth");
+      el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit]");
     if (!keep && !el.disabled) {
       el.disabled = true;
       el.title ||= "Staff Observer: this action needs a management role.";
