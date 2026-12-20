@@ -224,7 +224,7 @@ def apply_divisions():
 
 apply_divisions()
 
-DEFAULT_SETTINGS = {"pilot_name": "", "pilot_id": "PAC0001", "simbrief_username": "", "simbrief_userid": "",
+DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "pilot_id": "PAC0001", "simbrief_username": "", "simbrief_userid": "",
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
                     **acmi.DEFAULT_SETTINGS,
@@ -376,6 +376,7 @@ def public_settings(st=None):
     st["simbrief_api"] = bool(simbrief_api_key())
     st["hoppie"] = bool(__import__("hoppie").logon(DATA))   # one-click OFP generation (the key itself never leaves the server)
     st["staging"] = __import__("site_mode").staging()        # the test copy shows a banner and sends nothing out
+    st.pop(aircraft_fuel.ACCOUNTING_SETTING, None)
     st.pop("fuel_economy", None)
     st.pop("fuel_variability", None)
     st.pop("technical_stop_policy", None)
@@ -2141,7 +2142,7 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
-    if "fuel_economy" in b or "fuel_variability" in b:
+    if "fuel_economy" in b or "fuel_variability" in b or aircraft_fuel.ACCOUNTING_SETTING in b:
         return jsonify(error="Use the staff Fuel economy page."), 403
     if "fuel_price_gal" in airline:
         if request.headers.get("Sec-Fetch-Site") == "cross-site":
@@ -2609,6 +2610,12 @@ def release_document(booking, pid):
         if frozen_paper:
             d["paper"] = __import__("copy").deepcopy(frozen_paper)
     d["paper"]["atc_callsign"] = atc_callsign(booking)
+    if booking.get("mission"):
+        ofp = booking.get("ofp") or {}
+        block = ofp.get("block_fuel_lbs") if ofp else (d["paper"].get("loadsheet") or {}).get("block")
+        d["fuel_order"] = planning_fuel_order(booking["mission"], tail_type(booking),
+                                              booking.get("airframe"), block, asset_id=booking.get("asset_id"))
+
     d["navlog"] = (booking.get("ofp") or {}).get("route_points") or []  # SimBrief waypoints, for the navigation log
     d["conflict"] = flight_zone(booking["mission"], booking.get("ofp")) if booking.get("mission") else None
     d["dep_stand"], d["arr_stand"] = booking.get("dep_stand"), booking.get("arr_stand")
@@ -4381,6 +4388,23 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False):
     return manifest
 
 
+def planning_fuel_order(mission, code, registration, block, *, asset_id=None, rules=None):
+    if mission.get("training") or mission.get("contract"):
+        return None
+    registration = str(registration or "").strip().upper() or None
+    rules = settings() if rules is None else rules
+    airport = mission["origin"]["icao"]
+    with db() as con:
+        row = con.execute("SELECT * FROM airframes WHERE reg=?", (registration,)).fetchone() if registration else None
+        if row and (row["type"] != code or (asset_id is not None and asset_id != row["asset_id"])):
+            row = None
+        market = fuel_market.read(con) if fuel_pricing.uses_market_benchmark(
+            fuel_pricing.policy_from(rules)["mode"]) else {}
+        snapshot = fuel_pricing.Pricing(rules, AIRPORTS, market).at(airport)
+        return aircraft_fuel.fuel_order(con, row, airport, block, FLEET.get(code, {}).get("usable_fuel_lbs"),
+                                        snapshot, time.time(), registration)
+
+
 @app.post("/api/plan/loadsheet")
 def plan_loadsheet():
     """The preliminary load sheet, before SimBrief: units and positions, weights against the limits, fuel, balance and DG.
@@ -4467,6 +4491,10 @@ def plan_loadsheet():
                 "cargo_transfer_weight_lbs": transfer_weight, "cargo_room_lbs": transfer_room(m, ac_code),
                 "erg": paper["erg"], "ok": all(c["ok"] for c in checks) and (d.get("usable_cube") or {}).get("ok", True),
                 "dow_source": {"kind": "learned", "flights": learned["flights"], "mine": learned.get("mine", False)} if learned else {"kind": "estimate"}})
+    out["fuel_order"] = planning_fuel_order(m, ac_code, airframe, f["block"], rules=rules)
+    if "ofp_block_fuel_lbs" in b:
+        block = aircraft_fuel._quantity(b["ofp_block_fuel_lbs"], 1_000_000)
+        out["ofp_fuel_order"] = planning_fuel_order(m, ac_code, airframe, block, rules=rules)
     return jsonify(out)
 
 
@@ -5281,12 +5309,37 @@ def file_pirep():
         if register_legacy_cargo:
             booking["dispatch"] = dispatch_data
             persist_booking(con, booking, pid_)
+        tail = None
         asset_id = booking.get("asset_id")
         if booking.get("airframe"):
-            tail = con.execute("SELECT asset_id,type FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
+            tail = con.execute("SELECT * FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
             if not tail or tail["type"] != tail_type(booking) or (asset_id and tail["asset_id"] != asset_id):
                 raise BookingConflict("This booking's aircraft changed. Ask staff to review it before filing.")
             asset_id = tail["asset_id"]
+        existing = con.execute("SELECT detail FROM pireps WHERE pilot_id=? AND booking_key=?", (pid_, booking_key)).fetchone()
+        if not existing:
+            enabled = settings().get(aircraft_fuel.ACCOUNTING_SETTING) is True
+            capacity = FLEET.get(tail["type"], {}).get("usable_fuel_lbs") if tail else None
+            try:
+                fuel_result = aircraft_fuel.settlement(con, tail, booking, p, rec, capacity, enabled, time.time())
+            except Exception:
+                app.logger.exception("Fuel settlement lookup failed for booking %s", booking_key)
+                fuel_result = {
+                    "method": "departure_price", "policy_enabled": enabled,
+                    "departure_pricing": p["economics"].get("fuel_pricing"),
+                    "recognized_expense_usd": p["economics"]["costs"].get("fuel", 0),
+                    "fallback_reason": "Inventory reconciliation unavailable",
+                }
+            if fuel_result:
+                prior_profit = p["economics"]["profit"]
+                p["economics"] = economics.with_inventory_fuel(p["economics"], fuel_result)
+                if fuel_result["method"] == "weighted_average" and p.get("pay"):
+                    before = va.flight_pay(p["block_min"], detail["pilot_rank"], prior_profit)
+                    after = va.flight_pay(p["block_min"], detail["pilot_rank"], p["economics"]["profit"])
+                    # Preserve hazard, skill and ferry pay already computed by the normal filing path.
+                    p["pay"]["profit_share"] = after["profit_share"]
+                    p["pay"]["total"] = round(p["pay"]["total"] - before["total"] + after["total"], 2)
+                detail.update(economics=p["economics"], pay=p["pay"])
         inserted = con.execute("""INSERT OR IGNORE INTO pireps (filed_at, mission_id, mission_title, category, flight_number, aircraft,
             registration, dep, arr, planned_arr, block_min, flight_min, distance_nm, fuel_used_lbs, payload_lbs,
             landing_rate, landing_g, score, grade, status, points, demo, source, remarks, detail,
@@ -5307,8 +5360,10 @@ def file_pirep():
         if not inserted.rowcount:
             # A previous attempt committed before booking cleanup. Return its actual charges
             # even if fuel prices or the airline policy changed before this retry.
-            stored = con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()
-            previous = json.loads(stored["detail"] or "{}").get("economics")
+            stored = json.loads(existing["detail"] or "{}") if existing else {}
+            previous = stored.get("economics")
+            if "pay" in stored:
+                p["pay"] = stored["pay"]
             if previous is not None:
                 p["economics"] = previous
         if asset_id:

@@ -115,7 +115,8 @@ def project(rule, data):
                       "persistent_pct", "temporary_pct", "period_start", "period_days", "provider",
                       "observation_date", "freshness", "adjustment", "multiplier", "premium")
         else:
-            fields = ("policy", "manual", "market", "configured", "airports", "regions")
+            fields = ("policy", "modes", "manual", "market", "configured", "airports", "regions",
+                      "fuel_inventory_accounting_enabled")
         return {k: data[k] for k in fields if k in data}
     if rule == "/api/staff/programmes":
         return {"programmes": data["programmes"]}

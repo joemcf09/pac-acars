@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 if len(sys.argv) == 1:
@@ -20,9 +21,11 @@ sys.path.insert(0, str(ROOT))
 import app as A  # noqa: E402
 import auth  # noqa: E402
 import company  # noqa: E402
+import fuel_market  # noqa: E402
 import observer_access as O  # noqa: E402
 import payroll  # noqa: E402
 import speedup  # noqa: E402
+from test_fuel_economy import policy as fuel_policy  # noqa: E402
 
 failures = []
 
@@ -109,7 +112,57 @@ check("ordinary pilot cannot access permission catalogue", ordinary.get("/api/st
 check("CEO assignment survives metadata addition", assign("PAC0002", "ceo").status_code == 200)
 check("CEO role alone does not grant Staff access", ordinary.get("/api/staff/roles").status_code == 403)
 check("CEO revocation survives metadata addition", assign("PAC0002", "ceo", True).status_code == 200)
-check("observer can inspect Fuel policy without CSRF", "csrf" not in (observer.get("/api/staff/fuel").get_json() or {}))
+check("Fuel matrix separates projected inspection from administration",
+      rows["Fuel economy"]["staff_observer"] == "read" and rows["Fuel economy"]["full_staff"] == "manage")
+
+fuel_url = "/api/staff/fuel"
+fuel_headers = {"X-Fuel-CSRF": founder.get(fuel_url).json["csrf"]}
+fuel_modes = {
+    "manual": {"market": False, "regional": False},
+    "market_indexed": {"market": True, "regional": False},
+    "regional_market_indexed": {"market": True, "regional": True},
+    "manual_regional": {"market": False, "regional": True},
+}
+prior_settings = A.settings()
+with A.db() as con:
+    con.execute("""UPDATE fuel_market SET provider='EIA', series=?, currency='USD', units='US gal',
+        benchmark=3, observation_date=?, retrieved_at=?, status='updated' WHERE id=1""",
+        (fuel_market.SERIES, fuel_market.today().isoformat(), time.time()))
+with patch.dict(os.environ, EIA_API_KEY="synthetic-fuel-credential"):
+    for mode, metadata in fuel_modes.items():
+        policy = fuel_policy()
+        policy["mode"] = mode
+        policy["variability"]["persistent"] = True
+        saved = founder.post(fuel_url, headers=fuel_headers, json={"manual": 2.85, "policy": policy, "fuel_inventory_accounting_enabled": True})
+        check(f"full Staff can save {mode}", saved.status_code == 200)
+        response = observer.get(fuel_url)
+        data = response.get_json() or {}
+        expected = saved.get_json() or {}
+        check(f"observer sees {mode} saved pricing and market status",
+              response.status_code == 200 and data.get("modes") == fuel_modes
+              and data.get("policy") == policy and data.get("manual") == 2.85
+              and data.get("fuel_inventory_accounting_enabled") is True
+              and data.get("market", {}).get("benchmark") == 3
+              and data.get("market", {}).get("status") == "updated" and data.get("configured") is True
+              and all(data.get(key) == expected.get(key) for key in ("market", "regions", "airports")))
+        lookup = observer.get(fuel_url + "?icao=kcvg")
+        price = lookup.get_json() or {}
+        check(f"observer can look up saved {mode} price",
+              lookup.status_code == 200 and price.get("mode") == mode
+              and price.get("price") == (3.10 if metadata["regional"] else 3.15 if metadata["market"] else 2.85)
+              and price == founder.get(fuel_url + "?icao=KCVG").json)
+        check(f"observer fuel responses redact credentials for {mode}",
+              all("csrf" not in result.json and "synthetic-fuel-credential" not in result.get_data(as_text=True)
+                  for result in (response, lookup)))
+    before_fuel_settings = A.settings()
+    policy["variability"]["seed"] = "observer-change"
+    policy["airports"] = {}
+    change = {"manual": 9, "policy": policy, "confirmed_seed": "PAC", "fuel_inventory_accounting_enabled": False}
+    for suffix, body in (("", change), ("/preview", change), ("/refresh", {})):
+        check(f"observer cannot POST {fuel_url}{suffix}",
+              observer.post(fuel_url + suffix, headers=fuel_headers, json=body).status_code == 403)
+    check("observer fuel requests leave saved settings intact", A.settings() == before_fuel_settings)
+A.save_json(A.SETTINGS_PATH, prior_settings)
 check("observer can inspect Shop without CSRF", "csrf" not in (observer.get("/api/staff/shop/products").get_json() or {}))
 check("group credential read does not provision one", "group_feed_key" not in A.settings()
       and "key" not in (observer.get("/api/staff/group").get_json() or {}) and "group_feed_key" not in A.settings())

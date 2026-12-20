@@ -131,7 +131,17 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     scope_by_route = {tuple(route): section for section, operations in baseline["scope"].items() for route in operations}
     known_routes = {tuple(r) for r in baseline["routes"]}
     app_rules = {(method, rule.rule) for rule in A.app.url_map.iter_rules() for method in rule.methods}
-    assert known_routes <= app_rules
+    role_admin_routes = {
+        ("GET", "/api/staff/roles/access/<pid>"),
+        ("GET", "/api/staff/roles/audit"),
+        ("POST", "/api/staff/roles/catalogue"),
+    }
+    staff_routes = {(method, rule) for method, rule in app_rules
+                    if rule.startswith("/api/staff/") and method not in {"HEAD", "OPTIONS"}}
+    assert staff_routes == known_routes | role_admin_routes
+    observer_reads = {rule: observer_access.classification(method, rule)
+                      for method, rule in staff_routes if observer_access.observer_read_allowed(rule, method)}
+    assert observer_reads == baseline["observer_reads"]
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route)
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
@@ -151,9 +161,11 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
             for method, rule in known_routes:
                 originally_scoped = scope_by_route.get((method, rule)) in caps
                 now_scoped = company.capability_for(rule, method) in grants
-                observe = "staff_observer" in roles and observer_access.observer_read_allowed(rule, method)
+                originally_observed = "staff_observer" in roles and method == "GET" and rule in baseline["observer_reads"]
+                now_observed = "staff_observer" in roles and observer_access.observer_read_allowed(rule, method)
                 for full_staff in (False, True):
-                    assert (full_staff or originally_scoped or observe) == (full_staff or now_scoped or observe), (roles, method, rule)
+                    assert (full_staff or originally_scoped or originally_observed) == (
+                        full_staff or now_scoped or now_observed), (roles, method, rule)
     defaults = {r["key"]: r for r in staff_roles.definitions(legacy)}
     assert {key: [r["title"], r["does"]] for key, r in defaults.items()} == baseline["roles"]
     assert {key: r["pay"] for key, r in defaults.items()} == {key: baseline["pay"].get(key, 0) for key in defaults}

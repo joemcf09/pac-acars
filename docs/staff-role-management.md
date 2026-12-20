@@ -27,6 +27,26 @@ The application migrates the logbook within the existing startup transaction. Ve
 1. Identify the exact Flask route rules and HTTP methods, plus non-Staff response fields or internal checks the capability must control. Review the data sent to the caller, writes caused by reads, resource eligibility, feature flags, and protected or spending boundaries. Add the reviewed operations to `staff_capabilities.py`. A new route stays outside delegated access until it is explicitly listed.
 2. Choose a permanent capability key, functional group, access classification and description. List any independent prerequisite grants. Include required reads in the operation set when the management workflow already includes them. Keep CEO, Full Staff and Observer authority outside the delegable catalogue. A new capability starts ungranted. A change to seeded grants for existing installations requires an explicit migration and parity review.
 3. Update handler checks and frontend tabs to consult the specific grant. The navigation section names in `staff_caps` are a compatibility projection. They are suitable for showing a desk, while `staff_grants` identifies its individual capabilities. Review the matrix’s conditional labels and classify every new Staff route independently in `observer_access.py`.
-4. Test ordinary pilot, capability holder, combined roles, Full Staff and protected-role access through the backend. Cover revocation, restricted fields, related side effects, workflow boundaries and navigation. Use an isolated logbook and stub external calls. The pre-migration comparison fixture was captured from PR #189 head `737ec9da13909745978a3245e1f06ba58a736146`.
+4. Test ordinary pilot, capability holder, combined roles, Full Staff and protected-role access through the backend. Cover revocation, restricted fields, related side effects, workflow boundaries and navigation. Use an isolated logbook and stub external calls. The comparison fixture was revalidated against upstream main `99319b7` after PRs #187, #188 and #189 merged. It records the legacy scoped operations and Observer read classifications.
 
 Chief Pilot PIREP approval and checkrides, hub-specific permissions, dispatch-release intervention, fleet spending, new financial management and partner administration require separate reviews. Start by defining which data each function needs and its approval boundaries.
+
+## Scheduled Flight Editor handoff
+
+Use the Scheduled Flight Editor as the first new administration feature to use this catalogue. These are proposed capability boundaries for that work.
+
+| Capability key | Review before registering the exact routes |
+| --- | --- |
+| `schedules.flights.view` | List and inspect schedule records, including drafts only if the reviewed response is appropriate for the holder. Keep the published pilot schedule on its existing access path. |
+| `schedules.flights.create` | Create a draft after validating the route, aircraft and other schedule fields. Requires schedule viewing. |
+| `schedules.flights.edit` | Update an eligible schedule revision with state and concurrency checks. Requires schedule viewing. |
+| `schedules.flights.publish` | Publish an eligible revision through a separate, audited action with the approval and effective-date checks defined by the editor. Requires schedule viewing. |
+| `schedules.flights.retire` | Retire a published schedule through a separate, audited action. Account for active bookings and retain references used by historical flights. Requires schedule viewing. |
+
+- In `staff_capabilities.py`, register each reviewed method and Flask rule in the Operations group. Map the desk’s navigation to a section, and use the individual grants to show and enable its controls. This also supplies entries to the role editor, matrix and effective access preview. Keep migration v1 grants fixed so new capabilities begin ungranted.
+- Let `auth.py` enforce the operation grant at the Staff route. Enforce record-level eligibility, lifecycle transitions and revision checks inside the handler. Model any additional Full Staff or CEO approval as a separate protected check.
+- Classify each Staff route in `observer_access.py`. Review any proposed Observer inspection surface for sensitive draft data and side effects. Test the ordinary pilot, Observer, separately granted actions, combined roles, immediate revocation and the affected booking and history workflows before delegation.
+
+## Screenshots
+
+The screenshots use synthetic pilots and a sample Cargo Operations Manager role. [Role catalogue](staff-role-screenshots/01-role-catalogue.png) · [Role editor](staff-role-screenshots/02-role-editor.png) · [Permissions Matrix](staff-role-screenshots/03-permissions-matrix.png) · [Effective access preview](staff-role-screenshots/04-effective-access.png)

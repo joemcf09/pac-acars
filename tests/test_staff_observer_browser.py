@@ -25,6 +25,7 @@ import app as A  # noqa: E402
 import auth  # noqa: E402
 import company  # noqa: E402
 import hoppie  # noqa: E402
+from test_fuel_economy import policy as fuel_policy  # noqa: E402
 
 staff = A.app.test_client()
 assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
@@ -96,6 +97,9 @@ try:
         expect(page.locator("#rolePermissionTable")).to_be_visible()
         expect(page.locator("#rolePermissionTable")).to_contain_text("Full Staff (no role)")
         expect(page.locator("#rolePermissionTable")).to_contain_text("Restricted / conditional")
+        fuel_row = page.locator("#rolePermissionTable tbody tr").filter(has_text="Fuel economy")
+        expect(fuel_row).to_contain_text("inventory settlement setting")
+        expect(fuel_row).to_contain_text("Read-only")
         assert page.locator("#rolePermissionTable").evaluate("el => el.scrollWidth > el.parentElement.clientWidth")
         if images:
             page.screenshot(path=str(images / "roles-matrix-after.png"), animations="disabled")
@@ -109,6 +113,56 @@ try:
         expect(page.locator("#ppSecret")).to_have_value("********")
         if images:
             page.screenshot(path=str(images / "observer-read-only.png"), full_page=False, animations="disabled")
+
+        fuel_url = "/api/staff/fuel"
+        fuel = staff.get(fuel_url).json
+        headers = {"X-Fuel-CSRF": fuel["csrf"]}
+        inventory_setting = "fuel_inventory_accounting_enabled"
+        desk = page.locator("#fuelDesk")
+        for mode, label, manual_label, market_panel in (
+            ("manual", "Manual", "Manual fuel price", "#fuelExternal"),
+            ("market_indexed", "Market Indexed", "Manual fallback", "#fuelExternal"),
+            ("regional_market_indexed", "Regional Market Indexed", "Manual fallback", "#fuelExternal"),
+            ("manual_regional", "Manual Regional (with variability)", "Manual benchmark", "#fuelOffline"),
+        ):
+            policy = dict(fuel_policy(), mode=mode)
+            payload = {"policy": policy, "manual": 2.85}
+            if inventory_setting in fuel:
+                payload[inventory_setting] = True
+            assert staff.post(fuel_url, headers=headers, json=payload).status_code == 200
+            page.locator('[data-st="fuel"]').click()
+            expect(desk.locator("#fuelMode")).to_have_value(mode)
+            expect(desk.locator("#fuelMode option:checked")).to_have_text(label)
+            expect(desk.locator("#fuelMode")).to_be_disabled()
+            expect(desk.get_by_label(manual_label, exact=True)).to_have_value("2.85")
+            expect(desk.locator(market_panel)).to_be_visible()
+            if inventory_setting in fuel:
+                expect(desk.locator("#fuelInventoryAccounting")).to_be_checked()
+                expect(desk.locator("#fuelInventoryAccounting")).to_be_disabled()
+            expect(desk.get_by_role("heading", name="Regional pricing")).to_be_visible()
+            expect(desk.locator(".fuel-entry").filter(has_text="KCVG")).to_contain_text("Fixed $3.100")
+            for selector in ("#fuelPolicy button", "#fuelSeed", "#fuelRegenerate", "#fuelCPX",
+                             "#fuelPreview", "#fuelRefresh", "#airportRule button",
+                             '[data-edit="KCVG"]', '[data-remove="KCVG"]'):
+                expect(desk.locator(selector)).to_be_disabled()
+            if mode == "manual_regional":
+                desk.get_by_label("Departure ICAO").fill("kcvg")
+                desk.get_by_role("button", name="Look up saved price").click()
+                expect(desk.locator("#fuelResult")).to_contain_text("KCVG · $3.100/US gal · Airport fixed")
+            page.locator('[data-st="site"]').click()
+
+        def incomplete_fuel(route):
+            response = route.fetch()
+            data = response.json()
+            data.pop("modes")
+            route.fulfill(response=response, json=data)
+
+        page.route("**/api/staff/fuel", incomplete_fuel)
+        page.locator('[data-st="fuel"]').click()
+        expect(desk.get_by_role("alert")).to_contain_text("Fuel economy data is incomplete")
+        expect(desk.locator("#fuelMode")).to_have_count(0)
+        page.unroute("**/api/staff/fuel", incomplete_fuel)
+
         page.locator('[data-st="shopadmin"]').click()
         expect(page.locator("[data-shop-new]")).to_be_disabled()
         expect(page.locator(".shop-management-filters input")).to_be_enabled()

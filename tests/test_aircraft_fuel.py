@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 TAIL = "NTESTPC"
 
 
-def run():
+def run(settle=False, aircraft=None):
     import analysis
     import app as A
     import va
@@ -26,6 +26,8 @@ def run():
     from tracker import FlightRecorder
 
     baseline = os.getenv("PAC_INVENTORY_BASELINE") == "1"
+    compare_only = os.getenv("PAC_SETTLEMENT_COMPARE_ONLY") == "1"
+    code = aircraft or ("B738F" if settle else "B733F")
     if not baseline:
         import aircraft_fuel as fuel
 
@@ -47,9 +49,24 @@ def run():
     password = "Synthetic-Fuel-Inventory-123"
     assert staff.post("/api/auth/setup", json={"password": password}).status_code == 200
     pilot = A.app.test_client()
+    url = "/api/staff/fuel"
+
+    def set_accounting(on):
+        saved = staff.get(url).json
+        response = staff.post(url, json={"policy": saved["policy"], "manual": saved["manual"],
+                                         "fuel_inventory_accounting_enabled": on},
+                              headers={"X-Fuel-CSRF": saved["csrf"]})
+        assert response.status_code == 200 and response.json["fuel_inventory_accounting_enabled"] is on
+        return response.json
+
+    if settle and not baseline:
+        assert staff.get(url).json["fuel_inventory_accounting_enabled"] is False
+        if not compare_only:
+            set_accounting(True)
+
     with closing(A.db()) as con, con:
         con.execute("INSERT INTO pilots(id,name,status,password_hash) VALUES ('PAC0091','Fixture Pilot','Active','fixture')")
-        con.execute("INSERT INTO airframes(reg,type,location,status) VALUES (?, 'B733F','KCVG','Available')", (TAIL,))
+        con.execute("INSERT INTO airframes(reg,type,location,status) VALUES (?, ?,'KCVG','Available')", (TAIL, code))
     with pilot.session_transaction() as session:
         session["pid"] = "PAC0091"
 
@@ -68,7 +85,7 @@ def run():
     def flight(client, who, origin, destination, price, departure, arrival, *, sector, planned=None, demo=False, retry=False):
         assert staff.post("/api/settings", json={"fuel_price_gal": price}).status_code == 200
         mission = dict(A.ROUTES["PAC1022"], origin=A.airport_obj(origin), destination=A.airport_obj(planned or destination))
-        booking = dict(mission=mission, aircraft="B733F", ofp=None, flight_number=f"PACF{sector}",
+        booking = dict(mission=mission, aircraft=code, ofp=None, flight_number=f"PACF{sector}",
                        airframe=TAIL, asset_id=vehicle, requested_at=time.time())
         A.save_booking(booking, who, notify=False)
         rec = FlightRecorder(booking)
@@ -88,6 +105,10 @@ def run():
                     assert interrupted.status_code == 500 and "fixture interruption" in interrupted.json["error"]
             committed = airframe()
             assert committed["cycles"] == before["cycles"] + 1
+            if sector == 2 and not baseline and not compare_only:
+                assert committed["fuel_value_usd"] == 1500
+                set_accounting(False)
+                assert staff.post("/api/settings", json={"fuel_price_gal": 4}).status_code == 200
         result = client.post("/api/pirep", json={})
         assert result.status_code == 200, result.json
         after = airframe()
@@ -104,11 +125,29 @@ def run():
         return after
 
     first = flight(staff, "PAC0001", "KCVG", "KCLT", 3.35, 10000, 4000, sector=1, retry=True)
-    second = flight(pilot, "PAC0091", "KCLT", "KATL", 6.7, 8000, 2000, sector=2)
+    if settle and not baseline and not compare_only:
+        verify_planning(A, staff, pilot, password, code, first)
+    second = flight(pilot, "PAC0091", "KCLT", "KATL", 6.7, 8000, 2000, sector=2,
+                    retry=settle and not baseline and not compare_only)
     assert first["location"] == "KCLT" and second["location"] == "KATL"
     assert second["last_pilot"] == "PAC0091"
     print("ECONOMICS", json.dumps(finances, sort_keys=True))
-    if baseline:
+    if baseline or compare_only:
+        return
+    if settle:
+        a, b = [record["economics"] for record in finances]
+        assert a["fuel_settlement"]["method"] == "departure_price"
+        assert b["fuel_settlement"]["method"] == "weighted_average"
+        assert b["fuel_settlement"]["policy_enabled"] is True
+        assert b["fuel_settlement"]["blended_usd_per_lb"] == .75
+        assert b["fuel_settlement"]["uplift_value_usd"] == 4000
+        assert b["costs"]["fuel"] == 4500 and b["fuel_pricing"]["price"] == 6.7
+        with closing(A.db()) as con:
+            row = con.execute("SELECT detail,cost,profit FROM pireps WHERE pilot_id='PAC0091'").fetchone()
+            stored = json.loads(row["detail"])
+            assert stored["economics"] == b and row["cost"] == b["total_cost"] and row["profit"] == b["profit"]
+        assert ["profit_share", round(b["profit"] * va.PROFIT_SHARE, 2)] in finances[1]["wallet"]
+        print(f"ok  {code} settled at $0.75/lb and posted $4,500 fuel expense. Retry preserved policy and price.")
         return
     assert first["fuel_onboard_lbs"] == 4000 and first["fuel_value_usd"] == 2000, {k: first[k] for k in fuel.COLUMNS}
     assert second["fuel_onboard_lbs"] == 2000 and second["fuel_value_usd"] == 1500, {k: second[k] for k in fuel.COLUMNS}
@@ -136,7 +175,8 @@ def run():
         fleet_market.migrate(con)
         con.execute("UPDATE airframes SET ownership='wet_lease' WHERE reg=?", (TAIL,))
     partner = flight(pilot, "PAC0091", "KATL", "KCVG", 3.35, 9000, 1, sector=4)
-    assert all(demo[k] == partner[k] for k in fuel.COLUMNS)
+    assert all(demo[k] == partner[k] for k in fuel.COLUMNS if k != "fuel_continuity")
+    assert partner["fuel_continuity"] == 0
     with closing(A.db()) as con, con:
         con.execute("UPDATE airframes SET ownership='owned' WHERE reg=?", (TAIL,))
     renamed = staff.post(f"/api/staff/airframes/{TAIL}/rename", json={"to": "NRENPC"})
@@ -160,6 +200,97 @@ def run():
     assert staff.post("/api/staff/airframes", json=dict(reg="NRENPC", location="KCVG", type="B733F")).status_code == 200
     assert airframe("NRENPC")["asset_id"] != vehicle and airframe("NRENPC")["fuel_onboard_lbs"] is None
     print("ok  duplicate, fixture upgrade, invalid/missing/zero, demo, wet lease, diversion, rename, ferry, authorization and backup")
+
+
+def verify_planning(A, staff, pilot, password, code, first):
+    from types import SimpleNamespace
+    import aircraft_fuel as fuel
+
+    assert pilot.post("/api/staff/fuel", json={}).status_code == 403
+    assert staff.post("/api/settings", json={fuel.ACCOUNTING_SETTING: True}).status_code == 403
+    mission = dict(A.ROUTES["PAC1022"], origin=A.airport_obj("KCLT"), destination=A.airport_obj("KATL"),
+                   aircraft=[code])
+    body = dict(mission_id=mission["id"], aircraft=code, airframe=TAIL, ofp_block_fuel_lbs=9000)
+    with patch.object(A, "resolve_mission", return_value=mission):
+        response = staff.post("/api/plan/loadsheet", json=body)
+    assert response.status_code == 200, response.json
+    planned = response.json
+    assert planned["fuel_order"]["planned_block_lbs"] == planned["fuel"]["block"]
+    order = planned["ofp_fuel_order"]
+    assert order["planned_block_lbs"] == 9000 and order["required_uplift_lbs"] == 5000
+    assert order["existing_fob_lbs"] == 4000 and order["retained_value_usd"] == 2000
+    assert order["uplift_value_usd"] == 2500
+    surplus = A.planning_fuel_order(mission, code, TAIL, 3000)
+    assert surplus["required_uplift_lbs"] == 0 and surplus["surplus_lbs"] == 1000
+    capacity = A.FLEET[code]["usable_fuel_lbs"]
+    assert A.planning_fuel_order(mission, code, TAIL, capacity)["required_uplift_lbs"] == capacity - 4000
+    assert A.planning_fuel_order(mission, code, TAIL, capacity + 1).get("required_uplift_lbs") is None
+    assert A.planning_fuel_order(mission, "B733F", TAIL, 9000)["existing_fob_lbs"] is None
+
+    now = time.time()
+    report = {"dep": "KCLT", "fuel_used_lbs": 1000, "economics": {"fuel_pricing": {"price": 6.7}, "costs": {"fuel": 1000}}}
+    booking = {"mission": mission, "asset_id": first["asset_id"], "airframe": TAIL}
+    rec = SimpleNamespace(booking=booking, oooi={"in": now-1, "out": now-10}, fuel={"out": 3000, "in": 2000})
+    with closing(A.db()) as con:
+        assert fuel.settlement(con, first, booking, report, rec, capacity, True, now)["recognized_expense_usd"] == 500
+        for altered, test_limit in [(dict(first, fuel_value_usd=-1), capacity),
+                                    (dict(first, fuel_continuity=0), capacity),
+                                    (dict(first, fuel_onboard_lbs=capacity + 1), capacity),
+                                    (dict(first, fuel_updated_at=now-5), capacity), (first, None)]:
+            assert fuel.settlement(con, altered, booking, report, rec, test_limit, True, now)["method"] == "departure_price"
+        db_row = con.execute("SELECT * FROM airframes WHERE asset_id=?", (first["asset_id"],)).fetchone()
+        assert db_row["fuel_value_usd"] == first["fuel_value_usd"]
+        # A failed observation write cannot arm an earlier observation after movement.
+        con.execute("SAVEPOINT simulate_movement")
+        con.execute("UPDATE airframes SET cycles=cycles+1 WHERE asset_id=?", (first["asset_id"],))
+        con.execute("""CREATE TEMP TRIGGER block_shadow_update BEFORE UPDATE OF fuel_onboard_lbs ON airframes
+                       BEGIN SELECT RAISE(FAIL, 'inventory write unavailable'); END""")
+        with patch.object(fuel.LOG, "exception"):
+            fuel._store(con, first["asset_id"], now, 1000, 500, first["fuel_observation_pirep_id"], "Failure fixture")
+        stale = con.execute("SELECT * FROM airframes WHERE asset_id=?", (first["asset_id"],)).fetchone()
+        assert stale["fuel_onboard_lbs"] == 4000 and stale["fuel_continuity"] == 0
+        assert fuel.retained_inventory(con, stale, "KCLT", capacity, now+1)[0] is None
+        con.execute("ROLLBACK TO simulate_movement")
+        con.execute("RELEASE simulate_movement")
+    print("ok  Preliminary and OFP orders, surplus, defueling, capacity fallback, and failed-write continuity guard")
+    if os.getenv("PAC_FUEL_ORDER_SCREENSHOT"):
+        fuel_order_screenshot(A, password, planned)
+
+
+def fuel_order_screenshot(A, password, planned):
+    from threading import Thread
+    from playwright.sync_api import sync_playwright
+    from werkzeug.serving import make_server
+
+    server = make_server("127.0.0.1", 0, A.app, threaded=True)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            url = f"http://127.0.0.1:{server.server_port}"
+            context = browser.new_context(base_url=url, viewport={"width": 1280, "height": 900})
+            context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
+            context.add_init_script("localStorage.setItem('pac-consent','1')")
+            assert context.request.post("/api/auth/login", data={"pilot_id": "PAC0001", "password": password}).ok
+            page = context.new_page()
+            page.goto("/")
+            page.wait_for_function("typeof fuelOrderHTML === 'function'", timeout=40000)
+            page.evaluate("""order => {
+                const panel = document.createElement('main');
+                panel.id = 'fuel-order-evidence';
+                panel.innerHTML = fuelOrderHTML(order);
+                document.body.replaceChildren(panel);
+            }""", planned["ofp_fuel_order"])
+            panel = page.locator("#fuel-order-evidence")
+            assert "5,000 lb" in panel.inner_text() and "9,000 lb" in panel.inner_text()
+            page.set_viewport_size({"width": 390, "height": 780})
+            assert panel.evaluate("panel => panel.scrollWidth <= panel.clientWidth")
+            page.set_viewport_size({"width": 900, "height": 780})
+            panel.screenshot(path=os.environ["PAC_FUEL_ORDER_SCREENSHOT"])
+    finally:
+        server.shutdown()
+        thread.join()
 
 
 def flight_for_renamed_fixture(A, fuel, frame):

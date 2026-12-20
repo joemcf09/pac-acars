@@ -1,6 +1,6 @@
 # Staff role permission assessment
 
-Baseline: upstream main `4ad6dcc` (including Staff Observer). This is a description of current behavior, not a proposed authorization policy. “Full Staff” means `pilots.staff`, not a role. Ordinary pilot permissions are excluded. A role does not set the staff flag; combined role capabilities are additive, and route-specific checks still apply.
+Baseline: upstream main `e30399e` (including Staff Observer fuel economy inspection and optional fuel inventory settlement). This is a description of current behavior, not a proposed authorization policy. “Full Staff” means `pilots.staff`, not a role. Ordinary pilot permissions are excluded. A role does not set the staff flag; combined role capabilities are additive, and route-specific checks still apply.
 
 ## Findings
 

@@ -45,7 +45,7 @@ GROUPS = (
     )),
     ("Settings", (
         ("Site, rules and branding", "site conflict-zones network-logo", "Observer sees public site fields and rules, not protected settings."),
-        ("Fuel economy", "fuel", "Observer receives projected pricing only; refresh, preview and policy edits require Full Staff. Market prices depend on provider configuration."),
+        ("Fuel economy", "fuel", "Observer can inspect saved prices and the inventory settlement setting. Policy edits, previews, market refreshes and changes to inventory settlement require Full Staff. Market prices depend on provider configuration."),
         ("Shop and aircraft naming rights", "shop", "Observer gets catalogue/history without write tokens; management, artwork and name removal require Full Staff."),
         ("Tours & Rotations", "programmes", "Observer sees programmes without write tokens; publish and modify require Full Staff."),
         ("Integrations and external messaging", "bridge mail discord discord-bot pra-pass unicom", "Observer sees sanitized connection status; secrets, tests and synchronization remain Full Staff. Available actions depend on configuration."),
