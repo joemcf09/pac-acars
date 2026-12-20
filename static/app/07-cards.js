@@ -449,6 +449,7 @@ function econBox(e, title = "PAC's flight economics", note = "", settled = false
       <div><span>Revenue</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
       <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
     ${e.fuel_pricing ? `<div class="econ-lines"><span>${settled ? "Settled" : "Estimated"} fuel · ${esc(fuelLabel(e.fuel_pricing))}</span></div>` : ""}
+    ${e.fuel_settlement?.method === "weighted_average" ? `<div class="econ-lines"><span>Weighted average acquisition cost · $${Number(e.fuel_settlement.blended_usd_per_lb).toFixed(4)}/lb</span><b>${money(e.fuel_settlement.recognized_expense_usd, true)}</b></div>` : ""}
     <div class="econ-lines">${Object.entries(e.costs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${esc(COST_NAMES[k] || k)} <b>${money(v, true)}</b></span>`).join("")}</div>
     ${(e.notes || []).some(n => !/^Contract priced on the /i.test(n)) || note ? `<div style="padding:0 14px 10px;font-size:13px;color:var(--steel)">${esc([...(e.notes || []).filter(n => !/^Contract priced on the /i.test(n)), note].filter(Boolean).join(" · "))}</div>` : ""}</div>`;
 }

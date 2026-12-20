@@ -9,6 +9,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 import auth
 import fuel_market
+from aircraft_fuel import ACCOUNTING_SETTING
 import fuel_pricing as fuel
 
 
@@ -93,7 +94,7 @@ def register(app, db, settings, save, airports):
         options = saved.get("variability", fuel.variability_defaults())
         if request.method == "POST":
             body = request.get_json(silent=True)
-            if not isinstance(body, dict) or set(body) - {"confirmed_seed"} != {"policy", "manual"}:
+            if not isinstance(body, dict) or set(body) - {"confirmed_seed", ACCOUNTING_SETTING} != {"policy", "manual"}:
                 return jsonify(error="Supply the fuel policy and manual price."), 400
             try:
                 proposed = body["policy"]
@@ -103,6 +104,8 @@ def register(app, db, settings, save, airports):
                 policy = fuel.validate(proposed, airports, market, manual=manual)
             except ValueError as exc:
                 return jsonify(error=str(exc)), 400
+            if ACCOUNTING_SETTING in body and type(body[ACCOUNTING_SETTING]) is not bool:
+                return jsonify(error="Choose whether to enable inventory settlement."), 400
             rules.update(fuel_economy=policy, fuel_price_gal=manual)
             if preview:
                 return jsonify(distribution(fuel.Pricing(rules, airports, market)))
@@ -110,6 +113,8 @@ def register(app, db, settings, save, airports):
                 return jsonify(error="Confirm the seed change against the current pricing policy."), 409
             legacy = dict(policy)
             variability = legacy.pop("variability")
+            if ACCOUNTING_SETTING in body:
+                rules[ACCOUNTING_SETTING] = body[ACCOUNTING_SETTING]
             save(dict(rules, fuel_economy=legacy, fuel_variability=variability))
         else:
             policy = dict(saved, variability=options)
@@ -129,6 +134,7 @@ def register(app, db, settings, save, airports):
                 for mode in fuel.MODES
             },
             manual=prices.manual,
+            fuel_inventory_accounting_enabled=rules.get(ACCOUNTING_SETTING) is True,
             market=market,
             configured=fuel_market.configured(),
             csrf=signer().dumps(scope()),
