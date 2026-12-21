@@ -1,0 +1,13 @@
+.soc, .soc-dialog { min-width: 0; }
+.soc-toolbar { gap: .65rem; flex-wrap: wrap; margin: .75rem 0; }
+.soc-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); gap: .65rem; align-items: end; margin: .7rem 0; }
+.soc-fields label, .soc-dialog label, .soc label { min-width: 0; }
+.soc-fields input, .soc-fields select, .soc textarea { width: 100%; min-width: 0; }
+.soc-fields input[type="checkbox"] { width: auto; }
+.soc-table { max-width: 100%; overflow-x: auto; }
+.soc-table td { vertical-align: top; }
+.soc-dialog { width: min(69rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; padding: 1rem; }
+.soc-dialog .profile-bar { gap: .75rem; }
+.soc-dialog fieldset { margin: .8rem 0; min-width: 0; }
+.soc-dialog fieldset > .btn { margin-right: .5rem; }
+.soc-dialog ul { overflow-wrap: anywhere; }
