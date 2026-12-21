@@ -880,7 +880,7 @@ def build_pirep(booking, rec: FlightRecorder):
     p = va.enrich_pirep(p, booking, rec)
     m_ = booking["mission"]
     dist = gc_distance_nm(m_["origin"]["lat"], m_["origin"]["lon"], m_["destination"]["lat"], m_["destination"]["lon"])
-    p["economics"] = economics.flight_economics(p, booking, FLEET, economic_rules(settings()), dist)
+    p["economics"] = economics.flight_economics(p, booking_with_operating_terms(booking), FLEET, economic_rules(settings()), dist)
     m_ = booking["mission"]
     rank_ = va.career(va.current_pilot_id())["rank"]
     if p.get("demo"):
@@ -2418,12 +2418,15 @@ def create_booking():
         booking["heritage"] = heritage
     if frame:
         booking["asset_id"] = frame["asset_id"]
-    if volume.enabled(rules):
-        dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
-        try:
-            booking.update(economics.freight_terms(m, ac, FLEET, economic_rules(rules), dist, wet_lease=wet_lease))
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+    dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
+    booking["operating_terms"] = economics.operating_terms(FLEET[ac], (frame or {}).get("ownership"))
+    quote_rules = economic_rules(rules)
+    try:
+        booking.update(economics.freight_terms(m, ac, FLEET, quote_rules, dist, wet_lease=wet_lease))
+        if "freight_rate" not in booking and not (m.get("contract") or m.get("training") or m["category"] == "Ferry"):
+            booking["legacy_quote"] = economics._legacy_contract(m, FLEET, quote_rules, dist)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     if zone:
         booking["conflict"] = zone
     # the preliminary load sheet the pilot reviewed: same units, positions and waybills on the release
@@ -4260,12 +4263,26 @@ def _learned_dow(code, pilot_id):
     return out
 
 
+def airframe_ownership(code, reg):
+    if reg:
+        with db() as con:
+            row = con.execute("SELECT ownership FROM airframes WHERE reg=? AND type=?",
+                              (str(reg).upper(), code)).fetchone()
+            if row:
+                return row["ownership"]
+    return None
+
+
 def wet_lease_airframe(code, reg):
-    if not reg:
-        return False
-    with db() as con:
-        return bool(con.execute("SELECT 1 FROM airframes WHERE reg=? AND type=? AND ownership='wet_lease'",
-                                (str(reg).upper(), code)).fetchone())
+    return airframe_ownership(code, reg) == "wet_lease"
+
+
+def booking_with_operating_terms(booking):
+    if booking.get("operating_terms"):
+        return booking
+    ac = economics.legacy_cost_basis(FLEET.get(booking["aircraft"], {}))
+    ownership = airframe_ownership(tail_type(booking), booking.get("airframe"))
+    return {**booking, "operating_terms": economics.operating_terms(ac, ownership)}
 
 
 def fit_mission(m, code, *, rules=None, wet_lease=False):
@@ -5633,10 +5650,13 @@ def estimate_mission(m, body):
             and (not m.get("charter") or booking["mission"]["charter"] == m["charter"])):
         m = booking["mission"]
         ofp = booking.get("ofp") or ofp
+        booking = booking_with_operating_terms(booking)
     else:
-        wet_lease = volume.enabled(rules) and wet_lease_airframe(code, body.get("airframe"))
+        ownership = airframe_ownership(code, body.get("airframe"))
+        wet_lease = ownership == "wet_lease"
         m = fit_mission(m, code, rules=rules, wet_lease=wet_lease)
         booking = economics.freight_terms(m, code, FLEET, rules, dist, wet_lease=wet_lease)
+        booking["operating_terms"] = economics.operating_terms(FLEET[code], ownership)
         if booking.get("freight_rate") is not None:
             selected, _ = cargo_transfer_selection(body, m, code, ofp)
             booking.update(mission=m, aircraft=code, ofp=ofp, flight_number=site_flight_number(ofp, m["id"]),
@@ -6356,6 +6376,7 @@ def logbook_delete(pid):
         return jsonify({"error": "Only staff can delete a PIREP. Ask staff if this one is wrong."}), 403
     with db() as con:
         con.execute("DELETE FROM pireps WHERE id=?", (pid,))
+        __import__("aog").reconcile_incident(con, pid)
     return jsonify({"ok": True})
 
 

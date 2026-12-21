@@ -134,13 +134,13 @@ def _mission(con, case, kit, hub, ctx, now):
     return m
 
 
-def open_case(con, reg, code, station, kind, item_ids, cause_flight, cause_pirep, ctx, now=None):
+def open_case(con, reg, code, station, kind, item_ids, cause_flight, cause_pirep, ctx, now=None, *, ownership=None):
     """Opens the AOG case for a grounded airframe and posts its recovery mission. Returns (case, event for the bot)."""
     now = now or time.time()
     init(con)
     if open_case_for(con, reg):
         return None, None
-    kit = kit_for(kind, code)
+    kit = {**kit_for(kind, code), "financial_policy": 1, "operator_maintenance": ownership == "wet_lease"}
     hub = _hub_for(station, code, ctx)
     at_hub = hub == station
     cur = con.execute("""INSERT INTO aog_cases (reg, type, station, kind, title, kit, item_ids, cause_flight, cause_pirep, opened, status, hub,
@@ -274,11 +274,45 @@ def _charge(con, r, now):
         return 0
     base = round(cost / CONTRACTOR_COST_MULT, 2) if r.get("contractor") else cost
     premium = round(cost - base, 2)
+    kit = json.loads(r.get("kit") or "{}")
+    if kit.get("operator_maintenance"):
+        base = 0
     company.post(con, "aog_repair", -base, f"AOG repair, {r['reg']} at {r['station']}", ref=ref, when=now)
     if premium > 0:
         company.post(con, "aog_contractor", -premium, f"AOG contractor charter, {r['reg']} at {r['station']} (recovery mission not flown)",
                      ref=ref + "-contractor", when=now)
+    if r.get("cause_pirep") and kit.get("financial_policy") == 1:
+        reconcile_incident(con, r["cause_pirep"], now)
     return premium
+
+
+MATCHING_REPAIR = {"hard_landing": "hard_landing_inspection",
+                   "structural": "damage_repairs", "tail_strike": "tail_strike_repairs"}
+
+
+def reconcile_incident(con, pirep_id, now=None):
+    """Recognize each repair once, within the enclosing settlement or review transaction."""
+    import company
+
+    cases = con.execute("""SELECT id, kind, kit FROM aog_cases WHERE cause_pirep=?
+                           AND json_extract(kit,'$.financial_policy')=1""", (pirep_id,)).fetchall()
+    if not cases:
+        return
+    p = con.execute("""SELECT detail FROM pireps WHERE id=? AND demo=0
+                       AND review_status='Accepted' AND revenue IS NOT NULL""", (pirep_id,)).fetchone()
+    costs = (json.loads(p[0] or "{}").get("economics") or {}).get("costs", {}) if p else {}
+    for case in cases:
+        ref = f"aog-{case['id']}"
+        paid = con.execute("SELECT amount FROM company_ledger WHERE ref=? AND kind='aog_repair'", (ref,)).fetchone()
+        if not paid:
+            continue
+        overlap = min(-paid[0], max(0, costs.get(MATCHING_REPAIR[case["kind"]], 0)))
+        credit_ref = ref + "-overlap"
+        credited = con.execute("SELECT COALESCE(SUM(amount),0) FROM company_ledger WHERE ref=? AND kind='aog_overlap'",
+                               (credit_ref,)).fetchone()[0]
+        if overlap != credited:
+            company.post(con, "aog_overlap", overlap - credited,
+                         f"Repair overlap adjustment for AOG #{case['id']}, PIREP #{pirep_id}", ref=credit_ref, when=now)
 
 
 def _return_to_service(con, r, now):

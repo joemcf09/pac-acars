@@ -49,10 +49,21 @@ def planned_fuel(ac, block_min):
     return burn * max(0.25, (block_min - 25) / 60) * 1.05 + burn * 0.12
 
 
-def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_price):
+def legacy_cost_basis(ac):
+    """Inputs retained for historical quotes and the existing cargo price formula."""
+    return ac
+
+
+def operating_terms(ac, ownership=None):
+    return {"version": 1, "ownership": ownership or "owned", "aircraft": {
+        key: ac[key] for key in ("max_payload_lbs", "mtow_lbs", "cruise_ktas", "fuel_burn_pph",
+                                 "maint_per_bh", "ownership_per_bh", "crew_per_bh") if key in ac}}
+
+
+def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_price, *, ownership=None):
     bh = max(0.25, block_min / 60)
     mtow = ac.get("mtow_lbs", 150000)
-    return {
+    costs = {
         "fuel": fuel_lbs / LB_PER_GAL * fuel_price,
         "crew": bh * (1700 if code in THREE_CREW else 1200) * (1.3 if is_wide(code, ac) else 1.0),
         "maintenance": bh * ac.get("maint_per_bh", 1500),
@@ -61,6 +72,12 @@ def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_pric
         "navigation": 0.65 * distance_nm * math.sqrt(mtow / 100000),
         "handling": payload_kg * 0.06 * 2,
     }
+
+    if ownership in ("leased", "wet_lease"):
+        costs["ownership"] = 0
+    if ownership == "wet_lease":
+        costs["crew"] = costs["maintenance"] = 0
+    return costs
 
 
 def freight_rate(mission, ac, settings, distance_nm, *, wet_lease=False):
@@ -108,6 +125,7 @@ def freight_terms(mission, code, fleet, settings, distance_nm, *, wet_lease=Fals
         return {}
     terms = {"freight_rate": rate}
     if (mission.get("charter") or {}).get("dedicated_aircraft") is True:
+        ac = legacy_cost_basis(ac)
         factor = float(settings.get("charter_reservation_factor", DEFAULT_CHARTER_RESERVATION_FACTOR))
         block = round(planned_block(ac, distance_nm))
         fuel_price = fuel_pricing.departure(settings, mission)["price"]
@@ -206,7 +224,7 @@ def _legacy_contract(mission, fleet, settings, distance_nm):
         volume.chargeable_factor(volume.mission_density(mission)) if volume.enabled(settings) and payload else 1.0)
     best = None
     for c in cands:
-        ac = live[c]
+        ac = legacy_cost_basis(live[c])
         blk = planned_block(ac, distance_nm)
         carried = min(payload, ac.get("max_payload_lbs", payload))
         cost = sum(cost_lines(c, ac, distance_nm, blk, planned_fuel(ac, blk), carried / volume.LB_PER_KG * fac, fuel_price).values())
@@ -236,6 +254,8 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
         fee = crew_fee(code, ac, p.get("block_min") or 0)
         return _result(fee, {}, [f"Crew contract for {m['operator']['name']}: they pay for the aircraft, fuel and fees. PAC earns a crew placement fee."],
                        0, {"contract_price": fee, "priced_on": code})
+    terms = booking.get("operating_terms") or operating_terms(ac)
+    ac, ownership = terms["aircraft"], terms["ownership"]
     snapshot = fuel_pricing.departure(settings, m, p.get("dep"))
     fuel_price = snapshot["price"]
     ferry = m.get("category") == "Ferry"
@@ -248,7 +268,7 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
         basis = code
         notes, extra = _freight_details(booking, tariff, chargeable)
     else:
-        price, basis = _legacy_contract(m, fleet, settings, distance_nm)
+        price, basis = booking.get("legacy_quote") or _legacy_contract(m, fleet, settings, distance_nm)
         notes = [f"Contract priced on the {fleet.get(basis, {}).get('icao', basis)}"] if not ferry else ["Positioning flight: no revenue"]
         revenue = price * min(1.0, delivered / wanted) if not ferry else 0.0
     shipments = _active_shipments(booking) if tariff is not None else (booking.get("dispatch") or {}).get("shipments") or []
@@ -272,14 +292,14 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
         revenue *= 0.5
         notes.append("Urgent deadline missed: 50% of revenue refunded")
     kg = delivered / volume.LB_PER_KG
-    costs = cost_lines(code, ac, distance_nm, p.get("block_min") or 0, p.get("fuel_used_lbs") or 0, kg, fuel_price)
+    costs = cost_lines(code, ac, distance_nm, p.get("block_min") or 0, p.get("fuel_used_lbs") or 0, kg, fuel_price, ownership=ownership)
     rate = p.get("landing_rate")
     wide = is_wide(code, ac)
-    if rate is not None and rate < -1000:
+    if ownership != "wet_lease" and rate is not None and rate < -1000:
         costs["damage_repairs"] = 2_500_000 if wide else 900_000
-    elif rate is not None and rate < -600:
+    elif ownership != "wet_lease" and rate is not None and rate < -600:
         costs["hard_landing_inspection"] = 60_000 if wide else 25_000
-    if (p.get("takeoff_analysis") or {}).get("tail_strike"):
+    if ownership != "wet_lease" and (p.get("takeoff_analysis") or {}).get("tail_strike"):
         costs["tail_strike_repairs"] = 450_000 if wide else 180_000
     if status == "Diverted":
         costs["diversion"] = 45_000 if wide else 18_000
@@ -287,7 +307,7 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
     insurance.apply(costs, wide, notes)          # repairs above the deductible go to the insurer
     return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_price": fuel_price,
                                                 "fuel_pricing": snapshot,
-                                                "distance_nm": round(distance_nm), **extra})
+                                                "distance_nm": round(distance_nm), "operating_terms": terms, **extra})
 
 
 def crew_fee(code, ac, block_min):
@@ -303,6 +323,10 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
         fee = crew_fee(code, ac, blk)
         return _result(fee, {}, [f"Crew contract for {mission['operator']['name']}: they pay for the aircraft, fuel and fees."], 0,
                        {"contract_price": fee, "priced_on": code, "block_min": blk})
+    if booking is None:
+        booking = freight_terms(mission, code, fleet, settings, distance_nm)
+    terms = booking.get("operating_terms") or operating_terms(ac)
+    ac = terms["aircraft"]
     snapshot = fuel_pricing.departure(settings, mission)
     fuel_price = snapshot["price"]
     ferry = mission.get("category") == "Ferry"
@@ -310,8 +334,6 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
     carried = 0 if ferry else min(payload_lbs if payload_lbs is not None else wanted, ac.get("max_payload_lbs", wanted), wanted or 10 ** 9)
     block = block_min or round(planned_block(ac, distance_nm))
     fuel = trip_fuel_lbs or planned_fuel(ac, block)
-    if booking is None:
-        booking = freight_terms(mission, code, fleet, settings, distance_nm)
     tariff = booking.get("freight_rate")
     extra = {}
     if tariff is not None and not ferry:
@@ -320,13 +342,13 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
         basis = code
         notes, extra = _freight_details(booking, tariff, chargeable)
     else:
-        price, basis = _legacy_contract(mission, fleet, settings, distance_nm)
+        price, basis = booking.get("legacy_quote") or _legacy_contract(mission, fleet, settings, distance_nm)
         revenue = 0.0 if ferry else price * (min(1.0, carried / wanted) if wanted else 1.0)
         notes = ["Positioning flight: no revenue"] if ferry else [f"Contract priced on the {fleet.get(basis, {}).get('icao', basis)}"]
     if not ferry and wanted and carried < wanted * 0.98:
         notes.append(f"This aircraft carries {carried / wanted:.0%} of the contracted load")
     kg = carried / volume.LB_PER_KG
-    costs = cost_lines(code, ac, distance_nm, block, fuel, kg, fuel_price)
+    costs = cost_lines(code, ac, distance_nm, block, fuel, kg, fuel_price, ownership=terms["ownership"])
     return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_lbs": round(fuel),
                                                "fuel_pricing": snapshot,
                                                "block_min": block, "payload_lbs": round(carried), **extra})
