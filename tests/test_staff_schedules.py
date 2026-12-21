@@ -185,6 +185,18 @@ def exercise(app, folder):
         post(planner, "/rotation", {"action": "save", "terms": rota})
         assert "asset" not in json_ok(observer.get(URL + "/rotations"))["rotations"][0]["terms"]
 
+        alt = dict(example(name="Alternate type", namespace="TYPES", number=64), basis="utc",
+                   start="2027-01-05", end="2027-01-05", numbers={"1": 64},
+                   legs=[dict(origin="KORD", destination="KCVG", departure="06:00", block=75, types=["B733F"])])
+        other = post(planner, "/drafts", {"terms": alt}, 201)
+        alt_cmd = dict(payload, selection=[other], effective="2027-01-05")
+        alt_preview = post(publisher, "/publication-preview", alt_cmd)
+        post(publisher, "/publish", dict(alt_cmd, token=alt_preview["token"]))
+        mixed = dict(rota, aircraft="", legs=[dict(service=first["id"], leg=1),
+                                            dict(service=other["id"], leg=1, offset=1, turn=60)])
+        warning = post(planner, "/rotation", {"action": "preview", "terms": mixed})["warnings"]
+        assert any("No common aircraft type" in item for item in warning), warning
+
         # CSV dry run is all-or-nothing and applies exactly once.
         aircraft = app.programme_fleet()
         valid = cal.definition(example(name="=CSV fixture", namespace="TEST", number=65), app.AIRPORTS,

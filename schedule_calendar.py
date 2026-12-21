@@ -245,6 +245,17 @@ def suitable_types(terms, airports, fleet, distance):
     return eligible, warnings
 
 
+def check_projection_size(definitions, first):
+    """Reject oversized proposals before resolving clocks or creating sector dictionaries."""
+    count = sum(
+        len(terms["legs"]) * sum(str(day.weekday()) in terms["numbers"]
+                                 for day in dates(max(first, local_date(terms["start"])), local_date(terms["end"])))
+        for terms in definitions
+    )
+    if count > MAX_PROJECTION:
+        raise ValueError(f"Preview at most {MAX_PROJECTION:,} dated sectors at once.")
+
+
 def calendar(terms, zones, eligible, *, first=None, last=None):
     """Expand one season with frozen clock mappings. Errors retain date and sector."""
     exceptions = {row["date"]: row for row in terms["exceptions"]}

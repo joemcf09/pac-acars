@@ -363,6 +363,8 @@ def publication(con, commands, action, effective, now, fleet, context):
     neighbours = _revisions(con, related)
     previous = _service_rows(con, ids, begin)
     con.commit()
+    if action != "retire":
+        cal.check_projection_size([terms for terms in proposed_terms if terms], begin)
 
     revisions, errors, warnings = {}, [], []
     cache = {}
@@ -715,7 +717,7 @@ def rotation_preview(con, terms, rid=None):
         if date_value.weekday() not in terms["weekdays"]:
             continue
         key = date_value.isoformat()
-        previous, first = None, None
+        previous, first, common_types = None, None, None
         for leg in terms["legs"]:
             day = (date_value + leg["offset"] * cal.DAY).isoformat()
             row = rows.get((leg["service"], day, leg["leg"]))
@@ -730,6 +732,7 @@ def rotation_preview(con, terms, rid=None):
                     warnings.add(f"{key}: Positioning gap {previous['destination']}–{row['origin']}.")
                 if ground < leg["turn"]:
                     warnings.add(f"{key}: {ground} ground minutes before {row['origin']} departure. Allow {leg['turn']}.")
+            common_types = set(row["types"]) if common_types is None else common_types & set(row["types"])
             aircraft = terms["aircraft"] or (tail["type"] if tail else None)
             if aircraft and aircraft not in row["types"]:
                 warnings.add(f"{key}: {aircraft} is outside sector eligibility for {row['origin']}–{row['destination']}.")
@@ -740,6 +743,8 @@ def rotation_preview(con, terms, rid=None):
             previous = row
             if len(examples) < PREVIEW_LIMIT:
                 examples.append(dict(row, ground=ground, rotation_date=key))
+        if common_types == set():
+            warnings.add(f"{key}: No common aircraft type across the selected sectors.")
         if first and previous:
             spans.append((first["dep"], previous["arr"], key))
     if terms["asset"]:

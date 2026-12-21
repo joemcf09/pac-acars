@@ -405,16 +405,17 @@ def register(app, db, context):
             parsed, errors = schedule_csv.parse(source, lambda terms: validate(terms, aircraft))
             if len(parsed) > cal.MAX_BATCH:
                 raise ValueError(f"Import at most {cal.MAX_BATCH} distinct services.")
+            cal.check_projection_size([row["terms"] for row in parsed], store.today(clock()))
             con.execute("BEGIN")
             epoch, _ = store.generation(con)
             zones, policy, occupied = store.zone_map(con), store.policies(con), store.occupied_pac(con, context)
             projected = []
+            utc_today = store.today(clock()).isoformat()
             for row in parsed:
                 terms = row["terms"]
                 try:
                     eligible, _ = cal.suitable_types(terms, context["airports"], aircraft, context["distance"])
                     compiled, problems = cal.calendar(terms, zones, eligible)
-                    utc_today = store.today(clock()).isoformat()
                     projected.extend(dict(sector, service="csv:" + row["key"]) for sector in compiled
                                      if sector["service_day"] >= utc_today)
                     if problems:
