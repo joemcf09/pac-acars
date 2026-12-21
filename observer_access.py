@@ -33,6 +33,8 @@ SAFE_READ = _rules("""
 /api/staff/pilots/<pid>/footprint /api/staff/problem-reports
 /api/staff/relief /api/staff/roles /api/staff/shop/artwork/<asset>/<variant>
 /api/staff/shop/history /api/staff/statements /api/staff/transfers
+/api/staff/schedules /api/staff/schedules/service/<service> /api/staff/schedules/timetable
+/api/staff/schedules/rotations
 /api/staff/usage /api/staff/vatsim-flights.csv /api/staff/weekly-recap
 """)
 
@@ -55,6 +57,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv
 /api/staff/roles/access/<pid> /api/staff/roles/audit
+/api/staff/schedules/workspace /api/staff/schedules/export /api/staff/schedules/template
 """)
 SIDE_EFFECT_GET = _rules("""
 /api/staff/monthly-report/send-test /api/staff/unicom/atc-selftest
@@ -241,6 +244,19 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/roles'),
     ('POST', '/api/staff/roles/catalogue'),
     ('POST', '/api/staff/roster/<pid>'),
+    ('POST', '/api/staff/schedules/copy'),
+    ('POST', '/api/staff/schedules/drafts'),
+    ('POST', '/api/staff/schedules/edits'),
+    ('POST', '/api/staff/schedules/extend'),
+    ('POST', '/api/staff/schedules/import'),
+    ('POST', '/api/staff/schedules/numbers'),
+    ('POST', '/api/staff/schedules/policy'),
+    ('POST', '/api/staff/schedules/publication-preview'),
+    ('POST', '/api/staff/schedules/publish'),
+    ('POST', '/api/staff/schedules/rotation'),
+    ('POST', '/api/staff/schedules/validate'),
+    ('POST', '/api/staff/schedules/withdraw'),
+    ('POST', '/api/staff/schedules/withdrawal-preview'),
     ('POST', '/api/staff/shop/artwork'),
     ('POST', '/api/staff/shop/artwork/cleanup'),
     ('POST', '/api/staff/shop/name'),

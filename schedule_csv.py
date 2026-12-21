@@ -1,0 +1,147 @@
+"""Version 1 Staff schedule CSV. Import changes drafts as one batch."""
+
+import csv
+from io import StringIO
+import json
+
+import schedule_calendar as cal
+
+
+FIELDS = ("schema", "service_key", "name", "namespace", "customer", "basis", "start", "end",
+          "weekday_numbers", "sector", "origin", "destination", "legacy_route", "departure",
+          "day_offset", "block_minutes", "min_ground", "types", "divisions", "exceptions", "suspensions")
+_TEXT = ("service_key", "name", "customer")
+_SERVICE = ("name", "namespace", "customer", "basis", "start", "end", "weekday_numbers", "exceptions", "suspensions")
+MAX_BYTES = 256_000
+
+
+def _unescape(value):
+    if len(value) > 1 and value[0] == "'" and value[1] in "=+-@'":
+        return value[1:]
+    return value
+
+
+def _cell(value):
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "'"):
+        return "'" + value
+    return value
+
+
+def _json(value, label):
+    try:
+        return json.loads(value or "[]")
+    except (ValueError, RecursionError):
+        raise ValueError(f"{label} must be a JSON array.") from None
+
+
+def _numbers(value):
+    out = {}
+    for pair in value.split("|"):
+        d, separator, n = pair.partition("=")
+        if not separator or d not in cal.WEEKDAYS:
+            raise ValueError("Use weekday numbers such as Mon=123|Wed=125.")
+        key = str(cal.WEEKDAYS.index(d))
+        if key in out:
+            raise ValueError(f"{d} appears twice in weekday_numbers.")
+        out[key] = n
+    return out
+
+
+def parse(source, validate):
+    if not isinstance(source, str) or len(source.encode("utf-8")) > MAX_BYTES:
+        raise ValueError("Choose a UTF-8 CSV up to 256 KB.")
+    reader = csv.DictReader(StringIO(source.removeprefix("\ufeff"), newline=""), strict=True)
+    groups, errors = {}, []
+    try:
+        if reader.fieldnames != list(FIELDS):
+            raise ValueError("Use the version 1 CSV template and retain its column order.")
+        for index, row in enumerate(reader, 2):
+            if index > cal.MAX_CSV + 1:
+                raise ValueError(f"Import at most {cal.MAX_CSV} CSV rows.")
+            if None in row or None in row.values() or row["schema"] != "1":
+                errors.append(dict(row=index, field="schema", message="Use version 1 and include every column."))
+                continue
+            row.update({field: _unescape(row[field]) for field in _TEXT})
+            key = row["service_key"]
+            try:
+                cal.text(key, 50, "Service key", required=True)
+                sector = cal.bounded(row["sector"], 1, cal.MAX_LEGS, "Sector")
+                groups.setdefault(key, []).append((index, sector, row))
+            except ValueError as exc:
+                errors.append(dict(row=index, field="service_key/sector", message=str(exc)))
+    except csv.Error as exc:
+        raise ValueError(f"CSV syntax near line {reader.line_num}: {exc}") from None
+    if not groups and not errors:
+        raise ValueError("The CSV contains no schedule rows.")
+    result = []
+    for key, items in groups.items():
+        ordered = sorted(items, key=lambda item: item[1])
+        index, _, first = ordered[0]
+        if [item[1] for item in ordered] != list(range(1, len(ordered) + 1)):
+            errors.append(dict(row=index, field="sector", message=f"{key}: Sectors must be unique and numbered consecutively from 1."))
+            continue
+        if any(any(row[k] != first[k] for k in _SERVICE) for _, _, row in ordered[1:]):
+            errors.append(dict(row=index, field="service_key", message=f"{key}: Repeated service fields must agree across all sectors."))
+            continue
+        terms = {k: first[k] for k in ("name", "namespace", "customer", "basis", "start", "end")}
+        terms["legs"] = []
+        for line, _, row in ordered:
+            terms["legs"].append(dict(origin=row["origin"], destination=row["destination"], route=row["legacy_route"],
+                                      departure=row["departure"], offset=row["day_offset"], block=row["block_minutes"],
+                                      turn=row["min_ground"], types=list(filter(None, row["types"].split("|"))),
+                                      divisions=list(filter(None, row["divisions"].split("|")))))
+        for field, read in (("weekday_numbers", _numbers), ("exceptions", lambda s: _json(s, "Exceptions")),
+                            ("suspensions", lambda s: _json(s, "Suspensions"))):
+            try:
+                terms["numbers" if field == "weekday_numbers" else field] = read(first[field])
+            except ValueError as exc:
+                errors.append(dict(row=index, field=field, message=str(exc)))
+        if not {"numbers", "exceptions", "suspensions"} <= terms.keys():
+            continue
+        try:
+            result.append(dict(key=key, row=index, terms=validate(terms)))
+        except ValueError as exc:
+            message = str(exc)
+            field = next((f for word, f in (("airport", "origin/destination"), ("type", "types/divisions"),
+                         ("route", "legacy_route"), ("Departure", "departure"), ("offset", "day_offset"),
+                         ("Block", "block_minutes"), ("Ground", "min_ground"), ("date", "start/end"))
+                          if word.lower() in message.lower()), "schedule")
+            import re
+            sector_error = re.search(r"sector ([0-9]+)", message, re.I)
+            if sector_error and int(sector_error[1]) <= len(ordered):
+                index = ordered[int(sector_error[1]) - 1][0]
+            errors.append(dict(row=index, field=field, message=message))
+    return result, sorted(errors, key=lambda item: (item["row"], item["field"]))
+
+
+def write(schedules):
+    output = StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=FIELDS)
+    writer.writeheader()
+    for key, terms in schedules:
+        numbers = "|".join(f"{cal.WEEKDAYS[int(k)]}={value}" for k, value in sorted(terms["numbers"].items()))
+        shared = dict(schema=1, service_key=_cell(key), weekday_numbers=numbers,
+                      **{k: _cell(terms[k]) if k in _TEXT else terms[k] for k in _SERVICE
+                         if k not in ("weekday_numbers", "exceptions", "suspensions")},
+                      exceptions=json.dumps(terms["exceptions"], ensure_ascii=False),
+                      suspensions=json.dumps(terms["suspensions"], ensure_ascii=False))
+        for index, leg in enumerate(terms["legs"], 1):
+            writer.writerow(dict(shared, sector=index, origin=leg["origin"], destination=leg["destination"],
+                                 legacy_route=leg["route"], departure=leg["departure"], day_offset=leg["offset"],
+                                 block_minutes=leg["block"], min_ground=leg["turn"], types="|".join(leg["types"]),
+                                 divisions="|".join(leg["divisions"])))
+    return output.getvalue()
+
+
+def write_timetable(rows):
+    fields = ("id", "service", "service_day", "leg", "rev", "namespace", "number", "origin", "destination",
+              "departure_utc", "arrival_utc", "dep_local", "arr_local", "state")
+    output = StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=fields)
+    writer.writeheader()
+    from datetime import datetime
+    for row in rows:
+        item = dict(row, departure_utc=datetime.fromtimestamp(row["dep"], cal.UTC).isoformat(),
+                    arrival_utc=datetime.fromtimestamp(row["arr"], cal.UTC).isoformat())
+        writer.writerow({key: _cell(item[key]) for key in fields})
+    return output.getvalue()
