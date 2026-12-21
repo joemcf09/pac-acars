@@ -15,8 +15,9 @@ def revision(booking):
  for key in ('signed','signed_snapshot'):d.pop(key,None)
  body={k:booking.get(k) for k in ('requested_at','flight_number','aircraft','airframe','mission','ofp')}
  body['dispatch']=d
- for key in ('operating_terms','legacy_quote'):
-  if key in booking:body[key]=booking[key]
+ if 'operating_terms' in booking:
+  for key in ('operating_terms','legacy_quote','freight_rate','reservation_floor_usd'):
+   if key in booking:body[key]=booking[key]
  return hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()
 
 def valid_signature(booking):

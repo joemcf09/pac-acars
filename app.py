@@ -155,7 +155,8 @@ TYPE_DEFAULTS = {"sim": "MSFS", "sim_model": "", "role": "", "division": "PAC", 
                  "simbrief_airframe_xp": ""}  # PAC's X-Plane airframe for a type flown in both sims (empty: the one above for both)
 def _fleet_with_overrides():
     fleet = {code: dict(aircraft) for code, aircraft in _BASE_FLEET.items()}
-    for code, edits in load_json_file(FLEET_CUSTOM_PATH, {}).items():
+    overrides = load_json_file(FLEET_CUSTOM_PATH, {})
+    for code, edits in overrides.items():
         if edits.get("deleted"):
             fleet.pop(code, None)
         elif code in fleet:
@@ -163,7 +164,7 @@ def _fleet_with_overrides():
         elif edits.get("custom_type"):
             fleet[code] = {**TYPE_DEFAULTS, **{k: v for k, v in edits.items() if k in FLEET_EDITABLE},
                            "custom_type": True}
-    return fleet
+    return {code: economics.calibrated_aircraft(code, ac, overrides.get(code, {})) for code, ac in fleet.items()}
 
 
 def _fleet_file_stamp():
@@ -1027,7 +1028,7 @@ _DAILY_OFFERS_LOCK = threading.Lock()
 def scheduled_fleet_revision():
     fields = ("retired", "range_nm", "min_rwy_ft", "max_payload_lbs", "cargo_volume_ft3", "mtow_lbs",
               "cruise_ktas", "fuel_burn_pph")
-    return cargo_demand.revision({code: ([ac.get(key) for key in fields], dispatch.LIMITS.get(code))
+    return cargo_demand.revision({code: ([economics.legacy_cost_basis(ac).get(key) for key in fields], dispatch.LIMITS.get(code))
                                   for code, ac in FLEET.items()})
 
 
@@ -1244,7 +1245,8 @@ def fleet_stats():
 def serialize_aircraft(ac):
     """Include usable hold volume in API responses without changing the fleet specification."""
     capacity = volume.effective_capacity_m3(ac)
-    return dict(ac, usable_cargo_m3=capacity if capacity and math.isfinite(capacity) else None)
+    return {**{k: v for k, v in ac.items() if k != "_legacy_costs"},
+            "usable_cargo_m3": capacity if capacity and math.isfinite(capacity) else None}
 
 
 def serialize_fleet():
@@ -1255,7 +1257,13 @@ def save_fleet_custom(code, edits):
     global _local_fleet_stamp
     with _programme_fleet_lock:
         custom = load_json(FLEET_CUSTOM_PATH, {})
-        custom.setdefault(code, {}).update(edits)
+        saved = custom.setdefault(code, {})
+        if code in economics.REPRESENTATIVE and code in FLEET:
+            # Carry forward the commercial inputs separately from future operating overrides.
+            saved.setdefault("_legacy_costs", FLEET[code]["_legacy_costs"])
+            edits = {key: value for key, value in edits.items()
+                     if key not in economics.TYPE_COST_FIELDS or value != FLEET[code].get(key)}
+        saved.update(edits)
         previous_stamp = _fleet_file_stamp()
         save_json(FLEET_CUSTOM_PATH, custom)
         FLEET.setdefault(code, dict(TYPE_DEFAULTS)).update(edits)
@@ -4167,7 +4175,7 @@ def scheduled_alternate_nm(icao, lat, lon, min_ft):
 
 
 def scheduled_payload_limit(route, code):
-    ac = FLEET[code]
+    ac = economics.legacy_cost_basis(FLEET[code])
     mzfw, mlw = dispatch.LIMITS.get(code, (round(ac["mtow_lbs"] * .75, -2), round(ac["mtow_lbs"] * .8, -2)))
     dow = round(mzfw - ac["max_payload_lbs"], -2)
     dest = route["destination"]
@@ -4266,10 +4274,10 @@ def _learned_dow(code, pilot_id):
 def airframe_ownership(code, reg):
     if reg:
         with db() as con:
-            row = con.execute("SELECT ownership FROM airframes WHERE reg=? AND type=?",
+            row = con.execute("SELECT * FROM airframes WHERE reg=? AND type=?",
                               (str(reg).upper(), code)).fetchone()
             if row:
-                return row["ownership"]
+                return dict(row).get("ownership")
     return None
 
 
@@ -6371,12 +6379,13 @@ def handed_to_pra(r):
 @app.delete("/api/logbook/<int:pid>")
 def logbook_delete(pid):
     """Removing a PIREP changes careers and the airline's books, so it's for staff."""
+    import aog
     import auth
     if not auth.is_staff():
         return jsonify({"error": "Only staff can delete a PIREP. Ask staff if this one is wrong."}), 403
     with db() as con:
         con.execute("DELETE FROM pireps WHERE id=?", (pid,))
-        __import__("aog").reconcile_incident(con, pid)
+        aog.reconcile_incident(con, pid)
     return jsonify({"ok": True})
 
 

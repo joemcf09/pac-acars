@@ -2429,12 +2429,16 @@ def apply_pirep_effects(con, p, booking, rec, pirep_id):
                 if status in auto:
                     iid = create_item(con, reg, auto[status][0], auto[status][1], "grounding", source="acars", flight=p["flight_number"], pirep_id=pirep_id)
                     if aog_kind:   # grounded away from maintenance: recovery case and mission
+                        con.execute("SAVEPOINT file_aog_case")
                         try:
                             _case, ev = aog.open_case(con, reg, row["type"], loc, aog_kind, [iid], p["flight_number"], pirep_id, C, ownership=dict(row).get("ownership"))
                             if ev:
                                 bot_events.append(("aog_opened", ev))
                         except Exception as e:
+                            con.execute("ROLLBACK TO file_aog_case")
                             print("AOG case:", e)
+                        finally:
+                            con.execute("RELEASE file_aog_case")
                 for f in getattr(rec, "faults", []) or []:
                     create_item(con, reg, f["ata"], f["description"], f["severity"], f.get("category", "C"), "pilot", p["flight_number"], pirep_id, f.get("t"))
                 if status == "Available" and blocking_airframe_writeup(con, row["asset_id"]):

@@ -49,9 +49,44 @@ def planned_fuel(ac, block_min):
     return burn * max(0.25, (block_min - 25) / 60) * 1.05 + burn * 0.12
 
 
+# Phase 0 representative profile: estimated lb/h, maintenance, ownership and crew USD/BH.
+# The ownership column is the Phase 0 fixed equivalent divided by target utilization,
+# used here as the hourly owned-aircraft allocation.
+REPRESENTATIVE = {
+    "B732F": (5600, 2200, 267, 950),
+    "B733F": (5000, 1900, 450, 950),
+    "B738F": (5300, 1600, 840, 950),
+    "B722F": (9500, 3300, 367, 1450),
+    "B752F": (7200, 2550, 760, 1100),
+    "B763F": (11000, 2500, 1400, 1250),
+    "B77F": (16700, 3500, 2833, 1500),
+    "B742F": (25000, 6100, 875, 1750),
+    "B744F": (23600, 4800, 1800, 1500),
+    "B748F": (22500, 4300, 3500, 1500),
+    "MD11F": (15700, 5300, 909, 1350),
+    "A306F": (11400, 3000, 636, 1250),
+    "A332F": (13400, 2900, 1491, 1250),
+}
+TYPE_COST_FIELDS = ("fuel_burn_pph", "maint_per_bh", "ownership_per_bh", "crew_per_bh")
+AUGMENTED_CREW_USD_BH = 425
+
+
+def calibrated_aircraft(code, ac, overrides):
+    profile = REPRESENTATIVE.get(code)
+    if not profile:
+        return ac
+    legacy = {key: ac[key] for key in TYPE_COST_FIELDS[:3] if key in ac}
+    legacy.update(overrides.get("_legacy_costs", {}))
+    defaults = dict(zip(TYPE_COST_FIELDS, profile))
+    return {**ac, **{key: value for key, value in defaults.items() if key not in overrides},
+            "_legacy_costs": legacy}
+
+
 def legacy_cost_basis(ac):
     """Inputs retained for historical quotes and the existing cargo price formula."""
-    return ac
+    if "_legacy_costs" not in ac:
+        return ac
+    return {**{key: value for key, value in ac.items() if key != "crew_per_bh"}, **ac["_legacy_costs"]}
 
 
 def operating_terms(ac, ownership=None):
@@ -63,9 +98,14 @@ def operating_terms(ac, ownership=None):
 def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_price, *, ownership=None):
     bh = max(0.25, block_min / 60)
     mtow = ac.get("mtow_lbs", 150000)
+    crew_rate = ac.get("crew_per_bh")
+    if crew_rate is None:
+        crew_rate = (1700 if code in THREE_CREW else 1200) * (1.3 if is_wide(code, ac) else 1.0)
+    elif bh > 8:
+        crew_rate += AUGMENTED_CREW_USD_BH
     costs = {
         "fuel": fuel_lbs / LB_PER_GAL * fuel_price,
-        "crew": bh * (1700 if code in THREE_CREW else 1200) * (1.3 if is_wide(code, ac) else 1.0),
+        "crew": bh * crew_rate,
         "maintenance": bh * ac.get("maint_per_bh", 1500),
         "ownership": bh * ac.get("ownership_per_bh", 2000),
         "landing_fees": 5.0 * mtow / 1000,
