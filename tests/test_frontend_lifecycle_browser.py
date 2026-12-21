@@ -254,6 +254,64 @@ def delayed_acars_poll(page, context):
     page.unroute(path)
 
 
+def fleet_empty_filters(page, context):
+    response = context.request.get("/api/fleet")
+    assert response.ok
+    data = response.json()
+    feeder = data["fleet"]["B738F"] | {"sim": "MSFS", "division": "PAC Feeder"}
+    mainline = data["fleet"]["B752F"] | {"sim": "X-Plane", "division": "PAC Mainline"}
+    data["fleet"] = {"B738F": feeder, "B752F": mainline}
+    page.route("**/api/fleet", lambda route: route.fulfill(json=data))
+
+    root = page.locator("#fleetRoot")
+    summary = root.locator(".fleet-sum")
+    aircraft_types = summary.locator("div").filter(has_text="Aircraft types").locator("b")
+    payload = summary.locator("div").filter(has_text="Heaviest payload").locator("b")
+    flight_range = summary.locator("div").filter(has_text="Longest range").locator("b")
+    empty = root.get_by_text("No aircraft in that division for this simulator.", exact=True)
+
+    def expect_empty():
+        expect(empty).to_be_visible()
+        expect(payload).to_have_text("–")
+        expect(flight_range).to_have_text("–")
+        expect(root.locator(".ac-sheet")).to_have_count(0)
+
+    def expect_aircraft(code, aircraft):
+        expect(empty).to_have_count(0)
+        expect(root.locator(".ac-sheet")).to_have_count(1)
+        expect(root.locator("#ac-" + code)).to_be_visible()
+        expect(payload).to_have_text(f"{aircraft['max_payload_lbs'] / 2204.62:.1f} t")
+        expect(flight_range).to_have_text(f"{aircraft['range_nm']:,} nm")
+
+    go(page, "fleet")
+    expect(aircraft_types).to_have_text("2")
+    root.locator('[data-fsim="MSFS"]').click()
+    root.locator('[data-fdiv="PAC Mainline"]').click()
+    expect_empty()
+    root.locator('[data-fsim="X-Plane"]').click()
+    expect_aircraft("B752F", mainline)
+
+    root.locator('[data-fdiv="PAC Feeder"]').click()
+    expect_empty()
+    root.locator('[data-fsim="All"]').click()
+    expect_aircraft("B738F", feeder)
+    root.locator('[data-fdiv=""]').click()
+    expect(root.locator(".ac-sheet")).to_have_count(2)
+
+    go(page, "logbook")
+    data["fleet"] = {}
+    go(page, "fleet")
+    expect(aircraft_types).to_have_text("0")
+    expect_empty()
+    xp = root.locator('[data-fsim="X-Plane"]')
+    division = root.locator('[data-fdiv="PAC Mainline"]')
+    xp.click()
+    division.click()
+    expect(xp).to_have_attribute("aria-pressed", "true")
+    expect(division).to_have_attribute("aria-pressed", "true")
+    expect_empty()
+
+
 def exercise(app, url):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -289,7 +347,7 @@ def exercise(app, url):
             delayed_acars_poll(page, context)
             go(page, "home")
             expect(page.locator("#homeMap .leaflet-control-zoom")).to_be_attached()
-            go(page, "fleet")
+            fleet_empty_filters(page, context)
             assert not page.evaluate("detachedMapRemovals")
         finally:
             assert not errors, f"Browser exceptions: {errors}"
@@ -309,7 +367,7 @@ if __name__ == "__main__":
         thread.start()
         try:
             exercise(app, f"http://127.0.0.1:{server.server_port}")
-            print("Passed real map teardown, replay, weather, and delayed view revisits with zero browser exceptions.")
+            print("Passed map teardown, replay, weather, delayed view revisits, and empty fleet filters with zero browser exceptions.")
         finally:
             server.shutdown()
             thread.join()
