@@ -223,7 +223,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
       event.preventDefault();
       packet = { station: item?.station || form.elements.station.value, recipient: form.elements.recipient.value.trim().toUpperCase(),
         message: form.elements.message.value.replace(/\r\n/g, "\n").replace(/^[ \n]+|[ \n]+$/g, ""),
-        request_id: crypto.randomUUID().replaceAll("-", ""), confirmed: true };
+        request_id: browserUUID().replaceAll("-", ""), confirmed: true };
       if (item) packet.reply_to = Number(item.ref);
       form.hidden = true; confirmBox.hidden = false; result.textContent = "";
       el("hccConfirmRoute").textContent = `${packet.station} → ${packet.recipient}`;

@@ -3,6 +3,16 @@ function displayPhoto(src, width = 800) {
   return '/media/image?src=' + encodeURIComponent(src) + '&w=' + width + '&pipeline=2';
 }
 const $ = s => document.querySelector(s);
+function browserUUID() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+  // getRandomValues is also available on ordinary HTTP. Set the UUIDv4 version and variant bits.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // a PAC air waybill number opens its public tracking page (pac-va.com/track/901-10000123)
 const trackAwb = a => /^\d{3}-\d{8}$/.test(a || "") ? `<a class="mono awb-track" href="/track/${a}" target="_blank" rel="noopener" title="Open the public tracking page">${esc(a)}</a>` : esc(a);

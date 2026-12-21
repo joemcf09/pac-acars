@@ -858,7 +858,7 @@ async function staffSchedules(host = $("#staffBody")) {
     const out = form.querySelector('[data-pair-side="out"]');
     const back = form.querySelector('[data-pair-side="back"]');
     const get = (box,key) => box.querySelector(`[name="${key}"]`);
-    const requestId = crypto.randomUUID();
+    const requestId = browserUUID();
     let version = 0;
     const changed = () => { version++; output.replaceChildren(); hint.replaceChildren(); };
     const operating = wirePattern(form,changed);

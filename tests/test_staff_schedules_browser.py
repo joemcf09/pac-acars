@@ -4,6 +4,7 @@ from datetime import timedelta, timezone, datetime
 from pathlib import Path
 from threading import Thread
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -14,6 +15,76 @@ from werkzeug.serving import make_server
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 PASSWORD = "Browser-Scheduling-123"
+UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
+def check_problem_reports(page):
+    page.evaluate("show('reports')")
+    report = page.locator("#problemForm")
+    tokens = []
+    for attempt in range(2):
+        report.get_by_label("What happened?").fill(f"Synthetic browser report {attempt}")
+        report.get_by_label("What were you trying to do?").fill("Verify the request token on this origin.")
+        with page.expect_response(lambda response: response.request.method == "POST"
+                                  and response.url.endswith("/api/problem-reports")) as sent:
+            report.get_by_role("button", name="Send report").click()
+        response = sent.value
+        assert response.ok, response.text()
+        expect(page.locator("#problemResult")).to_contain_text("received")
+        tokens.append(response.request.post_data_json["token"])
+    assert all(UUID4.fullmatch(token) for token in tokens) and tokens[0] != tokens[1]
+
+
+def check_lan_http(browser, origin):
+    context = browser.new_context(base_url=origin)
+    try:
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+        page = context.new_page()
+        page.goto("/")
+        assert page.evaluate("!isSecureContext && typeof crypto.randomUUID === 'undefined'")
+        assert page.evaluate("""async password => (await fetch('/api/auth/login', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({pilot_id: 'PAC0001', password})
+        })).ok""", PASSWORD)
+        page.goto("/#staff")
+        page.reload()
+        page.locator("#consentOk").click()
+        page.get_by_role("tab", name="Operations").click()
+        page.get_by_role("tab", name="Scheduled Operations Center").click()
+        page.get_by_role("button", name="New outbound and return").click()
+        assert "crypto.randomUUID" not in page.locator("#toast").text_content(), page.locator("#toast").text_content()
+        dialog = page.locator(".soc-workpanel")
+        expect(dialog.get_by_role("heading", name="New outbound and return")).to_be_visible()
+        dialog.get_by_label("Service pair name").fill("LAN HTTP pair")
+        dialog.get_by_label("Operating namespace").fill("LAN")
+        dialog.get_by_label("Departure clock basis").select_option("utc")
+        dialog.get_by_role("button", name="Daily", exact=True).click()
+        outbound = dialog.locator('[data-pair-side="out"]')
+        inbound = dialog.locator('[data-pair-side="back"]')
+        outbound.get_by_label("Origin ICAO").fill("KCVG")
+        outbound.get_by_label("Destination ICAO").fill("KMIA")
+        outbound.get_by_label("Departure time").fill("10:00")
+        inbound.get_by_label("Departure time").fill("15:00")
+        outbound.get_by_label("Aircraft types", exact=True).select_option("B738F")
+        outbound.get_by_label("Flight number").fill("161")
+        inbound.get_by_label("Flight number").fill("162")
+        with page.expect_response(lambda response: response.url.endswith("/api/staff/schedules/pair")) as saved:
+            dialog.get_by_role("button", name="Create draft pair").click()
+        response = saved.value
+        assert response.status == 201, response.text()
+        packet = response.request.post_data_json
+        assert UUID4.fullmatch(packet["request_id"])
+        created = response.json()["drafts"]
+        assert len(created) == 2 and created[0]["id"] != created[1]["id"]
+        replay = page.evaluate("""async ([packet, csrf]) => (await fetch('/api/staff/schedules/pair', {
+            method: 'POST', headers: {'Content-Type': 'application/json', 'X-Schedule-CSRF': csrf},
+            body: JSON.stringify(packet)
+        })).json()""", [packet, response.request.header_value("X-Schedule-CSRF")])
+        assert replay["drafts"] == created
+        expect(page.get_by_role("row").filter(has_text="LAN HTTP pair")).to_have_count(2)
+        check_problem_reports(page)
+    finally:
+        context.close()
 
 
 def exercise(app):
@@ -27,10 +98,11 @@ def exercise(app):
     base = f"http://127.0.0.1:{server.server_port}"
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = playwright.chromium.launch(args=["--host-resolver-rules=MAP pac-staging.test 127.0.0.1"])
             staff = browser.new_context(base_url=base, viewport={"width": 1365, "height": 950})
             staff.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
             assert staff.request.post("/api/auth/setup", data={"password": PASSWORD}).ok
+            check_lan_http(browser, f"http://pac-staging.test:{server.server_port}")
             with closing(app.db()) as con, con:
                 con.execute("INSERT INTO pilots(id,name,status) VALUES('PAC0097','SOC Observer','Active')")
                 company.assign(con, "PAC0097", "staff_observer")
@@ -39,6 +111,7 @@ def exercise(app):
             errors = []
             page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
             page.goto("/#staff")
+            assert page.evaluate("isSecureContext && typeof crypto.randomUUID === 'function'")
             page.locator("#consentOk").click()
             page.get_by_role("tab", name="Operations").click()
             page.get_by_role("tab", name="Scheduled Operations Center").click()
@@ -185,7 +258,10 @@ def exercise(app):
             expect(dlg.get_by_text("Destination turn", exact=True)).to_be_visible()
             expect(dlg.get_by_text("120 min", exact=True).first).to_be_visible()
             dlg.get_by_label("Prepare a planned aircraft rotation").check()
-            dlg.get_by_role("button", name="Create draft pair").click()
+            with page.expect_response(lambda response: response.url.endswith("/api/staff/schedules/pair")) as saved:
+                dlg.get_by_role("button", name="Create draft pair").click()
+            assert saved.value.status == 201, saved.value.text()
+            assert UUID4.fullmatch(saved.value.request.post_data_json["request_id"])
             outbound_row = pane.get_by_role("row").filter(has_text="Anchorage return plan · Outbound")
             return_row = pane.get_by_role("row").filter(has_text="Anchorage return plan · Return")
             expect(outbound_row).to_be_visible()
@@ -261,6 +337,7 @@ def exercise(app):
             read.keyboard.press("Enter")
             expect(observer_pane.get_by_text("Browser night freight", exact=True)).to_be_visible()
             assert observer_pane.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            check_problem_reports(page)
             assert not errors, errors
             browser.close()
     finally:
