@@ -37,6 +37,16 @@ with A.db() as con:
     company.assign(con, "PAC0003", "staff_observer")
     company.assign(con, "PAC0003", "dispatcher")
     con.execute("UPDATE hoppie_station_policy SET enabled=1 WHERE station='PACOPS'")
+    con.executemany("""INSERT INTO airframes
+                    (reg,type,location,status,hours,cycles,hours_since_check,hours_since_heavy,last_flight,fuel_onboard_lbs,note)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?)""", [
+        ("NQAT2", "B738F", "KCVG", "Available", 20, 2, 20, 90, "PAC010", 100, None),
+        ("NQAT10", "B77F", "KSEA", "Maintenance", 9, 10, 90, 20, "PAC002", 9, None),
+        ("NQAT20", "B738F", "KCVG", "Stored", 20, 0, 0, 0, "PAC020", 0, None),
+        ("NQAT30", "B738F", "KSEA", "Retired", 100, 30, 100, 100, "PAC030", None, "Retirement history"),
+        ("NQAT40", None, None, None, None, None, None, None, None, None, None),
+    ])
+    con.execute("INSERT INTO aog_cases (reg,status,station) VALUES ('NQAT10','awaiting_parts','KSEA')")
 for number in (2, 3):
     auth._set_password(f"PAC{number:04d}", PASSWORD)
 hoppie.save_logon(A.DATA, "SYNTHETICHOPPIECODE")
@@ -67,11 +77,136 @@ def signin(browser, pilot):
     return context, page
 
 
+def open_airframes(page):
+    page.locator('[data-sg="Fleet"]').click()
+    page.locator('[data-st="airframes"]').click()
+    return page.locator("#staffBody")
+
+
+def check_airframe_controls(page):
+    errors = []
+    requests = []
+    page.on("pageerror", errors.append)
+    body = open_airframes(page)
+    expect(body.locator("tr[data-reg='NQAT2']")).to_be_visible()
+    if images and os.environ.get("PAC_AIRFRAMES_BASELINE"):
+        old = subprocess.check_output(
+            ["git", "show", os.environ["PAC_AIRFRAMES_BASELINE"] + ":static/app/09-staff.js"], cwd=ROOT
+        ).decode("utf-8")
+        old = old[old.index("async function staffAirframes("):old.index("async function staffEvents(")]
+        page.evaluate("src => new Function(src + ';return staffAirframes()')()", old)
+        body.screenshot(path=str(images / "airframes-before.png"), animations="disabled")
+        page.evaluate("() => staffAirframes()")
+        body.screenshot(path=str(images / "airframes-after.png"), animations="disabled")
+
+    table = body.get_by_role("region", name="Airframes")
+    search = body.get_by_role("searchbox", name="Search aircraft")
+    retired = body.get_by_role("checkbox", name="Show retired aircraft")
+    count = body.locator(".airframe-count")
+    rows = table.locator("tbody tr[data-reg^='NQAT']")
+    sort = lambda key: table.locator(f"[data-afsort='{key}']")
+    registrations = lambda: rows.evaluate_all("rows => rows.map(row => row.dataset.reg)")
+    frames = staff.get("/api/staff/airframes").json["airframes"]
+    original_retired = next(frame for frame in frames if frame["reg"] == "NQAT30")
+    assert next(frame for frame in frames if frame["reg"] == "NQAT10")["aog"]
+    total = len(frames)
+    expect(retired).not_to_be_checked()
+    expect(count).to_have_text(f"Showing {total - 1} of {total} airframes")
+    expect(table.locator("th[aria-sort]")).to_have_text("Registration ▲")
+    expect(table.locator("thead button")).to_have_count(10)
+
+    record = lambda request: requests.append(request.url) if "/api/staff/" in request.url else None
+    page.on("request", record)
+    search.fill("nqat")
+    assert registrations() == ["NQAT2", "NQAT10", "NQAT20", "NQAT40"]
+    expect(count).to_have_text(f"Showing 4 of {total} airframes")
+    sort("reg").press("Enter")
+    expect(sort("reg").locator("..")).to_have_attribute("aria-sort", "descending")
+    expect(sort("reg")).to_be_focused()
+    assert registrations() == ["NQAT40", "NQAT20", "NQAT10", "NQAT2"]
+    retired.check()
+    assert registrations() == ["NQAT40", "NQAT30", "NQAT20", "NQAT10", "NQAT2"]
+    expect(rows.locator("[data-f='status'] option:checked").filter(has_text="Retired")).to_have_count(1)
+    retired.uncheck()
+    assert registrations() == ["NQAT40", "NQAT20", "NQAT10", "NQAT2"]
+    for key, ascending, descending in (
+        ("hours", [10, 2, 20, 40], [2, 20, 10, 40]),
+        ("cycles", [20, 2, 10, 40], [10, 2, 20, 40]),
+        ("check_due_in", [10, 2, 20, 40], [20, 40, 2, 10]),
+        ("heavy_due_in", [2, 10, 20, 40], [20, 40, 10, 2]),
+        ("fuel_onboard_lbs", [20, 10, 2, 40], [2, 10, 20, 40]),
+        ("last_flight", [10, 2, 20, 40], [20, 2, 10, 40]),
+    ):
+        sort(key).click()
+        assert registrations() == [f"NQAT{n}" for n in ascending], key
+        sort(key).click()
+        assert registrations() == [f"NQAT{n}" for n in descending], key
+    for term, matches in (
+        ("nqaT2", ["NQAT20", "NQAT2"]),
+        ("b738f", ["NQAT20", "NQAT2"]),
+        ("737-800bcf", ["NQAT20", "NQAT2"]),
+        ("ksea", ["NQAT10"]),
+    ):
+        search.fill(term)
+        assert registrations() == matches, term
+    retired.check()
+    assert registrations() == ["NQAT30", "NQAT10"]
+    retired.uncheck()
+    assert registrations() == ["NQAT10"]
+    search.fill("no such aircraft")
+    expect(table.get_by_text("No aircraft match the current filters.")).to_be_visible()
+    expect(count).to_have_text(f"Showing 0 of {total} airframes")
+    search.fill("")
+    expect(count).to_have_text(f"Showing {total - 1} of {total} airframes")
+
+    target = table.locator("tr[data-reg='NQAT2']")
+    target.get_by_label("Location", exact=True).fill("KJFK")
+    sort("reg").click()
+    search.fill("nqat10")
+    expect(target).to_have_count(0)
+    search.fill("nqat")
+    expect(target.get_by_label("Location", exact=True)).to_have_value("KJFK")
+    assert not requests, requests
+    page.remove_listener("request", record)
+    with page.expect_response(lambda response: response.url.endswith("/api/staff/airframes") and
+                              response.request.method == "POST") as saved:
+        target.get_by_role("button", name="Save", exact=True).click()
+    assert saved.value.ok
+    expect(count).to_have_text(f"Showing 4 of {total} airframes")
+    expect(sort("reg").locator("..")).to_have_attribute("aria-sort", "ascending")
+    expect(search).to_have_value("nqat")
+    current = {frame["reg"]: frame for frame in staff.get("/api/staff/airframes").json["airframes"]}
+    assert current["NQAT2"]["location"] == "KJFK"
+    assert current["NQAT10"]["location"] == "KSEA"
+    assert current["NQAT30"] == original_retired
+
+    page.set_viewport_size({"width": 650, "height": 640})
+    page.evaluate("document.documentElement.dataset.theme = 'dark'")
+    search.fill("")
+    sort("reg").scroll_into_view_if_needed()
+    assert table.evaluate("el => el.scrollWidth > el.clientWidth && el.scrollHeight > el.clientHeight")
+    table.evaluate("el => el.scrollTop = 180")
+    assert table.locator("th").first.evaluate(
+        "th => Math.abs(th.getBoundingClientRect().top - th.closest('[role=region]').getBoundingClientRect().top) <= 2"
+    )
+    expect(retired).to_be_enabled()
+    assert not errors, errors
+
+
 try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         context, page = signin(browser, "PAC0002")
         expect(page.locator("#staffRoot")).to_contain_text("Staff Observer — Read-only access")
+        airframes = open_airframes(page)
+        airframes.get_by_role("searchbox", name="Search aircraft").fill("nqat30")
+        airframes.get_by_role("checkbox", name="Show retired aircraft").check()
+        airframes.get_by_role("button", name="Fuel inventory").click()
+        expect(airframes.locator("tr[data-reg='NQAT30']")).to_be_visible()
+        expect(airframes.get_by_role("button", name="Add airframe")).to_be_disabled()
+        for selector in ("[data-f]", "[data-af-save]", "[data-af-rename]", "[data-af-check]", "[data-af-del]"):
+            expect(airframes.locator("tr[data-reg='NQAT30']").locator(selector).first).to_be_disabled()
+        assert context.request.post("/api/staff/airframes", data={"reg": "NQAT30", "type": "B738F", "location": "KJFK"}).status == 403
         page.locator('[data-sg="Company"]').click()
         expect(page.locator('[data-st="ceo"]')).to_be_visible()
         expect(page.locator('[data-st="market"]')).to_be_visible()
@@ -205,6 +340,8 @@ try:
         context.close()
 
         context, page = signin(browser, "PAC0001")
+        check_airframe_controls(page)
+        page.set_viewport_size({"width": 1440, "height": 980})
         page.locator('[data-sg="Company"]').click()
         page.locator('[data-st="ceo"]').click()
         expect(page.locator("#ceoPost")).to_be_enabled()
