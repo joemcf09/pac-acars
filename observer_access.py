@@ -57,7 +57,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv
 /api/staff/roles/access/<pid> /api/staff/roles/audit
-/api/staff/schedules/workspace /api/staff/schedules/export /api/staff/schedules/template
+/api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
 """)
 SIDE_EFFECT_GET = _rules("""
 /api/staff/monthly-report/send-test /api/staff/unicom/atc-selftest
@@ -244,12 +244,17 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/roles'),
     ('POST', '/api/staff/roles/catalogue'),
     ('POST', '/api/staff/roster/<pid>'),
+    ('POST', '/api/staff/schedules/convert'),
     ('POST', '/api/staff/schedules/copy'),
+    ('POST', '/api/staff/schedules/discard'),
     ('POST', '/api/staff/schedules/drafts'),
+    ('POST', '/api/staff/schedules/editor-check'),
+    ('POST', '/api/staff/schedules/editor-number'),
     ('POST', '/api/staff/schedules/edits'),
     ('POST', '/api/staff/schedules/extend'),
     ('POST', '/api/staff/schedules/import'),
     ('POST', '/api/staff/schedules/numbers'),
+    ('POST', '/api/staff/schedules/pair'),
     ('POST', '/api/staff/schedules/policy'),
     ('POST', '/api/staff/schedules/publication-preview'),
     ('POST', '/api/staff/schedules/publish'),

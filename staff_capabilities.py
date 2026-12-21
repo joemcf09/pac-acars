@@ -53,11 +53,16 @@ GET schedules/service/<service>
 GET schedules/timetable
 GET schedules/workspace
 GET schedules/rotations
+GET schedules/catalogue
+POST schedules/editor-check
+POST schedules/editor-number
 """),
     capability("schedules.flights.create", "Create schedule drafts", "Operations", "Create",
                "Create, copy, reverse and seasonally clone drafts.", "operations", """
 POST schedules/drafts
 POST schedules/copy
+POST schedules/pair
+POST schedules/convert
 """, (SCHEDULE_VIEW,)),
     capability("schedules.flights.edit", "Edit and validate schedules", "Operations", "Edit",
                "Edit drafts, preview numbers, validate conflicts and manage advisory rotations.", "operations", """
@@ -65,6 +70,10 @@ POST schedules/edits
 POST schedules/validate
 POST schedules/numbers
 POST schedules/rotation
+""", (SCHEDULE_VIEW,)),
+    capability("schedules.flights.discard", "Discard unpublished schedules", "Operations", "Discard",
+               "Discard drafts and unpublished revisions while retaining published schedules and audit.", "operations", """
+POST schedules/discard
 """, (SCHEDULE_VIEW,)),
     capability("schedules.flights.publish", "Publish schedules", "Operations", "Publish",
                "Validate and publish dated services, restore retired services and extend the timetable.", "operations", """

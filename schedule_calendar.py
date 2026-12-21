@@ -132,7 +132,7 @@ def record(data, label):
     return data
 
 
-def definition(data, airports, routes, fleet, divisions):
+def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
     """Normalize an editable document. Membership is checked again on publication."""
     data = record(data, "schedule")
     start = local_date(data.get("start"), "First service date")
@@ -146,7 +146,7 @@ def definition(data, airports, routes, fleet, divisions):
     for weekday, number in record(data.get("numbers"), "weekday numbers").items():
         weekday = bounded(weekday, 0, 6, "Weekday")
         numbers[str(weekday)] = bounded(number, 1, 999999, f"{WEEKDAYS[weekday]} flight number")
-    if not numbers:
+    if not numbers and not incomplete:
         raise ValueError("Enter a flight number for at least one operating day.")
     legs = []
     for ordinal, leg in enumerate(entries(data.get("legs"), 1, MAX_LEGS, "Sectors"), 1):
@@ -168,7 +168,10 @@ def definition(data, airports, routes, fleet, divisions):
             raise ValueError(f"Sector {ordinal} includes an unknown aircraft type or division.")
         if not types and not groups:
             raise ValueError(f"Choose aircraft types or divisions for sector {ordinal}.")
-        legs.append(dict(origin=origin, destination=destination, route=route, departure=clock(leg.get("departure")),
+        departure = leg.get("departure")
+        if departure or not incomplete:
+            departure = clock(departure)
+        legs.append(dict(origin=origin, destination=destination, route=route, departure=departure or "",
                          offset=bounded(leg.get("offset", 0), -2 if ordinal > 1 else 0,
                                         MAX_OFFSET if ordinal > 1 else 0, "Local day offset"),
                          block=bounded(leg.get("block"), 1, 1440, "Block minutes"),
@@ -211,10 +214,12 @@ def definition(data, airports, routes, fleet, divisions):
         if not start <= left <= right <= end:
             raise ValueError("Suspension dates must fall within the service season.")
         suspensions.append(dict(start=left.isoformat(), end=right.isoformat()))
+    contract = text(data.get("contract_id", ""), 100, "Contract ID")
+    commercial = {"contract_id": contract} if contract else {}
     return dict(name=text(data.get("name"), 90, "Service name", required=True),
                 namespace=namespace(data.get("namespace")), customer=text(data.get("customer", ""), 45, "Customer"),
                 basis=basis, start=start.isoformat(), end=end.isoformat(), numbers=numbers, legs=legs,
-                exceptions=list(exceptions.values()), suspensions=suspensions)
+                exceptions=list(exceptions.values()), suspensions=suspensions, **commercial)
 
 
 def suitable_types(terms, airports, fleet, distance):

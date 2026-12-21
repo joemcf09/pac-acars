@@ -7,11 +7,13 @@ import json
 import schedule_calendar as cal
 
 
-FIELDS = ("schema", "service_key", "name", "namespace", "customer", "basis", "start", "end",
+LEGACY_FIELDS = ("schema", "service_key", "name", "namespace", "customer", "basis", "start", "end",
           "weekday_numbers", "sector", "origin", "destination", "legacy_route", "departure",
           "day_offset", "block_minutes", "min_ground", "types", "divisions", "exceptions", "suspensions")
-_TEXT = ("service_key", "name", "customer")
-_SERVICE = ("name", "namespace", "customer", "basis", "start", "end", "weekday_numbers", "exceptions", "suspensions")
+FIELDS = (*LEGACY_FIELDS, "contract_id")
+_TEXT = ("service_key", "name", "customer", "contract_id")
+_TERMS = ("name", "namespace", "customer", "contract_id", "basis", "start", "end")
+_SERVICE = (*_TERMS, "weekday_numbers", "exceptions", "suspensions")
 MAX_BYTES = 256_000
 
 
@@ -53,7 +55,7 @@ def parse(source, validate):
     reader = csv.DictReader(StringIO(source.removeprefix("\ufeff"), newline=""), strict=True)
     groups, errors = {}, []
     try:
-        if reader.fieldnames != list(FIELDS):
+        if reader.fieldnames not in (list(LEGACY_FIELDS), list(FIELDS)):
             raise ValueError("Use the version 1 CSV template and retain its column order.")
         for index, row in enumerate(reader, 2):
             if index > cal.MAX_CSV + 1:
@@ -61,7 +63,7 @@ def parse(source, validate):
             if None in row or None in row.values() or row["schema"] != "1":
                 errors.append(dict(row=index, field="schema", message="Use version 1 and include every column."))
                 continue
-            row.update({field: _unescape(row[field]) for field in _TEXT})
+            row.update({field: _unescape(row.get(field, "")) for field in _TEXT})
             key = row["service_key"]
             try:
                 cal.text(key, 50, "Service key", required=True)
@@ -83,7 +85,7 @@ def parse(source, validate):
         if any(any(row[k] != first[k] for k in _SERVICE) for _, _, row in ordered[1:]):
             errors.append(dict(row=index, field="service_key", message=f"{key}: Repeated service fields must agree across all sectors."))
             continue
-        terms = {k: first[k] for k in ("name", "namespace", "customer", "basis", "start", "end")}
+        terms = {k: first[k] for k in _TERMS}
         terms["legs"] = []
         for line, _, row in ordered:
             terms["legs"].append(dict(origin=row["origin"], destination=row["destination"], route=row["legacy_route"],
@@ -104,7 +106,8 @@ def parse(source, validate):
             message = str(exc)
             field = next((f for word, f in (("airport", "origin/destination"), ("type", "types/divisions"),
                          ("route", "legacy_route"), ("Departure", "departure"), ("offset", "day_offset"),
-                         ("Block", "block_minutes"), ("Ground", "min_ground"), ("date", "start/end"))
+                         ("Block", "block_minutes"), ("Ground", "min_ground"), ("date", "start/end"),
+                         ("Contract ID", "contract_id"))
                           if word.lower() in message.lower()), "schedule")
             import re
             sector_error = re.search(r"sector ([0-9]+)", message, re.I)
@@ -121,8 +124,7 @@ def write(schedules):
     for key, terms in schedules:
         numbers = "|".join(f"{cal.WEEKDAYS[int(k)]}={value}" for k, value in sorted(terms["numbers"].items()))
         shared = dict(schema=1, service_key=_cell(key), weekday_numbers=numbers,
-                      **{k: _cell(terms[k]) if k in _TEXT else terms[k] for k in _SERVICE
-                         if k not in ("weekday_numbers", "exceptions", "suspensions")},
+                      **{k: _cell(terms.get(k, "")) for k in _TERMS},
                       exceptions=json.dumps(terms["exceptions"], ensure_ascii=False),
                       suspensions=json.dumps(terms["suspensions"], ensure_ascii=False))
         for index, leg in enumerate(terms["legs"], 1):
@@ -135,7 +137,7 @@ def write(schedules):
 
 def write_timetable(rows):
     fields = ("id", "service", "service_day", "leg", "rev", "namespace", "number", "origin", "destination",
-              "departure_utc", "arrival_utc", "dep_local", "arr_local", "state")
+              "departure_utc", "arrival_utc", "dep_local", "arr_local", "state", "customer", "contract_id")
     output = StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=fields)
     writer.writeheader()
@@ -143,5 +145,5 @@ def write_timetable(rows):
     for row in rows:
         item = dict(row, departure_utc=datetime.fromtimestamp(row["dep"], cal.UTC).isoformat(),
                     arrival_utc=datetime.fromtimestamp(row["arr"], cal.UTC).isoformat())
-        writer.writerow({key: _cell(item[key]) for key in fields})
+        writer.writerow({key: _cell(item.get(key)) for key in fields})
     return output.getvalue()

@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 import io
+import csv
 import json
 import os
 import shutil
@@ -14,6 +15,8 @@ import sqlite3
 import sys
 import tempfile
 import zipfile
+import time
+from itsdangerous.timed import TimestampSigner
 from threading import Barrier
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +76,7 @@ def exercise(app, folder):
     # Exercise the real role editor, including prerequisite grants.
     roles = json_ok(staff.get("/api/staff/roles"))
     for number, label, grants in (
-        (2, "Schedule planner", [SCHEDULE_VIEW, "schedules.flights.create", "schedules.flights.edit", "schedules.flights.import"]),
+        (2, "Schedule planner", [SCHEDULE_VIEW, "schedules.flights.create", "schedules.flights.edit", "schedules.flights.import", "schedules.flights.discard"]),
         (3, "Schedule publisher", [SCHEDULE_VIEW, "schedules.flights.publish", "schedules.flights.retire"]),
         (5, "Schedule export clerk", [SCHEDULE_VIEW, "schedules.flights.export"]),
     ):
@@ -105,7 +108,7 @@ def exercise(app, folder):
     boot = json_ok(pilot.get("/api/bootstrap"))
     operational = resource_snapshot(app.db)
     assert len(boot["routes"]) == len(app.ROUTES) == 1078
-    terms = example()
+    terms = dict(example(), customer="Example Cargo", contract_id="acmi-test-001")
     with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: SIM_TIME)):
         first = post(planner, "/drafts", {"terms": terms}, 201)
         assert json_ok(observer.get(URL))["services"] == []
@@ -133,6 +136,13 @@ def exercise(app, folder):
         visible = json_ok(observer.get(URL))
         assert visible["coverage"] == "2027-03-20"
         assert visible["services"][0]["version"] is None and "customer" not in visible["services"][0]["terms"]
+        assert "contract_id" not in visible["services"][0]["terms"]
+        assert not json_ok(observer.get(URL + "?q=acmi-test-001"))["services"]
+        dated_csv = exporter.get(URL + "/export?format=timetable&start=2027-01-04&end=2027-01-07")
+        assert dated_csv.status_code == 200
+        sectors_csv = list(csv.DictReader(io.StringIO(dated_csv.get_data(as_text=True))))
+        assert sectors_csv and all(r["contract_id"] == "acmi-test-001" and r["customer"] == "Example Cargo"
+                                   for r in sectors_csv)
         published = json_ok(observer.get(URL + "/timetable?start=2027-01-04&end=2027-01-31"))["sectors"]
         assert len(published) == 24
         current = resource_snapshot(app.db)
@@ -149,7 +159,10 @@ def exercise(app, folder):
         different = post(publisher, "/publication-preview", dict(payload, selection=[seasonal], effective="2027-02-08"))
         assert different["token"], different["errors"]
         reversed_item = post(planner, "/copy", {"selection": [seasonal], "mode": "reverse"}, 201)
-        assert json_ok(planner.get(URL + "/service/" + reversed_item["id"]))["draft"]["legs"][0]["origin"] == "KCVG"
+        for copied in (seasonal, reversed_item):
+            copied_terms = json_ok(planner.get(URL + "/service/" + copied["id"]))["draft"]
+            assert copied_terms["customer"] == "Example Cargo" and copied_terms["contract_id"] == "acmi-test-001"
+        assert copied_terms["legs"][0]["origin"] == "KCVG"
         post(planner, "/edits", {"selection": [duplicate, seasonal], "days": 7})
         post(planner, "/edits", {"selection": [duplicate, seasonal], "days": 7}, 409)
 
@@ -166,7 +179,8 @@ def exercise(app, folder):
 
         terms["exceptions"] = [dict(date="2027-01-06", action="skip")]
         terms["legs"][0]["departure"] = "22:20"
-        saved = post(planner, "/edits", {"selection": [dict(id=first["id"], version=2)], "terms": terms})["schedules"][0]
+        older_client = {key: value for key, value in terms.items() if key not in ("customer", "contract_id")}
+        saved = post(planner, "/edits", {"selection": [dict(id=first["id"], version=2)], "terms": older_client})["schedules"][0]
         post(planner, "/edits", {"selection": [dict(id=first["id"], version=2)], "terms": terms}, 409)
         revision = dict(payload, selection=[saved], effective="2027-01-06")
         preview = post(publisher, "/publication-preview", revision)
@@ -202,6 +216,9 @@ def exercise(app, folder):
         valid = cal.definition(example(name="=CSV fixture", namespace="TEST", number=65), app.AIRPORTS,
                                app.ROUTES, aircraft, {row["name"] for row in app.DIVISIONS})
         valid_source = schedule_csv.write([("fixture", valid)])
+        old_template = io.StringIO(newline="")
+        csv.writer(old_template).writerows(row[:-1] for row in csv.reader(io.StringIO(valid_source)))
+        assert post(planner, "/import", {"action": "preview", "csv": old_template.getvalue()})["token"]
         invalid_source = valid_source.replace("B738F", "MISSING", 1)
         rejected = post(planner, "/import", {"action": "preview", "csv": invalid_source})
         assert rejected["errors"][0]["field"] == "types/divisions" and not rejected["token"]
@@ -211,6 +228,92 @@ def exercise(app, folder):
         applied = post(planner, "/import", command)
         assert applied["count"] == 1 and post(planner, "/import", command) == applied
         assert json_ok(planner.get(URL + "/service/" + applied["drafts"][0]["id"]))["draft"]["name"] == "=CSV fixture"
+
+        second = dict(valid, namespace="EXTRA", name="Second imported service")
+        pair_csv = schedule_csv.write([("owner-a", dict(valid, namespace="OWNER")), ("owner-b", second)])
+        first_dry = post(planner, "/import", {"action": "preview", "csv": pair_csv})
+        first_import = post(planner, "/import", dict(action="apply", csv=pair_csv, token=first_dry["token"]))
+        assert first_import["count"] == 2
+        old_cookie = planner.get_cookie("pac_session")
+        with patch.object(TimestampSigner, "get_timestamp", return_value=int(time.time()) + 2):
+            next_dry = post(planner, "/import", {"action": "preview", "csv": pair_csv})
+            assert next_dry["token"] != first_dry["token"]
+            repeated = post(planner, "/import", dict(action="apply", csv=pair_csv, token=next_dry["token"]))
+        planner.set_cookie("pac_session", old_cookie.value)
+        assert repeated["count"] == 0 and repeated["summary"]["unchanged"] == 2, repeated
+        modified_csv = schedule_csv.write([("owner-a", dict(valid, namespace="OWNER", name="Updated label"))])
+        modified = post(planner, "/import", dict(action="preview", csv=modified_csv))
+        assert modified["rows"][0]["status"] == "modified" and modified["summary"]["skipped"] == 1
+        drafts_to_discard = first_import["drafts"]
+        post(observer, "/discard", dict(selection=drafts_to_discard, confirmed=True), 403)
+        post(publisher, "/discard", dict(selection=drafts_to_discard, confirmed=True), 403)
+        post(planner, "/discard", dict(selection=drafts_to_discard), 400)
+        post(planner, "/discard", dict(selection=[drafts_to_discard[0], dict(drafts_to_discard[1], version=3)], confirmed=True), 409)
+        assert json_ok(planner.get(URL + "/service/" + drafts_to_discard[0]["id"]))["draft"]
+        discarded = post(planner, "/discard", dict(selection=drafts_to_discard, confirmed=True))
+        assert len(discarded["discarded"]) == 2
+        assert planner.get(URL + "/service/" + drafts_to_discard[0]["id"]).status_code == 404
+
+        current_release = json_ok(planner.get(URL + "/service/" + first["id"]))
+        pending = post(planner, "/edits", dict(selection=[dict(id=first["id"], version=current_release["version"])],
+                                             terms=terms))["schedules"][0]
+        old_sectors = json_ok(planner.get(URL + "/timetable?start=2027-01-04&end=2027-01-31&service=" + first["id"]))["sectors"]
+        result = post(planner, "/discard", dict(selection=[pending], confirmed=True))
+        assert result["discarded"][0]["retained_revision"] == 2
+        detail = json_ok(planner.get(URL + "/service/" + first["id"]))
+        assert detail["draft"] is None and detail["history"][0]["action"] == "discard_draft"
+        assert all(row["terms"]["contract_id"] == "acmi-test-001" and row["terms"]["customer"] == "Example Cargo"
+                   for row in detail["revisions"])
+        new_sectors = json_ok(planner.get(URL + "/timetable?start=2027-01-04&end=2027-01-31&service=" + first["id"]))["sectors"]
+        assert old_sectors == new_sectors
+        exact = schedule_csv.write([(first["id"], detail["revisions"][0]["terms"])])
+        assert post(planner, "/import", dict(action="preview", csv=exact))["rows"][0]["status"] == "identical_published"
+        commercial_csv = schedule_csv.write([("acmi-import", dict(valid, namespace="ACMITEST", customer="Example Cargo",
+                                                                contract_id="acmi-test-001"))])
+        commercial_preview = post(planner, "/import", dict(action="preview", csv=commercial_csv))
+        imported = post(planner, "/import", dict(action="apply", csv=commercial_csv, token=commercial_preview["token"]))
+        imported_id = imported["drafts"][0]["id"]
+        exported = exporter.get(URL + "/export?ids=" + imported_id)
+        assert exported.status_code == 200
+        row = next(csv.DictReader(io.StringIO(exported.get_data(as_text=True))))
+        assert row["service_key"] == imported_id and row["contract_id"] == "acmi-test-001" and row["customer"] == "Example Cargo"
+        assert post(planner, "/import", dict(action="preview", csv=exported.get_data(as_text=True)))["rows"][0]["status"] == "identical_draft"
+        issued = dict(payload, selection=imported["drafts"])
+        post(publisher, "/publish", dict(issued, token=post(publisher, "/publication-preview", issued)["token"]))
+        selector = f"/export?format=timetable&service={imported_id}&start=2027-01-04&end=2027-01-17"
+
+        def commercial_sectors():
+            data = exporter.get(URL + selector)
+            assert data.status_code == 200
+            return {row["id"]: row for row in csv.DictReader(io.StringIO(data.get_data(as_text=True)))}
+
+        before_contract = commercial_sectors()
+        issued_detail = json_ok(planner.get(URL + "/service/" + imported_id))
+        amendment = dict(issued_detail["revisions"][0]["terms"], contract_id="acmi-test-002")
+        updated_draft = post(planner, "/edits", dict(selection=[issued_detail], terms=amendment))["schedules"]
+        amendment_cmd = dict(payload, selection=updated_draft, effective="2027-01-08")
+        amendment_preview = post(publisher, "/publication-preview", amendment_cmd)
+        assert amendment_preview["counts"]["revise"] > 0 and amendment_preview["token"]
+        post(publisher, "/publish", dict(amendment_cmd, token=amendment_preview["token"]))
+        after_contract = commercial_sectors()
+        assert before_contract and before_contract.keys() == after_contract.keys()
+        for key, value in after_contract.items():
+            assert value["departure_utc"] == before_contract[key]["departure_utc"]
+            assert value["contract_id"] == ("acmi-test-001" if value["service_day"] < "2027-01-08" else "acmi-test-002")
+
+        # Independent staff previews racing on the same file cannot create duplicate drafts.
+        race_csv = schedule_csv.write([("race-csv", dict(valid, namespace="CSVRACE"))])
+        csv_commands = [(client, dict(action="apply", csv=race_csv, token=post(
+            client, "/import", dict(action="preview", csv=race_csv))["token"])) for client in (staff, planner)]
+        import_gate = Barrier(2)
+
+        def apply_csv(entry):
+            client, command = entry
+            import_gate.wait()
+            return post(client, "/import", command)["count"]
+
+        with ThreadPoolExecutor(2) as workers:
+            assert sorted(workers.map(apply_csv, csv_commands)) == [0, 1]
 
         # Two previews on one generation. Only one overlapping publication wins.
         racers = [post(planner, "/drafts", {"terms": example(name=f"Race {i}", namespace="RACE")}, 201) for i in range(2)]
@@ -228,12 +331,12 @@ def exercise(app, folder):
 
         with ThreadPoolExecutor(2) as workers:
             assert sorted(workers.map(submit, cmds)) == [200, 409]
-        retire = dict(payload, action="retire", effective="2027-01-12", reason="Winter coverage", selection=[dict(id=first["id"], version=4)])
+        retire = dict(payload, action="retire", effective="2027-01-12", reason="Winter coverage", selection=[dict(id=first["id"], version=6)])
         post(planner, "/withdrawal-preview", retire, 403)
         retired = post(publisher, "/withdrawal-preview", retire)
         assert retired["counts"]["withdraw"] > 0
         post(publisher, "/withdraw", dict(retire, token=retired["token"]))
-        restore = dict(retire, action="restore", selection=[dict(id=first["id"], version=5)])
+        restore = dict(retire, action="restore", selection=[dict(id=first["id"], version=7)])
         retirement = post(publisher, "/publication-preview", restore)
         assert retirement["counts"]["reinstate"] > 0
         post(publisher, "/publish", dict(restore, token=retirement["token"]))
@@ -256,9 +359,21 @@ def exercise(app, folder):
     with closing(app.db()) as source, closing(sqlite3.connect(extra)) as restored:
         source.backup(restored)
         restored.row_factory = sqlite3.Row
+        original_sectors = [tuple(row) for row in restored.execute(
+            "SELECT * FROM soc_sector WHERE service=? ORDER BY id", (first["id"],))]
+        # Re-create the owner-tested schema in this disposable copy.
+        with restored:
+            for operation in ("insert", "update", "delete"):
+                restored.execute(f"DROP TRIGGER soc_draft_generation_{operation}")
+            restored.execute("DROP TABLE soc_draft_generation")
+            restored.execute("DROP TABLE soc_import_source")
+            restored.execute("DELETE FROM soc_schema WHERE version=2")
         app.prepare_database(restored)
         assert store.generation(restored)[1] == extension["coverage"]
-        assert restored.execute("SELECT COUNT(*) FROM soc_sector WHERE service=?", (first["id"],)).fetchone()[0] == 24
+        migrated = [tuple(row) for row in restored.execute(
+            "SELECT * FROM soc_sector WHERE service=? ORDER BY id", (first["id"],))]
+        assert len(migrated) == 24 and migrated == original_sectors
+        assert store.draft_generation(restored) == 0
         assert restored.execute("PRAGMA foreign_key_check").fetchall() == []
 
     backup = folder / "soc-backup.zip"
