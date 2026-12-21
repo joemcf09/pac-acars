@@ -21,7 +21,7 @@ async function staffSchedules(host = $("#staffBody")) {
   const btn = (action, name, style = "ghost") => `<button type="button" class="btn ${style}" data-soc-action="${action}">${name}</button>`;
   const field = (label, name, type = "text", value = "", extra = "") =>
     `<label>${label}<input name="${name}" type="${type}" value="${esc(String(value ?? ""))}" ${extra}></label>`;
-  const select = (label, name, items, chosen = "") => `<label>${label}<select name="${name}">
+  const select = (label, name, items, chosen = "") => `<label>${label}<select name="${name}" aria-label="${esc(label)}">
     ${items.map(([key, value]) => `<option value="${esc(String(key))}" ${String(key) === String(chosen) ? "selected" : ""}>${esc(value)}</option>`).join("")}
     </select></label>`;
   const rowData = form => Object.fromEntries(new FormData(form));
