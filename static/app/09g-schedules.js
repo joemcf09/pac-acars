@@ -530,11 +530,15 @@ async function staffSchedules(host = $("#staffBody")) {
           ${grants("policy.manage") ? pair.filter(icao=>!result.zones[icao]).map(icao=>
             `<button type="button" class="btn ghost" data-clock-airport="${esc(icao)}">Set ${esc(icao)} clock</button>`).join("") : ""}`;
         const block = group.querySelector('[name="block"]');
-        if (useDefault && !block.value && legacy?.minutes) block.value = legacy.minutes;
+        if (useDefault && (!block.value || block.value === block.dataset.routeEstimate)) {
+          block.value = legacy?.minutes || "";
+          block.dataset.routeEstimate = block.value;
+        }
         for (const button of notes.querySelectorAll("[data-clock-airport]")) click(button,()=>airportClock(button.dataset.clockAirport,refresh));
         const estimate = notes.querySelector('[data-soc-action="estimate"]');
         click(estimate, () => {
           group.querySelector('[name="block"]').value = legacy.minutes;
+          block.dataset.routeEstimate = block.value;
           changed();
         });
         if (notify) changed();
@@ -1073,8 +1077,8 @@ async function staffSchedules(host = $("#staffBody")) {
       ${airportControl("Destination ICAO","destination","",label==="back")}
       ${select("Legacy route","route",[["","Standalone"]])}
       ${field("Flight number","number","number","","min=1 max=999999")}
-      ${field("Departure time","departure","time","").replace("<label>Departure time",'<label><span data-clock-label>Departure time</span>')}
-      ${field("Block minutes","block","number","","min=1 max=1440")}
+      ${field("Departure time","departure","time","","required").replace("<label>Departure time",'<label><span data-clock-label>Departure time</span>')}
+      ${field("Block minutes","block","number","","required min=1 max=1440")}
       </div>${aircraftChoices({types:[],divisions:[]})}<p class="soc-inline-info" data-soc-route-note></p></fieldset>`;
     body.innerHTML = `<form>
       <div class="soc-fields">

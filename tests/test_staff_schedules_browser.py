@@ -79,6 +79,8 @@ def check_lan_http(browser, origin):
         choose_type(outbound, "B738F")
         outbound.get_by_label("Flight number").fill("161")
         inbound.get_by_label("Flight number").fill("162")
+        for sector in (outbound, inbound):
+            expect(sector.get_by_label("Block minutes")).to_have_value(re.compile(r"[1-9]\d*"))
         with page.expect_response(lambda response: response.url.endswith("/api/staff/schedules/pair")) as saved:
             dialog.get_by_role("button", name="Create draft pair").click()
         response = saved.value
@@ -166,6 +168,7 @@ def exercise(app):
             page.get_by_role("dialog",name="Remove date exception").get_by_role("button",name="Remove exception").click()
             expect(dlg.get_by_label("On this date")).to_have_count(0)
             dlg.get_by_text("Exceptions and suspensions", exact=True).click()
+            expect(dlg.get_by_label("Block minutes")).to_have_value(re.compile(r"[1-9]\d*"))
             dlg.get_by_role("button", name="Save draft").click()
             expect(dlg.get_by_role("heading", name="Browser night freight")).to_be_visible()
             dlg.get_by_role("button", name="Validate draft").click()
