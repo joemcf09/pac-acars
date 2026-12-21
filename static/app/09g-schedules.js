@@ -724,6 +724,7 @@ async function staffSchedules(host = $("#staffBody")) {
     }
 
     function draw() {
+      const exceptionsOpen = body.querySelector("[data-soc-exceptions]")?.open;
       const exRows = doc.exceptions.flatMap(ex => ex.action === "skip" ? [{...ex, sector: 1}]
         : ex.timings.map(t => ({date: ex.date, action: ex.action, ...t})));
       body.innerHTML = `<form class="soc-service-editor">
@@ -758,7 +759,7 @@ async function staffSchedules(host = $("#staffBody")) {
           <div data-soc-suggestion aria-live="polite"></div>
         </fieldset>
         ${doc.legs.map(legHTML).join("")}${!frozen ? btn("add-leg", "Add sector") : ""}
-        <details class="soc-advanced"><summary>Exceptions and suspensions</summary>
+        <details class="soc-advanced" data-soc-exceptions ${exceptionsOpen ? "open" : ""}><summary>Exceptions and suspensions</summary>
         <fieldset><legend>Date exceptions</legend>
           ${exRows.map(row => `<div class="soc-fields" data-soc-exception>
             ${field("Service date", "exceptionDate", "date", row.date, "required")}
