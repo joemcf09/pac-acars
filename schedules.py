@@ -1,9 +1,13 @@
 """Staff schedule storage and transactional publication. Operational tables are read-only."""
 
 from collections import defaultdict
+from contextlib import closing
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 import hashlib
 import json
+import sqlite3
+import time
 from itertools import chain, groupby
 from uuid import uuid4
 
@@ -15,7 +19,7 @@ SCHEMA_VERSION = 2
 HISTORY_LIMIT = 100
 PREVIEW_LIMIT = 100
 MAX_ROTATION_WARNINGS = 90 * cal.MAX_LEGS
-MAX_INITIAL_AHEAD = 730
+_maintenance_failed = False
 
 
 def encode(value):
@@ -223,7 +227,7 @@ def import_matches(con, entries):
         same = next((r for r in (with_id or records) if r[3] == fingerprint), None)
         def same_season(record):
             saved = record[2]
-            return saved["namespace"] == terms["namespace"] and saved["start"] <= terms["end"] and terms["start"] <= saved["end"]
+            return saved["namespace"] == terms["namespace"] and cal.overlap(saved, terms)
         associated = next((r for r in records if r[0] in sources[key] and same_season(r)), None)
         if same:
             status = {"draft":"identical_draft", "published":"identical_published", "retired":"identical_retired"}[same[1]]
@@ -253,8 +257,9 @@ def policies(con):
     return [dict(r) for r in con.execute("SELECT * FROM soc_number_block ORDER BY namespace,first,reserved,id")]
 
 
-def zone_map(con):
-    return dict(con.execute("SELECT airport,zone FROM soc_airport_zone"))
+def zone_map(con, *, overrides_only=False):
+    staff = dict(con.execute("SELECT airport,zone FROM soc_airport_zone"))
+    return staff if overrides_only else {**cal.catalogue_zones(), **staff}
 
 
 def number_problem(terms, number, blocks, occupied):
@@ -304,6 +309,13 @@ def _active(revisions, day):
     return next((r for r in revisions if r["effective"] <= day), None)
 
 
+@lru_cache(maxsize=2048)
+def _open_snapshot_matches(document, snapshot, effective):
+    terms, release = json.loads(document), json.loads(snapshot)
+    rows, errors = cal.calendar(terms, release["zones"], release["eligible"], first=effective)
+    return not errors and signature(rows) == release["calendar"]
+
+
 def _project(service, revisions, first, last, cache):
     """Project the winning immutable release on each anchor day."""
     result = []
@@ -314,13 +326,22 @@ def _project(service, revisions, first, last, cache):
         revision = next(r for r in revisions if r["rev"] == rev)
         if revision["state"] == "retired":
             continue
-        key = (service, rev)
+        unbounded = not revision["terms"].get("end")
+        key = (service, rev, first, last) if unbounded else (service, rev)
         if key not in cache:
             release = revision["release"]
-            sectors, errors = cal.calendar(revision["terms"], release["zones"], release["eligible"],
-                                           first=cal.local_date(revision["effective"]))
-            if errors or signature(sectors) != release["calendar"]:
-                raise cal.Conflict(f"Airport clock rules changed for {revision['terms']['name']}. Validate and publish a successor revision.")
+            initial = cal.local_date(revision["effective"])
+            terms = revision["terms"]
+            if unbounded:
+                matches = _open_snapshot_matches(encode(terms), encode(release), initial)
+                sectors, errors = cal.calendar(terms, release["zones"], release["eligible"], first=max(initial, first), last=last)
+                if errors:
+                    raise cal.Conflict(f"{terms['name']}: {errors[0]['message']} Publish a dated correction before extending.")
+            else:
+                sectors, errors = cal.calendar(terms, release["zones"], release["eligible"], first=initial)
+                matches = not errors and signature(sectors) == release["calendar"]
+            if not matches:
+                raise cal.Conflict(f"Airport clock rules changed for {terms['name']}. Validate and publish a successor revision.")
             by_day = defaultdict(list)
             for sector in sectors:
                 by_day[sector["service_day"]].append(sector)
@@ -388,8 +409,76 @@ def _collisions(proposed, existing):
     return errors
 
 
+def _window_conflicts(proposed, releases, cache):
+    """Project only each service's window, even when a group spans years."""
+    by_service = defaultdict(list)
+    for row in proposed:
+        by_service[row["service"]].append(row)
+    errors = []
+    padding = (cal.MAX_OFFSET + 4) * cal.DAY
+    for rows in by_service.values():
+        first = cal.local_date(min(row["service_day"] for row in rows)) - padding
+        last = cal.local_date(max(row["service_day"] for row in rows)) + padding
+        keys = {(row["namespace"], row["number"]) for row in rows}
+        existing = [row for key, revs in releases.items()
+                    if any((rev["terms"]["namespace"], number) in keys
+                           for rev in revs for number in rev["terms"]["numbers"].values())
+                    for row in _project(key, revs, first, last, cache)]
+        errors.extend(_collisions(rows, existing))
+        if len(errors) >= PREVIEW_LIMIT:
+            break
+    return errors[:PREVIEW_LIMIT]
+
+
 def today(now):
     return datetime.fromtimestamp(now, cal.UTC).date()
+
+
+def expected_coverage(now):
+    return today(now) + (cal.HORIZON_DAYS - 1) * cal.DAY
+
+
+def coverage_health(through, now):
+    late = not through or through < expected_coverage(now).isoformat()
+    message = ("Timetable maintenance failed. Check the Operations health page and server log." if _maintenance_failed else
+               "Dated timetable coverage is below the rolling target." if late else "")
+    return dict(level="warning" if message else "ok", message=message,
+                through=through, target=expected_coverage(now).isoformat(), days=cal.HORIZON_DAYS)
+
+
+def open_number_conflicts(proposed, existing):
+    """Reserve open-ended numbers across effective date intervals without projecting years."""
+    indexed = defaultdict(list)
+    for service, revisions in existing.items():
+        for index, revision in enumerate(revisions):
+            if revision["state"] == "retired":
+                continue
+            terms = revision["terms"]
+            first = max(terms["start"], revision["effective"])
+            end = terms["end"]
+            if index:
+                cutoff = (cal.local_date(revisions[index - 1]["effective"]) - cal.DAY).isoformat()
+                end = min(end, cutoff) if end else cutoff
+            if end and end < first:
+                continue
+            for number in set(terms["numbers"].values()):
+                indexed[terms["namespace"], number].append((service, first, end, not terms["end"], terms["name"]))
+    errors = []
+    for service, terms, effective in proposed:
+        first = max(terms["start"], effective)
+        if terms["end"] and terms["end"] < first:
+            continue
+        for number in set(terms["numbers"].values()):
+            key = terms["namespace"], number
+            for other, start, end, open_ended, name in indexed[key]:
+                if other != service and (open_ended or not terms["end"]) and cal.overlap(
+                        dict(start=first, end=terms["end"]), dict(start=start, end=end)):
+                    errors.append(dict(service=service, other_service=other, date=max(start, first),
+                                       message=f"{key[0]}{number} conflicts with {name}. An indefinite use holds this number while their validity overlaps."))
+                    if len(errors) >= PREVIEW_LIMIT:
+                        return errors
+            indexed[key].append((service, first, terms["end"], not terms["end"], terms["name"]))
+    return errors
 
 
 def _same_sector(a, b):
@@ -399,7 +488,7 @@ def _same_sector(a, b):
 
 def _changes(existing, proposed, covered, now, commercial):
     old = {r["id"]: r for r in existing}
-    new = {r["id"]: r for r in proposed if r["service_day"] <= covered}
+    new = {r["id"]: r for r in proposed if r["service_day"] <= covered or r["id"] in old}
     protected = {key for key, rows in groups(existing).items() if any(r["dep"] <= now for r in rows)}
     protected.update(key for key, rows in groups(proposed).items() if any(r["dep"] <= now for r in rows))
     counts = dict(add=0, revise=0, withdraw=0, reinstate=0, unchanged=0, protected=0)
@@ -441,8 +530,8 @@ def publication(con, commands, action, effective, now, fleet, context):
     if action not in ("publish", "retire", "restore"):
         raise ValueError("Choose publish, retire or restore.")
     begin = cal.local_date(effective, "Effective date")
-    if begin < today(now) - cal.DAY or begin > today(now) + timedelta(days=MAX_INITIAL_AHEAD):
-        raise ValueError("Choose a current or future service date within the next two years.")
+    if begin < today(now) - cal.DAY:
+        raise ValueError("Choose a current or future service date.")
     if not isinstance(commands, list) or not 1 <= len(commands) <= cal.MAX_BATCH:
         raise ValueError(f"Select 1–{cal.MAX_BATCH} schedules.")
     ids = {row["id"] for row in commands}
@@ -450,7 +539,8 @@ def publication(con, commands, action, effective, now, fleet, context):
         raise ValueError("A schedule was selected twice.")
     con.execute("BEGIN")
     epoch, covered = generation(con)
-    covered = covered or (today(now) + timedelta(days=cal.HORIZON_DAYS - 1)).isoformat()
+    target = expected_coverage(now).isoformat()
+    covered = min(covered, target) if covered else target
     zones = zone_map(con)
     blocks = policies(con)
     occupied = occupied_pac(con, context)
@@ -468,8 +558,6 @@ def publication(con, commands, action, effective, now, fleet, context):
     revisions, errors, warnings = {}, [], []
     cache = {}
     left = begin - timedelta(days=cal.MAX_OFFSET + 4)
-    right = max([begin] + [cal.local_date(t["end"]) for t in proposed_terms if t])
-    right += timedelta(days=cal.MAX_OFFSET + 4)
     projected = []
     for service, terms in zip(selected, proposed_terms):
         past = current.get(service, [])
@@ -480,12 +568,11 @@ def publication(con, commands, action, effective, now, fleet, context):
             raise ValueError("Choose a published service to retire.")
         if action == "restore" and (not latest or latest["state"] != "retired"):
             raise ValueError("Choose a retired service to restore.")
-        if action != "retire" and cal.local_date(terms["end"]) < begin:
+        if action != "retire" and terms["end"] and cal.local_date(terms["end"]) < begin:
             raise ValueError("The effective date is after the draft season.")
-        if latest and (terms["basis"] != latest["terms"]["basis"] or
-                       [(r["origin"], r["destination"]) for r in terms["legs"]] !=
+        if latest and ([(r["origin"], r["destination"]) for r in terms["legs"]] !=
                        [(r["origin"], r["destination"]) for r in latest["terms"]["legs"]]):
-            raise ValueError("Published sector endpoints, order and clock basis are fixed. Copy to create a replacement service.")
+            raise ValueError("Published sector endpoints and order are fixed. Copy to create a replacement service.")
         release = latest["release"] if latest else {}
         revision = (latest["rev"] if latest else 0) + 1
         if action != "retire":
@@ -506,7 +593,7 @@ def publication(con, commands, action, effective, now, fleet, context):
             release = dict(zones=snapshots, eligible=eligible, calendar=signature(expanded))
             projected.extend(dict(row, service=service, rev=revision, state="planned",
                                   id=f"{service}:{row['service_day']}:{row['leg']}") for row in expanded)
-        revisions[service] = dict(service=service, rev=revision, effective=effective, end_day=terms["end"],
+        revisions[service] = dict(service=service, rev=revision, effective=effective, end_day=terms["end"] or "",
                                   state="retired" if action == "retire" else "published", terms=terms, release=release)
 
     if len(projected) > cal.MAX_PROJECTION:
@@ -514,8 +601,10 @@ def publication(con, commands, action, effective, now, fleet, context):
     if projected:
         prior = [sector for service, rs in current.items() for sector in _project(
             service, rs, left, begin - cal.DAY, cache)]
-        elsewhere = [sector for service, rs in neighbours.items() for sector in _project(service, rs, left, right, cache)]
-        errors.extend(_collisions(projected, prior + elsewhere))
+        errors.extend(_collisions(projected, prior))
+        errors.extend(_window_conflicts(projected, neighbours, cache))
+        errors.extend(open_number_conflicts(
+            [(service, rev["terms"], effective) for service, rev in revisions.items()], neighbours))
     # A future dated sector follows its release's commercial association even if its times are unchanged.
     commercial = {(row["service"], row["rev"]): (row["terms"].get("customer", ""), row["terms"].get("contract_id", ""))
                   for row in chain.from_iterable([*current.values(), revisions.values()])}
@@ -603,13 +692,16 @@ def commit_publication(con, plan, actor, now, reason, command):
 def extension(con, now):
     con.execute("BEGIN")
     epoch, saved = generation(con)
+    finish = expected_coverage(now)
     start = max(today(now) - cal.DAY, cal.local_date(saved) + cal.DAY) if saved else today(now)
-    finish = today(now) + timedelta(days=cal.HORIZON_DAYS - 1)
     if start > finish:
         con.commit()
-        return dict(epoch=epoch, covered=saved, mutations=[], errors=[], complete=True)
+        # Older releases may have generated a longer window. Only the rolling
+        # coverage marker is capped. The sectors already written stay available.
+        return dict(epoch=epoch, covered=finish.isoformat(), mutations=[], errors=[], complete=True)
     revisions = _revisions(con)
-    existing = {row[0] for row in con.execute("SELECT id FROM soc_sector WHERE service_day>=?", (start.isoformat(),))}
+    existing = {row[0] for row in con.execute("SELECT id FROM soc_sector WHERE service_day BETWEEN ? AND ?",
+                                             (start.isoformat(), finish.isoformat()))}
     con.commit()
     cache = {}
     per_day = groups([row for service, rs in revisions.items() for row in _project(
@@ -623,26 +715,61 @@ def extension(con, now):
     covered = saved
     for day in cal.dates(start, finish):
         key = day.isoformat()
-        if len(changes) + len(desired[key]) > cal.MAX_DELTA:
-            if not changes:
-                raise cal.Conflict("One timetable day exceeds the extension limit.")
+        pending = desired[key]
+        room = cal.MAX_DELTA - len(changes)
+        changes.extend((None, row) for row in pending[:room])
+        if len(pending) > room:
             break
-        changes.extend((None, row) for row in desired[key])
         covered = key
-    return dict(epoch=epoch, covered=covered, mutations=changes, errors=[], complete=covered == finish.isoformat())
+    guard = min((row["dep"] for _,row in changes), default=None)
+    return dict(epoch=epoch, covered=covered, mutations=changes, errors=[], guard=guard, complete=covered == finish.isoformat())
 
 
 def commit_extension(con, plan, actor, now):
     _recheck(con, plan, now)
-    if generation(con)[1] != plan["covered"]:
-        _apply_sectors(con, plan["mutations"])
+    if plan["mutations"] or generation(con)[1] != plan["covered"]:
+        _apply_sectors(con, plan["mutations"], plan.get("prepared"))
         changed(con, coverage=plan["covered"])
         audit(con, None, actor, now, "extend", dict(coverage=plan["covered"], added=len(plan["mutations"])))
     return dict(coverage=plan["covered"], added=len(plan["mutations"]), complete=plan["complete"])
 
 
+def maintain_timetable(db, clock=time.time, *, batches=6):
+    """Run a short catch-up pass. Epoch checks let another process safely win."""
+    global _maintenance_failed
+    for _ in range(batches):
+        with closing(db()) as con, con:
+            con.execute("PRAGMA busy_timeout=500")
+            plan = extension(con, int(clock()))
+            if plan["complete"] and not plan["mutations"] and generation(con)[1] == plan["covered"]:
+                _maintenance_failed = False
+                return True
+            plan["prepared"] = _sector_values(plan["mutations"])
+            con.execute("BEGIN IMMEDIATE")
+            if generation(con)[0] != plan["epoch"] or (plan.get("guard") and plan["guard"] <= int(clock())):
+                continue
+            result = commit_extension(con, plan, "system:soc", int(clock()))
+        if result["complete"]:
+            _maintenance_failed = False
+            return True
+    return False
+
+
+def timetable_watcher(db, logger):
+    global _maintenance_failed
+    while True:
+        try:
+            complete = maintain_timetable(db)
+        except (ValueError, sqlite3.Error):
+            _maintenance_failed = True
+            logger.exception("Scheduled timetable maintenance failed")
+            complete = False
+        # Check during the day as well, including after a concurrent publish or backup restore.
+        time.sleep(300 if complete else 60)
+
+
 def visible_terms(terms):
-    return {key: value for key, value in terms.items() if key not in ("customer", "contract_id")}
+    return {key: value for key, value in terms.items() if key not in ("customer", "customer_ref", "contract_id")}
 
 
 def summary_query(con, filters, include_draft, now):
@@ -669,7 +796,7 @@ def summary_query(con, filters, include_draft, now):
     when = filters.get("date")
     if when:
         when = cal.local_date(when).isoformat()
-        where.append("(json_extract(doc,'$.start')<=? AND json_extract(doc,'$.end')>=?)")
+        where.append("(json_extract(doc,'$.start')<=? AND (json_extract(doc,'$.end') IS NULL OR json_extract(doc,'$.end')>=?))")
         params.extend([when, when])
     weekday = filters.get("weekday", "")
     if weekday != "":
@@ -677,7 +804,7 @@ def summary_query(con, filters, include_draft, now):
         where.append(f"""json_extract(doc,'$.numbers."{weekday}"') IS NOT NULL""")
     if q := cal.text(filters.get("q", ""), 80, "Search").lower():
         where.append("""(instr(lower(json_extract(doc,'$.name')),?) OR
-                         instr(lower(json_remove(doc,'$.customer','$.contract_id')),?) OR
+                         instr(lower(json_remove(doc,'$.customer','$.customer_ref','$.contract_id')),?) OR
                          EXISTS(SELECT 1 FROM json_each(doc,'$.numbers') n WHERE
                          instr(lower(json_extract(doc,'$.namespace') || n.value),?)))""")
         params.extend([q] * 3)
@@ -692,6 +819,13 @@ def summary_query(con, filters, include_draft, now):
             raise ValueError("Unknown schedule status.")
         where.append("state=?")
         params.append(state)
+    expiry = filters.get("expiry", "")
+    if expiry not in ("", "all", "expired"):
+        raise ValueError("Choose current, expired or all service dates.")
+    if expiry != "all" and (expiry or not filters.get("ids")):
+        where.append("json_extract(doc,'$.end')<?" if expiry == "expired" else
+                     "(json_extract(doc,'$.end') IS NULL OR json_extract(doc,'$.end')>=?)")
+        params.append(today(now).isoformat())
     show_drafts = include_draft and filters.get("released") != "1"
     query = """WITH entries AS (
         SELECT s.id,s.version,r.rev,r.effective,
@@ -712,7 +846,7 @@ def summary_query(con, filters, include_draft, now):
                         rev=row["rev"], effective=row["effective"], state=row["state"],
                         release_state=row["release_state"], terms=(terms if include_draft else visible_terms(terms))))
     return dict(services=out, page=page, more=len(records) > 25, today=today(now).isoformat(),
-                coverage=generation(con)[1])
+                coverage=generation(con)[1], maintenance=coverage_health(generation(con)[1], now))
 
 
 def service_detail(con, service, include_draft):
@@ -771,6 +905,7 @@ def timetable(con, filters, now, limit=75, *, commercial=False):
         args.extend([_epoch_value(cursor[0]), cursor[1]])
     direction = "DESC" if descending else "ASC"
     columns = """, json_extract(r.terms,'$.customer') AS customer,
+                 json_extract(r.terms,'$.customer_ref') AS customer_ref,
                  json_extract(r.terms,'$.contract_id') AS contract_id""" if commercial else ""
     join = "JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev" if commercial else ""
     rows = [_sector(row) for row in con.execute(f"""SELECT s.* {columns} FROM soc_sector s {join}
@@ -782,7 +917,9 @@ def timetable(con, filters, now, limit=75, *, commercial=False):
     if len(rows) > limit:
         last_row = rows[limit - 1]
         cursor = f"{last_row['dep']},{last_row['id']}"
-    return dict(sectors=rows[:limit], next=cursor, coverage=generation(con)[1], start=day.isoformat(), end=last.isoformat())
+    coverage = generation(con)[1]
+    return dict(sectors=rows[:limit], next=cursor, coverage=coverage, maintenance=coverage_health(coverage, now),
+                start=day.isoformat(), end=last.isoformat())
 
 
 def _epoch_value(value):
@@ -795,7 +932,7 @@ def rotation_terms(con, data, fleet):
     if not isinstance(data, dict):
         raise ValueError("Enter a rotation plan.")
     start, end = (cal.local_date(data.get(key)) for key in ("start", "end"))
-    if not 0 <= (end - start).days < cal.HORIZON_DAYS:
+    if not 0 <= (end - start).days < cal.ROTATION_DAYS:
         raise ValueError("Choose a rotation window of at most 90 days.")
     days = sorted({cal.bounded(d, 0, 6, "Weekday") for d in cal.entries(data.get("weekdays"), 1, 7, "Weekdays")})
     aircraft = cal.text(data.get("aircraft", ""), 16, "Aircraft type").upper()
@@ -926,7 +1063,7 @@ def _rotation_spans(con, terms, cache):
                 yield min(r["dep"] for r in chosen), max(r["arr"] for r in chosen)
 
 
-def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=None):
+def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=None, block_id=None):
     if parity not in ("any", "odd", "even"):
         raise ValueError("Choose any, odd or even outbound numbers.")
     blocks = policies(con)
@@ -934,6 +1071,8 @@ def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=No
     prefix = terms["namespace"]
     applicable = [b for b in blocks if b["namespace"] == prefix and not b["reserved"]
                   and (not b["customer"] or b["customer"].casefold() == terms["customer"].casefold())]
+    if block_id is not None:
+        applicable = [b for b in applicable if b["id"] == block_id]
     if not applicable:
         raise ValueError("Add an allowed number block for this namespace in Scheduling policy.")
     selected = dict(terms, numbers={str(day): 1 for day in weekdays or [weekday]})
@@ -943,17 +1082,22 @@ def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=No
         return dict(errors=errors[:PREVIEW_LIMIT])
     cache = {}
     left = cal.local_date(terms["start"]) - timedelta(days=cal.MAX_OFFSET + 4)
-    right = cal.local_date(terms["end"]) + timedelta(days=cal.MAX_OFFSET + 4)
+    right = cal.last_date(terms, left) + timedelta(days=cal.MAX_OFFSET + 4)
     attempts = 0
     for block in applicable:
         for number in range(block["first"], block["last"] + 1):
             attempts += 1
             if attempts > 2000:
                 raise ValueError("No suggestion in the first 2,000 candidates. Choose a smaller allowed number block.")
-            if parity not in ("any", "odd" if number % 2 else "even") or number_problem(terms, number, blocks, occupied):
+            actual_parity = "odd" if number % 2 else "even"
+            if (parity not in ("any", actual_parity) or block["parity"] not in ("any", actual_parity)
+                    or number_problem(terms, number, blocks, occupied)):
                 continue
             related = _candidate_ids(con, [dict(terms, numbers={"selected": number})]) - {service}
-            existing = [sector for key, revs in _revisions(con, related).items()
+            releases = _revisions(con, related)
+            if open_number_conflicts([(service, dict(selected, numbers={"candidate": number}), terms["start"])], releases):
+                continue
+            existing = [sector for key, revs in releases.items()
                         for sector in _project(key, revs, left, right, cache)]
             candidate = [dict(row, service=service, number=number) for row in prototype]
             if _collisions(candidate, existing):
@@ -965,9 +1109,14 @@ def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=No
             for neighbour in (number + preferred, number - preferred):
                 if not 1 <= neighbour <= 999999 or number_problem(terms, neighbour, blocks, occupied):
                     continue
+                if block_id is not None and (not block["first"] <= neighbour <= block["last"] or block["parity"] != "any"):
+                    continue
                 related_returns = _candidate_ids(con, [dict(terms, numbers={"pair": neighbour})])
+                return_releases = _revisions(con, related_returns)
+                if open_number_conflicts([("return", dict(selected, numbers={"pair": neighbour}), terms["start"])], return_releases):
+                    continue
                 occupied_return_days = {sector["service_day"]
-                    for key, revs in _revisions(con, related_returns).items()
+                    for key, revs in return_releases.items()
                     for sector in _project(key, revs, left, right, cache)
                     if sector["namespace"] == prefix and sector["number"] == neighbour}
                 if return_days.isdisjoint(occupied_return_days):
@@ -981,16 +1130,12 @@ def import_releases(con, entries, *, exclude=()):
 
 
 def import_conflicts(con, entries, sectors, *, exclude=(), releases=None):
-    if not sectors:
-        return []
     if len(sectors) > cal.MAX_PROJECTION:
         raise ValueError(f"Preview at most {cal.MAX_PROJECTION:,} dated sectors at once.")
     related = import_releases(con, entries, exclude=exclude) if releases is None else releases
-    first = cal.local_date(min(row["service_day"] for row in sectors)) - timedelta(days=cal.MAX_OFFSET + 4)
-    last = cal.local_date(max(row["service_day"] for row in sectors)) + timedelta(days=cal.MAX_OFFSET + 4)
-    cache = {}
-    current = [row for key, revs in related.items() for row in _project(key, revs, first, last, cache)]
     line = {"csv:" + entry["key"]: entry["row"] for entry in entries}
+    open_conflicts = open_number_conflicts(
+        [("csv:" + entry["key"], entry["terms"], entry.get("effective", entry["terms"]["start"])) for entry in entries], related)
     return [dict(row=line[error["service"]] if error["service"] in line else line[error["other_service"]],
                  field="weekday_numbers", message=error["message"], date=error["date"])
-            for error in _collisions(sectors, current)]
+            for error in _collisions(sectors, []) + _window_conflicts(sectors, related, {}) + open_conflicts]

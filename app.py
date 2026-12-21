@@ -6429,6 +6429,7 @@ shop_admin.register(app, db, settings, DATA / shop_art.DIRECTORY)
 import programme_admin
 programme_admin.register(app, db, va.C)
 import schedule_admin
+import schedules
 
 
 def schedule_fleet():
@@ -6628,6 +6629,7 @@ if __name__ == "__main__":
     restore_flight_state()
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger), daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once

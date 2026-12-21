@@ -2,10 +2,12 @@
 
 from contextlib import closing
 from datetime import timedelta
+from io import BytesIO
 import json
 import sqlite3
 import time
 from uuid import uuid4
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from flask import Blueprint, Response, g, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -49,6 +51,13 @@ def register(app, db, context):
         return con
 
     def validate(data, aircraft, *, incomplete=False):
+        if isinstance(data, dict) and data.get("customer_ref"):
+            ref = cal.text(data["customer_ref"], 160, "Customer reference", True)
+            with closing(connect()) as con:
+                match = planning.customers(con).get(ref)
+            if not match:
+                raise ValueError("Unknown or inactive customer reference.")
+            data = dict(data, customer=match[0][:45])
         return cal.definition(data, context["airports"], context["routes"], aircraft, context["divisions"],
                               incomplete=incomplete)
 
@@ -149,7 +158,7 @@ def register(app, db, context):
         with closing(connect()) as con:
             require(con)
             return jsonify(csrf=seal("csrf", None) if scope()[1] else None,
-                           zones=store.zone_map(con), blocks=store.policies(con), epoch=store.generation(con)[0],
+                           zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con), epoch=store.generation(con)[0],
                            aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
                            divisions=sorted(context["divisions"]))
 
@@ -176,7 +185,9 @@ def register(app, db, context):
         def move(value):
             return (cal.local_date(value) + timedelta(days=delta)).isoformat()
 
-        terms["start"], terms["end"] = (move(terms[k]) for k in ("start", "end"))
+        terms["start"] = move(terms["start"])
+        if terms["end"]:
+            terms["end"] = move(terms["end"])
         terms["exceptions"] = [dict(item, date=move(item["date"])) for item in terms["exceptions"]]
         terms["suspensions"] = [dict(start=move(row["start"]), end=move(row["end"])) for row in terms["suspensions"]]
         if delta % 7:
@@ -202,7 +213,20 @@ def register(app, db, context):
         with closing(connect()) as con:
             terms = source_terms(con, choosing)
             if mode == "season":
-                shift(terms, cal.bounded(body.get("days"), -366, 730, "Season shift"))
+                if body.get("start"):
+                    first, last = [cal.local_date(body.get(k)) for k in ("start", "end")]
+                    days = (first - cal.local_date(terms["start"])).days
+                    original_numbers = terms["numbers"]
+                    shift(terms, days)
+                    if cal.validity(terms) != "once":
+                        terms["numbers"] = original_numbers
+                    terms.update(validity="seasonal", start=first.isoformat(), end=last.isoformat())
+                    terms["exceptions"] = [row for row in terms["exceptions"] if row["date"] <= terms["end"]
+                                           and str(cal.local_date(row["date"]).weekday()) in terms["numbers"]]
+                    terms["suspensions"] = [dict(row, end=min(row["end"], terms["end"])) for row in
+                                             terms["suspensions"] if row["start"] <= terms["end"]]
+                else:
+                    shift(terms, cal.bounded(body.get("days"), -366, 730, "Season shift"))
             if mode == "reverse":
                 original = terms["legs"]
                 reversed_legs = []
@@ -231,7 +255,7 @@ def register(app, db, context):
                 if "terms" in body and len(selected) == 1:
                     submitted = cal.record(body["terms"], "schedule")
                     previous = source_terms(con, choice)
-                    retained = {key: previous[key] for key in ("customer", "contract_id") if key in previous}
+                    retained = {key: previous[key] for key in ("customer", "customer_ref", "contract_id") if key in previous}
                     terms = validate({**retained, **submitted}, aircraft, incomplete=True)
                 else:
                     current = store.draft(con, choice["id"], choice["version"])
@@ -349,11 +373,27 @@ def register(app, db, context):
     @bp.get("/catalogue")
     def catalogue():
         with closing(connect()) as con:
+            kind = request.args.get("kind")
+            query = cal.text(request.args.get("q", ""), 60, "Search").casefold()
+            if kind in ("customers", "zones"):
+                require(con)
+                if kind == "zones":
+                    return jsonify(matches=[zone for zone in sorted(cal.iana_zones()) if query in zone.casefold()][:24])
+                return jsonify(matches=[dict(ref=ref, name=name, source=source) for ref, (name, source) in
+                                       sorted(planning.customers(con).items(), key=lambda item: item[1])
+                                       if query in (name + " " + source).casefold()][:24])
+            if kind == "routes":
+                require(con, CREATE)
+                return jsonify(planning.route_catalogue(con, context, request.args))
             return jsonify(planning.catalogue(context, store.zone_map(con), request.args))
 
     @bp.post("/editor-check")
     def editor_check():
         body = g.schedule_body
+        if "clock" in body:
+            with closing(connect()) as con:
+                require_editor(con)
+                return jsonify(planning.clock_details(store.zone_map(con), cal.record(body["clock"], "clock details")))
         aircraft = fleet()
         terms = validate(body.get("terms"), aircraft)
         service = cal.text(body.get("service", ""), 32, "Service")
@@ -377,7 +417,9 @@ def register(app, db, context):
             con.execute("BEGIN")
             require_editor(con)
             return jsonify(store.suggest_number(con, terms, cal.text(body.get("service", ""), 32, "Service"),
-                                                weekday, body.get("parity", "any"), context, weekdays=days))
+                                                weekday, body.get("parity", "any"), context, weekdays=days,
+                                                block_id=cal.bounded(body["block_id"], 1, 999999999, "Number block")
+                                                if body.get("block_id") else None))
 
     @bp.post("/pair")
     def create_pair():
@@ -434,7 +476,8 @@ def register(app, db, context):
             if rotation_requested:
                 require(con, EDIT)
                 rotation = uuid4().hex
-                end = min(cal.local_date(outbound["end"]), cal.local_date(outbound["start"]) + timedelta(days=89))
+                start = cal.local_date(outbound["start"])
+                end = min(cal.last_date(outbound, start), start + (cal.ROTATION_DAYS - 1) * cal.DAY)
                 terms = dict(name=f"{outbound['name'][:70]} · paired rotation", start=outbound["start"], end=end.isoformat(),
                              weekdays=sorted(map(int, outbound["numbers"])), aircraft="", tail="", asset=None, retired=False,
                              legs=[dict(service=row["id"], leg=1, offset=0 if idx == 0 else offset,
@@ -464,13 +507,18 @@ def register(app, db, context):
             epoch = store.generation(con)[0]
             blocks, occupied = store.policies(con), store.occupied_pac(con, context)
             drafted, rows = [], []
+            overrides = cal.record(body.get("overrides", {}), "route overrides")
+            if overrides.keys() - set(keys):
+                raise ValueError("Apply changes only to the selected routes.")
             next_number = cal.bounded(body.get("first"), 1, 999999, "First flight number") if generation == "range" else None
             for key in keys:
                 route = planning.route_option(context["routes"][key])
+                changes = cal.record(overrides.get(key, {}), "route override")
                 types = [t for t in route["types"] if t in aircraft and not aircraft[t].get("retired")]
                 terms = validate(dict(shared, name=route["name"][:90], numbers={}, legs=[dict(
                     origin=route["origin"], destination=route["destination"], route=key,
-                    departure=body.get("departure") or "", block=route["minutes"], types=types)]), aircraft, incomplete=True)
+                    departure=changes.get("departure", body.get("departure") or ""),
+                    block=route["minutes"], types=types)]), aircraft, incomplete=True)
                 n = None
                 if generation == "legacy" and key.startswith(terms["namespace"]) and key[len(terms["namespace"]):].isdigit():
                     n = int(key[len(terms["namespace"]):])
@@ -481,6 +529,8 @@ def register(app, db, context):
                                    terms, candidate, blocks, occupied):
                             n, next_number = candidate, candidate + 1
                             break
+                if "number" in changes:
+                    n = cal.bounded(changes["number"], 1, 999999, "Flight number") if changes["number"] else None
                 if n and not store.number_problem(terms, n, blocks, occupied):
                     terms["numbers"] = {d:n for d in days}
                 issues = []
@@ -495,7 +545,8 @@ def register(app, db, context):
                     elif terms["legs"][0]["departure"]:
                         check = planning.draft_check(con, terms, "", context, aircraft, clock())
                         issues.extend(dict.fromkeys(r["message"] for r in check["errors"]))
-                rows.append(dict(route=route, numbers=terms["numbers"], issues=issues))
+                rows.append(dict(route=route, numbers=terms["numbers"], issues=issues,
+                                 departure=terms["legs"][0]["departure"]))
                 drafted.append(terms)
             con.commit()
             fingerprint = store.signature([keys, drafted, epoch, rows])
@@ -556,7 +607,7 @@ def register(app, db, context):
                                reserved=excluded.reserved,parity=excluded.parity,customer=excluded.customer,label=excluded.label""", entry)
             store.changed(con)
             store.audit(con, None, auth.current_id(), clock(), mode, entry)
-            return jsonify(epoch=store.generation(con)[0], zones=store.zone_map(con), blocks=store.policies(con))
+            return jsonify(epoch=store.generation(con)[0], zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con))
 
     def csv_response(source, name):
         return Response(source, mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
@@ -571,6 +622,19 @@ def register(app, db, context):
     def export():
         with closing(connect()) as con:
             require(con, EXPORT)
+            if request.args.get("format") == "legacy":
+                first = cal.local_date(request.args.get("start") or store.today(clock()).isoformat()).isoformat()
+                departure = request.args.get("departure", "")
+                if departure:
+                    cal.clock(departure)
+                entries = list(planning.legacy_export(con, context, fleet(), first, departure))
+                output = BytesIO()
+                with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+                    for offset in range(0, len(entries), cal.MAX_BATCH):
+                        archive.writestr(f"pac-legacy-{offset // cal.MAX_BATCH + 1:02}.csv",
+                                         schedule_csv.write(entries[offset:offset + cal.MAX_BATCH]))
+                return Response(output.getvalue(), mimetype="application/zip",
+                                headers={"Content-Disposition": 'attachment; filename="pac-legacy-schedules.zip"'})
             if request.args.get("format") == "timetable":
                 full_range = request.args.get("scope") == "range"
                 result = store.timetable(con, request.args, clock(), 200 if full_range else 75, commercial=True)
@@ -601,7 +665,8 @@ def register(app, db, context):
             terms = row["terms"]
             try:
                 eligible, _ = cal.suitable_types(terms, context["airports"], aircraft, context["distance"])
-                compiled, problems = cal.calendar(terms, zones, eligible, first=today)
+                complete = bool(terms["numbers"]) and all(leg["departure"] for leg in terms["legs"])
+                compiled, problems = cal.calendar(terms, zones, eligible, first=today) if complete else ([], [])
                 projected.extend(dict(sector, service="csv:" + row["key"]) for sector in compiled)
                 if problems:
                     findings.append(dict(row=row["row"], field="departure", message=problems[0]["message"]))
@@ -619,6 +684,8 @@ def register(app, db, context):
         rows = [{**{k: entry[k] for k in ("key","row","status","existing")},
                  "name": entry["terms"]["name"], "origin": entry["terms"]["legs"][0]["origin"],
                  "destination": entry["terms"]["legs"][-1]["destination"],
+                 "unresolved": (["Departure time"] if any(not leg["departure"] for leg in entry["terms"]["legs"]) else [])
+                               + (["Flight number"] if not entry["terms"]["numbers"] else []),
                  "season": [entry["terms"]["start"], entry["terms"]["end"]]} for entry in entries]
         rows.extend(dict(row=i, status=status) for i, status in by_row.items() if not any(r["row"] == i for r in rows))
         counts = dict(created=0, new=sum(r["status"] == "new" for r in rows),
@@ -647,7 +714,7 @@ def register(app, db, context):
             if command and (previous := store.replay(con, actor, command)):
                 require(con, IMPORT, CREATE)
                 return jsonify(previous)
-            parsed, errors = schedule_csv.parse(source, lambda terms: validate(terms, aircraft))
+            parsed, errors = schedule_csv.parse(source, lambda terms, **options: validate(terms, aircraft, **options))
             if len(parsed) > cal.MAX_BATCH:
                 raise ValueError(f"Import at most {cal.MAX_BATCH} distinct services.")
             by_line = {row["row"]: row for row in parsed}
@@ -703,6 +770,12 @@ def register(app, db, context):
     def rotation():
         body = g.schedule_body
         mode = body.get("action")
+        if mode == "suggest":
+            with closing(connect()) as con, con:
+                con.execute("BEGIN")
+                require(con, EDIT)
+                choices = selection(body, cal.MAX_LEGS)
+                return jsonify(planning.rotation_seed(con, {row["id"]:source_terms(con,row) for row in choices}, clock()))
         if mode not in ("preview", "save", "retire"):
             raise ValueError("Choose preview, save or retire rotation.")
         rid = cal.text(body.get("id", ""), 32, "Rotation ID")

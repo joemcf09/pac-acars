@@ -4,13 +4,16 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from itertools import pairwise
 import re
+import json
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 
 UTC = timezone.utc
 DAY = timedelta(days=1)
 DAY_SECONDS = 86400
-HORIZON_DAYS = 90
+HORIZON_DAYS = 30
+ROTATION_DAYS = 90
 MAX_SEASON = 366
 MAX_LEGS = 8
 MAX_DELTA = 720
@@ -52,7 +55,7 @@ def text(value, limit, label, required=False):
 
 
 def local_date(value, label="Date"):
-    if isinstance(value, str) and re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}|21[0-9]{2}-[0-9]{2}-[0-9]{2}", value):
+    if isinstance(value, str) and re.fullmatch(r"[2-9][0-9]{3}-[0-9]{2}-[0-9]{2}", value) and not value.startswith("9999"):
         try:
             return date.fromisoformat(value)
         except ValueError:
@@ -62,6 +65,20 @@ def local_date(value, label="Date"):
 
 def dates(start, end):
     return (start + timedelta(days=i) for i in range((end - start).days + 1))
+
+
+def validity(terms):
+    return terms.get("validity") or ("indefinite" if not terms.get("end") else
+                                    "once" if terms["start"] == terms["end"] else "seasonal")
+
+
+def last_date(terms, first, days=MAX_SEASON):
+    return local_date(terms["end"]) if terms.get("end") else max(first, local_date(terms["start"])) + DAY * (days - 1)
+
+
+def overlap(left, right):
+    return ((not left.get("end") or right["start"] <= left["end"]) and
+            (not right.get("end") or left["start"] <= right["end"]))
 
 
 def namespace(value):
@@ -99,7 +116,14 @@ def zinfo(key):
     return ZoneInfo(key)
 
 
-def resolve_clock(day, hhmm, zone, fold=None):
+@lru_cache(maxsize=1)
+def catalogue_zones():
+    source = Path(__file__).with_name("schedule_airport_zones.json")
+    return {airport: zone for airport, zone in json.loads(source.read_text(encoding="utf-8")).items()
+            if zone in iana_zones()}
+
+
+def clock_choices(day, hhmm, zone):
     local = datetime.combine(day, time.fromisoformat(hhmm))
     tz = zinfo(zone)
     candidates = {}
@@ -107,6 +131,11 @@ def resolve_clock(day, hhmm, zone, fold=None):
         instant = local.replace(tzinfo=tz, fold=possibility).astimezone(UTC)
         if instant.astimezone(tz).replace(tzinfo=None) == local:
             candidates[possibility] = int(instant.timestamp())
+    return candidates
+
+
+def resolve_clock(day, hhmm, zone, fold=None):
+    candidates = clock_choices(day, hhmm, zone)
     distinct = set(candidates.values())
     if not distinct:
         raise ValueError(f"{day} {hhmm} {zone} does not exist. Retiming or suppressing this date is required.")
@@ -136,8 +165,12 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
     """Normalize an editable document. Membership is checked again on publication."""
     data = record(data, "schedule")
     start = local_date(data.get("start"), "First service date")
-    end = local_date(data.get("end"), "Last service date")
-    if not 0 <= (end - start).days < MAX_SEASON:
+    mode = data.get("validity") or ("once" if data.get("start") == data.get("end") else "seasonal")
+    if mode not in ("indefinite", "seasonal", "once"):
+        raise ValueError("Choose Indefinite, Seasonal or One-time validity.")
+    end = (None if mode == "indefinite" else start if mode == "once" else
+           local_date(data.get("end"), "Last service date"))
+    if end and not 0 <= (end - start).days < MAX_SEASON:
         raise ValueError(f"Choose a date range of at most {MAX_SEASON} inclusive days.")
     basis = data.get("basis")
     if basis not in ("local", "utc"):
@@ -148,6 +181,8 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
         numbers[str(weekday)] = bounded(number, 1, 999999, f"{WEEKDAYS[weekday]} flight number")
     if not numbers and not incomplete:
         raise ValueError("Enter a flight number for at least one operating day.")
+    if mode == "once" and numbers and set(numbers) != {str(start.weekday())}:
+        raise ValueError("Enter one flight number for the one-time service date.")
     legs = []
     for ordinal, leg in enumerate(entries(data.get("legs"), 1, MAX_LEGS, "Sectors"), 1):
         leg = record(leg, f"sector {ordinal}")
@@ -183,7 +218,7 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
         item = record(item, "date exception")
         day = local_date(item.get("date"), "Exception date")
         key = day.isoformat()
-        if not start <= day <= end or key in exceptions or str(day.weekday()) not in numbers:
+        if day < start or end and day > end or key in exceptions or str(day.weekday()) not in numbers:
             raise ValueError(f"Exception {key} must be unique and fall on an operating date.")
         action = item.get("action")
         if action == "skip":
@@ -211,14 +246,18 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
         item = record(item, "suspension")
         left = local_date(item.get("start"), "Suspension start")
         right = local_date(item.get("end"), "Suspension end")
-        if not start <= left <= right <= end:
+        if not start <= left <= right or end and right > end:
             raise ValueError("Suspension dates must fall within the service season.")
         suspensions.append(dict(start=left.isoformat(), end=right.isoformat()))
     contract = text(data.get("contract_id", ""), 100, "Contract ID")
     commercial = {"contract_id": contract} if contract else {}
+    if data.get("customer_ref"):
+        commercial["customer_ref"] = text(data["customer_ref"], 160, "Customer reference", True)
+    if mode == "indefinite" or (mode == "seasonal" and start == end):
+        commercial["validity"] = mode
     return dict(name=text(data.get("name"), 90, "Service name", required=True),
                 namespace=namespace(data.get("namespace")), customer=text(data.get("customer", ""), 45, "Customer"),
-                basis=basis, start=start.isoformat(), end=end.isoformat(), numbers=numbers, legs=legs,
+                basis=basis, start=start.isoformat(), end=end.isoformat() if end else None, numbers=numbers, legs=legs,
                 exceptions=list(exceptions.values()), suspensions=suspensions, **commercial)
 
 
@@ -254,7 +293,7 @@ def check_projection_size(definitions, first):
     """Reject oversized proposals before resolving clocks or creating sector dictionaries."""
     count = sum(
         len(terms["legs"]) * sum(str(day.weekday()) in terms["numbers"]
-                                 for day in dates(max(first, local_date(terms["start"])), local_date(terms["end"])))
+                                 for day in dates(max(first, local_date(terms["start"])), last_date(terms, first)))
         for terms in definitions
     )
     if count > MAX_PROJECTION:
@@ -265,8 +304,9 @@ def calendar(terms, zones, eligible, *, first=None, last=None):
     """Expand one season with frozen clock mappings. Errors retain date and sector."""
     exceptions = {row["date"]: row for row in terms["exceptions"]}
     errors, sectors = [], []
-    for day in dates(max(first or date.min, local_date(terms["start"])),
-                     min(last or date.max, local_date(terms["end"]))):
+    first = max(first or date.min, local_date(terms["start"]))
+    finish = min(last, local_date(terms["end"])) if last and terms.get("end") else last or last_date(terms, first)
+    for day in dates(first, finish):
         key = day.isoformat()
         number = terms["numbers"].get(str(day.weekday()))
         exception = exceptions.get(key, {})

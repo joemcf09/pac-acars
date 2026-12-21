@@ -10,9 +10,10 @@ import schedule_calendar as cal
 LEGACY_FIELDS = ("schema", "service_key", "name", "namespace", "customer", "basis", "start", "end",
           "weekday_numbers", "sector", "origin", "destination", "legacy_route", "departure",
           "day_offset", "block_minutes", "min_ground", "types", "divisions", "exceptions", "suspensions")
-FIELDS = (*LEGACY_FIELDS, "contract_id")
-_TEXT = ("service_key", "name", "customer", "contract_id")
-_TERMS = ("name", "namespace", "customer", "contract_id", "basis", "start", "end")
+CONTRACT_FIELDS = (*LEGACY_FIELDS, "contract_id")
+FIELDS = (*CONTRACT_FIELDS, "validity", "customer_ref")
+_TEXT = ("service_key", "name", "customer", "contract_id", "customer_ref")
+_TERMS = ("name", "namespace", "customer", "contract_id", "basis", "start", "end", "validity", "customer_ref")
 _SERVICE = (*_TERMS, "weekday_numbers", "exceptions", "suspensions")
 MAX_BYTES = 256_000
 
@@ -38,6 +39,8 @@ def _json(value, label):
 
 def _numbers(value):
     out = {}
+    if not value:
+        return out
     for pair in value.split("|"):
         d, separator, n = pair.partition("=")
         if not separator or d not in cal.WEEKDAYS:
@@ -55,7 +58,7 @@ def parse(source, validate):
     reader = csv.DictReader(StringIO(source.removeprefix("\ufeff"), newline=""), strict=True)
     groups, errors = {}, []
     try:
-        if reader.fieldnames not in (list(LEGACY_FIELDS), list(FIELDS)):
+        if tuple(reader.fieldnames or ()) not in (LEGACY_FIELDS, CONTRACT_FIELDS, FIELDS):
             raise ValueError("Use the version 1 CSV template and retain its column order.")
         for index, row in enumerate(reader, 2):
             if index > cal.MAX_CSV + 1:
@@ -64,6 +67,7 @@ def parse(source, validate):
                 errors.append(dict(row=index, field="schema", message="Use version 1 and include every column."))
                 continue
             row.update({field: _unescape(row.get(field, "")) for field in _TEXT})
+            row.setdefault("validity", "")
             key = row["service_key"]
             try:
                 cal.text(key, 50, "Service key", required=True)
@@ -101,7 +105,8 @@ def parse(source, validate):
         if not {"numbers", "exceptions", "suspensions"} <= terms.keys():
             continue
         try:
-            result.append(dict(key=key, row=index, terms=validate(terms)))
+            result.append(dict(key=key, row=index, terms=validate(
+                terms, incomplete="validity" in reader.fieldnames and bool(first["validity"]))))
         except ValueError as exc:
             message = str(exc)
             field = next((f for word, f in (("airport", "origin/destination"), ("type", "types/divisions"),
@@ -124,7 +129,8 @@ def write(schedules):
     for key, terms in schedules:
         numbers = "|".join(f"{cal.WEEKDAYS[int(k)]}={value}" for k, value in sorted(terms["numbers"].items()))
         shared = dict(schema=1, service_key=_cell(key), weekday_numbers=numbers,
-                      **{k: _cell(terms.get(k, "")) for k in _TERMS},
+                      **{k: _cell(terms.get(k, "")) for k in _TERMS if k != "validity"},
+                      validity=cal.validity(terms),
                       exceptions=json.dumps(terms["exceptions"], ensure_ascii=False),
                       suspensions=json.dumps(terms["suspensions"], ensure_ascii=False))
         for index, leg in enumerate(terms["legs"], 1):
@@ -137,7 +143,7 @@ def write(schedules):
 
 def write_timetable(rows):
     fields = ("id", "service", "service_day", "leg", "rev", "namespace", "number", "origin", "destination",
-              "departure_utc", "arrival_utc", "dep_local", "arr_local", "state", "customer", "contract_id")
+              "departure_utc", "arrival_utc", "dep_local", "arr_local", "state", "customer", "contract_id", "customer_ref")
     output = StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=fields)
     writer.writeheader()

@@ -22,7 +22,7 @@ from threading import Barrier
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 URL = "/api/staff/schedules"
-SIM_TIME = int(datetime(2026, 12, 21, 18, tzinfo=timezone.utc).timestamp())
+SIM_TIME = int(datetime(2027, 1, 3, 18, tzinfo=timezone.utc).timestamp())
 PASSWORD = "Scheduling-Integration-123"
 
 
@@ -134,7 +134,7 @@ def exercise(app, folder):
             assert cal.validate_zone(custom["zones"][airport])
         assert result == post(publisher, "/publish", dict(payload, token=token))
         visible = json_ok(observer.get(URL))
-        assert visible["coverage"] == "2027-03-20"
+        assert visible["coverage"] == "2027-02-01"
         assert visible["services"][0]["version"] is None and "customer" not in visible["services"][0]["terms"]
         assert "contract_id" not in visible["services"][0]["terms"]
         assert not json_ok(observer.get(URL + "?q=acmi-test-001"))["services"]
@@ -217,7 +217,7 @@ def exercise(app, folder):
                                app.ROUTES, aircraft, {row["name"] for row in app.DIVISIONS})
         valid_source = schedule_csv.write([("fixture", valid)])
         old_template = io.StringIO(newline="")
-        csv.writer(old_template).writerows(row[:-1] for row in csv.reader(io.StringIO(valid_source)))
+        csv.writer(old_template).writerows(row[:len(schedule_csv.LEGACY_FIELDS)] for row in csv.reader(io.StringIO(valid_source)))
         assert post(planner, "/import", {"action": "preview", "csv": old_template.getvalue()})["token"]
         invalid_source = valid_source.replace("B738F", "MISSING", 1)
         rejected = post(planner, "/import", {"action": "preview", "csv": invalid_source})
@@ -346,7 +346,7 @@ def exercise(app, folder):
         assert post(publisher, "/publish", dict(far_command, token=token))["counts"]["add"] == 0
         assert post(publisher, "/extend", {})["added"] == 0
 
-    with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: SIM_TIME + 10 * 86400)):
+    with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: SIM_TIME + 50 * 86400)):
         extension = post(publisher, "/extend", {})
         assert extension["added"] > 0
         assert post(publisher, "/extend", {})["added"] == 0
@@ -436,6 +436,95 @@ def exercise(app, folder):
     json_ok(staff.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
     assert json_ok(staff.get(URL))["services"] == []
     assert len(app.ROUTES) == 1078
+
+    # The standalone worker starts and catches up with no Staff session.
+    epoch = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
+    def at(days):
+        return epoch + days * 86400
+
+    assert store.maintain_timetable(app.db, lambda: at(0))
+    headers[staff] = {"X-Schedule-CSRF": json_ok(staff.get(URL + "/workspace"))["csrf"]}
+    fx = dict(name="Thirty-day planning", namespace="GROW", validity="indefinite", start="2027-01-01",
+              end="", basis="utc", customer_ref="charter:dhl", numbers={str(day):200 for day in range(7)},
+              legs=[dict(origin="KCVG", destination="KMIA", departure="18:10", block=150, types=["B738F"])],
+              exceptions=[dict(date="2027-01-31", action="skip")],
+              suspensions=[dict(start="2027-02-02", end="2027-02-03")])
+    with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: at(0))):
+        choice = post(staff, "/drafts", {"terms":fx}, 201)
+        args = dict(selection=[choice], effective="2027-01-01", action="publish")
+        preview = post(staff, "/publication-preview", args)
+        assert preview["counts"]["add"] == 30 and preview["token"], preview["errors"]
+        post(staff, "/publish", dict(args, token=preview["token"]))
+        frozen = json_ok(staff.get(URL + "/service/" + choice["id"]))["revisions"][0]["terms"]
+        assert frozen["end"] is None and frozen["customer_ref"] == "charter:dhl"
+        assert frozen["customer"] == "DHL Global Forwarding"
+        csv_round_trip = schedule_csv.write([(choice["id"],frozen)])
+        assert post(staff,"/import",dict(action="preview",csv=csv_round_trip))["rows"][0]["status"] == "identical_published"
+        finite = dict(fx, name="Future conflicting use", validity="seasonal", start="2045-06-07", end="2045-06-08",
+                      exceptions=[], suspensions=[])
+        far = post(staff, "/drafts", {"terms":finite}, 201)
+        assert not post(staff,"/publication-preview",dict(args,selection=[far],effective=finite["start"]))["token"]
+        finite.update(name="Future one time", validity="once", start="2027-03-15", end=None, numbers={"0":201})
+        one = post(staff,"/drafts",{"terms":finite},201)
+        command = dict(args,selection=[one],effective=finite["start"])
+        assert post(staff,"/publish",dict(command,token=post(staff,"/publication-preview",command)["token"]))["counts"]["add"] == 0
+        seasonal_terms = dict(finite,name="Far seasonal",start="2027-03-15",end="2027-03-17",validity="seasonal",
+                              numbers={str(day):202 for day in range(7)})
+        seasonal = post(staff,"/drafts",{"terms":seasonal_terms},201)
+        command = dict(args,selection=[seasonal],effective=seasonal_terms["start"])
+        assert post(staff,"/publish",dict(command,token=post(staff,"/publication-preview",command)["token"]))["counts"]["add"] == 0
+        copied = post(staff, "/copy", dict(selection=[dict(id=choice["id"],version=2)], mode="season",
+                                             start="2027-07-01",end="2027-07-31"), 201)
+        new = json_ok(staff.get(URL+"/service/"+copied["id"]))["draft"]
+        assert new["end"]=="2027-07-31" and new["customer_ref"]==frozen["customer_ref"] and frozen["end"] is None
+        clocks = post(staff, "/editor-check", dict(clock=dict(basis="local", date="2027-11-07",
+                      legs=[dict(origin="KCVG",departure="01:30")])))
+        assert [val["utc"][11:16] for val in clocks["folds"][0]] == ["05:30","06:30"]
+        conversion = post(staff, "/editor-check", dict(clock=dict(basis="local",date="2027-01-04",convert=True,
+                          legs=[dict(origin="KCVG",departure="23:30")])))
+        assert conversion == dict(basis="utc",shift=1,legs=[dict(departure="04:30",offset=0)])
+        legacy_zip = staff.get(URL+"/export?format=legacy&start=2027-01-02")
+        assert legacy_zip.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(legacy_zip.data)) as archive:
+            rows = [list(csv.DictReader(io.StringIO(archive.read(name).decode()))) for name in archive.namelist()]
+            assert all(0 < len(batch) <= cal.MAX_BATCH for batch in rows)
+            assert any(row["legacy_route"]=="PAC1022" and row["validity"]=="indefinite" and not row["departure"]
+                       for batch in rows for row in batch)
+            source = archive.read(archive.namelist()[0]).decode()
+            plan = post(staff,"/import",dict(action="preview",csv=source))
+            assert plan["token"] and plan["count"]==len(rows[0]), plan["errors"]
+            assert post(staff,"/import",dict(action="apply",csv=source,token=plan["token"]))["count"]==len(rows[0])
+
+    def materialized(service):
+        with closing(app.db()) as con:
+            return {row[0]:row[1] for row in con.execute(
+                "SELECT service_day,dep FROM soc_sector WHERE service=?", (service,))}
+
+    initial = materialized(choice["id"])
+    assert len(initial)==30 and max(initial)=="2027-01-30"
+    assert store.maintain_timetable(app.db, lambda:at(1))
+    assert materialized(choice["id"])==initial  # The newly covered Jan 31 is explicitly skipped.
+    with ThreadPoolExecutor(2) as workers:
+        assert any(workers.map(lambda _:store.maintain_timetable(app.db,lambda:at(5)),range(2)))
+    assert {"2027-02-01","2027-02-04"} <= materialized(choice["id"]).keys()
+    assert not {"2027-02-02","2027-02-03"} & materialized(choice["id"]).keys()
+    assert not materialized(one["id"])
+    assert store.maintain_timetable(app.db,lambda:at(55))
+    assert list(materialized(one["id"]))==["2027-03-15"]
+    assert set(materialized(seasonal["id"]))=={"2027-03-15","2027-03-16","2027-03-17"}
+    assert max(materialized(choice["id"]))=="2027-03-26"
+    assert all(materialized(choice["id"])[day]==dep for day,dep in initial.items())
+    with patch.object(cal, "HORIZON_DAYS", 90):
+        assert store.maintain_timetable(app.db,lambda:at(56))
+    inherited = materialized(choice["id"])
+    assert store.maintain_timetable(app.db,lambda:at(57))
+    assert materialized(choice["id"])==inherited
+    assert set(materialized(seasonal["id"]))=={"2027-03-15","2027-03-16","2027-03-17"}
+    with closing(app.db()) as con:
+        assert store.generation(con)[1] == store.expected_coverage(at(57)).isoformat()
+        assert not store.coverage_health(store.generation(con)[1],at(57))["message"]
+    with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: at(100))):
+        assert json_ok(staff.get(URL+"?expiry=expired"))["services"]
 
     # Calendar primitive checks use representative DST and date-line dates.
     assert cal.resolve_clock(cal.local_date("2027-11-07"), "01:30", "America/New_York", 1) - cal.resolve_clock(

@@ -5,12 +5,62 @@ from itertools import islice
 
 import schedule_calendar as cal
 import schedules as store
+from charter_customers import CUSTOMERS
+
+
+def customers(con):
+    return {**{"charter:" + row["id"]: (row["name"], "Charter catalogue") for row in CUSTOMERS},
+            **{"acmi:" + row["id"]: (row["name"], "ACMI customer") for row in
+               con.execute("SELECT id,name FROM acmi_customers WHERE active=1 ORDER BY name,id")}}
 
 
 def route_option(row):
     return dict(id=row["id"], origin=row["origin"]["icao"], destination=row["destination"]["icao"],
                 name=row.get("title", row["id"]), types=row["aircraft"], minutes=row.get("target_block_min"),
                 distance=row.get("distance_nm"))
+
+
+def linked_routes(con):
+    return {row[0] for row in con.execute("""
+        WITH terms AS (
+            SELECT draft AS doc FROM soc_service WHERE draft IS NOT NULL
+            UNION ALL
+            SELECT terms FROM soc_revision r WHERE state='published' AND rev=(
+                SELECT MAX(rev) FROM soc_revision WHERE service=r.service)
+        )
+        SELECT DISTINCT json_extract(l.value,'$.route') FROM terms, json_each(doc,'$.legs') l
+    """) if row[0]}
+
+
+def route_catalogue(con, context, args):
+    linked = linked_routes(con)
+    if args.get("unlinked") == "1":
+        context = dict(context, routes={key: row for key, row in context["routes"].items() if key not in linked})
+    result = catalogue(context, {}, args)
+    for route in result["routes"]:
+        route["linked"] = route["id"] in linked
+    return result
+
+
+def legacy_export(con, context, aircraft, first, departure=""):
+    blocks, occupied = store.policies(con), store.occupied_pac(con, context)
+    for route_id, source in sorted(context["routes"].items()):
+        route = route_option(source)
+        types = [code for code in route["types"] if code in aircraft and not aircraft[code].get("retired")]
+        divisions = sorted({aircraft[code].get("division") for code in types}
+                           & {"PAC Mainline", "PAC Feeder"})
+        if not divisions or not route["minutes"] or source.get("category") != "Scheduled":
+            continue
+        preferred = [code for code in types if aircraft[code].get("division") in divisions]
+        terms = dict(name=route["name"][:90], basis="local", namespace="PAC", customer="",
+                     start=first, end=None, validity="indefinite", exceptions=[], suspensions=[],
+                     legs=[dict(origin=route["origin"], destination=route["destination"], route=route_id,
+                                departure=source.get("departure_time") or departure, block=route["minutes"],
+                                offset=0, turn=0, types=preferred, divisions=divisions)])
+        number = int(route_id[3:]) if route_id.startswith("PAC") and route_id[3:].isdigit() else 0
+        terms["numbers"] = {str(day): number for day in range(7)} if number and not store.number_problem(
+            terms, number, blocks, occupied) else {}
+        yield route_id, terms
 
 
 def catalogue(context, zones, args):
@@ -40,6 +90,43 @@ def catalogue(context, zones, args):
     return dict(routes=routes[:25], page=page, more=len(routes) > 25)
 
 
+def clock_details(zones, body):
+    day = cal.local_date(body.get("date"), "Reference service date")
+    basis = body.get("basis")
+    if basis not in ("local", "utc"):
+        raise ValueError("Choose airport-local or UTC entry.")
+    legs = cal.entries(body.get("legs"), 1, cal.MAX_LEGS, "Sectors")
+    target = "utc" if basis == "local" else "local"
+    converted, samples = [], []
+    for index, leg in enumerate(legs):
+        zone = zones.get(cal.text(leg.get("origin"), 4, "Origin").upper())
+        offset = cal.bounded(leg.get("offset", 0), -2, cal.MAX_OFFSET, "Day offset")
+        instant_day = day + offset * cal.DAY
+        clock = cal.clock(leg.get("departure"))
+        source_zone = "UTC" if basis == "utc" else zone
+        if not source_zone:
+            raise ValueError(f"Set the airport clock for {leg['origin']}.")
+        choices = cal.clock_choices(instant_day, clock, source_zone)
+        if len(set(choices.values())) > 1:
+            samples.append([dict(fold=fold, local=cal.local_label(value, zone),
+                                 utc=datetime.fromtimestamp(value, cal.UTC).isoformat()) for fold, value in choices.items()])
+        else:
+            samples.append([])
+        if body.get("convert") is not True:
+            continue
+        dest_zone = "UTC" if target == "utc" else zone
+        if not dest_zone:
+            raise ValueError(f"Set the airport clock for {leg['origin']} before converting.")
+        instant = cal.resolve_clock(instant_day, clock, source_zone)
+        converted.append(datetime.fromtimestamp(instant, cal.zinfo(dest_zone)))
+    if not converted:
+        return dict(folds=samples)
+    anchor = converted[0].date()
+    return dict(basis=target, shift=(anchor-day).days,
+                legs=[dict(departure=instant.strftime("%H:%M"), offset=(instant.date()-anchor).days)
+                      for instant in converted])
+
+
 def draft_check(con, terms, service, context, aircraft, now, *, brief=False):
     zones, blocks = store.zone_map(con), store.policies(con)
     eligible, warnings = cal.suitable_types(terms, context["airports"], aircraft, context["distance"])
@@ -60,9 +147,8 @@ def draft_check(con, terms, service, context, aircraft, now, *, brief=False):
 
 
 def return_suggestion(outbound, zones, turn, now):
-    first, last = cal.local_date(outbound["start"]), cal.local_date(outbound["end"])
-    first = max(first, store.today(now))
-    rows, errors = cal.calendar(outbound, zones, [[]], first=first, last=min(last, first + timedelta(days=13)))
+    first = max(cal.local_date(outbound["start"]), store.today(now))
+    rows, errors = cal.calendar(outbound, zones, [[]], first=first, last=first + timedelta(days=13))
     if not rows:
         raise ValueError(errors[0]["message"] if errors else "Choose a future outbound operating date.")
     origin = rows[0]
@@ -80,7 +166,9 @@ def return_suggestion(outbound, zones, turn, now):
 def pair_check(outbound, inbound, zones, offset, turn, now):
     first = store.today(now)
     outbound_rows, out_errors = cal.calendar(outbound, zones, [[]], first=first)
-    return_rows, in_errors = cal.calendar(inbound, zones, [[]], first=first + timedelta(days=min(0, offset)))
+    last = cal.last_date(outbound, first)
+    return_rows, in_errors = cal.calendar(inbound, zones, [[]], first=first + timedelta(days=min(0, offset)),
+                                         last=last + offset * cal.DAY)
     errors = out_errors + in_errors
     if not outbound_rows:
         errors.append(dict(message="Choose a future outbound operating date."))
@@ -98,4 +186,62 @@ def pair_check(outbound, inbound, zones, offset, turn, now):
         examples.append(dict(outbound=row, inbound=match, ground=mins))
     errors.extend(store._collisions([dict(row,service="outbound") for row in outbound_rows] +
                                     [dict(row,service="return") for row in return_rows], []))
+    errors.extend(store.open_number_conflicts(
+        [("outbound", outbound, outbound["start"]), ("return", inbound, inbound["start"])], {}))
     return dict(errors=errors[:store.PREVIEW_LIMIT], examples=examples[:8], days=len(examples))
+
+
+def rotation_seed(con, definitions, now):
+    """Use airport continuity and validated dated times to propose a planning sequence."""
+    zones = store.zone_map(con)
+    start = max(store.today(now), *(cal.local_date(terms["start"]) for terms in definitions.values()))
+    if sum(len(terms["legs"]) for terms in definitions.values()) > cal.MAX_LEGS:
+        raise ValueError("Select up to eight rotation sectors.")
+    legs, calendars = {}, {}
+    for service, terms in definitions.items():
+        legs[service] = terms["legs"]
+        if all(leg["departure"] for leg in terms["legs"]):
+            rows, _ = cal.calendar(terms, zones, [[] for _ in legs[service]], first=start, last=start + 20 * cal.DAY)
+            calendars[service] = store.groups([dict(row, service=service) for row in rows])
+        else:
+            calendars[service] = {}
+    def course(first):
+        remaining = set(legs) - {first}
+        ordered = [first]
+        while remaining:
+            previous = ordered[-1]
+            next_service = min(remaining, key=lambda key: (
+                legs[previous][-1]["destination"] != legs[key][0]["origin"], key))
+            ordered.append(next_service)
+            remaining.remove(next_service)
+        return ordered
+
+    def score(order):
+        return sum(legs[a][-1]["destination"] == legs[b][0]["origin"] for a,b in zip(order,order[1:]))
+
+    ordered = max((course(key) for key in legs), key=score)
+    offsets = {service: 0 for service in ordered}
+    for anchor in cal.dates(start, start + 6 * cal.DAY):
+        previous = None
+        trial = {}
+        for i, service in enumerate(ordered):
+            matches = [(offset, rows) for offset in range(8 if i else 1)
+                       if (rows := calendars[service].get((service, (anchor + offset * cal.DAY).isoformat())))
+                       and (previous is None or rows[0]["dep"] >= previous + 30 * 60)]
+            if not matches:
+                break
+            offset, rows = matches[0]
+            trial[service] = offset
+            previous = rows[-1]["arr"]
+        if len(trial) == len(ordered):
+            offsets = trial
+            break
+    end = min([start + (cal.ROTATION_DAYS - 1) * cal.DAY] + [
+        cal.local_date(terms["end"]) - offsets[service] * cal.DAY for service, terms in definitions.items() if terms["end"]])
+    weekdays = [day for day in range(7) if all(str((day + offsets[service]) % 7) in terms["numbers"]
+                                                for service, terms in definitions.items())]
+    return dict(name=definitions[ordered[0]]["name"][:74] + " rotation", start=start.isoformat(),
+                end=max(start,end).isoformat(), weekdays=weekdays, aircraft="", tail="",
+                legs=[dict(service=service, leg=index, offset=offsets[service],
+                           turn=leg["turn"] if index>1 else 30)
+                      for service in ordered for index,leg in enumerate(legs[service],1)])
