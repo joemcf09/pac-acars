@@ -155,7 +155,8 @@ TYPE_DEFAULTS = {"sim": "MSFS", "sim_model": "", "role": "", "division": "PAC", 
                  "simbrief_airframe_xp": ""}  # PAC's X-Plane airframe for a type flown in both sims (empty: the one above for both)
 def _fleet_with_overrides():
     fleet = {code: dict(aircraft) for code, aircraft in _BASE_FLEET.items()}
-    for code, edits in load_json_file(FLEET_CUSTOM_PATH, {}).items():
+    overrides = load_json_file(FLEET_CUSTOM_PATH, {})
+    for code, edits in overrides.items():
         if edits.get("deleted"):
             fleet.pop(code, None)
         elif code in fleet:
@@ -163,7 +164,7 @@ def _fleet_with_overrides():
         elif edits.get("custom_type"):
             fleet[code] = {**TYPE_DEFAULTS, **{k: v for k, v in edits.items() if k in FLEET_EDITABLE},
                            "custom_type": True}
-    return fleet
+    return {code: economics.calibrated_aircraft(code, ac, overrides.get(code, {})) for code, ac in fleet.items()}
 
 
 def _fleet_file_stamp():
@@ -882,7 +883,7 @@ def build_pirep(booking, rec: FlightRecorder):
     p = va.enrich_pirep(p, booking, rec)
     m_ = booking["mission"]
     dist = gc_distance_nm(m_["origin"]["lat"], m_["origin"]["lon"], m_["destination"]["lat"], m_["destination"]["lon"])
-    p["economics"] = economics.flight_economics(p, booking, FLEET, economic_rules(settings()), dist)
+    p["economics"] = economics.flight_economics(p, booking_with_operating_terms(booking), FLEET, economic_rules(settings()), dist)
     m_ = booking["mission"]
     rank_ = va.career(va.current_pilot_id())["rank"]
     if p.get("demo"):
@@ -1029,7 +1030,7 @@ _DAILY_OFFERS_LOCK = threading.Lock()
 def scheduled_fleet_revision():
     fields = ("retired", "range_nm", "min_rwy_ft", "max_payload_lbs", "cargo_volume_ft3", "mtow_lbs",
               "cruise_ktas", "fuel_burn_pph")
-    return cargo_demand.revision({code: ([ac.get(key) for key in fields], dispatch.LIMITS.get(code))
+    return cargo_demand.revision({code: ([economics.legacy_cost_basis(ac).get(key) for key in fields], dispatch.LIMITS.get(code))
                                   for code, ac in FLEET.items()})
 
 
@@ -1246,7 +1247,8 @@ def fleet_stats():
 def serialize_aircraft(ac):
     """Include usable hold volume in API responses without changing the fleet specification."""
     capacity = volume.effective_capacity_m3(ac)
-    return dict(ac, usable_cargo_m3=capacity if capacity and math.isfinite(capacity) else None)
+    return {**{k: v for k, v in ac.items() if k != "_legacy_costs"},
+            "usable_cargo_m3": capacity if capacity and math.isfinite(capacity) else None}
 
 
 def serialize_fleet():
@@ -1257,7 +1259,13 @@ def save_fleet_custom(code, edits):
     global _local_fleet_stamp
     with _programme_fleet_lock:
         custom = load_json(FLEET_CUSTOM_PATH, {})
-        custom.setdefault(code, {}).update(edits)
+        saved = custom.setdefault(code, {})
+        if code in economics.REPRESENTATIVE and code in FLEET:
+            # Carry forward the commercial inputs separately from future operating overrides.
+            saved.setdefault("_legacy_costs", FLEET[code]["_legacy_costs"])
+            edits = {key: value for key, value in edits.items()
+                     if key not in economics.TYPE_COST_FIELDS or value != FLEET[code].get(key)}
+        saved.update(edits)
         previous_stamp = _fleet_file_stamp()
         save_json(FLEET_CUSTOM_PATH, custom)
         FLEET.setdefault(code, dict(TYPE_DEFAULTS)).update(edits)
@@ -2420,12 +2428,15 @@ def create_booking():
         booking["heritage"] = heritage
     if frame:
         booking["asset_id"] = frame["asset_id"]
-    if volume.enabled(rules):
-        dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
-        try:
-            booking.update(economics.freight_terms(m, ac, FLEET, economic_rules(rules), dist, wet_lease=wet_lease))
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+    dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
+    booking["operating_terms"] = economics.operating_terms(FLEET[ac], (frame or {}).get("ownership"))
+    quote_rules = economic_rules(rules)
+    try:
+        booking.update(economics.freight_terms(m, ac, FLEET, quote_rules, dist, wet_lease=wet_lease))
+        if "freight_rate" not in booking and not (m.get("contract") or m.get("training") or m["category"] == "Ferry"):
+            booking["legacy_quote"] = economics._legacy_contract(m, FLEET, quote_rules, dist)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     if zone:
         booking["conflict"] = zone
     # the preliminary load sheet the pilot reviewed: same units, positions and waybills on the release
@@ -4166,7 +4177,7 @@ def scheduled_alternate_nm(icao, lat, lon, min_ft):
 
 
 def scheduled_payload_limit(route, code):
-    ac = FLEET[code]
+    ac = economics.legacy_cost_basis(FLEET[code])
     mzfw, mlw = dispatch.LIMITS.get(code, (round(ac["mtow_lbs"] * .75, -2), round(ac["mtow_lbs"] * .8, -2)))
     dow = round(mzfw - ac["max_payload_lbs"], -2)
     dest = route["destination"]
@@ -4262,12 +4273,26 @@ def _learned_dow(code, pilot_id):
     return out
 
 
+def airframe_ownership(code, reg):
+    if reg:
+        with db() as con:
+            row = con.execute("SELECT * FROM airframes WHERE reg=? AND type=?",
+                              (str(reg).upper(), code)).fetchone()
+            if row:
+                return dict(row).get("ownership")
+    return None
+
+
 def wet_lease_airframe(code, reg):
-    if not reg:
-        return False
-    with db() as con:
-        return bool(con.execute("SELECT 1 FROM airframes WHERE reg=? AND type=? AND ownership='wet_lease'",
-                                (str(reg).upper(), code)).fetchone())
+    return airframe_ownership(code, reg) == "wet_lease"
+
+
+def booking_with_operating_terms(booking):
+    if booking.get("operating_terms"):
+        return booking
+    ac = economics.legacy_cost_basis(FLEET.get(booking["aircraft"], {}))
+    ownership = airframe_ownership(tail_type(booking), booking.get("airframe"))
+    return {**booking, "operating_terms": economics.operating_terms(ac, ownership)}
 
 
 def fit_mission(m, code, *, rules=None, wet_lease=False):
@@ -5635,10 +5660,13 @@ def estimate_mission(m, body):
             and (not m.get("charter") or booking["mission"]["charter"] == m["charter"])):
         m = booking["mission"]
         ofp = booking.get("ofp") or ofp
+        booking = booking_with_operating_terms(booking)
     else:
-        wet_lease = volume.enabled(rules) and wet_lease_airframe(code, body.get("airframe"))
+        ownership = airframe_ownership(code, body.get("airframe"))
+        wet_lease = ownership == "wet_lease"
         m = fit_mission(m, code, rules=rules, wet_lease=wet_lease)
         booking = economics.freight_terms(m, code, FLEET, rules, dist, wet_lease=wet_lease)
+        booking["operating_terms"] = economics.operating_terms(FLEET[code], ownership)
         if booking.get("freight_rate") is not None:
             selected, _ = cargo_transfer_selection(body, m, code, ofp)
             booking.update(mission=m, aircraft=code, ofp=ofp, flight_number=site_flight_number(ofp, m["id"]),
@@ -6353,11 +6381,13 @@ def handed_to_pra(r):
 @app.delete("/api/logbook/<int:pid>")
 def logbook_delete(pid):
     """Removing a PIREP changes careers and the airline's books, so it's for staff."""
+    import aog
     import auth
     if not auth.is_staff():
         return jsonify({"error": "Only staff can delete a PIREP. Ask staff if this one is wrong."}), 403
     with db() as con:
         con.execute("DELETE FROM pireps WHERE id=?", (pid,))
+        aog.reconcile_incident(con, pid)
     return jsonify({"ok": True})
 
 

@@ -14,8 +14,10 @@ import shipments
 import va
 
 
-def test_747_takeoff_limit_is_reported_and_overweight_ofp_is_rejected():
+def test_747_takeoff_limit_is_reported_and_overweight_ofp_is_rejected(monkeypatch):
     code = "B744F"
+    # Keep the two near-limit cases at their reference fuel assumptions.
+    monkeypatch.setitem(A.FLEET[code], "fuel_burn_pph", 24000)
     client = A.app.test_client()
     assert client.post("/api/auth/setup", json={"password": "Takeoff-Check-Test-8"}).status_code == 200
     settings = {"enforce_pilot_location": False, "enforce_airframes": False, "cargo_orders_enabled": False}

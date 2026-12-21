@@ -4,7 +4,6 @@ import datetime as dt
 import os
 import sqlite3
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import payroll
@@ -14,8 +13,10 @@ con.row_factory = sqlite3.Row
 con.execute("CREATE TABLE pireps (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT, demo INT, review_status TEXT, filed_at REAL)")
 con.execute("CREATE TABLE wallet (pilot_id TEXT, time REAL, kind TEXT, amount REAL, description TEXT, pirep_id TEXT)")
 
+now = dt.datetime(2026, 12, 16, 12, tzinfo=dt.timezone.utc).timestamp()
+
 def add_tx(pid, kind, amount, desc, pir, c):
-    c.execute("INSERT INTO wallet VALUES (?,?,?,?,?,?)", (pid, time.time(), kind, amount, desc, pir))
+    c.execute("INSERT INTO wallet VALUES (?,?,?,?,?,?)", (pid, now, kind, amount, desc, pir))
 
 RANKS = {"ACTIVE": "Captain", "CADET": "Cadet", "IDLE": "First Officer"}
 rank_of = lambda pid, c: RANKS.get(pid, "Cadet")
@@ -26,7 +27,6 @@ def check(name, ok, got=None):
     if not ok:
         fails.append(name)
 
-now = time.time()
 # last completed week window
 periods = payroll.recent_periods(now)
 last_key, last_start, last_end = periods[-1]

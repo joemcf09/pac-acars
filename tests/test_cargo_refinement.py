@@ -72,7 +72,8 @@ def test_dedicated_terms_are_explicit_locked_and_apply_existing_credits():
     m = dict(A.ROUTES["PAC2020"], aircraft=[CODE], payload_lbs=4500, charter={"dedicated_aircraft": True})
     terms = economics.freight_terms(m, CODE, A.FLEET, ON, 1400)
     floor = terms["reservation_floor_usd"]
-    ac = A.FLEET[CODE]
+    # The operating calibration must not reprice a dedicated aircraft reservation.
+    ac = A._BASE_FLEET[CODE]
     block = round(economics.planned_block(ac, 1400))
     aircraft_cost = sum(economics.cost_lines(CODE, ac, 1400, block, economics.planned_fuel(ac, block),
                                             0, economics.DEFAULT_FUEL_PRICE).values())

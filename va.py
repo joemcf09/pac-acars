@@ -2429,12 +2429,16 @@ def apply_pirep_effects(con, p, booking, rec, pirep_id):
                 if status in auto:
                     iid = create_item(con, reg, auto[status][0], auto[status][1], "grounding", source="acars", flight=p["flight_number"], pirep_id=pirep_id)
                     if aog_kind:   # grounded away from maintenance: recovery case and mission
+                        con.execute("SAVEPOINT file_aog_case")
                         try:
-                            _case, ev = aog.open_case(con, reg, row["type"], loc, aog_kind, [iid], p["flight_number"], pirep_id, C)
+                            _case, ev = aog.open_case(con, reg, row["type"], loc, aog_kind, [iid], p["flight_number"], pirep_id, C, ownership=dict(row).get("ownership"))
                             if ev:
                                 bot_events.append(("aog_opened", ev))
                         except Exception as e:
+                            con.execute("ROLLBACK TO file_aog_case")
                             print("AOG case:", e)
+                        finally:
+                            con.execute("RELEASE file_aog_case")
                 for f in getattr(rec, "faults", []) or []:
                     create_item(con, reg, f["ata"], f["description"], f["severity"], f.get("category", "C"), "pilot", p["flight_number"], pirep_id, f.get("t"))
                 if status == "Available" and blocking_airframe_writeup(con, row["asset_id"]):
@@ -3397,6 +3401,8 @@ def staff_review(pid):
     with C["db"]() as con:
         con.execute("UPDATE pireps SET review_status=?, review_note=?, reviewed_at=? WHERE id=?",
                     ("Accepted" if action == "accept" else "Rejected", C["clean_text"](b.get("note"), 500), time.time(), pid))
+        import aog
+        aog.reconcile_incident(con, pid)
         try:
             import cargo_network
             cargo_network.set_flight_outcome(con, pid, accepted=(action == "accept"),
@@ -3680,7 +3686,12 @@ def staff_pilot_delete(pid):
             counts["pireps_kept"] = con.execute("UPDATE pireps SET pilot_id=? WHERE pilot_id=?", (f"EX-{pid}", pid)).rowcount
             con.execute("UPDATE gallery SET pilot_id=? WHERE pilot_id=?", (f"EX-{pid}", pid))
         else:
+            import aog
+            report_ids = con.execute("""SELECT DISTINCT a.cause_pirep FROM aog_cases a
+                                        JOIN pireps p ON p.id=a.cause_pirep WHERE p.pilot_id=?""", (pid,)).fetchall()
             counts["pireps_deleted"] = con.execute("DELETE FROM pireps WHERE pilot_id=?", (pid,)).rowcount
+            for report_id, in report_ids:
+                aog.reconcile_incident(con, report_id)
             con.execute("DELETE FROM gallery WHERE pilot_id=?", (pid,))
         for t in ("type_ratings", "goals", "wallet", "invites", "api_keys"):
             con.execute(f"DELETE FROM {t} WHERE pilot_id=?", (pid,))
@@ -3762,6 +3773,7 @@ def enforce_overdue():
     try:
         import aog
         with C["db"]() as con:
+            con.execute("BEGIN IMMEDIATE")
             events = [("aog_resolved", e) for e in aog.tick(con, now)]
             events.extend(("aog_staff_alert", e) for e in aog.reconcile_staff_alerts(con, now))
             import heavy_check
