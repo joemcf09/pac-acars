@@ -133,7 +133,7 @@ with patch.dict(os.environ, EIA_API_KEY="synthetic-fuel-credential"):
         policy = fuel_policy()
         policy["mode"] = mode
         policy["variability"]["persistent"] = True
-        saved = founder.post(fuel_url, headers=fuel_headers, json={"manual": 2.85, "policy": policy})
+        saved = founder.post(fuel_url, headers=fuel_headers, json={"manual": 2.85, "policy": policy, "fuel_inventory_accounting_enabled": True})
         check(f"full Staff can save {mode}", saved.status_code == 200)
         response = observer.get(fuel_url)
         data = response.get_json() or {}
@@ -141,6 +141,7 @@ with patch.dict(os.environ, EIA_API_KEY="synthetic-fuel-credential"):
         check(f"observer sees {mode} saved pricing and market status",
               response.status_code == 200 and data.get("modes") == fuel_modes
               and data.get("policy") == policy and data.get("manual") == 2.85
+              and data.get("fuel_inventory_accounting_enabled") is True
               and data.get("market", {}).get("benchmark") == 3
               and data.get("market", {}).get("status") == "updated" and data.get("configured") is True
               and all(data.get(key) == expected.get(key) for key in ("market", "regions", "airports")))
@@ -156,7 +157,7 @@ with patch.dict(os.environ, EIA_API_KEY="synthetic-fuel-credential"):
     before_fuel_settings = A.settings()
     policy["variability"]["seed"] = "observer-change"
     policy["airports"] = {}
-    change = {"manual": 9, "policy": policy, "confirmed_seed": "PAC"}
+    change = {"manual": 9, "policy": policy, "confirmed_seed": "PAC", "fuel_inventory_accounting_enabled": False}
     for suffix, body in (("", change), ("/preview", change), ("/refresh", {})):
         check(f"observer cannot POST {fuel_url}{suffix}",
               observer.post(fuel_url + suffix, headers=fuel_headers, json=body).status_code == 403)

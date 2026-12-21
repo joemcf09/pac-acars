@@ -323,7 +323,7 @@ def register(app, data_dir, partners, fleet):
         import auth
         import company
         with closing(auth.C["db"]()) as con:
-            may_manage = auth.is_staff() or "creative" in company.caps_of(con, auth.current_id())
+            may_manage = auth.is_staff() or "media.partner_photos.manage" in company.grants_of(con, auth.current_id())
         if may_manage:
             pp.ensure_all()
         return jsonify(pp.staff_view())

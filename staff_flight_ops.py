@@ -39,9 +39,9 @@ def register(app, C):
             row = con.execute("SELECT id,name,status,hub,location,checkride,staff,password_hash IS NOT NULL AS has_password FROM pilots WHERE id=?", (pid,)).fetchone()
             if not row:
                 return jsonify(error="Pilot not found."), 404
-            roles = {r[0] for r in con.execute("SELECT role FROM roles WHERE pilot_id=?", (pid,))}
-        company = C["company"]
-        caps = sorted(cap for cap, spec in company.SCOPE.items() if roles & spec["roles"])
+            company = C["company"]
+        roles = company.roles_of(con, pid)
+        caps = company.caps_of(con, pid)
         booking = C["load_booking"](pid)
         # A support lookup must not create an empty flight session or saved-state directory.
         s = C["SESSIONS"].get(pid) or {}

@@ -176,21 +176,27 @@ def notify_staff(con, case, mission, now):
     import messaging
     messaging.migrate(con)
     roles = {
-        "fleet_mgr": "Fleet: inspect the linked flight and grounding write-up in Fleet & maintenance → Maintenance. Keep the tail grounded until the inspection or repair is complete; record rectification before clearing it.",
-        "dir_ops": "Operations: review this AOG in Ops desk → Exceptions. Record the hold or recovery decision and send a dispatch instruction to the pilot. Confirm any cargo disposition from shipment records.",
+        "fleet.maintenance.manage": "Fleet: inspect the linked flight and grounding write-up in Fleet & maintenance → Maintenance. Keep the tail grounded until the inspection or repair is complete; record rectification before clearing it.",
+        "operations.exceptions.manage": "Operations: review this AOG in Ops desk → Exceptions. Record the hold or recovery decision and send a dispatch instruction to the pilot. Confirm any cargo disposition from shipment records.",
         "chief_pilot": "Chief Pilot: review the landing circumstances with the pilot and coordinate any safety follow-up with Maintenance. Do not clear the aircraft yourself.",
         "ceo": "CEO: monitor the Fleet and Operations handoff; resolve staffing or spending decisions they escalate.",
     }
     try:
-        rows = con.execute("""SELECT r.pilot_id,r.role,p.discord_id FROM roles r JOIN pilots p ON p.id=r.pilot_id
-            WHERE r.role IN ('fleet_mgr','dir_ops','chief_pilot','ceo')
-              AND COALESCE(p.status,'Active')='Active'""").fetchall()
+        rows = con.execute("""SELECT DISTINCT r.pilot_id, r.role AS handoff, p.discord_id
+            FROM roles r JOIN pilots p ON p.id=r.pilot_id JOIN staff_role_definitions d ON d.role_id=r.role
+            WHERE d.status='active' AND r.role IN ('chief_pilot','ceo') AND COALESCE(p.status,'Active')='Active'
+            UNION
+            SELECT r.pilot_id, g.capability_key, p.discord_id
+            FROM roles r JOIN pilots p ON p.id=r.pilot_id JOIN staff_role_definitions d ON d.role_id=r.role
+            JOIN staff_role_permissions g ON g.role_id=d.role_id
+            WHERE d.status='active' AND d.protected=0 AND COALESCE(p.status,'Active')='Active'
+              AND g.capability_key IN ('fleet.maintenance.manage','operations.exceptions.manage')""").fetchall()
     except Exception:
         return []
     by_pilot = {}
     for row in rows:
         entry = by_pilot.setdefault(row["pilot_id"], {"steps": [], "discord_id": row["discord_id"]})
-        entry["steps"].append(roles[row["role"]])
+        entry["steps"].append(roles[row["handoff"]])
     subject = f"AOG action · {case['reg']} · case {case['id']}"
     newly_notified = set()
     for pid, entry in by_pilot.items():

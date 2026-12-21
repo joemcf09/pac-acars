@@ -303,9 +303,12 @@ def register(app, g):
 
     @app.get("/api/staff/relief")
     def relief_list():
+        import auth
+        import company
         with g["db"]() as con:
             migrate(con)
-            refresh(con, ctx())
+            if auth.is_staff() or "cargo.relief.manage" in company.grants_of(con, auth.current_id()):
+                refresh(con, ctx())
             return jsonify(listing(con))
 
     @app.post("/api/staff/relief/<path:did>/<action>")
