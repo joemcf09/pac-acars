@@ -1085,6 +1085,7 @@ async function staffEvents(edit, host = $("#staffBody")) {
 }
 function staffSite() {
   const r = S.staff.rules, st = S.staff.site;
+  const holiday = S.settings?.holiday_theme;
   $("#staffBody").innerHTML = `<div class="two-col" style="align-items:start">
     <section class="panel" style="padding:4px 20px 12px"><h2 style="padding:14px 0 0">Airline rules</h2>
       <p class="muted" style="font-size:13px;margin:4px 0">Changes to these switches save automatically.</p>
@@ -1119,6 +1120,16 @@ function staffSite() {
       <p class="muted" style="font-size:13px;margin:0 0 8px">IVAO asks certified virtual airlines to show the IVAO Virtual Airline logo they provide on the home page, linked to ivao.aero. Upload the file IVAO sends you (PNG, WebP or SVG), then switch the section on once IVAO has accepted PAC. Use it exactly as provided: no recoloring, cropping or added background.</p>
       <label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="ivaoShow" ${S.settings?.ivao_partner_section ? "checked" : ""}><span><b>Show the IVAO logo on the home page</b><br><span class="muted" style="font-size:13px">Only once IVAO has accepted PAC, or when IVAO asks for it as part of the review.</span></span></label>
       <div class="row" id="ivaoLogoBox" style="align-items:center;gap:12px;margin:0 0 6px"></div>
+      <h2 style="padding:14px 0 0">Holiday theme</h2>
+      <p class="muted" style="font-size:13px;margin:4px 0 8px">The Christmas logo appears in the website header on both selected dates and every day in between. Dates use UTC.</p>
+      <form id="holidayThemeForm" class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <label class="field" style="margin:0">Theme <select name="theme">
+          <option value="">Default</option><option value="christmas" ${holiday?.theme === "christmas" ? "selected" : ""}>Christmas</option>
+        </select></label>
+        <label class="field" style="margin:0">Start date <input name="start" type="date" value="${esc(holiday?.start || "")}"></label>
+        <label class="field" style="margin:0">End date <input name="end" type="date" value="${esc(holiday?.end || "")}"></label>
+        <button class="btn small" type="submit">Save theme</button>
+      </form>
       <h2 style="padding:14px 0 0">Backups</h2>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">The logbook, roster, airframes, profile and settings are copied automatically every time ACARS starts. The last 14 copies are kept.</p>
       <div id="backupList" class="muted" style="font-size:13px">Loading…</div>
@@ -1199,6 +1210,30 @@ function staffSite() {
       el.disabled = false;
     }
   });
+  const holidayForm = $("#holidayThemeForm");
+  const { theme, start, end } = holidayForm.elements;
+  const setHolidayDates = () => {
+    start.disabled = end.disabled = !theme.value;
+    start.required = end.required = !!theme.value;
+  };
+  theme.onchange = setHolidayDates;
+  setHolidayDates();
+  holidayForm.onsubmit = async e => {
+    e.preventDefault();
+    const button = holidayForm.querySelector("button");
+    const schedule = theme.value ? { theme: theme.value, start: start.value, end: end.value } : null;
+    button.disabled = true;
+    try {
+      S.settings = await api("/api/settings", { method: "POST", body: { holiday_theme: schedule } });
+      $("#siteBrandLogo").src = S.settings.header_wordmark;
+      if (!schedule && !theme.value) start.value = end.value = "";
+      toast(schedule ? "Holiday theme saved." : "Default logo restored.");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
   const showBackups = r => { $("#backupList").innerHTML = (r.folder ? `<div>Folder: <span style="font-family:var(--mono);font-size:12px">${esc(r.folder)}</span></div>` : `<div>Backup history</div>`) +
     (r.backups.length ? `<ul style="margin:6px 0 0;padding-left:18px">${r.backups.slice(0, 6).map(b => `<li>${esc(b.name)} · ${fmt(b.size_kb)} KB</li>`).join("")}</ul>${r.backups.length > 6 ? `<div>…and ${r.backups.length - 6} older</div>` : ""}` : "<div>No backups yet.</div>") +
     `<div style="margin-top:6px">To restore, close ACARS and copy the files from a backup folder back into <span style="font-family:var(--mono);font-size:12px">data</span>.</div>`; };

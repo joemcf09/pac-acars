@@ -12,6 +12,7 @@ import re
 import unicodedata
 from collections import OrderedDict
 from contextlib import closing
+from datetime import date, datetime, timezone
 from functools import lru_cache
 
 import pickle
@@ -242,6 +243,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "live_map_public": False, "discord_bot_enabled": False, "discord_bot_token": "", "discord_guild": "",
                     "discord_ch_flights": "flight-log", "discord_ch_news": "announcements", "discord_ch_welcome": "welcome",
                     "filing_icao": "PGI",
+                    "holiday_theme": None,
                     "vatsim_partner_section": False, "ivao_partner_section": False,   # the VATSIM logo on the home page: only once VATSIM has accepted PAC     # the ICAO code pilots file under on VATSIM and IVAO (PAC belongs to Polar Air Cargo)
                     "discord_ch_dispatch": "dispatch", "discord_ch_notams": "notams", "discord_ch_honeypot": "do-not-post", "discord_ch_modlog": "", "conflict_zones_enabled": False, "conflict_zone_overrides": {}, "activity_rule_on": False, "cargo_orders_enabled": True, "cargo_orders_hub_target": 6, "cargo_orders_station_target": 2, "cargo_orders_stations": 12, "activity_days": 45, "activity_remind_days": 7, "leave_max_days": 60, "activity_auto_inactive": False, "discord_dispatch_missions": True, "discord_dispatch_partners": True,
                     "discord_dispatch_urgent": True, "discord_dispatch_per_hour": 4,
@@ -321,6 +323,42 @@ def settings():
     return {**DEFAULT_SETTINGS, **load_json(SETTINGS_PATH, {})}
 
 
+DEFAULT_WORDMARK = "/static/pac-wordmark-white.png"
+HOLIDAY_WORDMARKS = {"christmas": "/static/pac-wordmark-christmas.png"}
+
+
+def holiday_schedule(value):
+    if value is None:
+        return None
+    theme = value.get("theme") if isinstance(value, dict) else None
+    if not isinstance(theme, str) or theme not in HOLIDAY_WORDMARKS:
+        raise ValueError("Choose an available holiday theme.")
+    dates = []
+    for key in ("start", "end"):
+        day = value.get(key)
+        if not isinstance(day, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+            raise ValueError("Enter a valid start date and end date.")
+        try:
+            dates.append(date.fromisoformat(day))
+        except ValueError:
+            raise ValueError("Enter a valid start date and end date.") from None
+    start, end = dates
+    if start > end:
+        raise ValueError("The end date must be on or after the start date.")
+    return {"theme": theme, "start": start.isoformat(), "end": end.isoformat()}
+
+
+def header_wordmark(schedule):
+    try:
+        schedule = holiday_schedule(schedule)
+    except ValueError:
+        schedule = None
+    today = datetime.now(timezone.utc).date().isoformat()
+    if schedule and schedule["start"] <= today <= schedule["end"]:
+        return HOLIDAY_WORDMARKS[schedule["theme"]]
+    return DEFAULT_WORDMARK
+
+
 SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_token", "group_feed_key", "bridge_key", "pra_pass_secret")  # never sent to the browser
 
 
@@ -367,6 +405,7 @@ def pilot_settings(st=None, pid=None):
 def public_settings(st=None):
     """Settings as the browser sees them: passwords and webhook addresses are secrets, so only whether they're set."""
     st = pilot_settings(st)
+    st["header_wordmark"] = header_wordmark(st.get("holiday_theme"))
     for key in acmi.DEFAULT_SETTINGS:  # Internal configuration only.
         st.pop(key, None)
     st["discord_enabled"] = bool(st.get("discord_webhook"))
@@ -1914,7 +1953,13 @@ def api_error(e):
 
 @app.get("/")
 def index():
-    return send_from_directory(app.static_folder, "index.html")
+    wordmark = header_wordmark(settings().get("holiday_theme"))
+    if wordmark == DEFAULT_WORDMARK:
+        return send_from_directory(app.static_folder, "index.html", max_age=0)
+    html = (Path(app.static_folder) / "index.html").read_text(encoding="utf-8")
+    html = html.replace(f'id="siteBrandLogo" src="{DEFAULT_WORDMARK}"',
+                        f'id="siteBrandLogo" src="{wordmark}"', 1)
+    return app.response_class(html, mimetype="text/html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/static/app.js")
@@ -2152,6 +2197,11 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
+    if "holiday_theme" in airline:
+        try:
+            b["holiday_theme"] = holiday_schedule(b["holiday_theme"])
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
     if "fuel_economy" in b or "fuel_variability" in b or aircraft_fuel.ACCOUNTING_SETTING in b:
         return jsonify(error="Use the staff Fuel economy page."), 403
     if "fuel_price_gal" in airline:
