@@ -801,8 +801,19 @@ def suggest_number(con, terms, service, weekday, parity, context):
             if _collisions(candidate, existing):
                 continue
             neighbour = number + 1 if number % 2 else number - 1
-            # The pairing is advice. A return draft is validated independently with its actual operating dates.
-            paired = neighbour if neighbour > 0 and not number_problem(terms, neighbour, blocks, occupied) else None
+            paired = None
+            if neighbour > 0 and not number_problem(terms, neighbour, blocks, occupied):
+                # No return departure time is implied. Check the proposed dates and the following day,
+                # then let the actual return draft validate its own times and season.
+                return_days = {r["service_day"] for r in prototype}
+                return_days |= {(cal.local_date(day) + cal.DAY).isoformat() for day in return_days}
+                related_returns = _candidate_ids(con, [dict(terms, numbers={"pair": neighbour})])
+                occupied_return_days = {sector["service_day"]
+                    for key, revs in _revisions(con, related_returns).items()
+                    for sector in _project(key, revs, left, right, cache)
+                    if sector["namespace"] == prefix and sector["number"] == neighbour}
+                if return_days.isdisjoint(occupied_return_days):
+                    paired = neighbour
             return dict(number=number, return_number=paired, namespace=prefix, weekday=weekday)
     raise ValueError("No eligible number in the allowed blocks for this weekday.")
 
