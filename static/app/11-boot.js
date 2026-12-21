@@ -79,6 +79,34 @@ function applyAuth() {
   setTimeout(fitNav, 0);
   if (!me) { ++briefingVersion; if ($("#pilotBriefing")) $("#pilotBriefing").replaceChildren(); const p = $("#bidPill"); if (p) p.hidden = true; }
 }
+async function refreshStaffAuthorization() {
+  const previous = S.authPilot;
+  if (!previous) return;
+  const view = location.hash.slice(1);
+  try {
+    const {pilot} = await api("/api/auth/me");
+    if (S.authPilot !== previous) return;
+    const old = S.me;
+    S.authPilot = pilot;
+    S.me = pilot ? {...old, ...pilot} : null;
+    applyAuth();
+    const changed = !pilot || old?.staff !== pilot.staff || old?.staff_observer !== pilot.staff_observer ||
+      old?.staff_ceo !== pilot.staff_ceo ||
+      (old?.staff_grants || []).join() !== (pilot.staff_grants || []).join();
+    if (changed && ["staff", "creative", "fleetmgr", "commercial", "operations", "liverylib", "academy", "hoppie"].includes(view) &&
+        location.hash === "#" + view) {
+      S.staff = null;
+      if ($("#staffRoleDialog")?.open) $("#staffRoleDialog").close();
+      if (view === "hoppie" && pilot && !hasCap("hoppie_comms")) {
+        show("dashboard");
+        toast("Your Communications Center access has ended.");
+      } else {
+        show(view);
+      }
+    }
+  } catch (e) { console.warn("Authorization refresh failed", e); }
+}
+window.addEventListener("focus", refreshStaffAuthorization);
 function authErr(el, msg) { const e = $(el); e.textContent = msg || ""; e.hidden = !msg; }
 function openSignIn(why = null, next = null) {
   S.afterSignIn = next;

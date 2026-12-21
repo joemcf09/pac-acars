@@ -1,8 +1,7 @@
 """The company itself: management roles, the company ledger and the monthly profit and loss statement.
 
-Roles: management work (the CEO desk today; Chief Pilot, Director of Operations and others later) is tied to a role,
-not to an account. The owner holds the CEO role from the start; any role can be handed to another pilot later from the
-Staff page, and the work follows the role.
+Roles: Staff can assign responsibilities and reviewed capability grants to pilots. The protected CEO and
+Observer roles have independent authority, alongside the Full Staff flag on pilot accounts.
 
 Ledger: money the company spends or earns outside flights (aircraft purchases, lease and wet-lease payments, goodwill
 discounts to shippers). Flight revenue and costs stay on each PIREP, as before; the ledger adds the rest so the cash
@@ -12,6 +11,9 @@ from __future__ import annotations
 import datetime as dt
 import json
 import time
+
+import staff_capabilities as capabilities
+import staff_roles
 
 OWNER = "PAC0001"
 ROLES = {
@@ -45,127 +47,102 @@ ROLE_PLAYBOOK = {
 
 
 def playbook_for(con, pid):
-    """Return only the signed-in pilot's role guidance; read-only for dashboard use."""
-    try:
-        roles = [r[0] for r in con.execute("SELECT role FROM roles WHERE pilot_id=? ORDER BY role", (pid,))]
-    except Exception:
-        return []
-    return [{"role": role, "title": ROLES[role][0], "watch": ROLE_PLAYBOOK[role][0],
-             "action": ROLE_PLAYBOOK[role][1]} for role in roles if role in ROLES and role in ROLE_PLAYBOOK]
-# which roles may do what (the CEO can always do everything)
-CAN = {"ceo_desk": {"ceo"}, "fleet_market": {"ceo"}, "fleet_recs": {"ceo", "fleet_mgr"}, "complaints": {"ceo", "commercial"}, "roles": {"ceo"}}
-
-# ---------------------------------------------------------------------------
-# Scoped staff access.
-#
-# The staff area is otherwise all-or-nothing: an account is either full admin
-# (pilots.staff = 1, the owner) or a pilot with no staff access at all. SCOPE
-# carves out a few narrow, non-sensitive sections a role-holder may reach
-# WITHOUT being made a full admin. Each capability lists the roles that grant
-# it and either first path segments or exact method and path pairs under /api/staff/.
-#
-# DEFAULT-DENY: anything not named here stays full-admin only — Settings, every
-# key (mail/Discord/Hoppie), backups, pilot records, wallets, finances, the CEO
-# desk, role assignment and the monolithic /api/staff/overview feed. A scoped
-# role never receives that feed, so pilot records and money cannot leak through
-# it. Add a capability here only once its section has been carved out and
-# tested. Built incrementally, one clean role at a time.
-SCOPE = {
-    "liveries": {"roles": {"livery_mgr"}, "paths": ("liveries",)},
-    "creative": {"roles": {"creative"}, "paths": ("partner-photos",)},
-    "notices": {"roles": {"creative", "dir_ops"}, "paths": ("news",)},
-    "commercial": {"roles": {"commercial"}, "paths": ("complaints", "accounts", "lanes", "featured-shipments")},
-    "fleet": {"roles": {"fleet_mgr"}, "paths": ("fleet-types", "airframes", "maintenance", "fleet-recs", "fleet-catalog")},
-    "operations": {"roles": {"dir_ops"}, "paths": ("cargo-campaigns", "events", "relief", "ops-exceptions")},
-    "academy": {"roles": {"academy_director"}, "paths": ("academy",)},
-    "hoppie_comms": {"roles": {"dispatcher"}, "endpoints": {
-        ("GET", "hoppie/audit"), ("GET", "hoppie/stations"),
-        ("POST", "hoppie/send"), ("POST", "hoppie/review"),
-    }},
-    # The fleet MARKET itself (buying/leasing, which spends company cash) stays full-admin only, so a
-    # Fleet Manager can browse the catalog (fleet-catalog, no cash shown) and file recommendations
-    # (fleet-recs), but only the owner approves them, which executes the order under /api/staff/market/rec.
-}
+    """Return current responsibilities to their assignee's dashboard."""
+    sources = staff_roles.grant_sources(con, pid)
+    return [{"role": row["role_id"], "title": row["title"], "description": row["description"],
+             "watch": row["watch"], "action": row["action"],
+             "sections": capabilities.sections(key for key, roles in sources.items() if row["role_id"] in roles)}
+            for row in staff_roles.assigned_roles(con, pid)]
 
 
-def _staff_tail(path):
-    """'/api/staff/liveries/ab12' -> 'liveries/ab12'; '' for any non-staff path."""
-    marker = "/api/staff/"
-    return path[len(marker):] if path.startswith(marker) else ""
+# Legacy navigation identifiers. Handler checks use specific grants instead.
+SCOPE = dict.fromkeys(cap.section for cap in capabilities.CATALOGUE.values() if cap.section)
+HANDLER_GRANTS = {"fleet_recs": "fleet.acquisition.recommend", "complaints": "company.complaints.manage",
+                  "accounts": "company.accounts.view"}
 
 
-def capability_for(path, method=None):
-    """Which scoped capability, if any, guards this /api/staff/ path.
-    None means the path is not scoped and stays full-admin only (default-deny)."""
-    tail = _staff_tail(path)
-    if not tail:
-        return None
-    head = tail.split("/", 1)[0].split("?", 1)[0]
-    for cap, spec in SCOPE.items():
-        if head in spec.get("paths", ()) or (method, tail) in spec.get("endpoints", ()):
-            return cap
-    return None
+def capability_for(rule, method):
+    """Resolve the exact registered rule and method. New endpoints default to Full Staff."""
+    return capabilities.OPERATIONS.get((method, rule))
+
+
+def grants_of(con, pid):
+    return sorted(staff_roles.grant_sources(con, pid))
 
 
 def caps_of(con, pid):
-    """The scoped capabilities a pilot's roles grant (empty for a plain pilot)."""
-    mine = roles_of(con, pid)
-    return sorted(cap for cap, spec in SCOPE.items() if mine & spec["roles"])
+    return capabilities.sections(grants_of(con, pid))
 
 
-def may_path(con, pid, path, method=None):
-    """True only if this pilot's roles grant scoped access to this /api/staff/ path.
-    Full admins are handled by the gatekeeper before this is ever consulted."""
-    cap = capability_for(path, method)
-    return bool(cap) and cap in caps_of(con, pid)
+def may_path(con, pid, rule, method):
+    cap = capability_for(rule, method)
+    return bool(cap) and cap in grants_of(con, pid)
 
 
 def migrate(con):
+    import payroll
     con.execute("CREATE TABLE IF NOT EXISTS roles (pilot_id TEXT, role TEXT, note TEXT, since REAL, PRIMARY KEY (pilot_id, role))")
-    # The roles table predates foreign keys. A reused pilot ID must never inherit
-    # management access from the account that previously held that ID.
+    # A recycled pilot ID must never inherit a previous account's assignments.
     con.execute("""CREATE TRIGGER IF NOT EXISTS company_revoke_roles_on_pilot_delete
         AFTER DELETE ON pilots BEGIN DELETE FROM roles WHERE pilot_id=OLD.id; END""")
     con.execute("""CREATE TABLE IF NOT EXISTS company_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, kind TEXT, amount REAL,
         description TEXT, ref TEXT, by_pilot TEXT)""")
-    if not con.execute("SELECT 1 FROM roles WHERE role='ceo'").fetchone():
-        con.execute("INSERT OR IGNORE INTO roles (pilot_id, role, note, since) VALUES (?,?,?,?)", (OWNER, "ceo", "Founder", time.time()))
+    staff_roles.migrate(con, ROLES, ROLE_PLAYBOOK, payroll.ROLE_STIPEND, OWNER)
 
 
 def roles_of(con, pid):
-    migrate(con)
-    return {r[0] for r in con.execute("SELECT role FROM roles WHERE pilot_id=?", (pid,))}
+    return {r["role_id"] for r in staff_roles.assigned_roles(con, pid)}
+
+
+def role_stamp(con, pid):
+    return tuple((r["role_id"], r["revision"]) for r in staff_roles.assigned_roles(con, pid))
 
 
 def is_observer(con, pid):
-    """Read current role state on each request, including after revocation."""
-    return bool(con.execute("SELECT 1 FROM roles WHERE pilot_id=? AND role='staff_observer'", (pid,)).fetchone())
+    return bool(con.execute("""SELECT 1 FROM roles r JOIN staff_role_definitions d ON d.role_id=r.role
+        WHERE r.pilot_id=? AND r.role='staff_observer' AND d.protected=1 AND d.status='active'""", (pid,)).fetchone())
 
 
 def may(con, pid, what):
-    mine = roles_of(con, pid)
-    return "ceo" in mine or bool(mine & CAN.get(what, set()))
+    return "ceo" in roles_of(con, pid) or HANDLER_GRANTS.get(what) in grants_of(con, pid)
 
 
 def holders(con):
-    migrate(con)
-    rows = con.execute("""SELECT r.pilot_id, r.role, r.note, r.since, p.name FROM roles r LEFT JOIN pilots p ON p.id=r.pilot_id
-        ORDER BY r.since""").fetchall()
-    return [{"pilot_id": r[0], "role": r[1], "title": ROLES.get(r[1], (r[1],))[0], "note": r[2], "since": r[3], "name": r[4]} for r in rows]
+    return staff_roles.assignments(con)
 
 
-def assign(con, pid, role, note=""):
-    if role not in ROLES:
-        raise ValueError("Unknown role.")
+def _assignment(con, pid, role):
+    row = con.execute("SELECT note,since FROM roles WHERE pilot_id=? AND role=?", (pid, role)).fetchone()
+    return {"note": row[0], "since": row[1]} if row else None
+
+
+def assignment_changed(con, pid, role, before, after, actor):
+    con.execute("UPDATE staff_role_definitions SET revision=revision+1, updated_at=? WHERE role_id=?", (time.time(), role))
+    staff_roles.audit(con, actor, "assign" if after else "revoke", role, before, after, pilot=pid)
+
+
+def assign(con, pid, role, note="", *, actor=None):
+    if not con.execute("SELECT 1 FROM staff_role_definitions WHERE role_id=? AND status='active'", (role,)).fetchone():
+        raise ValueError("Choose an active role.")
     if not con.execute("SELECT 1 FROM pilots WHERE id=?", (pid,)).fetchone():
         raise ValueError(f"No pilot {pid}.")
-    con.execute("INSERT OR REPLACE INTO roles (pilot_id, role, note, since) VALUES (?,?,?,?)", (pid, role, note, time.time()))
+    before = _assignment(con, pid, role)
+    if before is not None and before["note"] == note:
+        return
+    con.execute("""INSERT INTO roles (pilot_id,role,note,since) VALUES (?,?,?,?)
+        ON CONFLICT(pilot_id,role) DO UPDATE SET note=excluded.note""", (pid, role, note, time.time()))
+    assignment_changed(con, pid, role, before, _assignment(con, pid, role), actor)
 
 
-def unassign(con, pid, role):
-    if role == "ceo" and con.execute("SELECT COUNT(*) FROM roles WHERE role='ceo'").fetchone()[0] <= 1:
-        raise ValueError("PAC always needs a CEO. Give the role to someone else first.")
+def unassign(con, pid, role, *, actor=None):
+    before = _assignment(con, pid, role)
+    if not before:
+        return
+    if role == "ceo" and (staff_roles.is_last_administrator(con, pid) or
+            con.execute("SELECT COUNT(*) FROM roles WHERE role='ceo'").fetchone()[0] <= 1):
+        raise ValueError("Assign CEO to another authorized Full Staff account before removing this administrator.")
     con.execute("DELETE FROM roles WHERE pilot_id=? AND role=?", (pid, role))
+    assignment_changed(con, pid, role, before, None, actor)
 
 
 def post(con, kind, amount, description, ref=None, by=None, when=None):
@@ -181,7 +158,7 @@ def ledger_total(con):
 
 
 LEDGER_LINE = {"aircraft_purchase": "Aircraft purchases", "conversion": "Freighter conversions", "lease": "Aircraft leases",
-               "wet_lease": "Wet leases (ACMI)", "goodwill": "Customer goodwill", "insurance": "Insurance premiums", "insurance_settlement": "Insurance settlements", "hotel": "Crew hotels", "exec_travel": "Executive travel", "hub_opening": "New hub setup", "hub_station": "Hub station costs", "aog_repair": "AOG repairs", "aog_contractor": "AOG contractor charters", "aircraft_sale": "Aircraft sales", "other": "Other"}
+               "wet_lease": "Wet leases (ACMI)", "goodwill": "Customer goodwill", "insurance": "Insurance premiums", "insurance_settlement": "Insurance settlements", "hotel": "Crew hotels", "exec_travel": "Executive travel", "hub_opening": "New hub setup", "hub_station": "Hub station costs", "aog_repair": "AOG repairs", "aog_overlap": "AOG repair overlap adjustments", "aog_contractor": "AOG contractor charters", "aircraft_sale": "Aircraft sales", "other": "Other"}
 COST_LINE = {"fuel": "Fuel", "crew": "Crew", "maintenance": "Maintenance", "ownership": "Aircraft ownership", "landing_fees": "Landing fees",
              "navigation": "Navigation", "handling": "Handling", "incidents": "Incidents"}
 
@@ -255,34 +232,146 @@ def statements(con, months=6, *, operations=None):
 def register(app, g):
     from flask import jsonify, request
 
-    def pid():
-        return g["va"].current_pilot_id()
+    from contextlib import closing
+    from flask import session
+    from itsdangerous import BadData, URLSafeTimedSerializer
+
+    import auth
+    import staff_role_permissions
+
+    def signer():
+        return URLSafeTimedSerializer(app.secret_key, salt="pac-staff-role-csrf-v1")
+
+    def csrf_scope():
+        return [auth.current_id(), session.get("hoppie_csrf_scope")]
+
+    def can_admin(con):
+        return staff_roles.can_administer(con, auth.current_id())
+
+    def denied():
+        return jsonify(error="Role administration requires CEO and Full Staff."), 403
+
+    def private(payload):
+        response = jsonify(payload)
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
 
     @app.get("/api/staff/roles")
     def roles_list():
-        import payroll
-        import staff_role_permissions
-        with g["db"]() as con:
-            return jsonify({"roles": [{"key": k, "title": v[0], "does": v[1], "pay": payroll.ROLE_STIPEND.get(k, 0),
-                                      "watch": ROLE_PLAYBOOK[k][0], "action": ROLE_PLAYBOOK[k][1]} for k, v in ROLES.items()],
-                            "holders": holders(con), "mine": sorted(roles_of(con, pid())), "can_assign": may(con, pid(), "roles"),
-                            "permissions": staff_role_permissions.metadata(app.url_map)})
+        with closing(g["db"]()) as con, con:
+            con.execute("BEGIN")
+            roles = staff_roles.definitions(con)
+            assigned = holders(con)
+            can_assign = can_admin(con)
+            if not can_assign:
+                for holder in assigned:
+                    holder.pop("note")
+            return private({"roles": roles, "holders": assigned, "mine": sorted(roles_of(con, auth.current_id())),
+                            "can_assign": can_assign, "csrf_token": signer().dumps(csrf_scope()) if can_assign and session.get("pid") == auth.current_id() else None,
+                            "capabilities": capabilities.editor_catalogue(),
+                            "permissions": staff_role_permissions.metadata(app.url_map, roles)})
 
     @app.post("/api/staff/roles")
     def roles_change():
+        # Keep the existing JSON assignment API. JSON-only, same-origin browser requests
+        # preserve its existing client contract and cross-origin protections.
+        if (not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+                or request.headers.get("Origin", request.host_url.rstrip("/")) != request.host_url.rstrip("/")):
+            return jsonify(error="Use a same-origin JSON request."), 403
         b = request.get_json(silent=True)
-        b = b if isinstance(b, dict) else {}
         try:
-            with g["db"]() as con:
-                if not may(con, pid(), "roles"):
-                    return jsonify({"error": "Only the CEO can hand out roles."}), 403
+            with closing(g["db"]()) as con, con:
+                con.execute("BEGIN IMMEDIATE")
+                if not can_admin(con):
+                    return denied()
+                if not isinstance(b, dict) or b.keys() - {"pilot_id", "role", "note", "remove"}:
+                    raise ValueError("Unexpected assignment fields.")
+                if "remove" in b and not isinstance(b["remove"], bool):
+                    raise ValueError("Remove must be true or false.")
+                pid = staff_roles.text(b.get("pilot_id"), 50, "Pilot ID").upper()
+                role = staff_roles.text(b.get("role"), 80, "Role")
                 if b.get("remove"):
-                    unassign(con, str(b.get("pilot_id", "")).upper(), b.get("role"))
+                    unassign(con, pid, role, actor=auth.current_id())
                 else:
-                    assign(con, str(b.get("pilot_id", "")).upper(), b.get("role"), b.get("note", ""))
-                return jsonify({"holders": holders(con)})
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+                    note = staff_roles.text(b.get("note", ""), 500, "Assignment note")
+                    assign(con, pid, role, note, actor=auth.current_id())
+                return private({"holders": holders(con)})
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+
+    @app.post("/api/staff/roles/catalogue")
+    def roles_catalogue():
+        try:
+            token = signer().loads(request.headers.get("X-Role-CSRF", ""), max_age=3600)
+            if token != csrf_scope() or session.get("pid") != auth.current_id():
+                raise BadData("Invalid session")
+        except BadData:
+            return jsonify(error="Refresh Staff Roles and try again."), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error="Expected a role operation."), 400
+        try:
+            with closing(g["db"]()) as con, con:
+                con.execute("BEGIN" if body.get("preview") is True else "BEGIN IMMEDIATE")
+                if not can_admin(con):
+                    return denied()
+                return private(staff_roles.role_change(con, auth.current_id(), body))
+        except staff_roles.Conflict as error:
+            return jsonify(error=str(error)), 409
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+
+    @app.get("/api/staff/roles/access/<pid>")
+    def roles_access(pid):
+        with closing(g["db"]()) as con, con:
+            con.execute("BEGIN")
+            if not can_admin(con):
+                return denied()
+            pid = pid.upper()
+            pilot = con.execute("""SELECT id,name,staff,status,COALESCE(password_hash,'')<>'' AS has_password
+                FROM pilots WHERE id=?""", (pid,)).fetchone()
+            if not pilot:
+                return jsonify(error="Pilot not found."), 404
+            assigned = staff_roles.assignments(con, pid=pid)
+            sources = staff_roles.grant_sources(con, pid)
+            active = {r["role"] for r in assigned if r["status"] == "active"}
+            projection = None
+            proposed_key = request.args.get("role")
+            if proposed_key:
+                operation = request.args.get("operation")
+                proposed = next((role for role in staff_roles.definitions(con) if role["key"] == proposed_key), None)
+                held = next((role for role in assigned if role["role"] == proposed_key), None)
+                if operation == "assign" and proposed and proposed["status"] == "active":
+                    gains = set(proposed["grants"]) - sources.keys()
+                    losses, retained = set(), set(proposed["grants"]) & sources.keys()
+                    pay = proposed["stipend_cents"] if not held else 0
+                elif operation == "revoke" and held:
+                    losses = {cap for cap, roles in sources.items() if roles == [proposed_key]}
+                    gains, retained = set(), {cap for cap, roles in sources.items() if proposed_key in roles and len(roles) > 1}
+                    pay = -held["stipend_cents"] if held["status"] == "active" else 0
+                else:
+                    return jsonify(error="Choose a current assignment or an active role."), 400
+                projection = {"gained": sorted(gains), "lost": sorted(losses), "retained": sorted(retained),
+                              "pay_change_cents": pay, "protected_role": proposed_key if proposed_key in staff_roles.PROTECTED else None,
+                              "operation": operation, "blocked": operation == "revoke" and proposed_key == "ceo"
+                              and (staff_roles.is_last_administrator(con, pid)
+                                   or con.execute("SELECT COUNT(*) FROM roles WHERE role='ceo'").fetchone()[0] <= 1)}
+            return private({"pilot": {"id": pilot["id"], "name": pilot["name"]}, "projection": projection,
+                            "can_sign_in": bool(pilot["has_password"] and pilot["status"] not in ("Suspended", "Removed")),
+                            "assignments": assigned, "grants": sources,
+                            "pay_cents": sum(r["stipend_cents"] for r in assigned if r["status"] == "active"),
+                            "full_staff": bool(pilot["staff"]), "ceo": "ceo" in active,
+                            "role_admin": staff_roles.can_administer(con, pid),
+                            "observer": "staff_observer" in active and not pilot["staff"]})
+
+    @app.get("/api/staff/roles/audit")
+    def roles_audit():
+        with closing(g["db"]()) as con:
+            if not can_admin(con):
+                return denied()
+            before = request.args.get("before", type=int, default=2**63 - 1)
+            return private(staff_roles.history(con, min(before, 2**63 - 1)))
 
     @app.get("/api/staff/statements")
     def statement_list():

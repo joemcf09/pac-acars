@@ -1,0 +1,174 @@
+"""Reviewed Staff operations. Unlisted route/method pairs stay outside role delegation."""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Capability:
+    key: str
+    title: str
+    group: str
+    access: str
+    note: str
+    section: str
+    operations: frozenset
+    prerequisites: tuple = ()
+
+
+def capability(key, title, group, access, note, section, operations):
+    return Capability(key, title, group, access, note, section, frozenset(
+        (method, rule if rule.startswith("/") else "/api/staff/" + rule)
+        for method, rule in (line.split() for line in operations.strip().splitlines())
+    ))
+
+
+CATALOGUE = {cap.key: cap for cap in (
+    capability("company.accounts.view", "Shipper accounts and lanes", "Company", "View",
+               "View account standing and lane performance.", "commercial", """
+GET accounts
+GET lanes
+"""),
+    capability("company.complaints.manage", "Customer complaints", "Company", "Manage",
+               "Read and respond to complaints, including the existing goodwill options and their costs.", "commercial", """
+GET complaints
+POST complaints/<int:cid>
+"""),
+    capability("operations.events.manage", "Events", "Operations", "Manage",
+               "Read, publish, change and remove events. Group-flight setup is separate.", "operations", """
+GET events
+POST events
+DELETE events/<eid>
+"""),
+    capability("operations.exceptions.manage", "Exception desk", "Operations", "Manage",
+               "Inspect cases and record recovery decisions. PIREP acceptance and cargo confirmation remain separate.", "operations", """
+GET ops-exceptions
+POST ops-exceptions/<case_key>/decision
+"""),
+    capability("operations.hoppie.communicate", "Hoppie communications", "Operations", "Manage",
+               "View traffic and stations, send and review messages. Station policy, credentials and service changes require Full Staff.", "hoppie_comms", """
+GET hoppie/audit
+GET hoppie/stations
+POST hoppie/send
+POST hoppie/review
+"""),
+    capability("cargo.campaigns.manage", "Cargo campaigns", "Cargo", "Manage",
+               "View and manage campaigns. Loading the management view also advances ended campaigns.", "operations", """
+GET cargo-campaigns
+POST cargo-campaigns
+POST cargo-campaigns/<int:cid>
+"""),
+    capability("cargo.relief.manage", "Relief drafts", "Cargo", "Manage",
+               "Review relief drafts and take the actions allowed by the relief workflow.", "operations", """
+GET relief
+POST relief/<path:did>/<action>
+"""),
+    capability("cargo.featured.manage", "Featured shipments", "Cargo", "Manage",
+               "Read, publish and manage featured shipments.", "commercial", """
+GET featured-shipments
+POST featured-shipments
+POST featured-shipments/<int:fid>
+"""),
+    capability("fleet.types.manage", "Fleet types", "Fleet", "Manage",
+               "Manage types, retirement and heritage status. Aircraft purchases are separate.", "fleet", """
+GET fleet-types
+POST fleet-types
+POST fleet-types/<code>/retire
+POST fleet-types/<code>/heritage
+DELETE fleet-types/<code>
+"""),
+    capability("fleet.airframes.manage", "Airframes", "Fleet", "Manage",
+               "Manage and rename registrations. Booked aircraft and open AOG cases restrict deletion. Paid naming rights are separate.", "fleet", """
+GET airframes
+POST airframes
+POST airframes/<reg>/rename
+DELETE airframes/<reg>
+"""),
+    capability("fleet.maintenance.manage", "Maintenance", "Fleet", "Manage",
+               "Read write-up evidence and record rectification under existing maintenance rules.", "fleet", """
+GET maintenance/<int:iid>/context
+POST maintenance/<int:iid>
+"""),
+    capability("fleet.system_requests.view", "System flight requesters", "Fleet", "View",
+               "View the requester on a system flight. Wallet amounts are still private.", "", """
+GET /api/system-flights/<flight_id>
+"""),
+    capability("fleet.acquisition.recommend", "Aircraft acquisition recommendations", "Fleet", "Recommend",
+               "Browse offers and submit recommendations. Approval, purchases and leases require Full Staff and CEO.", "fleet", """
+GET fleet-catalog
+GET fleet-recs
+POST fleet-recs
+"""),
+    capability("media.notices.manage", "Announcements and NOTAMs", "Operations", "Manage",
+               "Read, publish and remove company notices, including existing Discord publication.", "notices", """
+GET news
+POST news
+DELETE news/<int:nid>
+"""),
+    capability("media.partner_photos.manage", "Partner photos", "Other scoped management", "Manage",
+               "Manage partner photos, including external browse and preview requests.", "creative", """
+GET partner-photos
+GET partner-photos/<key>/<ac>/browse
+GET partner-photos/preview
+POST partner-photos/<key>/<ac>
+"""),
+    capability("liveries.manage", "Livery library", "Other scoped management", "Manage",
+               "Publish and remove liveries. The ordinary library is already available to pilots.", "liveries", """
+POST liveries
+POST liveries/<lid>
+DELETE liveries/<lid>
+"""),
+    capability("academy.manage", "Academy content", "Other scoped management", "Manage",
+               "Publish training and attachments. Checkride and rating decisions are separate.", "academy", """
+GET academy
+GET academy/attachments/<int:attachment_id>
+POST academy
+POST academy/<int:item_id>/attachments
+POST academy/<int:item_id>/file
+DELETE academy/<int:item_id>
+DELETE academy/attachments/<int:attachment_id>
+"""),
+)}
+
+OPERATIONS = {operation: key for key, cap in CATALOGUE.items() for operation in cap.operations}
+
+# Migration v1 is explicit. Adding a capability to the catalogue must never seed it into a restored v1 database.
+DEFAULT_GRANTS_V1 = {
+    "academy_director": ("academy.manage",),
+    "commercial": ("company.accounts.view", "company.complaints.manage", "cargo.featured.manage"),
+    "creative": ("media.partner_photos.manage", "media.notices.manage"),
+    "dir_ops": ("operations.events.manage", "operations.exceptions.manage", "cargo.campaigns.manage",
+                "cargo.relief.manage", "media.notices.manage"),
+    "dispatcher": ("operations.hoppie.communicate",),
+    "fleet_mgr": ("fleet.types.manage", "fleet.airframes.manage", "fleet.maintenance.manage", "fleet.acquisition.recommend",
+                  "fleet.system_requests.view"),
+    "livery_mgr": ("liveries.manage",),
+}
+
+RESTRICTED = (
+    ("Company", "Role administration", "Manage", "Requires CEO and Full Staff on the same active account."),
+    ("Company", "Fleet acquisition approval", "Approve", "Requires CEO and Full Staff. Approval places the order."),
+    ("Company", "Fleet purchases and leases", "Execute", "Requires CEO and Full Staff to commit company funds."),
+    ("Company", "Financial adjustments", "Execute", "Retain their existing Full Staff and workflow checks."),
+    ("Pilots", "Pilot account changes and Full Staff", "Manage", "Full Staff is an account flag. Roles cannot set it."),
+    ("Pilots", "PIREP approval and checkrides", "Approve", "Existing administrative checks apply. There is no scoped grant."),
+    ("Operations", "Dispatch and flight intervention", "Execute", "Existing Full Staff checks apply."),
+    ("Operations", "Staff Observer access", "View", "Protected role with an explicit read allowlist and sensitive data projections."),
+    ("Settings", "Backups and restore", "Execute", "Full Staff only."),
+    ("Settings", "Server settings, integration credentials and API keys", "Manage", "Existing administrative checks apply."),
+)
+
+
+def sections(grants):
+    visible = {CATALOGUE[key].section for key in grants if key in CATALOGUE and CATALOGUE[key].section}
+    # A notice-only role needs a desk. Existing Creative and Operations roles
+    # already have one and keep their original navigation.
+    if "notices" in visible and not visible.intersection({"creative", "operations"}):
+        visible.add("operations")
+    return sorted(visible)
+
+
+def editor_catalogue():
+    rows = [{"key": cap.key, "title": cap.title, "group": cap.group, "access": cap.access,
+             "note": cap.note, "delegable": True, "prerequisites": cap.prerequisites,
+             "operations": sorted(cap.operations)} for cap in CATALOGUE.values()]
+    return rows + [{"title": title, "group": group, "access": access, "note": note, "delegable": False}
+                   for group, title, access, note in RESTRICTED]

@@ -55,14 +55,14 @@ def init(app, bootstrap_stamp=None, *, principal=None):
         key = (request.path, request.query_string, pid, staff)
         if request.path == BOOTSTRAP and bootstrap_stamp:
             # Bootstrap includes current role-derived navigation. Include the
-            # role set so revocation cannot reuse an earlier cached response.
+            # role revisions so revocation cannot reuse an earlier cached response.
             from contextlib import closing
             import auth, company
             try:
                 roles = ()
                 if pid:
                     with closing(auth.C["db"]()) as con:
-                        roles = tuple(sorted(company.roles_of(con, pid)))
+                        roles = company.role_stamp(con, pid)
             except Exception:
                 return None
             key += (bootstrap_stamp(pid), roles)

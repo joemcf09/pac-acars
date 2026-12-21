@@ -1,6 +1,4 @@
-"""Scoped staff access (company.SCOPE): the path->capability mapping, default-deny for everything
-unmapped, and may_path for a scoped role-holder vs a plain pilot. This is the security core of the
-roles access engine: a scoped role must reach ONLY its own section and never the sensitive feeds."""
+"""Reviewed routes and methods, default-deny boundaries and legacy navigation sections."""
 import os
 import sqlite3
 import sys
@@ -10,124 +8,96 @@ import company
 
 con = sqlite3.connect(":memory:")
 con.execute("CREATE TABLE pilots (id TEXT PRIMARY KEY, name TEXT, staff INT)")
-for pid, name, staff in [("PAC0001", "Joseph", 1), ("PAC0014", "Alan", 0), ("PAC0002", "Jose", 0), ("PAC0003", "Mara", 0), ("PAC0004", "Devi", 0), ("PAC0005", "Finn", 0), ("PAC0006", "Omar", 0), ("PAC0007", "Ari", 0)]:
-    con.execute("INSERT INTO pilots VALUES (?,?,?)", (pid, name, staff))
-company.migrate(con)                       # seeds the owner's ceo role
-company.assign(con, "PAC0014", "livery_mgr", "")   # Alan: Livery Manager, not a full admin
-company.assign(con, "PAC0003", "creative", "")     # Mara: Creative / Media Director, not a full admin
-company.assign(con, "PAC0004", "commercial", "")   # Devi: Commercial Director, not a full admin
-company.assign(con, "PAC0005", "fleet_mgr", "")    # Finn: Fleet & Maintenance Manager, not a full admin
-company.assign(con, "PAC0006", "dir_ops", "")      # Omar: Director of Operations, not a full admin
-company.assign(con, "PAC0007", "academy_director", "")
+profiles = {
+    "PAC0001": ("ceo", []),
+    "PAC0014": ("livery_mgr", ["liveries"]),
+    "PAC0002": (None, []),
+    "PAC0003": ("creative", ["creative", "notices"]),
+    "PAC0004": ("commercial", ["commercial"]),
+    "PAC0005": ("fleet_mgr", ["fleet"]),
+    "PAC0006": ("dir_ops", ["notices", "operations"]),
+    "PAC0007": ("academy_director", ["academy"]),
+    "PAC0008": ("dispatcher", ["hoppie_comms"]),
+}
+for pid in profiles:
+    con.execute("INSERT INTO pilots VALUES (?,?,?)", (pid, pid, pid == "PAC0001"))
+company.migrate(con)
+for pid, (role, _) in profiles.items():
+    if role and pid != "PAC0001":
+        company.assign(con, pid, role)
 con.commit()
 
-fails = []
-def check(name, ok, got=None):
-    print(("PASS" if ok else "FAIL") + ": " + name + ("" if ok else f"  [{got!r}]"))
-    if not ok:
-        fails.append(name)
+operations = (
+    ("POST", "/api/staff/liveries", "liveries.manage", {"PAC0014"}),
+    ("POST", "/api/staff/liveries/<lid>", "liveries.manage", {"PAC0014"}),
+    ("DELETE", "/api/staff/liveries/<lid>", "liveries.manage", {"PAC0014"}),
+    ("POST", "/api/staff/academy/<int:item_id>/file", "academy.manage", {"PAC0007"}),
+    ("GET", "/api/staff/academy", "academy.manage", {"PAC0007"}),
+    ("GET", "/api/staff/partner-photos", "media.partner_photos.manage", {"PAC0003"}),
+    ("GET", "/api/staff/partner-photos/<key>/<ac>/browse", "media.partner_photos.manage", {"PAC0003"}),
+    ("POST", "/api/staff/partner-photos/<key>/<ac>", "media.partner_photos.manage", {"PAC0003"}),
+    ("GET", "/api/staff/news", "media.notices.manage", {"PAC0003", "PAC0006"}),
+    ("POST", "/api/staff/news", "media.notices.manage", {"PAC0003", "PAC0006"}),
+    ("DELETE", "/api/staff/news/<int:nid>", "media.notices.manage", {"PAC0003", "PAC0006"}),
+    ("GET", "/api/staff/complaints", "company.complaints.manage", {"PAC0004"}),
+    ("POST", "/api/staff/complaints/<int:cid>", "company.complaints.manage", {"PAC0004"}),
+    ("GET", "/api/staff/accounts", "company.accounts.view", {"PAC0004"}),
+    ("GET", "/api/staff/lanes", "company.accounts.view", {"PAC0004"}),
+    ("GET", "/api/staff/featured-shipments", "cargo.featured.manage", {"PAC0004"}),
+    ("POST", "/api/staff/featured-shipments/<int:fid>", "cargo.featured.manage", {"PAC0004"}),
+    ("GET", "/api/staff/fleet-types", "fleet.types.manage", {"PAC0005"}),
+    ("GET", "/api/staff/airframes", "fleet.airframes.manage", {"PAC0005"}),
+    ("POST", "/api/staff/maintenance/<int:iid>", "fleet.maintenance.manage", {"PAC0005"}),
+    ("GET", "/api/staff/maintenance/<int:iid>/context", "fleet.maintenance.manage", {"PAC0005"}),
+    ("GET", "/api/staff/fleet-recs", "fleet.acquisition.recommend", {"PAC0005"}),
+    ("GET", "/api/staff/fleet-catalog", "fleet.acquisition.recommend", {"PAC0005"}),
+    ("GET", "/api/staff/cargo-campaigns", "cargo.campaigns.manage", {"PAC0006"}),
+    ("GET", "/api/staff/events", "operations.events.manage", {"PAC0006"}),
+    ("POST", "/api/staff/relief/<path:did>/<action>", "cargo.relief.manage", {"PAC0006"}),
+    ("GET", "/api/staff/hoppie/audit", "operations.hoppie.communicate", {"PAC0008"}),
+    ("POST", "/api/staff/hoppie/send", "operations.hoppie.communicate", {"PAC0008"}),
+)
+for method, rule, capability, allowed in operations:
+    assert company.capability_for(rule, method) == capability, (method, rule)
+    actual = {pid for pid in profiles if company.may_path(con, pid, rule, method)}
+    assert actual == allowed, (method, rule, actual, allowed)
+print("  ok  independent methods and reviewed routes for each default functional role")
 
-# --- path -> capability ------------------------------------------------------
-check("liveries path is scoped", company.capability_for("/api/staff/liveries") == "liveries")
-check("liveries sub-path is scoped", company.capability_for("/api/staff/liveries/ab12cd") == "liveries")
-check("no false prefix match (liveriesX)", company.capability_for("/api/staff/liveriesX") is None,
-      company.capability_for("/api/staff/liveriesX"))
+protected = (
+    ("POST", "/api/staff/liveriesX"),
+    ("GET", "/api/staff/liveries/<lid>"),
+    ("POST", "/api/staff/liveries/internal"),
+    ("GET", "/api/staff/overview"),
+    ("GET", "/api/staff/roster"),
+    ("POST", "/api/staff/roster/<pid>"),
+    ("POST", "/api/staff/wallet/<pid>"),
+    ("DELETE", "/api/staff/pilots/<pid>"),
+    ("GET", "/api/staff/ceo"),
+    ("POST", "/api/staff/ceo/letter"),
+    ("GET", "/api/staff/backup/download"),
+    ("GET", "/api/staff/backups"),
+    ("GET", "/api/staff/mail"),
+    ("GET", "/api/staff/discord"),
+    ("GET", "/api/staff/hoppie"),
+    ("POST", "/api/staff/hoppie/stations"),
+    ("POST", "/api/staff/roles"),
+    ("POST", "/api/staff/roles/catalogue"),
+    ("GET", "/api/staff/roles/audit"),
+    ("POST", "/api/staff/site"),
+    ("GET", "/api/staff/market"),
+    ("POST", "/api/staff/market/order"),
+    ("POST", "/api/staff/market/rec/<int:rid>"),
+    ("GET", "/api/staff/statements"),
+    ("GET", "/api/pilot/me"),
+)
+for method, rule in protected:
+    assert company.capability_for(rule, method) is None, (method, rule)
+    assert not any(company.may_path(con, pid, rule, method) for pid in profiles), (method, rule)
+print("  ok  restricted endpoints, unreviewed route variants and mismatched methods stay outside role grants")
 
-# default-deny: every sensitive endpoint must be unmapped (full-admin only)
-SENSITIVE = ["/api/staff/overview", "/api/staff/roster", "/api/staff/roster/PAC0002",
-             "/api/staff/wallet/PAC0002", "/api/staff/pilots/PAC0002", "/api/staff/ceo",
-             "/api/staff/ceo/letter", "/api/staff/backup/download", "/api/staff/backups",
-             "/api/staff/mail", "/api/staff/discord", "/api/staff/hoppie", "/api/staff/roles",
-             "/api/staff/site", "/api/staff/market", "/api/staff/statements"]
-for p in SENSITIVE:
-    check("default-deny (unmapped): " + p, company.capability_for(p) is None, company.capability_for(p))
-
-# a non-staff path is never a capability path
-check("non-staff path -> None", company.capability_for("/api/pilot/me") is None)
-
-# --- caps_of -----------------------------------------------------------------
-check("Alan's caps = [liveries]", company.caps_of(con, "PAC0014") == ["liveries"], company.caps_of(con, "PAC0014"))
-check("plain pilot has no caps", company.caps_of(con, "PAC0002") == [], company.caps_of(con, "PAC0002"))
-check("owner/ceo has no scoped caps (full admin instead)", company.caps_of(con, "PAC0001") == [],
-      company.caps_of(con, "PAC0001"))
-
-# --- may_path: the gate's decision for a non-admin -------------------------
-check("Alan MAY /api/staff/liveries", company.may_path(con, "PAC0014", "/api/staff/liveries") is True)
-check("Alan MAY /api/staff/liveries/<id>", company.may_path(con, "PAC0014", "/api/staff/liveries/x9") is True)
-check("Alan may NOT /api/staff/overview", company.may_path(con, "PAC0014", "/api/staff/overview") is False)
-check("Alan may NOT /api/staff/roster", company.may_path(con, "PAC0014", "/api/staff/roster") is False)
-check("Alan may NOT /api/staff/wallet/<pid>", company.may_path(con, "PAC0014", "/api/staff/wallet/PAC0002") is False)
-check("Alan may NOT /api/staff/pilots/<pid>", company.may_path(con, "PAC0014", "/api/staff/pilots/PAC0002") is False)
-check("Alan may NOT /api/staff/roles", company.may_path(con, "PAC0014", "/api/staff/roles") is False)
-check("plain pilot may NOT /api/staff/liveries", company.may_path(con, "PAC0002", "/api/staff/liveries") is False)
-check("Academy path is scoped", company.capability_for("/api/staff/academy/3/file") == "academy")
-check("Academy Director can edit Academy", company.may_path(con, "PAC0007", "/api/staff/academy/3/file") is True)
-check("Academy Director cannot access staff roster", company.may_path(con, "PAC0007", "/api/staff/roster") is False)
-check("ordinary pilot cannot edit Academy", company.may_path(con, "PAC0002", "/api/staff/academy") is False)
-
-# --- Creative / Media: a second scoped role, kept separate from Livery -------
-check("partner-photos path is scoped to creative", company.capability_for("/api/staff/partner-photos") == "creative")
-check("partner-photos sub-path (browse) scoped", company.capability_for("/api/staff/partner-photos/FX/B77F/browse") == "creative")
-check("news path is scoped to notices", company.capability_for("/api/staff/news") == "notices")
-check("news sub-path (delete one) scoped", company.capability_for("/api/staff/news/42") == "notices")
-check("Mara's caps = [creative, notices]", company.caps_of(con, "PAC0003") == ["creative", "notices"], company.caps_of(con, "PAC0003"))
-check("Mara MAY /api/staff/partner-photos", company.may_path(con, "PAC0003", "/api/staff/partner-photos") is True)
-check("Mara MAY partner-photos sub-path", company.may_path(con, "PAC0003", "/api/staff/partner-photos/FX/B77F") is True)
-check("Mara MAY /api/staff/news (announcements/NOTAMs)", company.may_path(con, "PAC0003", "/api/staff/news") is True)
-check("Mara MAY /api/staff/news/<id>", company.may_path(con, "PAC0003", "/api/staff/news/7") is True)
-check("Alan (livery) may NOT /api/staff/news", company.may_path(con, "PAC0014", "/api/staff/news") is False)
-check("Mara may NOT /api/staff/liveries (other role's section)", company.may_path(con, "PAC0003", "/api/staff/liveries") is False)
-check("Mara may NOT /api/staff/overview", company.may_path(con, "PAC0003", "/api/staff/overview") is False)
-check("Alan (livery) may NOT /api/staff/partner-photos", company.may_path(con, "PAC0014", "/api/staff/partner-photos") is False)
-
-# --- Commercial: complaints (with shipper standing) --------------------------
-for p in ("complaints", "accounts", "lanes", "featured-shipments"):
-    check(f"{p} path is scoped to commercial", company.capability_for("/api/staff/" + p) == "commercial",
-          company.capability_for("/api/staff/" + p))
-check("complaints answer sub-path scoped", company.capability_for("/api/staff/complaints/12") == "commercial")
-check("featured-shipments action sub-path scoped", company.capability_for("/api/staff/featured-shipments/3") == "commercial")
-check("Devi's caps = [commercial]", company.caps_of(con, "PAC0004") == ["commercial"], company.caps_of(con, "PAC0004"))
-check("Devi MAY /api/staff/complaints", company.may_path(con, "PAC0004", "/api/staff/complaints") is True)
-check("Devi MAY /api/staff/accounts", company.may_path(con, "PAC0004", "/api/staff/accounts") is True)
-check("Devi MAY /api/staff/lanes", company.may_path(con, "PAC0004", "/api/staff/lanes") is True)
-check("Devi MAY /api/staff/featured-shipments/<id>", company.may_path(con, "PAC0004", "/api/staff/featured-shipments/3") is True)
-check("Devi may NOT /api/staff/market (fleet money, unmapped)", company.may_path(con, "PAC0004", "/api/staff/market") is False)
-check("Devi may NOT /api/staff/overview", company.may_path(con, "PAC0004", "/api/staff/overview") is False)
-check("Mara (creative) may NOT /api/staff/complaints", company.may_path(con, "PAC0003", "/api/staff/complaints") is False)
-
-# --- Fleet & Maintenance: fleet management, but NOT the money-spending market --
-for p in ("fleet-types", "airframes", "maintenance"):
-    check(f"{p} path is scoped to fleet", company.capability_for("/api/staff/" + p) == "fleet",
-          company.capability_for("/api/staff/" + p))
-check("Finn's caps = [fleet]", company.caps_of(con, "PAC0005") == ["fleet"], company.caps_of(con, "PAC0005"))
-check("Finn MAY /api/staff/fleet-types", company.may_path(con, "PAC0005", "/api/staff/fleet-types") is True)
-check("Finn MAY /api/staff/airframes", company.may_path(con, "PAC0005", "/api/staff/airframes") is True)
-check("Finn MAY /api/staff/maintenance/<id>", company.may_path(con, "PAC0005", "/api/staff/maintenance/5") is True)
-check("Fleet Manager may read one write-up's flight context", company.may_path(con, "PAC0005", "/api/staff/maintenance/5/context") is True)
-check("plain pilot may not read Fleet flight context", company.may_path(con, "PAC0002", "/api/staff/maintenance/5/context") is False)
-check("Finn MAY /api/staff/fleet-recs (recommend)", company.may_path(con, "PAC0005", "/api/staff/fleet-recs") is True)
-check("Finn MAY /api/staff/fleet-catalog (browse, no cash)", company.may_path(con, "PAC0005", "/api/staff/fleet-catalog") is True)
-check("Finn may NOT /api/staff/market (money, admin-only)", company.may_path(con, "PAC0005", "/api/staff/market") is False)
-check("Finn may NOT /api/staff/market/order", company.may_path(con, "PAC0005", "/api/staff/market/order") is False)
-check("Finn may NOT /api/staff/market/rec/<id> (approval, admin-only)", company.may_path(con, "PAC0005", "/api/staff/market/rec/3") is False)
-check("Finn may NOT /api/staff/overview", company.may_path(con, "PAC0005", "/api/staff/overview") is False)
-check("Devi (commercial) may NOT /api/staff/fleet-types", company.may_path(con, "PAC0004", "/api/staff/fleet-types") is False)
-
-# --- Operations: events, campaigns, relief ----------------------------------
-for p in ("cargo-campaigns", "events", "relief"):
-    check(f"{p} path is scoped to operations", company.capability_for("/api/staff/" + p) == "operations",
-          company.capability_for("/api/staff/" + p))
-check("Omar's caps = [notices, operations]", company.caps_of(con, "PAC0006") == ["notices", "operations"], company.caps_of(con, "PAC0006"))
-check("Omar MAY publish company notices", company.may_path(con, "PAC0006", "/api/staff/news") is True)
-check("Omar MAY manage posted company notices", company.may_path(con, "PAC0006", "/api/staff/news/7") is True)
-check("Omar may NOT manage partner photos", company.may_path(con, "PAC0006", "/api/staff/partner-photos") is False)
-check("Finn (fleet only) may NOT publish notices", company.may_path(con, "PAC0005", "/api/staff/news") is False)
-check("Omar MAY /api/staff/events", company.may_path(con, "PAC0006", "/api/staff/events") is True)
-check("Omar MAY /api/staff/cargo-campaigns", company.may_path(con, "PAC0006", "/api/staff/cargo-campaigns") is True)
-check("Omar MAY /api/staff/relief/<id>/post", company.may_path(con, "PAC0006", "/api/staff/relief/x/post") is True)
-check("Omar may NOT /api/staff/overview", company.may_path(con, "PAC0006", "/api/staff/overview") is False)
-check("Omar may NOT /api/staff/fleet-types", company.may_path(con, "PAC0006", "/api/staff/fleet-types") is False)
-check("Finn (fleet) may NOT /api/staff/events", company.may_path(con, "PAC0005", "/api/staff/events") is False)
-
-print("\n" + ("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}"))
-sys.exit(1 if fails else 0)
+for pid, (_, caps) in profiles.items():
+    assert company.caps_of(con, pid) == caps, (pid, caps)
+assert not company.may(con, "PAC0005", "fleet_market")
+assert company.may(con, "PAC0005", "fleet_recs")
+assert not company.may(con, "PAC0002", "roles")
+print("  ok  compatibility navigation and separate handler authority")

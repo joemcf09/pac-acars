@@ -219,7 +219,7 @@ def register(app,context):
         if p.get('staff'):return p,None
         try:
             with closing(db()) as con:
-                if cap in company.caps_of(con,p['id']):return p,None
+                if cap in company.grants_of(con,p['id']):return p,None
                 if (company.is_observer(con, p['id']) and
                         observer_access.observer_read_allowed(request.url_rule.rule, request.method)):
                     return p,None
@@ -250,7 +250,7 @@ def register(app,context):
 
     @app.route('/api/staff/cargo-campaigns',methods=['GET','POST'])
     def staff_cargo_campaigns():
-        p,error=staff_or('operations')
+        p,error=staff_or('cargo.campaigns.manage')
         if error is not None:return error
         if request.method=='GET':
             # Advancing campaign state is an airline action, so an observer
@@ -258,7 +258,7 @@ def register(app,context):
             # its existing lifecycle behavior.
             import auth, company
             with closing(db()) as con:
-                can_manage = auth.is_staff() or 'operations' in company.caps_of(con, p['id'])
+                can_manage = auth.is_staff() or 'cargo.campaigns.manage' in company.grants_of(con, p['id'])
             if can_manage: close_ended()
             with closing(db()) as con:data=campaigns(con,p['id'],True)
             return reply({'campaigns':data})
@@ -276,7 +276,7 @@ def register(app,context):
 
     @app.post('/api/staff/cargo-campaigns/<int:cid>')
     def campaign_action(cid):
-        p,error=staff_or('operations')
+        p,error=staff_or('cargo.campaigns.manage')
         if error is not None:return error
         b=request.get_json(silent=True)
         action=b.get('action') if isinstance(b,dict) else None

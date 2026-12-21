@@ -21,8 +21,17 @@ async function loadPilotBriefing() {
     root.querySelector('[data-brief-refresh]').onclick = loadPilotBriefing;
     if (d.staff_playbook?.length) {
       const duties = document.createElement('section'); duties.className = 'brief-card staff-duty-card';
-      const desks = { ceo: ['staff', 'Open Staff'], dir_ops: ['operations', 'Open Ops desk'], fleet_mgr: ['fleetmgr', 'Open Maintenance'], commercial: ['commercial', 'Open Commercial'], creative: ['creative', 'Open Media & comms'], livery_mgr: ['liverylib', 'Open Livery library'], academy_director: ['academy', 'Open Academy'] };
-      duties.innerHTML = `<div class="kicker">Your staff responsibilities</div><h3>What to watch and what to do</h3><div class="staff-duty-grid">${d.staff_playbook.map(r => `<div><h4>${esc(r.title)}</h4><p><b>Watch:</b> ${esc(r.watch)}</p><p><b>Action:</b> ${esc(r.action)}</p>${desks[r.role] ? `<button class="btn ghost small" type="button" data-brief-view="${desks[r.role][0]}">${desks[r.role][1]} →</button>` : ''}</div>`).join('')}</div><p class="brief-note">Crew Mail carries direct staff alerts. Check the relevant desk for live details before acting; ask the CEO when the case falls outside your role.</p>`;
+      const desks = {operations: ['operations', 'Open Ops desk'], fleet: ['fleetmgr', 'Open Fleet & maintenance'],
+        commercial: ['commercial', 'Open Commercial'], creative: ['creative', 'Open Media & comms'],
+        liveries: ['liverylib', 'Open Livery library'], academy: ['academy', 'Open Academy'], hoppie_comms: ['hoppie', 'Open Hoppie']};
+      const links = r => r.role === "ceo" || r.role === "staff_observer"
+        ? ((S.me?.staff || S.me?.staff_observer) ? [['staff', 'Open Staff']] : [])
+        : r.sections.filter(section => desks[section]).map(section => desks[section]);
+      duties.innerHTML = `<div class="kicker">Your staff responsibilities</div><h3>What to watch and what to do</h3>
+        <div class="staff-duty-grid">${d.staff_playbook.map(r => `<div><h4>${esc(r.title)}</h4><p>${esc(r.description)}</p>
+          ${r.watch ? `<p><b>Watch</b> ${esc(r.watch)}</p>` : ""}${r.action ? `<p><b>Action</b> ${esc(r.action)}</p>` : ""}
+          ${links(r).map(([view, label]) => `<button class="btn ghost small" type="button" data-brief-view="${view}">${label} →</button>`).join("")}</div>`).join("")}</div>
+        <p class="brief-note">Crew Mail carries direct staff alerts. Check the relevant desk for live details before acting; ask the CEO when the case falls outside your role.</p>`;
       root.querySelector('.brief-overview').after(duties);
     }
     const now=document.createElement('section');now.className='brief-card now-card';root.querySelector('.brief-overview').after(now);loadHappeningNow(now,d);const crewPanel=document.createElement('section');crewPanel.className='brief-card';now.after(crewPanel);loadDashboardCrew(crewPanel);

@@ -115,7 +115,7 @@ def detail_record(row):
     return flight
 
 
-def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None):
+def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None, ownership=None):
     """Estimate a zero-payload flight with PAC's existing performance and cost model."""
     import economics
 
@@ -125,10 +125,14 @@ def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None
     airborne_min = block_min - economics.PLANNED_BLOCK_ALLOWANCE_MIN
     modeled_nm = distance_nm * economics.PLANNED_ROUTE_FACTOR
     fuel_lbs = economics.planned_fuel(airframe_type, block_min)
-    lines = economics.cost_lines(code, airframe_type, distance_nm, block_min, fuel_lbs, 0, fuel_price)
+    lines = economics.cost_lines(code, airframe_type, distance_nm, block_min, fuel_lbs, 0, fuel_price, ownership=ownership)
     costs = {k: round(v * multiplier) for k, v in lines.items()}
     inputs = {k: airframe_type.get(k) for k in ("cruise_ktas", "fuel_burn_pph", "range_nm", "min_rwy_ft", "mtow_lbs",
                                                "maint_per_bh", "ownership_per_bh", "max_payload_lbs", "division")}
+    if ownership is not None:
+        inputs.update(ownership=ownership, cost_policy_version=1)
+        if "crew_per_bh" in airframe_type:
+            inputs["crew_per_bh"] = airframe_type["crew_per_bh"]
     if fuel:
         inputs["fuel_pricing"] = fuel
     inputs.update(fuel_usd_per_gal=fuel_price, cost_multiplier=multiplier,

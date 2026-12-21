@@ -105,17 +105,22 @@ def _session_pilot(pid, con=None):
 
 
 def public_pilot(r):
-    caps = []
-    observer = False
+    import staff_capabilities
+
+    grants = []
+    observer = ceo = False
     try:
         import company
-        with C["db"]() as con:
-            caps = company.caps_of(con, r["id"])
+        with closing(C["db"]()) as con, con:
+            con.execute("BEGIN")
+            grants = company.grants_of(con, r["id"])
             observer = company.is_observer(con, r["id"])
+            ceo = "ceo" in company.roles_of(con, r["id"])
     except Exception:
-        caps = []
-    return {"id": r["id"], "name": r["name"], "staff": bool(r.get("staff")), "staff_observer": observer,
-            "status": r.get("status"), "staff_caps": caps}
+        grants = []
+        observer = ceo = False
+    return {"id": r["id"], "name": r["name"], "staff": bool(r.get("staff")), "staff_observer": observer, "staff_ceo": ceo,
+            "status": r.get("status"), "staff_caps": staff_capabilities.sections(grants), "staff_grants": grants}
 
 
 def active_pilot(pilot):
@@ -166,7 +171,7 @@ def may_staff_path(con, pilot, path, method):
     import company
     import observer_access
 
-    return (bool(pilot["staff"]) or company.may_path(con, pilot["id"], path, method)
+    return (bool(pilot["staff"]) or company.may_path(con, pilot["id"], request.url_rule.rule if request.url_rule else path, method)
             or (session.get("pid") == pilot["id"] and company.is_observer(con, pilot["id"])
                 and observer_access.observer_read_allowed(request.url_rule.rule if request.url_rule else "", method)))
 
@@ -199,7 +204,7 @@ def gatekeeper():
         if not p.get("staff"):
             # Full admins fall through above. A role-holder may still reach the
             # narrow, non-sensitive /api/staff/ sections their roles are scoped
-            # to (company.SCOPE); everything else is 403 (default-deny).
+            # to in the capability catalogue. Everything else defaults to 403.
             if staff_path:
                 try:
                     with closing(C["db"]()) as con, con:
@@ -246,9 +251,13 @@ def _too_many(key):
 def me():
     p = current()
     b = None if p else _badge_pilot()[0]
-    return jsonify({"signed_in": bool(p), "pilot": public_pilot(p) if p else None, "setup_needed": setup_needed(),
-                    "badge_every_visit": bool(b and b.get("every_visit")),
-                    "founder_id": founder_id() if setup_needed() else None})
+    setup = setup_needed()
+    response = jsonify({"signed_in": bool(p), "pilot": public_pilot(p) if p else None, "setup_needed": setup,
+                        "badge_every_visit": bool(b and b.get("every_visit")),
+                        "founder_id": founder_id() if setup else None})
+    response.cache_control.private = True
+    response.cache_control.no_store = True
+    return response
 
 
 @bp.post("/api/auth/setup")

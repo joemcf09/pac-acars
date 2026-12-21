@@ -1,11 +1,12 @@
 """Informational Staff permission catalogue. Never used to authorize requests.
 
 The group labels and handler-level qualifications are editorial; route access
-comes from company.SCOPE/CAN, the registered routes and observer_access.
+comes from reviewed capability operations, persisted grants and observer_access.
 Columns represent one role in isolation, or the staff flag without a role.
 """
 import company
 import observer_access as observer
+from staff_capabilities import CATALOGUE
 
 # Group first path segments by the actual Staff navigation and scoped desks.
 # A route that does not match a group is surfaced in Other rather than omitted.
@@ -56,36 +57,34 @@ GROUPS = (
     )),
 )
 
-# Extra checks inside handlers, after the generic gate. The CEO is included
-# by company.may even when not explicitly listed in CAN.
+# Extra checks inside handlers, after the generic gate.
 HANDLER_CHECK = {"ceo": "ceo_desk", "growth": "ceo_desk", "market": "fleet_market",
-                 "complaints": "complaints", "accounts": "complaints", "lanes": "complaints",
+                 "complaints": "complaints", "accounts": "accounts", "lanes": "accounts",
                  "fleet-recs": "fleet_recs", "fleet-catalog": "fleet_recs"}
 
 
 def _head(rule):
-    return rule.split("/", 4)[3]
+    return rule.removeprefix("/api/staff/").split("/", 1)[0]
 
 
-def _access(routes, role):
+def _access(routes, role, grants):
     """Summarize the existing gates, not the permissions of a particular pilot."""
     allowed = []
     conditional = False
     for method, rule in routes:
         head = _head(rule)
         check = HANDLER_CHECK.get(head)
-        if head == "roles" and method != "GET":
+        if head == "roles" and (method != "GET" or rule != "/api/staff/roles"):
             check = "roles"
         cap = company.capability_for(rule, method)
-        scoped = bool(cap and role in company.SCOPE[cap]["roles"])
-        handler_roles = company.CAN.get(check, set()) | {"ceo"} if check else set()
+        scoped = cap in grants
         if role == "staff_observer":
             grant = observer.observer_read_allowed(rule, method)
         elif role == "full_staff":
             grant = not check
             conditional |= bool(check)
         else:
-            grant = scoped and (not check or role in handler_roles)
+            grant = scoped and (not check or role == "ceo" or company.HANDLER_GRANTS.get(check) in grants)
             # CEO and Full Staff are independent. A CEO title alone cannot
             # enter the Staff panel or pass an unscoped route's gate.
             conditional |= bool(check and role == "ceo" and not scoped)
@@ -101,8 +100,15 @@ def _access(routes, role):
                            for m, r in allowed) else "read"
 
 
-def metadata(url_map):
-    roles = list(company.ROLES) + ["full_staff"]
+def metadata(url_map, definitions):
+    by_role = {r["key"]: r for r in definitions}
+    roles = [*by_role, "full_staff"]
+    grants = {r["key"]: set(r["grants"]) for r in definitions if r["status"] == "active"}
+
+    def row_for(title, note, matches):
+        return {"title": title, "note": note,
+                "access": {role: _access(matches, role, grants.get(role, ())) for role in roles}}
+
     routes = {(m, r.rule) for r in url_map.iter_rules() if r.rule.startswith("/api/staff/")
               for m in r.methods - {"HEAD", "OPTIONS"}}
     assigned = set()
@@ -119,13 +125,21 @@ def metadata(url_map):
             # Reuse its classification for those views, not for their writes.
             if any(h in heads.split() for h in ("reviews", "site")):
                 matches |= {pair for pair in routes if pair == ("GET", "/api/staff/overview")}
-            rows.append({"title": title, "note": note,
-                         "access": {role: _access(matches, role) for role in roles}})
+            rows.append(row_for(title, note, matches))
         groups.append({"title": group, "rows": rows})
     for head in sorted({_head(rule) for _, rule in routes - assigned}):
         matches = {pair for pair in routes - assigned if _head(pair[1]) == head}
-        groups[-1]["rows"].append({"title": head.replace("-", " ").capitalize(),
-                                  "note": "Subject to existing route and feature checks.",
-                                  "access": {role: _access(matches, role) for role in roles}})
-    return {"groups": groups, "columns": [{"key": key, "title": company.ROLES[key][0] if key in company.ROLES
-                                             else "Full Staff (no role)"} for key in roles]}
+        groups[-1]["rows"].append(row_for(head.replace("-", " ").capitalize(),
+                                             "Subject to existing route and feature checks.", matches))
+    by_group = {g["title"]: g["rows"] for g in groups}
+    for cap in CATALOGUE.values():
+        if not any(row["title"] == cap.title for row in by_group[cap.group]):
+            by_group[cap.group].append(row_for(cap.title, f"{cap.access}. {cap.note}", cap.operations))
+    market_approval = {(m, r) for m, r in routes if r.startswith("/api/staff/market/rec/")}
+    market_execution = {(m, r) for m, r in routes if _head(r) == "market" and m != "GET"} - market_approval
+    for title, operations in (("Fleet acquisition approval", market_approval), ("Fleet purchase and lease execution", market_execution)):
+        if operations:
+            by_group["Fleet"].append(row_for(title, "Reserved to CEO with Full Staff.", operations))
+    return {"groups": groups, "columns": [{"key": key, "title": by_role[key]["title"],
+                                           "status": by_role[key]["status"], "protected": bool(by_role[key]["protected"])}
+                                          if key in by_role else {"key": key, "title": "Full Staff (no role)"} for key in roles]}

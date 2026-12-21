@@ -134,13 +134,13 @@ def _mission(con, case, kit, hub, ctx, now):
     return m
 
 
-def open_case(con, reg, code, station, kind, item_ids, cause_flight, cause_pirep, ctx, now=None):
+def open_case(con, reg, code, station, kind, item_ids, cause_flight, cause_pirep, ctx, now=None, *, ownership=None):
     """Opens the AOG case for a grounded airframe and posts its recovery mission. Returns (case, event for the bot)."""
     now = now or time.time()
     init(con)
     if open_case_for(con, reg):
         return None, None
-    kit = kit_for(kind, code)
+    kit = {**kit_for(kind, code), "financial_policy": 1, "operator_maintenance": ownership == "wet_lease"}
     hub = _hub_for(station, code, ctx)
     at_hub = hub == station
     cur = con.execute("""INSERT INTO aog_cases (reg, type, station, kind, title, kit, item_ids, cause_flight, cause_pirep, opened, status, hub,
@@ -176,21 +176,27 @@ def notify_staff(con, case, mission, now):
     import messaging
     messaging.migrate(con)
     roles = {
-        "fleet_mgr": "Fleet: inspect the linked flight and grounding write-up in Fleet & maintenance → Maintenance. Keep the tail grounded until the inspection or repair is complete; record rectification before clearing it.",
-        "dir_ops": "Operations: review this AOG in Ops desk → Exceptions. Record the hold or recovery decision and send a dispatch instruction to the pilot. Confirm any cargo disposition from shipment records.",
+        "fleet.maintenance.manage": "Fleet: inspect the linked flight and grounding write-up in Fleet & maintenance → Maintenance. Keep the tail grounded until the inspection or repair is complete; record rectification before clearing it.",
+        "operations.exceptions.manage": "Operations: review this AOG in Ops desk → Exceptions. Record the hold or recovery decision and send a dispatch instruction to the pilot. Confirm any cargo disposition from shipment records.",
         "chief_pilot": "Chief Pilot: review the landing circumstances with the pilot and coordinate any safety follow-up with Maintenance. Do not clear the aircraft yourself.",
         "ceo": "CEO: monitor the Fleet and Operations handoff; resolve staffing or spending decisions they escalate.",
     }
     try:
-        rows = con.execute("""SELECT r.pilot_id,r.role,p.discord_id FROM roles r JOIN pilots p ON p.id=r.pilot_id
-            WHERE r.role IN ('fleet_mgr','dir_ops','chief_pilot','ceo')
-              AND COALESCE(p.status,'Active')='Active'""").fetchall()
+        rows = con.execute("""SELECT DISTINCT r.pilot_id, r.role AS handoff, p.discord_id
+            FROM roles r JOIN pilots p ON p.id=r.pilot_id JOIN staff_role_definitions d ON d.role_id=r.role
+            WHERE d.status='active' AND r.role IN ('chief_pilot','ceo') AND COALESCE(p.status,'Active')='Active'
+            UNION
+            SELECT r.pilot_id, g.capability_key, p.discord_id
+            FROM roles r JOIN pilots p ON p.id=r.pilot_id JOIN staff_role_definitions d ON d.role_id=r.role
+            JOIN staff_role_permissions g ON g.role_id=d.role_id
+            WHERE d.status='active' AND d.protected=0 AND COALESCE(p.status,'Active')='Active'
+              AND g.capability_key IN ('fleet.maintenance.manage','operations.exceptions.manage')""").fetchall()
     except Exception:
         return []
     by_pilot = {}
     for row in rows:
         entry = by_pilot.setdefault(row["pilot_id"], {"steps": [], "discord_id": row["discord_id"]})
-        entry["steps"].append(roles[row["role"]])
+        entry["steps"].append(roles[row["handoff"]])
     subject = f"AOG action · {case['reg']} · case {case['id']}"
     newly_notified = set()
     for pid, entry in by_pilot.items():
@@ -274,11 +280,49 @@ def _charge(con, r, now):
         return 0
     base = round(cost / CONTRACTOR_COST_MULT, 2) if r.get("contractor") else cost
     premium = round(cost - base, 2)
+    kit = json.loads(r.get("kit") or "{}")
+    if kit.get("operator_maintenance"):
+        base = 0
     company.post(con, "aog_repair", -base, f"AOG repair, {r['reg']} at {r['station']}", ref=ref, when=now)
     if premium > 0:
         company.post(con, "aog_contractor", -premium, f"AOG contractor charter, {r['reg']} at {r['station']} (recovery mission not flown)",
                      ref=ref + "-contractor", when=now)
+    if r.get("cause_pirep"):
+        if kit.get("financial_policy") != 1:
+            # An open pre-upgrade case may settle prospectively. Paid cases return above.
+            kit["financial_policy"] = 1
+            con.execute("UPDATE aog_cases SET kit=? WHERE id=?", (json.dumps(kit), r["id"]))
+        reconcile_incident(con, r["cause_pirep"], now)
     return premium
+
+
+MATCHING_REPAIR = {"hard_landing": "hard_landing_inspection",
+                   "structural": "damage_repairs", "tail_strike": "tail_strike_repairs"}
+
+
+def reconcile_incident(con, pirep_id, now=None):
+    """Recognize each repair once, within the enclosing settlement or review transaction."""
+    import company
+
+    cases = con.execute("""SELECT id, kind, kit FROM aog_cases WHERE cause_pirep=?
+                           AND json_extract(kit,'$.financial_policy')=1""", (pirep_id,)).fetchall()
+    if not cases:
+        return
+    p = con.execute("""SELECT detail FROM pireps WHERE id=? AND demo=0
+                       AND review_status='Accepted' AND revenue IS NOT NULL""", (pirep_id,)).fetchone()
+    costs = (json.loads(p[0] or "{}").get("economics") or {}).get("costs", {}) if p else {}
+    for case in cases:
+        ref = f"aog-{case['id']}"
+        paid = con.execute("SELECT amount FROM company_ledger WHERE ref=? AND kind='aog_repair'", (ref,)).fetchone()
+        if not paid:
+            continue
+        overlap = min(-paid[0], max(0, costs.get(MATCHING_REPAIR[case["kind"]], 0)))
+        credit_ref = ref + "-overlap"
+        credited = con.execute("SELECT COALESCE(SUM(amount),0) FROM company_ledger WHERE ref=? AND kind='aog_overlap'",
+                               (credit_ref,)).fetchone()[0]
+        if overlap != credited:
+            company.post(con, "aog_overlap", overlap - credited,
+                         f"Repair overlap adjustment for AOG #{case['id']}, PIREP #{pirep_id}", ref=credit_ref, when=now)
 
 
 def _return_to_service(con, r, now):

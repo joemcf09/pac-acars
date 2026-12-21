@@ -77,7 +77,7 @@ def register(app,context):
         if p.get('staff'):return p,None
         try:
             with closing(db()) as con:
-                if cap in company.caps_of(con,p['id']):return p,None
+                if cap in company.grants_of(con,p['id']):return p,None
                 if (company.is_observer(con,p['id']) and
                         observer_access.observer_read_allowed(request.url_rule.rule,request.method)):
                     return p,None
@@ -103,7 +103,7 @@ def register(app,context):
 
     @app.route('/api/staff/featured-shipments',methods=['GET','POST'])
     def staff_features():
-        p,error=staff_or('commercial')
+        p,error=staff_or('cargo.featured.manage')
         if error is not None:return error
         if request.method=='GET':
             with closing(db()) as con:
@@ -125,7 +125,7 @@ def register(app,context):
 
     @app.post('/api/staff/featured-shipments/<int:fid>')
     def feature_action(fid):
-        p,error=staff_or('commercial')
+        p,error=staff_or('cargo.featured.manage')
         if error is not None:return error
         body=request.get_json(silent=True);action=body.get('action') if isinstance(body,dict) else None
         if action not in ('publish','archive'):return reply({'error':'Choose publish or archive.'},400)

@@ -53,6 +53,7 @@ function renderFleet() {
   const flights = codes.reduce((a, k) => a + (st[k]?.flights || 0), 0), hours = codes.reduce((a, k) => a + (st[k]?.block_hours || 0), 0);
   const longest = codes.reduce((a, k) => S.fleet[k].range_nm > S.fleet[a].range_nm ? k : a, codes[0]);
   const heaviest = codes.reduce((a, k) => S.fleet[k].max_payload_lbs > S.fleet[a].max_payload_lbs ? k : a, codes[0]);
+  const payload = S.fleet[heaviest]?.max_payload_lbs, range = S.fleet[longest]?.range_nm;
   root.innerHTML = `
   <div class="fleet-head">
     <div><h1>The fleet</h1><p class="muted" style="margin:6px 0 0">${NUM_WORDS[all.length] ? NUM_WORDS[all.length][0].toUpperCase() + NUM_WORDS[all.length].slice(1) : all.length} freighter types, from a gravel-kit 737-200 to the nose-loading 747s.</p>${liveryCredits()}
@@ -60,8 +61,8 @@ function renderFleet() {
       <div class="filters" style="margin-top:8px" aria-label="Divisions"><button class="chip" data-fdiv="" aria-pressed="${!S.fleetDiv}">All divisions</button>${divisions().map(d => `<button class="chip" data-fdiv="${esc(d.name)}" aria-pressed="${S.fleetDiv === d.name}">${esc(d.short)} (${bySim.filter(k => divOf(k) === d.name).length})</button>`).join("")}</div></div>
     <div class="fleet-sum">
       <div><span>Aircraft types</span><b>${all.length}</b></div>
-      <div><span>Heaviest payload</span><b>${tonnes(S.fleet[heaviest].max_payload_lbs)} t</b></div>
-      <div><span>Longest range</span><b>${fmt(S.fleet[longest].range_nm)} nm</b></div>
+      <div><span>Heaviest payload</span><b>${payload == null ? "–" : `${tonnes(payload)} t`}</b></div>
+      <div><span>Longest range</span><b>${range == null ? "–" : `${fmt(range)} nm`}</b></div>
       <div><span>Fleet flights / hours</span><b>${fmt(flights)} / ${esch(hours)}</b></div>
     </div>
   </div>
