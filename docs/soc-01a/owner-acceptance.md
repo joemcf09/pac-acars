@@ -60,6 +60,12 @@ The staging sample used 27,000 dated sectors and 10,000 synthetic PIREPs with Wa
 | Legacy booking increase under overlap | 9 ms | 100 ms |
 | ACARS telemetry increase under overlap | 18 ms | 100 ms |
 
+## Regression record
+
+The consolidated local suite passed all 181 files, including 14 browser files. The Staff scheduling regression also exercised an upgrade from the owner-tested version-1 schema, restart, backup restoration, concurrent imports and commercial revisions. A separate isolated test overlapped Staff publication and legacy ACARS filing and recorded one dated sector and one PIREP effect.
+
+The first hosted SOC-01A run passed all 167 backend files and the Staff scheduling browser case. The directional cargo board case timed out while waiting for the estimated cargo text. The same case passed locally against both upstream main and SOC-01A. The directional board and its tests were unchanged by this increment. [First hosted run](https://github.com/joemcf09/pac-acars/actions/runs/50843116212)
+
 ## ACMI integration boundary
 
 ACMI remains the source of customer identities, contracts, authorized routes and frequencies, tier and effective dates, and dedicated aircraft eligibility. SOC owns schedule definitions, numbers, clock interpretation, stable service and dated-sector identities, the authorized validation and publication workflow, and advisory rotation plans. The Staff editor keeps the existing customer label and an optional contract ID reference. Version-1 schedule CSVs with the original header and those with the optional final `contract_id` column are accepted. Schedule and dated exports carry the association for the relevant draft or release. Copy, reverse, seasonal clone, pair creation, route conversion and revisions retain it. A future association-only revision keeps sector IDs and applies normal effective-date and publication protection. Staff Observer views omit the commercial fields. [ACMI follow-up on #171](https://github.com/joemcf09/pac-acars/issues/171#issuecomment-7918197579) · [SOC owner design decisions on #195](https://github.com/joemcf09/pac-acars/issues/195#issuecomment-7918204580)
