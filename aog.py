@@ -281,7 +281,11 @@ def _charge(con, r, now):
     if premium > 0:
         company.post(con, "aog_contractor", -premium, f"AOG contractor charter, {r['reg']} at {r['station']} (recovery mission not flown)",
                      ref=ref + "-contractor", when=now)
-    if r.get("cause_pirep") and kit.get("financial_policy") == 1:
+    if r.get("cause_pirep"):
+        if kit.get("financial_policy") != 1:
+            # An open pre-upgrade case may settle prospectively. Paid cases return above.
+            kit["financial_policy"] = 1
+            con.execute("UPDATE aog_cases SET kit=? WHERE id=?", (json.dumps(kit), r["id"]))
         reconcile_incident(con, r["cause_pirep"], now)
     return premium
 
