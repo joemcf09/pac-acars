@@ -46,7 +46,7 @@ An isolated SQLite logbook with 27,000 seeded future sectors and 10,000 syntheti
 | Legacy booking increase under forced overlap | 47 ms |
 | ACARS telemetry increase under forced overlap | 31 ms |
 
-All requests in the capped scenario succeeded. These are local staging results. Performance on the production server and the owner’s browser acceptance are separate.
+All requests in the capped scenario succeeded. A separate staging test used two SQLite writers to overlap a Staff publication with an existing pilot’s ACARS filing. Both completed, with one dated sector, one PIREP and one aircraft movement. These are local staging results. Performance on the production server and the owner’s browser acceptance are separate.
 
 ## Owner acceptance on isolated staging
 
