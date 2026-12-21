@@ -455,6 +455,14 @@ def exercise(app, folder):
         preview = post(staff, "/publication-preview", args)
         assert preview["counts"]["add"] == 30 and preview["token"], preview["errors"]
         post(staff, "/publish", dict(args, token=preview["token"]))
+        dst = dict(fx, name="Indefinite local clock", basis="local", numbers={str(day):250 for day in range(7)},
+                   legs=[dict(fx["legs"][0], departure="02:30")],
+                   exceptions=[dict(date="2027-03-14",action="skip")], suspensions=[])
+        new_dst = post(staff,"/drafts",dict(terms=dst),201)
+        cmd = dict(args,selection=[new_dst])
+        approval = post(staff,"/publication-preview",cmd)
+        assert approval["token"], approval["errors"]
+        post(staff,"/publish",dict(cmd,token=approval["token"]))
         frozen = json_ok(staff.get(URL + "/service/" + choice["id"]))["revisions"][0]["terms"]
         assert frozen["end"] is None and frozen["customer_ref"] == "charter:dhl"
         assert frozen["customer"] == "DHL Global Forwarding"
@@ -525,6 +533,16 @@ def exercise(app, folder):
         assert not store.coverage_health(store.generation(con)[1],at(57))["message"]
     with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: at(100))):
         assert json_ok(staff.get(URL+"?expiry=expired"))["services"]
+
+    # A later DST gap needs a dated correction but does not stall the healthy schedule.
+    assert store.maintain_timetable(app.db,lambda:at(415))
+    affected = materialized(new_dst["id"])
+    assert {"2028-03-11","2028-03-13"} <= affected.keys() and "2028-03-12" not in affected
+    assert "2028-03-12" in materialized(choice["id"])
+    with closing(app.db()) as con:
+        assert "invalid local departure" in store.coverage_health(store.generation(con)[1],at(415),con)["message"]
+        assert con.execute("SELECT COUNT(*) FROM soc_audit WHERE service=? AND action='extension_issue'",
+                           (new_dst["id"],)).fetchone()[0] == 1
 
     # Calendar primitive checks use representative DST and date-line dates.
     assert cal.resolve_clock(cal.local_date("2027-11-07"), "01:30", "America/New_York", 1) - cal.resolve_clock(

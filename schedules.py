@@ -316,7 +316,7 @@ def _open_snapshot_matches(document, snapshot, effective):
     return not errors and signature(rows) == release["calendar"]
 
 
-def _project(service, revisions, first, last, cache):
+def _project(service, revisions, first, last, cache, *, issues=None):
     """Project the winning immutable release on each anchor day."""
     result = []
     iterator = cal.dates(first, last)
@@ -335,7 +335,13 @@ def _project(service, revisions, first, last, cache):
             if unbounded:
                 matches = _open_snapshot_matches(encode(terms), encode(release), initial)
                 sectors, errors = cal.calendar(terms, release["zones"], release["eligible"], first=max(initial, first), last=last)
-                if errors:
+                if errors and issues is not None:
+                    blocked = {row["date"] for row in errors}
+                    for problem in errors:
+                        if _active(revisions, problem["date"])["rev"] == rev:
+                            issues.append(dict(problem, service=service, revision=rev, name=terms["name"]))
+                    sectors = [row for row in sectors if row["service_day"] not in blocked]
+                elif errors:
                     raise cal.Conflict(f"{terms['name']}: {errors[0]['message']} Publish a dated correction before extending.")
             else:
                 sectors, errors = cal.calendar(terms, release["zones"], release["eligible"], first=initial)
@@ -438,10 +444,20 @@ def expected_coverage(now):
     return today(now) + (cal.HORIZON_DAYS - 1) * cal.DAY
 
 
-def coverage_health(through, now):
+def coverage_health(through, now, con=None):
     late = not through or through < expected_coverage(now).isoformat()
+    needs_revision = con is not None and con.execute("""
+        SELECT 1 FROM soc_audit a
+        WHERE a.action='extension_issue' AND json_extract(a.detail,'$.date')>=?
+          AND NOT EXISTS (
+            SELECT 1 FROM soc_revision r WHERE r.service=a.service
+              AND r.rev>json_extract(a.detail,'$.revision')
+              AND r.effective<=json_extract(a.detail,'$.date'))
+        LIMIT 1
+    """, (today(now).isoformat(),)).fetchone() is not None
     message = ("Timetable maintenance failed. Check the Operations health page and server log." if _maintenance_failed else
-               "Dated timetable coverage is below the rolling target." if late else "")
+               "Dated timetable coverage is below the rolling target." if late else
+               "An invalid local departure needs a dated correction. Check the server log." if needs_revision else "")
     return dict(level="warning" if message else "ok", message=message,
                 through=through, target=expected_coverage(now).isoformat(), days=cal.HORIZON_DAYS)
 
@@ -700,12 +716,16 @@ def extension(con, now):
         # coverage marker is capped. The sectors already written stay available.
         return dict(epoch=epoch, covered=finish.isoformat(), mutations=[], errors=[], complete=True)
     revisions = _revisions(con)
-    existing = {row[0] for row in con.execute("SELECT id FROM soc_sector WHERE service_day BETWEEN ? AND ?",
-                                             (start.isoformat(), finish.isoformat()))}
+    padding = (cal.MAX_OFFSET + 3) * cal.DAY
+    low, high = (int(datetime.combine(day, datetime.min.time(), cal.UTC).timestamp())
+                 for day in (start - padding, finish + padding))
+    existing = {row[0] for row in con.execute("""SELECT id FROM soc_sector
+                WHERE dep>=? AND dep<? AND service_day BETWEEN ? AND ?""",
+                                             (low, high, start.isoformat(), finish.isoformat()))}
     con.commit()
-    cache = {}
+    cache, issues = {}, []
     per_day = groups([row for service, rs in revisions.items() for row in _project(
-        service, rs, start, finish, cache)])
+        service, rs, start, finish, cache, issues=issues)])
     desired = defaultdict(list)
     for (_, day), occurrence in per_day.items():
         if any(row["dep"] <= now for row in occurrence):
@@ -722,7 +742,9 @@ def extension(con, now):
             break
         covered = key
     guard = min((row["dep"] for _,row in changes), default=None)
-    return dict(epoch=epoch, covered=covered, mutations=changes, errors=[], guard=guard, complete=covered == finish.isoformat())
+    issues = [item for item in issues if covered and item["date"] <= covered]
+    return dict(epoch=epoch, covered=covered, mutations=changes, errors=issues[:PREVIEW_LIMIT],
+                guard=guard, complete=covered == finish.isoformat())
 
 
 def commit_extension(con, plan, actor, now):
@@ -730,11 +752,13 @@ def commit_extension(con, plan, actor, now):
     if plan["mutations"] or generation(con)[1] != plan["covered"]:
         _apply_sectors(con, plan["mutations"], plan.get("prepared"))
         changed(con, coverage=plan["covered"])
+        for issue in plan["errors"]:
+            audit(con, issue["service"], actor, now, "extension_issue", issue)
         audit(con, None, actor, now, "extend", dict(coverage=plan["covered"], added=len(plan["mutations"])))
     return dict(coverage=plan["covered"], added=len(plan["mutations"]), complete=plan["complete"])
 
 
-def maintain_timetable(db, clock=time.time, *, batches=6):
+def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
     """Run a short catch-up pass. Epoch checks let another process safely win."""
     global _maintenance_failed
     for _ in range(batches):
@@ -749,6 +773,10 @@ def maintain_timetable(db, clock=time.time, *, batches=6):
             if generation(con)[0] != plan["epoch"] or (plan.get("guard") and plan["guard"] <= int(clock())):
                 continue
             result = commit_extension(con, plan, "system:soc", int(clock()))
+        if plan["errors"] and logger is not None:
+            issue = plan["errors"][0]
+            logger.warning("Scheduled timetable skipped %d invalid date/sector entries. %s, %s: %s",
+                           len(plan["errors"]), issue["name"], issue["date"], issue["message"])
         if result["complete"]:
             _maintenance_failed = False
             return True
@@ -759,7 +787,7 @@ def timetable_watcher(db, logger):
     global _maintenance_failed
     while True:
         try:
-            complete = maintain_timetable(db)
+            complete = maintain_timetable(db, logger=logger)
         except (ValueError, sqlite3.Error):
             _maintenance_failed = True
             logger.exception("Scheduled timetable maintenance failed")
@@ -846,7 +874,7 @@ def summary_query(con, filters, include_draft, now):
                         rev=row["rev"], effective=row["effective"], state=row["state"],
                         release_state=row["release_state"], terms=(terms if include_draft else visible_terms(terms))))
     return dict(services=out, page=page, more=len(records) > 25, today=today(now).isoformat(),
-                coverage=generation(con)[1], maintenance=coverage_health(generation(con)[1], now))
+                coverage=generation(con)[1], maintenance=coverage_health(generation(con)[1], now, con))
 
 
 def service_detail(con, service, include_draft):
@@ -918,7 +946,7 @@ def timetable(con, filters, now, limit=75, *, commercial=False):
         last_row = rows[limit - 1]
         cursor = f"{last_row['dep']},{last_row['id']}"
     coverage = generation(con)[1]
-    return dict(sectors=rows[:limit], next=cursor, coverage=coverage, maintenance=coverage_health(coverage, now),
+    return dict(sectors=rows[:limit], next=cursor, coverage=coverage, maintenance=coverage_health(coverage, now, con),
                 start=day.isoformat(), end=last.isoformat())
 
 

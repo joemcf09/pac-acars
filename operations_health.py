@@ -114,7 +114,6 @@ def register(app, context):
         who=auth.current()
         if not who:return jsonify({'error':'Staff access required.'}),403
         if not who.get('staff'):
-            from contextlib import closing
             with closing(context['db']()) as con:
                 if not auth.may_staff_path(con, who, request.path, request.method):
                     return jsonify({'error':'Staff access required.'}),403
@@ -129,7 +128,7 @@ def register(app, context):
                     'last_seen':last,'age_seconds':elapsed,'note':'Heartbeat indicates communication with PAC; it does not prove Discord message delivery.'}
         def timetable():
             with closing(context['db']()) as con:
-                signal = schedules.coverage_health(schedules.generation(con)[1], now)
+                signal = schedules.coverage_health(schedules.generation(con)[1], now, con)
             if not signal['message']:
                 signal['message'] = f"Published timetable coverage through {signal['through']}."
             return signal
