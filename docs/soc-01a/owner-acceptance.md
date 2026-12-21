@@ -1,6 +1,6 @@
 # SOC-01A owner acceptance
 
-Open **Management → Staff → Operations → Scheduled Operations Center** in isolated staging. Use future service dates relative to the staging clock, a Full Staff account or separate planner and publisher accounts, a Staff Observer, and an ordinary pilot. Use synthetic schedule and customer data. The original [SOC-01 guide](../scheduled-operations.md) covers clock conventions, number policy, rollout and restoration.
+Open **Management → Staff → Operations → Scheduled Operations Center** in isolated staging. Use future service dates relative to the staging clock, a Full Staff account or separate planner and publisher accounts, a Staff Observer, and an ordinary pilot. Use synthetic schedule and customer data. The [final acceptance matrix](final-acceptance.md) covers the second owner review and the automatic 30-day timetable. The [SOC-01 guide](../scheduled-operations.md) covers clock conventions, number policy, rollout and restoration.
 
 ## Owner findings and corrections
 
@@ -48,7 +48,7 @@ The recurring flow used 38% fewer measured actions. SOC-01A adds the Daily prese
 
 ## Limits and staging measurements
 
-A CSV or publication group contains up to 25 services, an upload up to 200 sector rows, and a publication up to 720 changed dated sectors. A timetable is limited to a 31-day UTC window and a range export to 200 sectors. Filter-wide schedule CSV is limited to 25 services. Page selection and date filters make larger work reviewable in independently committed groups. A service can have a longer season than the rolling 90-day dated horizon. The rotation timeline illustrates one operating date and its totals cover the selected planning window. The timetable uses a weekly navigator and date filters. A month grid, a persistent multi-group queue and automated rotation optimization remain follow-on candidates.
+A CSV or publication group contains up to 25 services, an upload up to 200 sector rows, and a publication up to 720 changed dated sectors. A timetable is limited to a 31-day UTC window and a range export to 200 sectors. Filter-wide schedule CSV is limited to 25 services. Page selection and date filters make larger work reviewable in independently committed groups. A service can have a longer season than the rolling 30-day dated horizon. The rotation timeline illustrates one operating date and its totals cover the selected planning window. The timetable uses a weekly navigator and date filters. A month grid, a persistent multi-group queue and automated rotation optimization remain follow-on candidates.
 
 The staging sample used 27,000 dated sectors and 10,000 synthetic PIREPs with Waitress pinned to one CPU. It repeated 30 publications of 712 changed sectors and exercised legacy booking and authenticated telemetry during the publication write. The UTC query used the indexed departure range.
 
