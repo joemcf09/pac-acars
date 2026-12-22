@@ -73,9 +73,18 @@ def exercise(app, url):
         tab = lambda name: page.get_by_role("tab", name=name, exact=True)
 
         def search_flights(query):
-            previous_input = search.element_handle()
+            # Capture the current result count when the input event runs. Background
+            # refreshes can replace results before Playwright dispatches the event.
+            search.evaluate("""input => {
+                window.trainingBoardPreviousResults = null;
+                input.addEventListener('input', () => {
+                    window.trainingBoardPreviousResults = document.querySelector('#boardPagination [role=status]');
+                }, {once: true});
+            }""")
             search.fill(query)
-            page.wait_for_function("input => !input.isConnected", arg=previous_input)
+            page.wait_for_function("""() => window.trainingBoardPreviousResults &&
+                !window.trainingBoardPreviousResults.isConnected""")
+            expect(search).to_have_value(query)
 
         expect(start).to_be_visible()
         start.get_by_role("button", name="Go to Training").click()
