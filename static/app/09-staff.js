@@ -270,8 +270,8 @@ function staffObserverControls() {
   if (staffObserverCanEdit(S.staffTab)) return;
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-programme-inspect], [data-programme-close]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
-    const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect]") ||
-      el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit]");
+    const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
+      el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort]");
     if (!keep && !el.disabled) {
       el.disabled = true;
       el.title ||= "Staff Observer: this action needs a management role.";
@@ -922,17 +922,15 @@ async function staffAirframes(host = $("#staffBody")) {
   if (S.staff?.airframes) frames = S.staff.airframes;
   else { try { frames = (await api("/api/staff/airframes")).airframes || []; } catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; } }
   const setFrames = fr => { frames = fr; if (S.staff) S.staff.airframes = fr; };
-  // sortable roster: click a column to sort, click again to reverse
-  S.afSort = S.afSort || { key: "reg", dir: "asc" };
-  const NUM_SORT = new Set(["hours", "cycles", "check_due_in", "heavy_due_in"]);
-  const sdir = S.afSort.dir === "desc" ? -1 : 1;
-  const sorted = [...frames].sort((a, b) => {
-    const k = S.afSort.key;
-    if (NUM_SORT.has(k)) return ((Number(a[k]) || 0) - (Number(b[k]) || 0)) * sdir;
-    return String(a[k] || "").localeCompare(String(b[k] || "")) * sdir;
-  });
-  const arrow = k => S.afSort.key === k ? (S.afSort.dir === "desc" ? " ↓" : " ↑") : "";
-  const sh = (k, label) => `<th class="af-sortable" data-afsort="${k}" style="cursor:pointer;user-select:none" title="Sort by ${label.toLowerCase()}">${label}${arrow(k)}</th>`;
+  S.afSort ??= { key: "reg", dir: "asc" };
+  const columns = [
+    ["reg", "Registration"], ["type", "Type"], ["location", "Location"], ["status", "Status"],
+    ["hours", "Hours", true], ["cycles", "Cycles", true], ["check_due_in", "A-check in", true],
+    ["heavy_due_in", "C-check in", true], ["last_flight", "Last flight"], ["fuel_onboard_lbs", "Fuel inventory", true]
+  ];
+  const typeLabel = a => S.fleet[a.type]?.icao || a.type;
+  const registrations = new Intl.Collator("en", { numeric: true });
+  const alphabetical = new Intl.Collator("en", { sensitivity: "base" });
   const fuelInventory = a => {
     const pounds = a.fuel_onboard_lbs, value = a.fuel_value_usd;
     const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -949,27 +947,78 @@ async function staffAirframes(host = $("#staffBody")) {
     <div class="field"><label for="af_loc">Location (ICAO)</label><input id="af_loc" name="location" value="KCVG" required></div>
     <div class="field" style="align-self:end"><button class="btn" type="submit">Add airframe</button></div></form>
     <p class="muted">Fuel inventory is informational and does not affect financial settlement.</p>
-    <div class="table-wrap"><table class="staff-table"><thead><tr>${sh("reg", "Registration")}${sh("type", "Type")}${sh("location", "Location")}${sh("status", "Status")}${sh("hours", "Hours")}${sh("cycles", "Cycles")}${sh("check_due_in", "A-check in")}${sh("heavy_due_in", "C-check in")}${sh("last_flight", "Last flight")}<th>Fuel inventory</th><th></th></tr></thead><tbody>
-    ${sorted.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}</td>
-      <td><select data-f="type" aria-label="Type">${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
-      <td><input data-f="location" value="${a.location}" aria-label="Location" style="width:80px"></td>
-      <td>${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
+    <div class="row airframe-filters">
+      <input type="search" aria-label="Search aircraft" placeholder="Search aircraft..." value="${esc(S.afSearch)}">
+      <label><input type="checkbox" ${S.afShowRetired ? "checked" : ""}> Show retired aircraft</label>
+    </div>
+    <p class="muted airframe-count" role="status"></p>
+    <div class="table-wrap airframe-table-wrap" role="region" aria-label="Airframes" tabindex="0">
+    <table class="staff-table"><thead><tr>${columns.map(([key, label]) =>
+      `<th scope="col"><button type="button" data-afsort="${key}">${label} <span aria-hidden="true"></span></button></th>`).join("")}
+      <th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
+    ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}</td>
+      <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
+      <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
+      <td>${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
       <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${esch(Math.max(0, a.check_due_in))} h</td>
       <td>${(a.heavy_due_in ?? 1) <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
-      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button> <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> <button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}</td></tr>`).join("")}</tbody></table></div>`;
-  const save = async (reg, extra = {}) => {
-    const tr = host.querySelector(`tr[data-reg="${reg}"]`), body = { reg, ...extra };
+      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button> <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> <button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}</td></tr>`).join("")}
+    <tr class="airframe-empty"><td colspan="${columns.length + 1}" class="muted"></td></tr></tbody></table></div>`;
+  const tbody = host.querySelector(".airframe-table-wrap tbody");
+  const rows = new Map([...tbody.querySelectorAll("[data-reg]")].map(row => [row.dataset.reg, row]));
+  const empty = tbody.querySelector(".airframe-empty");
+  empty.firstElementChild.textContent = frames.length ? "No aircraft match the current filters." : "No airframes in the fleet.";
+  const count = host.querySelector(".airframe-count");
+  const search = host.querySelector(".airframe-filters input[type=search]");
+  const showRetired = host.querySelector(".airframe-filters input[type=checkbox]");
+  const headers = host.querySelectorAll("[data-afsort]");
+  const updateTable = () => {
+    const query = search.value.trim().toLowerCase();
+    const { key, dir } = S.afSort;
+    const numeric = columns.find(([column]) => column === key)[2];
+    const sortValue = a => {
+      const value = String((key === "type" ? typeLabel(a) : a[key]) ?? "").trim();
+      if (!value) return null;
+      return numeric ? (Number.isFinite(Number(value)) ? Number(value) : null) : value;
+    };
+    const compareRegistration = (a, b) => registrations.compare(a.reg, b.reg) || a.reg.localeCompare(b.reg);
+    const visible = frames.filter(a => (showRetired.checked || a.status !== "Retired") &&
+      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location]
+        .some(value => String(value ?? "").toLowerCase().includes(query))))
+      .map(a => ({ a, value: sortValue(a) }))
+      .sort((left, right) => {
+        if ((left.value === null) !== (right.value === null)) return left.value === null ? 1 : -1;
+        let order = 0;
+        if (left.value !== null) {
+          const collator = key === "reg" ? registrations : alphabetical;
+          order = numeric ? left.value - right.value : collator.compare(left.value, right.value);
+        }
+        return order * (dir === "asc" ? 1 : -1) || compareRegistration(left.a, right.a);
+      });
+    // Reuse the rows so unsaved values and action handlers stay with their aircraft.
+    tbody.replaceChildren(...(visible.length ? visible.map(({a}) => rows.get(a.reg)) : [empty]));
+    count.textContent = `Showing ${visible.length} of ${frames.length} airframes`;
+    headers.forEach(button => {
+      const active = button.dataset.afsort === key;
+      if (active) button.parentElement.setAttribute("aria-sort", dir === "asc" ? "ascending" : "descending");
+      else button.parentElement.removeAttribute("aria-sort");
+      button.firstElementChild.textContent = active ? (dir === "asc" ? "▲" : "▼") : "↕";
+    });
+  };
+  search.oninput = () => { S.afSearch = search.value; updateTable(); };
+  showRetired.onchange = () => { S.afShowRetired = showRetired.checked; updateTable(); };
+  headers.forEach(button => button.onclick = () => {
+    const key = button.dataset.afsort;
+    S.afSort = { key, dir: S.afSort.key === key && S.afSort.dir === "asc" ? "desc" : "asc" };
+    updateTable();
+  });
+  const save = async (tr, extra = {}) => {
+    const reg = tr.dataset.reg, body = { reg, ...extra };
     tr.querySelectorAll("[data-f]").forEach(el => body[el.dataset.f] = el.value.toUpperCase ? (el.dataset.f === "location" ? el.value.toUpperCase() : el.value) : el.value);
     Object.assign(body, extra);
     try { setFrames(await api("/api/staff/airframes", { method: "POST", body })); toast(`${reg} saved.`); staffAirframes(host); refreshCore(); } catch (e) { toast(e.message); }
   };
-  host.querySelectorAll("[data-afsort]").forEach(th => th.onclick = () => {
-    const k = th.dataset.afsort;
-    if (S.afSort.key === k) S.afSort.dir = S.afSort.dir === "asc" ? "desc" : "asc";
-    else S.afSort = { key: k, dir: "asc" };
-    staffAirframes(host);
-  });
-  host.querySelectorAll("[data-af-save]").forEach(b => b.onclick = () => save(b.dataset.afSave));
+  host.querySelectorAll("[data-af-save]").forEach(b => b.onclick = () => save(b.closest("tr")));
   host.querySelectorAll("[data-af-unname]").forEach(b => b.onclick = async e => {
     e.preventDefault();
     if (!confirm(`Remove the name from ${b.dataset.afUnname}? The pilot isn't refunded.`)) return;
@@ -986,7 +1035,7 @@ async function staffAirframes(host = $("#staffBody")) {
       staffAirframes(host); refreshCore();
     } catch (e) { toast(e.message); }
   });
-  host.querySelectorAll("[data-af-check]").forEach(b => b.onclick = () => save(b.dataset.afCheck, { status: "Available", reset_check: true }));
+  host.querySelectorAll("[data-af-check]").forEach(b => b.onclick = () => save(b.closest("tr"), { status: "Available", reset_check: true }));
   host.querySelectorAll("[data-af-del]").forEach(b => b.onclick = async () => {
     if (!confirm(`Remove ${b.dataset.afDel} from the fleet?`)) return;
     try { setFrames(await api("/api/staff/airframes/" + b.dataset.afDel, { method: "DELETE" })); staffAirframes(host); refreshCore(); } catch (e) { toast(e.message); }
@@ -996,6 +1045,7 @@ async function staffAirframes(host = $("#staffBody")) {
     if (frames.some(a => a.reg === body.reg.toUpperCase())) { toast("That registration already exists."); return; }
     try { setFrames(await api("/api/staff/airframes", { method: "POST", body })); toast(`${body.reg.toUpperCase()} added.`); staffAirframes(host); refreshCore(); } catch (err) { toast(err.message); }
   };
+  updateTable();
 }
 async function staffEvents(edit, host = $("#staffBody")) {
   let events;

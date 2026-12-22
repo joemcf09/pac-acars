@@ -445,6 +445,18 @@ nav button{white-space:nowrap}
 .staff-table th{text-align:left;font-size:13px;color:var(--steel);border-bottom:2px solid var(--ink);padding:9px 10px;white-space:nowrap}
 .staff-table td{border-bottom:1px solid var(--line);padding:8px 10px;vertical-align:middle}
 .staff-table input,.staff-table select{border:1px solid var(--line);border-radius:3px;padding:5px 7px;font-size:13px;width:100%;min-width:70px;background:var(--white)}
+.airframe-filters{gap:8px 16px}
+.airframe-filters input[type=search]{width:min(100%,260px);padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--white)}
+.airframe-filters label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.airframe-count{margin:6px 0 10px;font-size:13px}
+.airframe-table-wrap{max-height:65dvh;overflow:auto}
+.airframe-table-wrap .staff-table{border-collapse:separate;border-spacing:0}
+.airframe-table-wrap th{position:sticky;top:0;z-index:1;background:var(--white)}
+.airframe-table-wrap th:has(button){padding:0}
+.airframe-table-wrap th button{width:100%;padding:9px 10px;border:0;background:none;font-weight:inherit;text-align:left;cursor:pointer}
+.airframe-table-wrap th button:focus-visible{outline-offset:-3px}
+.airframe-table-wrap th button:hover,.airframe-table-wrap th[aria-sort] button{background:var(--paper);color:var(--ink)}
+.airframe-table-wrap th button span{margin-left:3px}
 .form-card{background:var(--white);border:1px solid var(--line);border-radius:2px;padding:20px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
 .form-card .full{grid-column:1/-1}
 .form-card .half{grid-column:span 2}
