@@ -4,6 +4,7 @@ Run:  python app.py      then open http://localhost:5050
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import threading
@@ -29,7 +30,7 @@ from performance_import import import_briefing
 from pathlib import Path
 from uuid import uuid4
 
-from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, abort, g, jsonify, request, send_file, send_from_directory
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from sim_sources import Telemetry, gc_distance_nm
@@ -63,6 +64,7 @@ import aircraft_fuel
 import fuel_market
 import fuel_pricing
 import fuel_admin
+import holiday_logos
 import system_flights
 import ferry_routes
 import technical_stops
@@ -330,9 +332,9 @@ HOLIDAY_THEMES = {
 }
 
 
-def holiday_entry(value):
+def holiday_entry(value, themes):
     theme = value.get("theme") if isinstance(value, dict) else None
-    if not isinstance(theme, str) or theme not in HOLIDAY_THEMES:
+    if not isinstance(theme, str) or theme not in themes:
         raise ValueError("Choose an available holiday theme.")
     start, end = value.get("start"), value.get("end")
     if end == "":
@@ -349,13 +351,13 @@ def holiday_entry(value):
     return {"theme": theme, "start": start, "end": end if end != start else None}
 
 
-def holiday_schedule(value):
+def holiday_schedule(value, themes):
     if not isinstance(value, list):
         raise ValueError("Submit a list of scheduled holidays.")
     rows, ranges = [], set()
     for number, entry in enumerate(value, 1):
         try:
-            row = holiday_entry(entry)
+            row = holiday_entry(entry, themes)
         except ValueError as e:
             raise ValueError(f"Holiday {number}: {e}") from None
         interval = (row["start"], row["end"] or row["start"])
@@ -366,23 +368,40 @@ def holiday_schedule(value):
     return rows
 
 
-def scheduled_holidays(st):
-    rows = st.get("holiday_themes")
-    if rows is None:
-        previous = st.get("holiday_theme")
-        rows = [previous] if previous else []
+def scheduled_holidays(con, st, themes):
     try:
-        return holiday_schedule(rows)
+        rows = holiday_logos.schedule(con)
+        if rows is None:
+            st = settings() if st is None else st
+            rows = st.get("holiday_themes")
+            if rows is None:
+                previous = st.get("holiday_theme")
+                rows = [previous] if previous else []
+        return holiday_schedule(rows, themes)
     except ValueError:
         return []
 
 
-def header_wordmark(rows):
+def header_wordmark(rows, themes):
     today = datetime.now(timezone.utc).date().isoformat()
     active = (row for row in rows if row["start"] <= today <= (row["end"] or row["start"]))
     # The latest start wins. For the same start, the earlier end takes priority.
     row = max(active, key=lambda row: (row["start"], -date.fromisoformat(row["end"] or row["start"]).toordinal()), default=None)
-    return HOLIDAY_THEMES[row["theme"]][1] if row else DEFAULT_WORDMARK
+    return themes[row["theme"]][1] if row else DEFAULT_WORDMARK
+
+
+def holiday_preferences(st=None):
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        uploaded = holiday_logos.assets(con)
+        themes = {**HOLIDAY_THEMES, **uploaded}
+        rows = scheduled_holidays(con, st, themes)
+    return {
+        "holiday_themes": rows,
+        "holiday_theme_options": {key: name for key, (name, _) in themes.items()},
+        "holiday_logo_uploads": [{"id": key, "name": name, "url": url} for key, (name, url) in uploaded.items()],
+        "header_wordmark": header_wordmark(rows, themes),
+    }
 
 
 SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_token", "group_feed_key", "bridge_key", "pra_pass_secret")  # never sent to the browser
@@ -431,9 +450,7 @@ def pilot_settings(st=None, pid=None):
 def public_settings(st=None):
     """Settings as the browser sees them: passwords and webhook addresses are secrets, so only whether they're set."""
     st = pilot_settings(st)
-    st["holiday_themes"] = scheduled_holidays(st)
-    st["holiday_theme_options"] = {key: name for key, (name, _) in HOLIDAY_THEMES.items()}
-    st["header_wordmark"] = header_wordmark(st["holiday_themes"])
+    st.update(holiday_preferences(st))
     for key in acmi.DEFAULT_SETTINGS:  # Internal configuration only.
         st.pop(key, None)
     st["discord_enabled"] = bool(st.get("discord_webhook"))
@@ -464,6 +481,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
             landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
+        holiday_logos.migrate(con)
         import shop
         shop.init_db(con)
         import shop_admin
@@ -1981,13 +1999,69 @@ def api_error(e):
 
 @app.get("/")
 def index():
-    wordmark = header_wordmark(scheduled_holidays(settings()))
+    wordmark = holiday_preferences()["header_wordmark"]
     if wordmark == DEFAULT_WORDMARK:
         return send_from_directory(app.static_folder, "index.html", max_age=0)
     html = (Path(app.static_folder) / "index.html").read_text(encoding="utf-8")
     html = html.replace(f'id="siteBrandLogo" src="{DEFAULT_WORDMARK}"',
                         f'id="siteBrandLogo" src="{wordmark}"', 1)
     return app.response_class(html, mimetype="text/html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/media/holiday-logo/<logo_id>")
+def holiday_logo_image(logo_id):
+    with closing(db()) as con:
+        logo = con.execute("SELECT image, revision FROM holiday_logos WHERE id=?", (logo_id,)).fetchone()
+    if logo is None:
+        abort(404)
+    response = send_file(io.BytesIO(logo["image"]), mimetype="image/png", max_age=0,
+                         etag=f'holiday-{logo_id}-{logo["revision"]}')
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.post("/api/staff/holiday-logos")
+def save_holiday_logo():
+    if not auth.is_staff() or request.headers.get("Sec-Fetch-Site") == "cross-site":
+        return jsonify(error="Use the staff Holiday themes page."), 403
+    if (request.content_length or 0) > holiday_logos.MAX_UPLOAD_BYTES + 64 * 1024:
+        return jsonify(error="Choose a logo under 5 MB."), 400
+    name = request.form.get("name", "").strip()
+    if not 1 <= len(name) <= 60:
+        return jsonify(error="Enter a theme name of 1 to 60 characters."), 400
+    file = request.files.get("image")
+    if file is None:
+        return jsonify(error="Choose a transparent PNG or WebP."), 400
+    if any(name.casefold() == label.casefold() for label, _ in HOLIDAY_THEMES.values()):
+        return jsonify(error="That name belongs to a built-in theme."), 409
+    try:
+        image = holiday_logos.decode(file.stream)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    logo_id = request.form.get("id") or None
+    try:
+        with closing(db()) as con, con:
+            if not holiday_logos.upload(con, logo_id, name, image):
+                return jsonify(error="That uploaded logo could not be found."), 404
+    except sqlite3.IntegrityError:
+        return jsonify(error="A logo already uses that theme name."), 409
+    return jsonify(holiday_preferences())
+
+
+@app.delete("/api/staff/holiday-logos/<logo_id>")
+def delete_holiday_logo(logo_id):
+    if not auth.is_staff() or request.headers.get("Sec-Fetch-Site") == "cross-site":
+        return jsonify(error="Use the staff Holiday themes page."), 403
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        uploaded = holiday_logos.assets(con)
+        if logo_id not in uploaded:
+            return jsonify(error="That uploaded logo could not be found."), 404
+        rows = scheduled_holidays(con, None, {**HOLIDAY_THEMES, **uploaded})
+        if any(row["theme"] == logo_id for row in rows):
+            return jsonify(error="Remove this logo from the schedule and save the schedule before deleting it."), 409
+        con.execute("DELETE FROM holiday_logos WHERE id=?", (logo_id,))
+    return jsonify(holiday_preferences())
 
 
 @app.get("/static/app.js")
@@ -2225,11 +2299,8 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
-    if "holiday_themes" in airline:
-        try:
-            b["holiday_themes"] = holiday_schedule(b["holiday_themes"])
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 400
+    if "holiday_themes" in airline and request.headers.get("Sec-Fetch-Site") == "cross-site":
+        return jsonify(error="Use the staff Holiday themes page."), 403
     if "fuel_economy" in b or "fuel_variability" in b or aircraft_fuel.ACCOUNTING_SETTING in b:
         return jsonify(error="Use the staff Fuel economy page."), 403
     if "fuel_price_gal" in airline:
@@ -2265,6 +2336,14 @@ def save_settings():
             return jsonify({"error": "Use a finite, nonnegative charter reservation factor."}), 400
         b["charter_reservation_factor"] = factor
     with db() as con:
+        if "holiday_themes" in airline:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                rows = holiday_schedule(b["holiday_themes"], {**HOLIDAY_THEMES, **holiday_logos.assets(con)})
+            except ValueError as e:
+                return jsonify(error=str(e)), 400
+            holiday_logos.save_schedule(con, rows)
+            airline.remove("holiday_themes")
         _, prefs = _pilot_prefs(pid, con)
         for k in PERSONAL_SETTINGS:
             if k == "simbrief_username" or k not in b:

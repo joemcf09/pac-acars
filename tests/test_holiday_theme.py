@@ -3,9 +3,12 @@
 import io
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import zipfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -63,7 +66,7 @@ def main():
     assert saved.status_code == 200 and saved.get_json()["holiday_themes"] == schedule
     assert set(saved.get_json()["holiday_theme_options"]) == {"christmas", "new-year"}
     assert save(staff, [{**winter, "end": "2026-12-23"}]).status_code == 400
-    assert A.settings()["holiday_themes"] == schedule
+    assert A.holiday_preferences()["holiday_themes"] == schedule
     check_header("2026-12-23T23:59:59", A.DEFAULT_WORDMARK)
     check_header("2026-12-24", christmas)
     check_header("2026-12-31T23:59:59", christmas)
@@ -81,7 +84,59 @@ def main():
                 assert logo.convert("RGBA").getchannel("A").getextrema() == (0, 255)
     assert save(staff, []).get_json()["header_wordmark"] == A.DEFAULT_WORDMARK
     check_header("2026-12-24", A.DEFAULT_WORDMARK)
-    print("ok  staff-only schedule, legacy range, inclusive UTC dates, one-day override and restore default")
+
+    def image_bytes(format, color, alpha=0):
+        image = Image.new("RGBA", (60, 20), (0, 0, 0, alpha))
+        image.paste(color, (8, 4, 52, 16))
+        data = io.BytesIO()
+        image.save(data, format, lossless=True)
+        return data.getvalue()
+
+    def upload(client, name, content, file="logo.png", **fields):
+        return client.post("/api/staff/holiday-logos",
+                           data={"name": name, "image": (io.BytesIO(content), file), **fields})
+
+    png = image_bytes("PNG", (255, 255, 255, 255))
+    webp = image_bytes("WEBP", (200, 50, 50, 255))
+    assert upload(guest, "Halloween", png).status_code == 401
+    assert upload(pilot, "Halloween", png).status_code == 403
+    assert upload(staff, "Christmas", png).status_code == 409
+    assert upload(staff, "Halloween", b"invalid image").status_code == 400
+    assert upload(staff, "Halloween", image_bytes("PNG", (255, 255, 255, 255), 255)).status_code == 400
+    assert upload(staff, "Halloween", png, id="christmas").status_code == 404
+    result = upload(staff, "Halloween", png)
+    assert result.status_code == 200, result.json
+    logo, = result.json["holiday_logo_uploads"]
+    assert result.json["holiday_theme_options"][logo["id"]] == "Halloween"
+    assert upload(staff, "halloween", png).status_code == 409
+    assert save(staff, [{"theme": logo["id"], "start": "2027-10-31"}]).status_code == 200
+    check_header("2027-10-31", logo["url"])
+    with guest.get(logo["url"]) as original:
+        assert original.status_code == 200 and original.mimetype == "image/png"
+        assert original.headers["X-Content-Type-Options"] == "nosniff"
+        original_bytes = original.data
+    delete_url = f'/api/staff/holiday-logos/{logo["id"]}'
+    assert staff.delete(delete_url).status_code == 409
+    result = upload(staff, "Halloween", webp, file="logo.webp", id=logo["id"])
+    assert result.status_code == 200, result.json
+    replacement, = result.json["holiday_logo_uploads"]
+    assert replacement["id"] == logo["id"] and replacement["url"] != logo["url"]
+    assert result.json["holiday_themes"][0]["theme"] == logo["id"]
+    check_header("2027-10-31", replacement["url"])
+    with guest.get(replacement["url"]) as updated:
+        assert updated.mimetype == "image/png" and updated.data != original_bytes
+        with tempfile.TemporaryDirectory(prefix="pac-holiday-backup-") as temp:
+            backup = A.full_backup_zip(Path(temp) / "backup.zip")
+            with zipfile.ZipFile(backup) as archive:
+                database = archive.extract("logbook.db", temp)
+            with closing(sqlite3.connect(database)) as con:
+                assert con.execute("SELECT image FROM holiday_logos WHERE id=?", (logo["id"],)).fetchone()[0] == updated.data
+                assert logo["id"] in con.execute("SELECT entries FROM holiday_schedule WHERE id=1").fetchone()[0]
+    assert save(staff, []).status_code == 200
+    assert staff.delete(delete_url).json["holiday_logo_uploads"] == []
+    assert guest.get(replacement["url"]).status_code == 404
+    assert save(staff, [{"theme": logo["id"], "start": "2027-10-31"}]).status_code == 400
+    print("ok  staff schedule, date priority, logo validation, upload, replacement, and deletion")
 
 
 if __name__ == "__main__":
