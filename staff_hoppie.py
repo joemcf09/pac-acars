@@ -14,12 +14,14 @@ from uuid import uuid4
 from flask import Blueprint, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
+import communications
+from communications import Rejected
 import hoppie
 import hoppie_retention
 import site_mode
 
 STATIONS = {"PACLD": "Load Control", "PACOPS": "Operations"}
-SOURCES = ("inbox", "outbox", "ops", "printer")
+SOURCES = ("all", "inbox", "outbox", "ops", "printer")
 MAX_MESSAGE = 1000
 MAX_INBOUND = 2000
 MAX_JSON = 8192
@@ -30,6 +32,7 @@ MANUAL_DAY_LIMIT = 250
 
 def migrate(con):
     """Extend the reliability journals in the caller's migration transaction."""
+    communications.migrate(con)
     have = {r[1] for r in con.execute("PRAGMA table_info(hoppie_inbox)")}
     if "station" not in have:
         con.execute("ALTER TABLE hoppie_inbox ADD COLUMN station TEXT NOT NULL DEFAULT 'PACLD'")
@@ -55,6 +58,24 @@ def migrate(con):
         source TEXT NOT NULL, ref TEXT NOT NULL, actor TEXT NOT NULL, note TEXT, reviewed_at REAL NOT NULL,
         PRIMARY KEY (source, ref)
     )""")
+
+    con.execute("""CREATE TABLE IF NOT EXISTS hoppie_flight_context (
+        journal TEXT NOT NULL, ref TEXT NOT NULL, flight_number TEXT, registration TEXT,
+        asset_id TEXT, sector_id TEXT, contract_id TEXT, native_reply_to TEXT,
+        PRIMARY KEY (journal, ref)
+    )""")
+
+
+def remember_flight(con, journal, ref, pid, key, native_reply_to=None):
+    if pid is None or key is None:
+        return
+    row = con.execute("SELECT data FROM bookings WHERE pilot_id=? AND requested_at=?", (pid, key)).fetchone()
+    if not row:
+        return
+    fields = communications.context(json.loads(row[0]))
+    con.execute("INSERT OR IGNORE INTO hoppie_flight_context VALUES (?,?,?,?,?,?,?,?)",
+                (journal, str(ref), *fields.values(), native_reply_to))
+
 
 
 def enabled(con, station):
@@ -87,7 +108,11 @@ def prune(con, now):
     for source, table in (("inbox", "hoppie_inbox"), ("outbox", "hoppie_outbound"), ("ops", "hoppie_oooi")):
         key = "uplink_id" if source == "ops" else "id"
         con.execute(f"""DELETE FROM hoppie_review WHERE source=? AND NOT EXISTS(
-            SELECT 1 FROM {table} t WHERE CAST(t.{key} AS TEXT)=hoppie_review.ref)""", (source,))
+            SELECT 1 FROM {table} t WHERE t.{key}=hoppie_review.ref)""", (source,))
+    for journal, table in (("inbox", "hoppie_inbox"), ("outbox", "hoppie_outbound")):
+        con.execute(f"""DELETE FROM hoppie_flight_context WHERE journal=? AND NOT EXISTS
+                        (SELECT 1 FROM {table} t WHERE t.id=hoppie_flight_context.ref)""", (journal,))
+    communications.prune(con, now)
 
 
 def redacted(value, code):
@@ -104,7 +129,7 @@ def incoming_text(body):
 
 
 def start_outbound(con, message_id, station, recipient, kind, body, code, *, request_key=None,
-                   actor=None, pilot_id=None, booking_at=None, reply_to=None):
+                   actor=None, pilot_id=None, booking_at=None, reply_to=None, native_reply_to=None):
     """Record intent before network I/O. An interrupted intent is never replayed."""
     if unresolved_outbound_count(con, station) >= REVIEW_LIMIT:
         return False
@@ -112,6 +137,7 @@ def start_outbound(con, message_id, station, recipient, kind, body, code, *, req
     con.execute("""INSERT INTO hoppie_outbound VALUES (?,?,?,?,?,?,?,?,?,'unconfirmed',NULL,?,?,?,?)""",
                 (message_id, request_key or message_id, station, redacted(recipient, code), kind, redacted(body, code), now,
                  now, now, actor, pilot_id, booking_at, reply_to))
+    remember_flight(con, "outbox", message_id, pilot_id, booking_at, native_reply_to)
     return True
 
 
@@ -127,7 +153,8 @@ QUERIES = {
         CASE WHEN classification='general' THEN body ELSE NULLIF(body,'') END AS body, status, detail,
         pilot_id, booking_at, NULL AS actor, NULL AS attempt_at, NULL AS reply_to, classification FROM hoppie_inbox""",
     "outbox": """SELECT id AS ref, created_at AS at, updated_at, station, 'out' AS direction, recipient AS callsign,
-        kind, body, status, detail, pilot_id, booking_at, actor, attempt_at, reply_to, NULL AS classification FROM hoppie_outbound""",
+        kind, body, status, detail, pilot_id, booking_at, actor, attempt_at,
+        reply_to, NULL AS classification FROM hoppie_outbound""",
     "ops": """SELECT o.uplink_id AS ref, COALESCE(t.created_at,o.updated_at) AS at, o.updated_at,
         'PACOPS' AS station, 'out' AS direction, t.recipient AS callsign, o.event AS kind, t.body, o.status,
         o.detail, o.pilot_id, o.booking_at, NULL AS actor, t.attempt_at, NULL AS reply_to, NULL AS classification
@@ -135,31 +162,91 @@ QUERIES = {
     "printer": """SELECT json_extract(u.value,'$.id') AS ref,
         json_extract(u.value,'$.at') AS at, json_extract(u.value,'$.at') AS updated_at,
         json_extract(u.value,'$.from') AS station, 'out' AS direction,
-        COALESCE(t.recipient, json_extract(u.value,'$.recipient')) AS callsign,
+        COALESCE(t.recipient,n.callsign,json_extract(u.value,'$.recipient')) AS callsign,
         json_extract(u.value,'$.kind') AS kind, json_extract(u.value,'$.text') AS body,
-        CASE WHEN json_extract(u.value,'$.hoppie') IS NULL THEN 'printer'
+        CASE WHEN n.request_key IS NOT NULL THEN n.status
+             WHEN json_extract(u.value,'$.hoppie') IS NULL THEN 'printer'
              WHEN json_extract(u.value,'$.hoppie')='sent' THEN 'sent'
              WHEN lower(json_extract(u.value,'$.hoppie')) LIKE '%unconfirmed%' THEN 'unconfirmed'
              ELSE 'failed' END AS status,
-        t.detail, b.pilot_id, b.requested_at AS booking_at, NULL AS actor,
-        t.attempt_at, NULL AS reply_to, NULL AS classification
+        t.detail, b.pilot_id, b.requested_at AS booking_at, n.actor,
+        t.attempt_at, COALESCE(t.reply_to,n.reply_to) AS reply_to, NULL AS classification
         FROM bookings b JOIN json_each(CASE WHEN json_valid(b.data)
              THEN json_extract(b.data,'$.uplinks') ELSE '[]' END) u
         LEFT JOIN hoppie_outbound t ON t.id=json_extract(CASE WHEN u.type='object' THEN u.value END,'$.id')
-        WHERE CASE WHEN u.type='object' THEN json_extract(u.value,'$.from') END IN ('PACLD','PACOPS')""",
+        LEFT JOIN native_communications n ON n.id=json_extract(CASE WHEN u.type='object' THEN u.value END,'$.id')
+        WHERE CASE WHEN u.type='object' THEN json_extract(u.value,'$.from') END IN ('PACLD','PACOPS','PAC OCC')""",
 }
 
+NATIVE_QUERY = """SELECT n.id AS ref, n.at, n.at AS updated_at, n.station, n.direction,
+    n.callsign, n.kind, n.body, n.status, NULL AS detail, n.pilot_id, n.booking_at, n.actor,
+    NULL AS attempt_at, n.reply_to, NULL AS classification, 'native' AS journal,
+    'native' AS transport, n.origin, n.flight_number, n.registration, n.asset_id, n.sector_id, n.contract_id,
+    NULL AS printer_status, NULL AS native_reply_to
+    FROM native_communications n LEFT JOIN hoppie_outbound t ON t.id=n.id
+    WHERE t.id IS NULL AND NOT EXISTS (SELECT 1 FROM hoppie_oooi o WHERE o.uplink_id=n.id AND o.status!='printer')"""
 
-def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, code="", **filters):
+
+def hoppie_query(source):
+    origin = ("CASE WHEN q.callsign IS NULL THEN 'automated' ELSE 'external' END" if source == "inbox" else
+              "CASE WHEN COALESCE(q.actor,n.actor) IS NOT NULL THEN 'staff' ELSE 'automated' END")
+    transport = "CASE WHEN q.status='printer' OR n.request_key IS NOT NULL THEN 'native' ELSE 'hoppie' END" if source in ("ops", "printer") else "'hoppie'"
+    return f"""SELECT q.*, '{source}' AS journal, {transport} AS transport, {origin} AS origin,
+        COALESCE(f.flight_number,n.flight_number,json_extract(b.data,'$.flight_number')) AS flight_number,
+        COALESCE(f.registration,n.registration,json_extract(b.data,'$.airframe')) AS registration,
+        COALESCE(f.asset_id,n.asset_id,json_extract(b.data,'$.asset_id')) AS asset_id,
+        COALESCE(f.sector_id,n.sector_id,json_extract(b.data,'$.sector_id'),json_extract(b.data,'$.mission.sector_id'),
+                 json_extract(b.data,'$.mission.soc.id')) AS sector_id,
+        COALESCE(f.contract_id,n.contract_id) AS contract_id, n.status AS printer_status, f.native_reply_to
+        FROM ({QUERIES[source]}) q LEFT JOIN bookings b ON b.pilot_id=q.pilot_id AND b.requested_at=q.booking_at
+        AND json_valid(b.data)
+        LEFT JOIN hoppie_flight_context f ON f.journal='{source}' AND f.ref=q.ref
+        LEFT JOIN native_communications n ON n.id=q.ref AND '{source}'!='inbox'"""
+
+
+def journal_query(source):
+    if source in ("ops", "printer"):
+        return hoppie_query(source)
+    parts = []
+    if source in ("all", "inbox"):
+        parts.append(hoppie_query("inbox"))
+    if source in ("all", "outbox"):
+        parts.append(hoppie_query("outbox"))
+    if source == "all":
+        # Older acknowledgments can predate the outbound journal.
+        parts.append(hoppie_query("ops") + " WHERE NOT EXISTS (SELECT 1 FROM hoppie_outbound t WHERE t.id=q.ref) AND (n.id IS NULL OR q.status!='printer')")
+    parts.append(NATIVE_QUERY)
+    return " UNION ALL ".join(parts)
+
+
+
+def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, code="", native_access=True, **filters):
     if source not in SOURCES:
         raise ValueError("Unknown journal.")
     if not 1 <= page <= 1000 or not 1 <= size <= 100:
         raise ValueError("Invalid page or page size.")
-    sql = "SELECT q.*,r.actor AS reviewed_by,r.note AS resolution,r.reviewed_at FROM (" + QUERIES[source] + ") q "
-    sql += "LEFT JOIN hoppie_review r ON r.source=? AND r.ref=q.ref WHERE 1=1"
-    args = [source]
-    for key, value, pattern in (("status", status, r"[a-z_]{1,24}"), ("callsign", callsign, r"[A-Z0-9]{1,8}"),
-                                ("station", filters.get("station"), r"PACLD|PACOPS"), ("kind", filters.get("kind"), r"[A-Za-z0-9_-]{1,24}"),
+    sql = "SELECT q.*,r.actor AS reviewed_by,r.note AS resolution,r.reviewed_at FROM (" + journal_query(source) + ") q "
+    sql += "LEFT JOIN hoppie_review r ON r.source=q.journal AND r.ref=q.ref WHERE 1=1"
+    args = []
+    if source in ("inbox", "outbox"):
+        sql += " AND q.direction=?"
+        args.append("in" if source == "inbox" else "out")
+    if not native_access:
+        sql += " AND q.journal!='native' AND (q.journal!='printer' OR q.origin!='staff')"
+    if callsign:
+        if not re.fullmatch(r"[A-Z0-9_-]{1,24}", callsign):
+            raise ValueError("Invalid callsign or flight number.")
+        sql += " AND (q.callsign=? OR q.flight_number=?)"
+        args.extend((callsign, callsign))
+    review = filters.get("review_state")
+    if review:
+        if review not in ("reviewed", "unreviewed"):
+            raise ValueError("Invalid review state.")
+        sql += " AND r.reviewed_at IS " + ("NOT NULL" if review == "reviewed" else "NULL")
+    for key, value, pattern in (("status", status, r"[a-z_]{1,24}"),
+                                ("transport", filters.get("transport"), r"native|hoppie"),
+                                ("origin", filters.get("origin"), r"automated|pilot|staff|external"),
+                                ("station", filters.get("station"), r"PACLD|PACOPS|PAC OCC|WX"), ("kind", filters.get("kind"), r"[A-Za-z0-9_-]{1,24}"),
                                 ("direction", filters.get("direction"), r"in|out"),
                                 ("pilot_id", filters.get("pilot_id"), r"[A-Z0-9_-]{1,24}")):
         if value:
@@ -170,13 +257,22 @@ def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, 
                 continue
             if key == "status" and value == "review":
                 sql += " AND r.reviewed_at IS NULL"
-            sql += f" AND q.{key}=?"
+            if key == "transport" and value == "native":
+                sql += " AND (q.transport=? OR q.printer_status='available')"
+            else:
+                sql += f" AND q.{key}=?"
             args.append(value)
     for key, comparison, shift in (("after", ">=", 0), ("through", "<", 1)):
         if filters.get(key):
-            day = date.fromisoformat(filters[key]) + timedelta(days=shift)
+            value = filters[key]
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?", value):
+                moment = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+                comparison = ">=" if key == "after" else "<="
+            else:
+                day = date.fromisoformat(value) + timedelta(days=shift)
+                moment = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
             sql += f" AND q.at{comparison}?"
-            args.append(datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc).timestamp())
+            args.append(moment.timestamp())
     if filters.get("booking_at"):
         booked = float(filters["booking_at"])
         if not math.isfinite(booked) or booked <= 0:
@@ -184,8 +280,8 @@ def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, 
         sql += " AND q.booking_at=?"
         args.append(booked)
     if filters.get("attention") == "1":
-        sql += " AND r.reviewed_at IS NULL AND q.status IN ('review','unconfirmed','failed')"
-    sql += " ORDER BY q.at DESC,q.ref DESC,q.pilot_id DESC,q.booking_at DESC LIMIT ? OFFSET ?"
+        sql += " AND r.reviewed_at IS NULL AND (q.status IN ('review','unconfirmed','failed') OR (q.journal='native' AND q.direction='in'))"
+    sql += " ORDER BY q.at DESC,q.ref DESC,q.journal,q.pilot_id DESC,q.booking_at DESC LIMIT ? OFFSET ?"
     args.extend((size + 1, (page - 1) * size))
     rows = [{key: redacted(value, code) for key, value in dict(row).items()} for row in con.execute(sql, args)]
     return {"source": source, "page": page, "size": size, "has_more": len(rows) > size, "rows": rows[:size]}
@@ -210,13 +306,7 @@ def station_status(con, configured, staging):
     return output
 
 
-class Rejected(ValueError):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.status = status
-
-
-def send_manual(db, data, booking_index, actor, body, can_relay):
+def send_manual(db, data, booking_index, actor, body, can_relay, resolve=None):
     station, recipient = body.get("station"), body.get("recipient")
     if not isinstance(station, str) or station not in STATIONS:
         raise Rejected("Choose an authorized company station.")
@@ -229,9 +319,7 @@ def send_manual(db, data, booking_index, actor, body, can_relay):
     text = text.replace("\r\n", "\n").strip(" \n")
     if not 1 <= len(text) <= MAX_MESSAGE or not re.fullmatch(r"[\x20-\x7e\n]+", text) or any(ch in text for ch in "{}"):
         raise Rejected("Use 1–1000 printable ASCII characters or line breaks. Braces are reserved for Hoppie framing.")
-    key = body.get("request_id")
-    if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key) or body.get("confirmed") is not True:
-        raise Rejected("Confirm the transmission before sending.")
+    request_key = communications.request_key(actor, body)
     if site_mode.staging():
         raise Rejected("Hoppie transmission is unavailable on this test site.", 409)
     reply = body.get("reply_to")
@@ -240,25 +328,36 @@ def send_manual(db, data, booking_index, actor, body, can_relay):
     code = hoppie.logon(data)
     if code and any(code.lower() in field.lower() for field in (text, station, recipient)):
         raise Rejected("The message contains protected text.")
-    request_key = f"manual:{actor}:{key}"
+    native_reply = body.get("reply_ref") if resolve and isinstance(body.get("reply_ref"), str) and body["reply_ref"].startswith("native:") else None
     now = time.time()
     with closing(db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
-        previous = con.execute("SELECT * FROM hoppie_outbound WHERE request_key=?", (request_key,)).fetchone()
+        previous = con.execute("""SELECT t.*,f.native_reply_to FROM hoppie_outbound t
+            LEFT JOIN hoppie_flight_context f ON f.journal='outbox' AND f.ref=t.id WHERE t.request_key=?""", (request_key,)).fetchone()
         if previous:
-            if (previous["station"], previous["recipient"], previous["body"], previous["reply_to"]) != (station, recipient, text, reply):
+            if ((previous["station"], previous["recipient"], previous["body"], previous["reply_to"], previous["native_reply_to"])
+                    != (station, recipient, text, reply, native_reply)
+                    or resolve and body.get("pilot_id") is not None
+                    and (previous["pilot_id"], previous["booking_at"]) != (body.get("pilot_id"), body.get("booking_at"))):
                 raise Rejected("That request ID was already used for another message.", 409)
             return dict(id=previous["id"], status=previous["status"], detail=previous["detail"], duplicate=True)
+        if con.execute("SELECT 1 FROM native_communications WHERE request_key=?", (request_key,)).fetchone():
+            raise Rejected("That request ID already has a Native PAC ACARS outcome.", 409)
         if not code or not enabled(con, station):
             raise Rejected("Enable this station and configure Hoppie before sending.", 409)
         pilot, booking_at = None, None
-        if reply is not None:
+        if resolve:
+            _, route = resolve(con, body)
+            pilot, booking_at = route["pilot_id"], route["booking_at"]
+        elif reply is not None:
             original = con.execute("SELECT * FROM hoppie_inbox WHERE id=?", (reply,)).fetchone()
             if not original or original["station"] != station or original["sender"] != recipient or original["kind"] != "telex":
                 raise Rejected("Reply station and recipient must match the saved incoming TELEX.", 409)
             pilot, booking_at = original["pilot_id"], original["booking_at"]
         else:
             matches = booking_index(con).get(recipient, ())
+            if len(matches) > 1:
+                raise Rejected("This callsign matches more than one current booking. Select the correct flight and use Native PAC ACARS.", 409)
             if len(matches) == 1:
                 pilot, booking_at, _ = matches[0]
         if (con.execute("SELECT 1 FROM hoppie_outbound WHERE actor=? AND created_at>? LIMIT 1 OFFSET 5", (actor, now - 60)).fetchone()
@@ -269,18 +368,26 @@ def send_manual(db, data, booking_index, actor, body, can_relay):
             raise Rejected("This station has reached its daily Staff transmission limit.", 429)
         message_id = uuid4().hex
         if not start_outbound(con, message_id, station, recipient, "telex", text, code, request_key=request_key,
-                              actor=actor, pilot_id=pilot, booking_at=booking_at, reply_to=reply):
+                              actor=actor, pilot_id=pilot, booking_at=booking_at, reply_to=reply, native_reply_to=native_reply):
             raise Rejected("Resolve the station's uncertain outbound messages before sending.", 409)
     # No database lock is held while the relay request is in flight.
     with hoppie.station_lock(data, station, manual_send=True) as owner:
         with closing(db()) as con:
             station_ready = owner and enabled(con, station) and hoppie.logon(data) == code
             revoked = station_ready and not can_relay(con)
-        permitted = station_ready and not revoked
+            changed = False
+            if station_ready and not revoked and resolve:
+                try:
+                    resolve(con, body)
+                except Rejected:
+                    changed = True
+        permitted = station_ready and not revoked and not changed
         if not owner:
             why = "Another Staff TELEX is in progress at this station."
         elif revoked:
             why = "Transmission skipped because Communications Center access was revoked."
+        elif changed:
+            why = "Hoppie transmission skipped because the reviewed destination changed."
         elif not station_ready:
             why = "Hoppie transmission skipped (station settings changed)."
         else:
@@ -296,8 +403,9 @@ def send_manual(db, data, booking_index, actor, body, can_relay):
     return dict(id=message_id, status=hoppie.delivery_status(why), detail=why, duplicate=False)
 
 
-def register(app, db, data, booking_index):
+def register(app, db, data, booking_index, booking_callsign, tracking, important):
     import auth
+    import company
 
     bp = Blueprint("staff_hoppie", __name__, url_prefix="/api/staff/hoppie")
 
@@ -357,18 +465,134 @@ def register(app, db, data, booking_index):
             raise Rejected("Expected a JSON object.")
         return value
 
+
+    def resolve_route(con, body):
+        pid, key = body.get("pilot_id"), body.get("booking_at")
+        choice = body.get("transport", "auto")
+        if choice not in ("auto", *communications.TRANSPORTS):
+            raise Rejected("Choose a communications transport.")
+        station, recipient = body.get("station"), body.get("recipient")
+        reply = body.get("reply_ref")
+        origin = None
+        if reply is not None:
+            if not isinstance(reply, str) or not re.fullmatch(r"(?:inbox:[0-9]{1,19}|native:[a-f0-9]{32})", reply):
+                raise Rejected("Choose a saved incoming message to reply to.")
+            source, ref = reply.split(":")
+            if source == "inbox":
+                original = con.execute("""SELECT pilot_id,booking_at,station,sender FROM hoppie_inbox
+                                           WHERE id=? AND kind='telex'""", (ref,)).fetchone()
+                origin = communications.HOPPIE
+            else:
+                original = con.execute("""SELECT pilot_id,booking_at,station,callsign AS sender FROM native_communications
+                                           WHERE id=? AND direction='in'""", (ref,)).fetchone()
+                origin = communications.NATIVE
+            if not original:
+                raise Rejected("The incoming message is no longer available.", 409)
+            if (pid, key) != (original["pilot_id"], original["booking_at"]):
+                raise Rejected("The reply must reference the original booking.", 409)
+            if choice == "auto":
+                choice = origin
+            if origin == choice == communications.HOPPIE:
+                station, recipient = original["station"], original["sender"]
+
+        booking = None
+        if pid is not None or key is not None:
+            try:
+                booking = communications.destination(con, tracking, pid, key)
+            except Rejected:
+                # A reply can still use the original external address after filing, while it has no current owner.
+                if origin != communications.HOPPIE or choice != communications.HOPPIE or booking_index(con).get(recipient):
+                    raise
+        elif choice != communications.HOPPIE:
+            raise Rejected("Choose a current booking for automatic or native routing.")
+        transport = communications.effective(booking) if choice == "auto" else choice
+        if transport == communications.NATIVE:
+            recipient, station = booking_callsign(booking, {}), "PAC OCC"
+        else:
+            if not isinstance(station, str) or station not in STATIONS:
+                raise Rejected("Choose an enabled Hoppie sending station. You can explicitly select Native PAC ACARS for a current booking.", 409)
+            if site_mode.staging() or not hoppie.logon(data) or not enabled(con, station):
+                raise Rejected("This Hoppie station cannot transmit. You can explicitly select Native PAC ACARS for a current booking.", 409)
+            if booking:
+                row = con.execute("SELECT prefs FROM pilots WHERE id=?", (pid,)).fetchone()
+                try:
+                    prefs = json.loads(row[0] or "{}") if row else {}
+                except ValueError:
+                    prefs = {}
+                callsign = booking_callsign(booking, prefs if isinstance(prefs, dict) else {})
+                matches = booking_index(con).get(callsign, ())
+                same_origin = origin == communications.HOPPIE and recipient != callsign
+                if same_origin or not hoppie.valid_callsign(callsign) or len(matches) != 1 or matches[0][:2] != (pid, key):
+                    raise Rejected("The Hoppie callsign no longer identifies this booking uniquely. You can explicitly select Native PAC ACARS.", 409)
+                recipient = callsign
+            elif reply and booking_index(con).get(recipient):
+                raise Rejected("This external reply address now matches a PAC booking. Review the flight association first.", 409)
+            elif not isinstance(recipient, str) or not hoppie.valid_callsign(recipient.strip().upper()):
+                raise Rejected("Enter a callsign with 1–8 letters or digits.")
+            else:
+                recipient = recipient.strip().upper()
+                if not reply and booking_index(con).get(recipient):
+                    raise Rejected("This callsign matches a current booking. Select the flight to review its destination.", 409)
+        flight = communications.context(booking) if booking else {}
+        flight.pop("contract_id", None)
+        flight.pop("asset_id", None)
+        return booking, dict(transport=transport, station=station, recipient=recipient, pilot_id=pid, booking_at=key, **flight)
+
+    def confirm_route(con, body):
+        booking, route = resolve_route(con, body)
+        if body.get("route") != route:
+            raise Rejected("The destination changed. Review the transmission again.", 409)
+        return booking, route
+
+    @bp.get("/flights")
+    def flights():
+        with closing(db()) as con:
+            index = booking_index(con)
+            associations = {match[:2]: (callsign, len(matches) == 1)
+                            for callsign, matches in index.items() for match in matches}
+            output = []
+            for row in con.execute("SELECT pilot_id,requested_at FROM bookings ORDER BY requested_at DESC"):
+                pid, key = row["pilot_id"], row["requested_at"]
+                try:
+                    booking = communications.destination(con, tracking, pid, key)
+                except Rejected:
+                    continue
+                callsign, unique = associations.get((pid, key), ("", False))
+                m = booking.get("mission") or {}
+                output.append(dict(pilot_id=pid, booking_at=key, flight_number=booking.get("flight_number"),
+                                   registration=booking.get("airframe"), callsign=callsign, hoppie_associated=unique,
+                                   effective_preference=communications.effective(booking),
+                                   preference_override=booking.get(communications.OVERRIDE), native_tracking=tracking(pid, key),
+                                   dep=(m.get("origin") or {}).get("icao"), arr=(m.get("destination") or {}).get("icao")))
+                if len(output) == 250:
+                    break
+        return jsonify(flights=output)
+
+    @bp.post("/preview")
+    def preview():
+        body = payload()
+        with closing(db()) as con:
+            _, route = resolve_route(con, body)
+        return jsonify(route=route)
+
     @bp.get("/audit")
     def audit():
         if len(request.query_string) > 2048:
             raise Rejected("Filters are too long.", 413)
         args = request.args
-        filters = {name: args.get(name, "").strip() for name in ("station", "direction", "kind", "pilot_id", "after", "through", "booking_at", "attention")}
+        filters = {name: args.get(name, "").strip() for name in ("station", "direction", "kind", "pilot_id", "after", "through", "booking_at", "attention",
+                                                                                "transport", "origin", "review_state")}
         try:
             with closing(db()) as con:
+                native_access = auth.is_staff() or company.may_path(con, auth.current_id(), "/api/staff/hoppie/flights", "GET")
                 result = audit_page(con, args.get("source", "inbox"), args.get("status", ""), args.get("callsign", "").strip().upper(),
-                                    int(args.get("page", "1")), int(args.get("size", "25")), code=hoppie.logon(data), **filters)
+                                    int(args.get("page", "1")), int(args.get("size", "25")), code=hoppie.logon(data),
+                                    native_access=native_access, **filters)
         except (ValueError, OverflowError):
             raise Rejected("The journal filters or page are invalid.") from None
+        if not auth.is_staff():
+            for row in result["rows"]:
+                row.pop("contract_id", None)
         return jsonify(result)
 
     @bp.get("/stations")
@@ -401,14 +625,30 @@ def register(app, db, data, booking_index):
             pilot = con.execute("SELECT id,staff,password_hash,status FROM pilots WHERE id=?", (actor,)).fetchone()
             return auth.active_pilot(pilot) and auth.may_staff_path(con, pilot, request.path, request.method)
 
-        return jsonify(send_manual(db, data, booking_index, actor, payload(), can_relay))
+        body = payload()
+        if "route" not in body:
+            return jsonify(send_manual(db, data, booking_index, actor, body, can_relay))
+        route = body["route"]
+        if not isinstance(route, dict) or route.get("transport") not in communications.TRANSPORTS:
+            raise Rejected("Review the destination before sending.")
+        if route["transport"] == communications.NATIVE:
+            return jsonify(communications.send_native(db, actor, body, can_relay, confirm_route,
+                                                      code=hoppie.logon(data), important=important))
+        body["recipient"] = route.get("recipient")
+        body["station"] = route.get("station")
+        if isinstance(body.get("reply_ref"), str) and re.fullmatch(r"inbox:[0-9]{1,19}", body["reply_ref"]):
+            body["reply_to"] = int(body["reply_ref"].split(":")[1])
+        else:
+            body.pop("reply_to", None)
+        return jsonify(send_manual(db, data, booking_index, actor, body, can_relay, confirm_route))
 
     @bp.post("/review")
     def review():
         body = payload()
         source, ref, note = body.get("source"), body.get("ref"), body.get("note", "")
         tables = {"inbox": ("hoppie_inbox", "id", ("review",)), "outbox": ("hoppie_outbound", "id", ("unconfirmed", "failed")),
-                  "ops": ("hoppie_oooi", "uplink_id", ("unconfirmed", "failed"))}
+                  "ops": ("hoppie_oooi", "uplink_id", ("unconfirmed", "failed")),
+                  "native": ("native_communications", "id", ("review", "processed", "available"))}
         if (not isinstance(source, str) or source not in tables or not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", ref)
                 or not isinstance(note, str) or len(note) > 500):
             raise Rejected("Invalid review record or resolution note.")
@@ -419,10 +659,11 @@ def register(app, db, data, booking_index):
         table, key, allowed = tables[source]
         with closing(db()) as con, con:
             con.execute("BEGIN IMMEDIATE")
-            row = con.execute(f"SELECT status{',updated_at' if source != 'inbox' else ''} FROM {table} WHERE {key}=?", (ref,)).fetchone()
+            needs_attempt_time = source in ("outbox", "ops")
+            row = con.execute(f"SELECT status{',updated_at' if needs_attempt_time else ''} FROM {table} WHERE {key}=?", (ref,)).fetchone()
             if not row or row["status"] not in allowed:
                 raise Rejected("This message does not have an unresolved outcome.", 409)
-            if source != "inbox" and row["status"] == "unconfirmed" and time.time() - row["updated_at"] < 60:
+            if needs_attempt_time and row["status"] == "unconfirmed" and time.time() - row["updated_at"] < 60:
                 raise Rejected("This transmission may still be in progress. Wait one minute before resolving it.", 409)
             con.execute("INSERT OR IGNORE INTO hoppie_review VALUES (?,?,?,?,?)",
                         (source, ref, auth.current_id(), redacted(incoming_text(note.strip()), hoppie.logon(data)), time.time()))

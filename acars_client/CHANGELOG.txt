@@ -1,6 +1,12 @@
 PAC ACARS - CHANGELOG
 =====================
 
+1.4.6 (December 2026)
+---------------------
+- The PAC website Communications Center can now see pilot messages and
+  automatic company replies from the recorder. Pending messages are retried
+  when the connection returns. Tracking and local replies work offline.
+
 1.4.5 (December 2026)
 ---------------------
 New: weight check before pushback

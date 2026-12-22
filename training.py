@@ -3,6 +3,8 @@ import json
 import time
 from contextlib import closing
 
+from communications import capture_preference
+
 HUBS = ('KCVG', 'PANC', 'LIMC', 'KMIA', 'OMDW', 'VHHH')
 TRAINING_CATEGORIES = {'checkride', 'line checkride', 'type checkride', 'training', 'company training'}
 
@@ -103,6 +105,7 @@ def book(va, spec, ofp=None, context=None):
             if pilot['location']!=t['origin']:
                 va.add_tx(pid,'training_travel',0,f'Company checkride travel: {pilot["location"]} to {t["origin"]}',None,con)
                 con.execute('UPDATE pilots SET location=? WHERE id=?',(t['origin'],pid))
+        capture_preference(con, pid, booking)
         con.execute('INSERT INTO bookings(pilot_id,data,requested_at) VALUES(?,?,?)',(pid,json.dumps(booking),booking['requested_at']))
     # The booking is already committed; optional integrations must not turn success into a failure.
     try:c['start_ofp_watch'](booking)

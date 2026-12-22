@@ -8,6 +8,8 @@
 .hcc label:not(.hcc-check),.hcc-draft label{display:grid;gap:4px;font-size:.85rem}
 .hcc label input:not([type=checkbox]),.hcc select,.hcc-dialog select,.hcc-dialog input:not([type=checkbox]){padding:7px;border-radius:3px;background:var(--card);border:1px solid var(--line);max-width:100%}
 .hcc-filters input:not([type=checkbox]){width:128px}
+.hcc-filters input[type=datetime-local]{width:185px}
+.hcc-draft select[name=flight]{width:100%;min-width:0}
 .hcc-check{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .hcc-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:14px;align-items:start}
 .hcc-table{overflow-x:auto;border:1px solid var(--line);border-radius:4px;background:var(--panel)}

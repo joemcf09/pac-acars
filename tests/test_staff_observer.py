@@ -111,7 +111,7 @@ check("Observer never gains a write grant", all(r["staff_observer"] in ("none", 
 check("Chief Pilot and Hub Manager have no scoped permissions", all(r[role] == "none" for r in rows.values() for role in ("chief_pilot", "hub_mgr")))
 check("CEO and Full Staff are distinct", rows["Roles and assignments"]["ceo"] == "conditional" and rows["Roles and assignments"]["full_staff"] == "conditional")
 check("Fleet scope cannot execute market purchases", rows["Aircraft offers and recommendations"]["fleet_mgr"] == "manage" and rows["Fleet market"]["fleet_mgr"] == "none")
-check("Dispatcher has conditional Hoppie scope", rows["Hoppie Communications Center"]["dispatcher"] == "conditional")
+check("Dispatcher has conditional Hoppie scope", rows["Communications Center"]["dispatcher"] == "conditional")
 check("Operations and Creative share notices", all(rows["News and NOTAMs"][role] == "manage" for role in ("dir_ops", "creative")))
 check("ordinary pilot cannot access permission catalogue", ordinary.get("/api/staff/roles").status_code == 403)
 check("CEO assignment survives metadata addition", assign("PAC0002", "ceo").status_code == 200)

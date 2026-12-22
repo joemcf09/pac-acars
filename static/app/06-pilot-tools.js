@@ -518,7 +518,9 @@ async function loadBids() {
         ${navigraphBtn(b.ofp)}
         ${st.complete ? "" : `<button class="btn ghost" onclick="cancelMission()">${st.tracking || cp ? "Abort flight" : "Cancel bid"}</button>`}
       </div>
-    </article>`;
+    </article>
+    ${st.complete ? "" : '<section class="panel" id="bidComms"></section>'}`;
+  pilotCommunications(root.querySelector("#bidComms"), "flight", b.requested_at);
   wireVatsimFiling(root, m, b.aircraft, b.ofp);
 }
 
@@ -848,3 +850,40 @@ async function loadWalletPage(page) {
   } catch (e) { toast(e.message); }
 }
 
+
+async function pilotCommunications(root, scope, bookingAt) {
+  if (!root) return;
+  const url = "/api/profile/communications";
+  function paint(data) {
+    if (!root.isConnected || (scope === "flight" && data.flight?.booking_at !== bookingAt)) return;
+    const current = scope === "flight" ? data.flight.override || "" : data.preference;
+    const label = scope === "flight" ? "Transport for this flight" : "Preferred transport for new bookings";
+    root.innerHTML = `<h2>Company communications</h2><form>
+      <div class="row"><label>${label} <select name="transport">
+        ${scope === "flight" ? `<option value="">Booking preference (${COMMS_TRANSPORTS[data.flight.captured]})</option>` : ""}
+        ${Object.entries(COMMS_TRANSPORTS).map(([key, text]) => `<option value="${key}">${text}</option>`).join("")}
+      </select></label><button class="btn small ghost" type="submit">Save</button></div>
+      <p class="muted">${scope === "flight" ?
+        `Dispatch uses ${COMMS_TRANSPORTS[data.flight.effective]} for new company messages.${data.flight.effective === "hoppie" ? ` Use callsign ${esc(data.flight.callsign)} in Hoppie. Connectivity and receipt are unconfirmed.` : ""}` :
+        "New bookings keep this preference. Open My bids to choose a different transport for the current flight."}
+      Tracking and automatic loadsheet and flight reports have their own controls.</p>
+      <p class="hcc-notice" role="status"></p></form>`;
+    const form = root.querySelector("form");
+    form.elements.transport.value = current;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const button = form.querySelector("button");
+      button.disabled = true;
+      try {
+        const saved = await api(url, { method: "POST", body: { scope,
+          transport: form.elements.transport.value || null, booking_at: bookingAt } });
+        if (root.isConnected) { paint(saved); toast("Communications preference saved."); }
+      } catch (error) {
+        form.querySelector('[role="status"]').textContent = error.message;
+        button.disabled = false;
+      }
+    };
+  }
+  try { paint(await api(url, { cache: "no-store" })); }
+  catch (error) { root.textContent = error.message; }
+}
