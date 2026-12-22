@@ -676,38 +676,64 @@ async function staffSchedules(host = $("#staffBody")) {
   function commercialFields(terms = {}) {
     return `<details class="soc-advanced" ${terms.customer || terms.contract_id ? "open" : ""}>
       <summary>Commercial association</summary><div class="soc-fields">
-        ${field("Find customer", "customerSearch", "search", "", 'placeholder="Name or catalogue"')}
-        ${select("Customer (optional)", "customer_ref", [["","No customer"],
-          ...(terms.customer ? [[terms.customer_ref || "legacy",terms.customer + (terms.customer_ref ? "" : " · legacy label")]] : [])],
-          terms.customer_ref || (terms.customer ? "legacy" : ""))}
+        ${field("Find registered customer", "customerSearch", "search", "", 'placeholder="Name or customer code"')}
+        ${select("Registered customer (optional)", "customer_ref", [["","No registered customer"],
+          ...(terms.customer_ref ? [[terms.customer_ref, terms.customer || terms.customer_ref]] : [])],
+          terms.customer_ref || "")}
+        ${field("Ordinary planning label", "customer_label", "text", terms.customer, 'maxlength="45"')}
         ${field("Contract ID (optional)", "contract_id", "text", terms.contract_id, 'maxlength="100"')}
-        <input type="hidden" name="customer_label" value="${esc(terms.customer || "")}">
+        <small class="muted">An ordinary planning label is free text. Select a registered customer before linking one of its contracts.</small>
       </div></details>`;
   }
 
-  const commercialTerms = params => ({customer_ref:params.customer_ref === "legacy" ? "" : params.customer_ref,
-    customer:params.customer_ref ? params.customer_label : "", contract_id:params.contract_id});
+  const commercialTerms = params => ({customer_ref: params.customer_ref,
+    customer: params.customer_label || "", contract_id: params.contract_id});
   function wireCustomer(form) {
     const input = form.elements.customerSearch;
     const choices = form.elements.customer_ref;
-    let version = 0, timer;
+    const label = form.elements.customer_label;
+    const contract = form.elements.contract_id;
+    // Each editor can coexist with other staff panes or paired drafts.
+    const list = document.createElement("datalist");
+    list.id = "soc-contract-" + browserUUID();
+    contract.setAttribute("list", list.id);
+    contract.after(list);
+    let version = 0, timer, contractVersion = 0;
+    const available = () => form.isConnected && active();
     async function search(current) {
       const result = await api(queries("/catalogue",{kind:"customers",q:input.value.trim()}));
-      if (!form.isConnected || current !== version || !active()) return;
+      if (!available() || current !== version) return;
       const keep = choices.selectedOptions[0];
-      choices.replaceChildren(new Option("No customer",""),
+      choices.replaceChildren(new Option("No registered customer",""),
         ...(keep?.value && !result.matches.some(row=>row.ref===keep.value) ? [keep] : []),
-        ...result.matches.map(row=>new Option(row.name+" · "+row.source,row.ref)));
+        ...result.matches.map(row=>new Option(row.name+" · "+(row.code || row.source),row.ref)));
       choices.value = keep?.value || "";
+    }
+    function searchContracts(query = "") {
+      const current = ++contractVersion;
+      const ref = choices.value;
+      label.closest("label").hidden = !!ref;
+      list.replaceChildren();
+      if (!ref.startsWith("acmi:")) return;
+      api(queries("/catalogue",{kind:"contracts",customer_ref:ref,q:query.slice(0,60)})).then(result=>{
+        if (available() && current === contractVersion) list.replaceChildren(
+          ...result.matches.map(row => new Option(row.name+" · "+row.status,row.id)));
+      }).catch(error=>{ if (available()) toast(error.message); });
     }
     const run = () => {
       const current = ++version;
       clearTimeout(timer);
-      timer = setTimeout(()=>search(current).catch(error=>{ if (form.isConnected && active()) toast(error.message); }),170);
+      timer = setTimeout(()=>search(current).catch(error=>{ if (available()) toast(error.message); }),170);
     };
     input.oninput = run;
     input.onfocus = run;
-    choices.onchange = () => { form.elements.customer_label.value = choices.value ? choices.selectedOptions[0].text.split(" · ")[0] : ""; };
+    choices.onchange = () => {
+      label.value = "";
+      searchContracts();
+    };
+    contract.onfocus = () => searchContracts();
+    contract.oninput = () => searchContracts(contract.value);
+    searchContracts();
   }
 
   const modes = [["indefinite","Indefinite"],["seasonal","Seasonal"],["once","One-time"]];

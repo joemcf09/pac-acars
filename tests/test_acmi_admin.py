@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import csv
+from copy import deepcopy
 import io
 import json
 import os
@@ -66,7 +67,7 @@ def terms(customer):
 
 
 def migration():
-    # Reproduce just the old route schema against an established contract and
+    # Reproduce PR1's required route fields against an established contract and
     # a draft. Keep byte-equivalent original relationships in both FK modes.
     for foreign_keys in (0, 1):
         with closing(sqlite3.connect(":memory:")) as con:
@@ -75,7 +76,8 @@ def migration():
             acmi.migrate(con)
             definition = con.execute("SELECT sql FROM sqlite_master WHERE name='acmi_routes'").fetchone()[0]
             con.execute("DROP TABLE acmi_routes")
-            con.execute(definition.replace("flight_number TEXT CHECK", "flight_number TEXT NOT NULL CHECK"))
+            con.execute(definition.replace("flight_number TEXT CHECK", "flight_number TEXT NOT NULL CHECK")
+                        .replace("planned_minutes INTEGER CHECK", "planned_minutes INTEGER NOT NULL CHECK"))
             # Capture historical routes as they were stored by PR1.
             con.execute("INSERT INTO acmi_customers(id,code,name) VALUES ('customer','EX','Example Express')")
             legacy_draft(con, "legacy-established")
@@ -138,7 +140,7 @@ def post(client, path, data, status=200, headers=None):
 
 def snapshot():
     tables = ("airframes", "bookings", "pireps", "company_ledger", "wallet", "system_flights",
-              "cargo_shipments", "soc_revision", "soc_sector", "soc_number_block")
+              "cargo_shipments", "soc_revision", "soc_sector", "soc_number_block", "soc_operating_mode")
     with closing(A.db()) as con:
         return {name: list(map(tuple, con.execute(f"SELECT * FROM {name}"))) for name in tables}
 
@@ -233,7 +235,7 @@ def exercise():
     post(owner, path + "/award", award, 400)
     expect(owner.get(URL + path))
     settings(acmi_min_rate_cents=900000)
-    post(owner, "/customers", dict(template, id=alternate, revision=1, active=False))
+    post(owner, "/customers", dict(template, id=alternate, revision=1, name="Synthetic Express", active=False))
     post(owner, path + "/award", award, 400)
     post(owner, "/customers", dict(template, id=alternate, revision=1), 409)
     post(owner, "/customers", dict(template, id=alternate, revision=2, name="Synthetic Express"))
@@ -321,6 +323,7 @@ def exercise():
     with closing(A.db()) as con, con:
         con.execute("UPDATE pilots SET status='Suspended' WHERE id='PAC0003'")
     expect(viewer.get(URL), 401)
+    exercise_models(owner, observer)
     soc_roundtrip(owner, observer, key, alternate)
     settings(acmi_enabled=False)
     expect(owner.get(URL), 404)
@@ -328,6 +331,117 @@ def exercise():
     settings(acmi_enabled=True)
     assert expect(owner.get(URL + path))["status"] == "awarded"
 
+
+def exercise_models(owner, observer):
+    operational = snapshot()
+    identity = dict(code="SUS", name="Synthetic Sustainment", active=True)
+    customer = post(owner, "/customers", identity)["id"]
+    post(owner, "/customers", dict(identity, name="Another name"), 409)
+    duplicate = dict(identity, code="DISTINCT", name="synthetic  SUSTAINMENT")
+    assert post(owner, "/customers", duplicate, 409)["code"] == "duplicate_customer_name"
+    distinct = post(owner, "/customers", dict(duplicate, confirm_duplicate_name=True))["id"]
+    assert distinct != customer
+    post(owner, "/customers", dict(identity, id=customer, revision=1, name="Synthetic Logistics"))
+    choices = expect(observer.get(URL + "?customer_lookup=1&customer_q=SUS"))["customers"]
+    assert {(r["id"], r["name"]) for r in choices} == {(customer, "Synthetic Logistics"),
+                                                        (distinct, "synthetic  SUSTAINMENT")}
+
+    keys = []
+    titles = ["Express timetable", "Shared express", "Dedicated sustainment", "Greenland sustainment",
+              "Exercise transport", "On-demand logistics"]
+    for service in acmi.SERVICE_MODELS:
+        for fleet in acmi.AIRCRAFT_COMMITMENTS:
+            shared = fleet == "shared_fleet"
+            proposal = terms(customer)
+            proposal.update(service_model=service, aircraft_commitment=fleet, name=titles[len(keys)])
+            if shared:
+                proposal.pop("approved_aircraft_count")
+                proposal.update(eligible_types=["B752F", "B763F"], operating_divisions=["PAC Mainline"])
+            if service == "on_demand":
+                for tier, route in zip(proposal["tiers"], proposal["routes"]):
+                    tier["routes"] = [{"route_id": route["route_id"]}]
+                for route in proposal["routes"]:
+                    route.pop("planned_minutes")
+            elif service == "flexible_frequency":
+                proposal.update(base="KBWI", operating_restrictions="Staff review of dispatch readiness",
+                    routes=[dict(route_id="north", origin="KBWI", destination="BGTL", planned_minutes=290),
+                            dict(route_id="south", origin="BGTL", destination="KBWI", planned_minutes=300),
+                            dict(route_id="east", origin="BGTL", destination="BIKF", planned_minutes=180)])
+                for tier in proposal["tiers"]:
+                    tier["routes"] = []
+                    tier["commitments"] = [dict(commitment_id="sustainment", unit="round_trip", period="weekly",
+                                                required_count=1, route_ids=["north", "south"])]
+                proposal["tiers"][1]["commitments"] = [
+                    dict(commitment_id="local", unit="sector", period="daily", required_count=2, route_ids=["north"]),
+                    dict(commitment_id="chain", unit="sequence", period="monthly", required_count=1, route_ids=["north","east"])]
+                if shared:
+                    bad_cases = [dict(required_count=0), dict(required_count=True), dict(period="yearly"),
+                                 dict(unit="round_trip", route_ids=["north","east"]),
+                                 dict(unit="sector", route_ids=["north","south"]),
+                                 dict(unit="sequence", route_ids=["east","north"]), dict(route_ids=["north","missing"])]
+                    for change in bad_cases:
+                        invalid = deepcopy(proposal)
+                        invalid["tiers"][0]["commitments"][0].update(change)
+                        post(owner, "/drafts", dict(action="validate", proposal=invalid), 400)
+            if shared:
+                post(owner, "/drafts", dict(action="validate", proposal=dict(proposal, approved_aircraft_count=1)), 400)
+                post(owner, "/drafts", dict(action="validate", proposal=dict(proposal, operating_divisions=["PAC Heavy"])), 400)
+            if service == "on_demand":
+                invalid = deepcopy(proposal)
+                invalid["tiers"][0]["routes"][0]["frequency"] = 1
+                post(owner, "/drafts", dict(action="validate", proposal=invalid), 400)
+            key = post(owner, "/drafts", dict(action="create", proposal=proposal))["id"]
+            keys.append(key)
+            path = "/contracts/" + key
+            revived = expect(observer.get(URL + path))
+            assert revived["proposal"]["service_model"] == service
+            assert revived["proposal"]["aircraft_commitment"] == fleet
+            assert revived["proposal"]["approved_aircraft_count"] == (None if shared else 2)
+            assert revived["customer"]["id"] == customer
+            if shared and service == "flexible_frequency":
+                copy = post(owner, "/drafts", dict(action="duplicate", id=key, revision=1))["id"]
+                assert expect(observer.get(URL + "/contracts/" + copy))["proposal"] == revived["proposal"]
+                post(owner, "/contracts/" + copy + "/discard", dict(revision=1, confirmed=True))
+                post(owner, "/drafts", dict(action="edit", id=key, revision=1,
+                     proposal=dict(proposal, operating_restrictions="Revised restrictions")))
+            rev = expect(owner.get(URL + path))["revision"]
+            post(owner, path + "/award", dict(revision=rev, confirmed=True, reason="Model acceptance"))
+            awarded = expect(observer.get(URL + path))
+            assert awarded["proposal"]["service_model"] == service and awarded["status"] == "awarded"
+            assert awarded["proposal"]["aircraft_commitment"] == fleet and awarded["customer"]["id"] == customer
+            assert awarded["proposal"]["tiers"] == revived["proposal"]["tiers"]
+            if service != "fixed_timetable":
+                with closing(A.db()) as con:
+                    assert not con.execute("SELECT 1 FROM acmi_tier_routes WHERE contract_id=?", (key,)).fetchone()
+            post(owner, path + "/tier", dict(revision=rev+1, tier=2, confirmed=True, reason="Alternate tier"))
+            assert expect(owner.get(URL + path))["proposal"]["current_tier"] == 2
+            with closing(A.db()) as con:
+                with rejected(sqlite3.IntegrityError):
+                    con.execute("UPDATE acmi_terms_models SET service_model='on_demand' WHERE contract_id=?", (key,))
+                with rejected(sqlite3.IntegrityError):
+                    con.execute("DELETE FROM acmi_terms_models WHERE contract_id=?", (key,))
+                with rejected(sqlite3.IntegrityError):
+                    con.execute("INSERT OR REPLACE INTO acmi_terms_models SELECT * FROM acmi_terms_models WHERE contract_id=?",
+                                (key,))
+    catalogue = expect(observer.get(URL + "?customer=" + customer))
+    assert {r["id"] for r in catalogue["contracts"]} == set(keys)
+    assert {r["name"] for r in catalogue["contracts"]} == set(titles)
+    current = next(c for c in catalogue["customers"] if c["id"] == customer)
+    assert current["contract_count"] == 6
+    post(owner, "/customers", dict(current, active=False))
+    assert customer not in {r["id"] for r in expect(observer.get(URL + "?customer_lookup=1&customer_q=SUS"))["customers"]}
+    assert all(expect(observer.get(URL + "/contracts/" + key))["customer"]["id"] == customer for key in keys)
+
+    with closing(A.db()) as con, closing(sqlite3.connect(":memory:")) as backup:
+        con.backup(backup)
+        assert backup.execute("SELECT count(*) FROM acmi_terms_models WHERE aircraft_commitment='shared_fleet'").fetchone()[0] == 3
+        with backup:
+            backup.execute("BEGIN IMMEDIATE")
+            acmi.migrate(backup)
+            acmi.migrate(backup)
+            assert not list(backup.execute("PRAGMA foreign_key_check"))
+    assert snapshot() == operational
+    assert operational["soc_operating_mode"][0][1] == "legacy"
 
 def soc_roundtrip(owner, observer, contract, customer):
     token = expect(owner.get(SOC + "/workspace"))["csrf"]
@@ -339,6 +453,13 @@ def soc_roundtrip(owner, observer, contract, customer):
     assert ref in {item["ref"] for item in matches}
     with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: SIM_TIME)):
         terms = dict(example(namespace="SYN"), contract_id=contract, customer_ref=ref)
+        assert "registered contract" in call("/drafts", dict(terms=dict(terms, customer_ref="charter:dhl")), 400)["error"]
+        assert "registered contract" in call("/drafts", dict(terms=dict(terms, customer_ref="")), 400)["error"]
+        other = next(c["id"] for c in expect(owner.get(URL))["customers"] if c["id"] != customer)
+        assert "registered contract" in call(
+            "/drafts", dict(terms=dict(terms, customer_ref="acmi:" + other)), 400)["error"]
+        lookup = expect(owner.get(SOC + "/catalogue?kind=contracts&customer_ref=" + ref))
+        assert contract in {row["id"] for row in lookup["matches"]}
         draft = call("/drafts", dict(terms=terms), 201)
         entry = next(row for row in expect(owner.get(URL))["customers"] if row["id"] == customer)
         post(owner, "/customers", dict(entry, active=False))
@@ -361,6 +482,12 @@ def soc_roundtrip(owner, observer, contract, customer):
         exported = owner.get(SOC + "/export?scope=filtered")
         found = [r for r in csv.DictReader(io.StringIO(exported.get_data(as_text=True))) if r["service_key"] == imported["id"]]
         assert found and found[0]["customer_ref"] == ref and found[0]["contract_id"] == contract
+        inconsistent = schedule_csv.write([("wrong", dict(service["draft"], customer_ref="charter:dhl"))])
+        assert call("/import", dict(action="preview", csv=inconsistent))["token"] is None
+        memo = call("/drafts", dict(terms=dict(terms, namespace="MEMPLAN", customer_ref="", customer="Synthetic Parcel",
+                                              contract_id="memo")), 201)
+        memo_terms = expect(owner.get(SOC + "/service/" + memo["id"]))["draft"]
+        assert memo_terms["customer"] == "Synthetic Parcel" and "customer_ref" not in memo_terms
         # A typed customer reference and an unrelated planning label can still publish.
         ordinary = call("/drafts", dict(terms=dict(terms, namespace="SYNOPS", contract_id="ordinary planning memo")), 201)
         target = dict(selection=[ordinary], effective="2027-01-04")

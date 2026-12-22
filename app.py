@@ -7208,7 +7208,8 @@ import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
 app.register_blueprint(liveries.bp)
 import acmi_admin  # noqa: E402
-acmi_admin.register(app, db, settings, {"fleet": programme_fleet, "airports": AIRPORTS, "liveries": liveries.load})
+acmi_admin.register(app, db, settings, {"fleet": schedule_fleet, "airports": AIRPORTS, "liveries": liveries.load,
+                                      "divisions": {division["name"] for division in DIVISIONS}})
 import transfers  # noqa: E402  (pilots ask for verified hours from other VAs to count towards rank)
 transfers.init({"db": db, "settings": settings, "clean_text": clean_text, "DATA": DATA})
 app.register_blueprint(transfers.bp)

@@ -13,7 +13,11 @@ DEFAULT_SETTINGS = {
 }
 MAX_TIMESTAMP = 253402300799  # last second of year 9999 UTC
 STATUSES = ("draft", "awarded", "positioning", "active", "suspended", "draining", "completed", "terminated")
-_DEPENDENTS = ("tier_routes", "tiers", "routes", "contract_terms", "history", "draft_revisions")
+SERVICE_MODELS = ("fixed_timetable", "flexible_frequency", "on_demand")
+AIRCRAFT_COMMITMENTS = ("dedicated", "shared_fleet")
+MODEL_DEFAULTS = {"service_model": SERVICE_MODELS[0], "aircraft_commitment": AIRCRAFT_COMMITMENTS[0],
+                  "operating_divisions": (), "operating_restrictions": None}
+_DEPENDENTS = ("tier_routes", "terms_models", "tiers", "routes", "contract_terms", "history", "draft_revisions")
 
 
 def enabled(settings):
@@ -21,11 +25,27 @@ def enabled(settings):
     return isinstance(settings, dict) and settings.get("acmi_enabled") is True
 
 
+def _managed_id(contract_id):
+    return bool(re.fullmatch(r"acmi-[0-9a-f]{32}", contract_id))
+
+
 def managed_reference(con, contract_id):
     """Resolve a commercial contract ID independently of its customer label."""
-    return bool(contract_id and (
-        re.fullmatch(r"acmi-[0-9a-f]{32}", contract_id)
-        or con.execute("SELECT 1 FROM acmi_contracts WHERE id=?", (contract_id,)).fetchone()))
+    return bool(contract_id and (_managed_id(contract_id) or
+                con.execute("SELECT 1 FROM acmi_contracts WHERE id=?", (contract_id,)).fetchone()))
+
+
+def validate_soc_association(con, terms):
+    key = terms.get("contract_id")
+    if not key:
+        return
+    row = con.execute("""SELECT COALESCE(json_extract(d.proposal,'$.customer_id'),c.customer_id)
+        FROM acmi_contracts c LEFT JOIN acmi_draft_revisions d
+        ON c.status='draft' AND d.contract_id=c.id AND d.revision=c.revision WHERE c.id=?""", (key,)).fetchone()
+    if not row and _managed_id(key):
+        raise ValueError("Choose an existing registered contract.")
+    if row and terms.get("customer_ref") != "acmi:" + row[0]:
+        raise ValueError("The registered contract must belong to the selected registered customer.")
 
 
 def migrate(con):
@@ -95,7 +115,7 @@ def migrate(con):
 
 def _migrate_routes(con):
     legacy = con.execute("""SELECT 1 FROM sqlite_master WHERE type='table' AND name='acmi_routes'
-                            AND sql LIKE '%flight_number TEXT NOT NULL%'""").fetchone()
+                            AND (sql LIKE '%flight_number TEXT NOT NULL%' OR sql LIKE '%planned_minutes INTEGER NOT NULL%')""").fetchone()
     if legacy:
         if not con.in_transaction:
             raise RuntimeError("Upgrade ACMI routes inside database preparation")
@@ -109,7 +129,8 @@ def _migrate_routes(con):
         origin TEXT NOT NULL CHECK(origin GLOB '[A-Z][A-Z][A-Z][A-Z]'),
         destination TEXT NOT NULL CHECK(destination GLOB '[A-Z][A-Z][A-Z][A-Z]' AND destination <> origin),
         flight_number TEXT CHECK(length(trim(flight_number)) > 0),
-        planned_minutes INTEGER NOT NULL CHECK(typeof(planned_minutes)='integer' AND planned_minutes > 0),
+        planned_minutes INTEGER CHECK(planned_minutes IS NULL OR
+                                      (typeof(planned_minutes)='integer' AND planned_minutes > 0)),
         payload_profile TEXT,
         PRIMARY KEY(contract_id,route_id)
     ) WITHOUT ROWID""")
@@ -130,10 +151,23 @@ def _admin_schema(con):
         proposal TEXT NOT NULL CHECK(json_valid(proposal) AND json_type(proposal)='object'),
         PRIMARY KEY(contract_id,revision)
     ) WITHOUT ROWID""")
-    # PR1's discard trigger predates the revision table. Replace it once.
-    cleanup = con.execute("SELECT sql FROM sqlite_master WHERE name='acmi_discard_draft'").fetchone()
-    if cleanup and "acmi_draft_revisions" not in cleanup[0]:
-        con.execute("DROP TRIGGER acmi_discard_draft")
+    con.execute(f"""CREATE TABLE IF NOT EXISTS acmi_terms_models (
+        contract_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        service_model TEXT NOT NULL CHECK(service_model IN {SERVICE_MODELS}),
+        aircraft_commitment TEXT NOT NULL CHECK(aircraft_commitment IN {AIRCRAFT_COMMITMENTS}),
+        operating_divisions TEXT NOT NULL CHECK(json_valid(operating_divisions)
+                                               AND json_type(operating_divisions)='array'),
+        operating_restrictions TEXT,
+        requirements TEXT NOT NULL CHECK(json_valid(requirements) AND json_type(requirements)='object'),
+        PRIMARY KEY(contract_id,version),
+        FOREIGN KEY(contract_id,version) REFERENCES acmi_contract_terms(contract_id,version)
+    ) WITHOUT ROWID""")
+    # Replace older triggers once, after the additive table exists.
+    for name, marker in (("discard_draft", "acmi_terms_models"), ("current_tier", "acmi_terms_models")):
+        trigger = con.execute("SELECT sql FROM sqlite_master WHERE name=?", ("acmi_" + name,)).fetchone()
+        if trigger and marker not in trigger[0]:
+            con.execute(f"DROP TRIGGER acmi_{name}")
 
 
 def _migrate_tiers(con):
@@ -173,6 +207,7 @@ def _integrity(con):
     # Keep identities stable and block REPLACE, which can bypass delete triggers.
     identities = {
         "customers": "id=NEW.id OR code=NEW.code",
+        "terms_models": "contract_id=NEW.contract_id AND version=NEW.version",
         "contracts": "id=NEW.id",
         "routes": "contract_id=NEW.contract_id AND route_id=NEW.route_id",
         "history": "id=NEW.id",
@@ -221,11 +256,19 @@ def _integrity(con):
     con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_contract_dates BEFORE UPDATE OF starts_at,ends_at ON acmi_contracts
         WHEN EXISTS (SELECT 1 FROM acmi_contract_terms WHERE contract_id=OLD.id)
         BEGIN SELECT RAISE(ABORT,'Contract dates already have terms'); END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_terms_models_parent BEFORE INSERT ON acmi_terms_models
+        WHEN NOT EXISTS (SELECT 1 FROM acmi_contract_terms WHERE contract_id=NEW.contract_id AND version=NEW.version)
+        BEGIN SELECT RAISE(ABORT,'Missing ACMI terms'); END""")
     con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_current_tier BEFORE UPDATE OF current_version,current_tier ON acmi_contracts
         WHEN COALESCE(NEW.current_version,0) < OLD.current_version OR
              (NEW.current_version IS NOT NULL AND NOT EXISTS (
-                SELECT 1 FROM acmi_tier_routes WHERE contract_id=NEW.id
-                    AND version=NEW.current_version AND ordinal=NEW.current_tier))
+                SELECT 1 FROM acmi_tiers t
+                LEFT JOIN acmi_terms_models m ON m.contract_id=t.contract_id AND m.version=t.version
+                WHERE t.contract_id=NEW.id AND t.version=NEW.current_version AND t.ordinal=NEW.current_tier
+                  AND (CASE WHEN m.service_model IS NULL OR m.service_model='fixed_timetable'
+                      THEN EXISTS (SELECT 1 FROM acmi_tier_routes r WHERE
+                          r.contract_id=t.contract_id AND r.version=t.version AND r.ordinal=t.ordinal)
+                      ELSE json_array_length(m.requirements, '$."' || t.ordinal || '"') > 0 END)))
         BEGIN SELECT RAISE(ABORT,'Select a configured tier without reverting terms'); END""")
     for table in ("history", "routes"):
         con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_{table}_parent BEFORE INSERT ON acmi_{table}
@@ -247,7 +290,7 @@ def _integrity(con):
                         AND version=NEW.version AND ordinal=NEW.ordinal)
           OR NOT EXISTS (SELECT 1 FROM acmi_routes WHERE contract_id=NEW.contract_id AND route_id=NEW.route_id)
         BEGIN SELECT RAISE(ABORT,'Missing ACMI tier or route'); END""")
-    for table in ("tiers", "tier_routes"):
+    for table in ("tiers", "tier_routes", "terms_models"):
         con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_{table}_sealed BEFORE INSERT ON acmi_{table}
             WHEN NEW.version <= (SELECT current_version FROM acmi_contracts WHERE id=NEW.contract_id)
             BEGIN SELECT RAISE(ABORT,'Create a new terms version'); END""")
@@ -302,7 +345,7 @@ def rate_limits(settings):
     return minimum, maximum
 
 
-def validate_contract(con, terms, *, fleet, airports, settings):
+def validate_contract(con, terms, *, fleet, airports, settings, divisions=()):
     """Check a complete proposed configuration without writing to the logbook.
 
     Supply PAC's fleet, airport mappings and current server settings. Validate
@@ -325,12 +368,30 @@ def validate_contract(con, terms, *, fleet, airports, settings):
         _whole(terms.get("effective_at", start), "effective_at", start, start)
     else:
         _whole(terms.get("effective_at"), "effective_at", start + 1, end - 1)
-    _whole(terms.get("approved_aircraft_count", 1), "approved_aircraft_count", 1, 2)
+    service_model = terms.get("service_model", "fixed_timetable")
+    aircraft_commitment = terms.get("aircraft_commitment", "dedicated")
+    if service_model not in SERVICE_MODELS or aircraft_commitment not in AIRCRAFT_COMMITMENTS:
+        raise ValueError("Choose valid service and aircraft commitment models.")
+    selected_divisions = terms.get("operating_divisions", [])
+    if (not isinstance(selected_divisions, list) or
+            any(not isinstance(d, str) or d not in divisions for d in selected_divisions) or
+            len(set(selected_divisions)) != len(selected_divisions)):
+        raise ValueError("Choose valid operating divisions.")
+    if aircraft_commitment == "dedicated":
+        _whole(terms.get("approved_aircraft_count", 1), "approved_aircraft_count", 1, 2)
+        if selected_divisions:
+            raise ValueError("Operating divisions apply to Shared Fleet.")
+    elif terms.get("approved_aircraft_count") is not None:
+        raise ValueError("Shared Fleet does not specify a dedicated aircraft quantity.")
+    if terms.get("operating_restrictions") is not None:
+        _text(terms, "operating_restrictions")
     types = terms.get("eligible_types")
     if (not isinstance(types, list) or not types
             or any(not isinstance(code, str) or code not in fleet for code in types)
             or len(set(types)) != len(types)):
         raise ValueError("Invalid eligible aircraft types")
+    if selected_divisions and any(fleet[code].get("division") not in selected_divisions for code in types):
+        raise ValueError("Eligible aircraft must belong to the selected divisions.")
     policy = terms.get("cost_policy")
     costs = ("fuel", "landing_fees", "handling", "navigation")
     if not isinstance(policy, dict) or any(key not in costs or payer not in ("pac", "customer")
@@ -346,17 +407,18 @@ def validate_contract(con, terms, *, fleet, airports, settings):
         return code
 
     airport(terms, "base")
-    routes = set()
+    routes = {}
     for route in _rows(terms, "routes"):
         route_id = _text(route, "route_id")
         if route_id in routes or airport(route, "origin") == airport(route, "destination"):
             raise ValueError("Duplicate route ID or identical endpoints")
-        routes.add(route_id)
+        routes[route_id] = (route["origin"], route["destination"])
         if route.get("flight_number") is not None:
             _text(route, "flight_number")
         if route.get("payload_profile") is not None:
             _text(route, "payload_profile")
-        _whole(route.get("planned_minutes"), "planned_minutes")
+        if service_model == "fixed_timetable" or route.get("planned_minutes") is not None:
+            _whole(route.get("planned_minutes"), "planned_minutes")
 
     minimum, maximum = rate_limits(settings)
     tiers = _rows(terms, "tiers")
@@ -366,13 +428,51 @@ def validate_contract(con, terms, *, fleet, airports, settings):
         _text(tier, "name")
         _whole(tier.get("target_minutes"), "target_minutes")
         _whole(tier.get("rate_cents"), "rate_cents", minimum, maximum)
+        if service_model == "flexible_frequency":
+            if tier.get("routes"):
+                raise ValueError("Configure flexible routes within ordered fulfillment commitments.")
+            _validate_commitments(tier, routes)
+            continue
+        if tier.get("commitments"):
+            raise ValueError("Fulfillment commitments apply to Flexible Frequency.")
         entitled = set()
         for item in _rows(tier, "routes"):
             route_id = _text(item, "route_id")
             if route_id not in routes or route_id in entitled:
                 raise ValueError("Unknown or duplicate tier route")
             entitled.add(route_id)
+            if service_model == "on_demand":
+                if set(item) - {"route_id"}:
+                    raise ValueError("On-demand routes do not have a recurring timetable.")
+                continue
             _whole(item.get("frequency"), "frequency")
             _whole(item.get("operating_days"), "operating_days", 1, 127)
             first = _whole(item.get("start_minute", 0), "start_minute", 0, 1439)
             _whole(item.get("end_minute", 1440), "end_minute", first + 1, 1440)
+
+
+def _validate_commitments(tier, routes):
+    ids, sequences = set(), set()
+    for item in _rows(tier, "commitments"):
+        key = _text(item, "commitment_id")
+        unit, period = item.get("unit"), item.get("period")
+        if key in ids or period not in ("daily", "weekly", "monthly"):
+            raise ValueError("Use distinct commitments with a daily, weekly or monthly period.")
+        ids.add(key)
+        _whole(item.get("required_count"), "required fulfillment count")
+        sequence = item.get("route_ids")
+        if (not isinstance(sequence, list) or
+                any(not isinstance(r, str) or r not in routes for r in sequence)):
+            raise ValueError("Choose an approved route for each ordered sector.")
+        if not ((unit == "sector" and len(sequence) == 1) or
+                (unit == "round_trip" and len(sequence) == 2) or
+                (unit == "sequence" and len(sequence) >= 2)):
+            raise ValueError("Choose the required number of sectors for the fulfillment unit.")
+        legs = [routes[r] for r in sequence]
+        if any(left[1] != right[0] for left, right in zip(legs, legs[1:])):
+            raise ValueError("Each sector must depart where the preceding sector arrives.")
+        if unit == "round_trip" and legs[-1][1] != legs[0][0]:
+            raise ValueError("A round trip must return to its origin.")
+        if tuple(legs) in sequences:
+            raise ValueError("Combine duplicate commitments for the same route sequence.")
+        sequences.add(tuple(legs))

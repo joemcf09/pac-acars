@@ -167,6 +167,7 @@ def draft(con, service, expected):
 
 
 def save_draft(con, actor, now, terms, service=None, expected=None):
+    acmi.validate_soc_association(con, terms)
     if service is None:
         service, version = uuid4().hex, 1
         con.execute("INSERT INTO soc_service VALUES(?,?,?,?,?)", (service, version, encode(terms), now, actor))

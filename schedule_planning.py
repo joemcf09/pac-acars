@@ -9,10 +9,38 @@ from economics import planned_block
 from charter_customers import CUSTOMERS
 
 
-def customers(con, *, include_inactive=False):
-    return {**{"charter:" + row["id"]: (row["name"], "Charter catalogue") for row in CUSTOMERS},
-            **{"acmi:" + row["id"]: (row["name"], "ACMI customer") for row in
-               con.execute("SELECT id,name FROM acmi_customers WHERE active=1 OR ? ORDER BY name,id", (include_inactive,))}}
+def customer(con, ref):
+    kind, _, key = ref.partition(":")
+    if kind == "acmi":
+        row = con.execute("SELECT name,code FROM acmi_customers WHERE id=?", (key,)).fetchone()
+        return dict(ref=ref, name=row[0], code=row[1], source="ACMI customer") if row else None
+    if kind == "charter":
+        row = next((row for row in CUSTOMERS if row["id"] == key), None)
+        return dict(ref=ref, name=row["name"], source="Charter catalogue") if row else None
+    return None
+
+
+def customers(con, query):
+    matches = [dict(ref="charter:" + row["id"], name=row["name"], source="Charter catalogue")
+               for row in CUSTOMERS if query in (row["name"] + " Charter catalogue").casefold()]
+    matches.extend(dict(ref="acmi:" + row[0], name=row[1], code=row[2], source="ACMI customer")
+                   for row in con.execute("""SELECT id,name,code FROM acmi_customers WHERE active=1
+                       AND instr(lower(name || ' ' || code || ' ACMI customer'),lower(?))>0
+                       ORDER BY name COLLATE NOCASE,id LIMIT 24""", (query,)))
+    return sorted(matches, key=lambda row: (row["name"].casefold(), row["ref"]))[:24]
+
+
+def customer_contracts(con, ref, query):
+    kind, _, key = ref.partition(":")
+    if kind != "acmi":
+        return []
+    return [dict(row) for row in con.execute("""WITH contracts AS (
+        SELECT c.id,c.status,COALESCE(json_extract(d.proposal,'$.name'),c.name) AS name,
+               COALESCE(json_extract(d.proposal,'$.customer_id'),c.customer_id) AS customer
+        FROM acmi_contracts c LEFT JOIN acmi_draft_revisions d
+        ON c.status='draft' AND d.contract_id=c.id AND d.revision=c.revision)
+        SELECT id,name,status FROM contracts WHERE customer=? AND instr(lower(name || ' ' || id),lower(?))>0
+        ORDER BY name COLLATE NOCASE,id LIMIT 24""", (key, query))]
 
 
 def route_option(row):
