@@ -15,6 +15,9 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from itsdangerous import TimestampSigner
+from werkzeug.middleware.proxy_fix import ProxyFix
+
 ROOT = Path(__file__).resolve().parent.parent
 if len(sys.argv) == 1:
     with tempfile.TemporaryDirectory(prefix="pac-staff-roles-") as temp:
@@ -51,6 +54,13 @@ def client(pid):
     return c
 
 
+def bearer_client(pid):
+    c = A.app.test_client()
+    response = c.post("/api/auth/token", json={"pilot_id": pid, "password": PASSWORD})
+    assert response.status_code == 200
+    return c, {"Authorization": "Bearer " + response.json["token"]}
+
+
 def catalogue():
     return owner.get(ROLE_URL).get_json()
 
@@ -74,7 +84,9 @@ def update(role_id, **changes):
 
 
 def assign(pid, role_id, status=200, *, remove=False, note=""):
-    response = owner.post(ROLE_URL, json={"pilot_id": pid, "role": role_id, "remove": remove, "note": note})
+    token = catalogue()["csrf_token"]
+    response = owner.post(ROLE_URL, headers={"X-Role-CSRF": token},
+                          json={"pilot_id": pid, "role": role_id, "remove": remove, "note": note})
     assert response.status_code == status, response.get_json()
     return response.get_json()
 
@@ -180,12 +192,15 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
 print(f"  ok  transactional migration and parity across {len(cases)} role combinations, both staff flags and {len(known_routes)} operations")
 
 assert pilot.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}).status_code == 403
-assert full.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}).status_code == 403
+full_api, full_headers = bearer_client("PAC0004")
+blocked = full_api.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}, headers=full_headers)
+assert blocked.status_code == 403 and "CEO and Full Staff" in blocked.json["error"]
 assert full.get(ROLE_URL + "/audit").status_code == 403
 assert full.get(ROLE_URL + "/access/PAC0002").status_code == 403
 assert owner.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"},
-                  headers={"Origin": "https://example.invalid"}).status_code == 403
-assert owner.post(ROLE_URL, data="pilot_id=PAC0002&role=ceo").status_code == 403
+                  headers={"Origin": "https://example.invalid", "X-Role-CSRF": catalogue()["csrf_token"]}).status_code == 403
+assert owner.post(ROLE_URL, data="pilot_id=PAC0002&role=ceo",
+                  headers={"X-Role-CSRF": catalogue()["csrf_token"]}).status_code == 403
 assign("PAC0005", "ceo")
 assert ceo_only.get(ROLE_URL).status_code == 403
 assert ceo_only.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}).status_code == 403
@@ -339,6 +354,98 @@ with closing(A.db()) as con, con:
     paid = [tuple(r) for r in con.execute("SELECT period,amount FROM role_pay_runs WHERE role=? ORDER BY period", (pay_role,))]
     assert paid[:1] == old and paid[-1][1] == 272.75, paid
     assert con.execute("SELECT COUNT(*) FROM wallet WHERE kind='role_stipend' AND amount=123.45").fetchone()[0] == 1
+
+# Capture persisted records, including the paid stipend and wallet entry above.
+def assignment_state():
+    tables = ("roles", "staff_role_definitions", "staff_role_permissions", "staff_role_rates", "staff_role_audit",
+              "role_pay_runs", "payroll_runs", "wallet")
+    with closing(A.db()) as con:
+        records = {table: [tuple(row) for row in con.execute(f"SELECT * FROM {table} ORDER BY rowid")] for table in tables}
+        records["staff_flags"] = [tuple(row) for row in con.execute("SELECT id, staff FROM pilots ORDER BY id")]
+        return records
+
+
+assignment = {"pilot_id": "PAC0002", "role": "hub_mgr"}
+revocation = {**assignment, "remove": True}
+
+# Older authenticated cookies get their own CSRF scope on the Roles page.
+older_session = client("PAC0001")
+with older_session.session_transaction() as signed_in:
+    signed_in.pop("hoppie_csrf_scope")
+assert older_session.post(ROLE_URL, json=assignment).status_code == 403
+older_token = older_session.get(ROLE_URL).json["csrf_token"]
+with older_session.session_transaction() as signed_in:
+    assert signed_in["hoppie_csrf_scope"]
+assert older_token and older_token != catalogue()["csrf_token"]
+http_headers = {"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin", "X-Role-CSRF": older_token}
+assert older_session.post(ROLE_URL, json=assignment, headers=http_headers).status_code == 200
+assert older_session.post(ROLE_URL, json=revocation, headers=http_headers).status_code == 200
+
+legacy_client, auth_headers = bearer_client("PAC0001")
+assert legacy_client.post(ROLE_URL, json=assignment, headers=auth_headers).status_code == 200
+assert legacy_client.post(ROLE_URL, json=revocation, headers=auth_headers).status_code == 200
+
+# Caddy terminates HTTPS. Waitress sees the original Host over HTTP.
+role_token = catalogue()["csrf_token"]
+proxy_headers = {"Origin": "https://localhost", "Sec-Fetch-Site": "same-origin", "X-Role-CSRF": role_token}
+assert owner.post(ROLE_URL, json=assignment, headers=proxy_headers).status_code == 403
+with patch.dict(A.app.config, {"SESSION_COOKIE_SECURE": True}):
+    assert owner.post(ROLE_URL, json=assignment, headers=proxy_headers).status_code == 200
+    before = assignment_state()
+    for missing_headers in ({}, {"Origin": "https://localhost", "Sec-Fetch-Site": "same-origin"}, auth_headers):
+        # A bearer header cannot waive CSRF when the cookie authenticated the request.
+        blocked = owner.post(ROLE_URL, json=revocation, headers=missing_headers)
+        assert blocked.status_code == 403 and "Refresh Staff Roles" in blocked.json["error"]
+    for overrides in (
+        {"X-Role-CSRF": ""},
+        {"X-Role-CSRF": "invalid"},
+        {"X-Role-CSRF": older_token},
+        {"Origin": "https://other.example.invalid"},
+        {"Origin": "https://localhost:8443"},
+        {"Origin": "null"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "cross-site"},
+    ):
+        assert owner.post(ROLE_URL, json=revocation, headers={**proxy_headers, **overrides}).status_code == 403
+    # Keep the clock-advanced response's refreshed login cookie out of the owner client.
+    expiry_client = A.app.test_client()
+    signed_in = owner.get_cookie(A.app.config["SESSION_COOKIE_NAME"])
+    assert signed_in
+    expiry_client.set_cookie(signed_in.key, signed_in.value, domain=signed_in.domain, secure=True)
+    with patch.object(TimestampSigner, "get_timestamp", return_value=int(time.time()) + 3601):
+        expired = expiry_client.post(ROLE_URL, json=revocation, headers=proxy_headers)
+        assert expired.status_code == 403 and "Refresh Staff Roles" in expired.json["error"]
+
+    # Exercise the production middleware even if forwarded values reach Flask.
+    with patch.object(A.app, "wsgi_app", ProxyFix(A.app.wsgi_app, x_for=1, x_proto=1, x_host=1)):
+        foreign = {**proxy_headers, "Origin": "https://other.example.invalid",
+                   "X-Forwarded-Host": "other.example.invalid", "X-Forwarded-Proto": "https"}
+        denied = owner.post(ROLE_URL, json=revocation, headers=foreign)
+        assert denied.status_code == 403, (denied.status_code, denied.get_json())
+        forged_scheme = {**auth_headers, "Origin": "https://localhost", "X-Forwarded-Proto": "https"}
+        assert legacy_client.post(ROLE_URL, json=revocation, headers=forged_scheme).status_code == 403
+
+    for unauthorised in (pilot, observer, ceo_only):
+        denied = unauthorised.post(ROLE_URL, json=revocation, headers=proxy_headers)
+        assert denied.status_code == 403 and denied.json["error"] == "That's for staff only."
+    denied = full_api.post(ROLE_URL, json=revocation, headers=full_headers)
+    assert denied.status_code == 403 and "CEO and Full Staff" in denied.json["error"]
+    assert A.app.test_client().post(ROLE_URL, json=revocation, headers=proxy_headers).status_code == 401
+    assert owner.post(ROLE_URL, data="not JSON", headers=proxy_headers).status_code == 403
+
+    assert owner.post(ROLE_URL, headers=proxy_headers, json={**assignment, "staff": True}).status_code == 400
+    assert owner.post(ROLE_URL, headers=proxy_headers, json={**assignment, "role": "full_staff"}).status_code == 400
+    change("delete", 400, role="ceo", revision=role("ceo")["revision"], confirmed=True)
+    change("retire", 400, role="staff_observer", revision=role("staff_observer")["revision"], confirmed=True)
+    change("create", 400, title="Protected delegation", grants=["roles"], stipend_cents=1)
+    assert assignment_state() == before
+    assert owner.post(ROLE_URL, json=revocation, headers=proxy_headers).status_code == 200
+
+with closing(A.db()) as con:
+    actions = [tuple(row) for row in con.execute("""SELECT action, actor_pilot_id
+        FROM staff_role_audit WHERE role_id='hub_mgr' AND pilot_id='PAC0002' ORDER BY audit_id""")]
+    assert actions == [(action, "PAC0001") for action in ("assign", "revoke") * 3]
+print("  ok  session CSRF, HTTPS proxy and bearer compatibility, protected authority, and unchanged state after denials")
 
 history = owner.get(ROLE_URL + "/audit").get_json()["entries"]
 assert {"create", "duplicate", "assign", "revoke", "edit", "retire", "reactivate", "delete"} <= {e["action"] for e in history}

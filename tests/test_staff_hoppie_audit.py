@@ -61,6 +61,7 @@ class CenterTests(unittest.TestCase):
         if pid:
             with c.session_transaction() as session:
                 session["pid"] = pid
+                session["hoppie_csrf_scope"] = uuid4().hex
         r = c.get("/api/staff/hoppie/stations")
         return c, (r.json or {}).get("csrf_token")
 
@@ -96,7 +97,9 @@ class CenterTests(unittest.TestCase):
         return client, token
 
     def role(self, role, *, pid="PAC0004", remove=False):
-        return self.client.post("/api/staff/roles", json={"pilot_id": pid, "role": role, "remove": remove})
+        csrf = self.client.get("/api/staff/roles").json["csrf_token"]
+        return self.client.post("/api/staff/roles", headers={"X-Role-CSRF": csrf},
+                                json={"pilot_id": pid, "role": role, "remove": remove})
 
     def test_routes_require_authorized_browser_session_csrf_and_json(self):
         import auth
@@ -125,7 +128,14 @@ class CenterTests(unittest.TestCase):
         self.assertEqual((role["title"], role["pay"]), ("Dispatcher", 0))
         self.assertIn("station health", role["watch"])
         non_ceo, _ = self.login("PAC0005")
-        self.assertEqual(non_ceo.post("/api/staff/roles", json={"pilot_id": "PAC0004", "role": "dispatcher"}).status_code, 403)
+        import auth
+        with closing(self.A.db()) as con, con:
+            con.execute("INSERT INTO api_keys(key_hash,pilot_id) VALUES (?,'PAC0005')",
+                        (auth._hash_token("synthetic-non-ceo-key"),))
+        response = self.A.app.test_client().post("/api/staff/roles", headers={"Authorization": "Bearer synthetic-non-ceo-key"},
+                                                 json={"pilot_id": "PAC0004", "role": "dispatcher"})
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("requires CEO and Full Staff", response.json["error"])
         dispatcher, token = self.dispatcher()
         self.assertEqual(self.role("dir_ops").status_code, 200)
         pilot = dispatcher.get("/api/auth/me").json["pilot"]

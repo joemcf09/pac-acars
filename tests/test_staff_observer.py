@@ -54,7 +54,12 @@ def client(n):
 
 
 ordinary, observer, dispatcher, fleet = [client(n) for n in range(2, 6)]
-assign = lambda pid, role, remove=False: founder.post("/api/staff/roles", json={"pilot_id": pid, "role": role, "remove": remove})
+role_headers = {"X-Role-CSRF": founder.get("/api/staff/roles").json["csrf_token"]}
+
+
+def assign(pid, role, remove=False):
+    return founder.post("/api/staff/roles", headers=role_headers, json={"pilot_id": pid, "role": role, "remove": remove})
+
 
 print("Role policy and inventory")
 check("observer is opt-in", not ordinary.get("/api/auth/me").get_json()["pilot"]["staff_observer"])

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import secrets
 import time
 
 import staff_capabilities as capabilities
@@ -235,6 +236,7 @@ def register(app, g):
     from contextlib import closing
     from flask import session
     from itsdangerous import BadData, URLSafeTimedSerializer
+    from werkzeug.wsgi import get_current_url
 
     import auth
     import staff_role_permissions
@@ -244,6 +246,14 @@ def register(app, g):
 
     def csrf_scope():
         return [auth.current_id(), session.get("hoppie_csrf_scope")]
+
+    def valid_role_csrf(token):
+        if not token or not session.get("hoppie_csrf_scope") or session.get("pid") != auth.current_id():
+            return False
+        try:
+            return signer().loads(token, max_age=3600) == csrf_scope()
+        except BadData:
+            return False
 
     def can_admin(con):
         return staff_roles.can_administer(con, auth.current_id())
@@ -267,18 +277,37 @@ def register(app, g):
             if not can_assign:
                 for holder in assigned:
                     holder.pop("note")
+            csrf_token = None
+            if can_assign and session.get("pid") == auth.current_id():
+                if not session.get("hoppie_csrf_scope"):
+                    session["hoppie_csrf_scope"] = secrets.token_urlsafe(18)
+                csrf_token = signer().dumps(csrf_scope())
             return private({"roles": roles, "holders": assigned, "mine": sorted(roles_of(con, auth.current_id())),
-                            "can_assign": can_assign, "csrf_token": signer().dumps(csrf_scope()) if can_assign and session.get("pid") == auth.current_id() else None,
+                            "can_assign": can_assign, "csrf_token": csrf_token,
                             "capabilities": capabilities.editor_catalogue(),
                             "permissions": staff_role_permissions.metadata(app.url_map, roles)})
 
     @app.post("/api/staff/roles")
     def roles_change():
-        # Keep the existing JSON assignment API. JSON-only, same-origin browser requests
-        # preserve its existing client contract and cross-origin protections.
-        if (not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
-                or request.headers.get("Origin", request.host_url.rstrip("/")) != request.host_url.rstrip("/")):
+        if not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
             return jsonify(error="Use a same-origin JSON request."), 403
+        token = request.headers.get("X-Role-CSRF")
+        # Authenticated requests without a pilot session use the existing bearer API.
+        if (session.get("pid") or token is not None) and not valid_role_csrf(token):
+            return jsonify(error="Refresh Staff Roles and try again."), 403
+        origin = request.headers.get("Origin")
+        # Caddy preserves Host. Compare against the original WSGI authority so
+        # forwarded headers cannot redefine this endpoint's origin boundary.
+        original = request.environ.get("werkzeug.proxy_fix.orig", {})
+        host_url = get_current_url({**request.environ, **original}, host_only=True).rstrip("/")
+        if origin is not None and origin != host_url:
+            # Waitress can report HTTP after Caddy terminates HTTPS. Accept only
+            # the external HTTPS scheme on the same authority with a valid
+            # session token in public mode. Bearer clients use the original
+            # scheme whenever they supply an Origin.
+            if not (token is not None and app.config["SESSION_COOKIE_SECURE"] and host_url.startswith("http://")
+                    and origin == "https://" + host_url.removeprefix("http://")):
+                return jsonify(error="Use a same-origin JSON request."), 403
         b = request.get_json(silent=True)
         try:
             with closing(g["db"]()) as con, con:
@@ -302,11 +331,7 @@ def register(app, g):
 
     @app.post("/api/staff/roles/catalogue")
     def roles_catalogue():
-        try:
-            token = signer().loads(request.headers.get("X-Role-CSRF", ""), max_age=3600)
-            if token != csrf_scope() or session.get("pid") != auth.current_id():
-                raise BadData("Invalid session")
-        except BadData:
+        if not valid_role_csrf(request.headers.get("X-Role-CSRF")):
             return jsonify(error="Refresh Staff Roles and try again."), 403
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
