@@ -104,3 +104,10 @@ html .soc .soc-tabs [aria-current="page"].btn.ghost { color:var(--ink); border-b
   .soc-workstation:has([data-soc-dock]:not(:empty)) .soc-schedule-table :is(th,td):nth-child(2),
   .soc-workstation:has([data-soc-dock]:not(:empty)) .soc-schedule-table :is(th,td):nth-child(4) { display:none; }
 }
+
+/* Dated booking controls use the shared board inputs and the planner's dark header. */
+#datedNetworkSearch { align-items: end; flex-wrap: wrap; margin: 12px 0; }
+#datedNetworkSearch .field { margin: 0; }
+#datedNetworkSearch input { width: 9rem; max-width: 100%; }
+.soc-public-times { display: block; font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.dp-head .soc-public-times { color: #e1e5eb; }

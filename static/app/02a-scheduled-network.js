@@ -4,7 +4,7 @@ function scheduledTimes(m) {
   if (!m.soc) return "";
   const s = m.soc;
   const utc = epoch => new Date(epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
-  return `<span class="muted">Departs ${esc(utc(s.dep))}${s.dep_local ? " · " + esc(s.dep_local) + " local" : ""}
+  return `<span class="soc-public-times">Departs ${esc(utc(s.dep))}${s.dep_local ? " · " + esc(s.dep_local) + " local" : ""}
     <br>Arrives ${esc(utc(s.arr))}${s.arr_local ? " · " + esc(s.arr_local) + " local" : ""}
     <br>Block ${String(Math.floor(m.target_block_min / 60)).padStart(2,"0")}:${String(m.target_block_min % 60).padStart(2,"0")}${s.leg_count > 1 ? ` · Sector ${s.leg} of ${s.leg_count}` : ""}${s.customer ? ` · ${esc(s.customer)}` : ""}</span>`;
 }
@@ -16,10 +16,10 @@ function datedNetworkControls() {
   const host = $("#datedNetworkControls");
   host.hidden = false;
   if (!$("#datedNetworkSearch")) host.insertAdjacentHTML("beforeend", `<form id="datedNetworkSearch" class="row">
-    <label>Departure date (UTC) <input type="date" name="date" value="${esc(state.query.date || "")}"></label>
-    <label>From <input name="origin" maxlength="4" placeholder="ICAO" value="${esc(state.query.origin || "")}"></label>
-    <label>To <input name="destination" maxlength="4" placeholder="ICAO" value="${esc(state.query.destination || "")}"></label>
-    <label>Flight number <input name="number" maxlength="12" value="${esc(state.query.number || "")}"></label>
+    <label class="field">Departure date (UTC) <input type="date" name="date" value="${esc(state.query.date || "")}"></label>
+    <label class="field">From <input name="origin" maxlength="4" placeholder="ICAO" value="${esc(state.query.origin || "")}"></label>
+    <label class="field">To <input name="destination" maxlength="4" placeholder="ICAO" value="${esc(state.query.destination || "")}"></label>
+    <label class="field">Flight number <input name="number" maxlength="12" value="${esc(state.query.number || "")}"></label>
     <button class="btn small">Find flights</button>
     <button type="button" id="datedPrevious" class="btn ghost small" ${state.pages.length ? "" : "disabled"}>Previous results</button>
     <button type="button" id="datedNext" class="btn ghost small" ${state.next ? "" : "disabled"}>More results</button>
@@ -33,6 +33,8 @@ function datedNetworkControls() {
   };
   $("#datedNext").disabled = state.loading || !state.next;
   $("#datedPrevious").disabled = state.loading || !state.pages.length;
+  $("#datedNext").hidden = !state.next;
+  $("#datedPrevious").hidden = !state.pages.length;
   host.querySelector("[role=status]").textContent = state.error || (state.loading ? "Loading dated flights…" : "");
   $("#datedNext").onclick = () => { state.pages.push(state.after); loadDatedNetwork(state.next); };
   $("#datedPrevious").onclick = () => loadDatedNetwork(state.pages.pop() || "");

@@ -49,6 +49,8 @@ def exercise(app, url):
         expect(card).to_contain_text("UTC")
         expect(card).to_contain_text("local")
         if screenshots:
+            page.get_by_role("heading",name="Scheduled network").evaluate("el => el.scrollIntoView()")
+            page.add_style_tag(content="#toast { visibility: hidden }")
             page.screenshot(path=str(Path(screenshots)/"dated-network.png"),animations="disabled")
         card.click()
         expect(page.locator("#dossier")).to_contain_text("SOC1702")

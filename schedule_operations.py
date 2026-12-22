@@ -89,9 +89,13 @@ def available_clause():
     return f"""s.state='planned'
         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE {BOOKED_SECTOR}=s.id)
         AND NOT EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id=? || s.id AND COALESCE(p.demo,0)=0)
-        AND NOT EXISTS (SELECT 1 FROM bookings b WHERE {BOOKED_SECTOR} IS NULL
-            AND CASE WHEN json_valid(b.data) THEN json_extract(b.data,'$.mission.id') END =
-                json_extract(r.terms,'$.legs[' || (s.leg-1) || '].route'))"""
+        AND NOT EXISTS (SELECT 1 FROM bookings b WHERE CASE WHEN json_valid(data) THEN
+            {BOOKED_SECTOR} IS NULL AND json_extract(b.data,'$.mission.category')='Scheduled' AND (
+                json_extract(b.data,'$.mission.id')=json_extract(r.terms,'$.legs[' || (s.leg-1) || '].route')
+                OR (json_extract(b.data,'$.mission.id')=s.namespace || s.number
+                    AND json_extract(b.data,'$.mission.origin.icao')=s.origin
+                    AND json_extract(b.data,'$.mission.destination.icao')=s.destination))
+            ELSE 0 END)"""
 
 
 def find(con, identity, now):

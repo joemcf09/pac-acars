@@ -5066,6 +5066,11 @@ def acars_app_start():
     b = request.json or {}
     if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
         return jsonify({"error": "The booking has changed on the website. Reload the flight in the ACARS app."}), 409
+    sector = booking["mission"].get("soc")
+    if (sector and sector["dep"] + dated.GRACE_SECONDS <= time.time()
+            and not releases.started(booking) and not checkpoint_meta(booking)):
+        cancel_saved_booking(expected=booking["requested_at"])
+        return jsonify(error="The unstarted dated booking expired. Choose another departure."), 409
     source = str(b.get("source") or "MSFS")[:20]
     if signature_required(booking) and not releases.valid_signature(booking) and not (b.get("resume") is True and releases.started(booking)):
         why = "Your release was amended when the SimBrief plan arrived, so it needs your signature again." if booking.get("release_amended") else \

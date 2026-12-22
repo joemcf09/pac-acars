@@ -72,7 +72,11 @@ def exercise(app, data):
     day = datetime.now(timezone.utc).date() + timedelta(days=1)
     service, headers = publish(staff, day)
     assert json_ok(first.get("/api/bootstrap"))["scheduled_mode"] == "legacy"
+    legacy = json_ok(staff.post("/api/booking",json=dict(mission_id="PAC1022",aircraft="B733F",airframe=frames[0])))
     assert switch(staff,"soc")["mode"] == "soc"
+    assert json_ok(staff.get("/api/dispatch"))["flight"] == legacy["flight_number"]
+    assert not json_ok(first.get(f"/api/scheduled-network?date={day.isoformat()}&origin=KCVG"))["flights"]
+    json_ok(staff.delete("/api/booking",json=dict(requested_at=legacy["requested_at"])))
     assert not any(r["id"] == "PAC1022" for r in json_ok(first.get("/api/bootstrap"))["routes"])
     assert first.post("/api/booking",json=dict(mission_id="PAC1022",aircraft="B733F",airframe=frames[0])).status_code >= 400
     date = day.isoformat()
@@ -147,9 +151,12 @@ def exercise(app, data):
     report = json_ok(winner.post("/api/pirep",json={}))
     assert report["soc"]["id"] == key and report["flight_number"] == "SOC1702"
     assert winner.post("/api/pirep",json={}).status_code >= 400
-    if report["review_status"] == "Accepted":
-        onward = json_ok(winner.get(f"{network}/continuation/{report['id']}"))["flight"]
-        assert onward and onward["soc"]["id"] == f"{service}:{date}:2"
+    if report["review_status"] == "Pending":
+        assert json_ok(winner.get(f"{network}/continuation/{report['id']}"))["flight"] is None
+        json_ok(staff.post(f"/api/staff/reviews/{report['id']}",json=dict(action="accept",note="Verified synthetic flight")))
+    onward = json_ok(winner.get(f"{network}/continuation/{report['id']}"))["flight"]
+    assert onward and onward["soc"]["id"] == f"{service}:{date}:2"
+    assert json_ok(loser.get(f"{network}/continuation/{report['id']}"))["flight"] is None
     with closing(app.db()) as con:
         filed = con.execute("SELECT mission_id,detail FROM pireps WHERE id=?", (report["id"],)).fetchone()
         assert filed["mission_id"] == mission["id"] and json.loads(filed["detail"])["soc"] == sector
