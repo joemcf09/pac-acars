@@ -101,6 +101,178 @@ class CenterTests(unittest.TestCase):
         return self.client.post("/api/staff/roles", headers={"X-Role-CSRF": csrf},
                                 json={"pilot_id": pid, "role": role, "remove": remove})
 
+    def make_flight(self, pid, flight_number="PAC402", **fields):
+        booking = dict(requested_at=time.time(), flight_number=flight_number, **fields)
+        with closing(self.A.db()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            self.A.persist_booking(con, booking, pid)
+        return booking["requested_at"]
+
+    def preview_flight(self, pilot_id, booking_at, **fields):
+        draft = self.packet(pilot_id=pilot_id, booking_at=booking_at, transport="auto") | fields
+        result = self.post("preview", draft)
+        self.assertEqual(result.status_code, 200, result.json)
+        return draft | {"route": result.json["route"]}
+
+    def test_booking_preference_is_captured_and_explicit_override_is_scoped(self):
+        pilot, _ = self.login("PAC0002")
+        url = "/api/profile/communications"
+        self.assertEqual(pilot.get(url).json["preference"], "native")
+        first = self.make_flight("PAC0002")
+        self.assertEqual(pilot.post(url, json=dict(scope="pilot", transport="hoppie")).status_code, 200)
+        self.assertEqual(pilot.get(url).json["flight"]["effective"], "native")
+        second = self.make_flight("PAC0002")
+        self.assertEqual(pilot.get(url).json["flight"]["effective"], "hoppie")
+        self.assertEqual(pilot.post(url, json=dict(scope="flight", booking_at=first, transport="native")).status_code, 409)
+        update = pilot.post(url, json=dict(scope="flight", booking_at=second, transport="native"))
+        self.assertEqual(update.json["flight"]["effective"], "native")
+        self.assertEqual(pilot.post(url, json=dict(scope="flight", booking_at=second, transport=None)).json["flight"]["effective"], "hoppie")
+        self.assertEqual(pilot.post(url, json=dict(scope="pilot", transport="invalid")).status_code, 400)
+        listing = self.client.get("/api/staff/hoppie/flights").json["flights"]
+        self.assertEqual((listing[0]["effective_preference"], listing[0]["native_tracking"]), ("hoppie", "offline"))
+        self.assertEqual(pilot.get("/api/staff/hoppie/flights").status_code, 403)
+        self.assertEqual(pilot.get("/api/staff/hoppie/audit?source=all").status_code, 403)
+
+    def test_native_is_idempotent_booking_pinned_and_visible_in_legacy_hello(self):
+        first = self.make_flight("PAC0002")
+        self.make_flight("PAC0003")  # Same public flight number and callsign.
+        draft = self.preview_flight("PAC0002", first)
+        self.assertEqual(draft["route"]["transport"], "native")
+        outcome = self.post("send", draft)
+        self.assertEqual(outcome.status_code, 200, outcome.json)
+        ref = outcome.json["id"]
+        self.assertEqual(self.post("send", draft).json["id"], ref)
+        self.assertEqual(self.post("send", draft | {"message": "DIFFERENT"}).status_code, 409)
+        pilot, _ = self.login("PAC0002")
+        other, _ = self.login("PAC0003")
+        self.assertEqual(pilot.get("/api/acars/app/hello").json["booking"]["uplinks"][0]["id"], ref)
+        self.assertNotIn("uplinks", other.get("/api/acars/app/hello").json["booking"])
+        self.make_flight("PAC0002")
+        self.assertNotIn("uplinks", pilot.get("/api/acars/app/hello").json["booking"])
+        self.assertEqual(self.post("send", draft | {"request_id": uuid4().hex}).status_code, 409)
+        row = self.read(source="all", transport="native")["rows"][0]
+        self.assertEqual((row["ref"], row["actor"], row["status"]), (ref, "PAC0001", "available"))
+        self.send.assert_not_called()
+
+    def test_hoppie_auto_routing_requires_unique_current_association_and_review(self):
+        pilot, _ = self.login("PAC0002")
+        pilot.post("/api/profile/communications", json=dict(scope="pilot", transport="hoppie"))
+        first = self.make_flight("PAC0002")
+        original = self.preview_flight("PAC0002", first)
+        self.assertEqual(original["route"]["transport"], "hoppie")
+        self.make_flight("PAC0003")
+        self.assertEqual(self.post("send", original).status_code, 409)
+        self.send.assert_not_called()
+        self.update("DELETE FROM bookings WHERE pilot_id='PAC0003'")
+        self.send.return_value = hoppie.UNCONFIRMED
+        self.assertEqual(self.post("send", original).json["status"], "unconfirmed")
+        self.assertTrue(self.post("send", original).json["duplicate"])
+        self.assertNotIn("uplinks", self.A.load_booking("PAC0002"))
+        explicit = self.preview_flight("PAC0002", first, transport="native")
+        self.assertEqual(self.post("send", explicit | {"request_id": original["request_id"]}).status_code, 409)
+        self.assertEqual(self.post("send", explicit).json["status"], "available")
+        self.assertEqual(self.send.call_count, 1)
+        self.assertEqual({r["transport"] for r in self.read(source="all")["rows"]}, {"native", "hoppie"})
+
+    def test_recorder_sync_replay_and_replies_use_originating_transport(self):
+        from contextlib import nullcontext
+        import acars_core
+        import communications
+        from tracker import FlightRecorder
+
+        self.enterContext(patch.object(self.A, "SESSIONS", {}))
+        pilot, _ = self.login("PAC0002")
+        pilot.post("/api/profile/communications", json=dict(scope="pilot", transport="hoppie"))
+        origin, dest = {"icao": "KCVG", "lat": 39, "lon": -84}, {"icao": "KCLT", "lat": 35, "lon": -81}
+        key = self.make_flight("PAC0002", mission=dict(origin=origin, destination=dest, soc={"id": "dated-test"}), asset_id="test-asset")
+        self.A.session("PAC0002")["remote"] = {"requested_at": key}
+        booking = self.A.load_booking("PAC0002")
+        rec = FlightRecorder(dict(booking))
+
+        class ImmediateReply:
+            def __init__(self, delay, fn):
+                self.fn = fn
+
+            def start(self):
+                self.fn()
+
+        with patch.object(acars_core.threading, "Timer", ImmediateReply):
+            for _ in range(2):
+                self.assertIsNone(acars_core.handle_message(rec, nullcontext(), {"type": "text", "text": "Thanks"}, {}))
+        rec = FlightRecorder.from_export(booking, json.loads(json.dumps(rec.export())))
+        batch = rec.communications_pending
+        self.assertEqual(len({m["id"] for m in batch}), 4)
+        packet = {"status": {}, "requested_at": key, "communications": batch}
+        live = "/api/acars/app/live"
+        with patch.object(communications, "sync_recorder", side_effect=sqlite3.OperationalError):
+            rejected = pilot.post(live, json=packet)
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(rejected.json["communications_saved"], [])
+        self.assertEqual(len(pilot.post(live, json=packet).json["communications_saved"]), 4)
+        self.assertEqual(len(pilot.post(live, json=packet).json["communications_saved"]), 4)
+        rows = self.read(source="all", transport="native")["rows"]
+        self.assertEqual(len(rows), 4)
+        downlinks = {f"native:{r['ref']}" for r in rows if r["direction"] == "in"}
+        self.assertEqual({r["reply_to"] for r in rows if r["direction"] == "out"}, downlinks)
+        self.assertTrue(all(r["sector_id"] == "dated-test" and r["asset_id"] == "test-asset" for r in rows))
+        incoming = next(iter(downlinks))
+        native_reply = self.preview_flight("PAC0002", key, reply_ref=incoming)
+        self.assertEqual(native_reply["route"]["transport"], "native")
+        self.assertEqual(self.post("send", native_reply).json["status"], "available")
+        self.assertEqual(self.read(source="outbox", transport="native")["rows"][0]["reply_to"], incoming)
+        override = self.preview_flight("PAC0002", key, reply_ref=incoming, transport="hoppie")
+        self.assertEqual(self.post("send", override).json["status"], "sent")
+        self.assertEqual(self.read(source="outbox", transport="hoppie")["rows"][0]["native_reply_to"], incoming)
+
+        self.post("stations/PACOPS", {"enabled": True})
+        self.batch([("PGI402", "telex", "RAMP CHECK")], station="PACOPS", bindings={"PGI402": [("PAC0002", key, True)]})
+        inbound = self.read(source="inbox", transport="hoppie")["rows"][0]
+        pilot.post("/api/profile/communications", json=dict(scope="flight", booking_at=key, transport="native"))
+        reply = self.preview_flight("PAC0002", key, reply_ref=f"inbox:{inbound['ref']}")
+        self.assertEqual((reply["route"]["station"], reply["route"]["transport"]), ("PACOPS", "hoppie"))
+        self.assertEqual(self.post("send", reply).json["status"], "sent")
+        self.make_flight("PAC0002")
+        self.assertEqual(pilot.post(live, json={"requested_at": key, "communications": batch}).json["communications_saved"], [])
+        self.assertNotIn("uplinks", self.A.load_booking("PAC0002"))
+
+    def test_telemetry_send_and_review_can_commit_concurrently(self):
+        self.enterContext(patch.object(self.A, "SESSIONS", {}))
+        key = self.make_flight("PAC0002")
+        self.A.session("PAC0002")["remote"] = {"requested_at": key}
+        pilot, _ = self.login("PAC0002")
+        event = dict(id=uuid4().hex, at=time.time(), kind="dl", category="delay", text="DELAY 10 MIN ATC")
+        packet = dict(status={}, communications=[event], requested_at=key)
+        self.assertEqual(pilot.post("/api/acars/app/live", json=packet).json["communications_saved"], [event["id"]])
+        incoming = self.read(source="inbox", transport="native")["rows"][0]
+        draft = self.preview_flight("PAC0002", key)
+        review = dict(source="native", ref=incoming["ref"], note="Advised the handler.")
+        second_operator, token = self.login("PAC0005")
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs = [pool.submit(pilot.post, "/api/acars/app/live", json=packet),
+                    pool.submit(self.post, "send", draft),
+                    pool.submit(self.post, "review", review, client=second_operator, csrf=token)]
+            for job in jobs:
+                response = job.result(timeout=10)
+                self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(len(self.read(source="all", transport="native")["rows"]), 2)
+        reviewed = self.read(source="inbox", transport="native", review_state="reviewed")["rows"][0]
+        self.assertEqual((reviewed["status"], reviewed["reviewed_by"]), ("processed", "PAC0005"))
+
+    def test_native_journal_is_backed_up_and_observer_cannot_read_native_contents(self):
+        key = self.make_flight("PAC0002")
+        draft = self.preview_flight("PAC0002", key)
+        ref = self.post("send", draft).json["id"]
+        self.assertEqual(self.role("staff_observer").status_code, 200)
+        client, _ = self.login("PAC0004")
+        rows = client.get("/api/staff/hoppie/audit?source=all").json["rows"]
+        self.assertNotIn(ref, [row["ref"] for row in rows])
+        self.assertEqual(client.get("/api/staff/hoppie/flights").status_code, 403)
+        with closing(self.A.db()) as con, closing(sqlite3.connect(":memory:")) as backup:
+            con.backup(backup)
+            actual = backup.execute("SELECT body FROM native_communications WHERE id=?", (ref,)).fetchone()
+            self.assertEqual(actual, (draft["message"],))
+
     def test_routes_require_authorized_browser_session_csrf_and_json(self):
         import auth
 

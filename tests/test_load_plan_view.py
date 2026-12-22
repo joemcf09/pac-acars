@@ -67,7 +67,8 @@ check("a loadsheet edition is issued to the printer without Hoppie", why is None
 bk = A.load_booking(pid)
 check("it's kept with the booking, marked important, with no Hoppie result", bk["uplinks"][-1]["title"] == "LOADSHEET FINAL EDNO 1"
       and bk["uplinks"][-1]["important"] and bk["uplinks"][-1]["hoppie"] is None and bk.get("hoppie_edno") == 1)
-A.SESSIONS.setdefault(pid, dict(A.SESSION_BLANK))["remote_status"] = {"flight": bk["flight_number"], "messages": [
+A.session(pid)["remote"] = {"requested_at": bk["requested_at"]}
+A.session(pid)["remote_status"] = {"flight": bk["flight_number"], "messages": [
     {"t": time.time(), "text": "PAC OCC  ARRIVAL KORD CARGO RAMP, STAND C12. HANDLING READY.", "kind": "ul"},
     {"t": time.time(), "text": "TAKEOFF ROLL FOB 9,000LB", "kind": "info"}]}
 pj = A.app.test_client().get(path + "/printer.json")
@@ -83,7 +84,7 @@ check("the printer feed needs the right link", A.app.test_client().get(f"/loadpl
 hello = c.get("/api/acars/app/hello").json
 check("PAC ACARS gets the link with the booking", (hello.get("load_plan_url") or "").endswith(path), hello.get("load_plan_url"))
 check("PAC ACARS gets the printer items with the booking", (hello.get("booking") or {}).get("uplinks", [{}])[-1].get("title") == "LOADSHEET FINAL EDNO 1")
-A.SESSIONS[pid]["remote"] = {"source": "Demo", "flight": bk["flight_number"]}
+A.SESSIONS[pid]["remote"] = {"source": "Demo", "flight": bk["flight_number"], "requested_at": bk["requested_at"]}
 live = c.post("/api/acars/app/live", json={"status": {"flight": bk["flight_number"], "messages": []}}).json or {}
 check("each live update tells PAC ACARS the newest printer item, so it fetches new ones", live.get("ok") and
       live.get("uplinks_last") == A.load_booking(pid)["uplinks"][-1]["id"], live)

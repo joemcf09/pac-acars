@@ -75,7 +75,7 @@ def exercise(app, url, sent, poll_count):
         ctx, p = sign_in(browser, viewport, dark)
         p.locator('[data-sg="Operations"]').click()
         p.locator('[data-st="hoppie"]').click()
-        expect(p.locator("#hccTitle")).to_have_text("Hoppie Communications Center")
+        expect(p.locator("#hccTitle")).to_have_text("Communications Center")
         return ctx, p
 
     with sync_playwright() as pw:
@@ -87,6 +87,7 @@ def exercise(app, url, sent, poll_count):
         page.get_by_role("button", name="Previous", exact=True).click()
         expect(page.locator("#hccPage")).to_have_text("Page 1")
         screenshot(page, "audit-panel.png")
+        page.get_by_role("button", name="Incoming", exact=True).click()
         filters = page.locator("#hccFilters")
         filters.get_by_label("Station").select_option("PACOPS")
         filters.get_by_label("Callsign").fill("PGI404")
@@ -129,7 +130,7 @@ def exercise(app, url, sent, poll_count):
         page.get_by_role("button", name="Enable polling and Staff TELEX", exact=True).click()
         expect(page.locator("[data-hcc-station='PACOPS']")).to_have_text("Disable polling and Staff TELEX")
         screenshot(page, "full-staff-station-administration.png")
-        page.get_by_role("button", name="Compose TELEX").click()
+        page.get_by_role("button", name="Compose message").click()
         page.get_by_label("Sending station").select_option("PACOPS")
         page.get_by_label("Aircraft callsign").fill("PGI401")
         page.get_by_label("Message", exact=True).fill("CONTACT DISPATCH ON ARRIVAL.")
@@ -181,7 +182,7 @@ def exercise(app, url, sent, poll_count):
         dispatch, desk = sign_in(browser, {"width": 1440, "height": 960}, pilot_id="PAC0002", view="dashboard")
         requests = []
         desk.on("request", lambda req: requests.append(req.url))
-        menu = desk.get_by_role("button", name="Hoppie Communications Center", exact=True)
+        menu = desk.get_by_role("button", name="Communications Center", exact=True)
         expect(menu).to_be_visible()
         expect(desk.locator('#mainNav [data-view="staff"]')).to_be_hidden()
         screenshot(desk, "dispatcher-management-navigation.png")
@@ -191,6 +192,7 @@ def exercise(app, url, sent, poll_count):
         expect(desk.locator("#hccPage")).to_have_text("Page 2")
         desk.get_by_role("button", name="Previous", exact=True).click()
         expect(desk.locator("#hccPage")).to_have_text("Page 1")
+        desk.get_by_role("button", name="Incoming", exact=True).click()
         desk.locator("#hccFilters").get_by_label("Callsign").fill("PGI402")
         desk.locator("#hccFilters").get_by_role("button", name="Apply").click()
         desk.get_by_role("button", name="PGI402 → PACOPS").click()
@@ -225,20 +227,21 @@ def exercise(app, url, sent, poll_count):
         dispatch_mobile, small = sign_in(browser, {"width": 390, "height": 844}, dark=True, pilot_id="PAC0002", view="dashboard")
         expect(small.locator("#view-dashboard")).to_be_visible()
         small.locator("#navToggle").click()
-        small.get_by_role("button", name="Hoppie Communications Center", exact=True).click()
+        small.get_by_role("button", name="Communications Center", exact=True).click()
         expect(small.locator("#hccTitle")).to_be_visible()
         small.get_by_role("button", name="Stations", exact=True).click()
         expect(small.locator("#hccStations")).to_contain_text("Last successful poll")
         expect(small.locator("[data-hcc-station]")).to_have_count(0)
         assert small.locator("#hccCenter").evaluate("node => node.scrollWidth <= node.clientWidth + 2")
         screenshot(small, "dispatcher-read-only-stations.png")
-        small.get_by_role("button", name="Compose TELEX").click()
+        small.get_by_role("button", name="Compose message").click()
         expect(small.get_by_role("dialog")).to_be_visible()
-        dispatch_mobile.request.post("/api/auth/logout")
-        # Submit a draft after the browser session has ended.
+        # Review while signed in, then submit after the browser session ends.
         small.get_by_label("Aircraft callsign").fill("PGI410")
         small.get_by_label("Message", exact=True).fill("SESSION HAS ENDED.")
         small.get_by_role("button", name="Review transmission").click()
+        expect(small.locator("#hccPreview")).to_have_text("SESSION HAS ENDED.")
+        dispatch_mobile.request.post("/api/auth/logout")
         small.get_by_role("button", name="Confirm & send").click()
         expect(small.locator("#hccCenter")).to_have_count(0)
         expect(small.locator("#signinDlg")).to_be_visible()
@@ -250,7 +253,7 @@ def exercise(app, url, sent, poll_count):
         menu.click()
         expect(desk.locator("#hccCenter")).to_have_count(1)
         desk.get_by_label("Auto-refresh").check()
-        desk.get_by_role("button", name="Compose TELEX").click()
+        desk.get_by_role("button", name="Compose message").click()
         expect(desk.get_by_role("dialog")).to_be_visible()
         revoke.click()
         with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/api/staff/roles")) as mutation:
@@ -280,6 +283,40 @@ def exercise(app, url, sent, poll_count):
         expect(phone.locator("#hccDetail")).to_have_count(0)
         assert "STANDING BY ON COMPANY ACARS" not in phone.locator("body").inner_text()
         mobile.close()
+        # Native dispatch and mixed traffic use the same center on desktop and mobile.
+        booking = {"flight_number": "PAC863", "aircraft": "B738F", "requested_at": time.time(),
+                   "mission": {"origin": {"icao": "KCVG"}, "destination": {"icao": "KCLT"}}}
+        app.save_booking(booking, "PAC0001", notify=False)
+        desktop, native = sign_in(browser, {"width": 1440, "height": 960}, view="hoppie")
+        errors = []
+        native.on("pageerror", lambda error: errors.append(str(error)))
+        native.get_by_role("button", name="Compose message").click()
+        native.locator('#hccDraft select[name="flight"]').select_option(label="PAC863 · KCVG–KCLT · PAC0001")
+        expect(native.locator("#hccFlightContext")).to_contain_text("Flight preference: Native PAC ACARS")
+        expect(native.locator("#hccFlightContext")).to_contain_text("tracking: offline or unknown")
+        native.get_by_label("Message", exact=True).fill("RAMP CREW WILL MEET YOU ON ARRIVAL.")
+        native.get_by_role("button", name="Review transmission").click()
+        expect(native.locator("#hccConfirmRoute")).to_contain_text("Native PAC ACARS")
+        expect(native.locator("#hccConfirmRoute")).to_contain_text("PAC0001")
+        screenshot(native, "occ-flight-preview.png")
+        native.get_by_role("button", name="Confirm & send").click()
+        expect(native.locator("#hccResult")).to_contain_text("Available to native client")
+        native.get_by_role("button", name="Close", exact=True).click()
+        native.get_by_role("button", name="All traffic", exact=True).click()
+        expect(native.get_by_role("button", name="PAC OCC → PGI863")).to_be_visible()
+        assert not errors and len(sent) == 3
+        desktop.close()
+
+        compact, native_phone = sign_in(browser, {"width": 390, "height": 844}, dark=True, view="hoppie")
+        native_phone.on("pageerror", lambda error: errors.append(str(error)))
+        native_phone.locator('#hccFilters select[name="transport"]').select_option("native")
+        native_phone.locator("#hccFilters").get_by_role("button", name="Apply").click()
+        native_phone.get_by_role("button", name="PAC OCC → PGI863").click()
+        expect(native_phone.locator("#hccDetail pre")).to_have_text("RAMP CREW WILL MEET YOU ON ARRIVAL.")
+        assert native_phone.locator("#hccCenter").evaluate("node => node.scrollWidth <= node.clientWidth + 2")
+        screenshot(native_phone, "occ-native-mobile.png")
+        assert not errors
+        compact.close()
         browser.close()
 
 

@@ -70,6 +70,7 @@ import ferry_routes
 import technical_stops
 import hoppie
 import hoppie_retention
+import communications
 import staff_hoppie
 import acars_core
 import conflict_zones  # noqa: E402  (restricted and caution airspace)
@@ -2851,7 +2852,8 @@ def printer_feed(pid, booking):
     plus the company messages PAC ACARS has received in flight (stand, weather, reminders)."""
     items = [dict(u, source="company") for u in booking.get("uplinks") or []]
     st = (SESSIONS.get(pid) or {}).get("remote_status") or {}
-    if (st.get("flight") in (None, booking.get("flight_number"))):
+    remote = (SESSIONS.get(pid) or {}).get("remote") or {}
+    if remote.get("requested_at") == booking.get("requested_at") and st.get("flight") in (None, booking.get("flight_number")):
         for m in st.get("messages") or []:
             if m.get("kind") in ("ul", "wx"):
                 txt = str(m.get("text") or "")
@@ -3112,11 +3114,28 @@ def uplink_important(text):
 def record_uplink(booking, kind, frm, title, text, hoppie_result=None):
     """Keeps what PAC sends to the flight deck in the booking: the company ACARS printer for every pilot, Hoppie or not
     (the ACARS app, the phone page and the in-sim banner read it)."""
-    ups = booking.setdefault("uplinks", [])
-    ups.append({"id": uuid4().hex, "at": time.time(), "kind": kind, "from": frm, "title": title,
-                "text": text, "important": kind == "loadsheet" or uplink_important(title), "hoppie": hoppie_result})
-    del ups[:-40]
-    return ups[-1]["id"]
+    entry = {"id": uuid4().hex, "at": time.time(), "kind": kind, "from": frm, "title": title,
+             "text": text, "important": kind == "loadsheet" or uplink_important(title), "hoppie": hoppie_result}
+    communications.append_uplink(booking, entry)
+    return entry["id"]
+
+
+
+def _journal_printer_uplink(con, booking, pid, callsign, *, kind=None):
+    # Local journal trouble cannot discard an otherwise valid printer or relay issuance.
+    con.execute("SAVEPOINT native_printer")
+    try:
+        entry = dict(booking["uplinks"][-1])
+        entry["kind"] = kind or entry["kind"]
+        entry["text"] = staff_hoppie.redacted(entry["text"], hoppie.logon(DATA))
+        communications.insert(con, booking, pid, entry, direction="out", origin="automated",
+                              status="available", callsign=callsign)
+        communications.prune(con, time.time())
+    except sqlite3.Error as exc:
+        con.execute("ROLLBACK TO native_printer")
+        app.logger.warning("Native printer journal interrupted (%s)", type(exc).__name__)
+    finally:
+        con.execute("RELEASE native_printer")
 
 
 def _save_booking_activity(con, pid, booking):
@@ -3177,6 +3196,7 @@ def uplink_loadsheet(booking, cs, pid=None, send_hoppie=True, *, receipt=None, s
             booking["hoppie_last"] = {"edno": edno, "callsign": cs, "ok": False, "why": hoppie.UNCONFIRMED, "at": time.time()}
         uplink_id = record_uplink(booking, "loadsheet", hoppie.STATION, f"LOADSHEET FINAL EDNO {edno}", text,
                                   hoppie_result=hoppie.UNCONFIRMED if send_hoppie else None)
+        _journal_printer_uplink(con, booking, pid, cs)
         journaled = not code or staff_hoppie.start_outbound(con, uplink_id, hoppie.STATION, cs, "loadsheet", text, code,
                                                            pilot_id=pid, booking_at=key, reply_to=receipt["id"] if receipt else None)
         _save_booking_activity(con, pid, booking)
@@ -3249,6 +3269,7 @@ def _hoppie_inbox_init(con):
         status TEXT NOT NULL, detail TEXT, updated_at REAL NOT NULL, PRIMARY KEY (pilot_id,booking_at,event)
     )""")
     con.execute("CREATE INDEX IF NOT EXISTS hoppie_oooi_status_time ON hoppie_oooi(status,updated_at)")
+    con.execute("CREATE INDEX IF NOT EXISTS hoppie_oooi_uplink ON hoppie_oooi(uplink_id)")
     hoppie_retention.migrate(con)
     staff_hoppie.migrate(con)
 
@@ -3310,9 +3331,11 @@ def _hoppie_store_batch(messages, received_at, bindings, code, station=hoppie.ST
         rows.append((received_at, "", "diagnostic", "", "ignored", diagnostic or "General TELEX batch limit exceeded",
                      now, None, None, station, "malformed" if diagnostic else "overflow"))
     with closing(db()) as con, con:
-        con.executemany("""INSERT INTO hoppie_inbox
-            (received_at,sender,kind,body,status,detail,updated_at,pilot_id,booking_at,station,classification)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)""", rows)
+        for row in rows:
+            cursor = con.execute("""INSERT INTO hoppie_inbox
+                (received_at,sender,kind,body,status,detail,updated_at,pilot_id,booking_at,station,classification)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""", row)
+            staff_hoppie.remember_flight(con, "inbox", cursor.lastrowid, row[7], row[8])
 
 
 def _hoppie_claim(station=hoppie.STATION):
@@ -3501,6 +3524,63 @@ def hoppie_auto_send(booking, pid=None):
     threading.Thread(target=go, daemon=True).start()
 
 
+def _communications_tracking(pid, key):
+    sess = SESSIONS.get(pid) or {}
+    remote, status = sess.get("remote") or {}, sess.get("remote_status") or {}
+    recorder = sess.get("recorder")
+    if (recorder and recorder.booking.get("requested_at") == key and recorder.complete
+            or remote.get("requested_at") == key and status.get("complete")):
+        return "complete"
+    if (remote.get("requested_at") == key and status.get("connected")
+            and time.time() - (sess.get("remote_seen") or 0) < LIVE_STALE_S):
+        return "connected"
+    return "offline"
+
+
+@app.route("/api/profile/communications", methods=["GET", "POST"])
+def pilot_communications():
+    import auth
+    from flask import session as browser_session
+    pid = auth.current_id()
+    if not pid or browser_session.get("pid") != pid:
+        return jsonify(error="Sign in to set your communications preference."), 403
+    if request.method == "POST":
+        if not request.is_json or request.headers.get("Sec-Fetch-Site") == "cross-site":
+            return jsonify(error="Save the preference from the PAC website."), 403
+        if len(raw := request.stream.read(1025)) > 1024:
+            return jsonify(error="Communications preference request is too large."), 413
+        try:
+            body = json.loads(raw)
+        except (ValueError, RecursionError):
+            body = None
+        if not isinstance(body, dict):
+            return jsonify(error="Choose a communications transport."), 400
+    try:
+        with closing(db()) as con, con:
+            if request.method == "POST":
+                con.execute("BEGIN IMMEDIATE")
+            _, prefs = _pilot_prefs(pid, con)
+            row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+            booking = BookingSnapshot(row) if row else None
+            if request.method == "POST":
+                transport = body.get("transport")
+                if body.get("scope") == "pilot" and transport in communications.TRANSPORTS:
+                    prefs[communications.PREFERENCE] = transport
+                    con.execute("UPDATE pilots SET prefs=? WHERE id=?", (json.dumps(prefs), pid))
+                elif body.get("scope") == "flight" and "transport" in body and (transport is None or transport in communications.TRANSPORTS):
+                    booking = communications.destination(con, _communications_tracking, pid, body.get("booking_at"))
+                    booking[communications.OVERRIDE] = transport
+                    _save_booking_activity(con, pid, booking)
+                else:
+                    raise communications.Rejected("Choose a communications transport.")
+    except communications.Rejected as exc:
+        return jsonify(error=str(exc)), exc.status
+    return jsonify(preference=communications.preferred(prefs), flight=None if booking is None else dict(
+        booking_at=booking["requested_at"], captured=communications.preferred(booking),
+        effective=communications.effective(booking), override=booking.get(communications.OVERRIDE),
+        callsign=_hoppie_callsign(booking, prefs))), {"Cache-Control": "private, no-store"}
+
+
 @app.post("/api/dispatch/hoppie/auto")
 def dispatch_hoppie_auto():
     b = request.get_json(silent=True) or {}
@@ -3646,6 +3726,9 @@ def booking_board_table(mission):
 
 
 def persist_booking(con, booking, pid, *, new=False):
+    current = None if new else con.execute("SELECT requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+    if not current or current[0] != booking["requested_at"]:
+        communications.capture_preference(con, pid, booking)
     if (booking.get("dispatch") or {}).get("shipments"):
         cargo_network.register_booking(con, booking, pid)
     data = json.dumps(booking)
@@ -3731,7 +3814,8 @@ def require_current_booking(con, pid, booking, *, filing=False):
         # Printer and notification acknowledgments can arrive while a PIREP is being calculated.
         latest = BookingSnapshot(row)
         previous = BookingSnapshot({"data": original, "requested_at": row["requested_at"]})
-        activity = {"uplinks", "ops_sent", "ops_issued", "hoppie_edno", "hoppie_last"}
+        activity = {"uplinks", "ops_sent", "ops_issued", "hoppie_edno", "hoppie_last",
+                    communications.PREFERENCE, communications.OVERRIDE}
         if {k: v for k, v in latest.items() if k not in activity} == {k: v for k, v in previous.items() if k not in activity}:
             return latest
     raise BookingConflict("This booking changed. Refresh before trying again.")
@@ -4956,7 +5040,7 @@ def acars_app_hello():
                     "remote": state.get("remote"),
                     "latest_app": (acars_downloads() or {}).get("version"), "latest_installer": acars_installer_info(),
                     "discord_app_id": str(va.site().get("discord_app_id") or "").strip() or None,
-                    "checkpoint": checkpoint_meta(booking),
+                    "checkpoint": checkpoint_meta(booking), "communications_sync": True,
                     "conflict": flight_zone(booking["mission"], booking.get("ofp")) if booking and booking.get("mission") else None,
                     "ofp_watch": ofp_watch_status(),
                     "load_plan_url": loadplan_url(va.current_pilot_id(), booking)})
@@ -5071,9 +5155,36 @@ def readopt_remote(st, expected=None):
     return True
 
 
+def _journal_recorder(pilot, expected, payload, *, legacy=False):
+    batch = communications.recorder_batch(payload, legacy=legacy)
+    if not batch or not pilot or expected is None:
+        return []
+    sess = session(pilot)
+    signature = (expected, tuple(item[0] for item in batch))
+    if legacy and sess.get("native_communications_seen") == signature:
+        return []
+    try:
+        code = hoppie.logon(DATA)
+        saved = communications.sync_recorder(db, pilot, expected, batch, _hoppie_callsign,
+                                            lambda text: staff_hoppie.redacted(text, code))
+    except communications.Rejected:
+        return []
+    except sqlite3.Error as exc:
+        app.logger.warning("Native communications sync interrupted (%s)", type(exc).__name__)
+        return []
+    if legacy:
+        sess["native_communications_seen"] = signature
+    return saved
+
+
 @app.post("/api/acars/app/live")
 def acars_app_live():
     body = request.json or {}
+    import auth
+    if "status" not in body and isinstance(body.get("communications"), list):
+        # A finished client may have pending journal entries after handing over its PIREP draft.
+        saved = _journal_recorder(auth.current_id(), body.get("requested_at"), body["communications"])
+        return jsonify(ok=True, communications_saved=saved)
     st = body.get("status") or {}
     expected = body.get("requested_at")
     if expected is not None and (state.get("remote") or {}).get("requested_at") not in (None, expected):
@@ -5088,8 +5199,14 @@ def acars_app_live():
     except sqlite3.Error as exc:
         # Keep accepting telemetry. An uncommitted acknowledgment can be issued on the next update.
         print("hoppie OOOI: local write failed", type(exc).__name__)
-    ups = (load_booking() or {}).get("uplinks") or []
-    return jsonify({"ok": True, "uplinks_last": ups[-1]["id"] if ups else None})   # 1.4.2: the app fetches new printer items
+    booking = load_booking()
+    remote_key = (state.get("remote") or {}).get("requested_at")
+    ups = booking.get("uplinks", []) if booking and booking["requested_at"] == (expected or remote_key) else []
+    legacy = "communications" not in body
+    saved = _journal_recorder(auth.current_id(), expected if expected is not None else remote_key,
+                              st.get("messages") if legacy else body["communications"], legacy=legacy)
+    return jsonify({"ok": True, "uplinks_last": ups[-1]["id"] if ups else None,
+                    "communications_saved": saved if not legacy else []})
 
 
 def _hoppie_oooi_result(pid, booking_key, kind, uplink_id, why, *, attempted=True):
@@ -5162,6 +5279,7 @@ def hoppie_oooi(st, expected=None):
             title = f"{'OFF' if kind == 'off' else 'IN'} REPORT ACK"
             uplink_id = record_uplink(booking, "oooi", hoppie.OPS, title, text,
                                       hoppie_result=hoppie.UNCONFIRMED if code else None)
+            _journal_printer_uplink(con, booking, pid, cs, kind=kind)
             relay = bool(code and staff_hoppie.start_outbound(con, uplink_id, hoppie.OPS, cs, kind, text, code,
                                                              pilot_id=pid, booking_at=booking_key))
             reason = "Hoppie transmission skipped (outbound journal requires review)." if code and not relay else None
@@ -5266,14 +5384,22 @@ def acars_app_complete():
     if not rec.last:
         return jsonify({"error": "The flight record is empty."}), 400
     rec.allow_reposition = bool(settings().get("allow_ground_reposition", True))
+    import auth
+    record = b.get("record") or {}
+    legacy = "communications_pending" not in record
+    expected = b.get("requested_at") or (state.get("remote") or {}).get("requested_at")
+    saved = []
+    if expected == booking["requested_at"]:
+        saved = _journal_recorder(auth.current_id(), expected,
+                                  record.get("messages") if legacy else record["communications_pending"], legacy=legacy)
     source = (state.get("remote") or {}).get("source") or b.get("source") or "ACARS app"
     state.update(recorder=rec, source_name=source, remote=None, remote_status=None)
     save_flight_state(rec)
     if rec.complete:
         clear_booking_checkpoint(booking)
     if not rec.complete and not (b.get("force") and rec.oooi["on"]):
-        return jsonify({"ok": True, "draft": None})
-    return jsonify({"ok": True, "draft": build_pirep(booking, rec)})
+        return jsonify({"ok": True, "draft": None, "communications_saved": saved if not legacy else []})
+    return jsonify({"ok": True, "draft": build_pirep(booking, rec), "communications_saved": saved if not legacy else []})
 
 
 @app.post("/api/acars/app/checkpoint")
@@ -6766,7 +6892,8 @@ import staff_flight_ops
 staff_flight_ops.register(app, globals())
 import ops_exception_desk
 ops_exception_desk.register(app, globals())
-staff_hoppie.register(app, db, DATA, _hoppie_booking_index)
+staff_hoppie.register(app, db, DATA, _hoppie_booking_index, _hoppie_callsign,
+                      _communications_tracking, uplink_important)
 fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
 
 if __name__ == "__main__":

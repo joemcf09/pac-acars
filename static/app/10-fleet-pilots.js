@@ -522,6 +522,7 @@ function renderProfile() {
       </table></div>
     </section>
     <div class="side-stack">
+      <section class="panel" id="profileComms"></section>
       <section class="panel crewid-panel">
         <h2>Crew badge</h2>
         <p class="panel-sub">Your PAC airport identification. Click it to turn it over.</p>
@@ -558,6 +559,7 @@ function renderProfile() {
   loadSbSetup();
   loadTabletKey();
   root.querySelector("#goSbSetup").onclick = () => root.querySelector("#sbSetup").scrollIntoView({ behavior: "smooth", block: "start" });
+  pilotCommunications(root.querySelector("#profileComms"), "pilot");
   root.querySelector("#openLicence").onclick = () => openLicence();
   root.querySelector("#editProfile").onclick = () => { S.editingProfile = true; S.draft = JSON.parse(JSON.stringify(S.profile)); renderProfileEdit(); };
 }

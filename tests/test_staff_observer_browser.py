@@ -315,7 +315,7 @@ try:
         assert "csrf" not in context.request.get("/api/staff/programmes").json()
         page.locator('[data-sg="Operations"]').click()
         page.locator('[data-st="hoppie"]').click()
-        expect(page.locator("#hccTitle")).to_have_text("Hoppie Communications Center")
+        expect(page.locator("#hccTitle")).to_have_text("Communications Center")
         expect(page.locator("#hccCompose")).to_be_disabled()
         expect(page.locator("#hccRefresh")).to_be_enabled()
         with A.db() as con:
@@ -333,7 +333,7 @@ try:
         expect(page.locator("#staffRoot")).to_contain_text("assigned management roles remain available")
         page.locator('[data-sg="Operations"]').click()
         page.locator('[data-st="hoppie"]').click()
-        expect(page.locator("#hccTitle")).to_have_text("Hoppie Communications Center")
+        expect(page.locator("#hccTitle")).to_have_text("Communications Center")
         expect(page.locator("#hccCompose")).to_be_enabled()
         if images:
             page.screenshot(path=str(images / "observer-dispatcher.png"), full_page=False, animations="disabled")

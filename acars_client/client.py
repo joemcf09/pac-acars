@@ -92,7 +92,7 @@ import acars_core  # noqa: E402
 from sim_sources import DemoSource, MSFSSource, XPlaneSource, gc_distance_nm  # noqa: E402
 from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
-VERSION = "1.4.5"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
+VERSION = "1.4.6"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
 CONFIG_PATH = USER_DIR / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
@@ -424,6 +424,13 @@ def restore_finished():
     print("Restored a finished flight that hadn't reached the website:", rec.booking.get("flight_number"))
 
 
+def acknowledge_communications(rec, response):
+    saved = set(response.get("communications_saved") or [])
+    if saved:
+        with lock():
+            rec.communications_pending = [m for m in getattr(rec, "communications_pending", ()) if m["id"] not in saved]
+
+
 def hand_over(force=False):
     """Sends the finished flight record to the website, which scores it."""
     rec, booking = state["rec"], state["booking"]
@@ -431,6 +438,7 @@ def hand_over(force=False):
     r = server("POST", "/api/acars/app/complete", {"record": record, "requested_at": booking.get("requested_at"),
                                                   "source": state.get("source"), "force": force}, timeout=30)
     state.update(handed_over=True, draft=r.get("draft"))
+    acknowledge_communications(rec, r)
     return r
 
 
@@ -504,13 +512,28 @@ def pusher():
         if rec and rec.complete and not state.get("handed_over") and not (th and th.is_alive()):
             send_finished(rec)           # a finished flight still waiting to reach the website (offline at block-in)
             continue
-        if not rec or not th or state.get("handed_over"):
+        if not rec:
+            continue
+        if state.get("handed_over"):
+            pending = getattr(rec, "communications_pending", ())[:64]
+            if pending and (state.get("hello") or {}).get("communications_sync"):
+                try:
+                    result = server("POST", "/api/acars/app/live", {"requested_at": rec.booking.get("requested_at"),
+                                                                   "communications": pending}, timeout=6) or {}
+                    acknowledge_communications(rec, result)
+                except ServerError:
+                    pass
+            continue
+        if not th:
             continue
         try:
             with lock():
                 st = json.loads(json.dumps(rec.status()))
+                pending = list(getattr(rec, "communications_pending", ()))[:64]
             st.update(connected=bool(th.connected), error=th.error)
-            live = server("POST", "/api/acars/app/live", {"status": st, "requested_at": rec.booking.get("requested_at")}, timeout=6) or {}
+            live = server("POST", "/api/acars/app/live", {"status": st, "requested_at": rec.booking.get("requested_at"),
+                                                         "communications": pending}, timeout=6) or {}
+            acknowledge_communications(rec, live)
             state.update(server_ok=True, server_error=None)
             have = (((state.get("hello") or {}).get("booking") or {}).get("uplinks") or [{}])[-1].get("id")
             if live.get("uplinks_last") and live["uplinks_last"] != have:
@@ -1073,7 +1096,7 @@ def printer_items():
             ops = m.get("kind") == "ul"
             body = re.sub(r"^PAC OCC\s+", "", txt) if ops else txt
             frm = "PAC OCC" if txt.startswith("PAC OCC") else ("ATC" if txt.startswith("SAYINTENTIONS") else "PAC OCC" if ops else "WX")
-            items.append({"id": f"m{int((m.get('t') or 0) * 1000)}", "at": m.get("t") or 0, "kind": "ops" if ops else "wx",
+            items.append({"id": m.get("id") or f"m{int((m.get('t') or 0) * 1000)}", "at": m.get("t") or 0, "kind": "ops" if ops else "wx",
                           "from": frm, "title": "", "text": body, "important": uplink_important(txt)})
     items.sort(key=lambda u: u["at"], reverse=True)
     items = items[:40]

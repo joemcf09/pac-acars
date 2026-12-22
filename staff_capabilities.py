@@ -99,10 +99,12 @@ GET schedules/export
                "Maintain IANA airport clock mappings and flight-number blocks.", "operations", """
 POST schedules/policy
 """, (SCHEDULE_VIEW,)),
-    capability("operations.hoppie.communicate", "Hoppie communications", "Operations", "Manage",
+    capability("operations.hoppie.communicate", "Company communications", "Operations", "Manage",
                "View traffic and stations, send and review messages. Station policy, credentials and service changes require Full Staff.", "hoppie_comms", """
 GET hoppie/audit
 GET hoppie/stations
+GET hoppie/flights
+POST hoppie/preview
 POST hoppie/send
 POST hoppie/review
 """),

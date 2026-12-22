@@ -25,7 +25,7 @@ GROUPS = (
     )),
     ("Operations", (
         ("Flight support and releases", "flight-ops booking", "Intervention and forced booking release require Full Staff."),
-        ("Hoppie Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Full Staff. Sending depends on enabled service and station policy."),
+        ("Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Full Staff. Sending depends on enabled service and station policy."),
         ("Exception desk", "ops-exceptions", "Operations may record decisions, not approve PIREPs or directly confirm cargo movement."),
         ("Health, network, usage and reports", "operations-health network-dashboard usage problem-reports", "Observer can inspect operational data, not resolve reports."),
         ("Scheduled Operations Center", "schedules", "Observer sessions inspect published services and the timetable. Separate scheduling grants control drafts, import, export, publication and withdrawal."),

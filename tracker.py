@@ -4,8 +4,11 @@ from __future__ import annotations
 import datetime as dt
 import threading
 import time
+from uuid import uuid4
 
 from sim_sources import Telemetry, gc_distance_nm, SourceError
+
+COMMUNICATION_BUFFER = 256
 
 PHASES = [
     ("PREFLIGHT", "Preflight"),
@@ -115,6 +118,7 @@ class FlightRecorder:
         self.timeline = []  # (phase, t)
         self.events = []  # dicts: t, kind, text
         self.messages = []  # ACARS log lines
+        self.communications_pending = []
         self.track = []
         self.oooi = {"out": None, "off": None, "on": None, "in": None}
         self.fuel = {"start": None, "out": None, "off": None, "on": None, "in": None}
@@ -156,8 +160,23 @@ class FlightRecorder:
         self._eng_pending: set = set()      # engines with a confirmed leading edge not yet held for debounce; leading _ excludes from export
 
     # ---------------------------------------------------------------- logging
-    def msg(self, t, text, kind="info"):
-        self.messages.append({"t": t, "z": zulu(t), "text": text, "kind": kind})
+    def msg(self, t, text, kind="info", *, category=None, reply_to=None):
+        item = {"t": t, "z": zulu(t), "text": text, "kind": kind}
+        self.messages.append(item)
+        if kind not in ("ul", "dl", "wx") or text.startswith("SAYINTENTIONS "):
+            return None
+        entry = {"id": uuid4().hex, "at": time.time(), "kind": kind, "text": text,
+                 "category": category or {"ul": "advisory", "dl": "downlink", "wx": "weather"}[kind]}
+        if reply_to:
+            entry["reply_to"] = reply_to
+        # Older local pickles do not have the pending list.
+        pending = getattr(self, "communications_pending", None)
+        if pending is None:
+            pending = self.communications_pending = []
+        pending.append(entry)
+        del pending[:-COMMUNICATION_BUFFER]
+        item["id"] = entry["id"]
+        return entry["id"]
 
     def event(self, t, kind, text, penalty=0):
         self.events.append({"t": t, "kind": kind, "text": text, "penalty": penalty})
