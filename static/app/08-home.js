@@ -8,6 +8,11 @@ function applyCore(d) {
   if (d.partners) S.partners = d.partners;
   if (d.hubs) S.hubs = d.hubs;
   if (d.routes) S.routes = d.routes;
+  if (d.scheduled_mode && S.scheduledMode !== d.scheduled_mode) {
+    S.scheduledMode = d.scheduled_mode;
+    S.datedNetwork?.controller?.abort();
+    delete S.datedNetwork;
+  }
   Object.assign(S, { airframes: d.airframes || [], tourLegs: d.tour_legs || [], tours: d.tours || [], featured: d.featured || [],
     activeEvents: d.active_events || [], career: d.career || {}, ranks: d.ranks || [], checkrideId: d.checkride_id || "PAC001",
     tourDone: Object.fromEntries(Object.entries(d.tour_progress || {}).map(([k, v]) => [k, v.next])),

@@ -1,0 +1,183 @@
+"""Exercise the existing booking, publication and release APIs with dated sectors."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import shutil
+from threading import Barrier
+import tempfile
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from test_staff_schedules import json_ok, PASSWORD, URL
+
+
+def setup(app):
+    import auth
+    import company
+
+    staff = app.app.test_client()
+    json_ok(staff.post("/api/auth/setup", json={"password": PASSWORD}))
+    json_ok(staff.post("/api/settings", json=dict(enforce_airframes=False, enforce_pilot_location=False,
+        enforce_ranks=False, require_type_ratings=False, require_release_signature=False, cargo_orders_enabled=False)))
+    with closing(app.db()) as con, con:
+        for pid in ("PAC0002", "PAC0003", "PAC0004"):
+            con.execute("INSERT INTO pilots(id,name,status,location) VALUES(?,?,'Active','KCVG')", (pid,pid))
+        company.assign(con, "PAC0004", "staff_observer")
+        frames = [r[0] for r in con.execute("SELECT reg FROM airframes WHERE type='B733F' ORDER BY reg LIMIT 3")]
+        assert len(frames) >= 3
+        for reg, airport in zip(frames, ("KCVG","KCVG","KCLT")):
+            con.execute("UPDATE airframes SET status='Available',location=? WHERE reg=?", (airport,reg))
+    clients = []
+    for pid in ("PAC0002", "PAC0003", "PAC0004"):
+        auth._set_password(pid, PASSWORD)
+        client = app.app.test_client()
+        json_ok(client.post("/api/auth/login", json=dict(pilot_id=pid,password=PASSWORD)))
+        clients.append(client)
+    return staff, *clients, frames
+
+
+def publish(staff, day):
+    headers = {"X-Schedule-CSRF":json_ok(staff.get(URL+"/workspace"))["csrf"]}
+    terms = dict(name="Through cargo", namespace="SOC", basis="utc", start=day.isoformat(),
+                 end=None, validity="indefinite", customer="Test Cargo", numbers={str(i):1702 for i in range(7)},
+                 legs=[dict(origin="KCVG",destination="KCLT",departure="12:00",block=90,types=["B733F"],route="PAC1022"),
+                       dict(origin="KCLT",destination="KCVG",departure="15:00",block=90,types=["B733F"])])
+    draft = json_ok(staff.post(URL+"/drafts",json=dict(terms=terms),headers=headers),201)
+    payload = dict(selection=[draft],effective=day.isoformat())
+    preview = json_ok(staff.post(URL+"/publication-preview",json=payload,headers=headers))
+    assert preview["token"], preview
+    json_ok(staff.post(URL+"/publish",json=dict(payload,token=preview["token"]),headers=headers))
+    return draft["id"], headers
+
+
+def switch(staff, mode, status=200):
+    endpoint = "/api/staff/scheduled-mode"
+    response = json_ok(staff.get(endpoint))
+    headers = {"X-Schedule-Mode-Confirmation":response["confirmation"] or ""}
+    return json_ok(staff.post(endpoint,json=dict(mode=mode,confirmed=True,expected=response["mode"],
+                                                 expected_at=response["changed_at"]),headers=headers),status)
+
+
+def exercise(app, data):
+    staff, first, second, observer, frames = setup(app)
+    assert json_ok(staff.get("/api/staff/scheduled-mode"))["mode"] == "legacy"
+    assert json_ok(observer.get("/api/staff/scheduled-mode"))["confirmation"] is None
+    assert observer.post("/api/staff/scheduled-mode",json=dict(mode="soc",confirmed=True)).status_code == 403
+    switch(staff, "soc", 409)
+    assert json_ok(first.get("/api/scheduled-network"))["flights"] == []
+    day = datetime.now(timezone.utc).date() + timedelta(days=1)
+    service, headers = publish(staff, day)
+    assert json_ok(first.get("/api/bootstrap"))["scheduled_mode"] == "legacy"
+    assert switch(staff,"soc")["mode"] == "soc"
+    assert not any(r["id"] == "PAC1022" for r in json_ok(first.get("/api/bootstrap"))["routes"])
+    assert first.post("/api/booking",json=dict(mission_id="PAC1022",aircraft="B733F",airframe=frames[0])).status_code >= 400
+    date = day.isoformat()
+    network = "/api/scheduled-network"
+    flights = json_ok(first.get(f"{network}?date={date}&origin=KCVG"))["flights"]
+    assert len(flights) == 1
+    mission = flights[0]
+    sector = mission["soc"]
+    key = sector["id"]
+    assert sector["number"] == "SOC1702" and sector["leg_count"] == 2 and mission["bookable"]
+    assert sector["customer"] == "Test Cargo" and sector["legacy_route"] == "PAC1022"
+    assert not json_ok(first.get(f"{network}?date={date}&aircraft=B738F"))["flights"]
+    future = (day+timedelta(days=6)).isoformat()
+    assert all(not m["bookable"] for m in json_ok(first.get(f"{network}?date={future}"))["flights"])
+    body = dict(mission_id=mission["id"],aircraft="B733F",soc_revision=sector["rev"])
+    assert first.post("/api/booking",json=dict(body,soc_revision=999,airframe=frames[0])).status_code == 409
+    assert first.post("/api/booking",json=dict(body,airframe=frames[2])).status_code >= 400
+    barrier = Barrier(2)
+
+    def book(client, tail):
+        barrier.wait()
+        return client.post("/api/booking",json=dict(body,airframe=tail))
+
+    with ThreadPoolExecutor(2) as pool:
+        attempts = [pool.submit(book, client, tail) for client,tail in zip((first,second),frames)]
+        results = [f.result() for f in attempts]
+    winner, loser = ((first,second) if results[0].status_code == 200 else (second,first))
+    assert sum(r.status_code == 200 for r in results) == 1, [r.get_json() for r in results]
+    booking = next(r.get_json() for r in results if r.status_code == 200)
+    assert booking["flight_number"] == "SOC1702" and booking["mission"]["soc"] == sector
+    assert json_ok(winner.get("/api/dispatch"))["paper"]["soc"]["id"] == key
+    assert json_ok(winner.get("/api/acars/app/hello"))["booking"]["mission"]["soc"]["id"] == key
+    assert loser.get(f"{network}/sector/{key}").status_code == 404
+
+    current = json_ok(staff.get(URL+"/service/"+service))
+    terms = current["revisions"][0]["terms"]
+    terms["legs"][0]["departure"] = "11:45"
+    edited = json_ok(staff.post(URL+"/edits",json=dict(terms=terms,selection=[dict(id=service,version=current["version"])]),
+                               headers=headers))["schedules"][0]
+    preview = json_ok(staff.post(URL+"/publication-preview",json=dict(selection=[edited],effective=date),headers=headers))
+    assert not preview["token"] and preview["counts"]["protected"] > 0
+
+    switch(staff,"legacy")
+    unused = next(reg for reg in frames[:2] if reg != booking["airframe"])
+    rejected = loser.post("/api/booking",json=dict(mission_id="PAC1022",aircraft="B733F",airframe=unused))
+    assert "dated booking still holds" in rejected.get_json()["error"], rejected.get_json()
+    assert json_ok(winner.get("/api/acars/app/hello"))["booking"]["requested_at"] == booking["requested_at"]
+    with closing(app.db()) as con, closing(app.sqlite3.connect(data/"soc-backup.db")) as restored:
+        con.backup(restored)
+        restored.row_factory = app.sqlite3.Row
+        app.prepare_database(restored)
+        assert app.dated.mode(restored)["mode"] == "legacy"
+        assert restored.execute("SELECT 1 FROM soc_sector WHERE id=?", (key,)).fetchone()
+        assert restored.execute("SELECT 1 FROM bookings WHERE requested_at=?", (booking["requested_at"],)).fetchone()
+
+    json_ok(winner.post("/api/acars/app/start",json=dict(requested_at=booking["requested_at"],source="MSFS")))
+    json_ok(winner.post("/api/acars/app/checkpoint",json=dict(requested_at=booking["requested_at"],
+                                                            record=dict(phase="CRUISE"))))
+    with patch.object(app,"time",SimpleNamespace(time=lambda:sector["dep"]+app.dated.GRACE_SECONDS+5)):
+        app.maintain_dated_bookings()
+    assert json_ok(winner.get("/api/acars/app/checkpoint"))["record"]["phase"] == "CRUISE"
+
+    switch(staff,"soc")
+    from flightgen import fly
+    from tracker import FlightRecorder
+    pilot = "PAC0002" if winner is first else "PAC0003"
+    recorder = FlightRecorder(booking)
+    runways = app.analysis.runways(app.RESOURCE_DATA)
+    for sample in fly("KCVG",runways["KCVG"][0][0],"KCLT",runways["KCLT"][0][0]):
+        recorder.update(sample)
+    app.SESSIONS[pilot]["recorder"] = FlightRecorder.from_export(booking,recorder.export())
+    report = json_ok(winner.post("/api/pirep",json={}))
+    assert report["soc"]["id"] == key and report["flight_number"] == "SOC1702"
+    assert winner.post("/api/pirep",json={}).status_code >= 400
+    if report["review_status"] == "Accepted":
+        onward = json_ok(winner.get(f"{network}/continuation/{report['id']}"))["flight"]
+        assert onward and onward["soc"]["id"] == f"{service}:{date}:2"
+    with closing(app.db()) as con:
+        filed = con.execute("SELECT mission_id,detail FROM pireps WHERE id=?", (report["id"],)).fetchone()
+        assert filed["mission_id"] == mission["id"] and json.loads(filed["detail"])["soc"] == sector
+        assert con.execute("SELECT COUNT(*) FROM pirep_effects WHERE pirep_id=?", (report["id"],)).fetchone()[0] == 1
+        assert con.execute("SELECT location FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()[0] == "KCLT"
+
+    next_day = (day+timedelta(days=1)).isoformat()
+    available = json_ok(loser.get(f"{network}?date={next_day}&origin=KCVG"))["flights"][0]
+    held = json_ok(loser.post("/api/booking",json=dict(mission_id=available["id"],
+                     soc_revision=available["soc"]["rev"],aircraft="B733F",airframe=unused)))
+    with patch.object(app,"time",SimpleNamespace(time=lambda:held["mission"]["soc"]["dep"]+app.dated.GRACE_SECONDS+5)):
+        app.maintain_dated_bookings()
+    assert json_ok(loser.get("/api/acars/app/hello"))["booking"] is None
+    with closing(app.db()) as con, con:
+        assert con.execute("SELECT status FROM airframes WHERE reg=?", (unused,)).fetchone()[0] == "Available"
+        later = sector["dep"] + 45*86400
+        con.execute("BEGIN IMMEDIATE")
+        assert app.dated.prune(con, later) > 0
+        assert app.dated.prune(con, later) == 0
+        assert con.execute("SELECT id FROM soc_sector WHERE id=?", (key,)).fetchone()
+        assert con.execute("SELECT SUM(sectors) FROM soc_retention").fetchone()[0] > 0
+    print("ok discovery, cutover, rollback, concurrent claim, revision protection, checkpoint, PIREP, expiration and bounded cleanup")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="pac-soc-operations-") as home:
+        data = Path(home)
+        os.environ["PAC_DATA_DIR"] = home
+        shutil.copy2(Path(__file__).resolve().parents[1]/"data/runways.json",data)
+        import app
+        exercise(app, data)

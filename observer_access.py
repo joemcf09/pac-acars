@@ -35,6 +35,7 @@ SAFE_READ = _rules("""
 /api/staff/shop/history /api/staff/statements /api/staff/transfers
 /api/staff/schedules /api/staff/schedules/service/<service> /api/staff/schedules/timetable
 /api/staff/schedules/rotations
+/api/staff/scheduled-mode
 /api/staff/usage /api/staff/vatsim-flights.csv /api/staff/weekly-recap
 """)
 
@@ -262,6 +263,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/schedules/validate'),
     ('POST', '/api/staff/schedules/withdraw'),
     ('POST', '/api/staff/schedules/withdrawal-preview'),
+    ('POST', '/api/staff/scheduled-mode'),
     ('POST', '/api/staff/shop/artwork'),
     ('POST', '/api/staff/shop/artwork/cleanup'),
     ('POST', '/api/staff/shop/name'),

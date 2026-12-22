@@ -1167,6 +1167,7 @@ function staffSite() {
   loadMailBox();
   renderSiBox();
   renderBotBox();
+  renderScheduledMode();
   renderZoneBox();
   loadDiscordBox();
   renderGroupBox();

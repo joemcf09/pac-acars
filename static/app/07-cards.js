@@ -1397,6 +1397,7 @@ async function openDetail(id) {
       <div><span>Out / Off</span><b>${zulu(d.oooi.out)} / ${zulu(d.oooi.off)}</b></div><div><span>On / In</span><b>${zulu(d.oooi.on)} / ${zulu(d.oooi.in)}</b></div>
       <div><span>Block / flight</span><b>${hm(p.block_min)} / ${hm(p.flight_min)}</b></div><div><span>Distance</span><b>${fmt(p.distance_nm)} nm</b></div>
     </div>
+    ${d.soc ? `<p>${scheduledTimes({soc:d.soc,target_block_min:(d.soc.arr-d.soc.dep)/60})}</p><div data-dated-continuation></div>` : ""}
     ${pacDebrief(p, d)}
     ${econBox(d.economics, "PAC's flight economics", "", true)}
     ${integrityNote(d.integrity)}
@@ -1431,6 +1432,8 @@ async function openDetail(id) {
     <div class="row">${p.airframe ? `<button class="btn ghost small" type="button" id="pirepFault">Report a fault on ${esc(p.airframe)}</button>` : ""}${d.dispatch ? `<a class="btn ghost small" href="/dispatch?pirep=${id}" target="_blank" rel="noopener">Dispatch paperwork</a>` : ""}${S.me?.staff ? `<button class="btn ghost small" id="delPirep">Delete this PIREP</button>` : ""}</div>`;
   pacReportNav($("#detailBody"));
   $("#detailDlg").showModal();
+  const continuation = $("#detailBody [data-dated-continuation]");
+  if (continuation && p.pilot_id === S.me?.id) offerDatedContinuation(id, continuation);
   bindCard("cardDetail", c);
   if (d.takeoff_analysis) bindTakeoffCard("toDetail", c);
   loadGlideChart(id);

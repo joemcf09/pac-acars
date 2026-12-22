@@ -207,6 +207,10 @@ function releasePage(d) {
   out.push(esc(L(`FLT NBR    ${d.flight}`, 28) + L(`DATE  ${d.date.replace(/ /g, "")}`, 24) + L("TYPE OF OPS  IFR / CARGO", 32)));
   out.push(esc(L(`CALLSIGN   ${p.callsign}`, 28) + L(`SELCAL ${p.selcal}`, 24) + L(`OFP NBR      ${d.ofp_id || "NOT FILED"}`, 32)));
   if (p.atc_callsign) out.push(esc(L(`ATC FPL    ${p.atc_callsign}`, 28) + L(`RMK/CALLSIGN ${String(p.callsign || "").split(" ")[0]}`, 56)));
+  if (p.soc) {
+    const scheduled = epoch => new Date(epoch * 1000).toISOString().slice(0,16).replace("T", " ") + " UTC";
+    out.push(esc(L(`SCHEDULED OUT  ${scheduled(p.soc.dep)}`, 43) + L(`IN  ${scheduled(p.soc.arr)}`, 40)));
+  }
   out.push(esc(L(`ACFT       ${d.icao}  ${d.tail}`, 28) + L(U(d.aircraft_name), 24) + L(`CREW         ${ls.crew}`, 32)));
   if (ls.supy) out.push(esc(L(`SUPY       ${ls.supy}`, 28) + U(ls.supy_text) + " (SUPERNUMERARIES, STD WT IN DOW)"));
   out.push(esc(L(`PIC        CAPT ${capShort}`, 27) + " " + L(`${cap.id || ""}  ${p.pic_cert}`, 24) + L(U(p.captain_rank || cap.rank || ""), 32)));

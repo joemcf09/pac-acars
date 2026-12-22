@@ -11,6 +11,16 @@ async function loadLogbook() {
   catch (e) { if (active()) toast(e.message); return; }
   if (!active()) return;
   const { pireps, totals: t } = data;
+  const offer = $("#logbookContinuation");
+  if (offer && (who || !S.lastDatedReport)) offer.replaceChildren();
+  if (!who && S.lastDatedReport && !offer?.childElementCount) {
+    const root = offer || document.createElement("div");
+    root.id = "logbookContinuation";
+    if (!offer) $("#lbNote").before(root);
+    const report = S.lastDatedReport;
+    S.lastDatedReport = null;
+    offerDatedContinuation(report, root);
+  }
   if (S.me?.staff) {                     // staff can open any pilot's logbook
     if (!S.lbRoster) { try { S.lbRoster = (await api("/api/staff/overview")).roster || []; } catch (e) { S.lbRoster = []; } }
     if (!active() || !S.me?.staff) return;

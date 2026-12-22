@@ -12,6 +12,7 @@ from itertools import chain, groupby
 from uuid import uuid4
 
 import schedule_calendar as cal
+import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
 
 
@@ -502,11 +503,12 @@ def _same_sector(a, b):
         "namespace", "number", "origin", "destination", "dep", "arr", "dep_local", "arr_local", "types", "state"))
 
 
-def _changes(existing, proposed, covered, now, commercial):
+def _changes(existing, proposed, covered, now, commercial, booked=()):
     old = {r["id"]: r for r in existing}
     new = {r["id"]: r for r in proposed if r["service_day"] <= covered or r["id"] in old}
     protected = {key for key, rows in groups(existing).items() if any(r["dep"] <= now for r in rows)}
     protected.update(key for key, rows in groups(proposed).items() if any(r["dep"] <= now for r in rows))
+    protected.update(booked)
     counts = dict(add=0, revise=0, withdraw=0, reinstate=0, unchanged=0, protected=0)
     mutations, sample, errors = [], [], []
     for key in sorted(old.keys() | new.keys()):
@@ -524,7 +526,9 @@ def _changes(existing, proposed, covered, now, commercial):
                 continue
             if len(errors) < PREVIEW_LIMIT:
                 errors.append(dict(date=after["service_day"], sector=after["leg"],
-                                   message="This occurrence already began. Choose a later effective date."))
+                                   message=("A booking protects this occurrence. Choose a later effective date."
+                                            if (after["service"], after["service_day"]) in booked else
+                                            "This occurrence already began. Choose a later effective date.")))
             continue
         if not before:
             kind = "add"
@@ -567,6 +571,10 @@ def publication(con, commands, action, effective, now, fleet, context):
     related = _candidate_ids(con, [t for t in proposed_terms if t]) - ids
     neighbours = _revisions(con, related)
     previous = _service_rows(con, ids, begin)
+    booked = {tuple(row) for row in con.execute("""SELECT DISTINCT s.service,s.service_day FROM soc_sector s
+        JOIN manual_pirep_booking_snapshots h ON h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=s.id
+        WHERE s.service IN (SELECT value FROM json_each(?)) AND s.service_day>=?""",
+                                                (encode(sorted(ids)), effective))}
     con.commit()
     if action != "retire":
         cal.check_projection_size([terms for terms in proposed_terms if terms], begin)
@@ -624,7 +632,7 @@ def publication(con, commands, action, effective, now, fleet, context):
     # A future dated sector follows its release's commercial association even if its times are unchanged.
     commercial = {(row["service"], row["rev"]): (row["terms"].get("customer", ""), row["terms"].get("contract_id", ""))
                   for row in chain.from_iterable([*current.values(), revisions.values()])}
-    counts, mutations, sample, protection = _changes(previous, projected, covered, now, commercial)
+    counts, mutations, sample, protection = _changes(previous, projected, covered, now, commercial, booked)
     affected = {(r["service"], r["service_day"]) for _, r in mutations}
     guard = min((r["dep"] for r in previous + projected
                  if (r["service"], r["service_day"]) in affected), default=None)
@@ -684,6 +692,9 @@ def commit_publication(con, plan, actor, now, reason, command):
     if plan["errors"]:
         raise cal.Conflict("Resolve the publication errors before applying the preview.")
     _recheck(con, plan, now)
+    affected = {(row["service"],row["service_day"]) for _,row in plan["mutations"]}
+    if any(dated.protected_day(con, service, day) for service,day in affected):
+        raise cal.Conflict("A booking now protects this occurrence. Run the preview again.")
     for service, version in plan["selected"].items():
         draft(con, service, version["version"])
     for service, revision in plan["revisions"].items():
@@ -783,11 +794,13 @@ def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
     return False
 
 
-def timetable_watcher(db, logger):
+def timetable_watcher(db, logger, maintain_bookings=None):
     global _maintenance_failed
     while True:
         try:
             complete = maintain_timetable(db, logger=logger)
+            if maintain_bookings:
+                maintain_bookings()
         except (ValueError, sqlite3.Error):
             _maintenance_failed = True
             logger.exception("Scheduled timetable maintenance failed")

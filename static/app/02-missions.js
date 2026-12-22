@@ -13,7 +13,7 @@ function selectMissionBoard(board) {
   S.missionSelection = (S.missionSelection || 0) + 1;
   clearTimeout(S._nt);
   S.board = board; S.netLimit = 40;
-  const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "partners" ? (S.jobs || []).filter(m => m.contract) : board === "network" ? S.routes : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
+  const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "partners" ? (S.jobs || []).filter(m => m.contract) : board === "network" ? [...S.routes, ...(S.datedNetwork?.rows || [])] : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
   if (!pool.some(m => m.id === S.selected?.id && isTrainingMission(m) === (board === "training"))) { S.selected = board === "charter" ? S.charterMission || null : null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; if (S.selected) S.aircraft = S.selected.aircraft[0]; }
   renderMissions();
 }
@@ -23,7 +23,7 @@ document.querySelectorAll("[data-board]").forEach(b => b.onclick = () => selectM
 function fliesIn(code, sim) { return (S.fleet[code]?.sim || "MSFS").includes(sim); }
 /* PAC ACARS versions: a fourth number is a hotfix, shown as "1.1.2 hotfix 1" */
 function verLabel(v) { const p = String(v || "").split("."); return p.length > 3 && +p[3] ? `${p.slice(0, 3).join(".")} hotfix ${+p[3]}` : p.slice(0, 3).join("."); }
-function allFlights() { return [...(S.checkrides || []), ...S.missions, ...S.routes, ...(S.tourLegs || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.trips?.mine?.legs || []), ...(S.charterMission ? [S.charterMission] : []), ...(S.booking?.mission?.urgent ? [S.booking.mission] : [])]; }
+function allFlights() { return [...(S.checkrides || []), ...S.missions, ...S.routes, ...(S.datedNetwork?.rows || []), ...(S.tourLegs || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.trips?.mine?.legs || []), ...(S.charterMission ? [S.charterMission] : []), ...(S.booking?.mission?.urgent ? [S.booking.mission] : [])]; }
 /* rotations: the next leg of each, for this pilot */
 function rotationBoardList() {
   const nx = S.rotationNext || {};
@@ -198,6 +198,7 @@ function renderMissions() {
   clearTimeout(S._boardSearchTimer);
   clearTimeout(S._nt);
   renderBoardTools();
+  if ($("#datedNetworkControls")) $("#datedNetworkControls").hidden = S.board !== "network" || S.scheduledMode !== "soc";
   renderMissionChoiceBar();
   updateBrowseSummary();
   $("#boardPagination").hidden = !showsCommercialBoardTools();
@@ -239,6 +240,15 @@ function renderMissions() {
     $("#boardCount").textContent = S.filter === "All"
       ? `${nLive} open ${nLive === 1 ? "mission" : "missions"}. The board changes every day: new work arrives as other missions close.`
       : `${list.length} ${list.length === 1 ? "mission" : "missions"}`;
+  } else if (S.board === "network" && S.scheduledMode === "soc") {
+    $("#boardTitle").textContent = "Scheduled network";
+    $("#filters").innerHTML = acSel;
+    datedNetworkControls();
+    list = S.datedNetwork.rows;
+    const state = S.datedNetwork;
+    $("#boardCount").textContent = !state.bookingHours ? "Dated flights" :
+      `Dated flights · book up to ${state.bookingHours} hours ahead, with ${state.graceHours} hours after departure`;
+    $("#netMapWrap").hidden = true;
   } else if (S.board === "network") {
     $("#boardTitle").textContent = "Scheduled network";
     $("#filters").innerHTML = REGIONS.map(r => `<button class="chip" aria-pressed="${S.region === r}" data-region="${esc(r)}">${esc(r)}</button>`).join("") +
@@ -331,7 +341,7 @@ function renderMissions() {
     list = [...list].sort((a,b)=>score(b)-score(a));
     if (S.accountFocus) list = [...list].sort((a, b) => accountRoute(a).rank - accountRoute(b).rank);   // Find their freight: direct first
   }
-  if (S.board === 'network' && !S.selected) drawNetwork(list);
+  if (S.board === 'network' && S.scheduledMode !== 'soc' && !S.selected) drawNetwork(list);
   const shown = boardPage(list);
   $("#sortBar").insertAdjacentHTML("beforeend",shipmentFilterNote());
   const count = $('#boardCount');
@@ -340,9 +350,9 @@ function renderMissions() {
     $('#sortBar').insertAdjacentHTML('beforeend', `<span class="journey-filter-note">${S.simFilter ? esc(S.simFilter) + ' filter active · ' : ''}${S.divFilter ? esc(S.divFilter) + ' only · ' : ''}<button type="button" class="btn ghost small" onclick="resetMissionFilters()">Reset filters</button></span>`);
   }
   $("#manifest").innerHTML = shown.map(boardCard).join("") || `<div class="empty">No flights match these filters. <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Reset filters</button></div>`;
-  if ($("#acFilter")) $("#acFilter").onchange = e => { S.acFilter = e.target.value; renderMissions(); };
+  if ($("#acFilter")) $("#acFilter").onchange = e => { S.acFilter = e.target.value; reloadDatedFilters(); renderMissions(); };
   if ($("#simFilter")) $("#simFilter").onchange = e => { S.simFilter = e.target.value; renderMissions(); };
-  if ($("#divFilter")) $("#divFilter").onchange = e => { S.divFilter = e.target.value; S.boardPage = 1; renderMissions(); };
+  if ($("#divFilter")) $("#divFilter").onchange = e => { S.divFilter = e.target.value; S.boardPage = 1; reloadDatedFilters(); renderMissions(); };
   const more = $("#moreRoutes"); if (more) more.onclick = () => { S.netLimit += 40; renderMissions(); };
   tickCountdowns();
   document.querySelectorAll(".waybill").forEach(b => b.onclick = () => selectMission(b.dataset.id));
@@ -521,6 +531,11 @@ function renderHeld() {
 async function selectMission(id, offerId) {
   const current = currentView("missions"), selection = S.missionSelection = (S.missionSelection || 0) + 1;
   let m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
+  if (String(id).startsWith("SOC:") && S.booking?.mission?.id !== id) {
+    try { m = await getDatedOffer(id); }
+    catch (e) { if (current() && S.missionSelection === selection) toast(e.message); return; }
+    if (!current() || S.missionSelection !== selection) return;
+  }
   if (isCheckrideId(id) || isTrainingMission(m)) {
     if (S.board !== "training") selectMissionBoard("training");
     if (S.booking?.mission?.id !== id) {
@@ -593,7 +608,7 @@ function discordWidget(site) {   // the live Discord server widget on the home p
       <li>Find someone to fly a group flight or an event with.</li></ul></div>`;
 }
 function filingIcao() { const c = String(S.settings?.filing_icao || "").toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : "PGI"; }
-function atcCallsign(m) { return (m.operator?.code || filingIcao()) + m.id.replace(/\D/g, ""); }
+function atcCallsign(m) { return (m.operator?.code || filingIcao()) + scheduledNumber(m).replace(/\D/g, ""); }
 function simbriefRemarks(m) {
   return m.operator ? `PAC PILOT HIRED TO FILL IN FOR ${m.operator.name.toUpperCase()} CREW SHORTAGE. ${m.id} FLOWN BY ${(displayName(S.profile || {}) || "PAC CAPTAIN").toUpperCase()} ${S.profile?.pilot_id || ""}`.trim()
     : `CALLSIGN PAGANI. PAGANI AIR CARGO MISSION ${m.id} ${m.title.toUpperCase()}`;
@@ -795,7 +810,7 @@ function volNoteHtml(vc, m) {
 }
 function simbriefUrl(m, ac) {
   const fl = S.fleet[ac];
-  const num = m.id.replace(/\D/g, "");
+  const num = scheduledNumber(m).replace(/\D/g, "");
   const al = m.operator?.code || filingIcao();      // PAC flights are filed as PGI on the networks: PAC is Polar Air Cargo's code
   const p = new URLSearchParams({ airline: al, fltnum: num, orig: m.origin.icao, dest: m.destination.icao, type: myAirframe(ac) || pacAirframe(ac) || fl.simbrief_type,   // the pilot's own airframe, then PAC's, then SimBrief's default
     cargo: (planPayload(m, ac) / 1000).toFixed(1), pax: "0", units: "LBS", callsign: al + num,

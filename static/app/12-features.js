@@ -9,7 +9,7 @@ async function loadPilotBriefing() {
     if (version !== briefingVersion || !root.isConnected || !S.me || S.me.id !== pilotId) return;
     const homeIds = new Set(d.home_options.flat().map(r => r.id));
     const departures = d.departures.filter(r => !homeIds.has(r.id));
-    const leg = r => `<button class="brief-route" type="button" data-brief-flight="${esc(r.id)}" data-brief-offer="${esc(r.offer_id || '')}"><span><b>${esc(r.origin.icao)} <span aria-hidden="true">→</span> ${esc(r.destination.icao)}</b><small>${esc(r.id)} · ${esc(hm(r.minutes))} · ${esc(r.aircraft)}${r.offer_id ? ` · ${fmt(r.payload_lbs)} lb est. cargo` : ''}</small></span><span class="brief-availability">${r.available ? 'Review flight →' : 'Aircraft unavailable'}</span></button>`;
+    const leg = r => `<button class="brief-route" type="button" data-brief-flight="${esc(r.id)}" data-brief-offer="${esc(r.offer_id || '')}"><span><b>${esc(r.origin.icao)} <span aria-hidden="true">→</span> ${esc(r.destination.icao)}</b><small>${esc(r.flight_number || r.id)} · ${esc(hm(r.minutes))} · ${esc(r.aircraft)}${r.offer_id ? ` · ${fmt(r.payload_lbs)} lb est. cargo` : ''}</small></span><span class="brief-availability">${r.available ? 'Review flight →' : 'Aircraft unavailable'}</span></button>`;
     root.innerHTML = `<div class="brief-heading"><div><div class="kicker">Pilot dashboard</div><h2>Welcome aboard, ${esc(d.pilot.name)}</h2><p>${esc(d.pilot.id)} · ${esc(d.pilot.rank)}</p></div><button class="btn ghost small" type="button" data-brief-refresh>Refresh briefing</button></div>
     ${startHereHTML(d)}
     <div class="brief-overview"><div><span>Current station</span><strong>${esc(d.location.icao)}</strong><small>${esc(d.location.name || '')}</small></div><div><span>Home hub</span><strong>${esc(d.hub.icao)}</strong><small>${d.at_home ? 'You’re at home base' : 'Return options below'}</small></div><div><span>Total flight hours</span><strong>${esc(d.pilot.hours)}</strong><small>PAC and credited transfer hours</small></div></div>
@@ -44,7 +44,7 @@ async function loadPilotBriefing() {
       if (b.dataset.briefView === 'operations') S.opsTab = 'exceptions';
       show(b.dataset.briefView);
     });
-    root.querySelectorAll('[data-brief-flight]').forEach(b => b.onclick = () => flyMission(b.dataset.briefFlight, null, b.dataset.briefOffer));
+    root.querySelectorAll('[data-brief-flight]').forEach(b => b.onclick = () => b.dataset.briefFlight.startsWith("SOC:") ? openDatedPlanner(b.dataset.briefFlight) : flyMission(b.dataset.briefFlight, null, b.dataset.briefOffer));
   } catch (e) {
     if (version !== briefingVersion || !root.isConnected) return;
     root.innerHTML = '<p role="status">Your briefing is temporarily unavailable. You can still use Missions and Career.</p><button class="btn ghost small" type="button">Try again</button>';
@@ -65,7 +65,7 @@ async function loadRotationPlanner(root, briefing) {
     const legsHTML = (p, progress = null) => `<ol class="rotation-legs">${p.legs.map((l, i) => `<li class="${progress != null && i < progress ? 'rotation-done' : ''}"><div><b>${esc(l.origin)} → ${esc(l.destination)}</b><small>${esc(l.id)} · ${esc(hm(l.minutes))} · ${esc(l.cargo)} · ${esc(fmt(l.payload_lbs))} lb</small></div><span>${progress == null ? `Leg ${i + 1}` : i < progress ? 'Accepted ✓' : i === progress ? 'Next leg' : 'Later'}</span></li>`).join('')}</ol>`;
     root.innerHTML = `<div class="brief-heading"><div><div class="kicker">Your next cargo run</div><h3>Plan my rotation</h3><p>Connected scheduled flights, tailored to your time.</p></div></div>
       ${saved ? `<article class="rotation-saved"><div class="rotation-title"><div><span class="kicker">Saved itinerary · ${esc(saved.aircraft)}</span><h4>${routeLine(saved)}</h4></div><button type="button" class="btn ghost small" data-rotation-clear>Remove plan</button></div><p>${saved.completed}/${saved.legs.length} legs accepted · ${esc(hm(saved.total_minutes))} planned total</p>${legsHTML(saved, saved.completed)}
-        ${saved.completed === saved.legs.length ? '<p class="rotation-success">Rotation complete. Welcome to your destination!</p>' : `<button type="button" class="btn" data-rotation-next ${state.booking || saved.legs[saved.completed].origin !== state.location ? 'disabled' : ''}>Review next leg →</button><p class="brief-note">${state.booking ? 'Finish your current booking before starting the next leg.' : saved.legs[saved.completed].origin !== state.location ? `Next leg departs ${esc(saved.legs[saved.completed].origin)}; you are at ${esc(state.location)}. Progress updates after accepted flight reports.` : 'Opens the existing mission planner. Confirm the saved aircraft type before booking.'}</p>`}
+        ${saved.completed === saved.legs.length ? '<p class="rotation-success">Rotation complete. Welcome to your destination!</p>' : `<button type="button" class="btn" data-rotation-next ${state.booking || saved.legs[saved.completed].origin !== state.location || saved.dated_next === null ? 'disabled' : ''}>Review next leg →</button><p class="brief-note">${state.booking ? 'Finish your current booking before starting the next leg.' : saved.legs[saved.completed].origin !== state.location ? `Next leg departs ${esc(saved.legs[saved.completed].origin)}; you are at ${esc(state.location)}. Progress updates after accepted flight reports.` : saved.dated_next === null ? "No matching dated flight is available yet. Your itinerary is saved." : "Review availability and confirm the aircraft type before booking."}</p>`}
         <p class="brief-note">Saved to your pilot account. Only matching, accepted flights filed after saving count toward progress.</p></article>` : ''}
       <details class="rotation-controls" ${saved ? '' : 'open'}><summary>${saved ? 'Find a different rotation' : 'Choose your flying time'}</summary>
       <form class="rotation-form"><label>Aircraft<select name="aircraft" required>${state.eligible_types.map(t => `<option value="${esc(t)}">${esc(t)} · ${esc(S.fleet[t]?.name || t)}</option>`).join('')}</select></label>
@@ -77,7 +77,7 @@ async function loadRotationPlanner(root, briefing) {
       <div class="rotation-results" aria-live="polite"></div></details>
       <p class="brief-note">A plan does not reserve aircraft or flights. Availability, location, qualifications and route details are checked again when booking.</p>`;
     const next = root.querySelector('[data-rotation-next]');
-    if (next) next.onclick = () => flyMission(saved.legs[saved.completed].id, saved.aircraft);
+    if (next) next.onclick = () => saved.dated_next ? openDatedPlanner(saved.dated_next) : flyMission(saved.legs[saved.completed].id, saved.aircraft);
     const clear = root.querySelector('[data-rotation-clear]');
     if (clear) clear.onclick = async () => {
       clear.disabled = true;
@@ -311,7 +311,7 @@ function boardSource(m) {
   if (m.rotation) return 'Rotation';
   if (m.tour) return 'Tour';
   if (m.job_kind) return 'Job board';
-  if ((S.routes || []).some(r => r.id === m.id)) return 'Scheduled';
+  if (m.soc || (S.routes || []).some(r => r.id === m.id)) return 'Scheduled';
   return 'Mission';
 }
 function boardStatus(m) {
@@ -321,7 +321,8 @@ function boardStatus(m) {
   if (!S.me || !S.ratings || !S.career) return 'Review qualifications before planning';
   if (!qualified.length) return 'Review rank or type-rating requirements';
   if (S.me.enforce_location && S.me.location?.icao !== m.origin.icao) return `Pilot travel needed · departs ${m.origin.icao}`;
-  if (!m.contract && S.settings.enforce_airframes !== false && !qualified.some(a => boardAvailable(m,a))) return 'Aircraft positioning needed for a qualified type';
+  if (!m.contract && (m.soc || S.settings.enforce_airframes !== false) && !qualified.some(a => boardAvailable(m,a))) return 'Aircraft positioning needed for a qualified type';
+  if (m.soc) return m.bookable ? "Available to request" : "Booking unavailable for this departure";
   return m.contract ? 'Qualified type · partner supplies aircraft' : S.settings.enforce_airframes === false ? 'Qualified type · aircraft assignment checked when requesting' : `Qualified type · aircraft at ${m.origin.icao}`;
 }
 function boardAccent(m) {
@@ -348,9 +349,9 @@ async function loadLanes(force) {
 function boardCard(m) {
   const estimateType = boardMatchTypes(m)[0] || boardTypes(m)[0] || m.aircraft?.find(a => S.fleet[a] && !S.fleet[a].retired);
   return `<button type="button" class="waybill mb-card mb-accent-${boardAccent(m)}${zoneFor(m)?.level === "restricted" ? " wb-restricted" : ""}" data-id="${esc(m.id)}" aria-pressed="${S.selected?.id === m.id}">
-    <span class="mb-card-top"><span class="mb-work-label">${m.relief ? '<span class="relief-label">HUMANITARIAN RELIEF</span>' : m.urgent ? '<span class="mb-urgent-label">! URGENT</span>' : ''}${esc([...new Set([m.urgent && m.urgent_kind ? m.urgent_kind : boardSource(m), m.short_heavy ? "Short-haul heavies" : m.category || 'Cargo'])].join(" · "))}</span><span>${esc(m.id)}</span></span>
+    <span class="mb-card-top"><span class="mb-work-label">${m.relief ? '<span class="relief-label">HUMANITARIAN RELIEF</span>' : m.urgent ? '<span class="mb-urgent-label">! URGENT</span>' : ''}${esc([...new Set([m.urgent && m.urgent_kind ? m.urgent_kind : boardSource(m), m.short_heavy ? "Short-haul heavies" : m.category || 'Cargo'])].join(" · "))}</span><span>${esc(scheduledNumber(m))}</span></span>
     <span class="mb-route"><span><b>${esc(m.origin.icao)}</b><small>${esc(m.origin.city || m.origin.name)}</small></span><span aria-hidden="true">→</span><span><b>${esc(m.destination.icao)}</b><small>${esc(m.destination.city || m.destination.name)}</small></span></span>
-    <strong class="mb-title">${esc(m.title)}</strong><span class="mb-cargo">${esc(m.cargo)}</span>
+    <strong class="mb-title">${esc(m.title)}</strong>${scheduledTimes(m)}<span class="mb-cargo">${esc(m.cargo)}</span>
     <span class="mb-tags">${accountTag(m)}${shedTag(m)}${laneTag(m)}${zoneTag(m)}${m.short_heavy ? `<span class="tag dark">${fmt(m.distance_nm)} NM · Routine delivery</span>` : ""}${boardCampaignLabels(m)}${bonusTags(m)}${freshTags(m)}${m.tour || m.rotation ? `<span class="tag dark">Leg ${esc(m.leg)}/${esc(m.legs)}</span>` : ''}${m.handling ? `<span class="tag grey">${esc(m.handling.label)}</span>` : ''}${m.challenge ? `<span class="tag amber">${esc(m.challenge.label)}</span>` : ''}${m.urgent ? `<span class="tag amber">URGENT ×1.5 · deliver by ${zulu(m.deliver_by)}</span><span>Offer: <span class="countdown" data-countdown="${Number(m.expires)}"></span></span>` : ''}</span>
     <span class="mb-facts"><span>Estimated block<b>${hm(m.target_block_min)}</b></span><span>Recommended types<b>${boardTypeList(m)}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span>${missionLoadEstimate(m, estimateType)}</span>
     <span class="mb-status"><b>Next: ${esc(boardNextAction(m))}</b><small>${esc(boardStatus(m))}</small>${boardNextAction(m) === 'Arrange an aircraft' || boardStatus(m).startsWith('Aircraft positioning') ? `<small class="mb-nearest">${esc(boardNearestText(m))}</small>` : ''}</span><span class="mb-card-bottom"><small>Final checks run when you request</small><b>Review flight →</b></span></button>`;
@@ -437,7 +438,7 @@ function accountPreselect(m) {
 function boardSearchList(list) {
   if(S.parkedOrigin) list=list.filter(m=>m.origin?.icao===S.parkedOrigin);
   const q = (S.boardSearch || '').trim().toLowerCase();
-  return list.filter(m => !isTrainingMission(m) && (!S.shipmentDestinations?.length || (boardCarriesFreight(m) && S.shipmentDestinations.includes(m.destination.icao))) && boardCampaignFilter(m) && (!q || [m.id,m.title,m.cargo,m.category,m.origin.icao,m.origin.city,m.origin.name,m.destination.icao,m.destination.city,m.destination.name].some(x=>String(x || '').toLowerCase().includes(q))) &&
+  return list.filter(m => !isTrainingMission(m) && (!S.shipmentDestinations?.length || (boardCarriesFreight(m) && S.shipmentDestinations.includes(m.destination.icao))) && boardCampaignFilter(m) && (!q || [scheduledNumber(m),m.title,m.cargo,m.category,m.origin.icao,m.origin.city,m.origin.name,m.destination.icao,m.destination.city,m.destination.name].some(x=>String(x || '').toLowerCase().includes(q))) &&
     (!S.boardCargo || m.category === S.boardCargo) && (!S.boardShortHeavy || m.short_heavy === true) &&
     (!(S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly) || boardMatchTypes(m).length));
 }
