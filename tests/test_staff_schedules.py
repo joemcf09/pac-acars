@@ -75,6 +75,7 @@ def exercise(app, folder):
 
     # Exercise the real role editor, including prerequisite grants.
     roles = json_ok(staff.get("/api/staff/roles"))
+    role_headers = {"X-Role-CSRF": roles["csrf_token"]}
     for number, label, grants in (
         (2, "Schedule planner", [SCHEDULE_VIEW, "schedules.flights.create", "schedules.flights.edit", "schedules.flights.import", "schedules.flights.discard"]),
         (3, "Schedule publisher", [SCHEDULE_VIEW, "schedules.flights.publish", "schedules.flights.retire"]),
@@ -82,10 +83,10 @@ def exercise(app, folder):
     ):
         payload = dict(operation="create", title=label, grants=grants, stipend_cents=0)
         response = staff.post("/api/staff/roles/catalogue", json=payload,
-                              headers={"X-Role-CSRF": roles["csrf_token"]})
+                              headers=role_headers)
         assert response.status_code == 201 or response.status_code == 200, response.data[:1400]
         key = response.get_json()["role_id"]
-        json_ok(staff.post("/api/staff/roles", json={"pilot_id": f"PAC{number:04d}", "role": key}))
+        json_ok(staff.post("/api/staff/roles", headers=role_headers, json={"pilot_id": f"PAC{number:04d}", "role": key}))
 
     planner, publisher, observer, exporter, pilot = [sign_in(n) for n in range(2, 7)]
     actors = [staff, planner, publisher, exporter]
