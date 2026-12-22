@@ -1,0 +1,825 @@
+"""Staff-only timetable, editor, CSV and planning API."""
+
+from contextlib import closing
+from datetime import timedelta
+from io import BytesIO
+import json
+import sqlite3
+import time
+from uuid import uuid4
+from zipfile import ZipFile, ZIP_DEFLATED
+
+from flask import Blueprint, Response, g, jsonify, request, session
+from itsdangerous import BadData, URLSafeTimedSerializer
+
+import auth
+import company
+import schedule_calendar as cal
+import schedule_csv
+import schedule_planning as planning
+import schedules as store
+
+
+VIEW = "schedules.flights.view"
+CREATE = "schedules.flights.create"
+EDIT = "schedules.flights.edit"
+DISCARD = "schedules.flights.discard"
+PUBLISH = "schedules.flights.publish"
+RETIRE = "schedules.flights.retire"
+IMPORT = "schedules.flights.import"
+EXPORT = "schedules.flights.export"
+POLICY = "schedules.policy.manage"
+
+
+def register(app, db, context):
+    bp = Blueprint("schedule_admin", __name__, url_prefix="/api/staff/schedules")
+    def signer():
+        return URLSafeTimedSerializer(app.secret_key, salt="pac-staff-schedules-v1")
+
+    def scope():
+        return [auth.current_id(), session.get("hoppie_csrf_scope")]
+
+    def clock():
+        return int(time.time())
+
+    def fleet():
+        return context["fleet"]()
+
+    def connect():
+        con = db()
+        con.execute("PRAGMA busy_timeout=500")
+        return con
+
+    def validate(data, aircraft, *, incomplete=False):
+        if isinstance(data, dict) and data.get("customer_ref"):
+            ref = cal.text(data["customer_ref"], 160, "Customer reference", True)
+            with closing(connect()) as con:
+                match = planning.customers(con).get(ref)
+            if not match:
+                raise ValueError("Unknown or inactive customer reference.")
+            data = dict(data, customer=match[0][:45])
+        return cal.definition(data, context["airports"], context["routes"], aircraft, context["divisions"],
+                              incomplete=incomplete)
+
+    def require_editor(con):
+        full, grants = permissions(con)
+        if not full and (VIEW not in grants or not {CREATE, EDIT} & grants):
+            raise cal.Denied("Schedule creation or editing permission is required.")
+
+    def permissions(con):
+        current = con.execute("SELECT staff,status,password_hash FROM pilots WHERE id=?", (auth.current_id(),)).fetchone()
+        if current is None or not auth.active_pilot(dict(current)):
+            raise cal.Denied("An active Staff account is required.")
+        return bool(current["staff"]), set(company.grants_of(con, auth.current_id()))
+
+    def require(con, *grants):
+        full, current = permissions(con)
+        if not full and not {VIEW, *grants} <= current:
+            raise cal.Denied("Your Staff account does not have the required scheduling grants.")
+
+    def detailed(con):
+        full, grants = permissions(con)
+        return full or VIEW in grants
+
+    def seal(purpose, payload):
+        return signer().dumps([purpose, scope(), payload])
+
+    def unseal(token, purpose, age=900):
+        if not isinstance(token, str) or len(token) > 2300:
+            raise cal.Conflict("Run the preview again.")
+        try:
+            kind, session_scope, payload = signer().loads(token, max_age=age)
+        except (BadData, ValueError):
+            raise cal.Conflict("The preview expired. Run it again.") from None
+        if purpose != kind or session_scope != scope():
+            raise cal.Conflict("The preview belongs to another session. Run it again.")
+        return payload
+
+    @bp.before_request
+    def authorize():
+        pilot = auth.current()
+        if not pilot or session.get("pid") != pilot["id"]:
+            raise cal.Denied("Sign in with a Staff session.")
+        if request.method == "GET":
+            return
+        matched = company.capability_for(request.url_rule.rule, request.method)
+        with closing(connect()) as con:
+            require(con, matched)
+        try:
+            unseal(request.headers.get("X-Schedule-CSRF"), "csrf", age=3600)
+            if not scope()[1] or request.headers.get("Sec-Fetch-Site") == "cross-site":
+                raise cal.Conflict("Reload the scheduling workspace.")
+        except cal.Conflict:
+            raise cal.Denied("Reload the scheduling workspace or sign in again.") from None
+        if request.content_length is None or request.content_length > 600_000:
+            raise ValueError("Scheduling command exceeds the request size limit.")
+        g.schedule_body = request.get_json(silent=True)
+        if not isinstance(g.schedule_body, dict):
+            raise ValueError("Expected a scheduling command.")
+
+    @bp.after_request
+    def no_cache(response):
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @bp.errorhandler(ValueError)
+    def input_error(exc):
+        code = 403 if isinstance(exc, cal.Denied) else 409 if isinstance(exc, cal.Conflict) else 400
+        return jsonify(error=str(exc)), code
+
+    @bp.errorhandler(sqlite3.OperationalError)
+    def database_error(exc):
+        if (getattr(exc, "sqlite_errorcode", 0) & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return jsonify(error="The timetable is busy. Retry this operation."), 409
+        raise exc
+
+    @bp.get("")
+    def listing():
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            loader = store.recurring if request.args.get("mode") == "recurring" else store.summary_query
+            return jsonify(loader(con, request.args, detailed(con), clock()))
+
+    @bp.get("/service/<service>")
+    def service_detail(service):
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            item = store.service_detail(con, service, detailed(con))
+        return jsonify(item) if item else (jsonify(error="Schedule not found."), 404)
+
+    @bp.get("/timetable")
+    def timetable():
+        with closing(connect()) as con:
+            return jsonify(store.timetable(con, request.args, clock()))
+
+    @bp.get("/workspace")
+    def workspace():
+        active = fleet()
+        with closing(connect()) as con:
+            require(con)
+            return jsonify(csrf=seal("csrf", None) if scope()[1] else None,
+                           zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con), epoch=store.generation(con)[0],
+                           aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
+                           divisions=sorted(context["divisions"]))
+
+    @bp.post("/drafts")
+    def create():
+        terms = validate(g.schedule_body.get("terms"), fleet())
+        with closing(connect()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            require(con, CREATE)
+            return jsonify(store.save_draft(con, auth.current_id(), clock(), terms)), 201
+
+    def selection(body, capacity=cal.MAX_BATCH):
+        records = cal.entries(body.get("selection"), 1, capacity, "Selected schedules")
+        result = []
+        for row in records:
+            row = cal.record(row, "schedule selection")
+            result.append(dict(id=cal.text(row.get("id"), 32, "Schedule ID", True),
+                               version=cal.bounded(row.get("version"), 1, 999999999, "Schedule version")))
+        if len({row["id"] for row in result}) != len(result):
+            raise ValueError("A schedule was selected twice.")
+        return result
+
+    def shift(terms, delta):
+        def move(value):
+            return (cal.local_date(value) + timedelta(days=delta)).isoformat()
+
+        terms["start"] = move(terms["start"])
+        if terms["end"]:
+            terms["end"] = move(terms["end"])
+        terms["exceptions"] = [dict(item, date=move(item["date"])) for item in terms["exceptions"]]
+        terms["suspensions"] = [dict(start=move(row["start"]), end=move(row["end"])) for row in terms["suspensions"]]
+        if delta % 7:
+            terms["numbers"] = {str((int(k) + delta) % 7): number for k, number in terms["numbers"].items()}
+
+    def source_terms(con, row):
+        current = store.draft(con, row["id"], row["version"])
+        if current["draft"]:
+            return json.loads(current["draft"])
+        release = con.execute("SELECT terms FROM soc_revision WHERE service=? ORDER BY rev DESC LIMIT 1",
+                              (row["id"],)).fetchone()
+        if release:
+            return json.loads(release["terms"])
+        raise ValueError("The service has no schedule to copy.")
+
+    @bp.post("/copy")
+    def copy_schedule():
+        body = g.schedule_body
+        choosing, = selection(body, 1)
+        mode = body.get("mode")
+        if mode not in ("copy", "reverse", "season"):
+            raise ValueError("Choose copy, reverse or seasonal clone.")
+        with closing(connect()) as con:
+            terms = source_terms(con, choosing)
+            if mode == "season":
+                if body.get("start"):
+                    first, last = [cal.local_date(body.get(k)) for k in ("start", "end")]
+                    days = (first - cal.local_date(terms["start"])).days
+                    original_numbers = terms["numbers"]
+                    shift(terms, days)
+                    if cal.validity(terms) != "once":
+                        terms["numbers"] = original_numbers
+                    terms.update(validity="seasonal", start=first.isoformat(), end=last.isoformat())
+                    terms["exceptions"] = [row for row in terms["exceptions"] if row["date"] <= terms["end"]
+                                           and str(cal.local_date(row["date"]).weekday()) in terms["numbers"]]
+                    terms["suspensions"] = [dict(row, end=min(row["end"], terms["end"])) for row in
+                                             terms["suspensions"] if row["start"] <= terms["end"]]
+                else:
+                    shift(terms, cal.bounded(body.get("days"), -366, 730, "Season shift"))
+            if mode == "reverse":
+                original = terms["legs"]
+                reversed_legs = []
+                for timing, leg in zip(original, reversed(original)):
+                    origin, destination = leg["destination"], leg["origin"]
+                    route = context["directions"].get((origin, destination), "")
+                    reversed_legs.append(dict(leg, origin=origin, destination=destination, route=route,
+                                              departure=timing["departure"], offset=timing["offset"], turn=timing["turn"]))
+                terms.update(legs=reversed_legs, exceptions=[])
+            terms["name"] = cal.text(body.get("name", f"{terms['name'][:76]} ({mode})"), 90, "Service name", True)
+            terms = validate(terms, fleet(), incomplete=True)
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                require(con, CREATE)
+                store.draft(con, choosing["id"], choosing["version"])
+                return jsonify(store.save_draft(con, auth.current_id(), clock(), terms)), 201
+
+    @bp.post("/edits")
+    def edit():
+        body = g.schedule_body
+        selected = selection(body)
+        aircraft = fleet()
+        with closing(connect()) as con:
+            records = []
+            for choice in selected:
+                if "terms" in body and len(selected) == 1:
+                    submitted = cal.record(body["terms"], "schedule")
+                    previous = source_terms(con, choice)
+                    retained = {key: previous[key] for key in ("customer", "customer_ref", "contract_id") if key in previous}
+                    terms = validate({**retained, **submitted}, aircraft, incomplete=True)
+                else:
+                    current = store.draft(con, choice["id"], choice["version"])
+                    if current["draft"] is None:
+                        raise ValueError("Bulk editing requires saved drafts.")
+                    terms = json.loads(current["draft"])
+                    shift(terms, cal.bounded(body.get("days"), -366, 366, "Date shift"))
+                    terms = validate(terms, aircraft, incomplete=True)
+                records.append((choice, terms))
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                require(con, EDIT)
+                results = [store.save_draft(con, auth.current_id(), clock(), terms, row["id"], row["version"])
+                           for row, terms in records]
+        return jsonify(schedules=results)
+
+    @bp.post("/discard")
+    def discard():
+        body = g.schedule_body
+        selected = selection(body)
+        if body.get("confirmed") is not True:
+            raise ValueError("Confirm the selection before discarding drafts.")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            require(con, DISCARD)
+            return jsonify(discarded=store.discard_drafts(con, selected, auth.current_id(), clock()))
+
+    def build_plan(body, actions):
+        action = body.get("action", "publish")
+        if action not in actions:
+            raise ValueError("Choose an authorized publication action.")
+        selected = selection(body)
+        effective = cal.local_date(body.get("effective"), "Effective date").isoformat()
+        reason = cal.text(body.get("reason", ""), 300, "Publication reason", required=action in ("retire", "restore"))
+        with closing(connect()) as con, con:
+            plan = store.publication(con, selected, action, effective, clock(), fleet(), context)
+        return plan, reason
+
+    def public_plan(plan):
+        return {key: plan[key] for key in (
+            "effective", "covered", "counts", "sample", "total", "projected", "errors", "warnings", "earliest")}
+
+    @bp.post("/validate")
+    def validate_schedule():
+        plan, _ = build_plan(g.schedule_body, {"publish"})
+        return jsonify(public_plan(plan))
+
+    def preview(actions):
+        plan, reason = build_plan(g.schedule_body, actions)
+        return jsonify(**public_plan(plan), token=(None if plan["errors"] else
+                         seal("publish", [plan["fingerprint"], reason])))
+
+    @bp.post("/publication-preview")
+    def publication_preview():
+        return preview({"publish", "restore"})
+
+    @bp.post("/withdrawal-preview")
+    def withdrawal_preview():
+        return preview({"retire"})
+
+    def publish(actions, grant):
+        body = g.schedule_body
+        if body.get("action", "publish") not in actions:
+            raise ValueError("Choose an authorized publication action.")
+        token = body.get("token")
+        claim = unseal(token, "publish")
+        # Include the normalized command in the replay key to reject changed payloads.
+        command = store.signature([token, body])
+        with closing(connect()) as con:
+            previous = store.replay(con, auth.current_id(), command)
+            if previous:
+                return jsonify(previous)
+        try:
+            plan, reason = build_plan(body, actions)
+        except cal.Conflict:
+            with closing(connect()) as con:
+                if previous := store.replay(con, auth.current_id(), command):
+                    return jsonify(previous)
+            raise
+        if claim != [plan["fingerprint"], reason] or plan["errors"]:
+            raise cal.Conflict("The schedule or its publication impact changed. Run the preview again.")
+        store.stage_publication(plan, reason)
+        with closing(connect()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            require(con, grant)
+            previous = store.replay(con, auth.current_id(), command)
+            return jsonify(previous or store.commit_publication(con, plan, auth.current_id(), clock(), reason, command))
+
+    @bp.post("/publish")
+    def publish_schedule():
+        return publish({"publish", "restore"}, PUBLISH)
+
+    @bp.post("/withdraw")
+    def withdraw_schedule():
+        return publish({"retire"}, RETIRE)
+
+    @bp.post("/extend")
+    def extend():
+        with closing(connect()) as con, con:
+            plan = store.extension(con, clock())
+            con.execute("BEGIN IMMEDIATE")
+            require(con, PUBLISH)
+            return jsonify(store.commit_extension(con, plan, auth.current_id(), clock()))
+
+    @bp.post("/numbers")
+    def numbers():
+        body = g.schedule_body
+        choosing, = selection(body, 1)
+        weekday = cal.bounded(body.get("weekday"), 0, 6, "Operating weekday")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            terms = source_terms(con, choosing)
+            return jsonify(store.suggest_number(con, terms, choosing["id"], weekday, body.get("parity", "any"), context))
+
+    @bp.get("/catalogue")
+    def catalogue():
+        with closing(connect()) as con:
+            kind = request.args.get("kind")
+            query = cal.text(request.args.get("q", ""), 60, "Search").casefold()
+            if kind in ("customers", "zones"):
+                require(con)
+                if kind == "zones":
+                    return jsonify(matches=[zone for zone in sorted(cal.iana_zones()) if query in zone.casefold()][:24])
+                return jsonify(matches=[dict(ref=ref, name=name, source=source) for ref, (name, source) in
+                                       sorted(planning.customers(con).items(), key=lambda item: item[1])
+                                       if query in (name + " " + source).casefold()][:24])
+            if kind == "routes":
+                require(con, CREATE)
+                return jsonify(planning.route_catalogue(con, context, request.args))
+            result = planning.catalogue(context, store.zone_map(con), request.args,
+                                        overrides=store.zone_map(con, overrides_only=True) if kind == "airports" else ())
+            if kind == "estimate":
+                require(con)
+                return jsonify(estimate=planning.block_estimate(context, request.args, result["routes"]))
+            return jsonify(result)
+
+    @bp.post("/editor-check")
+    def editor_check():
+        body = g.schedule_body
+        if "clock" in body:
+            with closing(connect()) as con:
+                require_editor(con)
+                return jsonify(planning.clock_details(store.zone_map(con), cal.record(body["clock"], "clock details")))
+        aircraft = fleet()
+        terms = validate(body.get("terms"), aircraft)
+        service = cal.text(body.get("service", ""), 32, "Service")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            require_editor(con)
+            return jsonify(planning.draft_check(con, terms, service, context, aircraft, clock(),
+                                                brief=body.get("brief") is True))
+
+    @bp.post("/editor-number")
+    def editor_number():
+        body = g.schedule_body
+        weekday = cal.bounded(body.get("weekday"), 0, 6, "Operating weekday")
+        days = [cal.bounded(day,0,6,"Operating weekday") for day in cal.entries(
+            body.get("weekdays", [weekday]),1,7,"Operating days")]
+        terms = validate({**cal.record(body.get("terms"), "schedule"), "numbers": {str(day): 1 for day in days}}, fleet(),
+                         incomplete=True)
+        if any(not leg["departure"] for leg in terms["legs"]):
+            raise ValueError("Set the departure time to check number conflicts.")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            require_editor(con)
+            return jsonify(store.suggest_number(con, terms, cal.text(body.get("service", ""), 32, "Service"),
+                                                weekday, body.get("parity", "any"), context, weekdays=days,
+                                                block_id=cal.bounded(body["block_id"], 1, 999999999, "Number block")
+                                                if body.get("block_id") else None))
+
+    @bp.post("/pair")
+    def create_pair():
+        body = g.schedule_body
+        action = body.get("action")
+        if action not in ("suggest", "preview", "create"):
+            raise ValueError("Choose suggest, preview or create.")
+        aircraft = fleet()
+        outbound = validate(body.get("outbound"), aircraft)
+        turn = cal.bounded(body.get("turn"), 0, 1440, "Destination turnaround")
+        if len(outbound["legs"]) != 1:
+            raise ValueError("A paired service has one sector in each direction.")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            require(con, CREATE)
+            zones = store.zone_map(con)
+            epoch = store.generation(con)[0]
+            if action == "suggest":
+                return jsonify(planning.return_suggestion(outbound, zones, turn, clock()))
+            inbound = validate(body.get("inbound"), aircraft)
+            offset = cal.bounded(body.get("offset"), -2, 7, "Return service-day offset")
+            rotation_requested = body.get("rotation") is True
+            request_id = cal.text(body.get("request_id", ""), 64, "Pair request ID")
+            actor = auth.current_id()
+            command = (store.signature(["pair", request_id, outbound, inbound, offset, turn, rotation_requested])
+                       if request_id else None)
+            if action == "create" and command and (prior := store.replay(con, actor, command)):
+                return jsonify(prior), 201
+            first = outbound["legs"][0]
+            if len(inbound["legs"]) != 1 or (inbound["legs"][0]["origin"], inbound["legs"][0]["destination"]) != (
+                    first["destination"], first["origin"]):
+                raise ValueError("The return must operate in the opposite direction.")
+            result = planning.pair_check(outbound, inbound, zones, offset, turn, clock())
+            for terms in (outbound, inbound):
+                check = planning.draft_check(con, terms, "", context, aircraft, clock())
+                result["errors"].extend(check["errors"])
+                result.setdefault("warnings", []).extend(check["warnings"])
+            con.commit()
+            if action == "preview":
+                return jsonify(result)
+            if result["errors"]:
+                return jsonify(result), 400
+            con.execute("BEGIN IMMEDIATE")
+            require(con, CREATE)
+            if command and (prior := store.replay(con, actor, command)):
+                return jsonify(prior), 201
+            if store.generation(con)[0] != epoch:
+                raise cal.Conflict("The timetable changed. Preview the pair again.")
+            now = clock()
+            drafts = [store.save_draft(con, actor, now, terms) for terms in (outbound, inbound)]
+            for idx, row in enumerate(drafts):
+                store.audit(con, row["id"], actor, now, "pair", dict(other_service=drafts[1-idx]["id"]))
+            rotation = None
+            if rotation_requested:
+                require(con, EDIT)
+                rotation = uuid4().hex
+                start = cal.local_date(outbound["start"])
+                end = min(cal.last_date(outbound, start), start + (cal.ROTATION_DAYS - 1) * cal.DAY)
+                terms = dict(name=f"{outbound['name'][:70]} · paired rotation", start=outbound["start"], end=end.isoformat(),
+                             weekdays=sorted(map(int, outbound["numbers"])), aircraft="", tail="", asset=None, retired=False,
+                             legs=[dict(service=row["id"], leg=1, offset=0 if idx == 0 else offset,
+                                        turn=0 if idx == 0 else turn) for idx, row in enumerate(drafts)])
+                con.execute("INSERT INTO soc_rotation VALUES(?,?,?,?,?)", (rotation, 1, store.encode(terms), actor, now))
+                store.audit(con, None, actor, now, "paired_rotation", dict(id=rotation, drafts=[r["id"] for r in drafts]))
+            result = dict(drafts=drafts, rotation=rotation)
+            if command:
+                store.receipt(con, actor, command, result)
+            return jsonify(result), 201
+
+    @bp.post("/convert")
+    def convert_routes():
+        body = g.schedule_body
+        keys = [cal.text(k, 24, "Route ID") for k in cal.entries(body.get("routes"), 1, cal.MAX_BATCH, "Routes")]
+        if len(set(keys)) != len(keys) or any(key not in context["routes"] for key in keys):
+            raise ValueError("Choose unique existing routes.")
+        shared = cal.record(body.get("terms"), "common schedule fields")
+        days = {str(cal.bounded(d, 0, 6, "Weekday")) for d in cal.entries(body.get("days"), 1, 7, "Operating days")}
+        aircraft = fleet()
+        generation = body.get("numbers")
+        if generation not in ("legacy", "range", "blank"):
+            raise ValueError("Choose a flight-number strategy.")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            require(con, CREATE)
+            epoch = store.generation(con)[0]
+            blocks, occupied = store.policies(con), store.occupied_pac(con, context)
+            drafted, rows = [], []
+            overrides = cal.record(body.get("overrides", {}), "route overrides")
+            if overrides.keys() - set(keys):
+                raise ValueError("Apply changes only to the selected routes.")
+            next_number = cal.bounded(body.get("first"), 1, 999999, "First flight number") if generation == "range" else None
+            for key in keys:
+                route = planning.route_option(context["routes"][key])
+                changes = cal.record(overrides.get(key, {}), "route override")
+                types = [t for t in route["types"] if t in aircraft and not aircraft[t].get("retired")]
+                terms = validate(dict(shared, name=route["name"][:90], numbers={}, legs=[dict(
+                    origin=route["origin"], destination=route["destination"], route=key,
+                    departure=changes.get("departure", body.get("departure") or ""),
+                    block=route["minutes"], types=types)]), aircraft, incomplete=True)
+                n = None
+                if generation == "legacy" and key.startswith(terms["namespace"]) and key[len(terms["namespace"]):].isdigit():
+                    n = int(key[len(terms["namespace"]):])
+                elif generation == "range":
+                    for candidate in range(next_number, min(next_number+2000, 1000000)):
+                        if any(b["namespace"] == terms["namespace"] and not b["reserved"]
+                               and b["first"] <= candidate <= b["last"] for b in blocks) and not store.number_problem(
+                                   terms, candidate, blocks, occupied):
+                            n, next_number = candidate, candidate + 1
+                            break
+                if "number" in changes:
+                    n = cal.bounded(changes["number"], 1, 999999, "Flight number") if changes["number"] else None
+                if n and not store.number_problem(terms, n, blocks, occupied):
+                    terms["numbers"] = {d:n for d in days}
+                issues = []
+                if not terms["legs"][0]["departure"]:
+                    issues.append("Departure time required")
+                if not terms["numbers"]:
+                    issues.append("Confirm operating-day flight numbers")
+                else:
+                    related = store._candidate_ids(con, [terms])
+                    if related and not terms["legs"][0]["departure"]:
+                        issues.append("Check the number against dated services after entering a time")
+                    elif terms["legs"][0]["departure"]:
+                        check = planning.draft_check(con, terms, "", context, aircraft, clock())
+                        issues.extend(dict.fromkeys(r["message"] for r in check["errors"]))
+                rows.append(dict(route=route, numbers=terms["numbers"], issues=issues,
+                                 departure=terms["legs"][0]["departure"]))
+                drafted.append(terms)
+            con.commit()
+            fingerprint = store.signature([keys, drafted, epoch, rows])
+            if body.get("action") == "preview":
+                return jsonify(rows=rows, token=seal("convert", fingerprint))
+            if body.get("action") != "apply" or unseal(body.get("token"), "convert") != fingerprint:
+                raise cal.Conflict("Review the current route conversion preview before saving drafts.")
+            command = store.signature([body.get("token"), keys])
+            con.execute("BEGIN IMMEDIATE")
+            require(con, CREATE)
+            if result := store.replay(con, auth.current_id(), command):
+                return jsonify(result)
+            if store.generation(con)[0] != epoch:
+                raise cal.Conflict("The timetable changed. Preview the routes again.")
+            drafts = [store.save_draft(con, auth.current_id(), clock(), terms) for terms in drafted]
+            return jsonify(store.receipt(con, auth.current_id(), command, dict(drafts=drafts, count=len(drafts))))
+
+    @bp.post("/policy")
+    def change_policy():
+        body = g.schedule_body
+        mode = body.get("mode")
+        if mode == "zone":
+            entry = dict(airport=cal.airport(body.get("airport"), context["airports"]),
+                         zone=cal.validate_zone(body.get("zone")))
+        elif mode == "range":
+            first = cal.bounded(body.get("first"), 1, 999999, "First number")
+            last = cal.bounded(body.get("last"), first, 999999, "Last number")
+            parity = body.get("parity", "any")
+            if parity not in ("any", "odd", "even") or type(body.get("reserved")) is not bool:
+                raise ValueError("Choose an allowed or reserved block and its parity.")
+            entry = dict(namespace=cal.namespace(body.get("namespace")), first=first, last=last,
+                         reserved=int(body["reserved"]), parity=parity,
+                         customer=cal.text(body.get("customer", ""), 45, "Customer"),
+                         label=cal.text(body.get("label", ""), 80, "Range label"),
+                         id=cal.bounded(body["id"], 1, 999999999, "Block ID") if body.get("id") else None)
+        elif mode == "remove_range":
+            entry = dict(id=cal.bounded(body.get("id"), 1, 999999999, "Block ID"))
+        else:
+            raise ValueError("Choose an airport time zone or flight-number block.")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            require(con, POLICY)
+            if store.generation(con)[0] != cal.bounded(body.get("epoch"), 0, 999999999, "Policy version"):
+                raise cal.Conflict("Scheduling policy changed. Reload and try again.")
+            if mode == "zone":
+                con.execute("""INSERT INTO soc_airport_zone VALUES(:airport,:zone)
+                               ON CONFLICT(airport) DO UPDATE SET zone=excluded.zone""", entry)
+            elif mode == "remove_range":
+                con.execute("DELETE FROM soc_number_block WHERE id=:id", entry)
+            else:
+                duplicate = con.execute("""SELECT 1 FROM soc_number_block WHERE namespace=:namespace AND reserved=:reserved
+                          AND last>=:first AND first<=:last AND lower(customer)=lower(:customer)
+                          AND id IS NOT :id""", entry).fetchone()
+                if duplicate:
+                    raise ValueError("This number block overlaps another block of the same purpose and customer.")
+                con.execute("""INSERT INTO soc_number_block VALUES(:id,:namespace,:first,:last,:reserved,:parity,:customer,:label)
+                               ON CONFLICT(id) DO UPDATE SET namespace=excluded.namespace,first=excluded.first,last=excluded.last,
+                               reserved=excluded.reserved,parity=excluded.parity,customer=excluded.customer,label=excluded.label""", entry)
+            store.changed(con)
+            store.audit(con, None, auth.current_id(), clock(), mode, entry)
+            return jsonify(epoch=store.generation(con)[0], zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con))
+
+    def csv_response(source, name):
+        return Response(source, mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @bp.get("/template")
+    def template():
+        with closing(connect()) as con:
+            require(con, IMPORT)
+        return csv_response(schedule_csv.write([]), "pac-schedule-template.csv")
+
+    @bp.get("/export")
+    def export():
+        with closing(connect()) as con:
+            require(con, EXPORT)
+            if request.args.get("format") == "legacy":
+                first = cal.local_date(request.args.get("start") or store.today(clock()).isoformat()).isoformat()
+                departure = request.args.get("departure", "")
+                if departure:
+                    cal.clock(departure)
+                entries = list(planning.legacy_export(con, context, fleet(), first, departure))
+                output = BytesIO()
+                with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+                    for offset in range(0, len(entries), cal.MAX_BATCH):
+                        archive.writestr(f"pac-legacy-{offset // cal.MAX_BATCH + 1:02}.csv",
+                                         schedule_csv.write(entries[offset:offset + cal.MAX_BATCH]))
+                return Response(output.getvalue(), mimetype="application/zip",
+                                headers={"Content-Disposition": 'attachment; filename="pac-legacy-schedules.zip"'})
+            if request.args.get("format") == "timetable":
+                full_range = request.args.get("scope") == "range"
+                result = store.timetable(con, request.args, clock(), 200 if full_range else 75, commercial=True)
+                if full_range and result["next"]:
+                    raise ValueError("The date range exceeds 200 sectors. Narrow the dates or export individual pages.")
+                return csv_response(schedule_csv.write_timetable(result["sectors"]), "pac-timetable.csv")
+            full_filter = request.args.get("scope") == "filtered"
+            filters = dict(request.args, page=1) if full_filter else request.args
+            result = store.summary_query(con, filters, True, clock())
+            if full_filter and result["more"]:
+                raise ValueError("The filter matches more than 25 schedules. Refine the filter or export by page.")
+        return csv_response(schedule_csv.write((row["id"], row["terms"]) for row in result["services"]), "pac-schedules.csv")
+
+    def import_preview(con, parsed, errors, source, aircraft):
+        con.execute("BEGIN")
+        require(con, IMPORT, CREATE)
+        epoch, _ = store.generation(con)
+        draft_epoch = store.draft_generation(con)
+        entries = store.import_matches(con, parsed)
+        new = [row for row in entries if row["status"] == "new"]
+        today = store.today(clock())
+        cal.check_projection_size([row["terms"] for row in new], today)
+        zones, policy, occupied = store.zone_map(con), store.policies(con), store.occupied_pac(con, context)
+        releases = store.import_releases(con, new)
+        con.commit()
+        projected, findings = [], list(errors)
+        for row in new:
+            terms = row["terms"]
+            try:
+                eligible, _ = cal.suitable_types(terms, context["airports"], aircraft, context["distance"])
+                complete = bool(terms["numbers"]) and all(leg["departure"] for leg in terms["legs"])
+                compiled, problems = cal.calendar(terms, zones, eligible, first=today) if complete else ([], [])
+                projected.extend(dict(sector, service="csv:" + row["key"]) for sector in compiled)
+                if problems:
+                    findings.append(dict(row=row["row"], field="departure", message=problems[0]["message"]))
+                for n in sorted(set(terms["numbers"].values())):
+                    if problem := store.number_problem(terms, n, policy, occupied):
+                        findings.append(dict(row=row["row"], field="weekday_numbers", status="conflicting",
+                                             message=f"{terms['namespace']}{n} {problem}"))
+            except ValueError as exc:
+                findings.append(dict(row=row["row"], field="types/divisions", message=str(exc)))
+        findings.extend(dict(problem, status="conflicting") for problem in store.import_conflicts(
+            con, new, projected, releases=releases))
+        by_row = {row["row"]: row.get("status", "invalid") for row in findings}
+        for row in entries:
+            row["status"] = by_row.get(row["row"], row["status"])
+        rows = [{**{k: entry[k] for k in ("key","row","status","existing")},
+                 "name": entry["terms"]["name"], "origin": entry["terms"]["legs"][0]["origin"],
+                 "destination": entry["terms"]["legs"][-1]["destination"],
+                 "unresolved": (["Departure time"] if any(not leg["departure"] for leg in entry["terms"]["legs"]) else [])
+                               + (["Flight number"] if not entry["terms"]["numbers"] else []),
+                 "season": [entry["terms"]["start"], entry["terms"]["end"]]} for entry in entries]
+        rows.extend(dict(row=i, status=status) for i, status in by_row.items() if not any(r["row"] == i for r in rows))
+        counts = dict(created=0, new=sum(r["status"] == "new" for r in rows),
+                      unchanged=sum(r["status"].startswith("identical_") or r["status"] == "duplicate_in_file" for r in rows),
+                      skipped=sum(r["status"] == "modified" for r in rows),
+                      conflicting=sum(r["status"] == "conflicting" for r in rows),
+                      invalid=sum(r["status"] == "invalid" for r in rows))
+        fingerprint = store.signature([source, epoch, parsed, store.signature(aircraft), sorted(occupied)])
+        preview = dict(count=counts["new"], services=[r["terms"]["name"] for r in new], rows=sorted(rows, key=lambda r: r["row"]),
+                       summary=counts, errors=findings)
+        return preview, fingerprint, epoch, draft_epoch
+
+    @bp.post("/import")
+    def csv_import():
+        body = g.schedule_body
+        source = body.get("csv")
+        mode = body.get("action")
+        aircraft = fleet()
+        if mode not in ("preview", "apply"):
+            raise ValueError("Choose preview or apply.")
+        token = body.get("token")
+        actor = auth.current_id()
+        frozen = unseal(token, "import-v2") if mode == "apply" else None
+        command = store.signature([token, source]) if mode == "apply" else None
+        with closing(connect()) as con:
+            if command and (previous := store.replay(con, actor, command)):
+                require(con, IMPORT, CREATE)
+                return jsonify(previous)
+            parsed, errors = schedule_csv.parse(source, lambda terms, **options: validate(terms, aircraft, **options))
+            if len(parsed) > cal.MAX_BATCH:
+                raise ValueError(f"Import at most {cal.MAX_BATCH} distinct services.")
+            by_line = {row["row"]: row for row in parsed}
+            for _ in range(2):
+                with con:
+                    plan, fingerprint, epoch, draft_epoch = import_preview(con, parsed, errors, source, aircraft)
+                    add = [row["row"] for row in plan["rows"] if row["status"] == "new"]
+                    if mode == "preview":
+                        token = None if plan["errors"] else seal("import-v2", [fingerprint, add])
+                        return jsonify(**plan, token=token)
+                    if frozen[0] != fingerprint or plan["errors"] or set(add) - set(frozen[1]):
+                        raise cal.Conflict("The import file or scheduling policy changed. Run the dry run again.")
+                    con.execute("BEGIN IMMEDIATE")
+                    require(con, IMPORT, CREATE)
+                    if previous := store.replay(con, actor, command):
+                        return jsonify(previous)
+                    if store.generation(con)[0] != epoch or store.draft_generation(con) != draft_epoch:
+                        con.rollback()
+                        continue
+                    drafts = []
+                    for line in add:
+                        row = by_line[line]
+                        saved = store.save_draft(con, actor, clock(), row["terms"])
+                        con.execute("INSERT INTO soc_import_source VALUES(?,?)", (row["key"], saved["id"]))
+                        drafts.append(saved)
+                    plan["summary"]["created"] = len(drafts)
+                    return jsonify(store.receipt(con, actor, command, dict(plan, drafts=drafts, count=len(drafts))))
+        raise cal.Conflict("The schedule list is changing. Run the dry run again.")
+
+    @bp.get("/rotations")
+    def rotations():
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            include_tail = detailed(con)
+            rows = [dict(r, terms=json.loads(r["terms"])) for r in con.execute(
+                "SELECT id,version,terms FROM soc_rotation ORDER BY updated_at DESC,id LIMIT 100")]
+            released = store.rotation_releases(con, {leg["service"] for row in rows for leg in row["terms"]["legs"]})
+        visible = []
+        for row in rows:
+            terms = row["terms"]
+            sources = {leg["service"]: released.get(leg["service"]) for leg in terms["legs"]}
+            row["pending"] = any(version is None for version in sources.values())
+            row["needs_review"] = row["pending"] or terms.pop("reviewed_releases", None) != sources
+            if not include_tail:
+                if terms["retired"] or row["pending"]:
+                    continue
+                for k in ("asset", "tail"):
+                    terms.pop(k, None)
+            visible.append(row)
+        return jsonify(rotations=visible)
+
+    @bp.post("/rotation")
+    def rotation():
+        body = g.schedule_body
+        mode = body.get("action")
+        if mode == "suggest":
+            with closing(connect()) as con, con:
+                con.execute("BEGIN")
+                require(con, EDIT)
+                choices = selection(body, cal.MAX_LEGS)
+                return jsonify(planning.rotation_seed(con, {row["id"]:source_terms(con,row) for row in choices}, clock()))
+        if mode not in ("preview", "save", "retire"):
+            raise ValueError("Choose preview, save or retire rotation.")
+        rid = cal.text(body.get("id", ""), 32, "Rotation ID")
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            epoch, _ = store.generation(con)
+            old = con.execute("SELECT * FROM soc_rotation WHERE id=?", (rid,)).fetchone() if rid else None
+            if rid and (not old or old["version"] != body.get("version")):
+                raise cal.Conflict("The rotation changed. Reload it before editing.")
+            if mode == "retire":
+                if not old:
+                    raise ValueError("Choose a rotation to retire.")
+                terms = dict(json.loads(old["terms"]), retired=True)
+            else:
+                terms = store.rotation_terms(con, cal.record(body.get("terms"), "rotation"), fleet())
+            if mode != "retire":
+                services = {leg["service"] for leg in terms["legs"]}
+                releases = store.rotation_releases(con, services)
+                terms["reviewed_releases"] = {service: releases.get(service) for service in services}
+            result = store.rotation_preview(con, terms, rid) if mode != "retire" else {}
+            if mode == "preview":
+                return jsonify(result)
+            con.commit()
+            con.execute("BEGIN IMMEDIATE")
+            require(con, EDIT)
+            if store.generation(con)[0] != epoch:
+                raise cal.Conflict("The timetable changed. Review the rotation again.")
+            rid = rid or uuid4().hex
+            version = old["version"] + 1 if old else 1
+            if old:
+                if not con.execute("""UPDATE soc_rotation SET version=?,terms=?,updated_by=?,updated_at=?
+                                 WHERE id=? AND version=?""",
+                                   (version, store.encode(terms), auth.current_id(), clock(), rid, old["version"])).rowcount:
+                    raise cal.Conflict("The rotation changed. Reload it before editing.")
+            else:
+                con.execute("INSERT INTO soc_rotation VALUES(?,?,?,?,?)",
+                            (rid, version, store.encode(terms), auth.current_id(), clock()))
+            store.changed(con)
+            store.audit(con, None, auth.current_id(), clock(), f"rotation_{mode}", dict(id=rid, version=version))
+            return jsonify(id=rid, version=version, **result)
+
+    app.register_blueprint(bp)

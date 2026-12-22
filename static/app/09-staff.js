@@ -197,7 +197,8 @@ async function loadOps() {
   if (!root) return;
   const tabs = [["exceptions", "Exceptions", "operations.exceptions.manage"], ["notices", "Notices & announcements", "media.notices.manage"],
     ["events", "Events", "operations.events.manage"], ["campaigns", "Campaigns", "cargo.campaigns.manage"],
-    ["relief", "Relief missions", "cargo.relief.manage"]].filter(([, , key]) => hasRoleGrant(key));
+    ["relief", "Relief missions", "cargo.relief.manage"],
+    ["schedules", "Scheduled Operations Center", "schedules.flights.view"]].filter(([, , key]) => hasRoleGrant(key));
   if (!tabs.length) return;
   if (!tabs.some(([key]) => key === S.opsTab)) S.opsTab = tabs.some(([key]) => key === "events") ? "events" : tabs[0][0];
   root.innerHTML = `<div class="profile-bar"><h1>Ops desk</h1><span class="muted">The airline's operational tempo: points events, cargo campaigns and relief missions.</span></div>
@@ -205,7 +206,8 @@ async function loadOps() {
     <div id="opsBody"></div>`;
   root.querySelectorAll("[data-otab]").forEach(b => b.onclick = () => { S.opsTab = b.dataset.otab; loadOps(); });
   const body = $("#opsBody");
-  if (S.opsTab === "exceptions") staffOpsExceptions(body);
+  if (S.opsTab === "schedules") staffSchedules(body);
+  else if (S.opsTab === "exceptions") staffOpsExceptions(body);
   else if (S.opsTab === "notices") staffNews(undefined, body);
   else if (S.opsTab === "campaigns") staffCargoCampaigns(body);
   else if (S.opsTab === "relief") staffRelief(body);
@@ -259,7 +261,7 @@ function staffObserverCanEdit(tab) {
 function staffObserverControls() {
   if (!S.me?.staff_observer || S.me?.staff) return;
   const root = $("#staffBody");
-  if (!root) return;
+  if (!root || S.staffTab === "schedules") return;
   // Naming rights are sold through the Shop, even when a Fleet Manager may
   // edit the rest of an airframe record.
   root.querySelectorAll("[data-af-unname]").forEach(el => {
@@ -291,10 +293,10 @@ function renderStaff() {
   const d = S.staff;
   const pendingReviews = d.reviews.filter(r => r.review_status === "Pending").length;
   const pendingApps = d.applications.filter(a => a.status === "Pending").length;
-  const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["hoppie", "Hoppie Communications Center", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["networkdashboard", "Network Dashboard", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
+  const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["hoppie", "Hoppie Communications Center", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["networkdashboard", "Network Dashboard", 0], ["schedules", "Scheduled Operations Center", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
     ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0], ["fuel", "Fuel economy", 0], ["shopadmin", "Shop Management", 0], ["programmes", "Tours & Rotations", 0]];
   const GROUPS = [["Company", ["ceo", "market", "complaints", "roles"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
-    ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel", "shopadmin", "programmes"]]];
+    ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "schedules", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel", "shopadmin", "programmes"]]];
   const ceoOnly = ["ceo", "market", "roles"];   // the CEO's desk, spending company money and handing out roles
   const T = Object.fromEntries(tabs.filter(t => d.is_ceo || S.me?.staff_observer || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
   if (!T[S.staffTab]) S.staffTab = "reviews";
@@ -314,7 +316,7 @@ function renderStaff() {
     staffObserverWatch = new MutationObserver(staffObserverControls);
     staffObserverWatch.observe($("#staffBody"), {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
   }
-  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop, programmes: staffProgrammes })[S.staffTab]();
+  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, schedules: staffSchedules, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop, programmes: staffProgrammes })[S.staffTab]();
   staffObserverControls();
 }
 async function staffPilotSupport() {

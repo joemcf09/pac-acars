@@ -28,6 +28,7 @@ GROUPS = (
         ("Hoppie Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Full Staff. Sending depends on enabled service and station policy."),
         ("Exception desk", "ops-exceptions", "Operations may record decisions, not approve PIREPs or directly confirm cargo movement."),
         ("Health, network, usage and reports", "operations-health network-dashboard usage problem-reports", "Observer can inspect operational data, not resolve reports."),
+        ("Scheduled Operations Center", "schedules", "Observer sessions inspect published services and the timetable. Separate scheduling grants control drafts, import, export, publication and withdrawal."),
         ("Events", "events", "Event management is scoped to Operations; group-flight setup is separate."),
         ("News and NOTAMs", "news", "Shared by Operations and Creative / Media."),
         ("Group flights", "group group-flight", "Full Staff manages group flights; Observer sees only projected connection status."),

@@ -127,6 +127,7 @@ async function staffOperationsHealth() {
     root.innerHTML = `<div class="ops-heading"><div><h2>Operations health</h2><p class="muted">Read-only snapshot · Checked ${esc(when(d.checked_at))}</p></div><button class="btn ghost small" type="button" id="opsRefresh">Refresh status</button></div><div class="ops-grid">` +
       card('Mission worker',d.worker,`<dl><dt>Last successful refresh</dt><dd>${esc(when(d.worker.last_success_at))} · ${esc(ago(d.worker.age_seconds))}</dd><dt>Last run duration</dt><dd>${d.worker.duration_seconds == null ? 'Not recorded' : esc(d.worker.duration_seconds) + ' seconds'}</dd></dl>`) +
       card('Mission boards',d.boards,d.boards.counts ? `<div class="ops-counts">${Object.entries(d.boards.counts).map(([label,count]) => `<div><strong>${esc(count)}</strong><span>${esc(label)}</span></div>`).join('')}</div>` : '') +
+      (d.timetable ? card('Scheduled timetable',d.timetable,`<p>Rolling target through ${esc(d.timetable.target || 'unavailable')}.</p>`) : '') +
       card('Discord bot',d.discord,`<p>Last heartbeat: ${esc(when(d.discord.last_seen))} · ${esc(ago(d.discord.age_seconds))}</p>`) +
       (d.vatsim ? card('VATSIM listing readiness',d.vatsim,`${d.vatsim.counts ? `<div class="ops-counts">${Object.entries(d.vatsim.counts).map(([label,count]) => `<div><strong>${esc(count)}</strong><span>${esc(label)}</span></div>`).join('')}</div>` : ''}<p><a href="/api/staff/vatsim-flights.csv">Download the flight list for VATSIM</a> (callsign, origin, destination, date)</p>`) : '') +
       card('Application backups',d.backups,`<p>${esc(d.backups.name || 'No backup recorded')}</p><p>${esc(ago(d.backups.age_seconds))}</p>`) + '</div><p class="muted">Refreshes only when you open this tab or select Refresh status. No services are restarted and no missions or backups are created by this panel.</p>';
@@ -446,13 +447,29 @@ function renderBoardTools() {
   el.hidden = drawer.hidden = !showsCommercialBoardTools();
   if (el.hidden) return;
   const categories = [...new Set(missionBoardPool().map(m=>m.category).filter(Boolean))].sort();
-  el.innerHTML = `${S.accountFocus ? accountFocusNote() : S.parkedOrigin ? `<p><b>Departures from ${esc(S.parkedOrigin)}</b> · Use Reset filters to browse all airports.</p>` : ""}<div class="mb-search-row"><label>Find a flight<input type="search" id="boardSearch" placeholder="Airport, city, cargo or flight number" value="${esc(S.boardSearch || '')}"></label><label>Cargo work<select id="boardCargo"><option value="">All cargo types</option>${categories.map(c=>`<option ${S.boardCargo===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
+  if (!el.querySelector("#boardSearch")) {
+    el.innerHTML = `<div data-board-search-context></div><div class="mb-search-row"><label>Find a flight<input type="search" id="boardSearch" placeholder="Airport, city, cargo or flight number"></label><label>Cargo work<select id="boardCargo"></select></label></div>
     <div class="mb-quick"><button type="button" class="chip" data-mb-toggle="boardShortHeavy" aria-pressed="${!!S.boardShortHeavy}">Short-haul heavies · 100–300 NM</button><button type="button" class="chip" data-mb-toggle="boardQualifiedOnly" aria-pressed="${!!S.boardQualifiedOnly}">Qualified recommended types</button><button type="button" class="chip" data-mb-toggle="boardAvailableOnly" aria-pressed="${!!S.boardAvailableOnly}">Aircraft at departure / partner supplied</button><button type="button" class="chip" data-mb-toggle="boardReadyOnly" aria-pressed="${!!S.boardReadyOnly}">Ready from my station</button><button type="button" class="btn ghost small" id="boardReset">Reset filters</button></div>
     <p class="mb-note">Filters match the same recommended aircraft type. Availability and qualifications are checked again when booking.</p>`;
-  $('#boardSearch').oninput = e => { S.boardSearch=e.target.value; clearTimeout(S._boardSearchTimer); S._boardSearchTimer=setTimeout(()=>{renderMissions();const input=$('#boardSearch');input.focus();input.setSelectionRange(input.value.length,input.value.length);},180); };
-  $('#boardCargo').onchange=e=>{S.boardCargo=e.target.value;renderMissions();};
-  el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.onclick=()=>{S[b.dataset.mbToggle]=!S[b.dataset.mbToggle];renderMissions();});
-  $('#boardReset').onclick=resetMissionFilters;
+    $('#boardSearch').oninput = e => {
+      S.boardSearch=e.target.value;
+      clearTimeout(S._boardSearchTimer);
+      const current=currentView("missions");
+      S._boardSearchTimer=setTimeout(()=>{if (current()) renderMissions();},180);
+    };
+    $('#boardCargo').onchange=e=>{S.boardCargo=e.target.value;renderMissions();};
+    el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.onclick=()=>{S[b.dataset.mbToggle]=!S[b.dataset.mbToggle];renderMissions();});
+    $('#boardReset').onclick=resetMissionFilters;
+  }
+  // Lane, campaign and bootstrap refreshes must leave the focused search input connected.
+  el.querySelector("[data-board-search-context]").innerHTML = S.accountFocus ? accountFocusNote() : S.parkedOrigin
+    ? `<p><b>Departures from ${esc(S.parkedOrigin)}</b> · Use Reset filters to browse all airports.</p>` : "";
+  const input=$('#boardSearch');
+  if (input.value!==(S.boardSearch || "")) input.value=S.boardSearch || "";
+  const cargo=$('#boardCargo');
+  cargo.replaceChildren(new Option("All cargo types",""),...categories.map(category=>new Option(category,category)));
+  cargo.value=S.boardCargo || "";
+  el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.setAttribute("aria-pressed",String(!!S[b.dataset.mbToggle])));
   // Use current data, rather than fabricated flight history or destination claims.
   const options=missionBoardPool().filter(m=>m.origin.icao===S.me?.location?.icao && boardMatchTypes(m).some(a=>boardQualified(m,a)&&boardAvailable(m,a))).sort((a,b)=>(a.target_block_min||0)-(b.target_block_min||0)).slice(0,3);
   $('#boardSuggestions').innerHTML=options.length ? options.map(m=>`<button type="button" class="mb-suggestion" data-suggestion="${esc(m.id)}"><b>${esc(m.origin.icao)} → ${esc(m.destination.icao)}</b><span>${esc(m.title)}</span><small>${hm(m.target_block_min)} · ${esc(boardSource(m))}</small></button>`).join('') : '<p class="mb-note">No matching suggestions at your station right now. Browse the boards or visit Qualifications for checkride and free company-travel options.</p>';

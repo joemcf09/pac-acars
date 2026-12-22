@@ -207,8 +207,8 @@ DIVISION_DEFAULT = {"B733F": "PAC Feeder", "B738F": "PAC Feeder",
                     "B722F": "PAC Heritage", "R722F": "PAC Heritage", "B732F": "PAC Heritage", "B742F": "PAC Heritage"}
 
 
-def fleet_division(code):
-    a = FLEET.get(code) or {}
+def fleet_division(code, fleet=None):
+    a = (FLEET if fleet is None else fleet).get(code) or {}
     d = str(a.get("division") or "").strip()
     if d in {x["name"] for x in DIVISIONS}:
         return d
@@ -440,6 +440,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         ops_exception_desk.migrate(con)
         cargo_network.migrate(con)
         acmi.migrate(con)
+        import schedules
+        schedules.migrate(con)
         _hoppie_inbox_init(con)
 
 
@@ -6426,6 +6428,21 @@ import shop_art  # noqa: E402
 shop_admin.register(app, db, settings, DATA / shop_art.DIRECTORY)
 import programme_admin
 programme_admin.register(app, db, va.C)
+import schedule_admin
+import schedules
+
+
+def schedule_fleet():
+    fleet = programme_fleet()
+    return {code: dict(ac, division=fleet_division(code, fleet)) for code, ac in fleet.items()}
+
+
+schedule_admin.register(app, db, {
+    "airports": AIRPORTS, "routes": ROUTES, "missions": MISSIONS,
+    "directions": {(r["origin"]["icao"], r["destination"]["icao"]): key for key, r in ROUTES.items()},
+    "distance": gc_distance_nm, "fleet": schedule_fleet,
+    "divisions": {division["name"] for division in DIVISIONS},
+})
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
@@ -6612,6 +6629,7 @@ if __name__ == "__main__":
     restore_flight_state()
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger), daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once

@@ -3,6 +3,7 @@ import json
 import math
 import sqlite3
 import time
+import schedules
 from contextlib import closing
 from pathlib import Path
 from flask import jsonify, request
@@ -113,7 +114,6 @@ def register(app, context):
         who=auth.current()
         if not who:return jsonify({'error':'Staff access required.'}),403
         if not who.get('staff'):
-            from contextlib import closing
             with closing(context['db']()) as con:
                 if not auth.may_staff_path(con, who, request.path, request.method):
                     return jsonify({'error':'Staff access required.'}),403
@@ -126,9 +126,16 @@ def register(app, context):
             return {'level':'notice' if not enabled else 'ok' if elapsed is not None and elapsed<30 else 'warning',
                     'message':'Bot is disabled in site settings.' if not enabled else 'Recent event-poll heartbeat detected.' if elapsed is not None and elapsed<30 else 'No event-poll heartbeat in the last 30 seconds.',
                     'last_seen':last,'age_seconds':elapsed,'note':'Heartbeat indicates communication with PAC; it does not prove Discord message delivery.'}
+        def timetable():
+            with closing(context['db']()) as con:
+                signal = schedules.coverage_health(schedules.generation(con)[1], now, con)
+            if not signal['message']:
+                signal['message'] = f"Published timetable coverage through {signal['through']}."
+            return signal
         response=jsonify({'checked_at':now,'worker':safe(lambda:worker_health(context['DATA'],now)),
                           'boards':safe(lambda:board_health(context['DB_PATH'],now)),
                           'discord':safe(discord),'backups':safe(lambda:backup_health(context['BACKUP_DIR'],now)),
+                          'timetable':safe(timetable),
                           'vatsim':safe(lambda:vatsim_readiness(context['DB_PATH'],context['filing_icao'](),now))})
         response.headers['Cache-Control']='private, no-store'
         return response

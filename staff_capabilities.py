@@ -14,11 +14,14 @@ class Capability:
     prerequisites: tuple = ()
 
 
-def capability(key, title, group, access, note, section, operations):
+def capability(key, title, group, access, note, section, operations, prerequisites=()):
     return Capability(key, title, group, access, note, section, frozenset(
         (method, rule if rule.startswith("/") else "/api/staff/" + rule)
         for method, rule in (line.split() for line in operations.strip().splitlines())
-    ))
+    ), prerequisites)
+
+
+SCHEDULE_VIEW = "schedules.flights.view"
 
 
 CATALOGUE = {cap.key: cap for cap in (
@@ -43,6 +46,59 @@ DELETE events/<eid>
 GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
+    capability(SCHEDULE_VIEW, "View the Scheduled Operations Center", "Operations", "View",
+               "Inspect schedule drafts, released services, rotations and timetable history.", "operations", """
+GET schedules
+GET schedules/service/<service>
+GET schedules/timetable
+GET schedules/workspace
+GET schedules/rotations
+GET schedules/catalogue
+POST schedules/editor-check
+POST schedules/editor-number
+"""),
+    capability("schedules.flights.create", "Create schedule drafts", "Operations", "Create",
+               "Create, copy, reverse and seasonally clone drafts.", "operations", """
+POST schedules/drafts
+POST schedules/copy
+POST schedules/pair
+POST schedules/convert
+""", (SCHEDULE_VIEW,)),
+    capability("schedules.flights.edit", "Edit and validate schedules", "Operations", "Edit",
+               "Edit drafts, preview numbers, validate conflicts and manage advisory rotations.", "operations", """
+POST schedules/edits
+POST schedules/validate
+POST schedules/numbers
+POST schedules/rotation
+""", (SCHEDULE_VIEW,)),
+    capability("schedules.flights.discard", "Discard unpublished schedules", "Operations", "Discard",
+               "Discard drafts and unpublished revisions while retaining published schedules and audit.", "operations", """
+POST schedules/discard
+""", (SCHEDULE_VIEW,)),
+    capability("schedules.flights.publish", "Publish schedules", "Operations", "Publish",
+               "Validate and publish dated services, restore retired services and extend the timetable.", "operations", """
+POST schedules/publication-preview
+POST schedules/publish
+POST schedules/extend
+""", (SCHEDULE_VIEW,)),
+    capability("schedules.flights.retire", "Withdraw scheduled services", "Operations", "Withdraw",
+               "Preview and retire future service with revision history.", "operations", """
+POST schedules/withdrawal-preview
+POST schedules/withdraw
+""", (SCHEDULE_VIEW,)),
+    capability("schedules.flights.import", "Import schedule drafts", "Operations", "Import",
+               "Dry-run or apply a CSV draft import. Draft creation permission also applies.", "operations", """
+GET schedules/template
+POST schedules/import
+""", (SCHEDULE_VIEW, "schedules.flights.create")),
+    capability("schedules.flights.export", "Export schedules", "Operations", "Export",
+               "Download a filtered schedule or timetable page.", "operations", """
+GET schedules/export
+""", (SCHEDULE_VIEW,)),
+    capability("schedules.policy.manage", "Manage scheduling policy", "Operations", "Manage",
+               "Maintain IANA airport clock mappings and flight-number blocks.", "operations", """
+POST schedules/policy
+""", (SCHEDULE_VIEW,)),
     capability("operations.hoppie.communicate", "Hoppie communications", "Operations", "Manage",
                "View traffic and stations, send and review messages. Station policy, credentials and service changes require Full Staff.", "hoppie_comms", """
 GET hoppie/audit
