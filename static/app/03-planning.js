@@ -981,7 +981,8 @@ async function requestMission(ofp, zoneAck = false, capAck = false) {
     const seed = (S.lsCache || {})[lsKey(S.selected)]?.seed;   // the preliminary load sheet becomes the release's load
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: S.selected.soc?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      const ferryInstance = S.selected.job_kind === "ferry" && !S.selected.heavy_check && !S.selected.bring_home ? S.selected.ferry_instance ?? null : undefined;
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: S.selected.soc?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));

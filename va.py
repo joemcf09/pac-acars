@@ -915,12 +915,12 @@ def _next_job_id(con, used):
     now = time.time()
     for n in programmes.JOB_NUMBERS:
         jid = f"PAC{n}"
-        # Keep a withdrawn recovery job's number reserved through its original offer window.
+        # Keep a withdrawn ferry job's number reserved through its original offer window.
         if jid in used or programmes.is_reserved(con, jid):
             continue
         if not con.execute(
                 """SELECT 1 FROM jobs WHERE id=? AND (status IN ('open','booked')
-                   OR (status='expired' AND json_valid(data) AND json_type(data,'$.bring_home')='true'
+                   OR (status='expired' AND kind='ferry' AND json_valid(data)
                        AND json_extract(data,'$.expires') > ?))""", (jid, now)).fetchone():
             used.add(jid)
             return jid
@@ -983,6 +983,32 @@ def _cargo_job_to(rng, o, t, near_stations, near_big, used, con):
     return None
 
 
+# The only fields emitted by the two discretionary empty-aircraft generators.
+# Reject extra operational metadata rather than guessing whether it is safe to
+# withdraw (contracts, maintenance, SOC, tours, rotations, training, etc.).
+_FERRY_OFFER_FIELDS = frozenset("id title category priority job job_kind origin destination aircraft suggested_airframe fixed_airframe cargo payload_lbs distance_nm target_block_min expires reward ferry_bonus briefing bring_home bring_home_instance ferry_offer ferry_instance".split())
+
+
+def reposition_ferry_kind(job):
+    """Recognize server-generated discretionary ferry offers, including legacy rows."""
+    if (job.keys() - _FERRY_OFFER_FIELDS or job.get("job") is not True
+            or job.get("job_kind") != "ferry" or type(job.get("payload_lbs")) is not int
+            or job["payload_lbs"] != 0 or not job.get("fixed_airframe")
+            or job.get("suggested_airframe") != job["fixed_airframe"]
+            or not isinstance(job.get("aircraft"), list) or len(job["aircraft"]) != 1
+            or not all(isinstance(job.get(k), dict) and job[k].get("icao") for k in ("origin", "destination"))
+            or job["origin"]["icao"] == job["destination"]["icao"]):
+        return None
+    if (job.get("bring_home") is True and job.get("ferry_offer") in (None, "bring_home")
+            and job.get("ferry_bonus") == BRING_HOME_BONUS):
+        return "bring_home"
+    if ("bring_home" not in job and "bring_home_instance" not in job
+            and job.get("ferry_offer") in (None, "regular")
+            and job.get("ferry_bonus") == FERRY_BONUS):
+        return "regular"
+    return None
+
+
 def _ferry_job(rng, frame, used, con):
     F = C["FLEET"]
     o = C["airport_obj"](frame["location"])
@@ -999,7 +1025,8 @@ def _ferry_job(rng, frame, used, con):
                               f"to balance the fleet at {h}"])
             jid = _next_job_id(con, used)
             return {"id": jid, "title": f"Ferry {frame['reg']} to {d.get('city') or h}", "category": "Ferry", "priority": "Standard",
-                    "job": True, "job_kind": "ferry", "origin": o, "destination": d, "aircraft": [frame["type"]], "suggested_airframe": frame["reg"],
+                    "job": True, "job_kind": "ferry", "ferry_offer": "regular", "ferry_instance": uuid4().hex,
+                    "origin": o, "destination": d, "aircraft": [frame["type"]], "suggested_airframe": frame["reg"],
                     "fixed_airframe": frame["reg"], "cargo": "Ferry flight (no cargo)", "payload_lbs": 0, "distance_nm": round(dist),
                     "target_block_min": round(45 + dist / ac["cruise_ktas"] * 60 * 1.05), "expires": _day_end(),
                     "reward": int(round(dist * 0.06 / 10) * 10) + 30, "ferry_bonus": FERRY_BONUS,

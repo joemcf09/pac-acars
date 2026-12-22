@@ -2849,6 +2849,12 @@ def create_booking():
     if "bring_home_instance" in body and (m.get("bring_home") is not True
             or m.get("bring_home_instance") != body["bring_home_instance"]):
         return jsonify({"error": "This assignment changed or expired. Refresh the mission board."}), 409
+    # Instance validation is independent of Shop withdrawal eligibility: a
+    # protected ferry must still be bookable under its normal booking rules.
+    regular_ferry = m.get("job_kind") == "ferry" and not m.get("bring_home") and not m.get("heavy_check")
+    if (("ferry_instance" in body or (regular_ferry and m.get("ferry_instance") is not None))
+            and (not regular_ferry or m.get("ferry_instance") != body.get("ferry_instance"))):
+        return jsonify({"error": "This assignment changed or expired. Refresh the mission board."}), 409
     ac = body.get("aircraft")
     if m.get("charter"):
         ac = m["aircraft"][0]
@@ -4094,10 +4100,14 @@ def commit_booking(booking, frame, rules, offer=None):
             if not current_offer or (expires is not None and expires <= time.time()) or json.dumps(current_offer, sort_keys=True) != offer:
                 raise ValueError("This assignment changed or expired. Refresh the mission board.")
             data = row["data"]
-            if table == "jobs" and current_offer.get("bring_home") is True:
+            if table == "jobs":
                 # A booking that later reopens the job still invalidates earlier ferry quotes.
-                current_offer["bring_home_instance"] = uuid4().hex
-                data = json.dumps(current_offer)
+                if current_offer.get("bring_home") is True:
+                    current_offer["bring_home_instance"] = uuid4().hex
+                    data = json.dumps(current_offer)
+                elif current_offer.get("ferry_instance") is not None or va.reposition_ferry_kind(current_offer) == "regular":
+                    current_offer["ferry_instance"] = uuid4().hex
+                    data = json.dumps(current_offer)
             con.execute(f"UPDATE {table} SET status='booked', pilot_id=?, data=? WHERE id=?",
                         (pid, data, mission["id"]))
         persist_booking(con, booking, pid, new=True)

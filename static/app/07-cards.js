@@ -358,7 +358,8 @@ async function afterShop() {
 }
 function ferryWithdrawalNotice(q) {
   const mission = q.withdrawn_mission;
-  return mission ? `Completing this ferry to ${q.to} will withdraw Bring It Home mission ${mission.id} (${mission.from} → ${mission.to}) from the mission board.` : "";
+  const kind = mission?.kind === "regular" ? "unclaimed regular ferry mission" : "Bring It Home mission";
+  return mission ? `Completing this ferry to ${q.to} will withdraw ${kind} ${mission.id} (${mission.from} → ${mission.to}) from the mission board.` : "";
 }
 
 // Multi-leg quotes can be longer than a browser confirmation box, especially on phones.
