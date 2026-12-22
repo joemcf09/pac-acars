@@ -42,7 +42,16 @@ def exercise(app, url, day):
         page.goto("/#missions")
         page.wait_for_function("() => S.routes?.some(route => route.id === 'PAC1022' && route.scheduled_demand)", timeout=20000)
         page.get_by_role("tab", name="Scheduled network").click()
-        page.locator("#boardSearch").fill("PAC1022")
+        search = page.locator("#boardSearch")
+        # Core and lane data can arrive as the pilot focuses the search input.
+        assert search.evaluate("""input => {
+            input.blur();
+            input.addEventListener('focus', () => renderMissions(), {once:true});
+            input.focus();
+            return input.isConnected && document.activeElement === input;
+        }"""), "Board refresh replaced the focused search field"
+        page.keyboard.insert_text("PAC1022")
+        expect(search).to_have_value("PAC1022")
         card = page.locator('#manifest [data-id="PAC1022"]')
         expect(card).to_contain_text("Est. daily cargo", timeout=12000)
         boot = ctx.request.get("/api/bootstrap").json()

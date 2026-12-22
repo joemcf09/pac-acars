@@ -447,13 +447,29 @@ function renderBoardTools() {
   el.hidden = drawer.hidden = !showsCommercialBoardTools();
   if (el.hidden) return;
   const categories = [...new Set(missionBoardPool().map(m=>m.category).filter(Boolean))].sort();
-  el.innerHTML = `${S.accountFocus ? accountFocusNote() : S.parkedOrigin ? `<p><b>Departures from ${esc(S.parkedOrigin)}</b> · Use Reset filters to browse all airports.</p>` : ""}<div class="mb-search-row"><label>Find a flight<input type="search" id="boardSearch" placeholder="Airport, city, cargo or flight number" value="${esc(S.boardSearch || '')}"></label><label>Cargo work<select id="boardCargo"><option value="">All cargo types</option>${categories.map(c=>`<option ${S.boardCargo===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
+  if (!el.querySelector("#boardSearch")) {
+    el.innerHTML = `<div data-board-search-context></div><div class="mb-search-row"><label>Find a flight<input type="search" id="boardSearch" placeholder="Airport, city, cargo or flight number"></label><label>Cargo work<select id="boardCargo"></select></label></div>
     <div class="mb-quick"><button type="button" class="chip" data-mb-toggle="boardShortHeavy" aria-pressed="${!!S.boardShortHeavy}">Short-haul heavies · 100–300 NM</button><button type="button" class="chip" data-mb-toggle="boardQualifiedOnly" aria-pressed="${!!S.boardQualifiedOnly}">Qualified recommended types</button><button type="button" class="chip" data-mb-toggle="boardAvailableOnly" aria-pressed="${!!S.boardAvailableOnly}">Aircraft at departure / partner supplied</button><button type="button" class="chip" data-mb-toggle="boardReadyOnly" aria-pressed="${!!S.boardReadyOnly}">Ready from my station</button><button type="button" class="btn ghost small" id="boardReset">Reset filters</button></div>
     <p class="mb-note">Filters match the same recommended aircraft type. Availability and qualifications are checked again when booking.</p>`;
-  $('#boardSearch').oninput = e => { S.boardSearch=e.target.value; clearTimeout(S._boardSearchTimer); S._boardSearchTimer=setTimeout(()=>{renderMissions();const input=$('#boardSearch');input.focus();input.setSelectionRange(input.value.length,input.value.length);},180); };
-  $('#boardCargo').onchange=e=>{S.boardCargo=e.target.value;renderMissions();};
-  el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.onclick=()=>{S[b.dataset.mbToggle]=!S[b.dataset.mbToggle];renderMissions();});
-  $('#boardReset').onclick=resetMissionFilters;
+    $('#boardSearch').oninput = e => {
+      S.boardSearch=e.target.value;
+      clearTimeout(S._boardSearchTimer);
+      const current=currentView("missions");
+      S._boardSearchTimer=setTimeout(()=>{if (current()) renderMissions();},180);
+    };
+    $('#boardCargo').onchange=e=>{S.boardCargo=e.target.value;renderMissions();};
+    el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.onclick=()=>{S[b.dataset.mbToggle]=!S[b.dataset.mbToggle];renderMissions();});
+    $('#boardReset').onclick=resetMissionFilters;
+  }
+  // Lane, campaign and bootstrap refreshes must leave the focused search input connected.
+  el.querySelector("[data-board-search-context]").innerHTML = S.accountFocus ? accountFocusNote() : S.parkedOrigin
+    ? `<p><b>Departures from ${esc(S.parkedOrigin)}</b> · Use Reset filters to browse all airports.</p>` : "";
+  const input=$('#boardSearch');
+  if (input.value!==(S.boardSearch || "")) input.value=S.boardSearch || "";
+  const cargo=$('#boardCargo');
+  cargo.replaceChildren(new Option("All cargo types",""),...categories.map(category=>new Option(category,category)));
+  cargo.value=S.boardCargo || "";
+  el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.setAttribute("aria-pressed",String(!!S[b.dataset.mbToggle])));
   // Use current data, rather than fabricated flight history or destination claims.
   const options=missionBoardPool().filter(m=>m.origin.icao===S.me?.location?.icao && boardMatchTypes(m).some(a=>boardQualified(m,a)&&boardAvailable(m,a))).sort((a,b)=>(a.target_block_min||0)-(b.target_block_min||0)).slice(0,3);
   $('#boardSuggestions').innerHTML=options.length ? options.map(m=>`<button type="button" class="mb-suggestion" data-suggestion="${esc(m.id)}"><b>${esc(m.origin.icao)} → ${esc(m.destination.icao)}</b><span>${esc(m.title)}</span><small>${hm(m.target_block_min)} · ${esc(boardSource(m))}</small></button>`).join('') : '<p class="mb-note">No matching suggestions at your station right now. Browse the boards or visit Qualifications for checkride and free company-travel options.</p>';
