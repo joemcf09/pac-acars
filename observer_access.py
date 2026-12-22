@@ -56,7 +56,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv
-/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/hoppie/flights
+/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
 """)
 SIDE_EFFECT_GET = _rules("""

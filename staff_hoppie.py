@@ -220,7 +220,8 @@ def journal_query(source):
 
 
 
-def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, code="", native_access=True, **filters):
+def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, code="", native_access=True,
+               chronological=False, **filters):
     if source not in SOURCES:
         raise ValueError("Unknown journal.")
     if not 1 <= page <= 1000 or not 1 <= size <= 100:
@@ -281,10 +282,87 @@ def audit_page(con, source="inbox", status="", callsign="", page=1, size=25, *, 
         args.append(booked)
     if filters.get("attention") == "1":
         sql += " AND r.reviewed_at IS NULL AND (q.status IN ('review','unconfirmed','failed') OR (q.journal='native' AND q.direction='in'))"
-    sql += " ORDER BY q.at DESC,q.ref DESC,q.journal,q.pilot_id DESC,q.booking_at DESC LIMIT ? OFFSET ?"
+    if chronological:
+        sql += " ORDER BY q.at,q.ref,q.journal LIMIT ? OFFSET ?"
+    else:
+        sql += " ORDER BY q.at DESC,q.ref DESC,q.journal,q.pilot_id DESC,q.booking_at DESC LIMIT ? OFFSET ?"
     args.extend((size + 1, (page - 1) * size))
     rows = [{key: redacted(value, code) for key, value in dict(row).items()} for row in con.execute(sql, args)]
     return {"source": source, "page": page, "size": size, "has_more": len(rows) > size, "rows": rows[:size]}
+
+
+# Read only saved associations. In particular, a present-day callsign match
+# cannot add an unbound Hoppie receipt to an earlier flight.
+CONVERSATION_BOOKINGS = """
+    SELECT pilot_id,requested_at AS booking_at FROM bookings
+    UNION SELECT pilot_id,booking_at FROM native_communications
+    UNION SELECT pilot_id,booking_at FROM hoppie_inbox WHERE pilot_id IS NOT NULL
+    UNION SELECT pilot_id,booking_at FROM hoppie_outbound WHERE pilot_id IS NOT NULL
+    UNION SELECT pilot_id,booking_at FROM hoppie_oooi
+"""
+
+
+def conversation_summary(con, pid, key, tracking, code):
+    row = con.execute("""SELECT data FROM bookings WHERE pilot_id=? AND requested_at=?
+                         AND json_valid(data)""", (pid, key)).fetchone()
+    booking = json.loads(row["data"]) if row else {}
+    mission = booking.get("mission") or {}
+    summary = dict(pilot_id=pid, booking_at=key, active=False, flight_number=booking.get("flight_number"),
+                   dep=(mission.get("origin") or {}).get("icao"), arr=(mission.get("destination") or {}).get("icao"))
+    if row:
+        try:
+            communications.destination(con, tracking, pid, key)
+            summary["active"] = True
+        except Rejected:
+            pass
+
+    # The existing booking snapshot keeps the original route after cancellation
+    # or filing. Early journal history can predate those snapshots.
+    if not all(summary[field] for field in ("flight_number", "dep", "arr")):
+        saved = con.execute("""SELECT flight AS flight_number,dep,arr FROM manual_pirep_booking_snapshots
+            WHERE pilot_id=? AND booked_at=? LIMIT 1""", (pid, key)).fetchone()
+        if not saved:
+            text_key = str(float(key))
+            legacy_key = str(int(key)) if key == int(key) else text_key
+            saved = con.execute("""SELECT flight_number,dep,arr FROM pireps
+                WHERE pilot_id=? AND booking_key IN (?,?) ORDER BY id DESC LIMIT 1""", (pid, text_key, legacy_key)).fetchone()
+        if saved:
+            for field in ("flight_number", "dep", "arr"):
+                summary[field] = summary[field] or saved[field]
+    if not summary["flight_number"]:
+        saved = con.execute("""SELECT flight_number FROM native_communications
+            WHERE pilot_id=? AND booking_at=? AND flight_number IS NOT NULL ORDER BY at DESC LIMIT 1""", (pid, key)).fetchone()
+        if not saved:
+            saved = con.execute("""SELECT f.flight_number FROM hoppie_flight_context f
+                WHERE f.flight_number IS NOT NULL AND (
+                    (f.journal='inbox' AND f.ref IN (SELECT CAST(id AS TEXT) FROM hoppie_inbox WHERE pilot_id=? AND booking_at=?))
+                    OR (f.journal='outbox' AND f.ref IN (SELECT id FROM hoppie_outbound WHERE pilot_id=? AND booking_at=?)))
+                LIMIT 1""", (pid, key, pid, key)).fetchone()
+        if saved:
+            summary["flight_number"] = saved["flight_number"]
+    return {field: redacted(value, code) for field, value in summary.items()}
+
+
+def conversation_page(con, tracking, list_page, page, pid="", booked="", *, code=""):
+    size = 25
+    if not 1 <= list_page <= 1000 or not 1 <= page <= 1000:
+        raise ValueError("Invalid conversation page.")
+    if bool(pid) != bool(booked) or pid and not re.fullmatch(r"[A-Z0-9_-]{1,24}", pid):
+        raise ValueError("Invalid conversation booking.")
+    key = float(booked) if booked else None
+    if key is not None and not 0 < key < 2**53:
+        raise ValueError("Invalid booking timestamp.")
+    candidates = f"SELECT pilot_id,booking_at FROM ({CONVERSATION_BOOKINGS}) WHERE booking_at>0 AND pilot_id<>''"
+    rows = list(con.execute(candidates + " ORDER BY booking_at DESC,pilot_id LIMIT ? OFFSET ?",
+                            (size + 1, (list_page - 1) * size)))
+    flights = [conversation_summary(con, row["pilot_id"], row["booking_at"], tracking, code) for row in rows[:size]]
+    flight = history = None
+    if key is not None and con.execute(candidates + " AND pilot_id=? AND booking_at=? LIMIT 1", (pid, key)).fetchone():
+        flight = next((item for item in flights if (item["pilot_id"], item["booking_at"]) == (pid, key)), None)
+        if flight is None:
+            flight = conversation_summary(con, pid, key, tracking, code)
+        history = audit_page(con, "all", page=page, code=code, chronological=True, pilot_id=pid, booking_at=key)
+    return dict(flights=flights, flight=flight, history=history, list_page=list_page, more_flights=len(rows) > size)
 
 
 def station_status(con, configured, staging):
@@ -567,6 +645,20 @@ def register(app, db, data, booking_index, booking_callsign, tracking, important
                 if len(output) == 250:
                     break
         return jsonify(flights=output)
+
+    @bp.get("/conversations")
+    def conversations():
+        if len(request.query_string) > 512:
+            raise Rejected("Conversation filters are too long.", 413)
+        args = request.args
+        with closing(db()) as con, con:
+            con.execute("BEGIN")
+            result = conversation_page(con, tracking, int(args.get("list_page", "1")), int(args.get("page", "1")),
+                                       args.get("pilot_id", ""), args.get("booking_at", ""), code=hoppie.logon(data))
+        if result["history"] and not auth.is_staff():
+            for row in result["history"]["rows"]:
+                row.pop("contract_id", None)
+        return jsonify(result)
 
     @bp.post("/preview")
     def preview():
