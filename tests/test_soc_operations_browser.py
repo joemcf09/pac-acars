@@ -236,12 +236,18 @@ def exercise(app, url):
         expect(page.get_by_label("Flights per page")).to_have_value("9")
         expect(page.get_by_role("radio",name="Today",exact=True)).to_be_checked()
         page.evaluate("clearPlanningDraft()")
-        page.set_viewport_size({"width":1366,"height":950})
+
+        def open_at(when):
+            page.close()
+            fresh = ctx.new_page()
+            fresh.clock.install(time=when)
+            return fresh
+
         early_time = operational+timedelta(hours=17)
         clock.time.return_value = early_time.timestamp()
-        page.clock.set_system_time(early_time)
+        page = open_at(early_time)
         with page.expect_response(lambda r:"operational=1" in r.url and "/api/scheduled-network?" in r.url) as opened:
-            page.goto("/?flight=early#missions")
+            page.goto("/#missions",wait_until="domcontentloaded")
         flight = next(m for m in opened.value.json()["flights"] if m["soc"]["number"]=="SOC1704")
         early_card = page.locator("#manifest [data-id]",has_text="SOC1704").first
         expect(early_card).to_contain_text("Available early")
@@ -250,7 +256,8 @@ def exercise(app, url):
         booked = ctx.request.post("/api/booking",data=dict(mission_id=flight["id"],soc_revision=flight["soc"]["rev"],
             aircraft="B738F",airframe=tail))
         assert booked.ok, booked.text()
-        page.goto("/?flight=booked#bids")
+        page = open_at(early_time)
+        page.goto("/#bids",wait_until="domcontentloaded")
         details = page.get_by_label("Scheduled departure eligibility")
         expect(details).to_contain_text("Available early")
         expect(details).to_contain_text("Booking expires if unstarted")
@@ -258,8 +265,10 @@ def exercise(app, url):
         picture("booked-departure-window")
         released = ctx.request.delete("/api/booking",data={"requested_at":booked.json()["requested_at"]})
         assert released.ok, released.text()
-        page.goto("/?flight=cleared#missions")
+        page = open_at(early_time)
+        page.goto("/#missions",wait_until="domcontentloaded")
         tab("Schedule Network").click()
+        expect(page.locator("#datedRange")).to_have_text(f"{midnight.day} {midnight:%b %Y} UTC")
         clock.time.return_value = (operational+timedelta(days=1)).timestamp()
         with page.expect_response(lambda r:"range=today" in r.url and "/api/scheduled-network?" in r.url) as rollover:
             page.clock.fast_forward(7*60*60*1000)
