@@ -245,6 +245,12 @@ def register(app, g):
     def csrf_scope():
         return [auth.current_id(), session.get("hoppie_csrf_scope")]
 
+    def valid_role_csrf(token):
+        try:
+            return signer().loads(token, max_age=3600) == csrf_scope() and session.get("pid") == auth.current_id()
+        except BadData:
+            return False
+
     def can_admin(con):
         return staff_roles.can_administer(con, auth.current_id())
 
@@ -274,11 +280,21 @@ def register(app, g):
 
     @app.post("/api/staff/roles")
     def roles_change():
-        # Keep the existing JSON assignment API. JSON-only, same-origin browser requests
-        # preserve its existing client contract and cross-origin protections.
-        if (not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
-                or request.headers.get("Origin", request.host_url.rstrip("/")) != request.host_url.rstrip("/")):
+        if not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
             return jsonify(error="Use a same-origin JSON request."), 403
+        token = request.headers.get("X-Role-CSRF")
+        if token is not None and not valid_role_csrf(token):
+            return jsonify(error="Refresh Staff Roles and try again."), 403
+        origin = request.headers.get("Origin")
+        host_url = request.host_url.rstrip("/")
+        if origin is not None and origin != host_url:
+            # Waitress can report HTTP after Caddy terminates HTTPS. Accept only
+            # the external HTTPS scheme on the same authority with a valid
+            # session token in public mode. Legacy JSON clients keep the strict
+            # origin check, and this exception needs no forwarded headers.
+            if not (token is not None and app.config["SESSION_COOKIE_SECURE"] and host_url.startswith("http://")
+                    and origin == "https://" + host_url.removeprefix("http://")):
+                return jsonify(error="Use a same-origin JSON request."), 403
         b = request.get_json(silent=True)
         try:
             with closing(g["db"]()) as con, con:
@@ -302,11 +318,7 @@ def register(app, g):
 
     @app.post("/api/staff/roles/catalogue")
     def roles_catalogue():
-        try:
-            token = signer().loads(request.headers.get("X-Role-CSRF", ""), max_age=3600)
-            if token != csrf_scope() or session.get("pid") != auth.current_id():
-                raise BadData("Invalid session")
-        except BadData:
+        if not valid_role_csrf(request.headers.get("X-Role-CSRF", "")):
             return jsonify(error="Refresh Staff Roles and try again."), 403
         body = request.get_json(silent=True)
         if not isinstance(body, dict):

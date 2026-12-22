@@ -171,7 +171,9 @@ def exercise(app, url, sent, poll_count):
         assignment.get_by_label("Pilot ID", exact=True).fill("PAC0002")
         assignment.locator('select[name="role"]').select_option("dispatcher")
         assignment.get_by_role("button", name="Review assignment").click()
-        page.get_by_role("dialog", name="Effective access preview").get_by_role("button", name="Assign role").click()
+        with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/api/staff/roles")) as mutation:
+            page.get_by_role("dialog", name="Effective access preview").get_by_role("button", name="Assign role").click()
+        assert mutation.value.headers.get("x-role-csrf")
         revoke = page.locator('[data-revoke-pilot="PAC0002"][data-revoke-role="dispatcher"]')
         expect(revoke).to_be_visible()
         screenshot(page, "dispatcher-role-assignment.png")
@@ -251,7 +253,9 @@ def exercise(app, url, sent, poll_count):
         desk.get_by_role("button", name="Compose TELEX").click()
         expect(desk.get_by_role("dialog")).to_be_visible()
         revoke.click()
-        page.get_by_role("dialog", name="Effective access preview").get_by_role("button", name="Revoke role").click()
+        with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/api/staff/roles")) as mutation:
+            page.get_by_role("dialog", name="Effective access preview").get_by_role("button", name="Revoke role").click()
+        assert mutation.value.headers.get("x-role-csrf")
         expect(revoke).to_have_count(0)
         desk.bring_to_front()
         expect(desk.locator("#hccCenter")).to_have_count(0, timeout=15000)

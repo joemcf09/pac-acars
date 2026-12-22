@@ -205,6 +205,54 @@ change("retire", 400, role="staff_observer", revision=role("staff_observer")["re
 change("duplicate", 400, role="staff_observer", revision=role("staff_observer")["revision"])
 print("  ok  protected role mutations, scoped administration, CSRF, last-administrator and input guards")
 
+# Caddy terminates HTTPS. With the deployment's Waitress defaults Flask sees
+# the original Host over HTTP and receives no trusted forwarding scheme.
+assignment = {"pilot_id": "PAC0002", "role": "hub_mgr"}
+revocation = {**assignment, "remove": True}
+role_token = catalogue()["csrf_token"]
+http_headers = {"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin", "X-Role-CSRF": role_token}
+proxy_headers = {**http_headers, "Origin": "https://localhost"}
+assert owner.post(ROLE_URL, json=assignment, headers=http_headers).status_code == 200
+assert owner.post(ROLE_URL, json=revocation, headers=http_headers).status_code == 200
+assert owner.post(ROLE_URL, json=assignment, headers=proxy_headers).status_code == 403
+assert owner.post(ROLE_URL, json=assignment, headers={**http_headers, "X-Role-CSRF": ""}).status_code == 403
+assert client("PAC0001").post(ROLE_URL, json=assignment, headers=http_headers).status_code == 403
+
+with patch.dict(A.app.config, {"SESSION_COOKIE_SECURE": True}):
+    assert owner.post(ROLE_URL, json=assignment, headers={"Origin": "https://localhost"}).status_code == 403
+    for overrides in (
+        {"X-Role-CSRF": "invalid"},
+        {"Origin": "https://other.example.invalid"},
+        {"Origin": "https://localhost:8443"},
+        {"Origin": "null"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "cross-site"},
+    ):
+        assert owner.post(ROLE_URL, json=assignment, headers={**proxy_headers, **overrides}).status_code == 403
+    assert full.post(ROLE_URL, json=assignment, headers=proxy_headers).status_code == 403
+    assert pilot.post(ROLE_URL, json=assignment, headers=proxy_headers).status_code == 403
+    assert A.app.test_client().post(ROLE_URL, json=assignment, headers=proxy_headers).status_code == 401
+    assert owner.post(ROLE_URL, data="not JSON", headers=proxy_headers).status_code == 403
+
+    assert owner.post(ROLE_URL, json=assignment, headers=proxy_headers).status_code == 200
+    assert owner.post(ROLE_URL, json=revocation, headers={**proxy_headers, "X-Role-CSRF": "invalid"}).status_code == 403
+    assert any(row["role"] == "hub_mgr" for row in access("PAC0002")["assignments"])
+    assert owner.post(ROLE_URL, json=revocation, headers=proxy_headers).status_code == 200
+
+# The existing non-browser JSON API still accepts authorized credentialed clients.
+legacy_client = A.app.test_client()
+issued = legacy_client.post("/api/auth/token", json={"pilot_id": "PAC0001", "password": PASSWORD})
+assert issued.status_code == 200
+auth_headers = {"Authorization": "Bearer " + issued.json["token"]}
+assert legacy_client.post(ROLE_URL, json=assignment, headers=auth_headers).status_code == 200
+assert legacy_client.post(ROLE_URL, json=revocation, headers=auth_headers).status_code == 200
+assert not access("PAC0002")["assignments"]
+with closing(A.db()) as con:
+    actions = [tuple(row) for row in con.execute("""SELECT action, actor_pilot_id
+        FROM staff_role_audit WHERE role_id='hub_mgr' AND pilot_id='PAC0002' ORDER BY audit_id""")]
+    assert actions == [(action, "PAC0001") for action in ("assign", "revoke") * 3]
+print("  ok  direct HTTP and proxied HTTPS assignment and revocation, session CSRF and legacy JSON clients")
+
 cargo_grants = ["cargo.campaigns.manage", "cargo.relief.manage"]
 cargo = change("create", title="Cargo Operations Manager", description="Manage relief and campaigns",
                watch="Check the relief queue", action="Record campaign decisions", stipend_cents=125050,
