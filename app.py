@@ -243,7 +243,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "live_map_public": False, "discord_bot_enabled": False, "discord_bot_token": "", "discord_guild": "",
                     "discord_ch_flights": "flight-log", "discord_ch_news": "announcements", "discord_ch_welcome": "welcome",
                     "filing_icao": "PGI",
-                    "holiday_theme": None,
+                    "holiday_themes": None,
                     "vatsim_partner_section": False, "ivao_partner_section": False,   # the VATSIM logo on the home page: only once VATSIM has accepted PAC     # the ICAO code pilots file under on VATSIM and IVAO (PAC belongs to Polar Air Cargo)
                     "discord_ch_dispatch": "dispatch", "discord_ch_notams": "notams", "discord_ch_honeypot": "do-not-post", "discord_ch_modlog": "", "conflict_zones_enabled": False, "conflict_zone_overrides": {}, "activity_rule_on": False, "cargo_orders_enabled": True, "cargo_orders_hub_target": 6, "cargo_orders_station_target": 2, "cargo_orders_stations": 12, "activity_days": 45, "activity_remind_days": 7, "leave_max_days": 60, "activity_auto_inactive": False, "discord_dispatch_missions": True, "discord_dispatch_partners": True,
                     "discord_dispatch_urgent": True, "discord_dispatch_per_hour": 4,
@@ -324,39 +324,65 @@ def settings():
 
 
 DEFAULT_WORDMARK = "/static/pac-wordmark-white.png"
-HOLIDAY_WORDMARKS = {"christmas": "/static/pac-wordmark-christmas.png"}
+HOLIDAY_THEMES = {
+    "christmas": ("Christmas", "/static/pac-wordmark-christmas.png"),
+    "new-year": ("New Year’s", "/static/pac-wordmark-new-year.png"),
+}
+
+
+def holiday_entry(value):
+    theme = value.get("theme") if isinstance(value, dict) else None
+    if not isinstance(theme, str) or theme not in HOLIDAY_THEMES:
+        raise ValueError("Choose an available holiday theme.")
+    start, end = value.get("start"), value.get("end")
+    if end == "":
+        end = None
+    for day in (start, start if end is None else end):
+        if not isinstance(day, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+            raise ValueError("Enter a valid start date and leave the end date blank for one day.")
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            raise ValueError(f"{day} is not a valid calendar date.") from None
+    if end and start > end:
+        raise ValueError("The end date must be on or after the start date.")
+    return {"theme": theme, "start": start, "end": end if end != start else None}
 
 
 def holiday_schedule(value):
-    if value is None:
-        return None
-    theme = value.get("theme") if isinstance(value, dict) else None
-    if not isinstance(theme, str) or theme not in HOLIDAY_WORDMARKS:
-        raise ValueError("Choose an available holiday theme.")
-    dates = []
-    for key in ("start", "end"):
-        day = value.get(key)
-        if not isinstance(day, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
-            raise ValueError("Enter a valid start date and end date.")
+    if not isinstance(value, list):
+        raise ValueError("Submit a list of scheduled holidays.")
+    rows, ranges = [], set()
+    for number, entry in enumerate(value, 1):
         try:
-            dates.append(date.fromisoformat(day))
-        except ValueError:
-            raise ValueError("Enter a valid start date and end date.") from None
-    start, end = dates
-    if start > end:
-        raise ValueError("The end date must be on or after the start date.")
-    return {"theme": theme, "start": start.isoformat(), "end": end.isoformat()}
+            row = holiday_entry(entry)
+        except ValueError as e:
+            raise ValueError(f"Holiday {number}: {e}") from None
+        interval = (row["start"], row["end"] or row["start"])
+        if interval in ranges:
+            raise ValueError(f"Holiday {number}: another row already uses those dates.")
+        ranges.add(interval)
+        rows.append(row)
+    return rows
 
 
-def header_wordmark(schedule):
+def scheduled_holidays(st):
+    rows = st.get("holiday_themes")
+    if rows is None:
+        previous = st.get("holiday_theme")
+        rows = [previous] if previous else []
     try:
-        schedule = holiday_schedule(schedule)
+        return holiday_schedule(rows)
     except ValueError:
-        schedule = None
+        return []
+
+
+def header_wordmark(rows):
     today = datetime.now(timezone.utc).date().isoformat()
-    if schedule and schedule["start"] <= today <= schedule["end"]:
-        return HOLIDAY_WORDMARKS[schedule["theme"]]
-    return DEFAULT_WORDMARK
+    active = (row for row in rows if row["start"] <= today <= (row["end"] or row["start"]))
+    # The latest start wins. For the same start, the earlier end takes priority.
+    row = max(active, key=lambda row: (row["start"], -date.fromisoformat(row["end"] or row["start"]).toordinal()), default=None)
+    return HOLIDAY_THEMES[row["theme"]][1] if row else DEFAULT_WORDMARK
 
 
 SECRET_SETTINGS = ("discord_webhook", "smtp_pass", "si_va_key", "discord_bot_token", "group_feed_key", "bridge_key", "pra_pass_secret")  # never sent to the browser
@@ -405,7 +431,9 @@ def pilot_settings(st=None, pid=None):
 def public_settings(st=None):
     """Settings as the browser sees them: passwords and webhook addresses are secrets, so only whether they're set."""
     st = pilot_settings(st)
-    st["header_wordmark"] = header_wordmark(st.get("holiday_theme"))
+    st["holiday_themes"] = scheduled_holidays(st)
+    st["holiday_theme_options"] = {key: name for key, (name, _) in HOLIDAY_THEMES.items()}
+    st["header_wordmark"] = header_wordmark(st["holiday_themes"])
     for key in acmi.DEFAULT_SETTINGS:  # Internal configuration only.
         st.pop(key, None)
     st["discord_enabled"] = bool(st.get("discord_webhook"))
@@ -1953,7 +1981,7 @@ def api_error(e):
 
 @app.get("/")
 def index():
-    wordmark = header_wordmark(settings().get("holiday_theme"))
+    wordmark = header_wordmark(scheduled_holidays(settings()))
     if wordmark == DEFAULT_WORDMARK:
         return send_from_directory(app.static_folder, "index.html", max_age=0)
     html = (Path(app.static_folder) / "index.html").read_text(encoding="utf-8")
@@ -2197,9 +2225,9 @@ def save_settings():
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
-    if "holiday_theme" in airline:
+    if "holiday_themes" in airline:
         try:
-            b["holiday_theme"] = holiday_schedule(b["holiday_theme"])
+            b["holiday_themes"] = holiday_schedule(b["holiday_themes"])
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
     if "fuel_economy" in b or "fuel_variability" in b or aircraft_fuel.ACCOUNTING_SETTING in b:

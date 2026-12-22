@@ -1085,8 +1085,35 @@ async function staffEvents(edit, host = $("#staffBody")) {
 }
 function staffSite() {
   const r = S.staff.rules, st = S.staff.site;
-  const holiday = S.settings?.holiday_theme;
-  $("#staffBody").innerHTML = `<div class="two-col" style="align-items:start">
+  const themeOptions = Object.entries(S.settings?.holiday_theme_options || {});
+  const holidayRow = ({theme = "", start = "", end = ""} = {}) => `<tr data-holiday>
+    <td><select name="theme" aria-label="Theme" required>
+      <option value="">Choose a theme</option>
+      ${themeOptions.map(([id, label]) => `<option value="${esc(id)}" ${theme === id ? "selected" : ""}>${esc(label)}</option>`).join("")}
+    </select></td>
+    <td><input name="start" aria-label="Start date" type="date" value="${esc(start)}" required></td>
+    <td><input name="end" aria-label="End date (optional)" type="date" value="${esc(end || "")}"></td>
+    <td><button class="btn ghost small" type="button" data-holiday-remove>Remove</button></td>
+  </tr>`;
+  $("#staffBody").innerHTML = `<section class="panel" style="padding:4px 20px 14px;margin-bottom:18px">
+      <h2 id="holidayThemeHeading" style="padding:14px 0 0">Holiday themes</h2>
+      <p class="muted" style="font-size:13px;margin:4px 0 8px">Dates are inclusive and use UTC. Leave the end date blank for a one-day holiday. If dates overlap, the latest start takes priority. For the same start, the earlier end takes priority.</p>
+      <form id="holidayThemeForm" aria-labelledby="holidayThemeHeading">
+        <fieldset>
+          <div class="table-wrap"><table aria-labelledby="holidayThemeHeading">
+            <thead><tr><th scope="col">Theme</th><th scope="col">Start date</th><th scope="col">End date (optional)</th><th scope="col">Actions</th></tr></thead>
+            <tbody>${(S.settings?.holiday_themes || []).map(holidayRow).join("")}
+              <tr data-holiday-empty><td colspan="4" class="muted">No holiday themes scheduled.</td></tr>
+            </tbody>
+          </table></div>
+          <div class="row" style="gap:8px;margin-top:8px">
+            <button class="btn ghost small" type="button" data-holiday-add>Add holiday</button>
+            <button class="btn small" type="submit">Save schedule</button>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+    <div class="two-col" style="align-items:start">
     <section class="panel" style="padding:4px 20px 12px"><h2 style="padding:14px 0 0">Airline rules</h2>
       <p class="muted" style="font-size:13px;margin:4px 0">Changes to these switches save automatically.</p>
       <label class="switch-row"><input type="checkbox" data-rule="enforce_airframes" ${r.enforce_airframes ? "checked" : ""}><span><b>Airframes must be at the departure airport</b><br><span class="muted" style="font-size:13px">Pilots fly the aircraft that's physically there, or ferry one in first. Off: any available airframe of the type can be used, and it moves to wherever it lands.</span></span></label>
@@ -1120,16 +1147,6 @@ function staffSite() {
       <p class="muted" style="font-size:13px;margin:0 0 8px">IVAO asks certified virtual airlines to show the IVAO Virtual Airline logo they provide on the home page, linked to ivao.aero. Upload the file IVAO sends you (PNG, WebP or SVG), then switch the section on once IVAO has accepted PAC. Use it exactly as provided: no recoloring, cropping or added background.</p>
       <label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="ivaoShow" ${S.settings?.ivao_partner_section ? "checked" : ""}><span><b>Show the IVAO logo on the home page</b><br><span class="muted" style="font-size:13px">Only once IVAO has accepted PAC, or when IVAO asks for it as part of the review.</span></span></label>
       <div class="row" id="ivaoLogoBox" style="align-items:center;gap:12px;margin:0 0 6px"></div>
-      <h2 style="padding:14px 0 0">Holiday theme</h2>
-      <p class="muted" style="font-size:13px;margin:4px 0 8px">The Christmas logo appears in the website header on both selected dates and every day in between. Dates use UTC.</p>
-      <form id="holidayThemeForm" class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
-        <label class="field" style="margin:0">Theme <select name="theme">
-          <option value="">Default</option><option value="christmas" ${holiday?.theme === "christmas" ? "selected" : ""}>Christmas</option>
-        </select></label>
-        <label class="field" style="margin:0">Start date <input name="start" type="date" value="${esc(holiday?.start || "")}"></label>
-        <label class="field" style="margin:0">End date <input name="end" type="date" value="${esc(holiday?.end || "")}"></label>
-        <button class="btn small" type="submit">Save theme</button>
-      </form>
       <h2 style="padding:14px 0 0">Backups</h2>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">The logbook, roster, airframes, profile and settings are copied automatically every time ACARS starts. The last 14 copies are kept.</p>
       <div id="backupList" class="muted" style="font-size:13px">Loading…</div>
@@ -1211,27 +1228,40 @@ function staffSite() {
     }
   });
   const holidayForm = $("#holidayThemeForm");
-  const { theme, start, end } = holidayForm.elements;
-  const setHolidayDates = () => {
-    start.disabled = end.disabled = !theme.value;
-    start.required = end.required = !!theme.value;
+  const emptyHolidays = holidayForm.querySelector("[data-holiday-empty]");
+  const updateHolidayTable = () => { emptyHolidays.hidden = !!holidayForm.querySelector("[data-holiday]"); };
+  updateHolidayTable();
+  holidayForm.querySelector("[data-holiday-add]").onclick = () => {
+    emptyHolidays.insertAdjacentHTML("beforebegin", holidayRow());
+    updateHolidayTable();
+    emptyHolidays.previousElementSibling.querySelector("select").focus();
   };
-  theme.onchange = setHolidayDates;
-  setHolidayDates();
+  holidayForm.querySelector("tbody").onclick = e => {
+    const remove = e.target.closest("[data-holiday-remove]");
+    if (!remove) return;
+    const row = remove.closest("tr");
+    const next = row.nextElementSibling.querySelector("select");
+    row.remove();
+    updateHolidayTable();
+    (next || holidayForm.querySelector("[data-holiday-add]")).focus();
+  };
   holidayForm.onsubmit = async e => {
     e.preventDefault();
-    const button = holidayForm.querySelector("button");
-    const schedule = theme.value ? { theme: theme.value, start: start.value, end: end.value } : null;
-    button.disabled = true;
+    const fieldset = holidayForm.querySelector("fieldset");
+    const schedule = Array.from(holidayForm.querySelectorAll("[data-holiday]"), row => ({
+      theme: row.querySelector('[name="theme"]').value,
+      start: row.querySelector('[name="start"]').value,
+      end: row.querySelector('[name="end"]').value || null,
+    }));
+    fieldset.disabled = true;
     try {
-      S.settings = await api("/api/settings", { method: "POST", body: { holiday_theme: schedule } });
+      S.settings = await api("/api/settings", { method: "POST", body: { holiday_themes: schedule } });
       $("#siteBrandLogo").src = S.settings.header_wordmark;
-      if (!schedule && !theme.value) start.value = end.value = "";
-      toast(schedule ? "Holiday theme saved." : "Default logo restored.");
+      toast("Holiday schedule saved.");
     } catch (err) {
       toast(err.message);
     } finally {
-      button.disabled = false;
+      fieldset.disabled = false;
     }
   };
   const showBackups = r => { $("#backupList").innerHTML = (r.folder ? `<div>Folder: <span style="font-family:var(--mono);font-size:12px">${esc(r.folder)}</span></div>` : `<div>Backup history</div>`) +

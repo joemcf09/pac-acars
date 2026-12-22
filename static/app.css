@@ -20,7 +20,11 @@ button,input,select,textarea{font:inherit;color:inherit}
 header{background:var(--red);color:var(--on-accent);display:flex;align-items:center;gap:28px;padding:0 28px;height:64px;position:sticky;top:0;z-index:1200}
 header .brand{display:flex;align-items:center;gap:14px}
 header .brand img{height:26px;display:block}
-#siteBrandLogo[src="/static/pac-wordmark-christmas.png"]{height:36px;width:auto;max-width:110px;object-fit:contain}
+#siteBrandLogo[src="/static/pac-wordmark-christmas.png"],#siteBrandLogo[src="/static/pac-wordmark-new-year.png"]{height:36px;width:auto;max-width:110px;object-fit:contain}
+#holidayThemeForm table{width:100%;border-collapse:collapse}
+#holidayThemeForm th,#holidayThemeForm td{text-align:left;padding:6px 8px;white-space:nowrap}
+#holidayThemeForm td input,#holidayThemeForm td select{width:100%;min-width:8rem;padding:8px 10px;border:1px solid var(--line);border-radius:3px;background:var(--white);color:var(--ink);font:inherit}
+#holidayThemeForm fieldset{min-width:0;margin:0;padding:0;border:0}
 header .brand span{font-stretch:115%;font-weight:500;font-size:14px;opacity:.9;border-left:1px solid rgba(255,255,255,.45);padding-left:14px;white-space:nowrap}
 nav{display:flex;height:100%;margin-left:12px}
 nav button{background:none;border:0;color:rgba(255,255,255,.78);padding:0 18px;height:100%;cursor:pointer;font-weight:600;font-size:15px;border-bottom:4px solid transparent}
