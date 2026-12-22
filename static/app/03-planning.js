@@ -16,7 +16,7 @@ function savePlanningDraft() {
   const key = planningDraftKey(), m = S.selected;
   if (!key || !m || S.booking) return;
   const draft = { savedAt: Date.now(), missionId: m.id, origin: m.origin.icao, destination: m.destination.icao, payload: Number(m.payload_lbs || 0), category: m.category,
-    board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [], offloadUnits: S.offloadUnits?.[m.id] || [],
+    socRevision: m.soc?.rev, board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [], offloadUnits: S.offloadUnits?.[m.id] || [],
     tab: S.dTab || "book", briefReviewed: !!S.briefReviewed, demandPlan: m.demand_plan,
     seed: S.lsCache?.[lsKey(m)]?.seed ?? (S.planningSeedByMission?.[m.id]?.aircraft === S.aircraft ? S.planningSeedByMission[m.id].seed : null), seedAircraft: S.aircraft,
     charterSpec: m.charter ? { ...m.charter, customer_id: S.charterSpec?.customer_id || "", shipment_id: S.charterSpec?.shipment_id || "" } : null };
@@ -31,7 +31,7 @@ async function openScheduledOffer(m, draft, offerId) {
   return {...r.mission, demand_plan: r.demand_plan};
 }
 function applyPlanningDraft(m, draft, restoreBoard = false) {
-  if (!draft || draft.missionId !== m.id || draft.origin !== m.origin.icao || draft.destination !== m.destination.icao || draft.payload !== Number(m.payload_lbs || 0) || draft.category !== m.category || (m.demand_plan || draft.demandPlan) && m.demand_plan !== draft.demandPlan) return false;
+  if (!draft || draft.socRevision !== m.soc?.rev || draft.missionId !== m.id || draft.origin !== m.origin.icao || draft.destination !== m.destination.icao || draft.payload !== Number(m.payload_lbs || 0) || draft.category !== m.category || (m.demand_plan || draft.demandPlan) && m.demand_plan !== draft.demandPlan) return false;
   if (restoreBoard && draft.board !== "training" && document.querySelector(`[data-board="${CSS.escape(draft.board || "")}"]`)) S.board = draft.board;
   if (!m.charter && draft.aircraft && S.fleet[draft.aircraft] && fleetOrder(m).includes(draft.aircraft)) S.aircraft = draft.aircraft;
   S.airframe = null;
@@ -52,6 +52,10 @@ async function restorePlanningDraft(clearMissing = false) {
   const draft = readPlanningDraft();
   if (!draft) { S.planningDraftChecked = true; return; }
   let m = allFlights().find(x => x.id === draft.missionId);
+  if (draft.missionId.startsWith("SOC:")) {
+    try { m = await getDatedOffer(draft.missionId); }
+    catch (_) { if (clearMissing) S.planningDraftChecked = true; return; }
+  }
   if (!m && draft.charterSpec) {
     try {
       const quote = await api("/api/charter/quote", { method: "POST", body: draft.charterSpec });
@@ -78,8 +82,9 @@ async function restorePlanningDraft(clearMissing = false) {
 function dossierAcReady(m) {
   if (m.training || m.contract || m.charter) return !!(S.aircraft || m.charter);
   const ac = S.aircraft;
-  if (!ac || lockedByRank(m, ac) || needsRating(m, ac)) return false;
-  if (S.settings.enforce_airframes === false) return true;
+  if (!ac || (m.soc && m.qualified_aircraft
+    ? !boardQualified(m, ac) : lockedByRank(m, ac) || needsRating(m, ac))) return false;
+  if (S.settings.enforce_airframes === false && !m.soc) return true;
   const a = (S.airframes || []).find(x => x.reg === S.airframe);
   return !!(a && tailTypes(ac).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
 }
@@ -125,20 +130,20 @@ function dossierBlockers(m) {   // the readiness check, short: only shown when s
 function dossierHeader(m) {
   const dist = m.distance_nm || gcnm(m.origin, m.destination);
   const training = isTrainingMission(m);
-  const date = t => new Date(t * 1000).toLocaleString("en-US", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "Z";
   const chips = [
-    ["Distance", `${fmt(dist)} nm`], ["Est. block", hm(m.target_block_min)],
-    [training ? "Training ballast" : m.charter && m.payload_lbs ? "Requested cargo" : "Payload", m.payload_lbs || training ? `${fmt(m.payload_lbs || 0)} lb` : "Ferry"],
+    ["Distance", `${fmt(dist)} nm`], m.soc ? null : ["Est. block", hm(m.target_block_min)],
+    [training ? "Training ballast" : m.charter && m.payload_lbs ? "Requested cargo" : "Payload", m.payload_lbs || training || m.soc ? `${fmt(m.payload_lbs || 0)} lb` : "Ferry"],
     m.reward && !training ? ["Reward", `${fmt(m.reward)} pts`] : null,
-    Number(m.deliver_by) > 0 ? ["Arrive by", date(m.deliver_by)] : null,
+    Number(m.deliver_by) > 0 ? ["Arrive by", aviation.stamp(m.deliver_by)] : null,
   ].filter(Boolean);
   const stn = (a, label) => `<div class="dp-stn"><small>${label}</small><b>${esc(a.icao)}</b><span>${esc(a.city || a.name || "")}</span><a href="#stations" class="st-link" data-station="${esc(a.icao)}">Station guide</a></div>`;
   return `<div class="dp-head">
     <div class="dp-top"><button type="button" class="dp-back" onclick="backToFlights()">← Back to flights</button>
-      <span class="dp-kind">${esc(m.id)} · ${esc(m.category)} · ${esc(m.priority)} priority</span>
+      <span class="dp-kind">${esc(scheduledNumber(m))} · ${esc(m.category)} · ${esc(m.priority)} priority</span>
       <button type="button" class="dp-crew" onclick="planSelectedWithCrew()">Plan with crew →</button></div>
     <h2>${esc(m.title)}</h2>
     <div class="dp-route">${stn(m.origin, "From")}<span class="dp-arrow" aria-hidden="true"><i></i></span>${stn(m.destination, "To")}</div>
+    ${scheduledTimes(m)}
     ${missionLoadEstimate(m, m.charter ? m.aircraft[0] : S.aircraft)}
     <div class="dp-chips">${chips.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join("")}<div id="payChip" class="dp-pay"><span>Your pay</span><b>…</b></div></div>
   </div>`;
@@ -247,7 +252,7 @@ function panePlan(m) {
         <p class="muted" style="font-size:13px;margin:6px 0 0">${S.sbGen ? "Finish in the SimBrief window. It closes by itself when the plan is ready, and the OFP comes straight in here. <a href=\"#\" id=\"sbGenCancel\">Cancel</a>" : "A small SimBrief window builds the plan with these details and closes by itself; the OFP is imported here automatically. Sign in to SimBrief in that window if it asks. Allow pop-ups for this site."}</p>`
         : `<a class="btn" id="sbPlan" ${sbLink} target="_blank" rel="noopener">Open SimBrief with this ${noun}</a>
         <p class="muted" style="font-size:13px;margin:6px 0 0">In SimBrief, click <b>Generate Flight</b>, then come back here. Filling in the form alone does not create a plan.</p>`}
-        <p class="muted" style="font-size:13px;margin:4px 0 0">Flying online? Connect to VATSIM or IVAO as <b>${esc(atcCallsign(m))}</b>${m.operator ? "" : `, spoken “Pagani ${esc(m.id.replace(/\D/g, ""))}” (<code>CALLSIGN PAGANI</code> is already in the remarks)`}.</p>
+        <p class="muted" style="font-size:13px;margin:4px 0 0">Flying online? Connect to VATSIM or IVAO as <b>${esc(atcCallsign(m))}</b>${m.operator ? "" : `, spoken “Pagani ${esc(scheduledNumber(m).replace(/\D/g, ""))}” (<code>CALLSIGN PAGANI</code> is already in the remarks)`}.</p>
       </li>
       <li data-n="2" class="${step > 2 ? "done" : step === 2 ? "current" : ""}">
         <h3>Import the OFP</h3>
@@ -700,7 +705,7 @@ function defaultAirframe(m, ac) {
   if (m.fixed_airframe) return m.fixed_airframe;
   const here = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
   if (here.length) return here[0].reg;
-  if (S.settings.enforce_airframes === false) return (S.airframes || []).find(a => tailTypes(ac).includes(a.type) && a.status === "Available")?.reg || null;
+  if (S.settings.enforce_airframes === false && !m.soc) return (S.airframes || []).find(a => tailTypes(ac).includes(a.type) && a.status === "Available")?.reg || null;
   return null;
 }
 function airframePicker(m, ac) {
@@ -712,7 +717,7 @@ function airframePicker(m, ac) {
   const list = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type));
   const heritageNote = heritageFor(ac).length ? `<p class="muted" style="font-size:13px;margin:0 0 8px"><b>Heritage flight.</b> You fly the ${esc(S.fleet[ac].name)}, on a real ${esc(heritageFor(ac).map(t => S.fleet[t].name).join(" or "))} tail: it gets the hours, wear and new position. The load is planned for the ${esc(S.fleet[ac].icao || ac)}'s own limits.</p>` : "";
   if (!list.length) return `<div class="notice">There are no ${esc(tailTypes(ac).map(t => S.fleet[t].name).join(" or "))} airframes in the fleet. ${S.me?.staff ? 'Add one in Staff › Airframes.' : 'Ask Dispatch to make an aircraft available.'}</div>`;
-  const strict = S.settings.enforce_airframes !== false, dep = m.origin.icao;
+  const strict = !!m.soc || S.settings.enforce_airframes !== false, dep = m.origin.icao;
   const away = a => a.lat == null ? 99999 : gcnm(a, m.origin);
   const sorted = [...list].sort((a, b) => (b.location === dep) - (a.location === dep) || (b.status === "Available") - (a.status === "Available") || away(a) - away(b));
   const rows = sorted.map(a => {
@@ -976,7 +981,7 @@ async function requestMission(ofp, zoneAck = false, capAck = false) {
     const seed = (S.lsCache || {})[lsKey(S.selected)]?.seed;   // the preliminary load sheet becomes the release's load
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: S.selected.soc?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));

@@ -561,6 +561,7 @@ async function filePirep() {
     S.booking = null; S.status = null; S.pirep = null;
     S.map = removeMap(S.map);
     $("#acars").innerHTML = ""; $("#pirepPanel").innerHTML = "";
+    if (r.soc) S.lastDatedReport = r.id;
     show("logbook");
     offerDeliveryReceipt(r.id);
     offerCargoHandoff(r.handoffs || []);

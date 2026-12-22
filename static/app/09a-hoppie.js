@@ -43,9 +43,7 @@ function closeStaffHoppie(forget = false) {
 }
 
 function hccUtc(value) {
-  if (value == null || !Number.isFinite(Number(value))) return "Unavailable";
-  const date = new Date(Number(value) * 1000);
-  return Number.isNaN(date.getTime()) ? "Unavailable" : date.toISOString().replace("T", " ").slice(0, 19) + "Z";
+  return value == null ? "—" : aviation.stamp(Number(value));
 }
 
 function staffHoppieCenter(host = $("#staffBody")) {

@@ -40,7 +40,7 @@
 <link rel="stylesheet" href="/static/theme-loadsheet.css?v=home-20261110">
 <link rel="stylesheet" href="/static/usability.css?v=20261021">
 <link rel="stylesheet" href="/static/navigation.css?v=20261119badges1">
-<link rel="stylesheet" href="/static/scheduled-operations.css?v=20261222-soc-qol">
+<link rel="stylesheet" href="/static/scheduled-operations.css?v=20261222-soc-lifecycle">
 <link rel="stylesheet" href="/static/problem-reports.css?v=20261021">
 <link rel="stylesheet" href="/static/profile-panel.css?v=20261021">
 <link rel="stylesheet" href="/static/home-board.css?v=20261021">
@@ -141,14 +141,14 @@
     <details id="boardInspiration" class="mb-inspiration"><summary>Need inspiration? Suggested flights from your station</summary><div id="boardSuggestions"></div></details>
     <div class="mb-entry"><button type="button" onclick="document.querySelector('[data-board=charter]').click()">Create a charter →</button><button type="button" onclick="document.querySelector('[data-board=events]').click()">Events &amp; tours →</button><button type="button" onclick="selectMissionBoard('training');$('#trainingBoard').focus()">Checkrides &amp; free training travel →</button></div>
     <div class="board-tabs" role="tablist" aria-label="Flight type">
-      <button role="tab" data-board="all">All flights</button>
+      <button role="tab" data-board="all" aria-selected="true">Today's Ops</button>
+      <button role="tab" data-board="network">Schedule Network</button>
       <button role="tab" data-board="missions">Missions</button>
       <button role="tab" data-board="training">Training</button>
       <button role="tab" data-board="urgent">Urgent <span class="count" id="urgentCount" hidden></span></button>
       <button role="tab" data-board="trips">Trips</button>
       <button role="tab" data-board="jobs">Job board <span class="count" id="jobsCount" hidden></span></button>
       <button role="tab" data-board="partners">Partners</button>
-      <button role="tab" data-board="network">Scheduled network</button>
       <button role="tab" data-board="rotations">Rotations</button>
       <button role="tab" data-board="events">Events &amp; tours</button>
       <button role="tab" data-board="charter">Charter</button>

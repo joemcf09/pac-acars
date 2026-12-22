@@ -11,6 +11,16 @@ async function loadLogbook() {
   catch (e) { if (active()) toast(e.message); return; }
   if (!active()) return;
   const { pireps, totals: t } = data;
+  const offer = $("#logbookContinuation");
+  if (offer && (who || !S.lastDatedReport)) offer.replaceChildren();
+  if (!who && S.lastDatedReport && !offer?.childElementCount) {
+    const root = offer || document.createElement("div");
+    root.id = "logbookContinuation";
+    if (!offer) $("#lbNote").before(root);
+    const report = S.lastDatedReport;
+    S.lastDatedReport = null;
+    offerDatedContinuation(report, root);
+  }
   if (S.me?.staff) {                     // staff can open any pilot's logbook
     if (!S.lbRoster) { try { S.lbRoster = (await api("/api/staff/overview")).roster || []; } catch (e) { S.lbRoster = []; } }
     if (!active() || !S.me?.staff) return;
@@ -24,7 +34,7 @@ async function loadLogbook() {
   ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
   $("#lbNote").textContent = "Totals count accepted flights only. Failed checkride attempts count toward career hours and flight count but do not grant a qualification." + (pireps.some(p => p.demo) ? " Demo flights are listed but never counted." : "");
   $("#lbBody").innerHTML = pireps.map(p => `<tr data-id="${p.id}">
-    <td>${new Date(p.filed_at * 1000).toISOString().substr(0, 10)}</td><td><b>${esc(p.flight_number)}</b></td><td>${esc(p.mission_title)}</td>
+    <td>${aviation.date(p.filed_at)}</td><td><b>${esc(p.flight_number)}</b></td><td>${esc(p.mission_title)}</td>
     <td>${p.dep} – ${p.arr}</td><td>${esc(S.fleet[p.aircraft]?.icao || p.aircraft)}${divOf(p.aircraft) ? `<br><small class="muted">${esc(divShort(divOf(p.aircraft)))}</small>` : ""}</td><td>${hm(p.block_min)}</td>
     <td>${headlineG() && p.landing_g != null ? `${Number(p.landing_g).toFixed(2)} G <small class="muted">${p.landing_rate ?? "–"} fpm</small>` : `${p.landing_rate ?? "–"} fpm`}</td><td>${fmt(p.fuel_used_lbs)} lb</td><td>${p.source === "Manual" ? "Unscored · Manual" : `${p.score} (${p.grade})`}</td>
     <td><span class="badge b-${p.status.split(" ")[0]} ${p.status.includes("late") ? "late" : ""}">${esc(p.status)}</span>${p.demo ? '<span class="badge b-demo">Demo</span>' : ""}${p.checkride_result ? `<span class="tag ${p.checkride_result.passed ? "green" : ""} lb-ck" title="${esc(p.checkride_result.passed ? "All checkride standards met" : "Reason: " + p.checkride_result.reasons.join(", "))}">${p.checkride_result.kind === "type" ? esc(p.checkride_result.family || "Type") : "Line"} checkride ${p.checkride_result.passed ? "passed" : "not passed"}</span>` : ""}</td>
@@ -114,7 +124,7 @@ async function openAirframe(reg, page = 1) {
       <div style="border:1px solid var(--line)"><div id="detailMap"></div></div>
       ${h.flights.some(f => f.source === "system") ? '<p class="muted"><span style="color:#9b5c00">┄</span> Estimated automatic ferry route <span style="color:#c80000">━</span> Human-operated route</p>' : ""}
       ${h.flights.length ? `<div class="table-wrap"><table class="fin-table"><thead><tr><th>Date</th><th>Flight</th><th>Route</th><th>Pilot</th><th class="r">Block</th><th class="r">Landing</th><th class="r">Profit</th></tr></thead><tbody>
-        ${h.flights.slice().reverse().map(f => `<tr><td>${new Date(f.filed_at * 1000).toISOString().substr(0, 10)}</td><td><button type="button" class="btn ghost small" data-open="${esc(f.id)}" data-source="${f.source}">${esc(f.flight_number)}</button></td><td>${esc(f.dep)} – ${esc(f.arr)}</td><td>${f.source === "system" ? `<span class="tag amber">AUTO FERRY</span>${f.leg_count > 1 ? ` <small>${esc(f.operation_id)} · Leg ${f.leg_sequence} of ${f.leg_count}</small>` : ""}` : esc(f.pilot || "") + (f.review_status && f.review_status !== "Accepted" ? ` <span class="tag ${f.review_status === "Rejected" ? "red" : "amber"}">${esc(f.review_status)}</span>` : "")}</td>
+        ${h.flights.slice().reverse().map(f => `<tr><td>${aviation.date(f.filed_at)}</td><td><button type="button" class="btn ghost small" data-open="${esc(f.id)}" data-source="${f.source}">${esc(f.flight_number)}</button></td><td>${esc(f.dep)} – ${esc(f.arr)}</td><td>${f.source === "system" ? `<span class="tag amber">AUTO FERRY</span>${f.leg_count > 1 ? ` <small>${esc(f.operation_id)} · Leg ${f.leg_sequence} of ${f.leg_count}</small>` : ""}` : esc(f.pilot || "") + (f.review_status && f.review_status !== "Accepted" ? ` <span class="tag ${f.review_status === "Rejected" ? "red" : "amber"}">${esc(f.review_status)}</span>` : "")}</td>
           <td class="r">${hm(f.block_min)}</td><td class="r">${f.landing_rate == null ? "–" : esc(f.landing_rate) + " fpm"}</td><td class="r ${moneyCls(f.profit)}">${f.profit == null ? "–" : money(f.profit)}</td></tr>`).join("")}</tbody></table></div>
         ${t.operations > h.page_size ? `<div class="row"><button class="btn ghost small" type="button" id="afPrev" ${h.page <= 1 ? "disabled" : ""}>Previous</button><span>Page ${h.page} of ${Math.ceil(t.operations / h.page_size)}</span><button class="btn ghost small" type="button" id="afNext" ${h.page * h.page_size >= t.operations ? "disabled" : ""}>Next</button></div>` : ""}`
         : `<p class="muted">No flights logged on ${esc(a.reg)} yet.</p>`}`;
@@ -163,7 +173,7 @@ async function openSystemFlight(id, back) {
     $("#detailBody").innerHTML = `
       ${back ? '<button class="btn ghost small" id="afBack" type="button">Back to history</button>' : ""}
       <p><strong>${esc(f.registration)} · ${esc(f.aircraft)} · ${esc(f.dep)} → ${esc(f.arr)}</strong></p>
-      <p class="muted">Company-operated non-revenue movement. Instant completion at ${esc(new Date(f.completed_at * 1000).toLocaleString())}. Flight duration and fuel are modeled.</p>
+      <p class="muted">Company-operated non-revenue movement. Instant completion at ${esc(aviation.stamp(f.completed_at))}. Flight duration and fuel are modeled.</p>
       <div class="la-facts">
         <div><span>Operation</span><b${multi ? ' class="system-operation-id"' : ""}>${esc(multi ? f.operation_id : f.operation_type)}</b><small>${multi ? `Leg ${f.leg_sequence} of ${d.leg_count} · Multi-leg ferry` : esc(f.operator)}</small></div>
         <div><span>Estimated block / airborne</span><b>${hm(f.block_min)} / ${hm(f.flight_min)}</b></div>

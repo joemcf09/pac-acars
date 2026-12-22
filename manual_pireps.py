@@ -39,6 +39,9 @@ def remember_booking(con, pilot_id, booking):
             VALUES (?,?,?,?,?,?,?,?)''',
             (pilot_id, summary['booking_key'], summary['flight'], summary['dep'],
              summary['arr'], summary['aircraft'], summary['tail'], summary['booked_at']))
+        if booking['mission'].get('soc'):
+            import schedule_operations
+            schedule_operations.remember(con, pilot_id, booking)
 
 
 def review(va, report_id, body):
@@ -59,6 +62,8 @@ def review(va, report_id, body):
         d = json.loads(r['detail'])
         d['manual']['reviewer'] = va.current_pilot_id()
         if action == 'accept':
+            if d.get('soc') and not body.get('complete_flight'):
+                return jsonify(error='Confirm completion of the booked dated sector before accepting.'), 400
             rank = va.career(r['pilot_id'], con)['rank']
             pay = va.flight_pay(r['block_min'], rank, 0)
             va.add_tx(r['pilot_id'], 'flight_pay', pay['flight_pay'], 'Manual flight approved: '+r['flight_number'], report_id, con)
@@ -67,6 +72,8 @@ def review(va, report_id, body):
                 d['manual']['completed'] = complete(con, r)
         con.execute('UPDATE pireps SET review_status=?,review_note=?,reviewed_at=?,detail=? WHERE id=?',
                     ('Accepted' if action=='accept' else 'Rejected',note,time.time(),json.dumps(d),report_id))
+        if action == 'reject' and d.get('soc'):
+            con.execute("UPDATE pireps SET booking_key=NULL WHERE id=?", (report_id,))
     return jsonify(ok=True)
 
 
@@ -83,8 +90,8 @@ def complete(con, r):
                and booking.get('airframe') in (None, r['registration'])
                and (booking.get('requested_at') or 0) <= r['filed_at'])
     if matches:
-        filed = con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?",
-                            (pilot, str(booking.get('requested_at') or ''))).fetchone()
+        filed = con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=? AND id!=?",
+                            (pilot, str(booking.get('requested_at') or ''), r['id'])).fetchone()
         if filed:
             return out
         remember_booking(con, pilot, booking)
@@ -113,6 +120,7 @@ def complete(con, r):
 
 def register(app, va):
     import auth
+    import schedule_operations as dated
 
     @app.get('/api/manual-pireps/latest-flight')
     def latest_flight():
@@ -204,6 +212,33 @@ def register(app, va):
                 if out and abs(float(out)-start)<1800: return jsonify(error='A report already exists for this flight. Ask staff to review it.'),409
             detail={'manual':{'departed':start,'submitted':now,'reason':reason,'evidence_note':evidence_note,'has_screenshot':bool(image)},'oooi':{},'breakdown':[]}
             data=dict(filed_at=now,mission_id='MANUAL',mission_title='Manual flight report',category='Manual',flight_number=flight,aircraft=aircraft,registration=tail,airframe=tail,asset_id=frame['asset_id'],dep=dep,arr=arr,planned_arr=arr,block_min=minutes,flight_min=None,distance_nm=None,fuel_used_lbs=None,payload_lbs=0,landing_rate=None,landing_g=None,score=None,grade='Unscored',status='Manual',points=0,demo=0,source='Manual',remarks=reason,detail=json.dumps(detail),pilot_id=pid,review_status='Pending',flags=json.dumps(['Manual report: no ACARS telemetry. Staff review required.']),bonus_points=0,revenue=None,cost=None,profit=None)
+            held = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+            booking = json.loads(held[0]) if held else {}
+            mission = booking.get("mission") or {}
+            sector = mission.get("soc")
+            match = (flight, dep, arr, aircraft, tail)
+            if (sector and match ==
+                    (sector["number"], sector["origin"], sector["destination"], booking["aircraft"], booking["airframe"])):
+                if booking["requested_at"] > start:
+                    return jsonify(error="The recorded departure precedes this dated booking."),409
+                window = dated.departure_window(con, sector, dated.policy(va.C["settings"]()), start)
+                if error := dated.departure_error(sector, window):
+                    return jsonify(error=error),409
+                key = str(booking["requested_at"])
+                if con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid,key)).fetchone():
+                    return jsonify(error="A report already exists for this dated flight."),409
+                detail["soc"] = sector
+                data.update(mission_id=mission["id"], mission_title=mission["title"],
+                            detail=json.dumps(detail), booking_key=key)
+            elif not (booking and not sector and match == (
+                    booking["flight_number"], mission["origin"]["icao"], mission["destination"]["icao"],
+                    booking["aircraft"], booking.get("airframe"))):
+                if con.execute("""SELECT 1 FROM manual_pirep_booking_snapshots h JOIN soc_cancellation c
+                    ON h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=c.id
+                    WHERE h.pilot_id=? AND (h.flight,h.dep,h.arr,h.aircraft,h.tail)=(?,?,?,?,?)
+                    AND h.booked_at<=? AND c.dep BETWEEN ? AND ? LIMIT 1""",
+                    (pid,*match,start,start-dated.MAX_DEPARTURE_HOURS*3600,start+dated.MAX_BOOKING_HOURS*3600)).fetchone():
+                    return jsonify(error="This matches a cancelled dated booking. Ask Staff to review the flight evidence."),409
             keys=list(data);cur=con.execute('INSERT INTO pireps ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',list(data.values()));rid=cur.lastrowid
             if image: con.execute('INSERT INTO manual_pirep_evidence VALUES (?,?,?)',(rid,mime,image))
         return jsonify(ok=True,id=rid),201

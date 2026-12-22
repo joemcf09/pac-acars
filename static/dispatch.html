@@ -106,6 +106,7 @@ dialog.sign .msg { color: #C80000; font-size: 14px; min-height: 1em; margin: 6px
   <div class="row"><button type="button" id="signCancel">Not yet</button><button type="button" class="go" id="signGo" disabled>Sign release</button></div>
 </form></dialog>
 
+<script src="/static/app/00-aviation-time.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -207,6 +208,10 @@ function releasePage(d) {
   out.push(esc(L(`FLT NBR    ${d.flight}`, 28) + L(`DATE  ${d.date.replace(/ /g, "")}`, 24) + L("TYPE OF OPS  IFR / CARGO", 32)));
   out.push(esc(L(`CALLSIGN   ${p.callsign}`, 28) + L(`SELCAL ${p.selcal}`, 24) + L(`OFP NBR      ${d.ofp_id || "NOT FILED"}`, 32)));
   if (p.atc_callsign) out.push(esc(L(`ATC FPL    ${p.atc_callsign}`, 28) + L(`RMK/CALLSIGN ${String(p.callsign || "").split(" ")[0]}`, 56)));
+  if (p.soc) {
+    const scheduled = aviation.stamp;
+    out.push(esc(L(`SCHEDULED OUT  ${scheduled(p.soc.dep)}`, 43) + L(`IN  ${scheduled(p.soc.arr)}`, 40)));
+  }
   out.push(esc(L(`ACFT       ${d.icao}  ${d.tail}`, 28) + L(U(d.aircraft_name), 24) + L(`CREW         ${ls.crew}`, 32)));
   if (ls.supy) out.push(esc(L(`SUPY       ${ls.supy}`, 28) + U(ls.supy_text) + " (SUPERNUMERARIES, STD WT IN DOW)"));
   out.push(esc(L(`PIC        CAPT ${capShort}`, 27) + " " + L(`${cap.id || ""}  ${p.pic_cert}`, 24) + L(U(p.captain_rank || cap.rank || ""), 32)));
@@ -720,7 +725,7 @@ async function setupHoppie(d, pid) {
 }
 /* ---------------- the captain's signature ---------------- */
 const qsLayout = () => new URLSearchParams(location.search).get("layout") || "";
-const zulu = ts => { const x = new Date(ts * 1000).toISOString(); return `${x.substr(11, 2)}${x.substr(14, 2)}Z`; };
+const zulu = aviation.utc;
 function setupSigning(d, pid) {
   const s = d.signed;
   if (s) { $("#signedTag").textContent = `✓ Signed ${zulu(s.at)}`; $("#signedTag").hidden = false; }

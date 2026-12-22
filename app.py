@@ -52,6 +52,8 @@ import lanes as lane_rep  # noqa: E402  (lane reputation)
 import warehouses  # noqa: E402  (cargo sheds that fill up)
 import debrief  # noqa: E402  (after-action review: planned vs actual, customer and dispatcher comments)
 import paperwork_release as releases
+import schedule_calendar
+import schedule_operations as dated
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_checkpoints
 import discord_post  # noqa: E402  (flights to a Discord channel)
@@ -238,6 +240,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
                     "auto_ferry_max_legs": ferry_routes.DEFAULT_LEGS,
                     "technical_stop_policy": technical_stops.defaults(AIRPORTS),
+                    dated.POLICY_SETTING: {},
                     "vatsim_cid": "", "ivao_vid": "", "enforce_pilot_location": True, "require_type_ratings": False, "direct_entry_checkrides": True, "volumetric_loading": False, "directional_cargo_demand": False, "require_release_signature": True,
                     "discord_webhook": "", "discord_departures": True, "discord_arrivals": True,
                     "mail_from": "", "mail_from_name": "Pagani Air Cargo", "mail_reply_to": "", "smtp_host": "", "smtp_port": 587,
@@ -528,6 +531,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acmi.migrate(con)
         import schedules
         schedules.migrate(con)
+        dated.migrate(con)
         _hoppie_inbox_init(con)
 
 
@@ -1134,7 +1138,11 @@ def bootstrap_cargo_stamp(pid):
         g.scheduled_demand = context
         if context:
             demand = context[0], context[1].revision, context[2]
-    return demand, va.programme_snapshot().signature
+    mode_stamp = None
+    if pid:
+        with db() as con:
+            mode_stamp = tuple(dated.mode(con).values())
+    return demand, va.programme_snapshot().signature, mode_stamp
 
 
 def scheduled_offer(route, context):
@@ -1174,6 +1182,13 @@ def start_scheduled_plan():
     route = ROUTES.get(body.get("mission_id"))
     if not route:
         return jsonify({"error": "Choose a scheduled route."}), 400
+    booked = load_booking()
+    if not booked or booked["mission"]["id"] != route["id"]:
+        try:
+            with db() as con:
+                dated.require_mode(con, route, route)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
     rules = settings()
     token = body.get("demand_plan")
     if token is not None:
@@ -1209,6 +1224,21 @@ def resolve_mission(body):
         if m_:
             return m_
     mid = body.get("mission_id")
+    if isinstance(mid, str) and mid.startswith(dated.PREFIX):
+        if booked and booked["mission"]["id"] == mid:
+            return booked["mission"]
+        with db() as con:
+            if dated.mode(con)["mode"] != "soc":
+                raise ValueError("Dated scheduled booking is unavailable in legacy mode.")
+            now, config = time.time(), dated.policy(settings())
+            row = dated.find(con, mid[len(dated.PREFIX):], now, config)
+            if not row:
+                upcoming = dated.find(con, mid[len(dated.PREFIX):], now, config, bookable=False)
+                if upcoming and upcoming["dep"] > config.booking_limit(now):
+                    raise ValueError(f"Reservations open {config.advance_hours} hours before scheduled departure.")
+        if not row or not (mission := dated_mission(row, schedule_fleet())):
+            raise ValueError("This dated sector changed or is no longer available.")
+        return mission
     route = ROUTES.get(mid)
     token = body.get("demand_plan")
     if token is not None and not route:
@@ -1217,6 +1247,8 @@ def resolve_mission(body):
     if not m and route:
         if booked and booked["mission"]["id"] == mid:
             return booked["mission"]
+        with db() as con:
+            dated.require_mode(con, route, route)
         rules = settings()
         return pinned_scheduled_offer(route, token, rules) if token is not None else scheduled_offer(route, scheduled_context(rules))
     if not m and mid:
@@ -1232,6 +1264,278 @@ def resolve_mission(body):
     if not m:
         raise ValueError("Choose a mission, a scheduled route or build a charter first.")
     return m
+
+
+_DISCOVERY_DEMAND_UNSET = object()
+
+
+def dated_mission(row, fleet, *, demand_context=_DISCOVERY_DEMAND_UNSET):
+    types = dated.active_types(row, fleet)
+    if not types:
+        return None
+    leg = json.loads(row["leg_terms"])
+    source = ROUTES.get(leg["route"])
+    origin, destination = airport_obj(row["origin"]), airport_obj(row["destination"])
+    if not origin or not destination:
+        return None
+    distance = round(gc_distance_nm(origin["lat"], origin["lon"], destination["lat"], destination["lon"]))
+    baseline = max(0, (source or {}).get("payload_lbs", 0))
+    sector = dated.snapshot(row, leg, baseline)
+    fields = ("cargo", "briefing", "payload_lbs", "region", "reward", "priority", "cargo_density")
+    market = {k: source[k] for k in fields if k in source} if source and dated.ordinary_route(source) else {}
+    market.update(id=leg["route"] or sector["number"], category="Scheduled", aircraft=types,
+                  distance_nm=distance, origin=origin, destination=destination)
+    if source and market.get("payload_lbs"):
+        context = scheduled_context(settings()) if demand_context is _DISCOVERY_DEMAND_UNSET else demand_context
+        # The published departure day owns the offer, even when booked in advance.
+        if context:
+            market = scheduled_offer(market, (schedules.today(row["dep"]).isoformat(), *context[1:]))
+    mission = dict(cargo="General cargo", payload_lbs=0, region="", reward=0, priority="Standard",
+                   briefing="Review the release and any eligible transfer cargo.")
+    mission.update(market, id=dated.PREFIX+sector["id"], title=row["title"], types_only=True,
+                   soc=sector, target_block_min=(row["arr"]-row["dep"])//60)
+    return mission
+
+
+def dated_pilot_types(pid, rules, fleet, con=None):
+    import shop
+    ratings = va.type_ratings(pid, con)
+    car = va.career(pid, con, ratings=ratings)
+    fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid, con))
+    rated = set(ratings) if rules.get("require_type_ratings") else set()
+    direct = set(va.rated_types(pid, ratings=ratings)) if rules.get("enforce_ranks") else set()
+    return {code for code, info in fleet.items() if not info.get("retired") and info.get("division") in dated.DIVISIONS
+            and (not rules.get("require_type_ratings") or fleet_pass or va.rating_family(code) in rated)
+            and (not rules.get("enforce_ranks") or ((car["rank_index"] > 0 or code in direct)
+                 and (code in car["unlocked"] or fleet_pass)))}
+
+
+@app.get("/api/scheduled-network")
+def scheduled_network():
+    pid = va.current_pilot_id()
+    fleet, rules = schedule_fleet(), settings()
+    now, config = time.time(), dated.policy(rules)
+    # A pilot can browse published flights while working toward their qualifications.
+    types = {code for code, info in fleet.items() if not info.get("retired") and info.get("division") in dated.DIVISIONS}
+    if requested := request.args.get("aircraft"):
+        types.intersection_update({requested})
+    if division := request.args.get("division"):
+        types = {code for code in types if fleet[code]["division"] == division}
+    if sim := request.args.get("sim"):
+        types = {code for code in types if sim in (fleet[code].get("sim") or "MSFS")}
+    ready = request.args.get("ready") == "1"
+    at_departure = ready or request.args.get("available") == "1"
+    try:
+        period = dated.discovery_dates(request.args, now)
+        query = schedule_calendar.text(request.args.get("q", ""), 100, "Flight search").casefold()
+        search_airports, search_routes = schedule_search_keys(query) if query else ((), ())
+        ranks = json.loads(schedule_calendar.text(request.args.get("account_ranks", "{}"), 2400, "Account destinations"))
+        if not isinstance(ranks, dict) or any(not re.fullmatch(r"[A-Z0-9]{4}", key) or type(rank) is not int or not 0 <= rank <= 2
+                                               for key,rank in ranks.items()):
+            raise ValueError("Invalid account destinations.")
+        restricted = [prefix for zone in conflict_zones.zones(rules) if zone["level"]=="restricted"
+                      for prefix in zone["prefixes"]] if ready and conflict_zones.enabled(rules) else ()
+        cargo_routes = [key for key,route in ROUTES.items() if dated.ordinary_route(route) and route.get("payload_lbs",0)>0
+                       ] if request.args.get("cargo_required")=="1" else None
+        with closing(db()) as con:
+            con.execute("BEGIN")
+            if dated.mode(con)["mode"] != "soc":
+                return jsonify(mode="legacy", flights=[], next=None)
+            eligible = dated_pilot_types(pid, rules, fleet, con)
+            if ready or request.args.get("qualified") == "1":
+                types.intersection_update(eligible)
+            held = con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone() is not None
+            location = va.pilot_location(pid, con)
+            if request.args.get("length") == "none" or ready and (held or not location):
+                types.clear()
+            rows, cursor, total = dated.browse(
+                con, request.args, now, types, at_departure=at_departure, ready_origin=location if ready else None,
+                fleet=fleet, qualified=eligible, station=location, search_airports=search_airports,
+                search_routes=search_routes, account_ranks=ranks, restricted=restricted, cargo_routes=cargo_routes,
+                rewards={key:route.get("reward",0) for key,route in ROUTES.items() if dated.ordinary_route(route)}
+                        if request.args.get("sort") == "points" else None, config=config)
+            next_change = None
+            if request.args.get("operational") == "1":
+                early = (config.advance_hours if config.early_hours is None else config.early_hours) * 3600
+                cutover = (int(now)//schedule_calendar.DAY_SECONDS+1)*schedule_calendar.DAY_SECONDS
+                next_departure = con.execute("""SELECT dep FROM soc_sector WHERE dep>=? AND dep>? AND state='planned'
+                      ORDER BY dep LIMIT 1""", (cutover,now+early)).fetchone()
+                if next_departure:
+                    next_change = next_departure["dep"] - early
+            frames = {(r["location"], r["type"]) for r in con.execute(
+                f"SELECT location,type FROM airframes f WHERE {dated.AVAILABLE_TAIL}", (now,))} if rows else set()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    flights = []
+    day = schedules.today(now)
+    demand_context = scheduled_context(rules) if rows else None
+    for row in rows:
+        mission = dated_mission(row, fleet, demand_context=demand_context)
+        if not mission:
+            continue
+        origin = row["origin"]
+        available = [code for code in mission["aircraft"] if (origin, code) in frames]
+        if not any(code in types and (not at_departure or code in available) for code in mission["aircraft"]):
+            continue
+        qualified = [code for code in mission["aircraft"] if code in eligible]
+        mission["qualified_aircraft"] = qualified
+        mission["available_aircraft"] = available
+        mission["discovery_order"] = [row["sort_rank"], row["sort_key"], row["dep"], row["id"]]
+        mission["overdue"] = row["dep"] < now
+        mission["departure_window"] = dated.window_status(row["dep"], row["effective_expiry"], config, now)
+        mission["booking_opens"] = row["dep"] - config.advance_hours * 3600
+        mission["bookable"] = (row["dep"] <= config.booking_limit(now) and not held
+                               and (not rules.get("enforce_pilot_location", True) or location == origin)
+                               and any(code in types and code in available for code in qualified))
+        flights.append(volume.with_mission_load_estimate(mission, rules))
+    response = jsonify(mode="soc", flights=flights, next=cursor, booking_hours=config.advance_hours,
+                       early_hours=config.early_hours, grace_hours=config.late_hours, day=day.isoformat(),
+                       next_change=next_change,
+                       horizon_end=schedules.expected_coverage(now).isoformat(),
+                       start=period[0].isoformat() if period else None, end=period[1].isoformat() if period else None,
+                       **({"total":total} if request.args.get("limit") else {}))
+    response.cache_control.no_store = True
+    return response
+
+
+@lru_cache(maxsize=128)
+def schedule_search_keys(query):
+    airports = tuple(code for code, info in AIRPORTS.items()
+                     if any(query in str(info.get(field) or "").casefold() for field in ("icao","city","name")))
+    routes = tuple(key for key, info in ROUTES.items() if dated.ordinary_route(info)
+                   and query in str(info.get("cargo") or "").casefold())
+    return airports, routes
+
+
+def pilot_dated_offer(con, identity, pid, *, qualified_only=True):
+    if dated.mode(con)["mode"] != "soc":
+        return None
+    fleet, rules = schedule_fleet(), settings()
+    now, config = time.time(), dated.policy(rules)
+    row = dated.find(con, identity, now, config, bookable=qualified_only)
+    mission = dated_mission(row, fleet) if row else None
+    if mission:
+        eligible = dated_pilot_types(pid, rules, fleet, con)
+        qualified = [code for code in mission["aircraft"] if code in eligible]
+        mission["departure_window"] = dated.departure_window(con, mission["soc"], config, now)
+        mission["booking_opens"] = row["dep"] - config.advance_hours * 3600
+        if not qualified_only:
+            mission["qualified_aircraft"] = qualified
+            return mission
+        if qualified:
+            return dict(mission, aircraft=qualified)
+    return None
+
+
+@app.get("/api/scheduled-network/sector/<sector>")
+def dated_sector_offer(sector):
+    with db() as con:
+        mission = pilot_dated_offer(con, sector, va.current_pilot_id(), qualified_only=False)
+    if not mission:
+        return jsonify(error="This dated sector is no longer available for you."), 404
+    return jsonify(mission)
+
+
+@app.get("/api/scheduled-network/continuation/<int:report>")
+def dated_continuation(report):
+    pid = va.current_pilot_id()
+    with db() as con:
+        row = con.execute("""SELECT detail,arr FROM pireps WHERE id=? AND pilot_id=? AND demo=0
+                  AND review_status='Accepted' AND status IN ('Delivered','Delivered late')""", (report,pid)).fetchone()
+        sector = json.loads(row["detail"] or "{}").get("soc") if row else None
+        if (not sector or sector["leg"] >= sector["leg_count"] or row["arr"] != sector["destination"]
+                or con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone()):
+            return jsonify(flight=None)
+        identity = f"{sector['service']}:{sector['service_day']}:{sector['leg']+1}"
+        next_flight = pilot_dated_offer(con, identity, pid)
+        if (not next_flight or next_flight["origin"]["icao"] != row["arr"] or not con.execute(
+                """SELECT 1 FROM airframes WHERE location=? AND status='Available'
+                   AND type IN (SELECT value FROM json_each(?))
+                   AND NOT EXISTS (SELECT 1 FROM maint WHERE maint.asset_id=airframes.asset_id AND status='open'
+                         AND (severity='grounding' OR due<?)) LIMIT 1""",
+                (row["arr"],json.dumps(next_flight["aircraft"]),time.time())).fetchone()):
+            return jsonify(flight=None)
+        return jsonify(flight=next_flight)
+
+
+def scheduled_readiness(con, now):
+    coverage = schedules.generation(con)[1]
+    healthy = schedules.coverage_health(coverage, now, con)
+    fleet = schedule_fleet()
+    eligible = [code for code, frame in fleet.items() if frame.get("division") in dated.DIVISIONS and not frame.get("retired")]
+    # Activation requires at least one bookable class of published sector in the normal booking window.
+    config = dated.policy(settings())
+    rows, _, _ = dated.browse(con, {"start":schedules.today(now).isoformat(),
+                                   "end":schedules.expected_coverage(now).isoformat()},
+                              now, eligible, config=config, bookable_only=True)
+    upcoming = any(row["dep"] > now and dated.active_types(row, fleet) for row in rows)
+    blockers = []
+    if healthy["message"]:
+        blockers.append(healthy["message"])
+    if not upcoming:
+        blockers.append(f"Publish an eligible Mainline or Feeder departure within the next {config.advance_hours} hours.")
+    drafts = con.execute("SELECT COUNT(*) FROM soc_service WHERE draft IS NOT NULL").fetchone()[0]
+    return dict(coverage=coverage, blockers=blockers, drafts=drafts)
+
+
+@app.route("/api/staff/scheduled-mode", methods=["GET", "POST"])
+def staff_scheduled_mode():
+    import auth
+    import staff_roles
+    from flask import session as flask_session
+    pid = auth.current_id()
+    if flask_session.get("pid") != pid:
+        return jsonify(error="Use a signed-in Staff session."), 403
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE" if request.method == "POST" else "BEGIN")
+        current = dated.mode(con)
+        can_change = staff_roles.can_administer(con, pid)
+        now = time.time()
+        readiness = scheduled_readiness(con, now)
+        def result():
+            rules = settings()
+            return jsonify(**dated.mode(con), **readiness, can_change=can_change,
+                policy=dated.asdict(dated.policy(rules)), policy_defaults=dated.asdict(dated.DEFAULT_POLICY),
+                policy_overrides=rules[dated.POLICY_SETTING], environment_advance=dated.environment_advance(),
+                policy_limits={"advance":dated.MAX_BOOKING_HOURS,"departure":dated.MAX_DEPARTURE_HOURS},
+                confirmation=flask_session.get("hoppie_csrf_scope") if can_change else None)
+        if request.method == "GET":
+            return result()
+        if (not can_change or request.headers.get("Sec-Fetch-Site") == "cross-site"
+                or not flask_session.get("hoppie_csrf_scope")
+                or request.headers.get("X-Schedule-Mode-Confirmation") != flask_session["hoppie_csrf_scope"]):
+            return jsonify(error="Only an authorized CEO can change scheduled operations settings."), 403
+        body = request.get_json(silent=True)
+        if isinstance(body, dict) and ("policy" in body or body.get("restore_policy_defaults") is True):
+            try:
+                updates = {} if body.get("restore_policy_defaults") is True else dated.validate_policy(body["policy"])
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            stored = load_json(SETTINGS_PATH, {})
+            before = stored.get(dated.POLICY_SETTING, {})
+            if not isinstance(before, dict):
+                before = {}
+            overrides = {} if body.get("restore_policy_defaults") is True else {**before, **updates}
+            if before != overrides:
+                if overrides:
+                    stored[dated.POLICY_SETTING] = overrides
+                else:
+                    stored.pop(dated.POLICY_SETTING, None)
+                schedules.audit(con, None, pid, int(now), "departure_policy", dict(previous=before, overrides=overrides))
+                save_json(SETTINGS_PATH, stored)
+                readiness = scheduled_readiness(con, now)
+            return result()
+        if not isinstance(body, dict) or body.get("mode") not in ("legacy", "soc") or body.get("confirmed") is not True:
+            return jsonify(error="Review the effects and explicitly confirm the new mode."), 400
+        if body.get("expected") != current["mode"] or body.get("expected_at") != current["changed_at"]:
+            return jsonify(error="The active mode changed. Reload the Staff settings page."), 409
+        target = body["mode"]
+        if target != current["mode"]:
+            if target == "soc" and readiness["blockers"]:
+                return jsonify(error="Resolve the timetable readiness problems before activation.", **readiness), 409
+            con.execute("UPDATE soc_operating_mode SET mode=?,changed_at=?,actor=? WHERE id=1", (target, now, pid))
+            schedules.audit(con, None, pid, int(now), "operating_mode", dict(previous=current["mode"], mode=target))
+        return result()
 
 
 def build_charter(spec):
@@ -2187,9 +2491,13 @@ def bootstrap():
 
     snapshot = va.programme_snapshot()
     offered_legs = (m for m in snapshot.legs.values() if m["programme_state"] == "published")
+    with db() as con:
+        scheduled_mode = dated.mode(con)["mode"]
+    routes = [r for r in ROUTES.values() if scheduled_mode == "legacy" or not dated.ordinary_route(r)]
     out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
            "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
-           "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", ROUTES.values()), []), "cargo_types": CARGO_TYPES,
+           "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", routes), []),
+           "scheduled_mode": scheduled_mode, "cargo_types": CARGO_TYPES,
            "profile": part("profile", lambda: with_rating_families(with_flair(load_profile())), {}), "airframes": part("airframes", va.airframes, []),
            "tour_legs": part("tour legs", lambda: static_estimates("tour_legs", offered_legs, snapshot.signature), []), "tours": va.programme_snapshot().tours, "featured": part("featured", va.featured_routes, []),
            "active_events": part("events", va.active_events, []), "career": part("career", lambda: va.career(pid), {}),
@@ -2205,7 +2513,7 @@ def bootstrap():
 
 
 STAFF_ONLY_SETTINGS = ("discord_webhook", "discord_departures", "discord_arrivals",  # changed through their own staff pages only
-                       *acmi.DEFAULT_SETTINGS,
+                       *acmi.DEFAULT_SETTINGS, dated.POLICY_SETTING,
                        "mail_from", "mail_from_name", "mail_reply_to", "smtp_host", "smtp_port", "smtp_security",
                        "smtp_user", "smtp_pass", "mail_auto_welcome", "mail_auto_decline")
 
@@ -2560,6 +2868,10 @@ def create_booking():
             return jsonify({"error": why}), 400
         heritage = {"tail_type": tail}
     rules = settings()
+    if m.get("soc"):
+        if type(body.get("soc_revision")) is not int or body["soc_revision"] != m["soc"]["rev"]:
+            return jsonify(error="This dated sector changed. Reopen it on the Scheduled network board."), 409
+        rules = dict(rules, enforce_airframes=True)
     # eligibility, rank, rating and the tail are checked on the type the tail belongs to
     err, frame = va.check_booking(m, heritage["tail_type"] if heritage else ac, reg_in, rules)
     if err:
@@ -2581,7 +2893,7 @@ def create_booking():
     zone = flight_zone(m, ofp)
     if zone and not body.get("zone_ack"):   # restricted or caution airspace: the pilot confirms they understand first
         return jsonify({"error": zone["text"], "zone": zone, "needs_zone_ack": True}), 409
-    fn = site_flight_number(ofp, m["id"])
+    fn = m["soc"]["number"] if m.get("soc") else site_flight_number(ofp, m["id"])
     booking = {"mission": m, "aircraft": ac, "ofp": ofp, "flight_number": fn, "requested_at": time.time(),
                "airframe": frame["reg"] if frame else None, "partner_reg": partner_tail(m, ac)}
     if heritage:
@@ -2781,6 +3093,9 @@ def release_document(booking, pid):
         if frozen_paper:
             d["paper"] = __import__("copy").deepcopy(frozen_paper)
     d["paper"]["atc_callsign"] = atc_callsign(booking)
+    if sector := booking["mission"].get("soc"):
+        d["soc"] = sector
+        d["paper"]["soc"] = sector
     if booking.get("mission"):
         ofp = booking.get("ofp") or {}
         block = ofp.get("block_fuel_lbs") if ofp else (d["paper"].get("loadsheet") or {}).get("block")
@@ -3750,6 +4065,9 @@ def commit_booking(booking, frame, rules, offer=None):
         shipments.enrich(booking["dispatch"])
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
+        dated.require_mode(con, mission, ROUTES.get(mission["id"]))
+        if mission.get("soc"):
+            dated.validate_booking(con, mission, booking["aircraft"], schedule_fleet(), time.time(), dated.policy(settings()))
         va.programmes.require_current_offer(con, mission)
         if con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
             raise ValueError("You already hold a mission. Cancel it or fly it first.")
@@ -3825,7 +4143,7 @@ def update_booking(booking, pid=None, notify=True):
     save_booking(booking, pid, notify, existing=True)
 
 
-def remove_booking(con, pid, booking, *, canceled=False):
+def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None):
     if canceled:
         filed = con.execute("""SELECT e.pirep_id FROM pireps p LEFT JOIN pirep_effects e ON p.id=e.pirep_id
                                WHERE p.pilot_id=? AND p.booking_key=?""",
@@ -3834,6 +4152,17 @@ def remove_booking(con, pid, booking, *, canceled=False):
             raise BookingConflict("A PIREP is being finalized for this booking. Finish filing before releasing it.")
         if filed:
             canceled = False
+        elif scheduled_expiry is not None:
+            expired, now = scheduled_expiry
+            dated.record_cancellation(con, expired, now, booking)
+        elif has_dated_departure(booking):
+            now = time.time()
+            if booked_departure_window(con, pid, booking, now)["state"] == "expired":
+                sector = booking["mission"]["soc"]
+                expired = con.execute("SELECT s.*,? AS pilot_id FROM soc_sector s WHERE id=? AND state='planned'",
+                                      (pid,sector["id"])).fetchone()
+                if expired:
+                    dated.record_cancellation(con, expired, now, booking)
     manual_pireps.remember_booking(con, pid, booking)
     cargo_network.release_booking(con, booking, pid)
     con.execute("DELETE FROM bookings WHERE pilot_id=?", (pid,))
@@ -3846,6 +4175,100 @@ def remove_booking(con, pid, booking, *, canceled=False):
             con.execute(f"""UPDATE {table} SET status={status}, pilot_id=NULL
                             WHERE id=? AND status='booked' AND (pilot_id=? OR pilot_id IS NULL)""", args)
         va.release_airframe(con, booking.get("airframe"))
+
+
+def maintain_dated_bookings():
+    now = time.time()
+    released = []
+    batch_size = 24
+    complete = False
+    for _ in range(4):
+        with closing(db()) as con, con:
+            con.execute("PRAGMA busy_timeout=500")
+            con.execute("BEGIN IMMEDIATE")
+            candidates = dated.cancellation_candidates(con, now, dated.policy(settings()), limit=batch_size)
+            for row in candidates:
+                booking = json.loads(row["booking_data"]) if row["booking_data"] else None
+                if booking:
+                    booking.setdefault("requested_at", row["requested_at"])
+                    try:
+                        remove_booking(con, row["pilot_id"], booking, canceled=True, scheduled_expiry=(row,now))
+                    except BookingConflict:
+                        continue
+                    released.append(row["pilot_id"])
+                else:
+                    dated.record_cancellation(con, row, now)
+        if len(candidates) < batch_size:
+            complete = True
+            break
+    for pid in released:
+        notify_booking_cleared(pid)
+    with closing(db()) as con, con:
+        con.execute("PRAGMA busy_timeout=500")
+        con.execute("BEGIN IMMEDIATE")
+        dated.prune(con, now)
+    return complete
+
+
+def has_dated_departure(booking):
+    mission = (booking or {}).get("mission") or {}
+    sector = mission.get("soc") or {}
+    # Communications can refer to a sector by ID without holding a dated flight.
+    return "dep" in sector or str(mission.get("id") or "").startswith(dated.PREFIX)
+
+
+def booked_departure_window(con, pid, booking, now):
+    sector = booking["mission"].get("soc")
+    if not sector or not sector.get("id") or not sector.get("number") or type(sector.get("dep")) not in (int, float):
+        raise BookingConflict("The dated booking is missing its scheduled departure. Refresh the flight or ask Staff to review it.")
+    checkpoint = acars_checkpoints.load(con, pid, booking["requested_at"])
+    started = booking.get("soc_started_at") or (not booking.get("soc_session_demo")
+        and dated.movement_evidence((checkpoint or {}).get("record")))
+    window = dated.departure_window(con, sector, dated.policy(settings()), now, started=bool(started))
+    if con.execute("""SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?
+                      AND review_status='Pending' AND COALESCE(demo,0)=0""",
+                   (pid,str(booking["requested_at"]))).fetchone():
+        window["state"] = "pending_review"
+    return window
+
+
+def track_dated_operation(con, pid, booking, record, *, record_movement=True):
+    """Serialize the first observed movement with expiry and booking replacement."""
+    if not has_dated_departure(booking):
+        return None
+    now = time.time()
+    window = booked_departure_window(con, pid, booking, now)
+    sector = booking["mission"]["soc"]
+    if error := dated.departure_error(sector, window):
+        return error
+    if not releases.started(booking):
+        return "Start tracking this dated flight in PAC ACARS first."
+    observed = None if booking.get("soc_session_demo") else dated.movement_evidence(record)
+    if observed and window["state"] != "in_progress":
+        if observed < booking["release_start"]["at"] - 120 or observed > now + 120:
+            return "The recorder's departure time does not match this tracking session."
+        if error := dated.departure_error(sector, dated.window_status(
+                sector["dep"], window["expires"], dated.policy(settings()), observed)):
+            return error
+    if record_movement and not booking.get("soc_started_at") and (observed or window["state"] == "in_progress"):
+        booking["soc_started_at"] = observed or now
+        persist_booking(con, booking, pid)
+    return None
+
+
+def verify_dated_telemetry(booking, record):
+    if not has_dated_departure(booking) or booking.get("soc_started_at"):
+        return None
+    pid = va.current_pilot_id()
+    observed = dated.movement_evidence(record)
+    with closing(db()) as con, con:
+        if observed:
+            con.execute("BEGIN IMMEDIATE")
+        current = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
+                              (pid,booking["requested_at"])).fetchone()
+        if not current:
+            return "This dated booking is no longer held."
+        return track_dated_operation(con, pid, BookingSnapshot(current), record, record_movement=bool(observed))
 
 
 def notify_booking_cleared(pid):
@@ -4546,7 +4969,12 @@ def fit_mission(m, code, *, rules=None, wet_lease=False):
     otherwise a copy with the payload cut and the reason under "weight_cap"."""
     rules = settings() if rules is None else rules
     if m and m.get("scheduled_demand") and wet_lease:
-        m = ROUTES[m["id"]]  # the contracted aircraft uses the existing wet-lease load, not the market consignment
+        if sector := m.get("soc"):
+            m = {**m, "payload_lbs": sector["baseline_payload"]}
+            m.pop("scheduled_demand", None)
+            m.pop("cargo_density", None)
+        else:
+            m = ROUTES[m["id"]]  # the contracted aircraft uses the existing wet-lease load
     m = volume.prepare_mission(m, FLEET.get(code), rules, wet_lease=wet_lease)
     m = volume.booking_mission(m, code, FLEET, rules)
     if not m or m.get("training") or m.get("category") in ("Ferry", "Checkride"):
@@ -4700,14 +5128,18 @@ def plan_loadsheet():
     stock_cargo_orders()
     try:
         with db() as con:
-            order_route = ROUTES[m["id"]] if m.get("scheduled_demand") else m
-            cargo_orders.ensure_route(con, order_route, FLEET, dispatch_pilot(), ac_code, rules, routes=ROUTES.values())
+            if sector := m.get("soc"):
+                order_route = ROUTES.get(sector["legacy_route"])
+            else:
+                order_route = ROUTES[m["id"]] if m.get("scheduled_demand") else m
+            if order_route:
+                cargo_orders.ensure_route(con, order_route, FLEET, dispatch_pilot(), ac_code, rules, routes=ROUTES.values())
     except Exception as e:      # freight for this leg must never break the load sheet
         app.logger.exception("cargo orders (route): %s", e)
     with db() as con:
         transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"], ROUTES.values(), va.current_pilot_id())
         transfer_notes = cargo_network.notes(con, [x["id"] for x in transfer_options])
-    fake = {"mission": m, "aircraft": ac_code, "ofp": None, "flight_number": m["id"], "requested_at": time.time(),
+    fake = {"mission": m, "aircraft": ac_code, "ofp": None, "flight_number": m.get("soc", {}).get("number", m["id"]), "requested_at": time.time(),
             "airframe": airframe, "manifest_seed": seed, "offload_units": offload_ids(b)}
     try:
         d = build_dispatch_with_transfers(fake, transfer_rows, preliminary=True)
@@ -5028,8 +5460,13 @@ def acars_app_hello():
     """What the ACARS app needs to start: the booked flight, a few settings and company NOTAMs."""
     s = pilot_settings()
     booking = load_booking()
+    departure_window = None
+    if has_dated_departure(booking):
+        with closing(db()) as con:
+            departure_window = booked_departure_window(con, va.current_pilot_id(), booking, time.time())
     ac = FLEET.get((booking or {}).get("aircraft"), {})
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
+                    "departure_window": departure_window,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
                                  "mtow_lbs": ac.get("mtow_lbs"), "max_payload_lbs": ac.get("max_payload_lbs"),
                                  "ceiling_fl": ac.get("ceiling_fl") or CEILING_FL.get((booking or {}).get("aircraft"), 370),   # 1.4: max altitude estimate
@@ -5049,22 +5486,35 @@ def acars_app_hello():
 @app.post("/api/acars/app/start")
 @releases.serialized
 def acars_app_start():
-    booking = load_booking()
-    if not booking:
-        return jsonify({"error": "No flight is booked. Book one on the PAC website first."}), 400
     b = request.json or {}
-    if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
-        return jsonify({"error": "The booking has changed on the website. Reload the flight in the ACARS app."}), 409
     source = str(b.get("source") or "MSFS")[:20]
-    if signature_required(booking) and not releases.valid_signature(booking) and not (b.get("resume") is True and releases.started(booking)):
-        why = "Your release was amended when the SimBrief plan arrived, so it needs your signature again." if booking.get("release_amended") else \
-              "The captain signs the dispatch release before the flight starts."
-        return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
-                        "needs_signature": True}), 409
-    releases.mark_started(booking)
-    update_booking(booking)
+    pid = va.current_pilot_id()
     with closing(db()) as con, con:
-        acars_checkpoints.reopen(con, va.current_pilot_id(), booking["requested_at"])
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=?",(pid,)).fetchone()
+        if not row:
+            return jsonify(error="No flight is booked. Book one on the PAC website first."), 400
+        booking = BookingSnapshot(row)
+        if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
+            return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
+        if has_dated_departure(booking):
+            window = booked_departure_window(con, pid, booking, time.time())
+            if error := dated.departure_error(booking["mission"]["soc"], window):
+                return jsonify(error=error, departure_window=window), 409
+            if window["state"] == "in_progress" and not booking.get("soc_started_at"):
+                booking["soc_started_at"] = time.time()
+            booking["soc_session_demo"] = source.casefold() == "demo"
+        if signature_required(booking) and not releases.valid_signature(booking) and not (b.get("resume") is True and releases.started(booking)):
+            why = "Your release was amended when the SimBrief plan arrived, so it needs your signature again." if booking.get("release_amended") else \
+                  "The captain signs the dispatch release before the flight starts."
+            return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
+                            "needs_signature": True}), 409
+        releases.mark_started(booking)
+        booking["release_start"]["at"] = time.time()
+        booking.saved_data = persist_booking(con, booking, pid)
+        acars_checkpoints.reopen(con, pid, booking["requested_at"])
+    if "SI" in globals():
+        SI.notify(pid, "flight booked or changed")
     if not booking.get("hoppie_edno"):
         hoppie_auto_send(booking)        # the final loadsheet goes to the cockpit as the crew starts up (once: resuming
                                          # after a reconnect or site restart doesn't issue an identical new edition)
@@ -5189,6 +5639,12 @@ def acars_app_live():
     expected = body.get("requested_at")
     if expected is not None and (state.get("remote") or {}).get("requested_at") not in (None, expected):
         return jsonify({"error": "The booking changed. Reload the flight in the ACARS app."}), 409
+    booking = load_booking()
+    if has_dated_departure(booking):
+        if expected not in (None, booking["requested_at"]):
+            return jsonify(error="The booking changed. Reload the flight in the ACARS app."), 409
+        if error := verify_dated_telemetry(booking, st):
+            return jsonify(error=error), 409
     if not remote_active() and not readopt_remote(st, expected):
         return jsonify({"error": "No flight is registered from the ACARS app. Start tracking again."}), 409
     st.pop("booking", None)
@@ -5383,6 +5839,8 @@ def acars_app_complete():
         return jsonify({"error": f"The flight record could not be read: {e}"}), 400
     if not rec.last:
         return jsonify({"error": "The flight record is empty."}), 400
+    if error := verify_dated_telemetry(booking, rec.export()):
+        return jsonify(error=error), 409
     rec.allow_reposition = bool(settings().get("allow_ground_reposition", True))
     import auth
     record = b.get("record") or {}
@@ -5420,6 +5878,14 @@ def acars_app_checkpoint_save():
     checkpoint = {"requested_at": booking["requested_at"], "flight": booking["flight_number"], "phase": rec.get("phase"),
                   "saved_at": time.time(), "source": str(b.get("source") or "")[:20], "record": rec}
     with closing(db()) as con, con:
+        if has_dated_departure(booking):
+            con.execute("BEGIN IMMEDIATE")
+            row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
+                              (pid,booking["requested_at"])).fetchone()
+            if not row:
+                return jsonify(error="This flight record belongs to a different booking."), 409
+            if error := track_dated_operation(con, pid, BookingSnapshot(row), rec):
+                return jsonify(error=error), 409
         if not acars_checkpoints.save(con, pid, checkpoint):
             return jsonify({"error": "This flight's booking or tracking state changed. Start tracking again."}), 409
     return jsonify({"ok": True})
@@ -5611,11 +6077,13 @@ def file_pirep():
               "online": p.get("online"), "urgent": p.get("urgent"), "job": p.get("job"), "conflict": p.get("conflict"),
               "debrief": p.get("debrief"), "flight_configuration": p.get("flight_configuration"),
               "time_checks": p.get("time_checks"), "engine_review": p.get("engine_review"), "load_factors": p.get("load_factors"),
-              "heritage": p.get("heritage")}
+              "heritage": p.get("heritage"), "soc": booking["mission"].get("soc")}
     recovery_pilot = dispatch_pilot() if (booking.get("mission") or {}).get("volume_cap") else None
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
         booking = require_current_booking(con, pid_, booking, filing=True)
+        if error := track_dated_operation(con, pid_, booking, rec.export()):
+            return jsonify(error=error), 409
         if register_legacy_cargo:
             booking["dispatch"] = dispatch_data
             persist_booking(con, booking, pid_)
@@ -5743,7 +6211,7 @@ def file_pirep():
     if closed and s_.get("discord_webhook") and s_.get("discord_arrivals", True) and not p.get("demo"):
         discord_post.post(s_["discord_webhook"], discord_post.arrival_embed({**p, "arr": p.get("arr") or booking["mission"]["destination"]["icao"]},
                                                                             display_pilot_name(), pilot_settings().get("landing_headline")))
-    return jsonify({"id": pid, **p})
+    return jsonify({"id": pid, **p, "soc": booking["mission"].get("soc")})
 
 
 BOARD_STATUS = {"PREFLIGHT": "BOARDING", "PUSHBACK": "PUSHBACK", "TAXI_OUT": "TAXIING", "TAKEOFF": "DEPARTING",
@@ -6091,7 +6559,16 @@ def ops_board():
     # scheduled departures from this month's featured routes, at times that stay the same all day, to fill the board
     today = _dt.datetime.now(_dt.timezone.utc)
     featured = []
-    for rid in va.featured_routes():
+    with db() as con:
+        soc_active = dated.mode(con)["mode"] == "soc"
+        if soc_active:
+            for r in con.execute("""SELECT namespace,number,origin,destination,types,dep FROM soc_sector
+                                    WHERE state='planned' AND dep>? ORDER BY dep,id LIMIT 8""", (today.timestamp(),)):
+                types = json.loads(r["types"])
+                featured.append({"time": zt(r["dep"]), "flight": f"{r['namespace']}{r['number']}",
+                                 "from": r["origin"], "to": r["destination"], "type": FLEET.get(types[0], {}).get("icao", "") if types else "",
+                                 "tail": "", "pilot": "", "status": "SCHEDULED", "remark": "", "_sort": r["dep"]-today.timestamp()})
+    for rid in (() if soc_active else va.featured_routes()):
         r = ROUTES.get(rid)
         if not r:
             continue
@@ -6913,7 +7390,7 @@ if __name__ == "__main__":
     restore_flight_state()
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
-    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger), daemon=True).start()
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings), daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once

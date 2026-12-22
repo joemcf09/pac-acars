@@ -26,13 +26,15 @@ def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, off
             continue
         available = [f for f in frames if f["type"] in types and f["status"] == "Available"
                      and (not strict or f["location"] == r["origin"]["icao"])]
-        item = {"id": r["id"], "origin": r["origin"], "destination": r["destination"],
+        item = {"id": r["id"], "flight_number": (r.get("soc") or {}).get("number", r["id"]), "origin": r["origin"], "destination": r["destination"],
                 "minutes": r.get("target_block_min", 0), "distance": r.get("distance_nm", 0),
                 "types": types, "available": bool(available) or not strict,
                 "airframe": available[0]["reg"] if available else None,
                 "aircraft": available[0]["type"] if available else types[0]}
         if demand:
             item.update(payload_lbs=r["payload_lbs"], offer_id=demand["id"], operating_date=demand["operating_date"])
+        if sector := r.get("soc"):
+            item.update(departure=sector["dep"], departure_local=sector["dep_local"])
         by_origin[r["origin"]["icao"]].append(item)
     departures = sorted(by_origin[here], key=lambda r: (not r["available"], r["minutes"], r["id"]))
     home = []
@@ -55,24 +57,27 @@ def register(app, context):
         import company
         import training
         import va
+        import schedule_operations as dated
         who = auth.current()
         if not who:
             return jsonify({"error": "Please sign in."}), 401
         pid = who["id"]  # Identity always comes from the authenticated session.
         with closing(sqlite3.connect(context["DB_PATH"].resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
             con.row_factory = sqlite3.Row
-            car = va.career(pid, con)
+            ratings = va.type_ratings(pid, con)
+            car = va.career(pid, con, ratings=ratings)
             pilot = car["pilot"]
             here = pilot.get("location") or va.HOME_BASE
             hub = pilot.get("hub") or va.HOME_BASE
             frames = [dict(r) for r in con.execute("SELECT reg,type,location,status FROM airframes")]
             held = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
             booking = json.loads(held[0]) if held else None
-            rated = set(va.type_ratings(pid))
-            direct_types = set(va.rated_types(pid))
+            rated = set(ratings)
+            direct_types = set(va.rated_types(pid, ratings=ratings))
             filed = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND COALESCE(demo,0)=0", (pid,)).fetchone()[0]
             fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid, con))
             staff_playbook = company.playbook_for(con, pid)
+            soc_active = dated.mode(con)["mode"] == "soc"
         settings = context["settings"]()
         fleet = context["FLEET"]
         eligible = {t for t, f in fleet.items() if not f.get("retired")
@@ -80,8 +85,16 @@ def register(app, context):
                     and (not settings.get("require_type_ratings") or fleet_pass or va.rating_family(t) in rated)}
         commercial_routes = (r for r in context["ROUTES"].values() if not training.is_training_mission(r, va.CHECKRIDE_ID))
         demand_context = context["scheduled_context"](settings)
+        if soc_active:
+            from time import time
+            fleet = context["schedule_fleet"]()
+            with context["db"]() as con:
+                rows, _, _ = dated.browse(con, {"origin": here}, time(), eligible,
+                                           config=dated.policy(settings), bookable_only=True)
+            commercial_routes = [m for row in rows if (m := context["dated_mission"](row, fleet, demand_context=demand_context))]
+            demand_context = None
         departures, home, count = recommendations(commercial_routes, fleet, frames, here, hub, eligible,
-                                                  settings.get("enforce_airframes", True),
+                                                  soc_active or settings.get("enforce_airframes", True),
                                                   offer=lambda route: context["scheduled_offer"](route, demand_context))
         response = jsonify({"pilot": {"id": pid, "name": pilot.get("name", pid), "rank": car["rank"],
                                       "hours": car["hours"], "next": car["next"], "requirements": car["requirements"]},

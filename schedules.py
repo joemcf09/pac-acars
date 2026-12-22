@@ -12,10 +12,11 @@ from itertools import chain, groupby
 from uuid import uuid4
 
 import schedule_calendar as cal
+import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 HISTORY_LIMIT = 100
 PREVIEW_LIMIT = 100
 MAX_ROTATION_WARNINGS = 90 * cal.MAX_LEGS
@@ -37,6 +38,19 @@ def migrate(con):
         return
     if not con.execute("SELECT 1 FROM soc_schema WHERE version=1").fetchone():
         _migrate_v1(con)
+    if not con.execute("SELECT 1 FROM soc_schema WHERE version=2").fetchone():
+        _migrate_v2(con)
+    con.execute("""CREATE TABLE soc_cancellation(
+        id TEXT PRIMARY KEY, service TEXT NOT NULL, service_day TEXT NOT NULL, leg INTEGER NOT NULL,
+        rev INTEGER NOT NULL, flight TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,
+        dep INTEGER NOT NULL, arr INTEGER NOT NULL, cancelled_at INTEGER NOT NULL, reason TEXT NOT NULL,
+        source TEXT NOT NULL, pilot_id TEXT, aircraft TEXT, airframe TEXT) WITHOUT ROWID""")
+    con.execute("CREATE INDEX soc_cancellation_departure ON soc_cancellation(dep,id)")
+    con.execute("CREATE INDEX soc_cancellation_service ON soc_cancellation(service,dep DESC,id)")
+    con.execute("INSERT INTO soc_schema VALUES(3)")
+
+
+def _migrate_v2(con):
     con.execute("""CREATE TABLE soc_import_source(
         source_key TEXT NOT NULL, service TEXT NOT NULL REFERENCES soc_service(id),
         PRIMARY KEY(source_key,service)) WITHOUT ROWID""")
@@ -502,11 +516,12 @@ def _same_sector(a, b):
         "namespace", "number", "origin", "destination", "dep", "arr", "dep_local", "arr_local", "types", "state"))
 
 
-def _changes(existing, proposed, covered, now, commercial):
+def _changes(existing, proposed, covered, now, commercial, booked=()):
     old = {r["id"]: r for r in existing}
     new = {r["id"]: r for r in proposed if r["service_day"] <= covered or r["id"] in old}
     protected = {key for key, rows in groups(existing).items() if any(r["dep"] <= now for r in rows)}
     protected.update(key for key, rows in groups(proposed).items() if any(r["dep"] <= now for r in rows))
+    protected.update(booked)
     counts = dict(add=0, revise=0, withdraw=0, reinstate=0, unchanged=0, protected=0)
     mutations, sample, errors = [], [], []
     for key in sorted(old.keys() | new.keys()):
@@ -524,7 +539,9 @@ def _changes(existing, proposed, covered, now, commercial):
                 continue
             if len(errors) < PREVIEW_LIMIT:
                 errors.append(dict(date=after["service_day"], sector=after["leg"],
-                                   message="This occurrence already began. Choose a later effective date."))
+                                   message=("A booking protects this occurrence. Choose a later effective date."
+                                            if (after["service"], after["service_day"]) in booked else
+                                            "This occurrence already began. Choose a later effective date.")))
             continue
         if not before:
             kind = "add"
@@ -567,6 +584,10 @@ def publication(con, commands, action, effective, now, fleet, context):
     related = _candidate_ids(con, [t for t in proposed_terms if t]) - ids
     neighbours = _revisions(con, related)
     previous = _service_rows(con, ids, begin)
+    booked = {tuple(row) for row in con.execute("""SELECT DISTINCT s.service,s.service_day FROM soc_sector s
+        JOIN manual_pirep_booking_snapshots h ON h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=s.id
+        WHERE s.service IN (SELECT value FROM json_each(?)) AND s.service_day>=?""",
+                                                (encode(sorted(ids)), effective))}
     con.commit()
     if action != "retire":
         cal.check_projection_size([terms for terms in proposed_terms if terms], begin)
@@ -624,7 +645,7 @@ def publication(con, commands, action, effective, now, fleet, context):
     # A future dated sector follows its release's commercial association even if its times are unchanged.
     commercial = {(row["service"], row["rev"]): (row["terms"].get("customer", ""), row["terms"].get("contract_id", ""))
                   for row in chain.from_iterable([*current.values(), revisions.values()])}
-    counts, mutations, sample, protection = _changes(previous, projected, covered, now, commercial)
+    counts, mutations, sample, protection = _changes(previous, projected, covered, now, commercial, booked)
     affected = {(r["service"], r["service_day"]) for _, r in mutations}
     guard = min((r["dep"] for r in previous + projected
                  if (r["service"], r["service_day"]) in affected), default=None)
@@ -684,6 +705,9 @@ def commit_publication(con, plan, actor, now, reason, command):
     if plan["errors"]:
         raise cal.Conflict("Resolve the publication errors before applying the preview.")
     _recheck(con, plan, now)
+    affected = {(row["service"],row["service_day"]) for _,row in plan["mutations"]}
+    if any(dated.protected_day(con, service, day) for service,day in affected):
+        raise cal.Conflict("A booking now protects this occurrence. Run the preview again.")
     for service, version in plan["selected"].items():
         draft(con, service, version["version"])
     for service, revision in plan["revisions"].items():
@@ -783,11 +807,13 @@ def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
     return False
 
 
-def timetable_watcher(db, logger):
+def timetable_watcher(db, logger, maintain_bookings=None):
     global _maintenance_failed
     while True:
         try:
             complete = maintain_timetable(db, logger=logger)
+            if maintain_bookings:
+                complete = maintain_bookings() is not False and complete
         except (ValueError, sqlite3.Error):
             _maintenance_failed = True
             logger.exception("Scheduled timetable maintenance failed")
@@ -900,7 +926,9 @@ def service_detail(con, service, include_draft):
                         COALESCE(json_array_length(detail,'$.impacts'),0) AS affected
                         FROM soc_audit WHERE service=? ORDER BY id DESC LIMIT ?""", (service, HISTORY_LIMIT))]
     return dict(id=service, version=row["version"] if include_draft else None, draft=draft_terms,
-                revisions=revisions, history=events)
+                revisions=revisions, history=events, cancellations=[dict(r) for r in con.execute("""
+                    SELECT id,flight,dep,arr,origin,destination,rev,leg,cancelled_at,reason,source FROM soc_cancellation
+                    WHERE service=? ORDER BY dep DESC,id LIMIT ?""", (service,HISTORY_LIMIT))])
 
 
 def timetable(con, filters, now, limit=75, *, commercial=False):
@@ -936,10 +964,24 @@ def timetable(con, filters, now, limit=75, *, commercial=False):
                  json_extract(r.terms,'$.customer_ref') AS customer_ref,
                  json_extract(r.terms,'$.contract_id') AS contract_id""" if commercial else ""
     join = "JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev" if commercial else ""
-    rows = [_sector(row) for row in con.execute(f"""SELECT s.* {columns} FROM soc_sector s {join}
+    rows = [_sector(row) for row in con.execute(f"""SELECT s.*,c.cancelled_at,c.reason AS cancellation_reason,
+                        c.source AS cancellation_source,
+                        (SELECT p.review_status FROM pireps p WHERE p.mission_id='SOC:' || s.id AND COALESCE(p.demo,0)=0
+                         ORDER BY p.id DESC LIMIT 1) AS report_status,
+                        (SELECT CASE WHEN json_extract(b.data,'$.soc_started_at') IS NOT NULL THEN 'in progress'
+                            ELSE 'booked' END FROM bookings b WHERE
+                            CASE WHEN json_valid(b.data) THEN json_extract(b.data,'$.mission.soc.id') END=s.id) AS booking_status
+                        {columns} FROM soc_sector s {join}
+                        LEFT JOIN soc_cancellation c ON c.id=s.id
                         WHERE {' AND '.join(where)} ORDER BY s.dep {direction},s.id {direction} LIMIT ?""", args + [limit + 1])]
     for row in rows:
-        if row["state"] == "planned" and row["dep"] <= now:
+        if row["cancelled_at"] is not None:
+            row["state"] = "cancelled"
+        elif row["report_status"] in ("Accepted","Pending"):
+            row["state"] = "operated" if row["report_status"] == "Accepted" else "pending PIREP review"
+        elif row["booking_status"]:
+            row["state"] = row["booking_status"]
+        elif row["state"] == "planned" and row["dep"] <= now:
             row["state"] = "elapsed"
     cursor = None
     if len(rows) > limit:

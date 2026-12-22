@@ -1,0 +1,49 @@
+{
+  "soc_service": {
+    "id": "ea95922e7626418397d47584c0c7cc38",
+    "version": 2,
+    "draft": null,
+    "updated_at": 1797943200,
+    "updated_by": "PAC0001"
+  },
+  "soc_revision": {
+    "service": "ea95922e7626418397d47584c0c7cc38",
+    "rev": 1,
+    "effective": "2026-12-24",
+    "end_day": "2026-12-24",
+    "state": "published",
+    "terms": "{\"basis\":\"utc\",\"customer\":\"\",\"end\":\"2026-12-24\",\"exceptions\":[],\"legs\":[{\"block\":440,\"departure\":\"08:00\",\"destination\":\"PANC\",\"divisions\":[\"PAC Mainline\"],\"offset\":0,\"origin\":\"KCVG\",\"route\":\"\",\"turn\":0,\"types\":[\"B763F\"]}],\"name\":\"Acceptance freighter\",\"namespace\":\"PAC\",\"numbers\":{\"3\":103},\"start\":\"2026-12-24\",\"suspensions\":[]}",
+    "release": "{\"calendar\":\"b6083c99992e611750be4b770846467f9204e61b4def06fb7799c135ac8fed1f\",\"eligible\":[[\"B763F\"]],\"zones\":{\"KCVG\":\"America/New_York\",\"PANC\":\"America/Anchorage\"}}",
+    "actor": "PAC0001",
+    "at": 1797943200,
+    "reason": ""
+  },
+  "soc_revision_number": {
+    "namespace": "PAC",
+    "number": 103,
+    "service": "ea95922e7626418397d47584c0c7cc38",
+    "rev": 1
+  },
+  "soc_sector": {
+    "id": "ea95922e7626418397d47584c0c7cc38:2026-12-24:1",
+    "service": "ea95922e7626418397d47584c0c7cc38",
+    "service_day": "2026-12-24",
+    "leg": 1,
+    "rev": 1,
+    "namespace": "PAC",
+    "number": 103,
+    "origin": "KCVG",
+    "destination": "PANC",
+    "dep": 1798099200,
+    "arr": 1798125600,
+    "dep_local": "2026-12-24 03:00 EST -0500 [America/New_York]",
+    "arr_local": "2026-12-24 06:20 AKST -0900 [America/Anchorage]",
+    "types": "[\"B763F\"]",
+    "state": "planned"
+  },
+  "soc_generation": {
+    "id": 1,
+    "epoch": 1,
+    "covered_through": "2027-01-20"
+  }
+}

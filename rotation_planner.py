@@ -112,13 +112,30 @@ def completed_legs(plan, reports):
         if index == len(plan['legs']):
             break
         leg = plan['legs'][index]
-        if (r['mission_id'] == leg['id'] and r['dep'] == leg['origin'] and r['arr'] == leg['destination']
+        route = r['legacy_route'] if 'legacy_route' in r.keys() else None
+        if ((r['mission_id'] == leg['id'] or route == leg['id']) and r['dep'] == leg['origin'] and r['arr'] == leg['destination']
                 and r['aircraft'] == plan['aircraft']):
             index += 1
     return index
 
 
 def register(app, context):
+    import schedule_operations as dated
+
+    def route_graph(aircraft):
+        routes = context['ROUTES']
+        with closing(connection()) as con:
+            if dated.mode(con)["mode"] == "soc":
+                now, config = time.time(), dated.policy(context["settings"]())
+                linked = {row[0] for row in con.execute(f"""SELECT DISTINCT json_extract(r.terms,'$.legs[' || (s.leg-1) || '].route')
+                    FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev
+                    WHERE s.state='planned' AND s.dep>? AND s.dep<=? AND
+                      NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id) AND
+                      EXISTS (SELECT 1 FROM json_each(s.types) WHERE value=?)""",
+                    (now, config.booking_limit(now), aircraft))}
+                routes = {key: row for key,row in routes.items() if key in linked}
+        return route_edges(routes.values(), context['FLEET'], aircraft)
+
     def connection():
         c = sqlite3.connect(context['DB_PATH'], timeout=2)
         c.row_factory = sqlite3.Row
@@ -157,11 +174,19 @@ def register(app, context):
                 row = con.execute('SELECT * FROM pilot_rotation_plans WHERE pilot_id=?', (pid,)).fetchone()
                 saved = json.loads(row['data']) if row else None
                 if saved:
-                    reports = con.execute("""SELECT mission_id,dep,arr,aircraft FROM pireps
+                    reports = con.execute("""SELECT mission_id,dep,arr,aircraft,
+                        CASE WHEN json_valid(detail) THEN json_extract(detail,'$.soc.legacy_route') END AS legacy_route FROM pireps
                         WHERE pilot_id=? AND id>? AND demo=0 AND review_status='Accepted'
                         AND status!='Failed' ORDER BY id""", (pid, row['after_pirep'])).fetchall()
                     saved['completed'] = completed_legs(saved, reports)
                     saved['saved_at'] = row['saved_at']
+                    if dated.mode(con)["mode"] == "soc" and saved["completed"] < len(saved["legs"]):
+                        leg = saved["legs"][saved["completed"]]
+                        rows, _, _ = dated.browse(con, {"origin":leg["origin"], "destination":leg["destination"]},
+                                               time.time(), {saved["aircraft"]}, config=dated.policy(context["settings"]()),
+                                               bookable_only=True)
+                        saved["dated_next"] = next((dated.PREFIX + r["id"] for r in rows
+                            if json.loads(r["leg_terms"])["route"] == leg["id"]), None)
             return response({'saved': saved, 'location': d['location']['icao'], 'hub': d['hub']['icao'],
                              'eligible_types': d['eligible_types'], 'booking': bool(d['booking']),
                              'checkride_needed': d['checkride_needed']})
@@ -169,7 +194,7 @@ def register(app, context):
             b = request.get_json(silent=True)
             opt = options(b)
             validate(opt, d)
-            edges = route_edges(context['ROUTES'].values(), context['FLEET'], opt['aircraft'])
+            edges = route_graph(opt['aircraft'])
             ids = b.get('route_ids')
             if not isinstance(ids, list) or not 1 <= len(ids) <= 4 or any(not isinstance(i, str) or i not in edges for i in ids):
                 raise ValueError('Choose a valid itinerary of one to four scheduled legs.')
@@ -200,7 +225,7 @@ def register(app, context):
             opt = options(request.get_json(silent=True))
             d = snapshot()
             validate(opt, d)
-            edges = route_edges(context['ROUTES'].values(), context['FLEET'], opt['aircraft'])
+            edges = route_graph(opt['aircraft'])
             plans, limited = search(edges, d['location']['icao'], d['hub']['icao'], opt)
             with closing(connection()) as con:
                 available = con.execute("SELECT COUNT(*) FROM airframes WHERE type=? AND location=? AND status='Available'",

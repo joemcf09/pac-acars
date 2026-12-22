@@ -370,7 +370,7 @@ async function staffOpsExceptions(root) {
   try { data = await api('/api/staff/ops-exceptions'); }
   catch (err) { host.innerHTML = `<div class="notice err">${esc(err.message)}</div>`; return; }
   if (!host.isConnected) return;
-  const when = t => t ? new Date(t * 1000).toLocaleString() : '—';
+  const when = aviation.stamp;
   const pilotOptions = `<option value="">Choose a pilot…</option>${data.pilots.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.id)}</option>`).join('')}`;
   host.innerHTML = `<h2>Ops exception desk</h2><div class="notice"><b>OCC handoff:</b> Review the flight and affected freight, coordinate the aircraft restriction with Fleet, then record a hold, onward or recovery decision with a specific pilot instruction. For AOG aircraft, the write-up and recovery mission are created automatically; Fleet owns inspection and clearance. Your decision sends Crew Mail but does not move cargo or release the aircraft. Confirm actual delivery through the accepted PIREP and shipment records.</div>
     ${data.cases.length ? data.cases.map(c => {
@@ -421,7 +421,7 @@ async function staffFlightOps() {
   try { d = await api('/api/staff/flight-ops'); }
   catch (err) { host.innerHTML = `<div class="notice err">${esc(err.message)}</div>`; return; }
   const pilots = (S.staff?.roster || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.id)}</option>`).join('');
-  const when = t => t ? new Date(t * 1000).toLocaleString() : '—';
+  const when = aviation.stamp;
   host.innerHTML = `<h2>Flight intervention desk</h2><p class="muted">Inspect a pilot's booking and saved ACARS state. Ask the pilot to stop their desktop ACARS first. Clearing a draft keeps the booking; releasing it returns the aircraft and cargo to the board. Neither action files a PIREP.</p>
     ${d.flights.length ? `<div class="table-wrap"><table class="staff-table"><thead><tr><th>Pilot / flight</th><th>Booking</th><th>ACARS state</th><th>Action</th></tr></thead><tbody>${d.flights.map(f => `<tr><td><b>${esc(f.pilot)}</b><br><small>${esc(f.pilot_id)} · ${esc(f.flight || '—')}</small></td><td>${esc(f.dep || '—')} → ${esc(f.arr || '—')}<br><small>${esc(f.airframe || f.aircraft || '—')} · ${when(f.booked_at)}</small></td><td>${f.draft ? '<span class="tag amber">Unfiled draft</span> ' : ''}${f.remote ? '<span class="tag green">ACARS connected</span> ' : ''}${f.saved_state ? '<span class="tag">Saved state</span> ' : ''}${f.checkpoint ? `<span class="tag">Checkpoint ${esc(f.checkpoint.phase || 'saved')} · ${when(f.checkpoint.saved_at)}</span> ` : ''}${esc(f.phase || '')}</td><td><div class="row" style="flex-wrap:wrap;gap:5px"><button class="btn ghost small" data-intervene="clear_draft" data-pilot="${esc(f.pilot_id)}" data-key="${esc(f.booking_key)}">Clear draft</button><button class="btn ghost small danger" data-intervene="release_booking" data-pilot="${esc(f.pilot_id)}" data-key="${esc(f.booking_key)}">Release booking</button></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No active bookings.</p>'}
     <h3>Simulator and operations incidents</h3><p class="muted">Record the issue and evidence. A goodwill payment is a wallet adjustment; it does not add flight hours, deliver cargo, or move an aircraft.</p>
@@ -637,7 +637,7 @@ function staffReviews() {
   const list = S.staff.reviews;
   $("#staffBody").innerHTML = list.length ? list.map(r => `<div class="q-item ${statusCls(r.review_status)}">
     <div><b>${esc(r.flight_number)}</b> · ${esc(r.mission_title)} <span class="tag ${r.review_status === "Pending" ? "amber" : r.review_status === "Rejected" ? "" : "green"}">${r.review_status}</span>
-      <div class="meta">${new Date(r.filed_at * 1000).toISOString().substr(0, 16).replace("T", " ")}Z · ${esc(r.pilot || "")} · ${r.dep} – ${r.arr}${r.arr !== r.planned_arr ? ` (planned ${r.planned_arr})` : ""} · ${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}${r.airframe ? " " + esc(r.airframe) : ""}
+      <div class="meta">${aviation.stamp(r.filed_at)} · ${esc(r.pilot || "")} · ${r.dep} – ${r.arr}${r.arr !== r.planned_arr ? ` (planned ${r.planned_arr})` : ""} · ${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}${r.airframe ? " " + esc(r.airframe) : ""}
       · landing ${r.landing_rate ?? "–"} fpm / ${r.landing_g ?? "–"} G · score ${r.score == null ? "Unscored · Manual" : `${r.score} (${r.grade})`} · ${esc(r.status)} · ${fmt(r.points)} pts</div>
       ${r.flags.length ? `<div style="margin-top:6px">${r.flags.map(f => `<span class="tag amber" style="margin:0 6px 0 0">${esc(f)}</span>`).join("")}</div>` : ""}
       ${[["checkride", "Line checkride"], ["type_checkride", "Type checkride"]].filter(([k]) => r[k]).map(([k, l]) => r[k].passed
@@ -1210,6 +1210,7 @@ function staffSite() {
   loadMailBox();
   renderSiBox();
   renderBotBox();
+  renderScheduledMode();
   renderZoneBox();
   loadDiscordBox();
   renderGroupBox();
@@ -1642,7 +1643,7 @@ async function staffAutomatedOperations() {
     filters.page = list.page;
     records.innerHTML = `<div class="table-wrap"><table class="fin-table">
       <thead><tr><th>Completed (UTC)</th><th>Flight</th><th>Aircraft</th><th>Route</th><th>Requester</th><th>Block</th><th class="r">Company cost</th></tr></thead>
-      <tbody>${list.rows.map(r => `<tr><td>${new Date(r.completed_at * 1000).toISOString().slice(0, 16).replace("T", " ")}</td>
+      <tbody>${list.rows.map(r => `<tr><td>${aviation.stamp(r.completed_at)}</td>
         <td>${r.legs ? `<details><summary>${esc(r.operation_id)} · ${r.leg_count} legs</summary>
           ${r.legs.map(leg => `<div><button class="btn ghost small" data-af-id="${esc(leg.id)}" type="button">${esc(leg.flight_number)}</button>
           ${esc(leg.dep)} → ${esc(leg.arr)} · ${hm(leg.block_min)} · ${money(leg.cost)}</div>`).join("")}</details>`

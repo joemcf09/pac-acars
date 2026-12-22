@@ -1,4 +1,5 @@
 """Verify Staff dashboard navigation and rendered states in Chromium."""
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import shutil
@@ -48,8 +49,10 @@ def exercise(app, url):
         requests, errors = [], []
         page.on("request", lambda req: requests.append(req.url) if API in req.url else None)
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto("/#home")
-        page.locator("#consentOk").click()
+        with page.expect_response(lambda response: response.url.endswith("/api/bootstrap")) as startup:
+            page.goto("/#home")
+            page.locator("#consentOk").click()
+        assert startup.value.ok, startup.value.text()
         expect(page.locator('[data-view="home"]')).to_have_attribute("aria-current", "true")
         page.goto("/#staff")
         page.locator('[data-sg="Operations"]').click()
@@ -62,7 +65,9 @@ def exercise(app, url):
         expect(pane.get_by_role("table", name="Station overview")).to_contain_text("KCVG")
         expect(pane.get_by_role("region", name="Top cargo lanes")).to_be_visible()
         expect(pane.locator(".nmd-activity li")).to_have_count(30)
-        expect(pane.locator("time")).to_contain_text("UTC")
+        snapshot = pane.locator("time")
+        stamp = datetime.fromisoformat(snapshot.get_attribute("datetime").replace("Z", "+00:00")).astimezone(timezone.utc)
+        expect(snapshot).to_have_text(f"{stamp.day} {stamp:%b %Y %H%M}Z")
         assert len(requests) == 1 and requests[0].endswith("?days=30"), requests
 
         notice = page.locator("#payNotice").get_by_role("button", name="Dismiss")

@@ -483,6 +483,12 @@ async function loadBids() {
   let st = {}, hello = {}, statusAvailable = false;
   try { [st, hello] = await Promise.all([api("/api/acars/status"), api("/api/acars/app/hello")]); statusAvailable = true; } catch (e) { /* explicitly show unavailable status */ }
   if (!current() || S.booking?.requested_at !== b.requested_at) return;
+  if (statusAvailable && !hello.booking && b.mission.soc) {
+    S.booking = null;
+    paintBid();
+    toast("This dated booking is no longer held. Review Schedule Network for another departure.");
+    return loadBids();
+  }
   if (st.booking?.requested_at === b.requested_at && st.booking?.flight_number === b.flight_number) { b.signed=st.booking.signed; b.release_amended=st.booking.release_amended; }
   S.status = st; paintBid();
   const m = b.mission, cp = hello.checkpoint, ac = S.fleet[b.aircraft] || {};
@@ -502,6 +508,7 @@ async function loadBids() {
         <div><span>Distance</span><b>${fmt(m.distance_nm || gcNm(m.origin, m.destination))} nm</b><small>${m.target_block_min ? `about ${Math.floor(m.target_block_min / 60)}h ${String(m.target_block_min % 60).padStart(2, "0")}m` : ""}</small></div>
         <div><span>Booked</span><b>${b.requested_at ? new Date(b.requested_at * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short" }) : "–"}</b><small>${b.ofp ? "SimBrief OFP attached" : S.ofpWatch ? "Watching SimBrief for the plan" : "No OFP yet"}</small></div>
       </div>
+      ${bookedDepartureDetails(m.soc, hello.departure_window)}
       ${flowHTML(b, st, cp)}
       ${status[0] === "booked" ? "" : `<div class="bid-status"><i></i>${status[1]}</div>`}
       ${!b.ofp && !st.complete && !st.tracking ? bookedPlanPanel(b) : ""}
