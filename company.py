@@ -288,12 +288,14 @@ def register(app, g):
 
     @app.post("/api/staff/roles")
     def roles_change():
-        token = request.headers.get("X-Role-CSRF")
-        if not auth.same_origin_json(app, session_token=token is not None):
+        if not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
             return jsonify(error="Use a same-origin JSON request."), 403
+        token = request.headers.get("X-Role-CSRF")
         # Authenticated requests without a pilot session use the existing bearer API.
         if (session.get("pid") or token is not None) and not valid_role_csrf(token):
             return jsonify(error="Refresh Staff Roles and try again."), 403
+        if not auth.same_origin(app, session_token=token is not None):
+            return jsonify(error="Use a same-origin JSON request."), 403
         b = request.get_json(silent=True)
         try:
             with closing(g["db"]()) as con, con:

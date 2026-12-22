@@ -117,9 +117,7 @@ def session_pilot(con):
     return pilot
 
 
-def same_origin_json(app, *, session_token=False):
-    if not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
-        return False
+def same_origin(app, *, session_token=False):
     origin = request.headers.get("Origin")
     original = request.environ.get("werkzeug.proxy_fix.orig", {})
     authority = get_current_url({**request.environ, **original}, host_only=True).rstrip("/")

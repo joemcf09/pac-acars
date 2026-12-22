@@ -372,7 +372,8 @@ def register(app, db, settings, context):
             valid = len(token) <= 400 and scope()[1] and signer().loads(token, max_age=3600) == scope()
         except BadData:
             valid = False
-        if not valid or not auth.same_origin_json(app, session_token=True):
+        if (not valid or not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+                or not auth.same_origin(app, session_token=True)):
             raise Denied("Refresh ACMI Contracts and submit from your Staff session.")
         if request.content_length is None or request.content_length > 600_000:
             raise ValueError("The ACMI command exceeds the request size limit.")
