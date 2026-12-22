@@ -385,7 +385,12 @@ def register(app, db, context):
             if kind == "routes":
                 require(con, CREATE)
                 return jsonify(planning.route_catalogue(con, context, request.args))
-            return jsonify(planning.catalogue(context, store.zone_map(con), request.args))
+            result = planning.catalogue(context, store.zone_map(con), request.args,
+                                        overrides=store.zone_map(con, overrides_only=True) if kind == "airports" else ())
+            if kind == "estimate":
+                require(con)
+                return jsonify(estimate=planning.block_estimate(context, request.args, result["routes"]))
+            return jsonify(result)
 
     @bp.post("/editor-check")
     def editor_check():

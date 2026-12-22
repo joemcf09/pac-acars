@@ -27,7 +27,12 @@ async function staffSchedules(host = $("#staffBody")) {
   const selection = status => [...selected.values()].filter(row => !status || row.state === status);
   const commandRows = rows => rows.map(({id, version}) => ({id, version}));
   const applicable = value => value.filter(row => row.version !== null);
-  const length = mins => `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`;
+  const length = mins => [Math.floor(mins / 60), mins % 60].map(part=>String(part).padStart(2,"0")).join(":");
+  const blockMinutes = value => {
+    const parts = /^(\d{2}):([0-5]\d)$/.exec(value);
+    const minutes = parts ? Number(parts[1]) * 60 + Number(parts[2]) : 0;
+    return minutes >= 1 && minutes <= 1440 ? minutes : "";
+  };
   const statusName = row => row.state === "draft" && row.terms.legs.some(leg => !leg.departure) ? "Timing needed"
     : row.state === "draft" && !Object.keys(row.terms.numbers).length ? "Number needed"
       : row.state === "draft" ? "Ready for review" : row.state;
@@ -257,12 +262,15 @@ async function staffSchedules(host = $("#staffBody")) {
     return [...groups].map(([value, days]) => `${terms.namespace}${value} · ${days.length === 7 ? "Daily" : days.join(" ")}`).join(" / ") || "Unnumbered";
   }
 
-  function sectorTable(rows, includeService = false) {
-    return table(["Flight", "Sector", "Departure UTC", "Arrival UTC", "Origin and destination local", "Status"],
+  function sectorTable(rows, includeService = false, inspect = false) {
+    return table(["Flight", "Sector", "Departure UTC", "Arrival UTC", "Block", "Origin and destination local", "Status", ...(inspect?[""]:[])],
       rows.map(row => [
         esc(number(row)), esc(route(row)) + (includeService ? `<br><small>${esc(row.service_day)} · Sector ${row.leg}</small>` : ""),
-        esc(utc(row.dep)), esc(utc(row.arr)), `${esc(row.dep_local || "Origin local unavailable")}<br>${esc(row.arr_local || "Destination local unavailable")}`,
-        esc(row.state || "projected")
+        esc(utc(row.dep)), esc(utc(row.arr)),length((row.arr-row.dep)/60),
+        `${esc(row.dep_local || "Origin local unavailable")}<br>${esc(row.arr_local || "Destination local unavailable")}`,
+        esc(row.state || "projected"),
+        ...(inspect ? [`<button type="button" class="btn ghost small" data-sector-id="${esc(row.id)}"
+          aria-label="${esc(`Details for ${number(row)}, ${row.service_day}, sector ${row.leg}`)}">Details</button>`] : [])
       ]));
   }
 
@@ -317,10 +325,7 @@ async function staffSchedules(host = $("#staffBody")) {
       </div>
       <p role="status" class="muted">${coverage(data.coverage)} ${data.sectors.length} sectors shown.</p>
       ${maintenance(data.maintenance)}
-      ${data.sectors.length ? sectorTable(data.sectors, true) : "<p>No dated sectors match the current filters.</p>"}
-      ${data.sectors.length ? `<div class="row soc-toolbar"><label>Inspect dated sector<select data-soc-sector-select>
-        ${data.sectors.map((row, index) => `<option value="${index}">${esc(number(row) + " · " + route(row) + " · " + utc(row.dep))}</option>`).join("")}
-        </select></label>${btn("sector-detail", "Sector details")}</div>` : ""}
+      ${data.sectors.length ? sectorTable(data.sectors, true, true) : "<p>No dated sectors match the current filters.</p>"}
       ${data.next ? btn("more", "Next page") : ""}${timeQuery.after ? btn("first", "First page") : ""}`;
     wireTimes();
     submit(panel.querySelector("[data-soc-times]"), filters => { timeQuery = filters; return view("timetable"); });
@@ -329,24 +334,36 @@ async function staffSchedules(host = $("#staffBody")) {
     clickAction(panel, "all-services", () => { delete timeQuery.service; delete timeQuery.after; return view("timetable"); });
     clickAction(panel, "more", () => { timeQuery.after = data.next; return view("timetable"); });
     clickAction(panel, "first", () => { delete timeQuery.after; return view("timetable"); });
-    clickAction(panel, "sector-detail", () => {
-      const row = data.sectors[Number(panel.querySelector("[data-soc-sector-select]").value)];
-      const dlg = dialog("Dated sector");
+    const sectors = new Map(data.sectors.map(row=>[row.id,row]));
+    for (const button of panel.querySelectorAll("[data-sector-id]")) click(button,()=>{
+      const row = sectors.get(button.dataset.sectorId);
+      const dlg = dialog("Dated sector",button);
       dlg.querySelector(".soc-dialog-body").innerHTML = `${sectorTable([row], true)}
-        <p><b>Instance ID</b> ${esc(row.id)}</p><p><b>Revision</b> ${row.rev}</p><p><b>Eligible types</b> ${esc(row.types.join(", "))}</p>`;
+        <p><b>Instance ID</b> ${esc(row.id)}</p><p><b>Revision</b> ${row.rev}</p>
+        <p><b>Block time</b> ${length((row.arr-row.dep)/60)}</p><p><b>Eligible types</b> ${esc(row.types.join(", "))}</p>`;
     });
   }
 
-  function dialog(title) {
+  function dialog(title, returnTo = null) {
+    const scroll = returnTo ? [window.scrollX,window.scrollY] : null;
+    const table = returnTo?.closest(".soc-table");
+    const tableScroll = table?.scrollLeft;
     const node = document.createElement("section");
     node.className = "soc-workpanel";
     node.setAttribute("aria-label", title);
     node.innerHTML = `<div class="soc-workhead"><h2 tabindex="-1">${esc(title)}</h2>${btn("close", "Close")}</div><div class="soc-dialog-body"></div>`;
-    node.close = () => { node.remove(); nav.querySelector('[aria-current="page"]')?.focus(); };
+    node.close = () => {
+      node.remove();
+      (returnTo?.isConnected ? returnTo : nav.querySelector('[aria-current="page"]'))?.focus({preventScroll:!!scroll});
+      if (scroll && returnTo.isConnected) {
+        window.scrollTo({left:scroll[0],top:scroll[1],behavior:"instant"});
+        if (table) table.scrollLeft=tableScroll;
+      }
+    };
     dock.replaceChildren(node);
     clickAction(node, "close", node.close);
     node.querySelector("h2").focus({preventScroll:true});
-    if (innerWidth < 1050) node.scrollIntoView({block:"start"});
+    if (returnTo || innerWidth < 1050) node.scrollIntoView({block:"start"});
     return node;
   }
 
@@ -434,8 +451,9 @@ async function staffSchedules(host = $("#staffBody")) {
     body.innerHTML = `<p>${esc(dateLabel(terms))} · ${terms.basis === "utc" ? "UTC entry" : "Airport-local entry"}</p>
         ${terms.customer || terms.contract_id ? `<p>${esc([terms.customer && "Customer " + terms.customer,
           terms.contract_id && "Contract " + terms.contract_id].filter(Boolean).join(" · "))}</p>` : ""}
-        ${table(["Sector", "Departure", "Block minutes", "Types and divisions", "Legacy route"], terms.legs.map(leg => [
-          esc(route(leg)), esc(leg.departure + " · day " + leg.offset), leg.block, esc([...leg.types, ...leg.divisions].join(", ")), esc(leg.route || "Standalone")
+        ${table(["Sector", "Departure", "Block time", "Types and divisions", "Legacy route"], terms.legs.map(leg => [
+          esc(route(leg)), esc(leg.departure + " · day " + leg.offset), leg.block ? length(leg.block) : "—",
+          esc([...leg.types, ...leg.divisions].join(", ")), esc(leg.route || "Standalone")
         ]))}
         <div class="row soc-toolbar">
           ${can("edit") ? btn("edit", item.draft ? "Edit draft" : "Create revision draft") : ""}
@@ -458,7 +476,7 @@ async function staffSchedules(host = $("#staffBody")) {
     clickAction(body, "discard", () => discardRows([{...item, name:terms.name, release_state:latest?.state}]));
     clickAction(body, "validate", async () => {
       const result = await write("/validate", {selection, effective: date, action: "publish"});
-      if (dlg.isConnected && active()) body.querySelector("[data-soc-validation]").innerHTML = previewResult(result);
+      if (dlg.isConnected && active()) previewResult(body.querySelector("[data-soc-validation]"),result);
     });
     for (const mode of ["publish", "retire", "restore"]) {
       clickAction(body, mode, () => publication(selection, mode, terms.start));
@@ -501,15 +519,69 @@ async function staffSchedules(host = $("#staffBody")) {
     });
   }
 
-  function wireLegacy(group, changed, adopt = true) {
+  const sectorEligibility = group => ({types:checked(group,"types"), divisions:checked(group,"divisions")});
+  function blockControls(leg) {
+    return `<div class="soc-block-controls">
+      ${field("Block time (HH:MM)","block","text",leg.blockText ?? (leg.block ? length(leg.block) : ""),
+        'required maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00" placeholder="02:36" title="Enter a duration from 00:01 to 24:00"')}
+      <label class="soc-compact-check"><input type="checkbox" name="estimateBlock" ${leg.autoBlock ? "checked" : ""}>
+        Use estimated block time</label>
+      <small data-block-estimate aria-live="polite"></small>
+    </div>`;
+  }
+
+  function departureControls(leg, first, basis) {
+    return `<div class="soc-departure-controls">
+      ${first ? `<label class="soc-compact-check"><input type="checkbox" name="utc" ${basis==="utc" ? "checked" : ""}>
+        Use UTC times <small>(all sectors)</small></label>` : ""}
+      ${field("Departure time","departure","time",leg.departure,"required").replace("<label>Departure time",
+        '<label><span data-clock-label>Departure time</span>')}
+    </div>`;
+  }
+
+  function wireLegacy(group, changed, eligibility = () => sectorEligibility(group)) {
     const origin = group.querySelector('[name="origin"]');
     const dest = group.querySelector('[name="destination"]');
     const chosen = group.querySelector('[name="route"]');
     const notes = group.querySelector("[data-soc-route-note]");
-    let request = 0;
+    const block = group.querySelector('[name="block"]');
+    const automatic = group.querySelector('[name="estimateBlock"]');
+    const status = group.querySelector("[data-block-estimate]");
+    const airports = () => [origin,dest].map(input=>input.value.trim().toUpperCase());
+    let request = 0, estimateVersion = 0, estimateTimer;
+    function estimate(waitingForRoute = false) {
+      const pending = ++estimateVersion;
+      clearTimeout(estimateTimer);
+      if (automatic.checked) {
+        block.value = "";
+        block.setCustomValidity("");
+      }
+      const [origin,destination] = airports();
+      const ready = origin.length===4 && destination.length===4;
+      status.textContent = ready ? "Calculating estimate…" : "Choose two airports to estimate.";
+      if (!ready || waitingForRoute) return;
+      const {types,divisions} = eligibility();
+      const params = new URLSearchParams({kind:"estimate",origin,destination,route:chosen.value});
+      for (const type of types) params.append("types",type);
+      for (const division of divisions) params.append("divisions",division);
+      estimateTimer = setTimeout(async()=>{
+        try {
+          const result = await api(root+"/catalogue?"+params);
+          if (pending!==estimateVersion || !group.isConnected || !active()) return;
+          const estimate = result.estimate;
+          status.textContent = estimate ? `${length(estimate.minutes)} estimated · ${estimate.source}` : "Estimate unavailable. Enter a block time.";
+          if (estimate && automatic.checked) {
+            block.value = length(estimate.minutes);
+            changed();
+          }
+        } catch {
+          if (pending===estimateVersion && group.isConnected && active()) status.textContent="Estimate unavailable. Enter a block time.";
+        }
+      },120);
+    }
     const refresh = async (useDefault, notify = true) => {
       const version = ++request;
-      const pair = [origin.value.trim().toUpperCase(), dest.value.trim().toUpperCase()];
+      const pair = airports();
       if (pair.some(code => code.length !== 4)) return;
       try {
         const result = await api(queries("/catalogue", {origin:pair[0], destination:pair[1]}));
@@ -517,45 +589,58 @@ async function staffSchedules(host = $("#staffBody")) {
         const legacy = result.routes[0];
         group.dataset.zone = result.zones[pair[0]] || "";
         const label=group.querySelector("[data-clock-label]");
-        if (label) label.textContent="Departure time · "+(group.closest("form").elements.basis.value==="utc"
+        if (label) label.textContent="Departure time · "+(group.closest("form").elements.utc.checked
           ?"UTC":group.dataset.zone || "airport local");
         if (chosen) {
           const previous = chosen.value;
           chosen.replaceChildren(new Option("Standalone", ""), ...(legacy ? [new Option(
-            `${legacy.id} · ${legacy.origin}–${legacy.destination} · ${length(legacy.minutes)} est.`, legacy.id)] : []));
-          chosen.value = legacy && (previous === legacy.id || (useDefault && adopt)) ? legacy.id : "";
+            `${legacy.id} · ${legacy.origin}–${legacy.destination}${legacy.minutes ? " · " + length(legacy.minutes) + " est." : ""}`, legacy.id)] : []));
+          chosen.value = legacy && (previous === legacy.id || useDefault) ? legacy.id : "";
         }
         notes.innerHTML = `<span>${esc(pair.map(icao => `${icao} · ${result.zones[icao] || "Local time zone unresolved"}`).join(" / "))}</span>
-          ${legacy?.minutes ? btn("estimate", `Use ${length(legacy.minutes)} block estimate`) : ""}
           ${grants("policy.manage") ? pair.filter(icao=>!result.zones[icao]).map(icao=>
             `<button type="button" class="btn ghost" data-clock-airport="${esc(icao)}">Set ${esc(icao)} clock</button>`).join("") : ""}`;
-        const block = group.querySelector('[name="block"]');
-        if (useDefault && (!block.value || block.value === block.dataset.routeEstimate)) {
-          block.value = legacy?.minutes || "";
-          block.dataset.routeEstimate = block.value;
-        }
         for (const button of notes.querySelectorAll("[data-clock-airport]")) click(button,()=>airportClock(button.dataset.clockAirport,refresh));
-        const estimate = notes.querySelector('[data-soc-action="estimate"]');
-        click(estimate, () => {
-          group.querySelector('[name="block"]').value = legacy.minutes;
-          block.dataset.routeEstimate = block.value;
-          changed();
-        });
+        estimate();
         if (notify) changed();
-      } catch (error) { if (group.isConnected && active()) notes.textContent = error.message; }
+      } catch (error) {
+        if (request===version && group.isConnected && active()) {
+          notes.textContent=error.message;
+          status.textContent="Estimate unavailable. Enter a block time.";
+        }
+      }
     };
-    for (const input of [origin, dest]) wireAirport(input, () => {
-      if (chosen) chosen.replaceChildren(new Option("Standalone", ""));
-      changed();
-      return refresh(true);
+    for (const input of [origin,dest]) {
+      input.addEventListener("input",()=>{
+        request++;
+        group.dataset.zone="";
+        chosen.replaceChildren(new Option("Standalone",""));
+        notes.replaceChildren();
+        estimate(true);
+      });
+      wireAirport(input,()=>{
+        estimate(true);
+        changed();
+        return refresh(true);
+      });
+    }
+    chosen.onchange=()=>{estimate(); changed();};
+    automatic.onchange=()=>{estimate(); changed();};
+    block.oninput=()=>{
+      automatic.checked=false;
+      block.setCustomValidity(block.value && !blockMinutes(block.value) ? "Enter a block time from 00:01 to 24:00 as HH:MM." : "");
+    };
+    group.addEventListener("change",event=>{
+      if (["types","divisions"].includes(event.target.name)) estimate();
     });
-    if (chosen) chosen.onchange = changed;
+    estimate(true);
     refresh(false, false);
+    return estimate;
   }
 
   function blankLeg() {
     return {origin: "", destination: "", route: "", departure: "", offset: 0,
-            block: "", turn: 0, types: [], divisions: []};
+            block: "", autoBlock:true, turn: 0, types: [], divisions: []};
   }
 
   function airportClock(airport, reload) {
@@ -685,9 +770,9 @@ async function staffSchedules(host = $("#staffBody")) {
       ${airportControl("Origin ICAO", "origin", leg.origin, frozen)}
       ${airportControl("Destination ICAO", "destination", leg.destination, frozen)}
       ${select("Legacy route", "route", [["", "Standalone"], ...(leg.route ? [[leg.route, leg.route]] : [])], leg.route)}
-      ${field("Departure time", "departure", "time", leg.departure, "required").replace("<label>Departure time", '<label><span data-clock-label>Departure time</span>')}
+      ${departureControls(leg,i===0,doc.basis)}
       ${field("Day offset from first sector", "offset", "number", leg.offset, i ? 'min="-2" max="7"' : "readonly")}
-      ${field("Block minutes", "block", "number", leg.block, 'required min="1" max="1440"')}
+      ${blockControls(leg)}
       ${field("Minimum ground time before sector", "turn", "number", leg.turn, 'min="0" max="1440"')}
       </div>${aircraftChoices(leg)}
       <p class="soc-inline-info" data-soc-route-note></p>
@@ -701,7 +786,8 @@ async function staffSchedules(host = $("#staffBody")) {
       const legs = [...form.querySelectorAll("[data-soc-leg]")].map(node => {
         const value = k => node.querySelector(`[name="${k}"]`).value;
         return {origin: value("origin"), destination: value("destination"), route: value("route"), departure: value("departure"),
-                offset: value("offset"), block: value("block"), turn: value("turn"), types: checked(node,"types"), divisions: checked(node,"divisions")};
+                offset: value("offset"), block: blockMinutes(value("block")), turn: value("turn"),
+                ...sectorEligibility(node)};
       });
       const exceptions = new Map();
       for (const row of form.querySelectorAll("[data-soc-exception]")) {
@@ -742,7 +828,6 @@ async function staffSchedules(host = $("#staffBody")) {
           ${field("Service name", "name", "text", doc.name, 'required maxlength="90"')}
           ${field("Operating namespace", "namespace", "text", doc.namespace, 'required maxlength="8"')}
           ${validityFields(doc)}
-          ${select("Departure clock basis", "basis", [["local", "Airport-local"], ["utc", "UTC"]], doc.basis)}
         </div>
         ${commercialFields(doc)}
         <fieldset><legend>Operating pattern</legend>
@@ -793,6 +878,10 @@ async function staffSchedules(host = $("#staffBody")) {
       refreshBlocks(form);
       const storeInputs = () => {
         Object.assign(doc, read(form));
+        [...form.querySelectorAll("[data-soc-leg]")].forEach((node,index)=>{
+          doc.legs[index].blockText=node.querySelector('[name="block"]').value;
+          doc.legs[index].autoBlock=node.querySelector('[name="estimateBlock"]').checked;
+        });
         doc._days = weekdays.flatMap((_,i) => form.elements["operate"+i].checked ? [i] : []);
         doc._common = form.elements.commonNumber.value;
       };
@@ -826,7 +915,7 @@ async function staffSchedules(host = $("#staffBody")) {
       const updateClocks = result => {
         const nodes = [...form.querySelectorAll("[data-soc-leg]")];
         for (const [i,node] of nodes.entries()) {
-          const mins = Number(node.querySelector('[name="block"]').value);
+          const mins = blockMinutes(node.querySelector('[name="block"]').value);
           const sample = result?.sample?.find(r => r.leg === i+1);
           const zone = node.dataset.zone;
           node.querySelector("[data-clock-label]").textContent = "Departure time · " +
@@ -848,13 +937,13 @@ async function staffSchedules(host = $("#staffBody")) {
         if (!brief) clearTimeout(timer);
         const version = ++adviceVersion;
         if (brief && (!terms.name || !Object.keys(terms.numbers).length ||
-            terms.legs.some(l => !l.origin || !l.destination || !l.departure || !(l.types.length || l.divisions.length)))) return;
+            terms.legs.some(l => !l.origin || !l.destination || !l.departure || !l.block || !(l.types.length || l.divisions.length)))) return;
         try {
           const result = item?.draft && savedForm === JSON.stringify(terms) && !brief
             ? await write("/validate", {selection:commandRows([item]), effective: terms.start > date ? terms.start : date, action:"publish"})
             : await write("/editor-check", {terms, brief, service:item?.id || ""});
           if (version !== adviceVersion || !form.isConnected || !active()) return;
-          if (result.counts) feedback.innerHTML = previewResult(result);
+          if (result.counts) previewResult(feedback,result);
           else {
             updateClocks(result);
             if (!brief || result.errors.length) feedback.innerHTML = `${!brief ? `<p role="status">${result.total} projected sectors</p>` : ""}${groupIssues(result.errors,"error")}${groupIssues(result.warnings,"notice")}`;
@@ -890,9 +979,9 @@ async function staffSchedules(host = $("#staffBody")) {
       });
       form.elements.customer_ref.addEventListener("change",changed);
       form.elements.validity.addEventListener("change",changed);
-      form.elements.basis.onchange=()=>{
-        const target=form.elements.basis.value;
-        form.elements.basis.value=doc.basis;
+      form.elements.utc.onchange=()=>{
+        const target=form.elements.utc.checked?"utc":"local";
+        form.elements.utc.checked=doc.basis==="utc";
         if (target===doc.basis) return;
         const terms=read(form);
         const first=terms.start || date;
@@ -1077,15 +1166,14 @@ async function staffSchedules(host = $("#staffBody")) {
       ${airportControl("Destination ICAO","destination","",label==="back")}
       ${select("Legacy route","route",[["","Standalone"]])}
       ${field("Flight number","number","number","","min=1 max=999999")}
-      ${field("Departure time","departure","time","","required").replace("<label>Departure time",'<label><span data-clock-label>Departure time</span>')}
-      ${field("Block minutes","block","number","","required min=1 max=1440")}
+      ${departureControls({departure:""},label==="out","local")}
+      ${blockControls({autoBlock:true})}
       </div>${aircraftChoices({types:[],divisions:[]})}<p class="soc-inline-info" data-soc-route-note></p></fieldset>`;
     body.innerHTML = `<form>
       <div class="soc-fields">
         ${field("Service pair name","name","text","","required maxlength=70")}
         ${field("Operating namespace","namespace","text","PAC","required maxlength=8")}
         ${validityFields({start:afterDays(date,1)})}
-        ${select("Departure clock basis","basis",[["local","Airport-local"],["utc","UTC"]],"local")}
       </div>
       ${commercialFields()}${patternField([0,1,2,3,4,5,6])}${side("out")}${side("back")}
       <div class="soc-fields">
@@ -1105,7 +1193,7 @@ async function staffSchedules(host = $("#staffBody")) {
     const back = form.querySelector('[data-pair-side="back"]');
     const get = (box,key) => box.querySelector(`[name="${key}"]`);
     const requestId = browserUUID();
-    let basis = form.elements.basis.value;
+    let basis = "local";
     let version = 0;
     const changed = () => {
       version++; output.replaceChildren(); hint.replaceChildren(); refreshBlocks(form);
@@ -1115,8 +1203,16 @@ async function staffSchedules(host = $("#staffBody")) {
     wireValidity(form); wireCustomer(form); refreshBlocks(form);
     form.elements.customer_ref.addEventListener("change",changed);
     const operating = wirePattern(form,changed);
+    function pairEligibility(box) {
+      const own = sectorEligibility(box);
+      return box===back && !own.types.length && !own.divisions.length ? sectorEligibility(out) : own;
+    }
     wireLegacy(out,changed);
-    wireLegacy(back,changed);
+    const estimateReturn = wireLegacy(back,changed,()=>pairEligibility(back));
+    out.addEventListener("change",event=>{
+      const own=sectorEligibility(back);
+      if (["types","divisions"].includes(event.target.name) && !own.types.length && !own.divisions.length) estimateReturn();
+    });
     wireAircraft(out); wireAircraft(back);
     for (const [key, reverse] of [["origin","destination"],["destination","origin"]]) {
       get(out,key).addEventListener("change",()=>{
@@ -1128,22 +1224,19 @@ async function staffSchedules(host = $("#staffBody")) {
     const build = (box,isReturn,placeholder=false) => {
       const params = rowData(form);
       const shift = isReturn ? Number(params.offset) : 0;
-      const own = checked(box,"types"), ownDivisions = checked(box,"divisions");
-      const shared = isReturn && !own.length && !ownDivisions.length;
-      const types = shared ? checked(out,"types") : own;
-      const divisions = shared ? checked(out,"divisions") : ownDivisions;
       const start=afterDays(params.start,shift);
       return {name:`${params.name || "Proposed service"} · ${isReturn ? "Return" : "Outbound"}`,
         namespace:params.namespace,...commercialTerms(params), validity:params.validity,
         basis,start,end:params.validity==="seasonal" ? afterDays(params.end,shift) : params.validity==="once" ? start : "",
         numbers:Object.fromEntries(operating().map(day=>[((day+shift)%7+7)%7,get(box,"number").value || (placeholder ? 1 : "")])),
         legs:[{origin:get(box,"origin").value,destination:get(box,"destination").value,route:get(box,"route").value,
-          departure:get(box,"departure").value,offset:0,block:get(box,"block").value,turn:0,types,divisions}]};
+          departure:get(box,"departure").value,offset:0,block:blockMinutes(get(box,"block").value),turn:0,
+          ...pairEligibility(box)}]};
     };
-    form.elements.basis.onchange=()=>{
-      const target=form.elements.basis.value;
-      form.elements.basis.value=basis;
-      if (![out,back].some(box=>get(box,"departure").value)) { basis=target; form.elements.basis.value=target; changed(); return; }
+    form.elements.utc.onchange=()=>{
+      const target=form.elements.utc.checked?"utc":"local";
+      form.elements.utc.checked=basis==="utc";
+      if (![out,back].some(box=>get(box,"departure").value)) { basis=target; form.elements.utc.checked=target==="utc"; changed(); return; }
       confirmAction("Change departure clock basis", `<p>Convert preserves each departure instant on the reference date. Reinterpret keeps the entered clock times.</p>
         ${select("Change method","method",[["reinterpret","Keep entered clock times"],["convert","Convert the reference-date instants"]],"convert")}
         ${field("Reference service date","reference","date",form.elements.start.value,"required")}`, "Apply clock basis", async fields=>{
@@ -1159,7 +1252,7 @@ async function staffSchedules(host = $("#staffBody")) {
               for (let i=0;i<7;i++) form.elements["pattern"+i].checked=days.includes((i-result.shift+7)%7);
             }
           }
-          basis=target; form.elements.basis.value=target; changed();
+          basis=target; form.elements.utc.checked=target==="utc"; changed();
         });
     };
     changed();
@@ -1292,19 +1385,57 @@ async function staffSchedules(host = $("#staffBody")) {
     }));
   }
 
-  function previewResult(result) {
+  function datePages(target, rows, dateKey, render) {
+    const groups = new Map();
+    for (const row of rows) {
+      const day = dateKey(row);
+      if (!groups.has(day)) groups.set(day,[]);
+      groups.get(day).push(row);
+    }
+    const dates = [...groups.keys()].sort();
+    const size = 7;
+    let page = 0;
+    target.innerHTML = `<div class="row soc-toolbar">
+      ${btn("results-prev","Previous dates")}${btn("results-next","Next dates")}<span aria-live="polite"></span>
+      </div><div data-date-results></div>`;
+    const previous=target.querySelector('[data-soc-action="results-prev"]');
+    const next=target.querySelector('[data-soc-action="results-next"]');
+    const label=target.querySelector("[aria-live]");
+    const result=target.querySelector("[data-date-results]");
+    function draw() {
+      const slice=dates.slice(page*size,(page+1)*size);
+      previous.disabled=page===0;
+      next.disabled=(page+1)*size>=dates.length;
+      previous.hidden=next.hidden=dates.length<=size;
+      label.textContent=`${slice[0]}${slice.length>1?" – "+slice.at(-1):""} · ${page*size+1}–${page*size+slice.length} of ${dates.length} dates`;
+      render(result,slice.flatMap(day=>groups.get(day)),slice);
+    }
+    previous.onclick=()=>{page--;draw(); if (previous.disabled) next.focus({preventScroll:true});};
+    next.onclick=()=>{page++;draw(); if (next.disabled) previous.focus({preventScroll:true});};
+    draw();
+  }
+
+  function previewResult(target, result) {
     const changes = result.counts;
-    return `<p role="status">${result.total} projected sectors · ${changes.add} additions · ${changes.revise} revisions ·
+    const changeCount=changes.add+changes.revise+changes.withdraw+changes.reinstate;
+    target.innerHTML = `<p role="status">${result.total} projected sectors · ${changes.add} additions · ${changes.revise} revisions ·
       ${changes.withdraw} withdrawals · ${changes.reinstate} reinstatements · ${changes.protected} protected changes.</p>
       ${result.errors.length ? "<h3>Blocking issues</h3>" : ""}${groupIssues(result.errors, "error")}
       ${result.warnings.length ? "<h3>Advisories</h3>" : ""}${groupIssues(result.warnings, "notice")}
-      ${result.sample.length ? `<h3>Changes within timetable coverage</h3>${table(["Change", "Flight and sector", "Previous departure", "Proposed UTC", "Airport-local times"], result.sample.map(row => [
+      ${result.sample.length ? `<h3>Changes within timetable coverage</h3>${result.sample.length<changeCount
+        ? `<p class="muted">Preview shows ${result.sample.length} of ${changeCount} changes.</p>` : ""}<div data-date-changes></div>` : ""}
+      ${result.projected.length ? `<h3>Projected dated sectors</h3>${result.projected.length<result.total
+        ? `<p class="muted">Preview shows ${result.projected.length} of ${result.total} sectors.</p>` : ""}<div data-date-projection></div>` : ""}`;
+    if (result.sample.length) datePages(target.querySelector("[data-date-changes]"),result.sample,row=>row.after.service_day,(node,rows)=>{
+      node.innerHTML=table(["Change", "Flight and sector", "Previous departure", "Proposed UTC", "Airport-local times"],rows.map(row=>[
         esc(row.action), esc(number(row.after) + " · " + route(row.after)) + `<small>${esc(row.after.service.slice(0,8))}</small>`,
         row.before ? esc(utc(row.before.dep)) : "—",
         row.after.state === "withdrawn" ? "Withdrawn" : esc(utc(row.after.dep)+" → "+utc(row.after.arr)),
         esc([row.after.dep_local,row.after.arr_local].filter(Boolean).join(" → ")||"Unavailable")
-      ]))}` : ""}
-      ${result.projected.length ? `<h3>Projected dated sectors</h3>${sectorTable(result.projected.map(row => ({...row, state: "projected"})), true)}` : ""}`;
+      ]));
+    });
+    if (result.projected.length) datePages(target.querySelector("[data-date-projection]"),result.projected,row=>row.service_day,
+      (node,rows)=>{node.innerHTML=sectorTable(rows.map(row=>({...row,state:"projected"})),true);});
   }
 
   function publication(selection, action, start = date, inline = null, auto = false) {
@@ -1322,8 +1453,9 @@ async function staffSchedules(host = $("#staffBody")) {
       const cmd = {selection, action, ...fields};
       const result = await write(action === "retire" ? "/withdrawal-preview" : "/publication-preview", cmd);
       if (!dlg.isConnected || !active() || JSON.stringify(fields) !== JSON.stringify(rowData(form))) return;
-      preview.innerHTML = previewResult(result) + (result.token ? btn("commit",
-        action === "retire" ? "Withdraw future service" : action === "restore" ? "Reinstate service" : "Publish timetable", "primary") : "");
+      previewResult(preview,result);
+      if (result.token) preview.insertAdjacentHTML("beforeend",btn("commit",
+        action === "retire" ? "Withdraw future service" : action === "restore" ? "Reinstate service" : "Publish timetable", "primary"));
       if (action === "publish" && result.earliest && result.earliest !== fields.effective) {
         preview.insertAdjacentHTML("afterbegin", `<p>First eligible future service date: ${esc(result.earliest)} ${btn("use-effective","Use date")}</p>`);
         clickAction(preview,"use-effective",()=>{form.elements.effective.value=result.earliest;form.requestSubmit();});
@@ -1364,22 +1496,42 @@ async function staffSchedules(host = $("#staffBody")) {
     return rotationEditor(null,seed,rows.some(row=>row.state==="draft"));
   }
 
-  function rotationReport(result) {
-    const metrics=result.metrics;
-    const sample=result.sectors.filter(r=>r.rotation_date===result.sectors[0]?.rotation_date);
+  function rotationTimeline(sample) {
     const start=Math.min(...sample.map(r=>r.dep));
     const span=Math.max(...sample.map(r=>r.arr))-start;
-    const summary = table(["Operating dates","Sectors","Block","Ground","Elapsed","Planned utilization"], [[
-      result.days,metrics.sectors,length(metrics.block),length(metrics.ground),length(metrics.elapsed),metrics.utilization==null?"—":metrics.utilization+"%"]]);
-    return summary+groupIssues(result.warnings,"notice")+(sample.length?`<h3>Timeline · ${esc(sample[0].rotation_date)}</h3>
+    return `<h3>Timeline · ${esc(sample[0].rotation_date)}</h3>
       <p class="muted">Flight blocks and ground gaps on the UTC timeline.</p>
       ${sample.map((row,i)=>`<div class="soc-rotation-line">
         <span>${esc(number(row)+" · "+route(row))}</span>
         <div class="soc-rotation-track" aria-label="${esc(utc(row.dep)+" through "+utc(row.arr))}">
           <span class="soc-rotation-block" style="--left:${100*(row.dep-start)/span}%;--width:${100*(row.arr-row.dep)/span}%"></span>
-        </div><small>${esc(utc(row.dep)+" → "+utc(row.arr))}${i?esc(" · "+row.ground+" min ground"+(row.ground<0?" · overlaps prior flight":"")+(row.dep-sample[i-1].arr>=6*3600?" · long/overnight gap":"")):""}</small></div>`).join("")}
-      ${table(["Date","Sector","Departure UTC","Arrival UTC","Ground before sector"],result.sectors.map(row=>[
-        esc(row.rotation_date),esc(route(row)),esc(utc(row.dep)),esc(utc(row.arr)),row.ground==null?"—":row.ground+" min"]))}`:"");
+        </div><small>${esc(utc(row.dep)+" → "+utc(row.arr))}${row.ground!=null?esc(" · "+row.ground+" min ground"+
+          (row.ground<0?" · overlaps prior flight":"")+(i && row.dep-sample[i-1].arr>=6*3600?" · long/overnight gap":"")):""}</small></div>`).join("")}`;
+  }
+
+  function rotationReport(target,result) {
+    const metrics=result.metrics;
+    target.innerHTML = table(["Complete operating dates","Sectors","Block","Ground","Elapsed","Block hours / day"], [[
+      result.days+" of "+metrics.operating_days,metrics.sectors,length(metrics.block),length(metrics.ground),length(metrics.elapsed),
+      metrics.block_hours_per_day ?? "—"]])+
+      `<p class="muted">${metrics.calendar_days} calendar days · ${esc(metrics.from_utc)} through ${esc(metrics.through_utc)} UTC.
+        ${!result.sectors.length ? "No projected sectors." : result.days<metrics.operating_days ? "Totals use available sectors. Some operating dates are incomplete." : ""}</p>`+
+      groupIssues(result.warnings,"notice")+
+      (result.warning_count>result.warnings.length ?
+        `<p class="soc-issue notice">Showing ${result.warnings.length} of ${result.warning_count} advisories. Narrow the plan dates to review the rest.</p>` : "")+
+      (result.sectors.length ? "<div data-rotation-dates></div>" : "");
+    if (!result.sectors.length) return;
+    datePages(target.querySelector("[data-rotation-dates]"),result.sectors,row=>row.rotation_date,(node,rows,dates)=>{
+      node.innerHTML = select("Timeline date","timeline",dates.map(day=>[day,day]),dates[0])+
+        "<div data-rotation-timeline></div>"+table(["Date","Sector","Departure UTC","Arrival UTC","Block","Ground before sector"],rows.map(row=>[
+          esc(row.rotation_date),esc(number(row)+" · "+route(row)),esc(utc(row.dep)),esc(utc(row.arr)),length((row.arr-row.dep)/60),
+          row.ground==null?"—":row.ground+" min"]));
+      const day=node.querySelector('[name="timeline"]');
+      const timeline=node.querySelector("[data-rotation-timeline]");
+      const draw=()=>{timeline.innerHTML=rotationTimeline(rows.filter(row=>row.rotation_date===day.value));};
+      day.onchange=draw;
+      draw();
+    });
   }
 
   async function rotationEditor(item, seeded = null, pending = false) {
@@ -1469,7 +1621,7 @@ async function staffSchedules(host = $("#staffBody")) {
       clickAction(form, "rot-preview", async () => {
         const result = await write("/rotation", payload("preview"));
         if (!form.isConnected || !active()) return;
-        form.querySelector("[data-soc-rotation-result]").innerHTML = rotationReport(result);
+        rotationReport(form.querySelector("[data-soc-rotation-result]"),result);
       });
       const save = async action => {
         await write("/rotation", payload(action));
@@ -1574,12 +1726,16 @@ async function staffSchedules(host = $("#staffBody")) {
       <h3>Airport clock overrides</h3>
       <p class="muted">Airport clocks resolve from the offline catalogue. Add or correct a mapping when needed. Published timestamps retain their recorded clocks.</p>
       <form class="soc-fields" data-soc-zone>
-        ${field("Airport ICAO", "airport", "text", "", 'required maxlength="4"')}
-        ${field("IANA time zone", "zone", "search", "", 'required list="soc-policy-clock-zones" placeholder="Europe/Rome"')}
+        ${airportControl("Airport", "airport", "")}
+        ${field("IANA time zone", "zone", "search", "", 'required readonly list="soc-policy-clock-zones" placeholder="Choose an airport"')}
         <datalist id="soc-policy-clock-zones"></datalist>
-        <button class="btn ghost" type="submit">Save airport clock</button>
+        <p data-clock-source aria-live="polite"></p>
+        <div class="row soc-toolbar">
+          ${btn("correct-zone","Correct zone")}${btn("clear-zone","Clear")}
+          <button class="btn ghost" type="submit" disabled>Save override</button>
+        </div>
       </form>
-      <details><summary>${Object.keys(workspace.zones).length} stored airport mappings</summary>
+      <details><summary>${Object.keys(workspace.zones).length} stored overrides</summary>
         ${table(["Airport", "IANA time zone"], Object.entries(workspace.zones).sort().map(([a, z]) => [esc(a), esc(z)]))}
       </details>
       <h3>Flight-number blocks</h3>
@@ -1607,8 +1763,51 @@ async function staffSchedules(host = $("#staffBody")) {
     };
     const blockForm = panel.querySelector("[data-soc-range]");
     submit(blockForm, fields => save("range", {...fields, reserved: fields.reserved === "reserved"}));
-    submit(panel.querySelector("[data-soc-zone]"), fields => save("zone", fields));
-    wireZoneSearch(panel.querySelector("[data-soc-zone]"));
+    const clockForm = panel.querySelector("[data-soc-zone]");
+    const {airport,zone}=clockForm.elements;
+    const source=clockForm.querySelector("[data-clock-source]");
+    const correct=clockForm.querySelector('[data-soc-action="correct-zone"]');
+    const saveZone=clockForm.querySelector('[type="submit"]');
+    let selectedAirport=null, lookupVersion=0;
+    function clearZone() {
+      lookupVersion++;
+      selectedAirport=null;
+      zone.value="";
+      zone.readOnly=true;
+      correct.disabled=saveZone.disabled=true;
+      source.textContent="";
+    }
+    airport.addEventListener("input",clearZone);
+    clearZone();
+    wireAirport(airport,async()=>{
+      clearZone();
+      const query=airport.value;
+      if (!query) return;
+      const pending=lookupVersion;
+      source.textContent="Looking up airport…";
+      try {
+        const {airports}=await api(queries("/catalogue",{kind:"airports",q:query}));
+        if (pending!==lookupVersion || !current()) return;
+        selectedAirport=airports.find(row=>row.icao===query) ||
+          airports.find(row=>[row.iata,row.name].some(value=>value?.toUpperCase()===query));
+        if (!selectedAirport) { source.textContent="Select an airport from the search results."; return; }
+        airport.value=selectedAirport.icao;
+        zone.value=selectedAirport.zone || "";
+        source.textContent=selectedAirport.zone ? (selectedAirport.override ? "Stored override" : "Offline airport catalogue") : "Airport clock unresolved.";
+        correct.disabled=false;
+      } catch (error) { if (pending===lookupVersion && current()) source.textContent=error.message; }
+    });
+    clickAction(clockForm,"correct-zone",()=>{zone.readOnly=false; zone.focus();});
+    clickAction(clockForm,"clear-zone",()=>{airport.value=""; clearZone(); airport.focus();});
+    zone.addEventListener("input",()=>{
+      saveZone.disabled=!selectedAirport || zone.readOnly || !zone.value.trim() || zone.value.trim()===selectedAirport.zone;
+    });
+    submit(clockForm,fields=>{
+      if (selectedAirport && !zone.readOnly && fields.zone.trim() && fields.zone.trim()!==selectedAirport.zone) {
+        return save("zone",{airport:selectedAirport.icao,zone:fields.zone});
+      }
+    });
+    wireZoneSearch(clockForm);
     clickAction(blockForm, "clear", () => blockForm.reset());
     panel.querySelectorAll("[data-soc-block]").forEach(button => click(button, () => {
       const block = blocks.find(row => row.id === Number(button.dataset.socBlock));

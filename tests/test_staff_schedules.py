@@ -196,6 +196,11 @@ def exercise(app, folder):
                     legs=[dict(service=first["id"], leg=1), dict(service=first["id"], leg=2, turn=60)])
         view = post(planner, "/rotation", {"action": "preview", "terms": rota})
         assert view["sectors"][1]["ground"] == 45 and "45 ground minutes" in view["warnings"][0]
+        assert view["metrics"]["calendar_days"] == 6 and view["metrics"]["block_hours_per_day"] == 0.42
+        overnight = dict(rota, end="2027-01-04", legs=[rota["legs"][0], dict(rota["legs"][1],offset=4)])
+        stats = post(planner,"/rotation",{"action":"preview","terms":overnight})["metrics"]
+        assert stats["through_utc"]=="2027-01-09" and stats["calendar_days"]==6, stats
+        assert stats["block_hours_per_day"]==round(2.5/6,2)
         post(planner, "/rotation", {"action": "save", "terms": rota})
         assert "asset" not in json_ok(observer.get(URL + "/rotations"))["rotations"][0]["terms"]
 
@@ -510,6 +515,14 @@ def exercise(app, folder):
 
     initial = materialized(choice["id"])
     assert len(initial)==30 and max(initial)=="2027-01-30"
+    weekly = dict(name="Seven-day window", start="2027-01-04", end="2027-01-10", aircraft="B738F",
+                  legs=[dict(service=choice["id"],leg=1),dict(service=choice["id"],leg=1,offset=1)])
+    for days, completed in ((list(range(7)),7),(list(range(6)),6),([0],1)):
+        report = post(staff,"/rotation",dict(action="preview",terms=dict(weekly,weekdays=days)))
+        stats = report["metrics"]
+        span = 8 if completed==7 else 7
+        assert report["days"]==completed and stats["calendar_days"]==span
+        assert stats["block_hours_per_day"]==round(5*completed/span,2)
     assert store.maintain_timetable(app.db, lambda:at(1))
     assert materialized(choice["id"])==initial  # The newly covered Jan 31 is explicitly skipped.
     with ThreadPoolExecutor(2) as workers:

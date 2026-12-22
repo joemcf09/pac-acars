@@ -997,12 +997,14 @@ def rotation_preview(con, terms, rid=None):
             for r in _project(service, revs, start - 2 * cal.DAY, finish + 7 * cal.DAY, cache)}
     tail = con.execute("SELECT reg,type,location,status FROM airframes WHERE asset_id=?", (terms["asset"],)).fetchone() if terms["asset"] else None
     warnings = set()
-    examples = []
+    dated_sectors = []
     spans = []
-    block_seconds = ground_seconds = elapsed_seconds = sectors = complete = 0
+    block_seconds = ground_seconds = elapsed_seconds = complete = operating = 0
+    first_day, last_day = start, finish
     for date_value in cal.dates(start, finish):
         if date_value.weekday() not in terms["weekdays"]:
             continue
+        operating += 1
         key = date_value.isoformat()
         previous, first, common_types = None, None, None
         actual = []
@@ -1030,12 +1032,12 @@ def rotation_preview(con, terms, rid=None):
                     warnings.add(f"{tail['reg']} is currently {tail['status']} at {tail['location']}. Verify positioning and availability.")
             previous = row
             actual.append(row)
-            if len(examples) < PREVIEW_LIMIT:
-                examples.append(dict(row, ground=ground, rotation_date=key))
+            dated_sectors.append(dict(row, ground=ground, rotation_date=key))
+            first_day = min(first_day, today(row["dep"]))
+            last_day = max(last_day, today(row["arr"]))
         if common_types == set():
             warnings.add(f"{key}: No common aircraft type across the selected sectors.")
         if actual:
-            sectors += len(actual)
             block_seconds += sum(row["arr"] - row["dep"] for row in actual)
             ground_seconds += sum(max(0, b["dep"] - a["arr"]) for a, b in zip(actual, actual[1:]))
             elapsed_seconds += max(row["arr"] for row in actual) - min(row["dep"] for row in actual)
@@ -1052,9 +1054,12 @@ def rotation_preview(con, terms, rid=None):
             for dep, arr, key in spans:
                 if any(dep < b and a < arr for a, b in other_rows):
                     warnings.add(f"{key}: Preferred tail overlaps the rotation {saved['name']}.")
-    return dict(sectors=examples, warnings=sorted(warnings)[:MAX_ROTATION_WARNINGS], days=complete,
-                metrics=dict(sectors=sectors, block=block_seconds//60, ground=ground_seconds//60, elapsed=elapsed_seconds//60,
-                             utilization=round(100*block_seconds/elapsed_seconds,1) if 0 < block_seconds <= elapsed_seconds else None))
+    calendar_days = (last_day - first_day).days + 1
+    return dict(sectors=dated_sectors, warnings=sorted(warnings)[:MAX_ROTATION_WARNINGS], warning_count=len(warnings), days=complete,
+                metrics=dict(sectors=len(dated_sectors), block=block_seconds//60, ground=ground_seconds//60,
+                             elapsed=elapsed_seconds//60, operating_days=operating, calendar_days=calendar_days,
+                             from_utc=first_day.isoformat(), through_utc=last_day.isoformat(),
+                             block_hours_per_day=round(block_seconds/3600/calendar_days, 2) if dated_sectors else None))
 
 
 def rotation_releases(con, services):

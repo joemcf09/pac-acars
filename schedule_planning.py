@@ -5,6 +5,7 @@ from itertools import islice
 
 import schedule_calendar as cal
 import schedules as store
+from economics import planned_block
 from charter_customers import CUSTOMERS
 
 
@@ -63,21 +64,21 @@ def legacy_export(con, context, aircraft, first, departure=""):
         yield route_id, terms
 
 
-def catalogue(context, zones, args):
+def catalogue(context, zones, args, *, overrides=()):
     query = cal.text(args.get("q", ""), 60, "Search").casefold()
     page = cal.bounded(args.get("page", 1), 1, 100, "Page")
     dep, arr = (args.get(key, "").upper() for key in ("origin", "destination"))
     if args.get("kind") == "airports":
         def matches(a):
-            fields = [a.get(k) or "" for k in ("icao", "iata", "name", "city")]
-            key = str(fields[0]).casefold()
-            return (0 if query == key else 1 if key.startswith(query) else 2, key)
+            code, iata, name = [(a.get(key) or "").casefold() for key in ("icao","iata","name")]
+            return (0 if query==code else 1 if query in (iata,name) else 2 if code.startswith(query) else 3, code)
         if len(query) < 2:
             return dict(airports=[])
         results = [a for a in context["airports"].values() if any(query in str(a.get(k) or "").casefold()
                                                                for k in ("icao", "iata", "name", "city"))]
         return dict(airports=[dict(icao=a["icao"], iata=a.get("iata"), name=a["name"], city=a.get("city"),
-                                   zone=zones.get(a["icao"])) for a in sorted(results, key=matches)[:18]])
+                                   zone=zones.get(a["icao"]), override=a["icao"] in overrides)
+                              for a in sorted(results, key=matches)[:18]])
     if dep and arr:
         key = context["directions"].get((dep, arr))
         return dict(routes=[route_option(context["routes"][key])] if key else [],
@@ -88,6 +89,28 @@ def catalogue(context, zones, args):
     routes = list(islice((route_option(row) for row in context["routes"].values() if matches_route(row)),
                          (page - 1) * 25, page * 25 + 1))
     return dict(routes=routes[:25], page=page, more=len(routes) > 25)
+
+
+def block_estimate(context, args, routes):
+    origin, destination = (args.get(key, "").strip().upper() for key in ("origin", "destination"))
+    airports = context["airports"]
+    if origin not in airports or destination not in airports or origin == destination:
+        return None
+    types, divisions = [cal.entries(args.getlist(key), 0, limit, key) for key, limit in (("types", 25), ("divisions", 12))]
+    legacy = next((route for route in routes if route["id"] == args.get("route")), None)
+    if not (types or divisions):
+        return dict(minutes=legacy["minutes"], source="Legacy route") if legacy and legacy["minutes"] else None
+    fleet = context["fleet"]()
+    if set(types) - fleet.keys() or set(divisions) - context["divisions"]:
+        return None
+    leg = dict(origin=origin, destination=destination, types=types, divisions=divisions, block=1440)
+    try:
+        (eligible,), _ = cal.suitable_types(dict(legs=[leg]), airports, fleet, context["distance"])
+    except ValueError:
+        return None
+    distance = context["distance"](*[airports[airport][coord] for airport in (origin, destination) for coord in ("lat", "lon")])
+    minutes = round(max(planned_block(fleet[code], distance) for code in eligible))
+    return dict(minutes=minutes, source="Aircraft performance") if 1 <= minutes <= 1440 else None
 
 
 def clock_details(zones, body):
