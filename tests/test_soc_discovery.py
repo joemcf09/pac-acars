@@ -15,7 +15,7 @@ from test_staff_schedules import json_ok
 
 ROOT = Path(__file__).resolve().parents[1]
 NETWORK = "/api/scheduled-network"
-CLOCK = datetime(2026, 12, 22, 12, 40, tzinfo=timezone.utc).timestamp()
+CLOCK = datetime(2026, 12, 23, 8, tzinfo=timezone.utc).timestamp()
 
 
 def seed_soc01(path):
@@ -50,6 +50,7 @@ def exercise(app, saved):
 
     clock = Mock(wraps=time)
     clock.time.return_value = CLOCK
+    assert app.schedules.maintain_timetable(app.db,clock.time)
     with patch.object(app, "time", clock):
         assert switch(staff,"soc")["mode"] == "soc"
         query = "?origin=KCVG&number=PAC103&date=2026-12-24"

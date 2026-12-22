@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 from threading import Thread
@@ -22,6 +23,7 @@ def exercise(app, url):
                       enforce_pilot_location=True, enforce_airframes=True)
     midnight = datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
     yesterday = midnight.date()-timedelta(days=1)
+    tomorrow = midnight.date()+timedelta(days=1)
     operational = midnight+timedelta(hours=1)
     clock = Mock(wraps=time)
     clock.time.return_value = (midnight-timedelta(hours=12)).timestamp()
@@ -29,6 +31,8 @@ def exercise(app, url):
         con.execute("UPDATE pilots SET checkride='Waived',location='KCVG' WHERE id='PAC0001'")
         con.execute("""UPDATE airframes SET location='KCVG',status='Available'
                        WHERE reg=(SELECT reg FROM airframes WHERE type='B763F' LIMIT 1)""")
+        tail = con.execute("SELECT reg FROM airframes WHERE type='B738F' LIMIT 1").fetchone()[0]
+        con.execute("UPDATE airframes SET location='KCVG',status='Available' WHERE reg=?",(tail,))
         live = dict(app.ROUTES["PAC1022"], id="SOC-UX-DYNAMIC", title="Through cargo dynamic fixture",
                     category="Express", live=True, expires=(midnight+timedelta(days=2)).timestamp())
         con.execute("""INSERT INTO live_missions(id,data,scenario_key,created,expires,status)
@@ -40,6 +44,12 @@ def exercise(app, url):
             legs=[dict(origin="KCVG",destination="KCLT",departure="23:55",block=90,types=["B763F"])])
         draft = json_ok(staff.post(URL+"/drafts",json=dict(terms=one_time),headers=headers),201)
         payload = dict(selection=[draft],effective=yesterday.isoformat())
+        preview = json_ok(staff.post(URL+"/publication-preview",json=payload,headers=headers))
+        json_ok(staff.post(URL+"/publish",json=dict(payload,token=preview["token"]),headers=headers))
+        early = dict(one_time,name="Early freighter",start=tomorrow.isoformat(),numbers={str(tomorrow.weekday()):1704},
+                     legs=[dict(origin="KCVG",destination="KCLT",departure="03:00",block=90,types=["B738F"])])
+        draft = json_ok(staff.post(URL+"/drafts",json=dict(terms=early),headers=headers),201)
+        payload = dict(selection=[draft],effective=tomorrow.isoformat())
         preview = json_ok(staff.post(URL+"/publication-preview",json=payload,headers=headers))
         json_ok(staff.post(URL+"/publish",json=dict(payload,token=preview["token"]),headers=headers))
     clock.time.return_value = operational.timestamp()
@@ -67,6 +77,20 @@ def exercise(app, url):
         page.goto("/#staff")
         page.locator("#consentOk").click()
         tab("Settings").click()
+        policy = page.locator("[data-soc-policy]")
+        advance = policy.get_by_label("Advance booking window (hours)")
+        expect(advance).to_have_value("24")
+        expect(policy.get_by_label("Early departure allowance (hours)")).to_have_value("12")
+        expect(policy.get_by_label("Late departure allowance (hours)")).to_have_value("12")
+        expect(policy.get_by_role("checkbox",name="Expire at the next departure of the same service and sector")).to_be_checked()
+        advance.fill("48")
+        policy.get_by_role("button",name="Save scheduling policy").click()
+        expect(policy.get_by_role("status")).to_have_text("Scheduling policy saved.")
+        expect(advance).to_have_value("48")
+        policy.get_by_role("button",name="Restore defaults").click()
+        expect(advance).to_have_value("24")
+        policy.evaluate("form => form.previousElementSibling.previousElementSibling.scrollIntoView({block:'start'})")
+        picture("departure-policy")
         activate = page.get_by_role("button",name="Activate dated booking")
         expect(activate).to_be_enabled()
         page.once("dialog",lambda dialog: dialog.accept())
@@ -211,9 +235,34 @@ def exercise(app, url):
         page.get_by_role("button",name="Back to flights").click()
         expect(page.get_by_label("Flights per page")).to_have_value("9")
         expect(page.get_by_role("radio",name="Today",exact=True)).to_be_checked()
+        page.evaluate("clearPlanningDraft()")
+        page.set_viewport_size({"width":1366,"height":950})
+        early_time = operational+timedelta(hours=17)
+        clock.time.return_value = early_time.timestamp()
+        page.clock.set_system_time(early_time)
+        with page.expect_response(lambda r:"operational=1" in r.url and "/api/scheduled-network?" in r.url) as opened:
+            page.goto("/?flight=early#missions")
+        flight = next(m for m in opened.value.json()["flights"] if m["soc"]["number"]=="SOC1704")
+        early_card = page.locator("#manifest [data-id]",has_text="SOC1704").first
+        expect(early_card).to_contain_text("Available early")
+        early_card.scroll_into_view_if_needed()
+        picture("early-departure")
+        booked = ctx.request.post("/api/booking",data=dict(mission_id=flight["id"],soc_revision=flight["soc"]["rev"],
+            aircraft="B738F",airframe=tail))
+        assert booked.ok, booked.text()
+        page.goto("/?flight=booked#bids")
+        details = page.get_by_label("Scheduled departure eligibility")
+        expect(details).to_contain_text("Available early")
+        expect(details).to_contain_text("Booking expires if unstarted")
+        details.scroll_into_view_if_needed()
+        picture("booked-departure-window")
+        released = ctx.request.delete("/api/booking",data={"requested_at":booked.json()["requested_at"]})
+        assert released.ok, released.text()
+        page.goto("/?flight=cleared#missions")
+        tab("Schedule Network").click()
         clock.time.return_value = (operational+timedelta(days=1)).timestamp()
         with page.expect_response(lambda r:"range=today" in r.url and "/api/scheduled-network?" in r.url) as rollover:
-            page.clock.fast_forward(24*60*60*1000)
+            page.clock.fast_forward(7*60*60*1000)
         assert rollover.value.json()["start"] == (midnight.date()+timedelta(days=1)).isoformat()
 
         page.set_viewport_size({"width":1366,"height":950})
@@ -223,6 +272,16 @@ def exercise(app, url):
         page.get_by_role("button",name="New schedule",exact=True).click()
         expect(page.get_by_label("Block time (HH:MM)")).to_be_visible()
         picture("staff-schedule-editor")
+        clock.time.return_value = (operational+timedelta(days=1,hours=15)).timestamp()
+        page.clock.fast_forward(15*60*60*1000)
+        app.maintain_dated_bookings()
+        page.get_by_role("button",name="Timetable",exact=True).click()
+        form = page.locator("[data-soc-times]")
+        form.get_by_label("From (UTC date)").fill((midnight.date()+timedelta(days=1)).isoformat())
+        form.get_by_label("Through (UTC date)").fill((midnight.date()+timedelta(days=1)).isoformat())
+        form.get_by_label("Flight number").fill("SOC1704")
+        form.get_by_role("button",name="Apply filters").click()
+        expect(page.get_by_role("row",name=re.compile("SOC1704"))).to_contain_text("cancelled")
         browser.close()
 
 

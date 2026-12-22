@@ -44,6 +44,18 @@ Test with an active dynamic mission, a previous-day departure still within grace
 
 Installation defaults to legacy mode. The existing SQLite startup migration adds a mode row, booking/history indexes, one historical snapshot field and a compact retention summary. Full backups carry these with the logbook. A mode switch is effective immediately and audited in UTC.
 
-The proposed booking window opens 72 hours before departure by default. Set `PAC_SOC_BOOKING_HOURS` for the application process to change the advance window within 1–720 hours. An unstarted booking expires six hours after scheduled departure. The existing timetable watcher processes expiry and retention at startup and during its regular checks. Dated discovery can browse a selected date beyond the booking window.
+The default reservation window opens 24 hours before departure. Tracking can start 12 hours early and must commence before 12 hours after departure, or earlier if the next recurrence ends the window. The existing timetable watcher processes expiry and retention. See the [policy, configuration precedence and historical records](departure-policy.md).
 
 After 30 days, cleanup groups unused elapsed sectors by service, UTC departure date and published state. Previously booked occurrences and those linked to PIREPs are retained with their sibling sectors. The aggregate preserves counts for future scheduled-versus-operated reporting. Existing catalogue-linked sectors reuse PAC's route cargo inputs. Standalone sectors use available transfer freight through the existing planner. Final simulator acceptance and a production cutover are owner decisions.
+
+## Departure lifecycle checklist
+
+| Requirements | Staging checks |
+|---|---|
+| LC-01, LC-02 | Confirm 24 hours advance, 12 hours early, 12 hours late and recurrence expiry enabled. Try a flight exactly 48 hours ahead. Discovery displays it and booking is rejected. Save a 48-hour window as CEO and repeat successfully. Restore defaults and verify environment precedence, audit and Observer access. |
+| LC-02–04 | Prepare and sign a flight at the opening of the booking window. Try ACARS before the earliest start, then inside it. Try at the exclusive expiry boundary. Give consecutive departures different numbers and confirm the next published recurrence, rather than a separate service on the same route, determines the earlier cutoff. |
+| LC-05–08 | Release a still-valid reservation and find it again. Leave one booked and one unassigned sector unoperated through expiry. Check Staff cancellation details, tail and cargo release, and absence of a new booking or a PIREP. Operate an early flight across UTC midnight and compare the scheduled occurrence and actual timestamps. |
+| LC-09–10 | Confirm that an early-eligible tomorrow departure appears once in Today's Ops and remains assigned to tomorrow in Schedule Network. Inspect earliest start, effective expiry and current status in My Bids. |
+| LC-11–13 | Try a restart with an idle ACARS session, then with a resumable moving flight. Confirm pending PIREPs stay in review. Change policy with a reservation held and verify the rules above. Restore legacy booking and continue a valid dated flight while making an independent legacy booking. |
+
+[CEO policy](lifecycle/departure-policy.png) · [Early departure](lifecycle/early-departure.png) · [Booked departure window](lifecycle/booked-departure-window.png)

@@ -372,7 +372,8 @@ def exercise(app, folder):
                 restored.execute(f"DROP TRIGGER soc_draft_generation_{operation}")
             restored.execute("DROP TABLE soc_draft_generation")
             restored.execute("DROP TABLE soc_import_source")
-            restored.execute("DELETE FROM soc_schema WHERE version=2")
+            restored.execute("DROP TABLE soc_cancellation")
+            restored.execute("DELETE FROM soc_schema WHERE version>1")
         app.prepare_database(restored)
         assert store.generation(restored)[1] == extension["coverage"]
         migrated = [tuple(row) for row in restored.execute(

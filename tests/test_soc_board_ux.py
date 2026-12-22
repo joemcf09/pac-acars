@@ -19,7 +19,7 @@ TODAY = datetime(2026, 12, 22, tzinfo=timezone.utc)
 
 def seed_departures(app, published):
     fixtures = [
-        (1, TODAY - timedelta(hours=4), "KCVG", "PANC"),
+        (1, TODAY - timedelta(hours=10), "KCVG", "PANC"),
         (9, TODAY - timedelta(minutes=1), "KCVG", "PANC"),
         (23, TODAY, "KCVG", "PANC"),
         (103, TODAY + timedelta(hours=5), "KCVG", "PANC"),
@@ -74,8 +74,12 @@ def exercise(app, published):
             return [f["soc"]["number"] for f in flights]
 
         assert "PAC9" in numbers(browse(operational="1"))
-        assert "PAC1" not in numbers(browse(operational="1"))  # exactly six hours old
+        assert "PAC1" not in numbers(browse(operational="1"))  # exactly twelve hours old
         assert "PAC900" not in numbers(browse(operational="1"))
+        clock.time.return_value = (TODAY + timedelta(hours=12)).timestamp()
+        assert "PAC900" in numbers(browse(operational="1"))
+        assert "PAC900" not in numbers(browse(range="today"))
+        clock.time.return_value = (TODAY + timedelta(hours=2)).timestamp()
         assert "PAC23" in numbers(browse(range="today")) and "PAC9" not in numbers(browse(range="today"))
         assert numbers(browse(range="tomorrow")) == ["PAC900"]
         assert "PAC901" in numbers(browse(range="next3")) and "PAC902" not in numbers(browse(range="next3"))

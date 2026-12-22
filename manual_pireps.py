@@ -120,6 +120,7 @@ def complete(con, r):
 
 def register(app, va):
     import auth
+    import schedule_operations as dated
 
     @app.get('/api/manual-pireps/latest-flight')
     def latest_flight():
@@ -215,15 +216,29 @@ def register(app, va):
             booking = json.loads(held[0]) if held else {}
             mission = booking.get("mission") or {}
             sector = mission.get("soc")
-            if (sector and (flight, dep, arr, aircraft, tail) ==
-                    (sector["number"], sector["origin"], sector["destination"], booking["aircraft"], booking["airframe"])
-                    and booking["requested_at"] <= start):
+            match = (flight, dep, arr, aircraft, tail)
+            if (sector and match ==
+                    (sector["number"], sector["origin"], sector["destination"], booking["aircraft"], booking["airframe"])):
+                if booking["requested_at"] > start:
+                    return jsonify(error="The recorded departure precedes this dated booking."),409
+                window = dated.departure_window(con, sector, dated.policy(va.C["settings"]()), start)
+                if error := dated.departure_error(sector, window):
+                    return jsonify(error=error),409
                 key = str(booking["requested_at"])
                 if con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid,key)).fetchone():
                     return jsonify(error="A report already exists for this dated flight."),409
                 detail["soc"] = sector
                 data.update(mission_id=mission["id"], mission_title=mission["title"],
                             detail=json.dumps(detail), booking_key=key)
+            elif not (booking and not sector and match == (
+                    booking["flight_number"], mission["origin"]["icao"], mission["destination"]["icao"],
+                    booking["aircraft"], booking.get("airframe"))):
+                if con.execute("""SELECT 1 FROM manual_pirep_booking_snapshots h JOIN soc_cancellation c
+                    ON h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=c.id
+                    WHERE h.pilot_id=? AND (h.flight,h.dep,h.arr,h.aircraft,h.tail)=(?,?,?,?,?)
+                    AND h.booked_at<=? AND c.dep BETWEEN ? AND ? LIMIT 1""",
+                    (pid,*match,start,start-dated.MAX_DEPARTURE_HOURS*3600,start+dated.MAX_BOOKING_HOURS*3600)).fetchone():
+                    return jsonify(error="This matches a cancelled dated booking. Ask Staff to review the flight evidence."),409
             keys=list(data);cur=con.execute('INSERT INTO pireps ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',list(data.values()));rid=cur.lastrowid
             if image: con.execute('INSERT INTO manual_pirep_evidence VALUES (?,?,?)',(rid,mime,image))
         return jsonify(ok=True,id=rid),201

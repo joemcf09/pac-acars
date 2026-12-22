@@ -282,6 +282,7 @@ function boardReadyAtStation(m, allTypes = false) {
 }
 function boardNextAction(m) {
   if (zoneFor(m)?.level === 'restricted') return 'Review airspace restriction';
+  if (m.soc && m.booking_opens > Date.now()/1000) return 'Review timetable';
   const types = boardTypes(m);
   if (!S.me || !S.ratings || !S.career) return 'Review eligibility';
   const qualified = types.filter(a => boardQualified(m, a));
@@ -333,7 +334,10 @@ function boardStatus(m) {
   if (!qualified.length) return 'Review rank or type-rating requirements';
   if (S.me.enforce_location && S.me.location?.icao !== m.origin.icao) return `Pilot travel needed · departs ${m.origin.icao}`;
   if (!m.contract && (m.soc || S.settings.enforce_airframes !== false) && !qualified.some(a => boardAvailable(m,a))) return 'Aircraft positioning needed for a qualified type';
-  if (m.soc) return m.bookable ? "Available to request" : "Booking unavailable for this departure";
+  if (m.soc) {
+    if (m.booking_opens > Date.now()/1000) return "Reservations open " + aviation.stamp(m.booking_opens);
+    return m.bookable ? departureStatus(m.departure_window) || "Available to request" : "Booking unavailable for this departure";
+  }
   return m.contract ? 'Qualified type · partner supplies aircraft' : S.settings.enforce_airframes === false ? 'Qualified type · aircraft assignment checked when requesting' : `Qualified type · aircraft at ${m.origin.icao}`;
 }
 function boardAccent(m) {

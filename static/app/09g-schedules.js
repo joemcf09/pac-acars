@@ -11,6 +11,7 @@ async function staffSchedules(host = $("#staffBody")) {
   const utc = aviation.stamp;
   const number = row => row.namespace + row.number;
   const route = row => row.origin + " → " + row.destination;
+  const cancellationReason = reason => ({NO_PILOT_ASSIGNED:"No pilot assigned",BOOKING_EXPIRED:"Booking expired"})[reason] || reason;
   const validity = terms => terms.validity || (!terms.end ? "indefinite" : terms.start === terms.end ? "once" : "seasonal");
   const dateLabel = terms => validity(terms) === "once" ? aviation.date(terms.start)
     : aviation.date(terms.start) + (terms.end ? " – " + aviation.date(terms.end) : " onward");
@@ -343,6 +344,7 @@ async function staffSchedules(host = $("#staffBody")) {
       dlg.querySelector(".soc-dialog-body").innerHTML = `${sectorTable([row], true)}
         <p><b>Instance ID</b> ${esc(row.id)}</p><p><b>Revision</b> ${row.rev}</p>
         <p><b>Airport time zones</b> ${esc(row.origin)} ${esc(originZone)} · ${esc(row.destination)} ${esc(destinationZone)}</p>
+        ${row.cancelled_at ? `<p><b>Cancelled</b> ${esc(utc(row.cancelled_at))} · ${esc(cancellationReason(row.cancellation_reason))}</p>` : ""}
         <p><b>Eligible types</b> ${esc(row.types.join(", "))}</p>`;
     });
   }
@@ -471,6 +473,8 @@ async function staffSchedules(host = $("#staffBody")) {
         <div data-soc-validation></div>
         ${item.revisions.length ? `<h3>Revision history</h3>${table(["Revision", "Effective", "Status", "Published UTC", "Reason"], item.revisions.map(r =>
           [r.rev, esc(aviation.date(r.effective)), esc(r.state), esc(utc(r.at)), esc(r.reason || "")]))}` : ""}
+        ${item.cancellations?.length ? `<h3>Cancelled departures</h3>${table(["Flight","Sector","Scheduled departure","Cancelled","Reason"],
+          item.cancellations.map(r => [esc(r.flight),esc(route(r)),esc(utc(r.dep)),esc(utc(r.cancelled_at)),esc(cancellationReason(r.reason))]))}` : ""}
         ${item.history.length ? `<h3>Audit</h3>${table(["Action", "Staff", "Time", "Dated changes"], item.history.map(r =>
           [esc(r.action), esc(r.actor), esc(utc(r.at)), r.affected]))}` : ""}`;
     const selection = [{id: item.id, version: item.version}];

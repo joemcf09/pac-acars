@@ -131,3 +131,6 @@ html .soc .soc-tabs [aria-current="page"].btn.ghost { color:var(--ink); border-b
 #boardPagination label { display:inline-flex; align-items:center; gap:.35rem; }
 #boardPagination select { max-width:100%; }
 #boardPagination > div { flex-wrap:wrap; }
+.soc-departure-policy { display:grid; justify-items:start; gap:.65rem; border:0; padding:0; }
+.soc-departure-policy .field { display:grid; gap:.2rem; }
+.soc-departure-policy input[type="number"] { width:7rem; }

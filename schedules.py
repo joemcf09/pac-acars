@@ -16,7 +16,7 @@ import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 HISTORY_LIMIT = 100
 PREVIEW_LIMIT = 100
 MAX_ROTATION_WARNINGS = 90 * cal.MAX_LEGS
@@ -38,6 +38,19 @@ def migrate(con):
         return
     if not con.execute("SELECT 1 FROM soc_schema WHERE version=1").fetchone():
         _migrate_v1(con)
+    if not con.execute("SELECT 1 FROM soc_schema WHERE version=2").fetchone():
+        _migrate_v2(con)
+    con.execute("""CREATE TABLE soc_cancellation(
+        id TEXT PRIMARY KEY, service TEXT NOT NULL, service_day TEXT NOT NULL, leg INTEGER NOT NULL,
+        rev INTEGER NOT NULL, flight TEXT NOT NULL, origin TEXT NOT NULL, destination TEXT NOT NULL,
+        dep INTEGER NOT NULL, arr INTEGER NOT NULL, cancelled_at INTEGER NOT NULL, reason TEXT NOT NULL,
+        source TEXT NOT NULL, pilot_id TEXT, aircraft TEXT, airframe TEXT) WITHOUT ROWID""")
+    con.execute("CREATE INDEX soc_cancellation_departure ON soc_cancellation(dep,id)")
+    con.execute("CREATE INDEX soc_cancellation_service ON soc_cancellation(service,dep DESC,id)")
+    con.execute("INSERT INTO soc_schema VALUES(3)")
+
+
+def _migrate_v2(con):
     con.execute("""CREATE TABLE soc_import_source(
         source_key TEXT NOT NULL, service TEXT NOT NULL REFERENCES soc_service(id),
         PRIMARY KEY(source_key,service)) WITHOUT ROWID""")
@@ -800,7 +813,7 @@ def timetable_watcher(db, logger, maintain_bookings=None):
         try:
             complete = maintain_timetable(db, logger=logger)
             if maintain_bookings:
-                maintain_bookings()
+                complete = maintain_bookings() is not False and complete
         except (ValueError, sqlite3.Error):
             _maintenance_failed = True
             logger.exception("Scheduled timetable maintenance failed")
@@ -913,7 +926,9 @@ def service_detail(con, service, include_draft):
                         COALESCE(json_array_length(detail,'$.impacts'),0) AS affected
                         FROM soc_audit WHERE service=? ORDER BY id DESC LIMIT ?""", (service, HISTORY_LIMIT))]
     return dict(id=service, version=row["version"] if include_draft else None, draft=draft_terms,
-                revisions=revisions, history=events)
+                revisions=revisions, history=events, cancellations=[dict(r) for r in con.execute("""
+                    SELECT id,flight,dep,arr,origin,destination,rev,leg,cancelled_at,reason,source FROM soc_cancellation
+                    WHERE service=? ORDER BY dep DESC,id LIMIT ?""", (service,HISTORY_LIMIT))])
 
 
 def timetable(con, filters, now, limit=75, *, commercial=False):
@@ -949,10 +964,24 @@ def timetable(con, filters, now, limit=75, *, commercial=False):
                  json_extract(r.terms,'$.customer_ref') AS customer_ref,
                  json_extract(r.terms,'$.contract_id') AS contract_id""" if commercial else ""
     join = "JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev" if commercial else ""
-    rows = [_sector(row) for row in con.execute(f"""SELECT s.* {columns} FROM soc_sector s {join}
+    rows = [_sector(row) for row in con.execute(f"""SELECT s.*,c.cancelled_at,c.reason AS cancellation_reason,
+                        c.source AS cancellation_source,
+                        (SELECT p.review_status FROM pireps p WHERE p.mission_id='SOC:' || s.id AND COALESCE(p.demo,0)=0
+                         ORDER BY p.id DESC LIMIT 1) AS report_status,
+                        (SELECT CASE WHEN json_extract(b.data,'$.soc_started_at') IS NOT NULL THEN 'in progress'
+                            ELSE 'booked' END FROM bookings b WHERE
+                            CASE WHEN json_valid(b.data) THEN json_extract(b.data,'$.mission.soc.id') END=s.id) AS booking_status
+                        {columns} FROM soc_sector s {join}
+                        LEFT JOIN soc_cancellation c ON c.id=s.id
                         WHERE {' AND '.join(where)} ORDER BY s.dep {direction},s.id {direction} LIMIT ?""", args + [limit + 1])]
     for row in rows:
-        if row["state"] == "planned" and row["dep"] <= now:
+        if row["cancelled_at"] is not None:
+            row["state"] = "cancelled"
+        elif row["report_status"] in ("Accepted","Pending"):
+            row["state"] = "operated" if row["report_status"] == "Accepted" else "pending PIREP review"
+        elif row["booking_status"]:
+            row["state"] = row["booking_status"]
+        elif row["state"] == "planned" and row["dep"] <= now:
             row["state"] = "elapsed"
     cursor = None
     if len(rows) > limit:

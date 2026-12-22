@@ -1,5 +1,19 @@
 /* Dated discovery shares booking references with the existing planner. */
 function scheduledNumber(m) { return m.soc?.number || m.id; }
+function departureStatus(window) {
+  if (!window) return "";
+  return {early:"Available early", available:"Available to fly now", overdue:"Overdue · still available",
+    too_early:"Available from " + aviation.stamp(window.earliest), expired:"Departure expired",
+    in_progress:"Flight in progress", pending_review:"PIREP awaiting Staff review"}[window.state] || "";
+}
+
+function bookedDepartureDetails(sector, window) {
+  if (!sector || !window) return "";
+  return `<div class="notice" aria-label="Scheduled departure eligibility"><b>${esc(departureStatus(window))}</b>
+    <div>Scheduled departure ${esc(aviation.stamp(sector.dep))}</div>
+    <div>Earliest flight start ${window.earliest == null ? "Unrestricted" : esc(aviation.stamp(window.earliest))}</div>
+    <div>Booking expires if unstarted ${esc(aviation.stamp(window.expires))}</div></div>`;
+}
 function scheduledTimes(m, compact = false) {
   if (!m.soc) return "";
   const s = m.soc, operatingDate = aviation.day(s.dep);
@@ -130,7 +144,8 @@ async function loadDatedBoard(board, after = "", append = false, cursors = []) {
     const rows = data.flights || [];
     state.rows = append ? [...new Map([...state.rows,...rows].map(row => [row.id,row])).values()] : rows;
     Object.assign(state, {next:data.next, after, cursors, day:data.day, horizon:data.horizon_end, start:data.start,
-      end:data.end, total:data.total, bookingHours:data.booking_hours, graceHours:data.grace_hours, loaded:true});
+      end:data.end, total:data.total, bookingHours:data.booking_hours, graceHours:data.grace_hours,
+      nextChange:data.next_change, loaded:true});
     if (board === "network") S.boardPage = 1;
   } catch (e) {
     if (!controller.signal.aborted) state.error = e.message;
@@ -218,9 +233,10 @@ function reloadDatedFilters() {
 setInterval(() => {
   if (S.scheduledMode !== "soc" || (S.board !== "all" && S.board !== "network") || $("#view-missions").hidden) return;
   const now = Date.now()/1000, state = datedBoard(S.board);
-  const expired = !state.loading && state.rows.some(m => m.soc.dep + state.graceHours*3600 <= now);
-  if (expired) state.key = null;
-  if (expired || datedClockDay !== aviation.day(now)) renderMissions();
+  const changed = !state.loading && ((state.nextChange && state.nextChange <= now) || state.rows.some(m =>
+    m.departure_window?.expires <= now || m.departure_window?.state === "too_early" && m.departure_window.earliest <= now));
+  if (changed) state.key = null;
+  if (changed || datedClockDay !== aviation.day(now)) renderMissions();
 },30000);
 
 function flightOrder(m, by) {
@@ -287,9 +303,53 @@ async function renderScheduledMode() {
       · coverage through ${esc(data.coverage ? aviation.date(data.coverage) : "pending")}</p>
       ${data.drafts ? `<p class="muted">${fmt(data.drafts)} unpublished drafts. Review any intended departures before activation.</p>` : ""}
       ${data.blockers.map(text => `<p class="notice">${esc(text)}</p>`).join("")}
-      ${data.can_change ? `<button type="button" class="btn ghost" ${target==="soc" && data.blockers.length ? "disabled" : ""}>${target==="soc" ? "Activate dated booking" : "Restore legacy booking"}</button>` : ""}`;
-    const button = root.querySelector("button");
-    if (!button) return;
+      ${data.can_change ? `<button data-soc-mode type="button" class="btn ghost" ${target==="soc" && data.blockers.length ? "disabled" : ""}>${target==="soc" ? "Activate dated booking" : "Restore legacy booking"}</button>` : ""}
+      <h2>Scheduled Operations Policy</h2>
+      <p>Advance booking opens a reservation and flight planning. The departure allowances govern when tracking can start. All departure times use UTC.</p>
+      <form data-soc-policy>
+        <fieldset class="soc-departure-policy" ${data.can_change ? "" : "disabled"}>
+          <label class="field">Advance booking window (hours) <input type="number" name="advance_hours" min="1" max="${data.policy_limits.advance}" required value="${data.policy.advance_hours}"></label>
+          ${data.environment_advance == null ? "" : `<p class="muted">Environment fallback ${data.environment_advance} hours. A CEO-saved booking window takes precedence.</p>`}
+          <label class="field">Early departure allowance (hours) <input type="number" name="early_hours" min="0" max="${data.policy_limits.departure}" required value="${data.policy.early_hours ?? data.policy_defaults.early_hours}"></label>
+          <label><input type="checkbox" name="unrestricted" ${data.policy.early_hours == null ? "checked" : ""}> Unrestricted early departure</label>
+          <label class="field">Late departure allowance (hours) <input type="number" name="late_hours" min="0" max="${data.policy_limits.departure}" required value="${data.policy.late_hours}"></label>
+          <label><input type="checkbox" name="expire_at_next" ${data.policy.expire_at_next ? "checked" : ""}> Expire at the next departure of the same service and sector</label>
+          ${data.can_change ? `<div class="row"><button class="btn">Save scheduling policy</button>
+            <button type="button" class="btn ghost" data-soc-policy-reset>Restore defaults</button></div>` : ""}
+        </fieldset>
+        <p data-soc-policy-status role="status"></p>
+      </form>`;
+    const form = root.querySelector("[data-soc-policy]");
+    const fields = form.elements;
+    const unrestricted = () => { fields.early_hours.disabled = fields.unrestricted.checked; };
+    fields.unrestricted.onchange = unrestricted;
+    unrestricted();
+    const headers = {"Content-Type":"application/json","X-Schedule-Mode-Confirmation":data.confirmation};
+    if (!data.can_change) return;
+    const savePolicy = async body => {
+      const status = root.querySelector("[data-soc-policy-status]");
+      const fieldset = form.querySelector("fieldset");
+      fieldset.disabled = true;
+      try {
+        const updated = await api(endpoint,{method:"POST",headers,body});
+        resetDatedFilters();
+        render(updated);
+        root.querySelector("[data-soc-policy-status]").textContent = "Scheduling policy saved.";
+      } catch (e) {
+        if (root.isConnected) { status.textContent = e.message; fieldset.disabled = false; }
+      }
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      const policy = {advance_hours:fields.advance_hours.valueAsNumber,
+        early_hours:fields.unrestricted.checked ? null : fields.early_hours.valueAsNumber,
+        late_hours:fields.late_hours.valueAsNumber, expire_at_next:fields.expire_at_next.checked};
+      // Changing a different setting should leave an environment fallback in control.
+      if (!Object.hasOwn(data.policy_overrides,"advance_hours") && policy.advance_hours === data.policy.advance_hours) delete policy.advance_hours;
+      savePolicy({policy});
+    };
+    form.querySelector("[data-soc-policy-reset]").onclick = () => savePolicy({restore_policy_defaults:true});
+    const button = root.querySelector("[data-soc-mode]");
     button.onclick = async () => {
       const text = target === "soc"
         ? "Activate dated booking? Legacy scheduled routes will stop accepting new bookings."
@@ -297,8 +357,7 @@ async function renderScheduledMode() {
       if (!confirm(text + " Current bookings can finish.")) return;
       button.disabled = true;
       try {
-        const updated = await api(endpoint, {method:"POST", headers:{"Content-Type":"application/json",
-          "X-Schedule-Mode-Confirmation":data.confirmation},
+        const updated = await api(endpoint, {method:"POST", headers,
           body:{mode:target, expected:data.mode, expected_at:data.changed_at, confirmed:true}});
         await refreshCore();
         render(updated);

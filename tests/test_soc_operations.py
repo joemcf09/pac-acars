@@ -9,8 +9,7 @@ import shutil
 from threading import Barrier
 import tempfile
 import time
-from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_staff_schedules import json_ok, PASSWORD, URL
 
@@ -41,10 +40,10 @@ def setup(app, **rules):
     return staff, *clients, frames
 
 
-def publish(staff, day, *, aircraft="B733F"):
+def publish(staff, day, *, aircraft="B733F", numbers=None):
     headers = {"X-Schedule-CSRF":json_ok(staff.get(URL+"/workspace"))["csrf"]}
     terms = dict(name="Through cargo", namespace="SOC", basis="utc", start=day.isoformat(),
-                 end=None, validity="indefinite", customer="Test Cargo", numbers={str(i):1702 for i in range(7)},
+                 end=None, validity="indefinite", customer="Test Cargo", numbers=numbers or {str(i):1702 for i in range(7)},
                  legs=[dict(origin="KCVG",destination="KCLT",departure="12:00",block=90,types=[aircraft],route="PAC1022"),
                        dict(origin="KCLT",destination="KCVG",departure="15:00",block=90,types=[aircraft])])
     draft = json_ok(staff.post(URL+"/drafts",json=dict(terms=terms),headers=headers),201)
@@ -63,7 +62,14 @@ def switch(staff, mode, status=200):
                                                  expected_at=response["changed_at"]),headers=headers),status)
 
 
-def exercise(app, data):
+def change_policy(staff, status=200, **body):
+    endpoint = "/api/staff/scheduled-mode"
+    response = json_ok(staff.get(endpoint))
+    headers = {"X-Schedule-Mode-Confirmation":response["confirmation"] or ""}
+    return json_ok(staff.post(endpoint,json=body,headers=headers),status)
+
+
+def exercise(app, data, clock):
     staff, first, second, observer, frames = setup(app)
     assert json_ok(staff.get("/api/staff/scheduled-mode"))["mode"] == "legacy"
     assert json_ok(observer.get("/api/staff/scheduled-mode"))["confirmation"] is None
@@ -72,6 +78,8 @@ def exercise(app, data):
     assert json_ok(first.get("/api/scheduled-network"))["flights"] == []
     day = datetime.now(timezone.utc).date() + timedelta(days=1)
     service, headers = publish(staff, day)
+    departure = datetime.combine(day, datetime.min.time(), timezone.utc).timestamp()+12*3600
+    clock.time.return_value = departure-20*3600
     assert json_ok(first.get("/api/bootstrap"))["scheduled_mode"] == "legacy"
     legacy = json_ok(staff.post("/api/booking",json=dict(mission_id="PAC1022",aircraft="B733F",airframe=frames[0])))
     assert switch(staff,"soc")["mode"] == "soc"
@@ -133,20 +141,24 @@ def exercise(app, data):
         assert restored.execute("SELECT 1 FROM soc_sector WHERE id=?", (key,)).fetchone()
         assert restored.execute("SELECT 1 FROM bookings WHERE requested_at=?", (booking["requested_at"],)).fetchone()
 
-    json_ok(winner.post("/api/acars/app/start",json=dict(requested_at=booking["requested_at"],source="MSFS")))
+    start = dict(requested_at=booking["requested_at"],source="MSFS")
+    assert "can start tracking from" in json_ok(winner.post("/api/acars/app/start",json=start),409)["error"]
+    clock.time.return_value = sector["dep"]-10*3600
+    json_ok(winner.post("/api/acars/app/start",json=start))
     json_ok(winner.post("/api/acars/app/checkpoint",json=dict(requested_at=booking["requested_at"],
-                                                            record=dict(phase="CRUISE"))))
-    with patch.object(app,"time",SimpleNamespace(time=lambda:sector["dep"]+app.dated.GRACE_SECONDS+5)):
-        app.maintain_dated_bookings()
+                                                            record=dict(phase="CRUISE",oooi=dict(out=clock.time())))))
+    clock.time.return_value = sector["dep"]+12*3600+5
+    app.maintain_dated_bookings()
     assert json_ok(winner.get("/api/acars/app/checkpoint"))["record"]["phase"] == "CRUISE"
 
+    assert app.schedules.maintain_timetable(app.db,clock.time)
     switch(staff,"soc")
     from flightgen import fly
     from tracker import FlightRecorder
     pilot = "PAC0002" if winner is first else "PAC0003"
     recorder = FlightRecorder(booking)
     runways = app.analysis.runways(app.RESOURCE_DATA)
-    for sample in fly("KCVG",runways["KCVG"][0][0],"KCLT",runways["KCLT"][0][0]):
+    for sample in fly("KCVG",runways["KCVG"][0][0],"KCLT",runways["KCLT"][0][0],t0=sector["dep"]-10*3600):
         recorder.update(sample)
     app.SESSIONS[pilot]["recorder"] = FlightRecorder.from_export(booking,recorder.export())
     report = json_ok(winner.post("/api/pirep",json={}))
@@ -161,6 +173,7 @@ def exercise(app, data):
     with closing(app.db()) as con:
         filed = con.execute("SELECT mission_id,detail FROM pireps WHERE id=?", (report["id"],)).fetchone()
         assert filed["mission_id"] == mission["id"] and json.loads(filed["detail"])["soc"] == sector
+        assert json.loads(filed["detail"])["oooi"]["out"] < sector["dep"]
         assert con.execute("SELECT COUNT(*) FROM pirep_effects WHERE pirep_id=?", (report["id"],)).fetchone()[0] == 1
         assert con.execute("SELECT location FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()[0] == "KCLT"
 
@@ -168,8 +181,8 @@ def exercise(app, data):
     available = json_ok(loser.get(f"{network}?date={next_day}&origin=KCVG"))["flights"][0]
     held = json_ok(loser.post("/api/booking",json=dict(mission_id=available["id"],
                      soc_revision=available["soc"]["rev"],aircraft="B733F",airframe=unused)))
-    with patch.object(app,"time",SimpleNamespace(time=lambda:held["mission"]["soc"]["dep"]+app.dated.GRACE_SECONDS+5)):
-        app.maintain_dated_bookings()
+    clock.time.return_value = held["mission"]["soc"]["dep"]+12*3600+5
+    app.maintain_dated_bookings()
     assert json_ok(loser.get("/api/acars/app/hello"))["booking"] is None
     with closing(app.db()) as con, con:
         assert con.execute("SELECT status FROM airframes WHERE reg=?", (unused,)).fetchone()[0] == "Available"
@@ -188,4 +201,7 @@ if __name__ == "__main__":
         os.environ["PAC_DATA_DIR"] = home
         shutil.copy2(Path(__file__).resolve().parents[1]/"data/runways.json",data)
         import app
-        exercise(app, data)
+        clock = Mock(wraps=time)
+        clock.time.return_value = time.time()
+        with patch.object(app,"time",clock):
+            exercise(app,data,clock)
