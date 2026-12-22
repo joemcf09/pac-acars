@@ -142,6 +142,12 @@ def exercise(A, regular=False):
     error = quote().json["error"]
     assert "active aircraft booking PAC0123 (KCVG to KJFK)" in error and "PAC0003" not in error
     with A.db() as con:
+        dated = {"id": "SOC-internal-sector-id", "origin": job["origin"], "destination": job["destination"],
+                 "soc": {"number": "PAC0456", "contract_id": "internal-contract-id"}}
+        con.execute("UPDATE bookings SET data=? WHERE pilot_id='PAC0003'", (json.dumps({"airframe": TAIL, "mission": dated}),))
+    error = quote().json["error"]
+    assert "contract commitment PAC0456 (KCVG to KJFK)" in error and "internal-" not in error
+    with A.db() as con:
         con.execute("DELETE FROM bookings WHERE pilot_id='PAC0003'")
         con.execute("INSERT INTO aog_cases(reg,status) VALUES (?,'awaiting_parts')", (TAIL,))
     assert "open AOG case" in quote().json["error"]

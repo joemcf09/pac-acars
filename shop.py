@@ -416,7 +416,9 @@ def _ferry_destination(con, pid, requested):
 
 
 def _assignment_label(mission, fallback=None):
-    number = mission.get("id") or fallback
+    soc = mission.get("soc") if isinstance(mission.get("soc"), dict) else {}
+    # Dated mission IDs identify database sectors, not the published flight.
+    number = soc.get("number") or (mission.get("id") if mission.get("job") else None) or fallback or mission.get("id")
     origin, destination = (mission.get(k) for k in ("origin", "destination"))
     route = (f" ({origin['icao']} to {destination['icao']})"
              if isinstance(origin, dict) and isinstance(destination, dict)
@@ -426,9 +428,10 @@ def _assignment_label(mission, fallback=None):
 
 def _assignment_problem(reg, mission, *, booked=False, fallback=None):
     label = _assignment_label(mission, fallback)
+    soc = mission.get("soc") if isinstance(mission.get("soc"), dict) else {}
     if mission.get("heavy_check") or mission.get("maintenance_ferry"):
         return f"{reg} has a required maintenance ferry{label}. Contact Maintenance before repositioning it."
-    if mission.get("contract") or mission.get("acmi") or mission.get("job_kind") == "contract":
+    if mission.get("contract") or mission.get("acmi") or soc.get("contract_id") or mission.get("job_kind") == "contract":
         return f"{reg} has a contract commitment{label}. Contact Staff to resolve it."
     if booked:
         assignment = "a booked ferry mission" if mission.get("job_kind") == "ferry" else "an active aircraft booking"
@@ -444,7 +447,8 @@ def _reposition_mission(con, tail, now):
                              AND (json_extract(data,'$.airframe')=?
                                   OR json_extract(data,'$.mission.fixed_airframe')=?) LIMIT 1""", (reg, reg)).fetchone()
     if booking:
-        raise ValueError(_assignment_problem(reg, json.loads(booking["data"]).get("mission") or {}, booked=True))
+        data = json.loads(booking["data"])
+        raise ValueError(_assignment_problem(reg, data.get("mission") or {}, booked=True, fallback=data.get("flight_number")))
     withdrawals = []
     rows = con.execute("""SELECT * FROM jobs WHERE status IN ('open','booked') AND json_valid(data)
                           AND json_extract(data,'$.fixed_airframe')=?
@@ -497,9 +501,9 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
     if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
         raise ValueError(f"{reg} has an open AOG case. Contact Maintenance before repositioning it.")
     if (tail["hours_since_check"] or 0) >= va.A_CHECK_HOURS or (tail["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS:
-        raise ValueError(f"{reg} has a maintenance check due.")
+        raise ValueError(f"{reg} has a maintenance check due. Contact Maintenance before repositioning it.")
     if va.blocking_airframe_writeup(con, tail["asset_id"], now):
-        raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
+        raise ValueError(f"{reg} has a grounding or overdue maintenance item. Contact Maintenance to clear the restriction.")
     if tail["status"] != "Available":
         raise ValueError(f"{reg} is not available to move ({tail['status']}). Contact Staff if this status is unexpected.")
     if tail["location"] == destination:
