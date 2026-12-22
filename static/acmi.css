@@ -40,7 +40,10 @@ dialog.acmi-dialog {
 .acmi-link { padding: 10px 0; margin-top: 8px; border-top: 1px solid var(--line); }
 .acmi-tiers article p, .acmi-history p { margin: 6px 0; }
 .acmi-route-list, .acmi-history, .acmi-tiers ul { padding-inline-start: 20px; overflow-wrap: anywhere; }
-.acmi-footer { justify-content: flex-end; }
+.acmi-footer:not(:empty) {
+  position: sticky; bottom: 0; z-index: 1; padding: 8px 0;
+  justify-content: flex-end; background: var(--white); border-top: 1px solid var(--line);
+}
 .acmi-management [role="status"]:empty { display: none; }
 
 @media (max-width: 640px) {

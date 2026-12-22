@@ -340,6 +340,11 @@ def soc_roundtrip(owner, observer, contract, customer):
     with patch.object(schedule_admin, "time", SimpleNamespace(time=lambda: SIM_TIME)):
         terms = dict(example(namespace="SYN"), contract_id=contract, customer_ref=ref)
         draft = call("/drafts", dict(terms=terms), 201)
+        entry = next(row for row in expect(owner.get(URL))["customers"] if row["id"] == customer)
+        post(owner, "/customers", dict(entry, active=False))
+        assert ref not in {row["ref"] for row in expect(owner.get(SOC + "/catalogue?kind=customers"))["matches"]}
+        old_award = expect(owner.get(URL + "/contracts/" + contract))
+        assert old_award["proposal"]["customer_id"] == customer and old_award["status"] == "awarded"
         selection = [draft]
         copied = call("/copy", dict(mode="copy", selection=selection, name="Managed copy"), 201)
         copied_terms = expect(owner.get(SOC + "/service/" + copied["id"]))["draft"]

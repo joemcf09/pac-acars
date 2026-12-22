@@ -184,6 +184,7 @@ try:
         expect(observer_pane.get_by_role("button", name="New draft")).to_have_count(0)
         observer_pane.get_by_label("Search contracts").fill("overnight")
         observer_pane.get_by_role("button", name="Refresh").click()
+        expect(observer_pane.get_by_role("status")).to_contain_text("Catalogue refreshed.")
         observer_pane.get_by_role("button", name="Inspect Overnight parcel service").click()
         read = small.get_by_role("dialog")
         expect(read.get_by_text("Service tier changed", exact=True)).to_be_visible()
@@ -214,6 +215,10 @@ try:
         assert viewer.request.get("/api/staff/acmi").json()["can_edit"] is False
         assert not errors, errors
         browser.close()
+except Exception as error:
+    lines = str(error).strip().splitlines()
+    print("FAIL Chromium ACMI workflow", " | ".join(lines[:6]), flush=True)
+    raise
 finally:
     server.shutdown()
     thread.join()
