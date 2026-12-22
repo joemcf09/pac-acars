@@ -11,6 +11,7 @@ import time
 from itertools import chain, groupby
 from uuid import uuid4
 
+import acmi
 import schedule_calendar as cal
 import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
@@ -581,6 +582,10 @@ def publication(con, commands, action, effective, now, fleet, context):
     current = _revisions(con, ids)
     proposed_terms = [json.loads(row["draft"]) if action == "publish" and row["draft"]
                       else current[key][0]["terms"] if current.get(key) else None for key, row in selected.items()]
+    if action != "retire":
+        for terms in proposed_terms:
+            if terms and acmi.managed_reference(con, terms.get("contract_id")):
+                raise ValueError("Managed ACMI contracts require operational integration before SOC publication.")
     related = _candidate_ids(con, [t for t in proposed_terms if t]) - ids
     neighbours = _revisions(con, related)
     previous = _service_rows(con, ids, begin)
@@ -705,6 +710,9 @@ def commit_publication(con, plan, actor, now, reason, command):
     if plan["errors"]:
         raise cal.Conflict("Resolve the publication errors before applying the preview.")
     _recheck(con, plan, now)
+    if any(r["state"] == "published" and acmi.managed_reference(con, r["terms"].get("contract_id"))
+           for r in plan["revisions"].values()):
+        raise cal.Conflict("Managed ACMI contracts require operational integration before SOC publication.")
     affected = {(row["service"],row["service_day"]) for _,row in plan["mutations"]}
     if any(dated.protected_day(con, service, day) for service,day in affected):
         raise cal.Conflict("A booking now protects this occurrence. Run the preview again.")

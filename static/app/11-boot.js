@@ -75,6 +75,13 @@ function applyAuth() {
     b.classList.toggle("auth-hidden", (!me && !PUBLIC_VIEWS.includes(v)) || (v === "staff" && !(staff || observer)) || capHidden);
   });
   compactMgmt();
+  if (me && !staff && !observer && hasRoleGrant("company.acmi.view")) {
+    staffAcmiAvailable().then(available => {
+      if (S.me !== me || !available) return;
+      $('nav button[data-view="staff"]').classList.remove("auth-hidden");
+      compactMgmt();
+    });
+  }
   $("#pilotChip").hidden = !me; $("#openSettings").hidden = !me; $("#signOutBtn").hidden = !me; $("#signInBtn").hidden = !!me;
   setTimeout(fitNav, 0);
   if (!me) { ++briefingVersion; if ($("#pilotBriefing")) $("#pilotBriefing").replaceChildren(); const p = $("#bidPill"); if (p) p.hidden = true; }

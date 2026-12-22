@@ -17,6 +17,7 @@ import time
 
 from flask import Blueprint, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.wsgi import get_current_url
 
 from client_ip import client_ip
 
@@ -102,6 +103,30 @@ def _session_pilot(pid, con=None):
         EXISTS(SELECT 1 FROM shop_subject WHERE former_id=p.id) AS recycled
         FROM pilots p LEFT JOIN shop_subject s ON s.pilot_id=p.id WHERE p.id=?""", (pid,)).fetchone()
     return dict(row) if row else None
+
+
+def session_pilot(con):
+    """Recheck the active website account and session subject on the caller's connection."""
+    pid = session.get("pid")
+    pilot = _session_pilot(pid, con) if pid else None
+    if not active_pilot(pilot):
+        return None
+    subject = session.get("pilot_subject")
+    if (subject is None and pilot["recycled"]) or (subject is not None and subject != pilot["session_subject"]):
+        return None
+    return pilot
+
+
+def same_origin_json(app, *, session_token=False):
+    if not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+        return False
+    origin = request.headers.get("Origin")
+    original = request.environ.get("werkzeug.proxy_fix.orig", {})
+    authority = get_current_url({**request.environ, **original}, host_only=True).rstrip("/")
+    # Caddy preserves Host but can terminate TLS before the WSGI server.
+    return (origin is None or origin == authority or
+            (session_token and app.config["SESSION_COOKIE_SECURE"] and authority.startswith("http://")
+             and origin == "https://" + authority.removeprefix("http://")))
 
 
 def public_pilot(r):

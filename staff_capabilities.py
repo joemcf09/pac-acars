@@ -21,10 +21,21 @@ def capability(key, title, group, access, note, section, operations, prerequisit
     ), prerequisites)
 
 
+ACMI_VIEW = "company.acmi.view"
+ACMI_DRAFT = "company.acmi.drafts.manage"
 SCHEDULE_VIEW = "schedules.flights.view"
 
 
 CATALOGUE = {cap.key: cap for cap in (
+    capability(ACMI_VIEW, "Inspect ACMI contracts", "Company", "View",
+               "Inspect customers, proposals, commercial terms and administrative history.", "acmi", """
+GET acmi
+GET acmi/contracts/<key>
+"""),
+    capability(ACMI_DRAFT, "Prepare ACMI contract drafts", "Company", "Manage",
+               "Create, edit, duplicate and validate proposals. Requires the ACMI inspection grant.", "acmi", """
+POST acmi/drafts
+""", (ACMI_VIEW,)),
     capability("company.accounts.view", "Shipper accounts and lanes", "Company", "View",
                "View account standing and lane performance.", "commercial", """
 GET accounts
@@ -203,6 +214,8 @@ DEFAULT_GRANTS_V1 = {
 }
 
 RESTRICTED = (
+    ("Company", "ACMI customer administration", "Manage", "Full Staff only."),
+    ("Company", "ACMI award, discard and tier changes", "Manage", "Full Staff only."),
     ("Company", "Role administration", "Manage", "Requires CEO and Full Staff on the same active account."),
     ("Company", "Fleet acquisition approval", "Approve", "Requires CEO and Full Staff. Approval places the order."),
     ("Company", "Fleet purchases and leases", "Execute", "Requires CEO and Full Staff to commit company funds."),

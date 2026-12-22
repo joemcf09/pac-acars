@@ -17,7 +17,7 @@ import company
 import va
 
 TABLES = {"acmi_customers", "acmi_contracts", "acmi_contract_terms", "acmi_tiers",
-          "acmi_routes", "acmi_tier_routes", "acmi_history"}
+          "acmi_routes", "acmi_tier_routes", "acmi_history", "acmi_draft_revisions"}
 
 
 @contextmanager

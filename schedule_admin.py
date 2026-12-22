@@ -54,9 +54,9 @@ def register(app, db, context):
         if isinstance(data, dict) and data.get("customer_ref"):
             ref = cal.text(data["customer_ref"], 160, "Customer reference", True)
             with closing(connect()) as con:
-                match = planning.customers(con).get(ref)
+                match = planning.customers(con, include_inactive=True).get(ref)
             if not match:
-                raise ValueError("Unknown or inactive customer reference.")
+                raise ValueError("Unknown customer reference.")
             data = dict(data, customer=match[0][:45])
         return cal.definition(data, context["airports"], context["routes"], aircraft, context["divisions"],
                               incomplete=incomplete)

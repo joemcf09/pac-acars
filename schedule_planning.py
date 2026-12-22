@@ -9,10 +9,10 @@ from economics import planned_block
 from charter_customers import CUSTOMERS
 
 
-def customers(con):
+def customers(con, *, include_inactive=False):
     return {**{"charter:" + row["id"]: (row["name"], "Charter catalogue") for row in CUSTOMERS},
             **{"acmi:" + row["id"]: (row["name"], "ACMI customer") for row in
-               con.execute("SELECT id,name FROM acmi_customers WHERE active=1 ORDER BY name,id")}}
+               con.execute("SELECT id,name FROM acmi_customers WHERE active=1 OR ? ORDER BY name,id", (include_inactive,))}}
 
 
 def route_option(row):

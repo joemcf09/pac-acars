@@ -13,12 +13,19 @@ DEFAULT_SETTINGS = {
 }
 MAX_TIMESTAMP = 253402300799  # last second of year 9999 UTC
 STATUSES = ("draft", "awarded", "positioning", "active", "suspended", "draining", "completed", "terminated")
-_DEPENDENTS = ("tier_routes", "tiers", "routes", "contract_terms", "history")
+_DEPENDENTS = ("tier_routes", "tiers", "routes", "contract_terms", "history", "draft_revisions")
 
 
 def enabled(settings):
-    """Only explicit JSON true opts in. PR1 has no operational consumers."""
+    """Only explicit JSON true opts in. The flag controls commercial administration."""
     return isinstance(settings, dict) and settings.get("acmi_enabled") is True
+
+
+def managed_reference(con, contract_id):
+    """Resolve a commercial contract ID independently of its customer label."""
+    return bool(contract_id and (
+        re.fullmatch(r"acmi-[0-9a-f]{32}", contract_id)
+        or con.execute("SELECT 1 FROM acmi_contracts WHERE id=?", (contract_id,)).fetchone()))
 
 
 def migrate(con):
@@ -57,16 +64,7 @@ def migrate(con):
         UNIQUE(contract_id,effective_at)
     ) WITHOUT ROWID""")
     _migrate_tiers(con)
-    con.execute("""CREATE TABLE IF NOT EXISTS acmi_routes (
-        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),
-        route_id TEXT NOT NULL CHECK(length(trim(route_id)) > 0),
-        origin TEXT NOT NULL CHECK(origin GLOB '[A-Z][A-Z][A-Z][A-Z]'),
-        destination TEXT NOT NULL CHECK(destination GLOB '[A-Z][A-Z][A-Z][A-Z]' AND destination <> origin),
-        flight_number TEXT NOT NULL CHECK(length(trim(flight_number)) > 0),
-        planned_minutes INTEGER NOT NULL CHECK(typeof(planned_minutes)='integer' AND planned_minutes > 0),
-        payload_profile TEXT,
-        PRIMARY KEY(contract_id,route_id)
-    ) WITHOUT ROWID""")
+    _migrate_routes(con)
     # Day mask bit 0 is Monday. Frequency is departures per selected day.
     con.execute("""CREATE TABLE IF NOT EXISTS acmi_tier_routes (
         contract_id TEXT NOT NULL, version INTEGER NOT NULL, ordinal INTEGER NOT NULL,
@@ -91,7 +89,51 @@ def migrate(con):
             CHECK(typeof(at)='integer' AND at BETWEEN 1 AND {MAX_TIMESTAMP})
     ) WITHOUT ROWID""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_acmi_history_contract ON acmi_history(contract_id,at)")
+    _admin_schema(con)
     _integrity(con)
+
+
+def _migrate_routes(con):
+    legacy = con.execute("""SELECT 1 FROM sqlite_master WHERE type='table' AND name='acmi_routes'
+                            AND sql LIKE '%flight_number TEXT NOT NULL%'""").fetchone()
+    if legacy:
+        if not con.in_transaction:
+            raise RuntimeError("Upgrade ACMI routes inside database preparation")
+        deferred = con.execute("PRAGMA defer_foreign_keys").fetchone()[0]
+        con.execute("PRAGMA defer_foreign_keys=ON")
+        con.execute("CREATE TEMP TABLE acmi_old_routes AS SELECT * FROM acmi_routes")
+        con.execute("DROP TABLE acmi_routes")
+    con.execute("""CREATE TABLE IF NOT EXISTS acmi_routes (
+        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),
+        route_id TEXT NOT NULL CHECK(length(trim(route_id)) > 0),
+        origin TEXT NOT NULL CHECK(origin GLOB '[A-Z][A-Z][A-Z][A-Z]'),
+        destination TEXT NOT NULL CHECK(destination GLOB '[A-Z][A-Z][A-Z][A-Z]' AND destination <> origin),
+        flight_number TEXT CHECK(length(trim(flight_number)) > 0),
+        planned_minutes INTEGER NOT NULL CHECK(typeof(planned_minutes)='integer' AND planned_minutes > 0),
+        payload_profile TEXT,
+        PRIMARY KEY(contract_id,route_id)
+    ) WITHOUT ROWID""")
+    if legacy:
+        con.execute("INSERT INTO acmi_routes SELECT * FROM temp.acmi_old_routes")
+        con.execute("DROP TABLE temp.acmi_old_routes")
+        if not deferred:
+            con.execute("PRAGMA defer_foreign_keys=OFF")
+
+
+def _admin_schema(con):
+    for table in ("contracts", "customers"):
+        if "revision" not in {row[1] for row in con.execute(f"PRAGMA table_info(acmi_{table})")}:
+            con.execute(f"ALTER TABLE acmi_{table} ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+    con.execute("""CREATE TABLE IF NOT EXISTS acmi_draft_revisions (
+        contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),
+        revision INTEGER NOT NULL CHECK(revision > 0),
+        proposal TEXT NOT NULL CHECK(json_valid(proposal) AND json_type(proposal)='object'),
+        PRIMARY KEY(contract_id,revision)
+    ) WITHOUT ROWID""")
+    # PR1's discard trigger predates the revision table. Replace it once.
+    cleanup = con.execute("SELECT sql FROM sqlite_master WHERE name='acmi_discard_draft'").fetchone()
+    if cleanup and "acmi_draft_revisions" not in cleanup[0]:
+        con.execute("DROP TRIGGER acmi_discard_draft")
 
 
 def _migrate_tiers(con):
@@ -137,7 +179,7 @@ def _integrity(con):
         "tiers": "contract_id=NEW.contract_id AND version=NEW.version AND ordinal=NEW.ordinal",
         "tier_routes": "contract_id=NEW.contract_id AND version=NEW.version AND ordinal=NEW.ordinal AND route_id=NEW.route_id",
     }
-    for table in (*identities, "contract_terms"):
+    for table in (*identities, "contract_terms", "draft_revisions"):
         fields = {"customers": " OF id,code", "contracts": " OF id,customer_id"}.get(table, "")
         con.execute(f"""CREATE TRIGGER IF NOT EXISTS acmi_{table}_immutable BEFORE UPDATE{fields} ON acmi_{table}
             BEGIN SELECT RAISE(ABORT,'Immutable ACMI record or identity'); END""")
@@ -167,6 +209,15 @@ def _integrity(con):
     con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_contract_parent BEFORE INSERT ON acmi_contracts
         WHEN NEW.current_version IS NOT NULL OR NOT EXISTS (SELECT 1 FROM acmi_customers WHERE id=NEW.customer_id)
         BEGIN SELECT RAISE(ABORT,'Start with a draft for an existing customer'); END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_contract_header BEFORE UPDATE OF
+        name,base,approved_aircraft_count,starts_at,ends_at ON acmi_contracts
+        WHEN OLD.status <> 'draft'
+        BEGIN SELECT RAISE(ABORT,'Immutable established contract header'); END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_draft_revision_insert BEFORE INSERT ON acmi_draft_revisions
+        WHEN NOT EXISTS (SELECT 1 FROM acmi_contracts WHERE id=NEW.contract_id
+                          AND status='draft' AND revision>=NEW.revision)
+          OR EXISTS (SELECT 1 FROM acmi_draft_revisions WHERE contract_id=NEW.contract_id AND revision=NEW.revision)
+        BEGIN SELECT RAISE(ABORT,'Invalid or duplicate ACMI draft revision'); END""")
     con.execute("""CREATE TRIGGER IF NOT EXISTS acmi_contract_dates BEFORE UPDATE OF starts_at,ends_at ON acmi_contracts
         WHEN EXISTS (SELECT 1 FROM acmi_contract_terms WHERE contract_id=OLD.id)
         BEGIN SELECT RAISE(ABORT,'Contract dates already have terms'); END""")
@@ -301,7 +352,8 @@ def validate_contract(con, terms, *, fleet, airports, settings):
         if route_id in routes or airport(route, "origin") == airport(route, "destination"):
             raise ValueError("Duplicate route ID or identical endpoints")
         routes.add(route_id)
-        _text(route, "flight_number")
+        if route.get("flight_number") is not None:
+            _text(route, "flight_number")
         if route.get("payload_profile") is not None:
             _text(route, "payload_profile")
         _whole(route.get("planned_minutes"), "planned_minutes")
