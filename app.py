@@ -3914,9 +3914,10 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None):
         elif scheduled_expiry is not None:
             expired, now = scheduled_expiry
             dated.record_cancellation(con, expired, now, booking)
-        elif sector := booking.get("mission", {}).get("soc"):
+        elif has_dated_departure(booking):
             now = time.time()
             if booked_departure_window(con, pid, booking, now)["state"] == "expired":
+                sector = booking["mission"]["soc"]
                 expired = con.execute("SELECT s.*,? AS pilot_id FROM soc_sector s WHERE id=? AND state='planned'",
                                       (pid,sector["id"])).fetchone()
                 if expired:
@@ -3968,10 +3969,17 @@ def maintain_dated_bookings():
     return complete
 
 
+def has_dated_departure(booking):
+    mission = (booking or {}).get("mission") or {}
+    sector = mission.get("soc") or {}
+    # Communications can refer to a sector by ID without holding a dated flight.
+    return "dep" in sector or str(mission.get("id") or "").startswith(dated.PREFIX)
+
+
 def booked_departure_window(con, pid, booking, now):
     sector = booking["mission"].get("soc")
-    if not sector:
-        return None
+    if not sector or not sector.get("id") or not sector.get("number") or type(sector.get("dep")) not in (int, float):
+        raise BookingConflict("The dated booking is missing its scheduled departure. Refresh the flight or ask Staff to review it.")
     checkpoint = acars_checkpoints.load(con, pid, booking["requested_at"])
     started = booking.get("soc_started_at") or (not booking.get("soc_session_demo")
         and dated.movement_evidence((checkpoint or {}).get("record")))
@@ -3985,11 +3993,11 @@ def booked_departure_window(con, pid, booking, now):
 
 def track_dated_operation(con, pid, booking, record, *, record_movement=True):
     """Serialize the first observed movement with expiry and booking replacement."""
-    sector = booking["mission"].get("soc")
-    if not sector:
+    if not has_dated_departure(booking):
         return None
     now = time.time()
     window = booked_departure_window(con, pid, booking, now)
+    sector = booking["mission"]["soc"]
     if error := dated.departure_error(sector, window):
         return error
     if not releases.started(booking):
@@ -4008,7 +4016,7 @@ def track_dated_operation(con, pid, booking, record, *, record_movement=True):
 
 
 def verify_dated_telemetry(booking, record):
-    if not (booking and booking["mission"].get("soc")) or booking.get("soc_started_at"):
+    if not has_dated_departure(booking) or booking.get("soc_started_at"):
         return None
     pid = va.current_pilot_id()
     observed = dated.movement_evidence(record)
@@ -5212,7 +5220,7 @@ def acars_app_hello():
     s = pilot_settings()
     booking = load_booking()
     departure_window = None
-    if booking and booking["mission"].get("soc"):
+    if has_dated_departure(booking):
         with closing(db()) as con:
             departure_window = booked_departure_window(con, va.current_pilot_id(), booking, time.time())
     ac = FLEET.get((booking or {}).get("aircraft"), {})
@@ -5248,9 +5256,9 @@ def acars_app_start():
         booking = BookingSnapshot(row)
         if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
             return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
-        if sector := booking["mission"].get("soc"):
+        if has_dated_departure(booking):
             window = booked_departure_window(con, pid, booking, time.time())
-            if error := dated.departure_error(sector, window):
+            if error := dated.departure_error(booking["mission"]["soc"], window):
                 return jsonify(error=error, departure_window=window), 409
             if window["state"] == "in_progress" and not booking.get("soc_started_at"):
                 booking["soc_started_at"] = time.time()
@@ -5364,7 +5372,7 @@ def acars_app_live():
     if expected is not None and (state.get("remote") or {}).get("requested_at") not in (None, expected):
         return jsonify({"error": "The booking changed. Reload the flight in the ACARS app."}), 409
     booking = load_booking()
-    if booking and booking["mission"].get("soc"):
+    if has_dated_departure(booking):
         if expected not in (None, booking["requested_at"]):
             return jsonify(error="The booking changed. Reload the flight in the ACARS app."), 409
         if error := verify_dated_telemetry(booking, st):
@@ -5587,7 +5595,7 @@ def acars_app_checkpoint_save():
     checkpoint = {"requested_at": booking["requested_at"], "flight": booking["flight_number"], "phase": rec.get("phase"),
                   "saved_at": time.time(), "source": str(b.get("source") or "")[:20], "record": rec}
     with closing(db()) as con, con:
-        if booking["mission"].get("soc"):
+        if has_dated_departure(booking):
             con.execute("BEGIN IMMEDIATE")
             row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
                               (pid,booking["requested_at"])).fetchone()
