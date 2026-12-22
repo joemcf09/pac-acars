@@ -17,9 +17,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 // a PAC air waybill number opens its public tracking page (pac-va.com/track/901-10000123)
 const trackAwb = a => /^\d{3}-\d{8}$/.test(a || "") ? `<a class="mono awb-track" href="/track/${a}" target="_blank" rel="noopener" title="Open the public tracking page">${esc(a)}</a>` : esc(a);
 const fmt = n => n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US");
-const hm = min => { if (min == null) return "–"; min = Math.round(min); return `${Math.floor(min/60)}h ${String(min%60).padStart(2,"0")}m`; };
+const hm = aviation.block;
 const hms = s => { s = Math.max(0, Math.round(s||0)); return `${String(Math.floor(s/3600)).padStart(2,"0")}:${String(Math.floor(s%3600/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`; };
-const zulu = t => t ? new Date(t*1000).toISOString().substr(11,5).replace(":","") + "Z" : "––––";
+const zulu = t => t ? aviation.utc(t) : '—';
 // a deadline with its day, in the reader's own time: "Mon 23 Nov, 2:55 AM"
 const whenLocal = t => t ? new Date(t * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "–";
 

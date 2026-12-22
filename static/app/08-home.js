@@ -166,7 +166,7 @@ function openPhoto(src, caption) {
 }
 const CATEGORY_LIST = ["Humanitarian", "Medical", "Urgent", "Heavy lift", "Express", "Premium", "Sports & events", "Scheduled", "Charter", "Tour", "Ferry", "Checkride"];
 const REGION_LIST = ["US domestic", "Americas", "Transatlantic", "Europe", "Middle East & Africa", "Asia-Pacific", "Transpacific"];
-const fmtDate = s => new Date(s + "T00:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
+const fmtDate = aviation.date;
 
 /* ================= Split-flap board ================= */
 const FLAP_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.";
@@ -213,7 +213,7 @@ async function refreshBoard() {
     const b = await api("/api/va/board");
     setBoard($("#fbDep"), b.departures);
     setBoard($("#fbArr"), b.arrivals);
-    $("#boardFreshness").textContent = "Updated " + new Date().toISOString().slice(11,19) + " UTC";
+    $("#boardFreshness").textContent = "Updated " + aviation.utc(Date.now()/1000);
   } catch (e) { if ($("#boardFreshness")) $("#boardFreshness").textContent="Update unavailable · showing last received information"; }
   S.boardTimer = setTimeout(refreshBoard, 30000);
 }
@@ -856,7 +856,7 @@ function renderHandbook(cfg) {
     ["divisions", "Fleet divisions", `<p>PAC's fleet is organized in four divisions. They're labels, not separate rules: your rank and ratings decide what you fly, and you can fly in any division you qualify for.</p>
       <table><tr><th>Division</th><th>Aircraft</th><th>What it flies</th></tr>${divisions().map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${Object.keys(S.fleet || {}).filter(k => divOf(k) === d.name && !S.fleet[k].retired).map(k => esc(S.fleet[k].name)).join(", ") || "–"}</td><td>${esc(d.blurb || "")}</td></tr>`).join("")}</table>
       <p>Most pilots start in <b>PAC Feeder</b> on the 737s. The division shows on the Fleet page, on every flight, in your logbook and in My stats, and the mission board can show one division at a time.</p>`],
-    ["planning", "Planning a flight", `<p><b>Pick a flight</b> from Missions (special operations), the Scheduled network, Events &amp; tours, Partners, or build a Charter. The flight page then walks you through three steps:</p>
+    ["planning", "Planning a flight", `<p><b>Pick a flight</b> from Missions (special operations), Schedule Network, Events &amp; tours, Partners, or build a Charter. The flight page then walks you through three steps:</p>
       <ul><li><b>Mission &amp; aircraft:</b> the cargo and the one rule that matters (a deadline, special handling, a conflict zone), then a type your rank and ratings allow. Each type shows its range, and the map shades how far the chosen type reaches from the departure airport. A load bar and the timing (when you'd land, when to leave by) sit underneath, with live weather and what the flight earns the company. Then pick an airframe <b>at your departure airport</b>. Every aircraft is tracked by registration and stays where it last landed. If none of the right type is there, jumpseat to one, have one delivered, or fly a ferry (see Travel and aircraft delivery).</li>
       <li><b>Load sheet:</b> a preliminary load sheet built before you plan: the cargo units and their positions, the weights against the aircraft's limits, and PAC's fuel estimate. It carries over to the dispatch release.</li>
       <li><b>SimBrief &amp; request:</b> PAC's plan suggestions, an optional <b>Discretionary fuel</b> box for fuel the captain chooses to add (carrying extra is never penalized), and <b>Generate OFP</b>. A small SimBrief window builds the plan with the aircraft, route, callsign and cargo already filled in, closes by itself, and the OFP comes straight in. You can also open SimBrief yourself, click Generate Flight, then press <b>Fetch latest OFP</b>. The OFP must match the departure and destination.</li></ul>

@@ -1981,7 +1981,7 @@ def pilot_record(pilot_id, con=None):
     return dict(r) if r else {"id": pilot_id, "name": pilot_id, "checkride": "Pending", "transfer_hours": 0}
 
 
-def career(pilot_id, con=None):
+def career(pilot_id, con=None, *, ratings=None):
     own = con is None
     con = con or C["db"]()
     p = pilot_record(pilot_id, con)
@@ -1990,6 +1990,9 @@ def career(pilot_id, con=None):
         "FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted' ORDER BY filed_at DESC", (pilot_id,))]
     last_ck = con.execute("SELECT filed_at, json_extract(detail, '$.checkride') AS ck FROM pireps WHERE pilot_id=? AND demo=0 AND mission_id=? "
                           "AND review_status!='Rejected' ORDER BY filed_at DESC LIMIT 1", (pilot_id, CHECKRIDE_ID)).fetchone()
+    direct = direct_entry()
+    if direct and ratings is None:
+        ratings = type_ratings(pilot_id, con)
     if own:
         con.close()
     last_attempt = None
@@ -2023,13 +2026,13 @@ def career(pilot_id, con=None):
         idx = [r["name"] for r in RANKS].index(appointed)
     names = [r["name"] for r in RANKS]
     unlocked = [k for k, v in C["FLEET"].items() if not v.get("retired") and names.index(type_unlock_rank(k)) <= idx]
-    if direct_entry():
-        unlocked += [k for k in rated_types(pilot_id) if k not in unlocked]
+    if direct:
+        unlocked += [k for k in rated_types(pilot_id, ratings=ratings) if k not in unlocked]
     nxt = RANKS[idx + 1] if idx + 1 < len(RANKS) and not appointed else None
     need = []
     if nxt:
         if nxt["checkride"] and not ck:
-            need.append({"label": "Pass the 737 line checkride or any type checkride" if direct_entry() else "Pass the 737 checkride", "done": False})
+            need.append({"label": "Pass the 737 line checkride or any type checkride" if direct else "Pass the 737 checkride", "done": False})
         if nxt["hours"]:
             need.append({"label": f"{nxt['hours']} hours", "done": hours >= nxt["hours"], "value": round(hours, 1), "target": nxt["hours"]})
         if nxt["avg"]:
@@ -2538,11 +2541,13 @@ def direct_entry():
     return bool(C["settings"]().get("direct_entry_checkrides", True))
 
 
-def rated_types(pilot_id):
+def rated_types(pilot_id, *, ratings=None):
     """Aircraft a pilot may fly through a type rating earned by checkride or granted by staff (direct entry)."""
     if not direct_entry():
         return []
-    fams = {f for f, r in type_ratings(pilot_id).items() if r["source"] == "staff" or (r["source"] == "checkride" and r.get("verified"))}
+    if ratings is None:
+        ratings = type_ratings(pilot_id)
+    fams = {f for f, r in ratings.items() if r["source"] == "staff" or (r["source"] == "checkride" and r.get("verified"))}
     return [k for k, v in C["FLEET"].items() if not v.get("retired") and rating_family(k) in fams]
 
 
@@ -2630,22 +2635,24 @@ def record_accepted_type_pass(con, report_id):
             _line_via(con, row["pilot_id"], fam)
 
 
-def type_ratings(pilot_id):
+def type_ratings(pilot_id, con=None):
     """{family: how it was earned}. Earned by passing a type checkride, granted by staff, by the line checkride (737),
     or by having flown the type with PAC before ratings existed."""
+    if con is None:
+        with closing(C["db"]()) as db:
+            return type_ratings(pilot_id, db)
     out = {}
-    with C["db"]() as con:
-        for r in con.execute("SELECT * FROM type_ratings WHERE pilot_id=?", (pilot_id,)):
-            verified = False
-            if r["source"] == "checkride" and r["pirep_id"]:
-                report = con.execute("SELECT * FROM pireps WHERE id=? AND pilot_id=?", (r["pirep_id"], pilot_id)).fetchone()
-                if not valid_type_pass(report, r["family"]):
-                    continue
-                verified = True
-            out[r["family"]] = {"source": r["source"], "date": r["date"], "score": r["score"], "pirep_id": r["pirep_id"], "verified": verified}
-        flown = con.execute("""SELECT aircraft, MIN(filed_at) FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted'
-            AND status!='Failed' AND COALESCE(category,'') NOT IN ('Checkride','Type checkride') GROUP BY aircraft""", (pilot_id,)).fetchall()
-        p = pilot_record(pilot_id, con)
+    for r in con.execute("SELECT * FROM type_ratings WHERE pilot_id=?", (pilot_id,)):
+        verified = False
+        if r["source"] == "checkride" and r["pirep_id"]:
+            report = con.execute("SELECT * FROM pireps WHERE id=? AND pilot_id=?", (r["pirep_id"], pilot_id)).fetchone()
+            if not valid_type_pass(report, r["family"]):
+                continue
+            verified = True
+        out[r["family"]] = {"source": r["source"], "date": r["date"], "score": r["score"], "pirep_id": r["pirep_id"], "verified": verified}
+    flown = con.execute("""SELECT aircraft, MIN(filed_at) FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted'
+        AND status!='Failed' AND COALESCE(category,'') NOT IN ('Checkride','Type checkride') GROUP BY aircraft""", (pilot_id,)).fetchall()
+    p = pilot_record(pilot_id, con)
     for ac, first in flown:
         out.setdefault(rating_family(ac), {"source": "flown", "date": first, "score": None, "pirep_id": None})
     if p.get("checkride") in ("Passed", "Waived") and not line_checkride_via(p):   # satisfied by a type checkride: no 737 rating

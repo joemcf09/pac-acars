@@ -13,7 +13,7 @@ function selectMissionBoard(board) {
   S.missionSelection = (S.missionSelection || 0) + 1;
   clearTimeout(S._nt);
   S.board = board; S.netLimit = 40;
-  const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "partners" ? (S.jobs || []).filter(m => m.contract) : board === "network" ? [...S.routes, ...(S.datedNetwork?.rows || [])] : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
+  const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "partners" ? (S.jobs || []).filter(m => m.contract) : board === "network" ? [...S.routes, ...datedBoard("network").rows] : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
   if (!pool.some(m => m.id === S.selected?.id && isTrainingMission(m) === (board === "training"))) { S.selected = board === "charter" ? S.charterMission || null : null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; if (S.selected) S.aircraft = S.selected.aircraft[0]; }
   renderMissions();
 }
@@ -23,7 +23,7 @@ document.querySelectorAll("[data-board]").forEach(b => b.onclick = () => selectM
 function fliesIn(code, sim) { return (S.fleet[code]?.sim || "MSFS").includes(sim); }
 /* PAC ACARS versions: a fourth number is a hotfix, shown as "1.1.2 hotfix 1" */
 function verLabel(v) { const p = String(v || "").split("."); return p.length > 3 && +p[3] ? `${p.slice(0, 3).join(".")} hotfix ${+p[3]}` : p.slice(0, 3).join("."); }
-function allFlights() { return [...(S.checkrides || []), ...S.missions, ...S.routes, ...(S.datedNetwork?.rows || []), ...(S.tourLegs || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.trips?.mine?.legs || []), ...(S.charterMission ? [S.charterMission] : []), ...(S.booking?.mission?.urgent ? [S.booking.mission] : [])]; }
+function allFlights() { return [...(S.checkrides || []), ...S.missions, ...S.routes, ...datedBoard("all").rows, ...datedBoard("network").rows, ...(S.tourLegs || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.trips?.mine?.legs || []), ...(S.charterMission ? [S.charterMission] : []), ...(S.booking?.mission?.urgent ? [S.booking.mission] : [])]; }
 /* rotations: the next leg of each, for this pilot */
 function rotationBoardList() {
   const nx = S.rotationNext || {};
@@ -163,7 +163,7 @@ function waybillHtml(m) {
 }
 
 /* trip pairings: multi-day trips with duty limits and layover rest */
-async function loadTrips() { try { S.trips = await api("/api/trips"); } catch (e) { S.trips = { open: [], mine: null, rules: {} }; } if (S.board === "trips") renderMissions(); }
+async function loadTrips() { try { S.trips = await api("/api/trips"); } catch (e) { S.trips = { open: [], mine: null, rules: {} }; } if (["trips","all"].includes(S.board) && !$("#view-missions").hidden) renderMissions(); }
 function tripBoardList() { const t = S.trips?.mine; return t ? [t.legs[t.legs_done]].filter(Boolean) : []; }
 async function tripAction(id, action) {
   if (action === "drop" && !confirmDrop()) return;
@@ -223,12 +223,18 @@ function renderMissions() {
       `<option value="${k}" ${S.acFilter===k?"selected":""}>Recommended for the ${esc(a.name)}</option>`).join("")}</select>` +
     `<select id="simFilter" aria-label="Filter by simulator"><option value="">Any simulator</option>${["MSFS", "X-Plane"].map(x => `<option ${S.simFilter === x ? "selected" : ""}>${x}</option>`).join("")}</select>` +
     `<select id="divFilter" aria-label="Filter by division"><option value="">Any division</option>${divisions().map(d => `<option value="${esc(d.name)}" ${S.divFilter === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>`;
-  let list = [];
+  let list = [], datedState = null;
   if (S.board === "all") {
-    $("#boardTitle").textContent = "All flying opportunities";
+    $("#boardTitle").textContent = "Today's Ops";
     $("#filters").innerHTML = acSel;
+    if (S.scheduledMode === "soc") {
+      datedState = ensureDatedBoard("all");
+      if (S.me && (!S._tripsAt || Date.now()-S._tripsAt>60000)) { S._tripsAt = Date.now(); loadTrips(); }
+      $("#boardCount").textContent = `${aviation.date(datedState.day || aviation.day(Date.now()/1000),true)} UTC · scheduled departures and available flying`;
+    } else {
+      $("#boardCount").textContent = "Missions, scheduled routes, jobs, partner work and your next tour or rotation legs.";
+    }
     list = missionBoardPool();
-    $("#boardCount").textContent = "Missions, scheduled routes, jobs, partner work and your next tour or rotation legs.";
   } else if (S.board === "missions") {
     $("#boardTitle").textContent = "Mission board";
     const board = S.missions.filter(m => !isTrainingMission(m));
@@ -241,16 +247,16 @@ function renderMissions() {
       ? `${nLive} open ${nLive === 1 ? "mission" : "missions"}. The board changes every day: new work arrives as other missions close.`
       : `${list.length} ${list.length === 1 ? "mission" : "missions"}`;
   } else if (S.board === "network" && S.scheduledMode === "soc") {
-    $("#boardTitle").textContent = "Scheduled network";
+    $("#boardTitle").textContent = "Schedule Network";
     $("#filters").innerHTML = acSel;
-    datedNetworkControls();
-    list = S.datedNetwork.rows;
-    const state = S.datedNetwork;
-    $("#boardCount").textContent = !state.bookingHours ? "Dated flights" :
-      `Dated flights · book up to ${state.bookingHours} hours ahead, with ${state.graceHours} hours after departure`;
+    datedState = ensureDatedBoard("network");
+    datedNetworkControls(datedState);
+    list = datedState.rows;
+    $("#boardCount").textContent = datedState.bookingHours ?
+      `Book up to ${datedState.bookingHours} hours ahead, with ${datedState.graceHours} hours after departure` : "Published departures";
     $("#netMapWrap").hidden = true;
   } else if (S.board === "network") {
-    $("#boardTitle").textContent = "Scheduled network";
+    $("#boardTitle").textContent = "Schedule Network";
     $("#filters").innerHTML = REGIONS.map(r => `<button class="chip" aria-pressed="${S.region === r}" data-region="${esc(r)}">${esc(r)}</button>`).join("") +
       `<span class="net-od"><input type="search" id="netFrom" placeholder="From (ICAO or city)" value="${esc(S.netFrom || "")}" aria-label="Departure">
         <button type="button" class="btn ghost small" id="netSwap" title="Swap departure and destination" aria-label="Swap departure and destination">⇄</button>
@@ -319,37 +325,59 @@ function renderMissions() {
     return;
   }
   if (!$("#acFilter")) $("#filters").insertAdjacentHTML("beforeend", acSel);
-  list = boardSearchList(list);
-  if (S.fromHere && S.me?.location && S.board !== "charter") list = list.filter(m => m.origin.icao === S.me.location.icao);
-  if (S.simFilter && S.board !== "charter") list = list.filter(m => m.aircraft.some(a => fliesIn(a, S.simFilter)));
-  if (S.divFilter && S.board !== "charter") list = list.filter(m => (m.aircraft || []).some(a => divOf(a) === S.divFilter));
-  if (S.boardReadyOnly && S.board !== "charter") list = list.filter(m => boardReadyAtStation(m));
-  if (S.board !== "charter") {
-    const blk = m => m.target_block_min || 0;
+  const byBoardFilters = flights => {
+    let matching = boardSearchList(flights);
+    if (S.fromHere && S.me?.location) matching = matching.filter(m => m.origin.icao === S.me.location.icao);
+    if (S.simFilter) matching = matching.filter(m => m.aircraft.some(a => fliesIn(a, S.simFilter)));
+    if (S.divFilter) matching = matching.filter(m => m.aircraft.some(a => divOf(a) === S.divFilter));
+    if (S.boardReadyOnly) matching = matching.filter(m => boardReadyAtStation(m));
     const len = S.lenFilter || "any";
-    list = list.filter(m => len === "any" || (len === "short" ? blk(m) < 120 : len === "medium" ? blk(m) >= 120 && blk(m) <= 300 : blk(m) > 300));
-    const by = S.sortBy || "default";
-    const pay = m => m.contract ? (m.target_block_min / 60) * (S.me?.pay_rate || 100) * 1.5 + (m.contract_bonus || 0) : (m.target_block_min / 60) * (S.me?.pay_rate || 100) + (m.ferry_bonus || 0);
-    if (by !== "default") list = [...list].sort((a, b) => by === "short" ? blk(a) - blk(b) : by === "long" ? blk(b) - blk(a) : by === "points" ? (b.reward || 0) - (a.reward || 0) : pay(b) - pay(a));
-    const bar = $("#sortBar");
-    if (bar) bar.innerHTML = `<label class="muted" style="font-size:13px">Sort <select id="sortSel">${[["default", "Suggested"], ["short", "Shortest first"], ["long", "Longest first"], ["points", "Most points"], ["pay", "Best pay for me"]].map(([k, l]) => `<option value="${k}" ${by === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      ${[["any", "Any length"], ["short", "Under 2 h"], ["medium", "2–5 h"], ["long", "Over 5 h"]].map(([k, l]) => `<button class="chip" aria-pressed="${len === k}" data-len="${k}">${l}</button>`).join("")}`;
-    if (bar) { bar.hidden = false; $("#sortSel").onchange = e => { S.sortBy = e.target.value; renderMissions(); }; bar.querySelectorAll("[data-len]").forEach(b => b.onclick = () => { S.lenFilter = b.dataset.len; renderMissions(); }); }
+    return matching.filter(m => {
+      const block = m.target_block_min || 0;
+      return len === "any" || (len === "short" ? block < 120 : len === "medium" ? block >= 120 && block <= 300 : block > 300);
+    });
+  };
+  const undated = byBoardFilters(list.filter(m => !datedState || !m.soc));
+  list = datedState ? [...undated, ...datedState.rows] : undated;
+  if (S.board !== "charter") {
+    const len = S.lenFilter || "any";
+    const by = flightBoardSort(), bar = $("#sortBar");
+    if (S.board !== "network" || !datedState) list = orderedFlights(list,by);
+    if (bar) bar.innerHTML = `<label class="muted" style="font-size:13px">Sort <select id="sortSel">${flightSorts.map(([k,l])=>`<option value="${k}" ${by === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${[["any", "Any length"], ["short", "Under 2 h"], ["medium", "2–5 h"], ["long", "Over 5 h"]].map(([k,l])=>`<button type="button" class="chip" aria-pressed="${len === k}" data-len="${k}">${l}</button>`).join("")}`;
+    if (bar) {
+      bar.hidden = false;
+      $("#sortSel").onchange = e => setFlightBoardSort(e.target.value);
+      bar.querySelectorAll("[data-len]").forEach(b => b.onclick = () => { S.lenFilter = b.dataset.len; renderMissions(); });
+    }
+    if (S.board === "all" && datedState?.next) {
+      // Later database pages cannot sort ahead of their cursor. Only show the
+      // combined prefix that's known to precede the next scheduled item.
+      const last = datedState.rows.at(-1)?.discovery_order;
+      if (last) list = list.filter(m=>compareFlightOrders(flightOrder(m,by),last)<=0);
+    }
   } else if ($("#sortBar")) $("#sortBar").hidden = true;
-  if (!S.sortBy || S.sortBy === 'default') {
-    const score = m => (m.origin.icao === S.me?.location?.icao ? 4 : 0) + (boardMatchTypes(m).some(a=>boardQualified(m,a)&&boardAvailable(m,a)) ? 2 : 0);
-    list = [...list].sort((a,b)=>score(b)-score(a));
-    if (S.accountFocus) list = [...list].sort((a, b) => accountRoute(a).rank - accountRoute(b).rank);   // Find their freight: direct first
-  }
-  if (S.board === 'network' && S.scheduledMode !== 'soc' && !S.selected) drawNetwork(list);
-  const shown = boardPage(list);
+  if (S.board === "network" && !datedState && !S.selected) drawNetwork(list);
+  const shown = boardPage(list, datedState, undated.length);
   $("#sortBar").insertAdjacentHTML("beforeend",shipmentFilterNote());
   const count = $('#boardCount');
-  count.textContent = `${shown.length} shown${list.length > shown.length ? ` of ${list.length} matching flights` : ''} · ${count.textContent}`;
+  const overdue = S.board === "all" ? shown.filter(m => m.overdue && aviation.day(m.soc.dep) < datedState?.day).length : 0;
+  count.textContent = `${shown.length} shown · ${count.textContent}${overdue ? ` · Overdue Departures: ${overdue} on this page` : ""}`;
+  if (S.board === "all" && datedState?.error) {
+    count.append(" · Scheduled departures could not be loaded. ");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "linkish";
+    retry.textContent = "Retry";
+    retry.onclick = () => { datedState.key = null; renderMissions(); };
+    count.append(retry);
+  }
   if (S.fromHere || S.simFilter || S.divFilter || S.acFilter || (S.lenFilter && S.lenFilter !== 'any') || S.netSearch || S.region && S.region !== 'All' || S.filter !== 'All') {
     $('#sortBar').insertAdjacentHTML('beforeend', `<span class="journey-filter-note">${S.simFilter ? esc(S.simFilter) + ' filter active · ' : ''}${S.divFilter ? esc(S.divFilter) + ' only · ' : ''}<button type="button" class="btn ghost small" onclick="resetMissionFilters()">Reset filters</button></span>`);
   }
-  $("#manifest").innerHTML = shown.map(boardCard).join("") || `<div class="empty">No flights match these filters. <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Reset filters</button></div>`;
+  $("#manifest").innerHTML = shown.map(boardCard).join("") || (datedState?.loading ? '<p role="status">Loading scheduled departures…</p>' :
+    datedState?.error ? `<p role="alert">${esc(datedState.error)} <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Reset filters</button></p>` :
+    `<div class="empty">No flights match these filters. <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Reset filters</button></div>`);
   if ($("#acFilter")) $("#acFilter").onchange = e => { S.acFilter = e.target.value; reloadDatedFilters(); renderMissions(); };
   if ($("#simFilter")) $("#simFilter").onchange = e => { S.simFilter = e.target.value; renderMissions(); };
   if ($("#divFilter")) $("#divFilter").onchange = e => { S.divFilter = e.target.value; S.boardPage = 1; reloadDatedFilters(); renderMissions(); };

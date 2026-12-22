@@ -9,7 +9,7 @@ async function loadPilotBriefing() {
     if (version !== briefingVersion || !root.isConnected || !S.me || S.me.id !== pilotId) return;
     const homeIds = new Set(d.home_options.flat().map(r => r.id));
     const departures = d.departures.filter(r => !homeIds.has(r.id));
-    const leg = r => `<button class="brief-route" type="button" data-brief-flight="${esc(r.id)}" data-brief-offer="${esc(r.offer_id || '')}"><span><b>${esc(r.origin.icao)} <span aria-hidden="true">→</span> ${esc(r.destination.icao)}</b><small>${esc(r.flight_number || r.id)} · ${esc(hm(r.minutes))} · ${esc(r.aircraft)}${r.offer_id ? ` · ${fmt(r.payload_lbs)} lb est. cargo` : ''}</small></span><span class="brief-availability">${r.available ? 'Review flight →' : 'Aircraft unavailable'}</span></button>`;
+    const leg = r => `<button class="brief-route" type="button" data-brief-flight="${esc(r.id)}" data-brief-offer="${esc(r.offer_id || '')}"><span><b>${esc(r.origin.icao)} <span aria-hidden="true">→</span> ${esc(r.destination.icao)}</b><small>${esc(r.flight_number || r.id)} · ${esc(hm(r.minutes))} · ${esc(r.aircraft)}${r.offer_id ? ` · ${fmt(r.payload_lbs)} lb est. cargo` : ''}</small>${r.departure ? `<small>${esc(aviation.stamp(r.departure))}${r.departure_local ? ' (' + esc(aviation.local(r.departure_local,aviation.day(r.departure))) + ')' : ''}</small>` : ''}</span><span class="brief-availability">${r.available ? 'Review flight →' : 'Aircraft unavailable'}</span></button>`;
     root.innerHTML = `<div class="brief-heading"><div><div class="kicker">Pilot dashboard</div><h2>Welcome aboard, ${esc(d.pilot.name)}</h2><p>${esc(d.pilot.id)} · ${esc(d.pilot.rank)}</p></div><button class="btn ghost small" type="button" data-brief-refresh>Refresh briefing</button></div>
     ${startHereHTML(d)}
     <div class="brief-overview"><div><span>Current station</span><strong>${esc(d.location.icao)}</strong><small>${esc(d.location.name || '')}</small></div><div><span>Home hub</span><strong>${esc(d.hub.icao)}</strong><small>${d.at_home ? 'You’re at home base' : 'Return options below'}</small></div><div><span>Total flight hours</span><strong>${esc(d.pilot.hours)}</strong><small>PAC and credited transfer hours</small></div></div>
@@ -153,7 +153,8 @@ function setCareerSection(section, updateURL = true) {
 }
 function resetMissionFilters(render = true) {
   Object.assign(S, {parkedOrigin:'',shipmentDestinations:[], shipmentFilterTitle:'', accountFocus:null, boardCampaignId:'', boardSearch:'', boardCargo:'', boardShortHeavy:false, boardQualifiedOnly:false, boardAvailableOnly:false, boardReadyOnly:false, boardPage:1, sortBy:'default', fromHere:false, simFilter:'', divFilter:'', acFilter:'', lenFilter:'any', netSearch:'', region:'All', filter:'All', partnerFilter:null, jobKind:'all', netLimit:40});
-  resetDatedFilters();
+  delete (S.flightBoardSorts || {})[S.board];
+  resetDatedFilters(S.board);
   if (render) { renderPilotStrip(); renderMissions(); }
 }
 function travelGuideHTML() {
@@ -224,8 +225,14 @@ function missionReadiness(m) {
 
 /* Mission browsing uses existing loaded data; booking remains server-validated. */
 function missionBoardPool() {
-  const pool = [...(S.missions || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.routes || []), ...rotationBoardList(), ...eventsBoardList()];
-  return [...new Map(pool.filter(m => !isTrainingMission(m)).map(m => [m.id, m])).values()];
+  const now = Date.now()/1000;
+  const ops = S.scheduledMode === "soc" ? [...datedBoard("all").rows,
+    ...(S.trips?.mine?.next_after > now ? [] : tripBoardList()),
+    ...(S.charterMission ? [S.charterMission] : [])] : [];
+  const pool = [...(S.missions || []), ...(S.urgent || []), ...(S.jobs || []), ...(S.routes || []),
+    ...rotationBoardList(), ...eventsBoardList(), ...ops];
+  const relevant = S.scheduledMode === "soc" ? pool.filter(m => m.soc || !m.expires || m.expires > now) : pool;
+  return [...new Map(relevant.filter(m => !isTrainingMission(m)).map(m => [m.id, m])).values()];
 }
 function boardTypes(m) {
   return (m.aircraft || []).filter(a => S.fleet[a] && !S.fleet[a].retired && (!S.acFilter || a === S.acFilter) && (!S.simFilter || fliesIn(a, S.simFilter)));
@@ -355,9 +362,9 @@ function boardCard(m) {
   return `<button type="button" class="waybill mb-card mb-accent-${boardAccent(m)}${zoneFor(m)?.level === "restricted" ? " wb-restricted" : ""}" data-id="${esc(m.id)}" aria-pressed="${S.selected?.id === m.id}">
     <span class="mb-card-top"><span class="mb-work-label">${m.relief ? '<span class="relief-label">HUMANITARIAN RELIEF</span>' : m.urgent ? '<span class="mb-urgent-label">! URGENT</span>' : ''}${esc([...new Set([m.urgent && m.urgent_kind ? m.urgent_kind : boardSource(m), m.short_heavy ? "Short-haul heavies" : m.category || 'Cargo'])].join(" · "))}</span><span>${esc(scheduledNumber(m))}</span></span>
     <span class="mb-route"><span><b>${esc(m.origin.icao)}</b><small>${esc(m.origin.city || m.origin.name)}</small></span><span aria-hidden="true">→</span><span><b>${esc(m.destination.icao)}</b><small>${esc(m.destination.city || m.destination.name)}</small></span></span>
-    <strong class="mb-title">${esc(m.title)}</strong>${scheduledTimes(m)}<span class="mb-cargo">${esc(m.cargo)}</span>
-    <span class="mb-tags">${accountTag(m)}${shedTag(m)}${laneTag(m)}${zoneTag(m)}${m.short_heavy ? `<span class="tag dark">${fmt(m.distance_nm)} NM · Routine delivery</span>` : ""}${boardCampaignLabels(m)}${bonusTags(m)}${freshTags(m)}${m.tour || m.rotation ? `<span class="tag dark">Leg ${esc(m.leg)}/${esc(m.legs)}</span>` : ''}${m.handling ? `<span class="tag grey">${esc(m.handling.label)}</span>` : ''}${m.challenge ? `<span class="tag amber">${esc(m.challenge.label)}</span>` : ''}${m.urgent ? `<span class="tag amber">URGENT ×1.5 · deliver by ${zulu(m.deliver_by)}</span><span>Offer: <span class="countdown" data-countdown="${Number(m.expires)}"></span></span>` : ''}</span>
-    <span class="mb-facts"><span>Estimated block<b>${hm(m.target_block_min)}</b></span><span>Recommended types<b>${boardTypeList(m)}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span>${missionLoadEstimate(m, estimateType)}</span>
+    <strong class="mb-title">${esc(m.title)}</strong>${scheduledTimes(m,true)}<span class="mb-cargo">${esc(m.cargo)}</span>
+    <span class="mb-tags">${m.overdue ? '<span class="tag amber">Overdue departure</span>' : ""}${accountTag(m)}${shedTag(m)}${laneTag(m)}${zoneTag(m)}${m.short_heavy ? `<span class="tag dark">${fmt(m.distance_nm)} NM · Routine delivery</span>` : ""}${boardCampaignLabels(m)}${bonusTags(m)}${freshTags(m)}${m.tour || m.rotation ? `<span class="tag dark">Leg ${esc(m.leg)}/${esc(m.legs)}</span>` : ''}${m.handling ? `<span class="tag grey">${esc(m.handling.label)}</span>` : ''}${m.challenge ? `<span class="tag amber">${esc(m.challenge.label)}</span>` : ''}${m.urgent ? `<span class="tag amber">URGENT ×1.5 · deliver by ${zulu(m.deliver_by)}</span><span>Offer: <span class="countdown" data-countdown="${Number(m.expires)}"></span></span>` : ''}</span>
+    <span class="mb-facts">${m.soc ? "" : `<span>Estimated block<b>${hm(m.target_block_min)}</b></span>`}<span>Recommended types<b>${boardTypeList(m)}</b>${(() => { const ds = [...new Set((m.aircraft || []).map(divOf).filter(Boolean))]; return ds.length ? `<small class="mb-div">${ds.map(d => esc(divShort(d))).join(" · ")}</small>` : ""; })()}</span><span>Cargo load<b>${fmt(m.payload_lbs || 0)} lb</b></span><span>Reward<b>${fmt(m.reward || 0)} points${m.short_heavy ? ` · includes ${fmt(m.handling_points)} handling points` : ""}${m.contract_bonus ? ` · $${fmt(m.contract_bonus)} bonus` : m.ferry_bonus ? ` · $${fmt(m.ferry_bonus)} ferry bonus` : ''}</b></span>${missionLoadEstimate(m, estimateType)}</span>
     <span class="mb-status"><b>Next: ${esc(boardNextAction(m))}</b><small>${esc(boardStatus(m))}</small>${boardNextAction(m) === 'Arrange an aircraft' || boardStatus(m).startsWith('Aircraft positioning') ? `<small class="mb-nearest">${esc(boardNearestText(m))}</small>` : ''}</span><span class="mb-card-bottom"><small>Final checks run when you request</small><b>Review flight →</b></span></button>`;
 }
 function boardCarriesFreight(m) {
@@ -420,7 +427,7 @@ function accountTag(m) {
   const lbs = list.reduce((t, x) => t + Number(x.weight_lbs || 0), 0);
   const due = list.map(x => Number(x.deadline) || 0).filter(Boolean).sort((a, b) => a - b)[0];
   const truck = list.some(x => (x.truck_from || []).includes(m.destination?.icao));
-  const when = due ? ` · due ${new Date(due * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
+  const when = due ? ` · due ${aviation.stamp(due)}` : "";
   return `<span class="tag acct-carry" title="Picked from Warehouses &amp; lanes. It's ticked for you on the load sheet.">Carries ${esc(S.accountFocus.shipper)} · ${list.length} shipment${list.length === 1 ? "" : "s"} → ${esc(dests.join(", "))}${dests.includes(m.destination?.icao) ? "" : truck ? " (by truck)" : " (onward flight)"} · ${fmt(lbs)} lb${when}</span>` + (route.late ? `<span class="tag acct-late" title="This routing can't reach ${esc(dests.join(", "))} before the deadline: pick a direct flight if there is one.">${route.rank ? "Too slow for the deadline" : "Can't make the deadline"}</span>` : route.tight && route.rank ? `<span class="tag acct-tight" title="The onward leg leaves little room before the deadline.">Tight for the deadline</span>` : "");
 }
 function accountPreselect(m) {
@@ -484,14 +491,46 @@ function renderBoardTools() {
   $('#boardSuggestions').innerHTML=options.length ? options.map(m=>`<button type="button" class="mb-suggestion" data-suggestion="${esc(m.id)}"><b>${esc(m.origin.icao)} → ${esc(m.destination.icao)}</b><span>${esc(m.title)}</span><small>${hm(m.target_block_min)} · ${esc(boardSource(m))}</small></button>`).join('') : '<p class="mb-note">No matching suggestions at your station right now. Browse the boards or visit Qualifications for checkride and free company-travel options.</p>';
   $('#boardSuggestions').querySelectorAll('[data-suggestion]').forEach(b=>b.onclick=()=>selectMission(b.dataset.suggestion));
 }
-function boardPage(list) {
-  const signature=JSON.stringify([S.board,S.filter,S.region,S.netSearch,S.acFilter,S.simFilter,S.divFilter,S.lenFilter,S.sortBy,S.fromHere,S.partnerFilter,S.jobKind,S.boardSearch,S.boardCargo,S.boardShortHeavy,S.boardQualifiedOnly,S.boardAvailableOnly,S.boardReadyOnly,S.boardCampaignId,list.map(m=>m.id)]);
-  if(signature!==S._boardPageKey){S.boardPage=1;S._boardPageKey=signature;}
-  const pages=Math.max(1,Math.ceil(list.length/6));S.boardPage=Math.min(Math.max(1,S.boardPage||1),pages);
-  const start=(S.boardPage-1)*6,shown=list.slice(start,start+6);
-  const pager=$('#boardPagination');pager.hidden=S.board==='charter';
-  pager.innerHTML=`<span role="status">${list.length?`${start+1}–${start+shown.length}`:'0'} of ${list.length} matching flights</span><div><button class="btn ghost small" id="boardPrevious" ${S.boardPage===1?'disabled':''}>Previous</button><span>Page ${S.boardPage} of ${pages}</span><button class="btn small" id="boardNext" ${S.boardPage===pages?'disabled':''}>Next</button></div>`;
-  for(const [id,delta] of [['boardPrevious',-1],['boardNext',1]])$('#'+id).onclick=()=>{S.boardPage+=delta;renderMissions();$('#manifest').scrollIntoView({block:'start'});$('#manifest').focus({preventScroll:true});};
+function boardPage(list, datedState = null, undatedCount = 0) {
+  const size = flightPageSize(), network = datedState && S.board === "network";
+  const signature = datedState?.key || JSON.stringify([S.board,size,S.filter,S.region,S.netSearch,S.acFilter,S.simFilter,S.divFilter,S.lenFilter,flightBoardSort(),S.fromHere,S.partnerFilter,S.jobKind,S.boardSearch,S.boardCargo,S.boardShortHeavy,S.boardQualifiedOnly,S.boardAvailableOnly,S.boardReadyOnly,S.boardCampaignId,list.map(m=>m.id)]);
+  if (signature !== S._boardPageKey) { S.boardPage = datedState?.page || 1; S._boardPageKey = signature; }
+  const total = datedState ? datedState.total == null ? null : datedState.total + undatedCount : list.length;
+  const pages = total == null ? 1 : Math.max(1,Math.ceil(total/size));
+  if (network) S.boardPage = datedState.cursors.length+1;
+  else if (total != null) S.boardPage = Math.min(Math.max(1,S.boardPage || 1),pages);
+  if (datedState) datedState.page = S.boardPage;
+  const start = (S.boardPage-1)*size, shown = network ? list : list.slice(start,start+size);
+  if (datedState?.next && !network && shown.length < size && !datedState.loading && !datedState.error) {
+    loadDatedBoard("all",datedState.next,true);
+  }
+  const pager = $("#boardPagination");
+  pager.hidden = S.board === "charter";
+  const suffix = total == null ? "" : ` of ${total} matching flights`;
+  const range = shown.length ? `${start+1}–${start+shown.length}${suffix}`
+    : datedState?.loading ? "Loading scheduled departures…" : `0${suffix}`;
+  const canNext = network ? !!datedState.next : S.boardPage < pages;
+  pager.innerHTML = `<span role="status">${range}</span><div>
+    <label>Flights per page <select id="flightPageSize">${flightPageSizes.map(value=>`<option ${value===size?"selected":""}>${value}</option>`).join("")}</select></label>
+    <button class="btn ghost small" id="boardPrevious" ${S.boardPage===1 || network && datedState.loading ? "disabled":""}>Previous</button>
+    <span>Page ${S.boardPage}${total == null ? "" : ` of ${pages}`}</span>
+    <button class="btn small" id="boardNext" ${!canNext || datedState?.loading && (network || shown.length<size) ? "disabled" : ""}>Next</button></div>`;
+  $("#flightPageSize").onchange = e => setFlightPageSize(Number(e.target.value));
+  for (const [id,delta] of [["boardPrevious",-1],["boardNext",1]]) $("#"+id).onclick = () => {
+    if (network) {
+      if (datedState.loading) return;
+      const cursors = [...datedState.cursors];
+      const after = delta < 0 ? cursors.pop() || "" : datedState.next;
+      if (delta > 0) cursors.push(datedState.after);
+      loadDatedBoard("network",after,false,cursors);
+    } else {
+      S.boardPage += delta;
+      if (datedState) datedState.page = S.boardPage;
+      renderMissions();
+    }
+    $("#manifest").scrollIntoView({block:"start"});
+    $("#manifest").focus({preventScroll:true});
+  };
   return shown;
 }
 
@@ -748,7 +787,7 @@ const PAC_UPDATES=[
 {"id": "20261027-fly-together", "date": "October 27, 2026", "kind": "New feature", "title": "Find someone to fly with", "body": "Post a shared-cockpit or group flight under Crew room → Fly together. Include your simulator, add-on and an optional Discord username. Join or leave a flight, manage your crew and close finished plans. Past departures leave the upcoming list automatically. Bookings, qualifications and flight credit remain separate.", "view": "crewplans", "label": "Open Fly together"},
 {"id": "20261027-parked-fleet", "date": "October 27, 2026", "kind": "New feature", "title": "Find your next aircraft on the map", "body": "Toggle the parked fleet on the Live map to see aircraft grouped at their recorded airport. Filter by type, qualifications or availability, then find departures, arrange pilot travel or request an aircraft-delivery quote before confirming payment.", "view": "live", "label": "Explore the fleet map"},
 {"id": "20261026-flight-debrief", "date": "October 26, 2026", "kind": "Improvement", "title": "Understand your flight, not just your score", "body": "Your PIREP now explains recorded deductions, highlights what went well and summarizes shipment timing. Section shortcuts make landing, takeoff and replay details easier to reach. Scores and pay are unchanged; unverified cargo condition and customer handover are clearly identified.", "view": "logbook", "label": "Review your flights"},
- {id:'20261025-short-heavy',date:'October 25, 2026',kind:'New feature',title:'Heavy freighters. Short sectors.',body:'Find 100–300 NM heavy cargo jobs using the Short-haul heavies filter on All flights or the Job board. Four rotating cargo scenarios, estimated block time and 80 handling points included in the reward. Routes favor stations with an available heavy at generation time; availability can change.',view:'missions',label:'Find short-haul heavy jobs'},
+ {id:'20261025-short-heavy',date:'October 25, 2026',kind:'New feature',title:'Heavy freighters. Short sectors.',body:'Find 100–300 NM heavy cargo jobs using the Short-haul heavies filter on Today’s Ops or the Job board. Four rotating cargo scenarios, estimated block time and 80 handling points included in the reward. Routes favor stations with an available heavy at generation time; availability can change.',view:'missions',label:'Find short-haul heavy jobs'},
  {id:'20261022-preparation',kind:'New feature',title:'Your flight preparation, in one place',body:'My bids now shows your assigned aircraft, recorded pilot location, release signature and ACARS tracking connection, with actions for each step.',view:'bids',label:'Open My bids'},
  {id:'20261022-cargo',kind:'Improvement',title:'Know the cargo before you book',body:'Mission details bring the cargo brief and any arrival deadline together. Booking expiry is shown separately from delivery time.',view:'missions',label:'Browse missions'},
  {id:'20261022-patches',kind:'New feature',title:'Choose your featured patches',body:'Feature up to three owned shop patches on your profile and crew badge, and arrange their order. All your purchases stay in your collection.',view:'shop',label:'Open the shop'}
@@ -1145,7 +1184,7 @@ function cpCard(p){
  const joined=p.members.some(m=>m.pilot===S.me.id),closed=p.expired||['cancelled','finished'].includes(p.state),full=p.members.length>=p.capacity;
  const button=(a,t)=>`<button class="btn ghost small" data-cp-id="${p.id}" data-cp-action="${a}">${t}</button>`;
  const status=p.expired&&!['cancelled','finished'].includes(p.state)?'Departure passed':p.state==='complete'?'Crew complete':p.state==='open'?(full?'Places filled':'Looking for crew'):p.state;
- return `<article class="cp-card" data-crew-post="${p.id}"><small>${p.mode==='shared'?'SHARED COCKPIT':'GROUP FLIGHT · SEPARATE AIRCRAFT'}</small><h2>${esc(p.dep)} → ${esc(p.arr)}</h2><b>${new Date(p.departure*1000).toISOString().slice(0,16).replace('T',' ')} UTC</b><p>${esc(S.fleet[p.aircraft]?.name||p.aircraft)}<br>${esc(p.simulator)}${p.addon?' · '+esc(p.addon):''}</p><span class="tag">${esc(status)}</span><p>Organizer: ${esc(p.owner_name)} · ${esc(p.owner)}${p.contact?' · Discord: '+esc(p.contact):''}</p>${p.note?`<p>${esc(p.note)}</p>`:''}<p>${p.members.length} / ${p.capacity} joining places</p>${p.members.map(m=>`<p>${esc(m.name)} · ${esc(m.pilot)}${m.contact?' · Discord: '+esc(m.contact):''}</p>`).join('')}<div class="row">${joined?button('leave','Leave flight'):!closed&&p.state==='open'&&!full&&p.owner!==S.me.id?button('join','Join flight'):''}${p.can_manage&&!['cancelled','finished'].includes(p.state)?`${!p.expired?button(p.state==='open'?'complete':'reopen',p.state==='open'?'Mark crew complete':'Reopen places'):''}${button('finish','Mark finished')}${button('cancel','Cancel post')}`:''}</div></article>`;
+ return `<article class="cp-card" data-crew-post="${p.id}"><small>${p.mode==='shared'?'SHARED COCKPIT':'GROUP FLIGHT · SEPARATE AIRCRAFT'}</small><h2>${esc(p.dep)} → ${esc(p.arr)}</h2><b>${aviation.stamp(p.departure)}</b><p>${esc(S.fleet[p.aircraft]?.name||p.aircraft)}<br>${esc(p.simulator)}${p.addon?' · '+esc(p.addon):''}</p><span class="tag">${esc(status)}</span><p>Organizer: ${esc(p.owner_name)} · ${esc(p.owner)}${p.contact?' · Discord: '+esc(p.contact):''}</p>${p.note?`<p>${esc(p.note)}</p>`:''}<p>${p.members.length} / ${p.capacity} joining places</p>${p.members.map(m=>`<p>${esc(m.name)} · ${esc(m.pilot)}${m.contact?' · Discord: '+esc(m.contact):''}</p>`).join('')}<div class="row">${joined?button('leave','Leave flight'):!closed&&p.state==='open'&&!full&&p.owner!==S.me.id?button('join','Join flight'):''}${p.can_manage&&!['cancelled','finished'].includes(p.state)?`${!p.expired?button(p.state==='open'?'complete':'reopen',p.state==='open'?'Mark crew complete':'Reopen places'):''}${button('finish','Mark finished')}${button('cancel','Cancel post')}`:''}</div></article>`;
 }
 {const style=document.createElement('style');style.textContent='.cp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:18px 0}.cp-card,.cp-create{background:var(--white);color:var(--ink);border:1px solid var(--line);border-top:3px solid var(--red);padding:22px;margin:16px 0}.cp-card p{overflow-wrap:anywhere}.cp-card .row{flex-wrap:wrap;gap:8px}.cp-grid label{display:flex;flex-direction:column;gap:6px}.cp-grid input,.cp-grid select,.cp-grid textarea{width:100%;min-width:0;padding:10px;box-sizing:border-box;background:var(--white);color:var(--ink);border:1px solid var(--line)}@media(max-width:700px){.cp-grid{grid-template-columns:1fr}}';document.head.append(style);const nav=document.createElement('button');nav.dataset.view='crewplans';nav.textContent='Fly together';nav.onclick=()=>show('crewplans');document.querySelector('#navGroup2').append(nav);const section=document.createElement('section');section.className='view';section.id='view-crewplans';section.hidden=true;section.innerHTML='<div id="crewPlansRoot"></div>';document.querySelector('#view-pilots').parentElement.append(section);}
 
@@ -1182,7 +1221,7 @@ async function loadDashboardCrew(root){
  try{const data=await api('/api/crew-plans');if(!current())return;
  const plans=data.plans.filter(p=>p.departure>data.now&&!['cancelled','finished'].includes(p.state)).sort((a,b)=>a.departure-b.departure).slice(0,3);
  const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'your device timezone';
- root.innerHTML=`<div class="row" style="justify-content:space-between;flex-wrap:wrap"><div><div class="kicker">Fly together</div><h3>Upcoming crew flights</h3></div><button class="btn ghost small" data-crew-board>View crew board →</button></div><p class="muted">Local times use ${esc(timezone)}. Crew plans do not reserve aircraft.</p><div class="dc-grid">${plans.map(p=>{const joined=p.members.some(m=>m.pilot===pilot),owner=p.owner===pilot,places=Math.max(0,p.capacity-p.members.length),open=p.state==='open'&&places>0;return `<article class="dc-flight"><strong>${esc(p.dep)} → ${esc(p.arr)}</strong><p>${esc(S.fleet[p.aircraft]?.name||p.aircraft)}<br>${p.mode==='shared'?'Shared cockpit':'Separate aircraft · group flight'}</p><time datetime="${new Date(p.departure*1000).toISOString()}"><b>${esc(new Date(p.departure*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))} local</b><br>${new Date(p.departure*1000).toISOString().slice(0,16).replace('T',' ')} UTC</time><p>${owner?'You’re organizing':joined?'You’re joining':open?places+' joining place'+(places===1?'':'s')+' open':'Crew complete / places filled'}</p><div class="row"><button class="btn ghost small" data-crew-view="${p.id}">View flight</button>${!joined&&!owner&&open?`<button class="btn small" data-crew-join="${p.id}">Join</button>`:''}<button class="btn ghost small" data-crew-calendar="${p.id}">Add to calendar</button></div></article>`;}).join('')||'<p>No upcoming crew flights yet. Post a flight and invite the crew.</p>'}</div><p class="brief-note">Calendar downloads are a snapshot, not a live subscription. Check the crew board for changes before departure.</p>`;
+ root.innerHTML=`<div class="row" style="justify-content:space-between;flex-wrap:wrap"><div><div class="kicker">Fly together</div><h3>Upcoming crew flights</h3></div><button class="btn ghost small" data-crew-board>View crew board →</button></div><p class="muted">Local times use ${esc(timezone)}. Crew plans do not reserve aircraft.</p><div class="dc-grid">${plans.map(p=>{const joined=p.members.some(m=>m.pilot===pilot),owner=p.owner===pilot,places=Math.max(0,p.capacity-p.members.length),open=p.state==='open'&&places>0;return `<article class="dc-flight"><strong>${esc(p.dep)} → ${esc(p.arr)}</strong><p>${esc(S.fleet[p.aircraft]?.name||p.aircraft)}<br>${p.mode==='shared'?'Shared cockpit':'Separate aircraft · group flight'}</p><time datetime="${new Date(p.departure*1000).toISOString()}"><b>${esc(new Date(p.departure*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))} local</b><br>${aviation.stamp(p.departure)}</time><p>${owner?'You’re organizing':joined?'You’re joining':open?places+' joining place'+(places===1?'':'s')+' open':'Crew complete / places filled'}</p><div class="row"><button class="btn ghost small" data-crew-view="${p.id}">View flight</button>${!joined&&!owner&&open?`<button class="btn small" data-crew-join="${p.id}">Join</button>`:''}<button class="btn ghost small" data-crew-calendar="${p.id}">Add to calendar</button></div></article>`;}).join('')||'<p>No upcoming crew flights yet. Post a flight and invite the crew.</p>'}</div><p class="brief-note">Calendar downloads are a snapshot, not a live subscription. Check the crew board for changes before departure.</p>`;
  root.querySelector('[data-crew-board]').onclick=()=>show('crewplans');
  root.querySelectorAll('[data-crew-view]').forEach(b=>b.onclick=()=>{S.crewFocusId=Number(b.dataset.crewView);show('crewplans');});
  root.querySelectorAll('[data-crew-calendar]').forEach(b=>b.onclick=()=>downloadCrewCalendar(plans.find(p=>p.id===Number(b.dataset.crewCalendar))));

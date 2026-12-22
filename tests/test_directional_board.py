@@ -41,7 +41,7 @@ def exercise(app, url, day):
 
         page.goto("/#missions")
         page.wait_for_function("() => S.routes?.some(route => route.id === 'PAC1022' && route.scheduled_demand)", timeout=20000)
-        page.get_by_role("tab", name="Scheduled network").click()
+        page.get_by_role("tab", name="Schedule Network").click()
         search = page.locator("#boardSearch")
         # Core and lane data can arrive as the pilot focuses the search input.
         assert search.evaluate("""input => {
@@ -70,12 +70,12 @@ def exercise(app, url, day):
         page.locator('#mainNav [data-view="fleet"]').click()
         expect(page.locator("#fleetRoot .fleet-head")).to_be_visible()
         page.locator('#mainNav [data-view="missions"]').click()
-        page.get_by_role("tab", name="Scheduled network").click()
+        page.get_by_role("tab", name="Schedule Network").click()
         page.locator("#boardSearch").fill("PAC1022")
         check_estimate(card, offer["aircraft"][0])
         page.get_by_role("tab", name="Events & tours").click()
         expect(card).to_contain_text(f"{payload:,} lb")
-        page.get_by_role("tab", name="Scheduled network").click()
+        page.get_by_role("tab", name="Schedule Network").click()
         card.click()
         dossier = page.locator("#dossier")
         expect(dossier).to_contain_text(f"2026-12-09 UTC · {payload:,} lb offered")

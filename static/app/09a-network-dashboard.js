@@ -43,8 +43,8 @@ async function staffNetworkDashboard() {
 function renderNetworkSnapshot(data) {
   const { history, cargo, fleet, activity, lanes, stations, attention } = data;
   const date = value => new Date(value * 1000);
-  const utcDate = value => date(value).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
-  const utcTime = value => date(value).toISOString().slice(11, 16) + " UTC";
+  const utcDate = value => aviation.date(date(value).getTime()/1000);
+  const utcTime = value => aviation.utc(date(value).getTime()/1000);
   const value = (n, suffix = "") => n == null ? "–" : fmt(n) + suffix;
   const tile = (label, display) => `<div class="stat-tile"><span>${label}</span><b>${display}</b></div>`;
   const tiles = items => `<div class="stat-tiles">${items.map(([label, n, unit]) => tile(label, value(n, unit))).join("")}</div>`;

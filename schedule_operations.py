@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import re
 
 import schedule_calendar as cal
 
@@ -118,12 +119,40 @@ def active_types(row, fleet):
             and (not leg["divisions"] or fleet[code]["division"] in leg["divisions"])]
 
 
-def browse(con, args, now, types, *, at_departure=False, ready_origin=None):
-    if not types:
-        return [], None
+def discovery_dates(args, now):
+    """Explicit calendar windows are UTC, while the original date option stays compatible."""
+    today = datetime.fromtimestamp(now, timezone.utc).date()
+    horizon = today + timedelta(days=cal.HORIZON_DAYS - 1)
+    if preset := args.get("range"):
+        ranges = {"today": (0,0), "tomorrow": (1,1), "next3": (0,2), "next7": (0,6)}
+        if preset not in ranges:
+            raise ValueError("Choose a timetable date preset.")
+        first, last = ranges[preset]
+        return today + timedelta(days=first), today + timedelta(days=last)
+    if args.get("operational") == "1":
+        return today - timedelta(days=1), today
+    if args.get("start") or args.get("end"):
+        start = cal.local_date(args.get("start"), "First departure date")
+        end = cal.local_date(args.get("end"), "Last departure date")
+        if not today - timedelta(days=1) <= start <= end <= horizon:
+            raise ValueError("Choose an ordered UTC date range within the published timetable horizon.")
+        return start, end
+    return None
+
+
+def browse(con, args, now, types, *, at_departure=False, ready_origin=None, fleet=None, qualified=(),
+           station="", search_airports=(), search_routes=(), rewards=None, account_ranks=None,
+           restricted=(), cargo_routes=None):
+    limit = cal.bounded(args.get("limit", PAGE_SIZE),1,PAGE_SIZE,"Flights per page")
     lo, hi = now-GRACE_SECONDS, booking_limit(now)
     filters, values = ["s.dep>?", "s.dep<?", available_clause()], [lo, hi, PREFIX]
-    if args.get("date"):
+    dates = discovery_dates(args, now)
+    if dates:
+        low, high = (datetime.combine(day, datetime.min.time(), timezone.utc).timestamp() for day in dates)
+        values[1] = high + cal.DAY_SECONDS
+        filters.append("s.dep>=?")
+        values.append(low)
+    elif args.get("date"):
         date = cal.local_date(args["date"], "Departure date")
         midnight = datetime.combine(date, datetime.min.time(), timezone.utc).timestamp()
         values[1] = now + cal.HORIZON_DAYS * cal.DAY_SECONDS
@@ -132,6 +161,9 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None):
     if ready_origin is not None:
         filters.extend(("s.origin=?", "s.dep<?"))
         values.extend((ready_origin, hi))
+    if restricted:
+        filters.append("NOT EXISTS (SELECT 1 FROM json_each(?) WHERE instr(s.origin,value)=1 OR instr(s.destination,value)=1)")
+        values.append(json.dumps(restricted))
     for key in ("origin", "destination"):
         if args.get(key):
             filters.append(f"s.{key}=?")
@@ -139,22 +171,99 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None):
     if args.get("number"):
         filters.append("s.namespace || s.number=?")
         values.append(cal.text(args["number"], 12, "Flight number").upper())
-    if args.get("after"):
-        when, sep, identity = args["after"].partition(",")
-        if not sep or not when.isascii() or not when.isdigit() or len(when)>10 or len(identity)>65:
-            raise ValueError("Invalid timetable cursor.")
-        filters.append("(s.dep,s.id)>(?,?)")
-        values.extend((int(when), identity))
+    if args.get("station"):
+        filters.append("s.origin=?")
+        values.append(cal.text(args["station"],4,"Departure station").upper())
+    names = {"short":"(s.arr-s.dep)<7200", "medium":"(s.arr-s.dep) BETWEEN 7200 AND 18000", "long":"(s.arr-s.dep)>18000"}
+    if length := names.get(args.get("length")):
+        filters.append(length)
+    legacy_route = "json_extract(r.terms,'$.legs[' || (s.leg-1) || '].route')"
+    if cargo_routes is not None:
+        filters.append(f"{legacy_route} IN (SELECT value FROM json_each(?))")
+        values.append(json.dumps(cargo_routes))
+    if q := cal.text(args.get("q", ""), 100, "Flight search").casefold():
+        airports = json.dumps(sorted(search_airports))
+        filters.append(f"""(instr(lower(s.namespace || s.number),?) OR instr(lower(s.origin),?) OR
+            instr(lower(s.destination),?) OR instr(lower(json_extract(r.terms,'$.name')),?) OR
+            s.origin IN (SELECT value FROM json_each(?)) OR s.destination IN (SELECT value FROM json_each(?))
+            OR {legacy_route} IN (SELECT value FROM json_each(?))
+            OR ({legacy_route}='' AND instr('general cargo',?)) OR instr('scheduled',?))""")
+        values.extend((q,q,q,q,airports,airports,json.dumps(sorted(search_routes)),q,q))
+    if destinations := args.get("destinations"):
+        codes = [cal.text(code,4,"Destination").upper() for code in cal.text(destinations,1000,"Destinations").split(",")]
+        filters.append("s.destination IN (SELECT value FROM json_each(?))")
+        values.append(json.dumps(codes))
     matching_types = "t.value IN (SELECT value FROM json_each(?))"
     values.append(json.dumps(sorted(types)))
+    active_division = """(COALESCE(json_array_length(r.terms,'$.legs[' || (s.leg-1) || '].divisions'),0)=0 OR
+        json_extract(?, '$.' || t.value) IN (SELECT value FROM json_each(r.terms,'$.legs[' || (s.leg-1) || '].divisions')))"""
+    divisions = json.dumps({code: info["division"] for code,info in (fleet or {}).items() if info.get("division")})
+    if fleet is not None:
+        matching_types += " AND " + active_division
+        values.append(divisions)
     if at_departure:
         matching_types += f""" AND EXISTS (SELECT 1 FROM airframes f
             WHERE f.location=s.origin AND f.type=t.value AND {AVAILABLE_TAIL})"""
         values.append(now)
     filters.append(f"EXISTS (SELECT 1 FROM json_each(s.types) t WHERE {matching_types})")
-    rows = con.execute(SELECT + f" WHERE {' AND '.join(filters)} ORDER BY s.dep,s.id LIMIT ?", values+[PAGE_SIZE+1]).fetchall()
-    last = rows[PAGE_SIZE-1] if len(rows)>PAGE_SIZE else None
-    return rows[:PAGE_SIZE], f"{last['dep']},{last['id']}" if last else None
+    sorts = {"earliest":"s.dep", "latest":"-s.dep", "number":"soc_flight_order(s.namespace || s.number)",
+             "origin":"s.origin", "destination":"s.destination", "short":"s.arr-s.dep", "long":"s.dep-s.arr",
+             "pay":"s.dep-s.arr", "points":f"-COALESCE(json_extract(?, '$.' || json_quote({legacy_route})),0)"}
+    sort = args.get("sort") or "earliest"
+    sort_values = []
+    if sort == "suggested":
+        expression = f"""-(CASE WHEN s.origin=? THEN 4 ELSE 0 END + 2 * EXISTS (
+             SELECT 1 FROM json_each(s.types) t JOIN airframes f ON f.type=t.value AND f.location=s.origin
+             WHERE t.value IN (SELECT value FROM json_each(?)) AND {active_division} AND {AVAILABLE_TAIL}))"""
+        sort_values = [station,json.dumps(sorted(set(qualified) & set(types))),divisions,now]
+    else:
+        if sort not in sorts:
+            raise ValueError("Choose a supported timetable sort.")
+        expression = sorts[sort]
+        if sort == "points":
+            sort_values = [json.dumps(rewards or {})]
+        if sort == "number":
+            con.create_function("soc_flight_order", 1, flight_order, deterministic=True)
+    rank = "COALESCE(json_extract(?,'$.' || s.destination),3)" if account_ranks else "0"
+    if account_ranks:
+        sort_values.append(json.dumps(account_ranks))
+    after = args.get("after")
+    cursor = []
+    legacy_cursor = not args.get("sort") and not account_ranks
+    if after:
+        try:
+            if legacy_cursor:
+                timestamp, identity = after.split(",",1)
+                key, when, priority = int(timestamp), int(timestamp), 0
+            else:
+                priority, key, when, identity = json.loads(after)
+            key_type = str if sort in {"number","origin","destination"} else int
+            if (type(key) is not key_type or type(when) is not int or not 0 <= when < 10**10 or
+                    type(priority) is not int or not 0 <= priority <= 3 or not isinstance(identity,str) or len(identity)>65):
+                raise ValueError
+            cursor = [priority,key,when,identity]
+        except (ValueError, TypeError, OverflowError):
+            raise ValueError("Invalid timetable cursor.") from None
+    if not types:
+        return [], None, 0
+    where = " WHERE " + " AND ".join(filters)
+    total = (con.execute("SELECT COUNT(*) FROM ("+SELECT+where+")",values).fetchone()[0]
+             if args.get("limit") else None)
+    selected = SELECT.replace("SELECT s.*,",f"SELECT s.*, {expression} AS sort_key, {rank} AS sort_rank,",1)
+    boundary = "WHERE (sort_rank,sort_key,dep,id)>(?,?,?,?)" if cursor else ""
+    rows = con.execute(f"""WITH offered AS ({selected}{where})
+                        SELECT * FROM offered {boundary} ORDER BY sort_rank,sort_key,dep,id LIMIT ?""",
+                       sort_values+values+cursor+[limit+1]).fetchall()
+    next_cursor = None
+    if len(rows)>limit:
+        last = rows[limit-1]
+        next_cursor = (f"{last['dep']},{last['id']}" if legacy_cursor else
+                       json.dumps([last[k] for k in ("sort_rank","sort_key","dep","id")], separators=(",",":")))
+    return rows[:limit], next_cursor, total
+
+
+def flight_order(value):
+    return re.sub(r"[0-9]+", lambda match: match[0].zfill(12), value.upper())
 
 
 def snapshot(row, leg, baseline):

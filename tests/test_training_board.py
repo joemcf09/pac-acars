@@ -106,7 +106,7 @@ def exercise(app, url):
         expect(modal).to_contain_text("Free pilot travel is included at booking")
         modal.get_by_role("button", name="Close", exact=True).click()
 
-        for name in ("All flights", "Missions", "Events & tours", "Scheduled network"):
+        for name in ("Today's Ops", "Missions", "Events & tours", "Schedule Network"):
             tab(name).click()
             for query in ("PAC001", "TR-", "PAC979"):
                 search_flights(query)
@@ -114,6 +114,7 @@ def exercise(app, url):
             search_flights("")
         tab("Missions").click()
         search_flights("Board fixture")
+        page.get_by_label("Flights per page").select_option("6")
         expect(page.locator("#boardPagination")).to_contain_text("1–6 of 7 matching flights")
         expect(page.locator("#manifest")).to_contain_text("flight simulator training equipment")
         page.locator("#boardNext").click()
@@ -149,7 +150,7 @@ def exercise(app, url):
                 app.va.grant_rating(con, pilot, family["family"], "staff")
         page.goto("/#missions")
         page.reload()
-        tab("All flights").click()
+        tab("Today's Ops").click()
         expect(page.locator("#boardSuggestions [data-suggestion]").first).to_be_attached()
         assert not page.locator('#boardSuggestions :is([data-suggestion^="TR-"], [data-suggestion="PAC001"], [data-suggestion^="PAC979"])').count()
         dashboard = ctx.request.get("/api/pilot/dashboard").json()

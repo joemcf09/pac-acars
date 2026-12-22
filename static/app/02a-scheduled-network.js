@@ -1,77 +1,254 @@
-/* Published dated sectors open in the same planner as other flights. */
+/* Dated discovery shares booking references with the existing planner. */
 function scheduledNumber(m) { return m.soc?.number || m.id; }
-function scheduledTimes(m) {
+function scheduledTimes(m, compact = false) {
   if (!m.soc) return "";
-  const s = m.soc;
-  const utc = epoch => new Date(epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
-  return `<span class="soc-public-times">Departs ${esc(utc(s.dep))}${s.dep_local ? " · " + esc(s.dep_local) + " local" : ""}
-    <br>Arrives ${esc(utc(s.arr))}${s.arr_local ? " · " + esc(s.arr_local) + " local" : ""}
-    <br>Block ${String(Math.floor(m.target_block_min / 60)).padStart(2,"0")}:${String(m.target_block_min % 60).padStart(2,"0")}${s.leg_count > 1 ? ` · Sector ${s.leg} of ${s.leg_count}` : ""}${s.customer ? ` · ${esc(s.customer)}` : ""}</span>`;
+  const s = m.soc, operatingDate = aviation.day(s.dep);
+  const departureLocal = aviation.storedLocal(s.dep_local)?.day || operatingDate;
+  const cell = (label, value, extra = "") => `<span><small>${label}</small><b>${esc(value)}</b>${extra ? `<small>${esc(extra)}</small>` : ""}</span>`;
+  return `<span class="soc-public-times${compact ? " soc-card-times" : ""}"><span class="soc-operating-date">${esc(aviation.date(operatingDate,true))}
+    ${s.leg_count > 1 ? ` · Sector ${s.leg} of ${s.leg_count}` : ""}${s.customer ? ` · ${esc(s.customer)}` : ""}</span>
+    <span class="soc-times-grid">
+      ${cell("Departure", aviation.utc(s.dep), aviation.local(s.dep_local, operatingDate))}
+      ${cell("Block time", hm(m.target_block_min))}
+      ${cell("Arrival", aviation.utc(s.arr, operatingDate), aviation.local(s.arr_local, departureLocal))}
+    </span></span>`;
 }
-function datedNetworkControls() {
-  const state = S.datedNetwork ||= {query: {}, rows: [], pages: [], after: ""};
-  if (!$("#datedNetworkControls")) {
-    $("#missionBrowseTools").insertAdjacentHTML("afterend", '<div id="datedNetworkControls"></div>');
+
+const schedulePresets = [["today","Today"],["tomorrow","Tomorrow"],["next3","Next 3 days"],["next7","Next 7 days"],["custom","Custom"]];
+const flightSorts = [["default","Suggested"],["earliest","Earliest departure"],["latest","Latest departure"],["number","Flight number"],
+  ["origin","Departure airport"],["destination","Arrival airport"],["short","Shortest first"],["long","Longest first"],
+  ["points","Most points"],["pay","Best pay for me"]];
+const datedBoards = {};
+const flightPageSizes = [6,9,12,18,24,48];
+const flightPageSizeKey = "pac.flightPageSize";
+function flightPageSize() {
+  if (!S.flightPageSize) {
+    let saved;
+    try { saved = Number(localStorage.getItem(flightPageSizeKey)); } catch (_) { /* Session default. */ }
+    S.flightPageSize = flightPageSizes.includes(saved) ? saved : 12;
   }
-  const host = $("#datedNetworkControls");
-  host.hidden = false;
-  if (!$("#datedNetworkSearch")) host.insertAdjacentHTML("beforeend", `<form id="datedNetworkSearch" class="row">
-    <label class="field">Departure date (UTC) <input type="date" name="date" value="${esc(state.query.date || "")}"></label>
-    <label class="field">From <input name="origin" maxlength="4" placeholder="ICAO" value="${esc(state.query.origin || "")}"></label>
-    <label class="field">To <input name="destination" maxlength="4" placeholder="ICAO" value="${esc(state.query.destination || "")}"></label>
-    <label class="field">Flight number <input name="number" maxlength="12" value="${esc(state.query.number || "")}"></label>
-    <button class="btn small">Find flights</button>
-    <button type="button" id="datedPrevious" class="btn ghost small" ${state.pages.length ? "" : "disabled"}>Previous results</button>
-    <button type="button" id="datedNext" class="btn ghost small" ${state.next ? "" : "disabled"}>More results</button>
-    <span role="status">${esc(state.error || (state.loading ? "Loading dated flights…" : ""))}</span>
-    </form>`);
-  $("#datedNetworkSearch").onsubmit = e => {
-    e.preventDefault();
-    state.query = Object.fromEntries(new FormData(e.currentTarget));
-    state.pages = [];
-    loadDatedNetwork("");
-  };
-  $("#datedNext").disabled = state.loading || !state.next;
-  $("#datedPrevious").disabled = state.loading || !state.pages.length;
-  $("#datedNext").hidden = !state.next;
-  $("#datedPrevious").hidden = !state.pages.length;
-  host.querySelector("[role=status]").textContent = state.error || (state.loading ? "Loading dated flights…" : "");
-  $("#datedNext").onclick = () => { state.pages.push(state.after); loadDatedNetwork(state.next); };
-  $("#datedPrevious").onclick = () => loadDatedNetwork(state.pages.pop() || "");
-  if (!state.loaded && !state.loading && !state.error) loadDatedNetwork("");
+  return S.flightPageSize;
 }
-async function loadDatedNetwork(after) {
-  const state = S.datedNetwork;
-  const controller = new AbortController();
+function setFlightPageSize(value) {
+  if (!flightPageSizes.includes(value)) return;
+  S.flightPageSize = value;
+  try { localStorage.setItem(flightPageSizeKey, String(value)); } catch (_) { /* Session preference still applies. */ }
+  S.boardPage = 1;
+  renderMissions();
+}
+window.addEventListener("storage", event => {
+  if (event.key !== flightPageSizeKey) return;
+  S.flightPageSize = null;
+  S.boardPage = 1;
+  if (!$("#view-missions").hidden) renderMissions();
+});
+let datedClockDay = "";
+function datedBoard(board) {
+  return datedBoards[board] ||= {preset:"today", query:{}, rows:[], cursors:[], page:1};
+}
+function resetDatedFilters(board = null) {
+  for (const key of board ? [board] : Object.keys(datedBoards)) {
+    datedBoards[key]?.controller?.abort();
+    delete datedBoards[key];
+  }
+  if (!board || board === "network") $("#datedNetworkControls")?.remove();
+}
+function flightBoardSort() {
+  if (S.board === "all" || S.board === "network") {
+    return (S.flightBoardSorts || {})[S.board] || (S.board === "network" && S.scheduledMode === "soc" ? "earliest" : "default");
+  }
+  return S.sortBy || "default";
+}
+function setFlightBoardSort(sort) {
+  if (S.board === "all" || S.board === "network") {
+    (S.flightBoardSorts ||= {})[S.board] = sort;
+  } else {
+    S.sortBy = sort;
+  }
+  S.boardPage = 1;
+  renderMissions();
+}
+function accountDiscoveryRanks() {
+  if (!S.accountFocus || flightBoardSort() !== "default") return {};
+  const ranks = {};
+  for (const shipment of S.accountFocus.shipments) {
+    for (const code of shipment.carry_to || []) {
+      const rank = code === shipment.destination ? 0 : (shipment.truck_from || []).includes(code) ? 1 : 2;
+      ranks[code] = Math.min(ranks[code] ?? 3, rank);
+    }
+  }
+  return ranks;
+}
+function datedSearchParams(board, state) {
+  const params = new URLSearchParams(board === "all" ? {operational:"1"} : state.query);
+  if (board === "network" && state.preset !== "custom") params.set("range", state.preset);
+  const by = flightBoardSort();
+  params.set("sort", by === "default" ? "suggested" : by);
+  params.set("limit", flightPageSize());
+  const ranks = accountDiscoveryRanks();
+  if (Object.keys(ranks).length) params.set("account_ranks", JSON.stringify(ranks));
+  const args = {aircraft:S.acFilter, division:S.divFilter, sim:S.simFilter, q:S.boardSearch?.trim().slice(0,100),
+    station:S.parkedOrigin || (S.fromHere ? S.me?.location?.icao : ""),
+    length:S.boardShortHeavy || (S.boardCargo && S.boardCargo !== "Scheduled") ? "none" : S.lenFilter,
+    qualified:S.boardQualifiedOnly ? "1" : "", available:S.boardAvailableOnly ? "1" : "", ready:S.boardReadyOnly ? "1" : ""};
+  const campaign = S.boardCampaignId && boardActiveCampaigns().find(c => String(c.id) === String(S.boardCampaignId));
+  const shipments = S.shipmentDestinations || [];
+  const destinations = campaign ? (campaign.destinations || []).filter(code => !shipments.length || shipments.includes(code)) : shipments;
+  if (destinations.length) args.destinations = destinations.join(",");
+  if (shipments.length || campaign) args.cargo_required = "1";
+  if (campaign && !destinations.length) args.length = "none";
+  for (const [key,value] of Object.entries(args)) if (value) params.set(key,value);
+  return params;
+}
+function ensureDatedBoard(board) {
+  const state = datedBoard(board);
+  if (!S.me) return state;
+  const day = aviation.day(Date.now()/1000);
+  const params = datedSearchParams(board,state);
+  const key = JSON.stringify([S.me.id, day, S.me.location?.icao, S.booking?.requested_at, params.toString()]);
+  if (state.key !== key) {
+    state.controller?.abort();
+    Object.assign(state,{key, params, rows:[], cursors:[], page:1, next:null, after:"", error:"", loaded:false,total:null});
+    loadDatedBoard(board);
+  }
+  datedClockDay = day;
+  return state;
+}
+async function loadDatedBoard(board, after = "", append = false, cursors = []) {
+  const state = datedBoard(board);
   state.controller?.abort();
-  state.controller = controller;
+  const controller = state.controller = new AbortController();
   state.loading = true;
-  datedNetworkControls();
-  state.after = after;
   state.error = "";
+  datedRequestStatus(board);
   try {
-    const params = new URLSearchParams({...state.query, after, aircraft: S.acFilter || "", division: S.divFilter || ""});
-    if (S.boardQualifiedOnly) params.set("qualified", "1");
-    if (S.boardAvailableOnly) params.set("available", "1");
-    if (S.boardReadyOnly) params.set("ready", "1");
+    const params = new URLSearchParams(state.params);
+    if (after) params.set("after",after);
     const data = await api("/api/scheduled-network?" + params, {signal:controller.signal});
     if (controller.signal.aborted) return;
     S.scheduledMode = data.mode;
-    state.rows = data.flights;
-    state.next = data.next;
-    state.bookingHours = data.booking_hours;
-    state.graceHours = data.grace_hours;
-    state.loaded = true;
-    S._boardPageKey = "";
+    const rows = data.flights || [];
+    state.rows = append ? [...new Map([...state.rows,...rows].map(row => [row.id,row])).values()] : rows;
+    Object.assign(state, {next:data.next, after, cursors, day:data.day, horizon:data.horizon_end, start:data.start,
+      end:data.end, total:data.total, bookingHours:data.booking_hours, graceHours:data.grace_hours, loaded:true});
+    if (board === "network") S.boardPage = 1;
   } catch (e) {
     if (!controller.signal.aborted) state.error = e.message;
   } finally {
     if (!controller.signal.aborted) {
       state.loading = false;
-      if (S.board === "network" && !$("#view-missions").hidden) renderMissions();
+      if (S.board === board && !$("#view-missions").hidden) renderMissions();
     }
   }
 }
+function datedRequestStatus(board) {
+  const state = datedBoard(board);
+  const status = $("#datedNetworkStatus");
+  if (status && S.board === board) status.textContent = state.loading ? "Loading scheduled departures…" : state.error;
+}
+function datedNetworkControls(state) {
+  if (!$("#datedNetworkControls")) $("#missionBrowseTools").insertAdjacentHTML("afterend", `<section id="datedNetworkControls" aria-label="Schedule Network filters">
+    <fieldset class="soc-date-presets"><legend>Departure dates · UTC</legend>
+      ${schedulePresets.map(([id,label]) => `<label><input type="radio" name="soc-range" value="${id}"><span>${label}</span></label>`).join("")}
+    </fieldset>
+    <output id="datedRange"></output>
+    <form id="datedNetworkSearch" class="row">
+      <div id="datedCustom" class="row" hidden>
+        <label class="field">Start date (UTC) <input type="date" name="start"></label>
+        <label class="field">End date (UTC) <input type="date" name="end"></label>
+      </div>
+      <label class="field">From <input name="origin" maxlength="4" placeholder="ICAO"></label>
+      <label class="field">To <input name="destination" maxlength="4" placeholder="ICAO"></label>
+      <label class="field">Flight number <input name="number" maxlength="12"></label>
+      <button class="btn small">Find flights</button>
+      <button type="button" id="datedReset" class="btn ghost small">Reset</button>
+      <span id="datedNetworkStatus" role="status"></span>
+    </form></section>`);
+  const controls = $("#datedNetworkControls");
+  controls.hidden = false;
+  const form = $("#datedNetworkSearch");
+  const custom = $("#datedCustom"), start = form.elements.start, end = form.elements.end;
+  const day = state.day || aviation.day(Date.now()/1000);
+  for (const input of [start,end]) {
+    input.min = aviation.shift(day,-1);
+    input.max = state.horizon || aviation.shift(day,29);
+    input.required = state.preset === "custom";
+    input.disabled = state.preset !== "custom";
+    input.oninput = () => end.setCustomValidity("");
+  }
+  custom.hidden = state.preset !== "custom";
+  const selected = state.loaded && state.start && state.end ? [state.start,state.end] : [];
+  $("#datedRange").textContent = selected.length ? aviation.date(selected[0]) +
+    (selected[0] === selected[1] ? "" : " – " + aviation.date(selected[1])) + " UTC" : "";
+  for (const radio of controls.querySelectorAll('input[name="soc-range"]')) {
+    radio.checked = state.preset === radio.value;
+    radio.onchange = () => {
+      state.preset = radio.value;
+      state.error = "";
+      if (state.preset === "custom") {
+        start.value = state.query.start || day;
+        end.value = state.query.end || day;
+        state.query.start = start.value;
+        state.query.end = end.value;
+      } else {
+        delete state.query.start;
+        delete state.query.end;
+      }
+      renderMissions();
+    };
+  }
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (state.preset === "custom" && end.value < start.value) {
+      end.setCustomValidity("End date must be on or after the start date.");
+      end.reportValidity();
+      return;
+    }
+    state.query = Object.fromEntries(new FormData(form));
+    if (state.error) state.key = null;
+    renderMissions();
+  };
+  $("#datedReset").onclick = () => resetMissionFilters();
+  datedRequestStatus("network");
+}
+function reloadDatedFilters() {
+  // Parameter comparison on render cancels stale requests and resets the matching board's pagination.
+  if (S.scheduledMode === "soc" && (S.board === "all" || S.board === "network")) ensureDatedBoard(S.board);
+}
+setInterval(() => {
+  if (S.scheduledMode !== "soc" || (S.board !== "all" && S.board !== "network") || $("#view-missions").hidden) return;
+  const now = Date.now()/1000, state = datedBoard(S.board);
+  const expired = !state.loading && state.rows.some(m => m.soc.dep + state.graceHours*3600 <= now);
+  if (expired) state.key = null;
+  if (expired || datedClockDay !== aviation.day(now)) renderMissions();
+},30000);
+
+function flightOrder(m, by) {
+  if (m.discovery_order) return m.discovery_order;
+  const score = (m.origin?.icao === S.me?.location?.icao ? 4 : 0) +
+    (boardMatchTypes(m).some(a=>boardQualified(m,a)&&boardAvailable(m,a)) ? 2 : 0);
+  const block = (Number(m.target_block_min) || 0)*60;
+  const compensation = block * (m.contract ? 1.5 : 1) +
+    (Number(m.contract ? m.contract_bonus : m.ferry_bonus) || 0)*3600/(S.me?.pay_rate || 100);
+  const dep = Number.isFinite(m.soc?.dep) ? m.soc.dep : Infinity;
+  const keys = {default:-score, earliest:dep, latest:Number.isFinite(dep) ? -dep : Infinity,
+    number:scheduledNumber(m)?.toUpperCase().replace(/[0-9]+/g,n=>n.padStart(12,"0")) || "",
+    origin:m.origin?.icao || "", destination:m.destination?.icao || "", short:block,long:-block,
+    points:-(Number(m.reward) || 0),pay:-compensation};
+  return [by === "default" && S.accountFocus ? accountRoute(m).rank : 0, keys[by], dep,
+    by === "default" && !Number.isFinite(dep) ? "" : m.id || ""];
+}
+function compareFlightOrders(a,b) {
+  for (let part=0; part<a.length; part++) {
+    if (a[part] !== b[part]) return a[part] < b[part] ? -1 : 1;
+  }
+  return 0;
+}
+function orderedFlights(list, by) {
+  return list.map(flight => ({flight, key:flightOrder(flight,by)}))
+    .sort((a,b)=>compareFlightOrders(a.key,b.key)).map(item=>item.flight);
+}
+
 async function getDatedOffer(id) {
   return api("/api/scheduled-network/sector/" + encodeURIComponent(id.slice(4)));
 }
@@ -95,19 +272,6 @@ async function offerDatedContinuation(report, target) {
   } catch (_) { /* Normal discovery remains available. */ }
 }
 
-function resetDatedFilters() {
-  S.datedNetwork?.controller?.abort();
-  delete S.datedNetwork;
-  $("#datedNetworkControls")?.remove();
-}
-
-function reloadDatedFilters() {
-  if (S.scheduledMode !== "soc" || !S.datedNetwork) return;
-  if (S.board !== "network") { resetDatedFilters(); return; }
-  S.datedNetwork.pages = [];
-  loadDatedNetwork("");
-}
-
 async function renderScheduledMode() {
   const container = $("#zoneBox");
   if (!container) return;
@@ -119,8 +283,8 @@ async function renderScheduledMode() {
     if (!root.isConnected) return;
     const target = data.mode === "soc" ? "legacy" : "soc";
     root.innerHTML = `<h2>Scheduled flight booking</h2><p><b>${names[data.mode]}</b>
-      ${data.changed_at ? " · " + esc(new Date(data.changed_at*1000).toISOString().replace("T"," ").slice(0,16)) + " UTC" : ""}
-      · coverage through ${esc(data.coverage || "pending")}</p>
+      ${data.changed_at ? " · " + esc(aviation.stamp(data.changed_at)) : ""}
+      · coverage through ${esc(data.coverage ? aviation.date(data.coverage) : "pending")}</p>
       ${data.drafts ? `<p class="muted">${fmt(data.drafts)} unpublished drafts. Review any intended departures before activation.</p>` : ""}
       ${data.blockers.map(text => `<p class="notice">${esc(text)}</p>`).join("")}
       ${data.can_change ? `<button type="button" class="btn ghost" ${target==="soc" && data.blockers.length ? "disabled" : ""}>${target==="soc" ? "Activate dated booking" : "Restore legacy booking"}</button>` : ""}`;

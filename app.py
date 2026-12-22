@@ -50,6 +50,7 @@ import lanes as lane_rep  # noqa: E402  (lane reputation)
 import warehouses  # noqa: E402  (cargo sheds that fill up)
 import debrief  # noqa: E402  (after-action review: planned vs actual, customer and dispatcher comments)
 import paperwork_release as releases
+import schedule_calendar
 import schedule_operations as dated
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_checkpoints
@@ -1173,7 +1174,10 @@ def resolve_mission(body):
     return m
 
 
-def dated_mission(row, fleet):
+_DISCOVERY_DEMAND_UNSET = object()
+
+
+def dated_mission(row, fleet, *, demand_context=_DISCOVERY_DEMAND_UNSET):
     types = dated.active_types(row, fleet)
     if not types:
         return None
@@ -1190,7 +1194,7 @@ def dated_mission(row, fleet):
     market.update(id=leg["route"] or sector["number"], category="Scheduled", aircraft=types,
                   distance_nm=distance, origin=origin, destination=destination)
     if source and market.get("payload_lbs"):
-        context = scheduled_context(settings())
+        context = scheduled_context(settings()) if demand_context is _DISCOVERY_DEMAND_UNSET else demand_context
         # The published departure day owns the offer, even when booked in advance.
         if context:
             market = scheduled_offer(market, (schedules.today(row["dep"]).isoformat(), *context[1:]))
@@ -1201,12 +1205,13 @@ def dated_mission(row, fleet):
     return mission
 
 
-def dated_pilot_types(pid, rules, fleet):
+def dated_pilot_types(pid, rules, fleet, con=None):
     import shop
-    car = va.career(pid)
-    fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid))
-    rated = set(va.type_ratings(pid)) if rules.get("require_type_ratings") else set()
-    direct = set(va.rated_types(pid)) if rules.get("enforce_ranks") else set()
+    ratings = va.type_ratings(pid, con)
+    car = va.career(pid, con, ratings=ratings)
+    fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid, con))
+    rated = set(ratings) if rules.get("require_type_ratings") else set()
+    direct = set(va.rated_types(pid, ratings=ratings)) if rules.get("enforce_ranks") else set()
     return {code for code, info in fleet.items() if not info.get("retired") and info.get("division") in dated.DIVISIONS
             and (not rules.get("require_type_ratings") or fleet_pass or va.rating_family(code) in rated)
             and (not rules.get("enforce_ranks") or ((car["rank_index"] > 0 or code in direct)
@@ -1224,27 +1229,48 @@ def scheduled_network():
         types.intersection_update({requested})
     if division := request.args.get("division"):
         types = {code for code in types if fleet[code]["division"] == division}
+    if sim := request.args.get("sim"):
+        types = {code for code in types if sim in (fleet[code].get("sim") or "MSFS")}
     ready = request.args.get("ready") == "1"
     at_departure = ready or request.args.get("available") == "1"
     try:
+        period = dated.discovery_dates(request.args, now)
+        query = schedule_calendar.text(request.args.get("q", ""), 100, "Flight search").casefold()
+        search_airports, search_routes = schedule_search_keys(query) if query else ((), ())
+        ranks = json.loads(schedule_calendar.text(request.args.get("account_ranks", "{}"), 2400, "Account destinations"))
+        if not isinstance(ranks, dict) or any(not re.fullmatch(r"[A-Z0-9]{4}", key) or type(rank) is not int or not 0 <= rank <= 2
+                                               for key,rank in ranks.items()):
+            raise ValueError("Invalid account destinations.")
+        restricted = [prefix for zone in conflict_zones.zones(rules) if zone["level"]=="restricted"
+                      for prefix in zone["prefixes"]] if ready and conflict_zones.enabled(rules) else ()
+        cargo_routes = [key for key,route in ROUTES.items() if dated.ordinary_route(route) and route.get("payload_lbs",0)>0
+                       ] if request.args.get("cargo_required")=="1" else None
         with closing(db()) as con:
             con.execute("BEGIN")
             if dated.mode(con)["mode"] != "soc":
                 return jsonify(mode="legacy", flights=[], next=None)
-            eligible = dated_pilot_types(pid, rules, fleet)
+            eligible = dated_pilot_types(pid, rules, fleet, con)
             if ready or request.args.get("qualified") == "1":
                 types.intersection_update(eligible)
             held = con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone() is not None
             location = va.pilot_location(pid, con)
-            rows, cursor = ([], None) if ready and (held or not location) else dated.browse(
-                con, request.args, now, types, at_departure=at_departure, ready_origin=location if ready else None)
+            if request.args.get("length") == "none" or ready and (held or not location):
+                types.clear()
+            rows, cursor, total = dated.browse(
+                con, request.args, now, types, at_departure=at_departure, ready_origin=location if ready else None,
+                fleet=fleet, qualified=eligible, station=location, search_airports=search_airports,
+                search_routes=search_routes, account_ranks=ranks, restricted=restricted, cargo_routes=cargo_routes,
+                rewards={key:route.get("reward",0) for key,route in ROUTES.items() if dated.ordinary_route(route)}
+                        if request.args.get("sort") == "points" else None)
             frames = {(r["location"], r["type"]) for r in con.execute(
                 f"SELECT location,type FROM airframes f WHERE {dated.AVAILABLE_TAIL}", (now,))} if rows else set()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     flights = []
+    day = schedules.today(now)
+    demand_context = scheduled_context(rules) if rows else None
     for row in rows:
-        mission = dated_mission(row, fleet)
+        mission = dated_mission(row, fleet, demand_context=demand_context)
         if not mission:
             continue
         origin = row["origin"]
@@ -1254,14 +1280,28 @@ def scheduled_network():
         qualified = [code for code in mission["aircraft"] if code in eligible]
         mission["qualified_aircraft"] = qualified
         mission["available_aircraft"] = available
+        mission["discovery_order"] = [row["sort_rank"], row["sort_key"], row["dep"], row["id"]]
+        mission["overdue"] = row["dep"] < now
         mission["bookable"] = (row["dep"] < dated.booking_limit(now) and not held
                                and (not rules.get("enforce_pilot_location", True) or location == origin)
                                and any(code in types and code in available for code in qualified))
         flights.append(volume.with_mission_load_estimate(mission, rules))
     response = jsonify(mode="soc", flights=flights, next=cursor, booking_hours=dated.booking_hours(),
-                       grace_hours=dated.GRACE_SECONDS//3600)
+                       grace_hours=dated.GRACE_SECONDS//3600, day=day.isoformat(),
+                       horizon_end=schedules.expected_coverage(now).isoformat(),
+                       start=period[0].isoformat() if period else None, end=period[1].isoformat() if period else None,
+                       **({"total":total} if request.args.get("limit") else {}))
     response.cache_control.no_store = True
     return response
+
+
+@lru_cache(maxsize=128)
+def schedule_search_keys(query):
+    airports = tuple(code for code, info in AIRPORTS.items()
+                     if any(query in str(info.get(field) or "").casefold() for field in ("icao","city","name")))
+    routes = tuple(key for key, info in ROUTES.items() if dated.ordinary_route(info)
+                   and query in str(info.get("cargo") or "").casefold())
+    return airports, routes
 
 
 def pilot_dated_offer(con, identity, pid, *, qualified_only=True):
@@ -1318,7 +1358,7 @@ def scheduled_readiness(con, now):
     fleet = schedule_fleet()
     eligible = [code for code, frame in fleet.items() if frame.get("division") in dated.DIVISIONS and not frame.get("retired")]
     # Activation requires at least one bookable class of published sector in the normal booking window.
-    rows, _ = dated.browse(con, {}, now, eligible)
+    rows, _, _ = dated.browse(con, {}, now, eligible)
     upcoming = any(row["dep"] > now and dated.active_types(row, fleet) for row in rows)
     blockers = []
     if healthy["message"]:

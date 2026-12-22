@@ -180,7 +180,7 @@ def register(app, context):
                     saved['saved_at'] = row['saved_at']
                     if dated.mode(con)["mode"] == "soc" and saved["completed"] < len(saved["legs"]):
                         leg = saved["legs"][saved["completed"]]
-                        rows, _ = dated.browse(con, {"origin":leg["origin"], "destination":leg["destination"]},
+                        rows, _, _ = dated.browse(con, {"origin":leg["origin"], "destination":leg["destination"]},
                                                time.time(), {saved["aircraft"]})
                         saved["dated_next"] = next((dated.PREFIX + r["id"] for r in rows
                             if json.loads(r["leg_terms"])["route"] == leg["id"]), None)

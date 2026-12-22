@@ -33,6 +33,8 @@ def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, off
                 "aircraft": available[0]["type"] if available else types[0]}
         if demand:
             item.update(payload_lbs=r["payload_lbs"], offer_id=demand["id"], operating_date=demand["operating_date"])
+        if sector := r.get("soc"):
+            item.update(departure=sector["dep"], departure_local=sector["dep_local"])
         by_origin[r["origin"]["icao"]].append(item)
     departures = sorted(by_origin[here], key=lambda r: (not r["available"], r["minutes"], r["id"]))
     home = []
@@ -62,15 +64,16 @@ def register(app, context):
         pid = who["id"]  # Identity always comes from the authenticated session.
         with closing(sqlite3.connect(context["DB_PATH"].resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
             con.row_factory = sqlite3.Row
-            car = va.career(pid, con)
+            ratings = va.type_ratings(pid, con)
+            car = va.career(pid, con, ratings=ratings)
             pilot = car["pilot"]
             here = pilot.get("location") or va.HOME_BASE
             hub = pilot.get("hub") or va.HOME_BASE
             frames = [dict(r) for r in con.execute("SELECT reg,type,location,status FROM airframes")]
             held = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
             booking = json.loads(held[0]) if held else None
-            rated = set(va.type_ratings(pid))
-            direct_types = set(va.rated_types(pid))
+            rated = set(ratings)
+            direct_types = set(va.rated_types(pid, ratings=ratings))
             filed = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND COALESCE(demo,0)=0", (pid,)).fetchone()[0]
             fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid, con))
             staff_playbook = company.playbook_for(con, pid)
@@ -86,8 +89,8 @@ def register(app, context):
             from time import time
             fleet = context["schedule_fleet"]()
             with context["db"]() as con:
-                rows, _ = dated.browse(con, {"origin": here}, time(), eligible)
-            commercial_routes = [m for row in rows if (m := context["dated_mission"](row, fleet))]
+                rows, _, _ = dated.browse(con, {"origin": here}, time(), eligible)
+            commercial_routes = [m for row in rows if (m := context["dated_mission"](row, fleet, demand_context=demand_context))]
             demand_context = None
         departures, home, count = recommendations(commercial_routes, fleet, frames, here, hub, eligible,
                                                   soc_active or settings.get("enforce_airframes", True),

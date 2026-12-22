@@ -130,12 +130,11 @@ function dossierBlockers(m) {   // the readiness check, short: only shown when s
 function dossierHeader(m) {
   const dist = m.distance_nm || gcnm(m.origin, m.destination);
   const training = isTrainingMission(m);
-  const date = t => new Date(t * 1000).toLocaleString("en-US", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "Z";
   const chips = [
-    ["Distance", `${fmt(dist)} nm`], [m.soc ? "Planned block" : "Est. block", hm(m.target_block_min)],
+    ["Distance", `${fmt(dist)} nm`], m.soc ? null : ["Est. block", hm(m.target_block_min)],
     [training ? "Training ballast" : m.charter && m.payload_lbs ? "Requested cargo" : "Payload", m.payload_lbs || training || m.soc ? `${fmt(m.payload_lbs || 0)} lb` : "Ferry"],
     m.reward && !training ? ["Reward", `${fmt(m.reward)} pts`] : null,
-    Number(m.deliver_by) > 0 ? ["Arrive by", date(m.deliver_by)] : null,
+    Number(m.deliver_by) > 0 ? ["Arrive by", aviation.stamp(m.deliver_by)] : null,
   ].filter(Boolean);
   const stn = (a, label) => `<div class="dp-stn"><small>${label}</small><b>${esc(a.icao)}</b><span>${esc(a.city || a.name || "")}</span><a href="#stations" class="st-link" data-station="${esc(a.icao)}">Station guide</a></div>`;
   return `<div class="dp-head">

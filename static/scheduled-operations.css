@@ -111,3 +111,23 @@ html .soc .soc-tabs [aria-current="page"].btn.ghost { color:var(--ink); border-b
 #datedNetworkSearch input { width: 9rem; max-width: 100%; }
 .soc-public-times { display: block; font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
 .dp-head .soc-public-times { color: #e1e5eb; }
+
+.soc-date-presets { display:flex; flex-wrap:wrap; gap:.35rem; border:0; margin:0; padding:0; }
+.soc-date-presets legend { font-size:.8rem; font-weight:700; margin-bottom:.35rem; }
+.soc-date-presets label { display:flex; gap:.35rem; align-items:center; min-height:2.5rem; padding:.3rem .65rem; border:1px solid var(--line); background:var(--panel,var(--white)); cursor:pointer; }
+.soc-date-presets label:has(input:checked) { border-color:var(--red); font-weight:700; }
+#datedNetworkControls { margin-block:1rem; }
+#datedRange { display:block; margin-top:.4rem; font-size:.85rem; }
+#datedCustom[hidden] { display:none; }
+#datedNetworkSearch .field { display:flex; flex-direction:column; align-items:start; gap:.2rem; font-size:.82rem; }
+.soc-times-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:.35rem; align-items:start; }
+.soc-times-grid span { display:grid; gap:.1rem; }
+.soc-times-grid b { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.soc-times-grid small { font-size:.73rem; }
+.soc-operating-date { display:block; font-weight:700; font-size:.85rem; margin-bottom:.4rem; }
+.soc-card-times { padding:.65rem 1rem; border-top:1px solid var(--line); }
+.soc-card-times .soc-times-grid b { font-size:clamp(.88rem,2vw,1.15rem); }
+.dp-head .soc-times-grid { max-width:34rem; margin-bottom:.6rem; }
+#boardPagination label { display:inline-flex; align-items:center; gap:.35rem; }
+#boardPagination select { max-width:100%; }
+#boardPagination > div { flex-wrap:wrap; }

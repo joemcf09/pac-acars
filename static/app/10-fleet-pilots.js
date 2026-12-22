@@ -26,7 +26,7 @@ function simCount(sim) { return Object.values(S.fleet).filter(a => (a.sim || "MS
 function aogBoard() {
   const list = (S.airframes || []).filter(a => a.aog);
   if (!list.length) return "";
-  const when = t => t ? new Date(t * 1000).toISOString().slice(5, 16).replace("T", " ") + "Z" : "–";
+  const when = t => t ? aviation.stamp(t) : "—";
   const step = (a, n) => { const st = a.aog.status === "repairing" ? 2 : 1; return n < st ? "done" : n === st ? "now" : ""; };
   return `<section class="aog-board" aria-label="Aircraft on ground">
     <h2>🔧 Aircraft on ground</h2>
@@ -125,7 +125,7 @@ function fleetSheet(k) {
       <div><span>Block hours</span><b>${esch(st.block_hours || 0)}</b></div>
       <div><span>Cargo flown</span><b>${fmt(st.cargo_lbs)} lb</b></div>
       <div><span>Average landing</span><b>${st.avg_landing != null ? st.avg_landing + " fpm" : "–"}</b></div>
-      <div><span>Last flown</span><b>${st.last_flown ? new Date(st.last_flown * 1000).toISOString().substr(0, 10) : "–"}</b></div>
+      <div><span>Last flown</span><b>${aviation.date(st.last_flown)}</b></div>
     </div>
     ${editing ? `<form class="ac-edit" id="acEdit" autocomplete="off">
       <div class="field"><label for="ae_div">Division</label><select id="ae_div" name="division">${divisions().map(d => `<option ${d.name === a.division ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
