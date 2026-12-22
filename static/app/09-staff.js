@@ -1085,7 +1085,50 @@ async function staffEvents(edit, host = $("#staffBody")) {
 }
 function staffSite() {
   const r = S.staff.rules, st = S.staff.site;
-  $("#staffBody").innerHTML = `<div class="two-col" style="align-items:start">
+  const holidayOptions = (theme = "") => `<option value="">Choose a theme</option>
+    ${Object.entries(S.settings?.holiday_theme_options || {}).map(([id, label]) =>
+      `<option value="${esc(id)}" ${theme === id ? "selected" : ""}>${esc(label)}</option>`).join("")}`;
+  const holidayRow = ({theme = "", start = "", end = ""} = {}) => `<tr data-holiday>
+    <td><select name="theme" aria-label="Theme" required>${holidayOptions(theme)}</select></td>
+    <td><input name="start" aria-label="Start date" type="date" value="${esc(start)}" required></td>
+    <td><input name="end" aria-label="End date (optional)" type="date" value="${esc(end || "")}"></td>
+    <td><button class="btn ghost small" type="button" data-holiday-remove>Remove</button></td>
+  </tr>`;
+  $("#staffBody").innerHTML = `<section class="panel" style="padding:4px 20px 14px;margin-bottom:18px">
+      <h2 id="holidayThemeHeading" style="padding:14px 0 0">Holiday themes</h2>
+      <details class="holiday-logo-manager">
+        <summary>Manage holiday logos</summary>
+        <p class="muted">Upload a transparent PNG or WebP up to 5 MB. Uploaded logos appear in the theme dropdown.</p>
+        <div id="holidayLogoList"></div>
+        <form id="holidayLogoForm" aria-label="Upload holiday logo">
+          <fieldset>
+            <label class="field">Theme name <input name="name" required maxlength="60"></label>
+            <label class="field">Logo image <input name="image" type="file" accept=".png,.webp,image/png,image/webp" required></label>
+            <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+              <span class="holiday-logo-preview" hidden><img alt="Header logo preview"></span>
+              <button class="btn small" type="submit">Upload logo</button>
+              <button class="btn ghost small" type="button" data-holiday-cancel hidden>Cancel replacement</button>
+            </div>
+          </fieldset>
+        </form>
+      </details>
+      <p class="muted" style="font-size:13px;margin:4px 0 8px">Dates are inclusive and use UTC. Leave the end date blank for a one-day holiday. If dates overlap, the latest start takes priority. For the same start, the earlier end takes priority.</p>
+      <form id="holidayThemeForm" aria-labelledby="holidayThemeHeading">
+        <fieldset>
+          <div class="table-wrap"><table aria-labelledby="holidayThemeHeading">
+            <thead><tr><th scope="col">Theme</th><th scope="col">Start date</th><th scope="col">End date (optional)</th><th scope="col">Actions</th></tr></thead>
+            <tbody>${(S.settings?.holiday_themes || []).map(holidayRow).join("")}
+              <tr data-holiday-empty><td colspan="4" class="muted">No holiday themes scheduled.</td></tr>
+            </tbody>
+          </table></div>
+          <div class="row" style="gap:8px;margin-top:8px">
+            <button class="btn ghost small" type="button" data-holiday-add>Add holiday</button>
+            <button class="btn small" type="submit">Save schedule</button>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+    <div class="two-col" style="align-items:start">
     <section class="panel" style="padding:4px 20px 12px"><h2 style="padding:14px 0 0">Airline rules</h2>
       <p class="muted" style="font-size:13px;margin:4px 0">Changes to these switches save automatically.</p>
       <label class="switch-row"><input type="checkbox" data-rule="enforce_airframes" ${r.enforce_airframes ? "checked" : ""}><span><b>Airframes must be at the departure airport</b><br><span class="muted" style="font-size:13px">Pilots fly the aircraft that's physically there, or ferry one in first. Off: any available airframe of the type can be used, and it moves to wherever it lands.</span></span></label>
@@ -1199,6 +1242,137 @@ function staffSite() {
       el.disabled = false;
     }
   });
+  const holidayForm = $("#holidayThemeForm");
+  const logoForm = $("#holidayLogoForm");
+  const logoList = $("#holidayLogoList");
+  const logoFieldset = logoForm.querySelector("fieldset");
+  const logoName = logoForm.elements.namedItem("name");
+  const logoImage = logoForm.elements.namedItem("image");
+  const logoPreview = logoForm.querySelector(".holiday-logo-preview");
+  const logoSubmit = logoForm.querySelector('[type="submit"]');
+  const cancelLogoEdit = logoForm.querySelector("[data-holiday-cancel]");
+  let replacingLogo = null;
+  const showLogoPreview = url => {
+    logoPreview.hidden = !url;
+    if (url) logoPreview.firstElementChild.src = url;
+    else logoPreview.firstElementChild.removeAttribute("src");
+  };
+  const drawHolidayLogos = () => {
+    logoList.innerHTML = (S.settings?.holiday_logo_uploads || []).map(({id, name, url}) => `
+      <div class="row holiday-logo-list-item">
+        <span class="holiday-logo-preview"><img src="${esc(url)}" alt=""></span>
+        <b>${esc(name)}</b>
+        <button class="btn ghost small" type="button" data-logo-replace="${esc(id)}">Replace</button>
+        <button class="btn ghost small" type="button" data-logo-delete="${esc(id)}">Delete</button>
+      </div>`).join("");
+  };
+  const applyHolidayPreferences = saved => {
+    Object.assign(S.settings, saved);
+    $("#siteBrandLogo").src = saved.header_wordmark;
+    if (!holidayForm.isConnected) return;
+    holidayForm.querySelectorAll('select[name="theme"]').forEach(select => {
+      select.innerHTML = holidayOptions(select.value);
+    });
+    drawHolidayLogos();
+  };
+  const editHolidayLogo = logo => {
+    replacingLogo = logo;
+    logoForm.reset();
+    logoImage.setCustomValidity("");
+    logoName.value = logo?.name || "";
+    logoSubmit.textContent = logo ? "Save replacement" : "Upload logo";
+    cancelLogoEdit.hidden = !logo;
+    showLogoPreview(logo?.url);
+  };
+  drawHolidayLogos();
+  cancelLogoEdit.onclick = () => editHolidayLogo(null);
+  logoImage.onchange = () => {
+    const file = logoImage.files[0];
+    logoImage.setCustomValidity("");
+    if (!file) { showLogoPreview(replacingLogo?.url); return; }
+    if (file.size > 5 * 1024 * 1024) {
+      logoImage.setCustomValidity("Choose a logo under 5 MB.");
+      logoImage.reportValidity();
+      showLogoPreview(replacingLogo?.url);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => { if (logoImage.files[0] === file) showLogoPreview(reader.result); };
+    reader.readAsDataURL(file);
+  };
+  logoList.onclick = async e => {
+    const button = e.target.closest("button");
+    if (!button || logoFieldset.disabled) return;
+    const id = button.dataset.logoReplace || button.dataset.logoDelete;
+    const logo = S.settings.holiday_logo_uploads.find(item => item.id === id);
+    if (!logo) return;
+    if (button.dataset.logoReplace) { editHolidayLogo(logo); logoImage.focus(); return; }
+    if (!confirm(`Delete the ${logo.name} logo?`)) return;
+    logoFieldset.disabled = button.disabled = true;
+    try {
+      applyHolidayPreferences(await api(`/api/staff/holiday-logos/${encodeURIComponent(id)}`, {method: "DELETE"}));
+      if (replacingLogo?.id === id) editHolidayLogo(null);
+      toast("Holiday logo deleted.");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      logoFieldset.disabled = button.disabled = false;
+    }
+  };
+  logoForm.onsubmit = async e => {
+    e.preventDefault();
+    const data = new FormData(logoForm);
+    if (replacingLogo) data.set("id", replacingLogo.id);
+    logoFieldset.disabled = true;
+    try {
+      const response = await fetch("/api/staff/holiday-logos", {method: "POST", body: data});
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || "The logo could not be saved.");
+      applyHolidayPreferences(saved);
+      toast(replacingLogo ? "Holiday logo replaced." : "Holiday logo uploaded.");
+      editHolidayLogo(null);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      logoFieldset.disabled = false;
+    }
+  };
+  const emptyHolidays = holidayForm.querySelector("[data-holiday-empty]");
+  const updateHolidayTable = () => { emptyHolidays.hidden = !!holidayForm.querySelector("[data-holiday]"); };
+  updateHolidayTable();
+  holidayForm.querySelector("[data-holiday-add]").onclick = () => {
+    emptyHolidays.insertAdjacentHTML("beforebegin", holidayRow());
+    updateHolidayTable();
+    emptyHolidays.previousElementSibling.querySelector("select").focus();
+  };
+  holidayForm.querySelector("tbody").onclick = e => {
+    const remove = e.target.closest("[data-holiday-remove]");
+    if (!remove) return;
+    const row = remove.closest("tr");
+    const next = row.nextElementSibling.querySelector("select");
+    row.remove();
+    updateHolidayTable();
+    (next || holidayForm.querySelector("[data-holiday-add]")).focus();
+  };
+  holidayForm.onsubmit = async e => {
+    e.preventDefault();
+    const fieldset = holidayForm.querySelector("fieldset");
+    const schedule = Array.from(holidayForm.querySelectorAll("[data-holiday]"), row => ({
+      theme: row.querySelector('[name="theme"]').value,
+      start: row.querySelector('[name="start"]').value,
+      end: row.querySelector('[name="end"]').value || null,
+    }));
+    fieldset.disabled = true;
+    try {
+      S.settings = await api("/api/settings", { method: "POST", body: { holiday_themes: schedule } });
+      $("#siteBrandLogo").src = S.settings.header_wordmark;
+      toast("Holiday schedule saved.");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      fieldset.disabled = false;
+    }
+  };
   const showBackups = r => { $("#backupList").innerHTML = (r.folder ? `<div>Folder: <span style="font-family:var(--mono);font-size:12px">${esc(r.folder)}</span></div>` : `<div>Backup history</div>`) +
     (r.backups.length ? `<ul style="margin:6px 0 0;padding-left:18px">${r.backups.slice(0, 6).map(b => `<li>${esc(b.name)} · ${fmt(b.size_kb)} KB</li>`).join("")}</ul>${r.backups.length > 6 ? `<div>…and ${r.backups.length - 6} older</div>` : ""}` : "<div>No backups yet.</div>") +
     `<div style="margin-top:6px">To restore, close ACARS and copy the files from a backup folder back into <span style="font-family:var(--mono);font-size:12px">data</span>.</div>`; };

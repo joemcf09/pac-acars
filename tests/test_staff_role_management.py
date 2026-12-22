@@ -141,7 +141,10 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     cases = [()] + [(r,) for r in checks] + list(itertools.combinations(checks, 2))
     con = legacy
     scope_by_route = {tuple(route): section for section, operations in baseline["scope"].items() for route in operations}
-    known_routes = {tuple(r) for r in baseline["routes"]}
+    known_routes = {tuple(r) for r in baseline["routes"]} | {
+        ("POST", "/api/staff/holiday-logos"),
+        ("DELETE", "/api/staff/holiday-logos/<logo_id>"),
+    }
     app_rules = {(method, rule.rule) for rule in A.app.url_map.iter_rules() for method in rule.methods}
     role_admin_routes = {
         ("GET", "/api/staff/roles/access/<pid>"),
