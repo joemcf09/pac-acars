@@ -348,9 +348,21 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None, flee
     if args.get("station"):
         filters.append("s.origin=?")
         values.append(cal.text(args["station"],4,"Departure station").upper())
-    names = {"short":"(s.arr-s.dep)<7200", "medium":"(s.arr-s.dep) BETWEEN 7200 AND 18000", "long":"(s.arr-s.dep)>18000"}
-    if length := names.get(args.get("length")):
-        filters.append(length)
+    # Keep the legacy API values (including medium's inclusive 300-minute limit).
+    legacy_lengths = {"short":"(s.arr-s.dep)<7200", "medium":"(s.arr-s.dep) BETWEEN 7200 AND 18000", "long":"(s.arr-s.dep)>18000"}
+    length = args.get("length")
+    ranges = {"under-2h":(1,120), "2-4h":(120,240), "4-7h":(240,420),
+              "7-10h":(420,600), "10h-plus":(600,None)}
+    if legacy_filter := legacy_lengths.get(length):
+        filters.append(legacy_filter)
+    elif bounds := ranges.get(length):
+        block_minutes = "CAST((s.arr-s.dep)/60 AS INTEGER)"
+        minimum, maximum = bounds
+        filters.append(f"{block_minutes}>=?")
+        values.append(minimum)
+        if maximum is not None:
+            filters.append(f"{block_minutes}<?")
+            values.append(maximum)
     legacy_route = "json_extract(r.terms,'$.legs[' || (s.leg-1) || '].route')"
     if cargo_routes is not None:
         filters.append(f"{legacy_route} IN (SELECT value FROM json_each(?))")

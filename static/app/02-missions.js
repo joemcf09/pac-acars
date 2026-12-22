@@ -1,5 +1,13 @@
 /* ---------------- mission board ---------------- */
 const REGIONS = ["All", "US domestic", "Americas", "Transatlantic", "Europe", "Middle East & Africa", "Asia-Pacific", "Transpacific"];
+const flightLengths = [
+  ["any", "Any length"],
+  ["under-2h", "Under 2h", 0, 120],
+  ["2-4h", "2–4h", 120, 240],
+  ["4-7h", "4–7h", 240, 420],
+  ["7-10h", "7–10h", 420, 600],
+  ["10h-plus", "10h+", 600, Infinity],
+];
 S.board = S.board || "all"; S.region = "All"; S.netSearch = ""; S.netLimit = 40; S.charterSpec = null;
 function isCheckrideId(id) {
   return id === (S.checkrideId || "PAC001") || String(id).startsWith("TR-");
@@ -325,30 +333,34 @@ function renderMissions() {
     return;
   }
   if (!$("#acFilter")) $("#filters").insertAdjacentHTML("beforeend", acSel);
+  const len = S.lenFilter || "any";
+  const [, , minimum, maximum] = flightLengths.find(([key]) => key === len) || flightLengths[0];
   const byBoardFilters = flights => {
     let matching = boardSearchList(flights);
     if (S.fromHere && S.me?.location) matching = matching.filter(m => m.origin.icao === S.me.location.icao);
     if (S.simFilter) matching = matching.filter(m => m.aircraft.some(a => fliesIn(a, S.simFilter)));
     if (S.divFilter) matching = matching.filter(m => m.aircraft.some(a => divOf(a) === S.divFilter));
     if (S.boardReadyOnly) matching = matching.filter(m => boardReadyAtStation(m));
-    const len = S.lenFilter || "any";
-    return matching.filter(m => {
-      const block = m.target_block_min || 0;
-      return len === "any" || (len === "short" ? block < 120 : len === "medium" ? block >= 120 && block <= 300 : block > 300);
-    });
+    if (minimum === undefined) return matching;
+    return matching.filter(({target_block_min: block}) =>
+      Number.isFinite(block) && block > 0 && block >= minimum && block < maximum);
   };
   const undated = byBoardFilters(list.filter(m => !datedState || !m.soc));
   list = datedState ? [...undated, ...datedState.rows] : undated;
   if (S.board !== "charter") {
-    const len = S.lenFilter || "any";
     const by = flightBoardSort(), bar = $("#sortBar");
     if (S.board !== "network" || !datedState) list = orderedFlights(list,by);
     if (bar) bar.innerHTML = `<label class="muted" style="font-size:13px">Sort <select id="sortSel">${flightSorts.map(([k,l])=>`<option value="${k}" ${by === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      ${[["any", "Any length"], ["short", "Under 2 h"], ["medium", "2–5 h"], ["long", "Over 5 h"]].map(([k,l])=>`<button type="button" class="chip" aria-pressed="${len === k}" data-len="${k}">${l}</button>`).join("")}`;
+      ${flightLengths.map(([key,label])=>`<button type="button" class="chip" aria-pressed="${len === key}" data-len="${key}">${label}</button>`).join("")}`;
     if (bar) {
       bar.hidden = false;
       $("#sortSel").onchange = e => setFlightBoardSort(e.target.value);
-      bar.querySelectorAll("[data-len]").forEach(b => b.onclick = () => { S.lenFilter = b.dataset.len; renderMissions(); });
+      bar.querySelectorAll("[data-len]").forEach(b => b.onclick = () => {
+        if (b.dataset.len === len) return;
+        S.lenFilter = b.dataset.len;
+        S.boardPage = 1;
+        renderMissions();
+      });
     }
     if (S.board === "all" && datedState?.next) {
       // Later database pages cannot sort ahead of their cursor. Only show the

@@ -15,6 +15,8 @@ from test_staff_schedules import json_ok
 
 ROOT = Path(__file__).resolve().parents[1]
 TODAY = datetime(2026, 12, 22, tzinfo=timezone.utc)
+DURATION_DAY = TODAY + timedelta(days=5, hours=12)
+DURATION_MINUTES = (119,120,239,240,300,301,419,420,599,600)
 
 
 def seed_departures(app, published):
@@ -31,16 +33,19 @@ def seed_departures(app, published):
     ]
     fixtures.extend((n, TODAY + timedelta(hours=6, minutes=160-n), "KJFK" if n%2 else "KCVG", "LIMC" if n%3 else "PANC")
                     for n in range(105,170))
+    duration_by_number = dict(enumerate(DURATION_MINUTES,810))
+    fixtures.extend((n, DURATION_DAY+timedelta(minutes=n-810), "KCVG", "PANC") for n in duration_by_number)
     with closing(app.db()) as con, con:
         for i,(number,departure,origin,destination) in enumerate(fixtures,1):
             service = f"{i:032x}"
             anchor = departure.date().isoformat()
             dep = int(departure.timestamp())
-            arr = dep+(100+i)*60
+            block = duration_by_number.get(number,100+i)
+            arr = dep+block*60
             revision = dict(con.execute("SELECT * FROM soc_revision WHERE service=?", (published["service"],)).fetchone())
             terms = json.loads(revision["terms"])
             terms.update(name=f"Dated flight {number}", start=anchor,end=anchor,numbers={str(departure.weekday()):number})
-            terms["legs"][0].update(origin=origin,destination=destination,block=100+i)
+            terms["legs"][0].update(origin=origin,destination=destination,block=block)
             con.execute("INSERT INTO soc_service VALUES(?,2,NULL,?,'PAC0001')", (service,dep))
             con.execute("INSERT INTO soc_revision VALUES(?,1,?,?,'published',?,?,'PAC0001',?,'Fixture')",
                         (service,anchor,anchor,json.dumps(terms),revision["release"],dep))
@@ -113,6 +118,20 @@ def exercise(app, published):
         for count in (6,9,12,18,24,48):
             assert numbers(browse(sort="latest",range="today",limit=count)) == expected
         assert pilot.get(NETWORK,query_string={"limit":49}).status_code == 400
+
+        date = DURATION_DAY.date().isoformat()
+        for length, expected_minutes in {
+            "under-2h":[119], "2-4h":[120,239], "4-7h":[240,300,301,419], "7-10h":[420,599], "10h-plus":[600],
+            "short":[119], "medium":[120,239,240,300], "long":[301,419,420,599,600],
+        }.items():
+            matches = browse(length=length,start=date,end=date,sort="earliest",limit=1)
+            assert [f["target_block_min"] for f in matches] == expected_minutes, length
+
+        filters = dict(range="next7",length="7-10h",origin="KCVG",destination="PANC",
+                       aircraft="B763F",division="PAC Mainline",sim="X-Plane",q="Dated flight 81",sort="latest",limit=1)
+        assert numbers(browse(**filters)) == ["PAC818","PAC817"]
+        assert not browse(**(filters | {"aircraft":"B738F"}))
+        assert not browse(**(filters | {"sim":"MSFS"}))
 
         clock.time.return_value = (TODAY + timedelta(days=1)).timestamp()
         assert numbers(browse(range="today")) == ["PAC900"]

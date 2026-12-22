@@ -37,6 +37,10 @@ def exercise(app, url):
                     category="Express", live=True, expires=(midnight+timedelta(days=2)).timestamp())
         con.execute("""INSERT INTO live_missions(id,data,scenario_key,created,expires,status)
                       VALUES(?,?,?,?,?,'open')""",(live["id"],json.dumps(live),"soc_ux",time.time(),live["expires"]))
+        for suffix, minutes in (("unknown",None),("zero",0),("119",119),("120",120),("240",240),("420",420),("600",600)):
+            mission = dict(live,id=f"SOC-UX-LENGTH-{suffix}",title=f"Duration fixture {suffix}",target_block_min=minutes)
+            con.execute("""INSERT INTO live_missions(id,data,scenario_key,created,expires,status)
+                          VALUES(?,?,?,?,?,'open')""",(mission["id"],json.dumps(mission),mission["id"],time.time(),live["expires"]))
     with patch.object(app.schedule_admin,"time",clock):
         _, headers = publish(staff, midnight.date(), aircraft="B763F")
         one_time = dict(name="Through cargo rollover", namespace="SOC", basis="utc", start=yesterday.isoformat(),
@@ -117,6 +121,20 @@ def exercise(app, url):
         picture("todays-ops")
         picture("flight-card",today)
         page.locator("#browseDetails").locator("summary").click()
+        tab("Missions").click()
+        page.locator("#boardSearch").fill("Duration fixture")
+        duration_cards = page.locator("#manifest [data-id]")
+        expect(duration_cards).to_have_count(7)
+        for label, minutes in (("Under 2h",119),("2–4h",120),("4–7h",240),("7–10h",420),("10h+",600)):
+            page.get_by_role("button",name=label,exact=True).click()
+            expect(duration_cards).to_have_count(1)
+            expect(duration_cards.first).to_have_attribute("data-id",f"SOC-UX-LENGTH-{minutes}")
+        tab("Today's Ops").click()
+        page.get_by_role("button",name="Under 2h",exact=True).click()
+        expect(duration_cards).to_have_count(1)
+        expect(duration_cards.first).to_have_attribute("data-id","SOC-UX-LENGTH-119")
+        page.get_by_role("button",name="Any length",exact=True).click()
+        page.locator("#boardSearch").fill("Through cargo")
         page.locator("#sortSel").select_option("pay")
         page.get_by_label("Flights per page").select_option("9")
 
@@ -150,6 +168,14 @@ def exercise(app, url):
         expect(page.locator("#boardPagination")).to_contain_text("10–14 of 14 matching flights")
         second_page = cards.evaluate_all("nodes => nodes.map(node=>node.dataset.id)")
         assert len(set(first_page + second_page)) == 14
+        with page.expect_response(lambda r:"range=next7" in r.url and "length=under-2h" in r.url) as short:
+            page.get_by_role("button",name="Under 2h",exact=True).click()
+        assert short.value.json()["total"] == 14
+        expect(page.locator("#boardPagination")).to_contain_text("1–9 of 14 matching flights")
+        expect(page.locator("#boardPrevious")).to_be_disabled()
+        page.get_by_role("button",name="2–4h",exact=True).click()
+        expect(page.locator("#boardPagination")).to_contain_text("0 of 0 matching flights")
+        page.get_by_role("button",name="Any length",exact=True).click()
         page.get_by_label("Flights per page").select_option("6")
         expect(page.locator("#boardPagination")).to_contain_text("1–6 of 14 matching flights")
         assert cards.evaluate_all("nodes => nodes.map(node=>node.dataset.id)") == first_page[:6]

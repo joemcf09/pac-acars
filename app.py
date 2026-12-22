@@ -5217,6 +5217,7 @@ def acars_app_hello():
             departure_window = booked_departure_window(con, va.current_pilot_id(), booking, time.time())
     ac = FLEET.get((booking or {}).get("aircraft"), {})
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
+                    "departure_window": departure_window,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
                                  "mtow_lbs": ac.get("mtow_lbs"), "max_payload_lbs": ac.get("max_payload_lbs"),
                                  "ceiling_fl": ac.get("ceiling_fl") or CEILING_FL.get((booking or {}).get("aircraft"), 370),   # 1.4: max altitude estimate
@@ -5227,7 +5228,7 @@ def acars_app_hello():
                     "remote": state.get("remote"),
                     "latest_app": (acars_downloads() or {}).get("version"), "latest_installer": acars_installer_info(),
                     "discord_app_id": str(va.site().get("discord_app_id") or "").strip() or None,
-                    "checkpoint": checkpoint_meta(booking), "departure_window": departure_window,
+                    "checkpoint": checkpoint_meta(booking),
                     "conflict": flight_zone(booking["mission"], booking.get("ofp")) if booking and booking.get("mission") else None,
                     "ofp_watch": ofp_watch_status(),
                     "load_plan_url": loadplan_url(va.current_pilot_id(), booking)})

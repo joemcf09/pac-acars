@@ -17,6 +17,7 @@ The same helper serves pilot discovery and planning, dashboard departures, SOC c
 | `start`, `end` | Inclusive UTC calendar dates from yesterday through the published horizon. |
 | `sort` | `suggested`, `earliest`, `latest`, `number`, `origin`, `destination`, `short`, `long`, `points` or `pay`. Sorting and filtering precede pagination. |
 | `limit` | One through 48 results per API page. Including it adds `total`, the matching count before pagination. The browser offers 6, 9, 12, 18, 24 and 48 and remembers its default-12 selection in local preferences. |
-| `q`, `sim`, `station`, `length`, `destinations`, `cargo_required`, `account_ranks` | Optional board filter and account-routing fields for the dated list, using existing eligibility and availability rules. |
+| `length` | Filter by estimated block minutes before pagination. Use `under-2h`, `2-4h`, `4-7h`, `7-10h`, or `10h-plus` for the board's five duration ranges. The original `short`, `medium`, and `long` values keep their existing limits. Omit the parameter or use `any` to include every duration, including flights without an estimate. |
+| `q`, `sim`, `station`, `destinations`, `cargo_required`, `account_ranks` | Optional board filter and account-routing fields for the dated list, using existing eligibility and availability rules. |
 
 SOC responses add `day`, `horizon_end`, and the applied `start` and `end` when an explicit UTC window is active. Cards use additive `overdue` and `discovery_order` fields. Discovery and sort order are advisory. The booking endpoint still validates the occurrence and revision, rank, type rating, tail, station, concurrency and booking window on request. This work requires no migration or republication.
