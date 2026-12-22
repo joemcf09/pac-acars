@@ -252,8 +252,8 @@ async function staffRoles() {
   };
   host.querySelectorAll("[data-role-tab]").forEach(button => button.onclick = () => selectTab(button.dataset.roleTab));
 
-  function changeRole(body) {
-    return api("/api/staff/roles/catalogue", {method: "POST", body,
+  function changeRole(body, path = "/api/staff/roles/catalogue") {
+    return api(path, {method: "POST", body,
       headers: {"Content-Type": "application/json", "X-Role-CSRF": data.csrf_token}});
   }
 
@@ -529,7 +529,7 @@ async function staffRoles() {
     button.onclick = async () => {
       button.disabled = true;
       try {
-        await api("/api/staff/roles", {method: "POST", body});
+        await changeRole(body, "/api/staff/roles");
         dlg.close();
         if (body.pilot_id === S.me?.id) await refreshStaffAuthorization();
         if (host.isConnected) staffRoles();
