@@ -33,9 +33,9 @@ const aviation = (() => {
     return instant.toISOString().slice(11,16).replace(":","") + "Z" + rollover(day(value), reference);
   }
   function storedLocal(value) {
-    const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})\s+(.*?)\s+[+-]\d{4}\s+\[.+\]$/.exec(value || "");
+    const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})\s+(.*?)\s+[+-]\d{4}\s+\[([^\]]+)\]$/.exec(value || "");
     if (!match) return null;
-    return {day:match[1], clock:match[2]+match[3], zone:/^[A-Za-z]{1,8}$/.test(match[4]) ? match[4] : "local"};
+    return {day:match[1], clock:match[2]+match[3], zone:/^[A-Za-z]{1,8}$/.test(match[4]) ? match[4] : "local", timezone:match[5]};
   }
   function local(value, reference) {
     const parts = storedLocal(value);

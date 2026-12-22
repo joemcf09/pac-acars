@@ -338,8 +338,11 @@ async function staffSchedules(host = $("#staffBody")) {
     for (const button of panel.querySelectorAll("[data-sector-id]")) click(button,()=>{
       const row = sectors.get(button.dataset.sectorId);
       const dlg = dialog("Dated sector",button);
+      const originZone = aviation.storedLocal(row.dep_local)?.timezone || "—";
+      const destinationZone = aviation.storedLocal(row.arr_local)?.timezone || "—";
       dlg.querySelector(".soc-dialog-body").innerHTML = `${sectorTable([row], true)}
         <p><b>Instance ID</b> ${esc(row.id)}</p><p><b>Revision</b> ${row.rev}</p>
+        <p><b>Airport time zones</b> ${esc(row.origin)} ${esc(originZone)} · ${esc(row.destination)} ${esc(destinationZone)}</p>
         <p><b>Eligible types</b> ${esc(row.types.join(", "))}</p>`;
     });
   }
