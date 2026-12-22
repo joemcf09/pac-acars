@@ -104,6 +104,7 @@ POST schedules/policy
 GET hoppie/audit
 GET hoppie/stations
 GET hoppie/flights
+GET hoppie/conversations
 POST hoppie/preview
 POST hoppie/send
 POST hoppie/review

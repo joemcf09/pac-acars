@@ -95,6 +95,7 @@ def exercise(app, url, sent, poll_count):
         page.get_by_role("button", name="PGI404 → PACOPS").click()
         expect(page.locator("#hccDetail pre")).to_contain_text("<img src=x")
         assert not page.evaluate("window.hccInjected || document.querySelector('#hccDetail img')")
+        expect(page.locator("#hccOpenConversation")).to_have_count(0)
         filters.get_by_label("Callsign").fill("ZZZ000")
         filters.get_by_role("button", name="Apply").click()
         expect(page.locator("#hccNotice")).to_have_text("No matching journal entries.")
@@ -283,10 +284,29 @@ def exercise(app, url, sent, poll_count):
         expect(phone.locator("#hccDetail")).to_have_count(0)
         assert "STANDING BY ON COMPANY ACARS" not in phone.locator("body").inner_text()
         mobile.close()
-        # Native dispatch and mixed traffic use the same center on desktop and mobile.
+        # A repeated flight number has separate active and retained conversations.
+        import communications
+
+        origin, dest = {"icao": "KCVG"}, {"icao": "KCLT"}
+        old = {"flight_number": "PAC863", "aircraft": "B738F", "requested_at": time.time() - 86400,
+               "mission": {"origin": dest, "destination": origin}}
         booking = {"flight_number": "PAC863", "aircraft": "B738F", "requested_at": time.time(),
-                   "mission": {"origin": {"icao": "KCVG"}, "destination": {"icao": "KCLT"}}}
+                   "mission": {"origin": origin, "destination": dest, "soc": {"id": "fixture-sector"}}}
+        app.save_booking(old, "PAC0001", notify=False)
+        pilot_ref = uuid4().hex
+        with closing(app.db()) as con, con:
+            for flight, ref, text, origin_type, sent_at in (
+                (old, uuid4().hex, "PRIOR FLIGHT ONLY", "pilot", old["requested_at"] + 60),
+                (booking, pilot_ref, "REQUEST ARRIVAL PARKING", "pilot", time.time() - 60),
+                (booking, uuid4().hex, "STAND ASSIGNED BY OCC", "automated", time.time() - 45),
+            ):
+                entry = {"id": ref, "at": sent_at, "from": "PAC OCC", "kind": "text", "text": text}
+                communications.insert(con, flight, "PAC0001", entry, direction="in" if origin_type == "pilot" else "out",
+                                      origin=origin_type, status="processed", callsign="PGI863")
         app.save_booking(booking, "PAC0001", notify=False)
+        app._hoppie_store_batch([("PGI863", "telex", "HOPPIE RAMP UPDATE")], time.time(),
+                               {"PGI863": [("PAC0001", booking["requested_at"], True)]}, "FAKELOGON")
+
         desktop, native = sign_in(browser, {"width": 1440, "height": 960}, view="hoppie")
         errors = []
         native.on("pageerror", lambda error: errors.append(str(error)))
@@ -294,16 +314,79 @@ def exercise(app, url, sent, poll_count):
         native.locator('#hccDraft select[name="flight"]').select_option(label="PAC863 · KCVG–KCLT · PAC0001")
         expect(native.locator("#hccFlightContext")).to_contain_text("Flight preference: Native PAC ACARS")
         expect(native.locator("#hccFlightContext")).to_contain_text("tracking: offline or unknown")
-        native.get_by_label("Message", exact=True).fill("RAMP CREW WILL MEET YOU ON ARRIVAL.")
+        long_body = ("RAMP CREW WILL MEET YOU ON ARRIVAL. <img src=x onerror=window.hccInjected=1> "
+                     "THE HANDLING TEAM WILL ADVISE WHEN THE CARGO DOOR IS CLEAR. END OF MESSAGE.")
+        native.get_by_label("Message", exact=True).fill(long_body)
         native.get_by_role("button", name="Review transmission").click()
         expect(native.locator("#hccConfirmRoute")).to_contain_text("Native PAC ACARS")
         expect(native.locator("#hccConfirmRoute")).to_contain_text("PAC0001")
-        screenshot(native, "occ-flight-preview.png")
         native.get_by_role("button", name="Confirm & send").click()
         expect(native.locator("#hccResult")).to_contain_text("Available to native client")
         native.get_by_role("button", name="Close", exact=True).click()
-        native.get_by_role("button", name="All traffic", exact=True).click()
-        expect(native.get_by_role("button", name="PAC OCC → PGI863")).to_be_visible()
+
+        def message_row(page):
+            return page.locator("#hccRows tr").filter(has_text="RAMP CREW WILL MEET YOU")
+
+        expect(message_row(native).locator("[data-hcc-preview]")).to_have_text(long_body[:96].rstrip() + "…")
+        expect(native.locator("#hccRows .hcc-transport[data-transport=native]").first).to_have_css("background-color", "rgb(226, 238, 255)")
+        expect(native.locator("#hccRows .hcc-transport[data-transport=hoppie]").first).to_have_css("background-color", "rgb(241, 230, 255)")
+        assert native.locator("#hccRows img").count() == 0 and not native.evaluate("window.hccInjected")
+        if images:
+            native.screenshot(path=str(Path(images) / "occ-ux-desktop-journal.png"), animations="disabled")
+
+        direction = native.locator('#hccFilters select[name="direction"]')
+        direction.select_option("out")
+        with native.expect_request(lambda req: "source=all" in req.url and "direction=out" in req.url):
+            native.locator("#hccFilters").get_by_role("button", name="Apply").click()
+        for tab, source in (("Incoming", "inbox"), ("Outgoing", "outbox")):
+            with native.expect_request(lambda req: f"source={source}" in req.url) as request:
+                native.get_by_role("button", name=tab, exact=True).click()
+            assert "direction=" not in request.value.url and "page=1" in request.value.url
+            expect(native.get_by_role("button", name=tab, exact=True)).to_have_attribute("aria-pressed", "true")
+            expect(direction).to_be_hidden()
+            expect(direction).to_be_disabled()
+            expect(native.locator("#hccPage")).to_have_text("Page 1")
+        with native.expect_request(lambda req: "source=all" in req.url and "direction=out" in req.url):
+            native.get_by_role("button", name="All traffic", exact=True).click()
+        expect(direction).to_have_value("out")
+        message_row(native).get_by_role("button").click()
+        expect(native.locator("#hccDetail pre")).to_have_text(long_body)
+        native.get_by_role("button", name="Open flight conversation").click()
+
+        timeline = native.locator("#hccTimeline li")
+        expect(timeline).to_have_count(4)
+        assert timeline.locator("pre").all_text_contents() == [
+            "REQUEST ARRIVAL PARKING", "STAND ASSIGNED BY OCC", "HOPPIE RAMP UPDATE", long_body]
+        expect(timeline.nth(0)).to_contain_text("Pilot · PAC0001")
+        expect(timeline.nth(1)).to_contain_text("Automated · PAC OCC")
+        expect(timeline.nth(2)).to_contain_text("Hoppie sender · PGI863")
+        expect(timeline.nth(3)).to_contain_text("Staff · PAC0001")
+        expect(timeline.nth(3)).to_contain_text("Available to native client")
+        assert all(stamp.endswith("Z") for stamp in timeline.locator("time").all_text_contents())
+        picker = native.locator("#hccConversation")
+        expect(picker.locator("option:checked")).to_contain_text("PAC863 · KCVG → KCLT")
+        retained = picker.locator("option").filter(has_text="PAC863 · KCLT → KCVG")
+        expect(retained).to_contain_text("Historical")
+        picker.select_option(value=retained.get_attribute("value"))
+        expect(timeline.locator("pre")).to_have_text("PRIOR FLIGHT ONLY")
+        expect(native.locator("#hccPage")).to_have_text("Page 1")
+        picker.select_option(value=picker.locator("option").filter(has_text="PAC863 · KCVG → KCLT").get_attribute("value"))
+        expect(timeline).to_have_count(4)
+        native.get_by_role("button", name="Compose message").click()
+        expect(native.locator('#hccDraft select[name="flight"] option:checked')).to_contain_text("PAC863 · KCVG–KCLT")
+        expect(native.locator('#hccDraft select[name="transport"]')).to_have_value("auto")
+        native.get_by_role("button", name="Close", exact=True).click()
+        timeline.nth(2).get_by_role("button").click()
+        native.get_by_role("button", name="Reply", exact=True).click()
+        native.get_by_label("Message", exact=True).fill("COPY RAMP UPDATE")
+        native.get_by_role("button", name="Review transmission").click()
+        expect(native.locator("#hccConfirmRoute")).to_contain_text("Hoppie ACARS")
+        native.get_by_role("button", name="Close", exact=True).click()
+        timeline.nth(0).get_by_role("button").click()
+        native.get_by_role("button", name="Mark reviewed").click()
+        native.get_by_role("button", name="Save review").click()
+        expect(timeline.nth(0)).to_contain_text("Reviewed")
+        expect(timeline.nth(0)).to_contain_text("Processed locally")
         assert not errors and len(sent) == 3
         desktop.close()
 
@@ -311,10 +394,19 @@ def exercise(app, url, sent, poll_count):
         native_phone.on("pageerror", lambda error: errors.append(str(error)))
         native_phone.locator('#hccFilters select[name="transport"]').select_option("native")
         native_phone.locator("#hccFilters").get_by_role("button", name="Apply").click()
-        native_phone.get_by_role("button", name="PAC OCC → PGI863").click()
-        expect(native_phone.locator("#hccDetail pre")).to_have_text("RAMP CREW WILL MEET YOU ON ARRIVAL.")
+        preview = message_row(native_phone).locator("[data-hcc-preview]")
+        expect(preview).to_be_visible()
+        assert preview.evaluate("el => el.clientHeight <= 2 * parseFloat(getComputedStyle(el).lineHeight) + 1")
+        message_row(native_phone).get_by_role("button").click()
+        expect(native_phone.locator("#hccDetail pre")).to_have_text(long_body)
+        native_phone.get_by_role("button", name="Open flight conversation").click()
+        mobile_timeline = native_phone.locator("#hccTimeline")
+        expect(mobile_timeline.locator('[data-transport="native"]').first).to_have_css("background-color", "rgb(24, 52, 85)")
+        expect(mobile_timeline.locator('[data-transport="hoppie"]')).to_have_css("background-color", "rgb(57, 35, 78)")
         assert native_phone.locator("#hccCenter").evaluate("node => node.scrollWidth <= node.clientWidth + 2")
-        screenshot(native_phone, "occ-native-mobile.png")
+        if images:
+            native_phone.set_viewport_size({"width": 390, "height": 1800})
+            screenshot(native_phone, "occ-ux-mobile-conversation.png")
         assert not errors
         compact.close()
         browser.close()

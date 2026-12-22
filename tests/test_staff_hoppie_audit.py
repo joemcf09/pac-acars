@@ -273,6 +273,93 @@ class CenterTests(unittest.TestCase):
             actual = backup.execute("SELECT body FROM native_communications WHERE id=?", (ref,)).fetchone()
             self.assertEqual(actual, (draft["message"],))
 
+    def test_conversations_use_booking_identity_and_keep_retained_routes(self):
+        import communications
+
+        endpoint = "/api/staff/hoppie/conversations"
+        origin, dest = {"icao": "KCVG"}, {"icao": "KCLT"}
+        old = self.make_flight("PAC0002", mission={"origin": origin, "destination": dest, "soc": {"id": "dated-sample"}},
+                               aircraft="B738F")
+        self.batch([("PGI402", "telex", "WITHOUT ASSOCIATION")])
+        with closing(self.A.db()) as con:
+            binding = self.A._hoppie_booking_index(con)
+        self.batch([("PGI402", "telex", "BOUND TO ORIGINAL BOOKING")], bindings=binding)
+        self.assertEqual(self.post("send", self.preview_flight("PAC0002", old)).json["status"], "available")
+        with closing(self.A.db()) as con, con:
+            booking = self.A.load_booking("PAC0002")
+            started = time.time() - 80
+            downlink = uuid4().hex
+            for offset in reversed(range(27)):
+                entry = {"id": downlink if offset == 0 else uuid4().hex, "at": started + offset,
+                         "from": "PAC OCC", "kind": "text", "text": f"Recorder event {offset}"}
+                communications.insert(con, booking, "PAC0002", entry, direction="in" if offset == 0 else "out",
+                                      origin="pilot" if offset == 0 else "automated", status="processed",
+                                      callsign="PGI402", reply_to=f"native:{downlink}" if offset else None)
+        self.post("review", {"source": "native", "ref": downlink, "note": "Acknowledged"})
+        current = self.make_flight("PAC0002", mission={"origin": dest, "destination": origin}, aircraft="B738F")
+        other = dict(requested_at=current, flight_number="PAC402")
+        with closing(self.A.db()) as con, con:
+            self.A.persist_booking(con, other, "PAC0003")
+            communications.insert(con, other, "PAC0003", {"id": uuid4().hex, "at": time.time(), "from": "PAC OCC",
+                                  "kind": "text", "text": "DIFFERENT PILOT"}, direction="in", origin="pilot", status="processed")
+            ambiguous = self.A._hoppie_booking_index(con)
+        self.assertEqual(len(ambiguous["PGI402"]), 2)
+        self.batch([("PGI402", "telex", "AMBIGUOUS MATCH")], bindings=ambiguous)
+
+        dispatcher, _ = self.dispatcher()
+        response = dispatcher.get(endpoint, query_string={"pilot_id": "PAC0002", "booking_at": old})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        original = response.json["flight"]
+        self.assertEqual((original["flight_number"], original["dep"], original["arr"], original["active"]),
+                         ("PAC402", "KCVG", "KCLT", False))
+        replacement = next(f for f in response.json["flights"] if f["booking_at"] == current)
+        self.assertEqual((replacement["flight_number"], replacement["dep"], replacement["arr"], replacement["active"]),
+                         ("PAC402", "KCLT", "KCVG", True))
+        first_page = response.json["history"]
+        self.assertEqual(len(first_page["rows"]), 25)
+        self.assertTrue(first_page["has_more"])
+        self.assertEqual(first_page["rows"][0]["reviewed_by"], "PAC0001")
+        self.assertEqual(first_page["rows"][0]["sector_id"], "dated-sample")
+        final_page = dispatcher.get(endpoint, query_string={"pilot_id": "PAC0002", "booking_at": old, "page": 2}).json["history"]
+        combined = first_page["rows"] + final_page["rows"]
+        self.assertEqual(len(combined), 29)
+        self.assertEqual([row["at"] for row in combined], sorted(row["at"] for row in combined))
+        self.assertEqual({row["transport"] for row in combined}, {"native", "hoppie"})
+        self.assertEqual({row["origin"] for row in combined}, {"pilot", "automated", "staff", "external"})
+        self.assertTrue(all(row["booking_at"] == old and row["pilot_id"] == "PAC0002" for row in combined))
+        self.assertEqual([row["body"] for row in combined if row["transport"] == "hoppie"], ["BOUND TO ORIGINAL BOOKING"])
+        replacement_history = dispatcher.get(endpoint, query_string={"pilot_id": "PAC0002", "booking_at": current}).json["history"]
+        self.assertEqual(replacement_history["rows"], [])
+        self.assertEqual(dispatcher.get(endpoint, query_string={"pilot_id": "PAC0002", "booking_at": "nan"}).status_code, 400)
+        self.assertEqual(dispatcher.get(endpoint, query_string={"pilot_id": "PAC0002"}).status_code, 400)
+        ordinary, _ = self.login("PAC0002")
+        self.assertEqual(ordinary.get(endpoint).status_code, 403)
+        self.assertEqual(self.role("staff_observer", pid="PAC0003").status_code, 200)
+        observer, _ = self.login("PAC0003")
+        self.assertEqual(observer.get(endpoint).status_code, 403)
+        self.assertEqual(self.role("dispatcher", remove=True).status_code, 200)
+        self.assertEqual(dispatcher.get(endpoint).status_code, 403)
+
+    def test_conversation_booking_list_is_bounded(self):
+        import communications
+
+        endpoint = "/api/staff/hoppie/conversations"
+        with closing(self.A.db()) as con, con:
+            first = time.time() - 86400
+            for offset in range(26):
+                booking = {"requested_at": first + offset, "flight_number": "PAC402"}
+                entry = {"id": uuid4().hex, "at": first + offset, "from": "PAC OCC", "kind": "text", "text": "Recorded"}
+                communications.insert(con, booking, "PAC0002", entry, direction="in", origin="pilot", status="processed")
+        focused = self.client.get(endpoint, query_string={"pilot_id": "PAC0002", "booking_at": first}).json
+        self.assertEqual(len(focused["flights"]), 25)
+        self.assertTrue(focused["more_flights"])
+        self.assertEqual(focused["flight"]["booking_at"], first)
+        self.assertEqual(len(focused["history"]["rows"]), 1)
+        second = self.client.get(endpoint, query_string={"list_page": 2}).json
+        self.assertEqual([f["booking_at"] for f in second["flights"]], [first])
+        self.assertFalse(second["more_flights"])
+
     def test_routes_require_authorized_browser_session_csrf_and_json(self):
         import auth
 

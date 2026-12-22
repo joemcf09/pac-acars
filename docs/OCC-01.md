@@ -4,6 +4,14 @@ Pilots choose **Native PAC ACARS** or **Hoppie ACARS** in **My profile → Compa
 
 Dispatchers open **Communications Center** from Management or the Staff Operations section. Compose against a current booking to use its effective preference, or select an explicit transport. Replies default to the saved incoming transport and address. The preview lists the resolved transport, station, recipient and booking. An operator can explicitly review another transport after a failure or an unconfirmed attempt. Selecting Hoppie for a flight requires a unique current callsign association. Free-address Hoppie composition is available for external recipients. Hoppie acceptance and availability in the native printer both leave aircraft receipt unconfirmed.
 
+## Flight conversations
+
+The traffic journal uses blue Native PAC ACARS and purple Hoppie ACARS badges in both themes. Each entry has a preview of up to 96 characters. Select the entry to read its full text. Direction can be filtered in **All traffic**. The **Incoming** and **Outgoing** tabs set their directions directly.
+
+Dispatchers can use **Flight conversations** or open a conversation from a journal record with a saved booking association. The selector shows the booked UTC time, route and pilot for each active or retained flight. History is ordered from earliest to latest with sender attribution, transport and outcomes. Review, reply and transmission preview use the same controls as the journal. Compose opens with the selected booking when the flight is still eligible to receive a new message.
+
+Conversations use the saved pilot ID and booking timestamp. Unmatched or ambiguous Hoppie traffic stays in the individual journal. The selector and history are each paged in groups of 25. Older records can lack a saved route or flight number. The conversation view uses the retained history and existing backup and retention rules.
+
 ## Existing paths and integration
 
 | Existing path | OCC-01 treatment |
@@ -38,3 +46,5 @@ Deploy with the normal versioned website release. Rollback to upstream leaves th
 ## Interface evidence
 
 Chromium on a synthetic site with mocked external transports. [Desktop transmission preview](occ-01-screenshots/flight-preview.png) · [Mobile native journal](occ-01-screenshots/native-mobile.png)
+
+OCC-01-UX Chromium captures with synthetic traffic. [Desktop journal in light theme](occ-01-ux-screenshots/desktop-journal.png) · [Mobile flight conversation in dark theme](occ-01-ux-screenshots/mobile-conversation.png)

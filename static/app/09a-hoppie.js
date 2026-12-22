@@ -7,10 +7,30 @@ const HCC_LABELS = { pending: "Pending", processing: "Processing", done: "Proces
 const COMMS_TRANSPORTS = { native: "Native PAC ACARS", hoppie: "Hoppie ACARS" };
 const HCC_ORIGINS = { pilot: "Pilot", staff: "Staff", automated: "Automated", external: "External Hoppie sender" };
 const hccRef = item => `${item.journal}:${item.ref}`;
-const HCC_VIEWS = { all: "All traffic", inbox: "Incoming", outbox: "Outgoing", ops: "PACOPS acknowledgments", printer: "Flight printer", stations: "Stations" };
+const hccBooking = item => item?.pilot_id && item.booking_at > 0 ? JSON.stringify([item.pilot_id, item.booking_at]) : "";
+
+function hccTransport(transport) {
+  return Object.hasOwn(COMMS_TRANSPORTS, transport)
+    ? `<span class="hcc-transport" data-transport="${transport}">${COMMS_TRANSPORTS[transport]}</span>` : "";
+}
+
+function hccSnippet(body) {
+  if (body == null) return "Message content unavailable";
+  const chars = Array.from(body.trim().replace(/\s+/g, " "));
+  return chars.length > 96 ? chars.slice(0, 96).join("").trimEnd() + "…" : chars.join("") || "Empty message";
+}
+
+function hccSender(item) {
+  if (item.origin === "staff") return `Staff · ${item.actor || item.station}`;
+  if (item.origin === "pilot") return `Pilot · ${item.pilot_id || item.callsign}`;
+  if (item.origin === "external") return `Hoppie sender · ${item.callsign}`;
+  return `Automated · ${item.station}`;
+}
+const HCC_VIEWS = { all: "All traffic", inbox: "Incoming", outbox: "Outgoing", conversations: "Flight conversations", ops: "PACOPS acknowledgments", printer: "Flight printer", stations: "Stations" };
 const HCC_COPY = { all: "Saved company traffic from PAC ACARS and Hoppie.",
   inbox: "Pilot downlinks and inbound Hoppie messages.",
   outbox: "Company uplinks and relay attempts. Aircraft receipt is unconfirmed.",
+  conversations: "Messages for one booking, from earliest to latest.",
   ops: "Departure and arrival outcomes, including after filing. Older records may lack text or callsign.",
   printer: "Messages on active bookings. Filing or canceling a booking clears its active printer.",
   stations: "Polling and relay health for company stations. Automatic outbound services have their own settings." };
@@ -33,18 +53,19 @@ function staffHoppieCenter(host = $("#staffBody")) {
   if (!view || view.hidden || !(hasCap("hoppie_comms") || S.me?.staff_observer)) return;
   closeStaffHoppie();
   const context = "Native PAC ACARS and Hoppie";
+  const canConverse = hasCap("hoppie_comms");
   const state = hoppieCenterPreferences;
   host.innerHTML = `<section class="hcc" id="hccCenter" aria-labelledby="hccTitle">
     <div class="hcc-head"><div><h2 id="hccTitle">Communications Center</h2><p class="muted">${context}</p></div>
       <button class="btn" type="button" id="hccCompose" disabled>Compose message</button></div>
     <div class="hcc-station-strip" id="hccStationStrip" aria-live="polite"></div>
-    <div class="hcc-nav" aria-label="Communications views">${Object.entries(HCC_VIEWS).map(([key, label]) => `<button class="chip" type="button" data-hcc-view="${key}" aria-pressed="false">${label}</button>`).join("")}</div>
+    <div class="hcc-nav" aria-label="Communications views">${Object.entries(HCC_VIEWS).filter(([key]) => canConverse || key !== "conversations").map(([key, label]) => `<button class="chip" type="button" data-hcc-view="${key}" aria-pressed="false">${label}</button>`).join("")}</div>
     <div class="hcc-toolbar"><p class="muted" id="hccDescription"></p><div class="row"><label class="hcc-check"><input id="hccAuto" type="checkbox"> Auto-refresh</label>
       <button class="btn small ghost" id="hccRefresh" type="button">Refresh</button></div></div>
     <p id="hccNotice" class="hcc-notice" role="status" aria-live="polite"></p>
     <form id="hccFilters" class="hcc-filters" aria-label="Filter journal">
       <label>Transport<select name="transport" aria-label="Transport"><option value="">All transports</option>${Object.entries(COMMS_TRANSPORTS).map(([key,label]) => `<option value="${key}">${label}</option>`).join("")}</select></label>
-      <label>Direction<select name="direction"><option value="">Both</option><option value="in">Incoming</option><option value="out">Outgoing</option></select></label>
+      <label id="hccDirection">Direction<select name="direction"><option value="">Both</option><option value="in">Incoming</option><option value="out">Outgoing</option></select></label>
       <label>Station<select name="station"><option value="">Any station</option><option>PACLD</option><option>PACOPS</option><option>PAC OCC</option><option>WX</option></select></label>
       <label>Callsign or flight number<input name="callsign" maxlength="24" placeholder="PGI402"></label>
       <label>Source<select name="origin"><option value="">Any source</option>${Object.entries(HCC_ORIGINS).map(([key,label]) => `<option value="${key}">${label}</option>`).join("")}</select></label>
@@ -57,8 +78,18 @@ function staffHoppieCenter(host = $("#staffBody")) {
       <div class="row"><button class="btn small" type="submit">Apply</button><button class="btn small ghost" id="hccReset" type="button">Reset</button></div>
     </form>
     <div id="hccStations" class="hcc-station-grid" hidden></div>
+    <div id="hccConversationPicker" class="hcc-conversation-picker" hidden>
+      <label for="hccConversation">Flight booking</label>
+      <select id="hccConversation"></select>
+      <div class="row" id="hccFlightsNav" hidden>
+        <button class="btn small ghost" id="hccFlightsPrev" type="button">Previous bookings</button>
+        <span class="muted" id="hccFlightsPage" aria-live="polite"></span>
+        <button class="btn small ghost" id="hccFlightsNext" type="button">Next bookings</button>
+      </div>
+    </div>
     <div id="hccJournal" class="hcc-grid">
-      <div><div class="hcc-table" tabindex="0" role="region" aria-label="Message results"><table><thead><tr><th scope="col">UTC</th><th scope="col">Route</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead><tbody id="hccRows"></tbody></table></div>
+      <div><div id="hccTable" class="hcc-table" tabindex="0" role="region" aria-label="Message results"><table><thead><tr><th scope="col">UTC</th><th scope="col">Message</th><th scope="col">Status</th></tr></thead><tbody id="hccRows"></tbody></table></div>
+      <ol id="hccTimeline" class="hcc-timeline" aria-label="Flight conversation history" hidden></ol>
       <div class="hcc-page row"><button class="btn small ghost" id="hccPrev" type="button">Previous</button><span id="hccPage" aria-live="polite"></span><button class="btn small ghost" id="hccNext" type="button">Next</button></div></div>
       <section id="hccDetail" class="hcc-detail" aria-label="Message details"></section>
     </div>
@@ -68,6 +99,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
   const el = id => root.querySelector("#" + id);
   const dialog = el("hccDialog"), filters = el("hccFilters"), rows = el("hccRows"), notice = el("hccNotice");
   const lifetime = new AbortController();
+  let listPage = 1, conversation = "";
   let page = 1, controller, closed = false, timer, stations = [], canConfigure = false, csrf, selected, records = [];
   const valid = () => !closed && root.isConnected && !view.hidden && (hasCap("hoppie_comms") || S.me?.staff_observer);
   const lookup = record => record.direction === "in" ? `${record.callsign || "—"} → ${record.station}` : `${record.station} → ${record.callsign || "—"}`;
@@ -131,12 +163,13 @@ function staffHoppieCenter(host = $("#staffBody")) {
       (item.kind === "telex" && /^[A-Z0-9]{1,8}$/.test(item.callsign || "")));
     const offerNative = item.transport === "hoppie" && item.direction === "out" && item.pilot_id &&
       ["failed", "unconfirmed"].includes(item.status);
+    const booking = canConverse && state.mode !== "conversations" && hccBooking(item);
     detail.innerHTML = `<h3>Message details</h3><p class="hcc-route">${esc(lookup(item))}</p>
-      <div class="row">${statusMarkup(item, true)}<span class="muted">${esc(item.classification || item.kind || "Unavailable")}</span></div>
+      <div class="row">${hccTransport(item.transport)}${statusMarkup(item, true)}<span class="muted">${esc(item.classification || item.kind || "Unavailable")}</span></div>
       ${item.body == null ? '<p class="muted">Message content unavailable in this journal.</p>' : item.body === "" ? '<p class="muted">Empty message.</p>' : `<pre>${esc(item.body)}</pre>`}
       <dl class="hcc-facts"><dt>Recorded UTC</dt><dd>${hccUtc(item.at)}</dd><dt>Attempt UTC</dt><dd>${hccUtc(item.attempt_at)}</dd>
       <dt>Pilot</dt><dd>${esc(item.pilot_id || "Unavailable")}</dd><dt>Booking UTC</dt><dd>${hccUtc(item.booking_at)}</dd>
-      <dt>Transport</dt><dd>${esc(COMMS_TRANSPORTS[item.transport])}</dd><dt>Source</dt><dd>${esc(HCC_ORIGINS[item.origin])}</dd>
+      <dt>Source</dt><dd>${esc(HCC_ORIGINS[item.origin])}</dd>
       ${item.flight_number ? `<dt>Flight</dt><dd>${esc(item.flight_number)}${item.registration ? " · " + esc(item.registration) : ""}</dd>` : ""}
       ${item.sector_id ? `<dt>Dated sector</dt><dd>${esc(item.sector_id)}</dd>` : ""}
       ${item.contract_id ? `<dt>Contract</dt><dd>${esc(item.contract_id)}</dd>` : ""}
@@ -147,29 +180,63 @@ function staffHoppieCenter(host = $("#staffBody")) {
       ${item.reviewed_at != null ? `<dt>Reviewed</dt><dd>${esc(item.reviewed_by)} · ${hccUtc(item.reviewed_at)}</dd><dt>Resolution</dt><dd>${esc(item.resolution || "No note")}</dd>` : ""}</dl>
       <div class="row">${replyable ? '<button class="btn small" type="button" id="hccReply">Reply</button>' : ""}
       ${offerNative ? '<button class="btn small ghost" type="button" id="hccAlternative">Review native alternative</button>' : ""}
-      ${reviewable ? '<button class="btn small ghost" type="button" id="hccReview">Mark reviewed</button>' : ""}</div>`;
+      ${reviewable ? '<button class="btn small ghost" type="button" id="hccReview">Mark reviewed</button>' : ""}
+      ${booking ? '<button class="btn small ghost" type="button" id="hccOpenConversation">Open flight conversation</button>' : ""}</div>`;
     if (el("hccReply")) el("hccReply").onclick = () => compose(item);
     if (el("hccAlternative")) el("hccAlternative").onclick = () => compose(item, "native");
     if (el("hccReview")) el("hccReview").onclick = () => review(item);
+    if (booking) el("hccOpenConversation").onclick = () => switchView("conversations", booking);
   }
 
   function paintRows(data) {
-    records = data.rows;
+    records = data?.rows || [];
     if (!records.some(r => hccRef(r) === selected)) selected = null;
-    rows.innerHTML = records.map(record => `<tr class="${selected === hccRef(record) ? "hcc-selected" : ""}">
-      <td class="mono">${esc(hccUtc(record.at))}</td><td><button class="hcc-open" type="button" data-hcc-ref="${esc(hccRef(record))}" aria-pressed="${selected === hccRef(record)}">${esc(lookup(record))}</button></td>
-      <td>${esc(record.kind || "Unavailable")}<br><small class="muted">${esc(COMMS_TRANSPORTS[record.transport])}</small></td><td>${statusMarkup(record)}</td></tr>`).join("");
-    rows.querySelectorAll("button").forEach(button => { button.onclick = () => {
+    const inConversation = state.mode === "conversations";
+    const target = inConversation ? el("hccTimeline") : rows;
+    const routeButton = item => `<button class="hcc-open" type="button" data-hcc-ref="${esc(hccRef(item))}"
+      aria-pressed="${selected === hccRef(item)}">${esc(lookup(item))}</button>`;
+    target.innerHTML = records.map(item => inConversation ? `
+      <li class="hcc-detail ${selected === hccRef(item) ? "hcc-selected" : ""}">
+        <div class="hcc-event-head"><strong>${esc(hccSender(item))}</strong><time class="mono">${esc(hccUtc(item.at))}</time></div>
+        <div class="row">${hccTransport(item.transport)}${statusMarkup(item, true)}</div>
+        ${item.body ? `<pre>${esc(item.body)}</pre>` : `<p class="muted">${esc(hccSnippet(item.body))}</p>`}
+        ${routeButton(item)}
+      </li>` : `
+      <tr class="${selected === hccRef(item) ? "hcc-selected" : ""}">
+        <td class="mono">${esc(hccUtc(item.at))}</td>
+        <td>${routeButton(item)}<div class="hcc-message-meta">${hccTransport(item.transport)}
+          <small class="muted">${esc(item.kind || "Unavailable")}</small></div>
+          <p class="hcc-snippet" data-hcc-preview>${esc(hccSnippet(item.body))}</p></td>
+        <td>${statusMarkup(item)}</td>
+      </tr>`).join("");
+    target.querySelectorAll("button").forEach(button => { button.onclick = () => {
       selected = button.dataset.hccRef;
       paintRows(data);
-      const newButton = Array.from(rows.querySelectorAll("button")).find(b => b.dataset.hccRef === selected);
-      newButton?.focus({ preventScroll: true });
+      Array.from(target.querySelectorAll("button")).find(b => b.dataset.hccRef === selected)?.focus({ preventScroll: true });
       if (matchMedia("(max-width: 830px)").matches) el("hccDetail").scrollIntoView({ block: "start" });
     }; });
-    el("hccPage").textContent = `Page ${data.page}`;
-    el("hccPrev").disabled = data.page <= 1;
-    el("hccNext").disabled = !data.has_more;
+    el("hccPage").textContent = data ? `Page ${data.page}` : "";
+    el("hccPrev").disabled = !data || data.page <= 1;
+    el("hccNext").disabled = !data?.has_more || data.page >= 1000;
     paintDetail();
+  }
+
+  function paintConversations(data) {
+    const picker = el("hccConversation");
+    const options = [...data.flights];
+    if (data.flight && !options.some(item => hccBooking(item) === conversation)) options.unshift(data.flight);
+    picker.replaceChildren(new Option("Select a flight booking", ""));
+    for (const flight of options) {
+      const route = flight.dep && flight.arr ? `${flight.dep} → ${flight.arr}` : "Route unavailable";
+      picker.add(new Option(`${hccUtc(flight.booking_at)} · ${flight.flight_number || "Flight number unavailable"} · ${route} · ${flight.pilot_id} · ${flight.active ? "Active" : "Historical"}`, hccBooking(flight)));
+    }
+    picker.value = hccBooking(data.flight);
+    picker.disabled = !options.length;
+    el("hccFlightsPage").textContent = `Bookings page ${data.list_page}`;
+    el("hccFlightsNav").hidden = data.list_page <= 1 && !data.more_flights;
+    el("hccFlightsPrev").disabled = data.list_page <= 1;
+    el("hccFlightsNext").disabled = !data.more_flights || data.list_page >= 1000;
+    paintRows(data.history);
   }
 
   async function load(refreshStations = false, quiet = false) {
@@ -178,16 +245,38 @@ function staffHoppieCenter(host = $("#staffBody")) {
     const current = controller = new AbortController();
     const opts = { signal: current.signal, cache: "no-store" };
     if (!quiet) say("Loading saved records…");
+    el("hccPrev").disabled = el("hccNext").disabled = true;
+    el("hccFlightsPrev").disabled = el("hccFlightsNext").disabled = true;
+    const mode = state.mode;
     try {
-      const params = new URLSearchParams({ ...state.filters[state.mode], source: state.mode, page: String(page) });
+      const params = new URLSearchParams({ ...state.filters[mode], source: mode, page: String(page) });
+      if (mode !== "all") params.delete("direction");
+      let path = mode === "stations" ? "" : "/audit?" + params;
+      if (mode === "conversations") {
+        const booking = new URLSearchParams({ page, list_page: listPage });
+        if (conversation) {
+          const [pilot, at] = JSON.parse(conversation);
+          booking.set("pilot_id", pilot);
+          booking.set("booking_at", at);
+        }
+        path = "/conversations?" + booking;
+      }
       const results = await Promise.all([
-        (refreshStations || !csrf || state.mode === "stations") ? api(HCC_PATH + "/stations", opts) : null,
-        state.mode !== "stations" ? api(HCC_PATH + "/audit?" + params, opts) : null
+        (refreshStations || !csrf || mode === "stations") ? api(HCC_PATH + "/stations", opts) : null,
+        path ? api(HCC_PATH + path, opts) : null
       ]);
       if (!valid() || current.signal.aborted) return;
       if (results[0]) { stations = results[0].stations; canConfigure = results[0].can_configure; csrf = results[0].csrf_token; paintStations(); }
-      if (results[1]) paintRows(results[1]);
-      say(results[1] && !records.length ? "No matching journal entries." : results[0]?.staging ? "Test site · relay transport is disabled." : "");
+      if (mode === "conversations") {
+        const missingBooking = conversation && !results[1].flight;
+        if (missingBooking) { conversation = ""; page = 1; }
+        paintConversations(results[1]);
+        say(missingBooking ? "That booking no longer has a retained conversation." :
+          results[1].flight && !records.length ? "No messages on this page." : "");
+      } else {
+        if (results[1]) paintRows(results[1]);
+        say(results[1] && !records.length ? "No matching journal entries." : results[0]?.staging ? "Test site · relay transport is disabled." : "");
+      }
     } catch (error) {
       if (current.signal.aborted || !valid()) return;
       if (error.status === 403) {
@@ -200,19 +289,27 @@ function staffHoppieCenter(host = $("#staffBody")) {
         return;
       }
       say(error.message, true);
-      rows.replaceChildren(); records = []; selected = null; paintDetail();
+      paintRows(null);
     }
   }
 
-  function switchView(mode) {
-    state.mode = mode; page = 1; selected = null; records = [];
+  function switchView(mode, booking = "") {
+    if (!canConverse && mode === "conversations") mode = "all";
+    state.mode = mode; page = listPage = 1; selected = null; conversation = booking;
     root.querySelectorAll("[data-hcc-view]").forEach(button => button.setAttribute("aria-pressed", button.dataset.hccView === mode));
     el("hccDescription").textContent = HCC_COPY[mode];
-    el("hccJournal").hidden = filters.hidden = mode === "stations";
+    const inConversation = mode === "conversations";
+    el("hccJournal").hidden = mode === "stations";
+    filters.hidden = mode === "stations" || inConversation;
+    el("hccDirection").hidden = filters.elements.direction.disabled = mode !== "all";
     el("hccStations").hidden = mode !== "stations";
-    rows.replaceChildren(); paintDetail();
-    el("hccPage").textContent = "";
-    el("hccPrev").disabled = el("hccNext").disabled = true;
+    el("hccTable").hidden = inConversation;
+    el("hccTimeline").hidden = el("hccConversationPicker").hidden = !inConversation;
+    el("hccConversation").replaceChildren();
+    el("hccFlightsPage").textContent = "";
+    el("hccFlightsNav").hidden = true;
+    el("hccFlightsPrev").disabled = el("hccFlightsNext").disabled = true;
+    paintRows(null);
     for (const field of filters.elements) if (field.name) option(field.name, state.filters[mode]?.[field.name]);
     load(true);
   }
@@ -223,7 +320,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
     dialog.showModal();
   }
 
-  function compose(item, alternative) {
+  function compose(item, alternative, booking = "") {
     const reply = item?.direction === "in";
     const eligible = stations.filter(s => s.can_send);
     openDialog(reply ? "Reply to company message" : "Compose company message", `
@@ -253,7 +350,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
     const preview = el("hccPreviewButton"), tryNative = el("hccTryNative");
     let packet, flights = [];
     const flight = () => flights.find((_, i) => String(i) === fields.flight.value);
-    const matchingFlight = f => f.pilot_id === item?.pilot_id && f.booking_at === item?.booking_at;
+    const matchingFlight = f => hccBooking(f) === (item ? hccBooking(item) : booking);
     const updateRoute = () => {
       const f = flight();
       const resolved = fields.transport.value === "auto" ? (reply ? item.transport : f?.effective_preference) : fields.transport.value;
@@ -282,7 +379,10 @@ function staffHoppieCenter(host = $("#staffBody")) {
       for (const [index, f] of flights.entries()) {
         fields.flight.add(new Option(`${f.flight_number || f.callsign} · ${f.dep || "—"}–${f.arr || "—"} · ${f.pilot_id}`, index));
       }
-      if (selected >= 0) fields.flight.value = String(selected);
+      if (selected >= 0) {
+        fields.flight.value = String(selected);
+        if (!item) fields.transport.value = "auto";
+      }
       fields.flight.disabled = reply || !!alternative;
       fields.transport.querySelector('[value="native"]').disabled = reply && selected < 0;
       updateRoute();
@@ -362,13 +462,27 @@ function staffHoppieCenter(host = $("#staffBody")) {
   dialog.addEventListener("close", () => { dialog.replaceChildren(); });
   dialog.addEventListener("cancel", event => { if (el("hccClose")?.disabled) event.preventDefault(); });
   root.querySelectorAll("[data-hcc-view]").forEach(button => button.onclick = () => switchView(button.dataset.hccView));
-  filters.onsubmit = event => { event.preventDefault(); state.filters[state.mode] = Object.fromEntries(new FormData(filters)); page = 1; selected = null; load(); };
+  filters.onsubmit = event => {
+    event.preventDefault();
+    state.filters[state.mode] = Object.fromEntries(new FormData(filters));
+    page = 1;
+    paintRows(null);
+    load();
+  };
+  el("hccConversation").onchange = event => {
+    conversation = event.target.value;
+    page = 1;
+    paintRows(null);
+    load();
+  };
+  el("hccFlightsPrev").onclick = () => { if (listPage > 1) { listPage--; load(); } };
+  el("hccFlightsNext").onclick = () => { listPage++; load(); };
   el("hccReset").onclick = () => { delete state.filters[state.mode]; switchView(state.mode); };
   el("hccRefresh").onclick = () => load(true);
   el("hccAuto").onchange = event => { state.auto = event.target.checked; schedule(); };
   el("hccPrev").onclick = () => { if (page > 1) { page--; load(); } };
   el("hccNext").onclick = () => { page++; load(); };
-  el("hccCompose").onclick = () => compose(null);
+  el("hccCompose").onclick = () => compose(null, "", conversation);
   document.addEventListener("visibilitychange", schedule);
   const leavePage = () => closeStaffHoppie();
   window.addEventListener("pagehide", leavePage);
