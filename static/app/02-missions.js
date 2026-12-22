@@ -323,7 +323,7 @@ function renderMissions() {
   if (S.fromHere && S.me?.location && S.board !== "charter") list = list.filter(m => m.origin.icao === S.me.location.icao);
   if (S.simFilter && S.board !== "charter") list = list.filter(m => m.aircraft.some(a => fliesIn(a, S.simFilter)));
   if (S.divFilter && S.board !== "charter") list = list.filter(m => (m.aircraft || []).some(a => divOf(a) === S.divFilter));
-  if (S.boardReadyOnly && S.board !== "charter") list = list.filter(boardReadyAtStation);
+  if (S.boardReadyOnly && S.board !== "charter") list = list.filter(m => boardReadyAtStation(m));
   if (S.board !== "charter") {
     const blk = m => m.target_block_min || 0;
     const len = S.lenFilter || "any";
@@ -561,7 +561,7 @@ async function selectMission(id, offerId) {
     if (S.missionSelection !== selection || !current()) return;
   }
   if (!S.selected && !$("#view-missions").hidden) S.missionBrowseScrollY = window.scrollY;
-  if (S.selected?.id !== id) { S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; S.aircraft = m.aircraft[0]; S.airframe = S.pendingAirframe || (m.urgent && m.suggested_airframe) || defaultAirframe(m, S.aircraft); S.pendingAirframe = null; S.briefReviewed = false; S.plannerDraftRestored = false; S.cargoChange = null; S.cargoPending = null; }
+  if (S.selected?.id !== id) { S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; S.aircraft = m.qualified_aircraft?.[0] || m.aircraft[0]; S.airframe = S.pendingAirframe || (m.urgent && m.suggested_airframe) || defaultAirframe(m, S.aircraft); S.pendingAirframe = null; S.briefReviewed = false; S.plannerDraftRestored = false; S.cargoChange = null; S.cargoPending = null; }
   if (S.board !== "training" && S.selected?.id !== id && (S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly)) {
     const matched = boardMatchTypes(m)[0];
     if (matched) { S.aircraft = matched; S.airframe = defaultAirframe(m,matched); }

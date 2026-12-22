@@ -1217,23 +1217,29 @@ def dated_pilot_types(pid, rules, fleet):
 def scheduled_network():
     pid = va.current_pilot_id()
     fleet, rules = schedule_fleet(), settings()
-    eligible = dated_pilot_types(pid, rules, fleet)
+    now = time.time()
+    # A pilot can browse published flights while working toward their qualifications.
+    types = {code for code, info in fleet.items() if not info.get("retired") and info.get("division") in dated.DIVISIONS}
     if requested := request.args.get("aircraft"):
-        eligible.intersection_update({requested})
+        types.intersection_update({requested})
     if division := request.args.get("division"):
-        eligible = {code for code in eligible if fleet[code]["division"] == division}
+        types = {code for code in types if fleet[code]["division"] == division}
+    ready = request.args.get("ready") == "1"
+    at_departure = ready or request.args.get("available") == "1"
     try:
-        with db() as con:
+        with closing(db()) as con:
             con.execute("BEGIN")
             if dated.mode(con)["mode"] != "soc":
                 return jsonify(mode="legacy", flights=[], next=None)
-            rows, cursor = dated.browse(con, request.args, time.time(), eligible)
+            eligible = dated_pilot_types(pid, rules, fleet)
+            if ready or request.args.get("qualified") == "1":
+                types.intersection_update(eligible)
             held = con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone() is not None
-            frames = {(r["location"], r["type"]) for r in con.execute("""SELECT location,type FROM airframes
-                WHERE status='Available' AND NOT EXISTS(SELECT 1 FROM maint
-                    WHERE maint.asset_id=airframes.asset_id AND maint.status='open'
-                    AND (maint.severity='grounding' OR maint.due<?))""", (time.time(),))}
             location = va.pilot_location(pid, con)
+            rows, cursor = ([], None) if ready and (held or not location) else dated.browse(
+                con, request.args, now, types, at_departure=at_departure, ready_origin=location if ready else None)
+            frames = {(r["location"], r["type"]) for r in con.execute(
+                f"SELECT location,type FROM airframes f WHERE {dated.AVAILABLE_TAIL}", (now,))} if rows else set()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     flights = []
@@ -1241,13 +1247,16 @@ def scheduled_network():
         mission = dated_mission(row, fleet)
         if not mission:
             continue
-        mission["aircraft"] = [code for code in mission["aircraft"] if code in eligible]
-        if not mission["aircraft"]:
-            continue
         origin = row["origin"]
-        mission["bookable"] = (row["dep"] < dated.booking_limit(time.time()) and not held
+        available = [code for code in mission["aircraft"] if (origin, code) in frames]
+        if not any(code in types and (not at_departure or code in available) for code in mission["aircraft"]):
+            continue
+        qualified = [code for code in mission["aircraft"] if code in eligible]
+        mission["qualified_aircraft"] = qualified
+        mission["available_aircraft"] = available
+        mission["bookable"] = (row["dep"] < dated.booking_limit(now) and not held
                                and (not rules.get("enforce_pilot_location", True) or location == origin)
-                               and any((origin,code) in frames for code in mission["aircraft"]))
+                               and any(code in types and code in available for code in qualified))
         flights.append(volume.with_mission_load_estimate(mission, rules))
     response = jsonify(mode="soc", flights=flights, next=cursor, booking_hours=dated.booking_hours(),
                        grace_hours=dated.GRACE_SECONDS//3600)
@@ -1255,7 +1264,7 @@ def scheduled_network():
     return response
 
 
-def pilot_dated_offer(con, identity, pid):
+def pilot_dated_offer(con, identity, pid, *, qualified_only=True):
     if dated.mode(con)["mode"] != "soc":
         return None
     row = dated.find(con, identity, time.time())
@@ -1263,16 +1272,19 @@ def pilot_dated_offer(con, identity, pid):
     mission = dated_mission(row, fleet) if row else None
     if mission:
         eligible = dated_pilot_types(pid, rules, fleet)
-        mission["aircraft"] = [code for code in mission["aircraft"] if code in eligible]
-        if mission["aircraft"]:
+        qualified = [code for code in mission["aircraft"] if code in eligible]
+        if not qualified_only:
+            mission["qualified_aircraft"] = qualified
             return mission
+        if qualified:
+            return dict(mission, aircraft=qualified)
     return None
 
 
 @app.get("/api/scheduled-network/sector/<sector>")
 def dated_sector_offer(sector):
     with db() as con:
-        mission = pilot_dated_offer(con, sector, va.current_pilot_id())
+        mission = pilot_dated_offer(con, sector, va.current_pilot_id(), qualified_only=False)
     if not mission:
         return jsonify(error="This dated sector is no longer available for you."), 404
     return jsonify(mission)

@@ -15,14 +15,15 @@ from unittest.mock import patch
 from test_staff_schedules import json_ok, PASSWORD, URL
 
 
-def setup(app):
+def setup(app, **rules):
     import auth
     import company
 
     staff = app.app.test_client()
     json_ok(staff.post("/api/auth/setup", json={"password": PASSWORD}))
-    json_ok(staff.post("/api/settings", json=dict(enforce_airframes=False, enforce_pilot_location=False,
-        enforce_ranks=False, require_type_ratings=False, require_release_signature=False, cargo_orders_enabled=False)))
+    defaults = dict(enforce_airframes=False, enforce_pilot_location=False, enforce_ranks=False,
+                    require_type_ratings=False, require_release_signature=False, cargo_orders_enabled=False)
+    json_ok(staff.post("/api/settings", json=defaults | rules))
     with closing(app.db()) as con, con:
         for pid in ("PAC0002", "PAC0003", "PAC0004"):
             con.execute("INSERT INTO pilots(id,name,status,location) VALUES(?,?,'Active','KCVG')", (pid,pid))
@@ -40,12 +41,12 @@ def setup(app):
     return staff, *clients, frames
 
 
-def publish(staff, day):
+def publish(staff, day, *, aircraft="B733F"):
     headers = {"X-Schedule-CSRF":json_ok(staff.get(URL+"/workspace"))["csrf"]}
     terms = dict(name="Through cargo", namespace="SOC", basis="utc", start=day.isoformat(),
                  end=None, validity="indefinite", customer="Test Cargo", numbers={str(i):1702 for i in range(7)},
-                 legs=[dict(origin="KCVG",destination="KCLT",departure="12:00",block=90,types=["B733F"],route="PAC1022"),
-                       dict(origin="KCLT",destination="KCVG",departure="15:00",block=90,types=["B733F"])])
+                 legs=[dict(origin="KCVG",destination="KCLT",departure="12:00",block=90,types=[aircraft],route="PAC1022"),
+                       dict(origin="KCLT",destination="KCVG",departure="15:00",block=90,types=[aircraft])])
     draft = json_ok(staff.post(URL+"/drafts",json=dict(terms=terms),headers=headers),201)
     payload = dict(selection=[draft],effective=day.isoformat())
     preview = json_ok(staff.post(URL+"/publication-preview",json=payload,headers=headers))

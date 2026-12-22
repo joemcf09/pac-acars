@@ -82,7 +82,8 @@ async function restorePlanningDraft(clearMissing = false) {
 function dossierAcReady(m) {
   if (m.training || m.contract || m.charter) return !!(S.aircraft || m.charter);
   const ac = S.aircraft;
-  if (!ac || lockedByRank(m, ac) || needsRating(m, ac)) return false;
+  if (!ac || (m.soc && m.qualified_aircraft
+    ? !boardQualified(m, ac) : lockedByRank(m, ac) || needsRating(m, ac))) return false;
   if (S.settings.enforce_airframes === false && !m.soc) return true;
   const a = (S.airframes || []).find(x => x.reg === S.airframe);
   return !!(a && tailTypes(ac).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);

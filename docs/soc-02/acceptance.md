@@ -13,7 +13,7 @@ Use an isolated staging database and separate simulator credentials. Retain a fu
 
 | Scenario | Expected result |
 |---|---|
-| Find dated flights in Scheduled network | Default results cover the booking window. UTC date, ICAOs, flight number, aircraft and division filters identify a specific departure. Cards show airport-local and UTC times, block time, and the sector in a continuing service. |
+| Find dated flights in Scheduled network | Default results cover the booking window, including flights that require a higher rank, another type rating, or an aircraft at departure. Use the qualified or ready filters to narrow the list, then reset to clear those filters and the date and route search. Cards show airport-local and UTC times, block time, and the sector in a continuing service. |
 | Two pilots choose the same occurrence | One request succeeds. The other pilot can pick an unrelated sector. Only the winning pilot and tail are assigned. |
 | Cancel or allow an unstarted booking to expire | The chosen tail is released. A cancelled sector can be selected again while its window is open. A started flight or resumable checkpoint survives the expiry pass. |
 | Fly a booked sector in a staging simulator | The release and ACARS show the published flight number. Restore a checkpoint, file an accepted PIREP, then check cargo, fuel, pilot pay and fleet movement. Compare the report against the immutable schedule captured at booking. |

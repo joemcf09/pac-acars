@@ -153,6 +153,7 @@ function setCareerSection(section, updateURL = true) {
 }
 function resetMissionFilters(render = true) {
   Object.assign(S, {parkedOrigin:'',shipmentDestinations:[], shipmentFilterTitle:'', accountFocus:null, boardCampaignId:'', boardSearch:'', boardCargo:'', boardShortHeavy:false, boardQualifiedOnly:false, boardAvailableOnly:false, boardReadyOnly:false, boardPage:1, sortBy:'default', fromHere:false, simFilter:'', divFilter:'', acFilter:'', lenFilter:'any', netSearch:'', region:'All', filter:'All', partnerFilter:null, jobKind:'all', netLimit:40});
+  resetDatedFilters();
   if (render) { renderPilotStrip(); renderMissions(); }
 }
 function travelGuideHTML() {
@@ -230,12 +231,14 @@ function boardTypes(m) {
   return (m.aircraft || []).filter(a => S.fleet[a] && !S.fleet[a].retired && (!S.acFilter || a === S.acFilter) && (!S.simFilter || fliesIn(a, S.simFilter)));
 }
 function boardQualified(m, a) {
+  if (m.soc && m.qualified_aircraft) return m.qualified_aircraft.includes(a);
   if (!S.me || !S.ratings || !S.career) return false;
   return !lockedByRank(m, a) && !needsRating(m, a);
 }
 function boardAvailable(m, a) {
   // Partner work supplies its own aircraft; never invent a PAC tail for it.
   if (m.contract) return true;
+  if (m.soc && m.available_aircraft) return m.available_aircraft.includes(a);
   return (S.airframes || []).some(f => f.type === a && f.status === 'Available' && f.location === m.origin.icao && (!m.fixed_airframe || f.reg === m.fixed_airframe));
 }
 /* Where the aircraft are: the nearest available tails of a flight's recommended types (qualified ones first), for the
@@ -252,7 +255,7 @@ function boardNearestText(m) {
   return f.nm === 0 ? '' : `Nearest: ${S.fleet[f.type]?.icao || f.type} ${f.reg} at ${f.location}, ${fmt(f.nm)} nm away. Ferry it in from the flight page.`;
 }
 function boardTypeList(m) {
-  const strict = S.settings?.enforce_airframes !== false;
+  const strict = m.soc || S.settings?.enforce_airframes !== false;
   return (m.aircraft || []).map(a => {
     const name = esc(S.fleet[a]?.icao || a);
     if (m.contract || !strict) return name;
@@ -263,11 +266,12 @@ function boardMatchTypes(m) {
   return boardTypes(m).filter(a => (!S.boardQualifiedOnly || boardQualified(m,a)) && (!S.boardAvailableOnly || boardAvailable(m,a)));
 }
 function boardReadyAtStation(m, allTypes = false) {
+  if (m.soc && !m.bookable) return false;
   const here = S.me?.location?.icao;
   const types = allTypes ? (m.aircraft || []).filter(a => S.fleet[a] && !S.fleet[a].retired) : boardTypes(m);
   return !!here && m.origin?.icao === here && zoneFor(m)?.level !== 'restricted' &&
     types.some(a => boardQualified(m, a) &&
-      (m.contract || S.settings.enforce_airframes === false || boardAvailable(m, a)));
+      (m.contract || !m.soc && S.settings.enforce_airframes === false || boardAvailable(m, a)));
 }
 function boardNextAction(m) {
   if (zoneFor(m)?.level === 'restricted') return 'Review airspace restriction';
@@ -276,7 +280,7 @@ function boardNextAction(m) {
   const qualified = types.filter(a => boardQualified(m, a));
   if (!qualified.length) return 'Review qualifications';
   if (S.me.enforce_location && S.me.location?.icao !== m.origin.icao) return `Travel to ${m.origin.icao}`;
-  if (!m.contract && S.settings.enforce_airframes !== false && !qualified.some(a => boardAvailable(m, a))) return 'Arrange an aircraft';
+  if (!m.contract && (m.soc || S.settings.enforce_airframes !== false) && !qualified.some(a => boardAvailable(m, a))) return 'Arrange an aircraft';
   return 'Review and plan';
 }
 function renderMissionChoiceBar() {
@@ -302,7 +306,7 @@ function renderMissionChoiceBar() {
     if (allHere) { S.fromHere = true; S.boardReadyOnly = false; } else { S.boardReadyOnly = true; }
     renderPilotStrip(); renderMissions(); $('#manifest').scrollIntoView({block:'start'});
   };
-  if ($('#boardShowAll')) $('#boardShowAll').onclick = () => { S.boardReadyOnly = false; renderMissions(); };
+  if ($('#boardShowAll')) $('#boardShowAll').onclick = () => { S.boardReadyOnly = false; reloadDatedFilters(); renderMissions(); };
 }
 function boardSource(m) {
   if (m.category === 'Checkride' || m.type_checkride || m.id === S.checkrideId) return 'Checkride';
@@ -459,7 +463,11 @@ function renderBoardTools() {
       S._boardSearchTimer=setTimeout(()=>{if (current()) renderMissions();},180);
     };
     $('#boardCargo').onchange=e=>{S.boardCargo=e.target.value;renderMissions();};
-    el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.onclick=()=>{S[b.dataset.mbToggle]=!S[b.dataset.mbToggle];renderMissions();});
+    el.querySelectorAll('[data-mb-toggle]').forEach(b=>b.onclick=()=>{
+      S[b.dataset.mbToggle]=!S[b.dataset.mbToggle];
+      if (b.dataset.mbToggle !== "boardShortHeavy") reloadDatedFilters();
+      renderMissions();
+    });
     $('#boardReset').onclick=resetMissionFilters;
   }
   // Lane, campaign and bootstrap refreshes must leave the focused search input connected.

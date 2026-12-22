@@ -1,4 +1,5 @@
 """Chromium verification for Staff cutover and the existing dated flight planner."""
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
@@ -13,9 +14,14 @@ from test_soc_operations import PASSWORD, publish, setup
 
 
 def exercise(app, url):
-    staff, *_ = setup(app)
+    staff, *_ = setup(app, enforce_ranks=True, require_type_ratings=True,
+                      enforce_pilot_location=True, enforce_airframes=True)
+    with closing(app.db()) as con, con:
+        con.execute("UPDATE pilots SET checkride='Waived',location='KCVG' WHERE id='PAC0001'")
+        con.execute("""UPDATE airframes SET location='KCVG',status='Available'
+                       WHERE reg=(SELECT reg FROM airframes WHERE type='B763F' LIMIT 1)""")
     day = datetime.now(timezone.utc).date()+timedelta(days=1)
-    publish(staff,day)
+    publish(staff,day,aircraft="B763F")
     screenshots = os.environ.get("PAC_SOC02_SCREENSHOTS")
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -48,6 +54,26 @@ def exercise(app, url):
         expect(card).to_contain_text("Sector 1 of 2")
         expect(card).to_contain_text("UTC")
         expect(card).to_contain_text("local")
+        expect(card).to_contain_text("Review rank or type-rating requirements")
+        for name, param in (("Qualified recommended types", "qualified=1"), ("Ready from my station", "ready=1")):
+            toggle = page.get_by_role("button",name=name,exact=True)
+            with page.expect_response(lambda response: "/api/scheduled-network?" in response.url
+                                      and param in response.url) as filtered:
+                toggle.click()
+            assert filtered.value.json()["flights"] == []
+            expect(card).to_have_count(0)
+            with page.expect_response(lambda response: "/api/scheduled-network?" in response.url
+                                      and param not in response.url):
+                toggle.click()
+            expect(card).to_be_visible()
+        form.get_by_label("From",exact=True).fill("ZZZZ")
+        with page.expect_response(lambda response: "origin=ZZZZ" in response.url):
+            form.get_by_role("button",name="Find flights").click()
+        expect(card).to_have_count(0)
+        page.locator("#boardReset").click()
+        expect(form.get_by_label("From",exact=True)).to_have_value("")
+        expect(form.get_by_label("Departure date (UTC)")).to_have_value("")
+        expect(card).to_be_visible()
         if screenshots:
             page.get_by_role("heading",name="Scheduled network").evaluate("el => el.scrollIntoView()")
             page.add_style_tag(content="#toast { visibility: hidden }")
@@ -55,6 +81,7 @@ def exercise(app, url):
         card.click()
         expect(page.locator("#dossier")).to_contain_text("SOC1702")
         expect(page.locator("#dossier")).to_contain_text("Block 01:30")
+        expect(page.locator("#dossier")).to_contain_text("B757/767")
         if screenshots:
             page.screenshot(path=str(Path(screenshots)/"dated-planner.png"),animations="disabled")
         page.set_viewport_size({"width":390,"height":844})

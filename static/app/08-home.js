@@ -10,8 +10,7 @@ function applyCore(d) {
   if (d.routes) S.routes = d.routes;
   if (d.scheduled_mode && S.scheduledMode !== d.scheduled_mode) {
     S.scheduledMode = d.scheduled_mode;
-    S.datedNetwork?.controller?.abort();
-    delete S.datedNetwork;
+    resetDatedFilters();
   }
   Object.assign(S, { airframes: d.airframes || [], tourLegs: d.tour_legs || [], tours: d.tours || [], featured: d.featured || [],
     activeEvents: d.active_events || [], career: d.career || {}, ranks: d.ranks || [], checkrideId: d.checkride_id || "PAC001",

@@ -28,6 +28,9 @@ SELECT = """SELECT s.*, json_extract(r.terms,'$.name') AS title,
     json_extract(r.terms,'$.contract_id') AS contract_id, json_array_length(r.terms,'$.legs') AS leg_count,
     json_extract(r.terms,'$.legs[' || (s.leg-1) || ']') AS leg_terms
     FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev"""
+AVAILABLE_TAIL = """f.status='Available' AND NOT EXISTS (
+    SELECT 1 FROM maint m WHERE m.asset_id=f.asset_id AND m.status='open'
+    AND (m.severity='grounding' OR m.due<?))"""
 
 
 def migrate(con):
@@ -115,8 +118,8 @@ def active_types(row, fleet):
             and (not leg["divisions"] or fleet[code]["division"] in leg["divisions"])]
 
 
-def browse(con, args, now, eligible):
-    if not eligible:
+def browse(con, args, now, types, *, at_departure=False, ready_origin=None):
+    if not types:
         return [], None
     lo, hi = now-GRACE_SECONDS, booking_limit(now)
     filters, values = ["s.dep>?", "s.dep<?", available_clause()], [lo, hi, PREFIX]
@@ -126,6 +129,9 @@ def browse(con, args, now, eligible):
         values[1] = now + cal.HORIZON_DAYS * cal.DAY_SECONDS
         filters.extend(("s.dep>=?", "s.dep<?"))
         values.extend((midnight, midnight+cal.DAY_SECONDS))
+    if ready_origin is not None:
+        filters.extend(("s.origin=?", "s.dep<?"))
+        values.extend((ready_origin, hi))
     for key in ("origin", "destination"):
         if args.get(key):
             filters.append(f"s.{key}=?")
@@ -139,8 +145,13 @@ def browse(con, args, now, eligible):
             raise ValueError("Invalid timetable cursor.")
         filters.append("(s.dep,s.id)>(?,?)")
         values.extend((int(when), identity))
-    filters.append("EXISTS (SELECT 1 FROM json_each(s.types) t WHERE t.value IN (SELECT value FROM json_each(?)))")
-    values.append(json.dumps(sorted(eligible)))
+    matching_types = "t.value IN (SELECT value FROM json_each(?))"
+    values.append(json.dumps(sorted(types)))
+    if at_departure:
+        matching_types += f""" AND EXISTS (SELECT 1 FROM airframes f
+            WHERE f.location=s.origin AND f.type=t.value AND {AVAILABLE_TAIL})"""
+        values.append(now)
+    filters.append(f"EXISTS (SELECT 1 FROM json_each(s.types) t WHERE {matching_types})")
     rows = con.execute(SELECT + f" WHERE {' AND '.join(filters)} ORDER BY s.dep,s.id LIMIT ?", values+[PAGE_SIZE+1]).fetchall()
     last = rows[PAGE_SIZE-1] if len(rows)>PAGE_SIZE else None
     return rows[:PAGE_SIZE], f"{last['dep']},{last['id']}" if last else None

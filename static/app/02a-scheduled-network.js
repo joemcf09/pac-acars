@@ -51,6 +51,9 @@ async function loadDatedNetwork(after) {
   state.error = "";
   try {
     const params = new URLSearchParams({...state.query, after, aircraft: S.acFilter || "", division: S.divFilter || ""});
+    if (S.boardQualifiedOnly) params.set("qualified", "1");
+    if (S.boardAvailableOnly) params.set("available", "1");
+    if (S.boardReadyOnly) params.set("ready", "1");
     const data = await api("/api/scheduled-network?" + params, {signal:controller.signal});
     if (controller.signal.aborted) return;
     S.scheduledMode = data.mode;
@@ -92,11 +95,17 @@ async function offerDatedContinuation(report, target) {
   } catch (_) { /* Normal discovery remains available. */ }
 }
 
+function resetDatedFilters() {
+  S.datedNetwork?.controller?.abort();
+  delete S.datedNetwork;
+  $("#datedNetworkControls")?.remove();
+}
+
 function reloadDatedFilters() {
-  if (S.board === "network" && S.scheduledMode === "soc" && S.datedNetwork) {
-    S.datedNetwork.pages = [];
-    loadDatedNetwork("");
-  }
+  if (S.scheduledMode !== "soc" || !S.datedNetwork) return;
+  if (S.board !== "network") { resetDatedFilters(); return; }
+  S.datedNetwork.pages = [];
+  loadDatedNetwork("");
 }
 
 async function renderScheduledMode() {
