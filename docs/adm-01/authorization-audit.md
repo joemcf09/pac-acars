@@ -50,6 +50,8 @@ No open Critical or High authorization finding was identified in the reviewed sc
 
 The ADM-01 feature branch incorporates the merged #205 baseline. The reconciliation retains #205's ACMI matrix description and Scheduler assertion, removes the obsolete ACMI restricted entries, and retains ADM-01's Site Administrator terminology and protected flows. The direct API regression gives one pilot all six ACMI grants and verifies that account authority, protected recovery and deletion, full backups, and ACARS release routes deny the session. [ACMI authorization regression](../../tests/test_acmi_admin.py)
 
+The first hosted browser run passed the ACMI and ADM-01 workflows and failed a Hoppie assertion covering browser errors and the number of mocked sends. The same Hoppie test passed when run alone on the reconciliation commit with mocked transport. [Initial hosted browser run](https://github.com/joemcf09/pac-acars/actions/runs/51449463964/job/158986965665)
+
 Before deployment, confirm the staging proxy boundary and use synthetic accounts to check role grant and revoke, protected recovery, backup restoration and ACARS release publication. Verify production receives traffic only through its configured proxy when enabling `PAC_PUBLIC`; the tested proxy shape preserves Host and the signed authority endpoint rejects mismatching source origins. [PAC Caddy configuration](../../deploy/Caddyfile) · [PAC service configuration](../../deploy/pac.service) · [Flask proxy documentation](https://flask.palletsprojects.com/en/stable/deploying/proxy_fix/)
 
 ## Software distribution follow-up
