@@ -30,7 +30,7 @@ import auth
 import company
 import schedule_admin
 import schedule_csv
-from staff_capabilities import ACMI_DRAFT, ACMI_VIEW
+from staff_capabilities import ACMI_AWARD, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_DRAFT, ACMI_TIERS, ACMI_VIEW
 from test_acmi_schema import draft as legacy_draft, rejected
 from test_staff_schedules import example, SIM_TIME
 
@@ -323,6 +323,7 @@ def exercise():
     with closing(A.db()) as con, con:
         con.execute("UPDATE pilots SET status='Suspended' WHERE id='PAC0003'")
     expect(viewer.get(URL), 401)
+    exercise_delegation(owner, observer, editor, pilot, customer)
     exercise_models(owner, observer)
     soc_roundtrip(owner, observer, key, alternate)
     settings(acmi_enabled=False)
@@ -330,6 +331,122 @@ def exercise():
     post(owner, path + "/tier", tier, 404, headers=owner_token)
     settings(acmi_enabled=True)
     assert expect(owner.get(URL + path))["status"] == "awarded"
+
+
+def exercise_delegation(owner, observer, scheduler, delegate, customer):
+    before = snapshot()
+    headers = {"X-Role-CSRF": expect(owner.get("/api/staff/roles"))["csrf_token"]}
+
+    def role(client, pid, key, *, remove=False):
+        expect(owner.post("/api/staff/roles", headers=headers, json=dict(pilot_id=pid, role=key, remove=remove)))
+        pilot = expect(client.get("/api/auth/me"))["pilot"]
+        assert pilot["staff"] is False and pilot["staff_ceo"] is False
+
+    role(scheduler, "PAC0004", "scheduler")
+    scheduler_index = expect(scheduler.get(URL))
+    assert scheduler_index["permissions"] == [ACMI_DRAFT] and scheduler_index["can_edit"]
+    assert customer in {c["id"] for c in scheduler_index["customers"]}
+    proposal = terms(customer)
+    created = post(scheduler, "/drafts", dict(action="create", proposal=proposal))
+    draft = "/contracts/" + created["id"]
+    expect(scheduler.get(URL + draft))
+    post(scheduler, "/drafts", dict(action="edit", **created, proposal=dict(proposal, name="Scheduler proposal")))
+    revision = dict(id=created["id"], revision=created["revision"] + 1)
+    duplicate = post(scheduler, "/drafts", dict(action="duplicate", **revision))
+    post(scheduler, "/drafts", dict(action="validate", **revision))
+    assert expect(scheduler.get(SOC + "/workspace"))["csrf"]
+    available = expect(scheduler.get(SOC + "/catalogue?kind=contracts&customer_ref=acmi:" + customer))
+    assert created["id"] in {r["id"] for r in available["matches"]}
+    assert scheduler.post(SOC + "/publish", json={}).status_code == 403
+
+    authority = dict(revision=revision["revision"], confirmed=True, reason="Independent commercial grant")
+    customer_body = dict(code="DELEGATE", name="Synthetic Delegated Customer", active=True)
+    for path, body in (("/customers", customer_body), (draft + "/award", authority),
+                       (draft + "/tier", dict(authority, tier=2)), (draft + "/discard", authority)):
+        post(scheduler, path, body, 403)
+    assert expect(scheduler.get(URL + draft))["status"] == "draft"
+
+    # Verify the CEO can configure each sensitive operation without granting
+    # any of the others or draft preparation. Exercise every action one by one.
+    roles = {}
+    keys = (ACMI_CUSTOMERS, ACMI_AWARD, ACMI_TIERS, ACMI_DISCARD)
+    for capability in keys:
+        fields = dict(operation="create", title=capability, stipend_cents=0)
+        expect(owner.post("/api/staff/roles/catalogue", headers=headers, json=dict(fields, grants=[capability])), 400)
+        definition = expect(owner.post("/api/staff/roles/catalogue", headers=headers,
+                                       json=dict(fields, grants=[ACMI_VIEW, capability])))
+        roles[capability] = definition["role_id"]
+    permissions = expect(owner.get("/api/staff/roles"))["permissions"]
+    matrix = {row["title"]: row["access"] for group in permissions["groups"] for row in group["rows"]}
+    for title in ("Manage ACMI customers", "Delete ACMI drafts", "Award ACMI contracts", "Manage ACMI service tiers"):
+        assert matrix[title]["scheduler"] == matrix[title]["staff_observer"] == "none"
+    assert matrix["Inspect ACMI contracts"]["scheduler"] == "read"
+    assert matrix["Prepare ACMI contract drafts"]["scheduler"] == "manage"
+
+    for capability in keys:
+        role(delegate, "PAC0005", roles[capability])
+        data = expect(delegate.get(URL))
+        assert data["permissions"] == [capability] and not data["can_edit"]
+        access = expect(owner.get("/api/staff/roles/access/PAC0005", headers=headers))
+        assert set(access["grants"]) == {ACMI_VIEW, capability}
+        token = csrf(delegate)
+        post(delegate, "/drafts", dict(action="create", proposal=proposal), 403, headers=token)
+        if capability != ACMI_CUSTOMERS:
+            post(delegate, "/customers", customer_body, 403, headers=token)
+        if capability != ACMI_DISCARD:
+            post(delegate, "/contracts/" + duplicate["id"] + "/discard", dict(revision=1, confirmed=True), 403,
+                 headers=token)
+        if capability == ACMI_CUSTOMERS:
+            record = post(delegate, "/customers", customer_body)["customer"]
+            post(delegate, "/customers", dict(record, name="Renamed delegated customer"))
+            post(delegate, draft + "/award", authority, 403)
+        elif capability == ACMI_AWARD:
+            post(delegate, draft + "/award", authority)
+            assert expect(delegate.get(URL + draft))["history"][0]["actor"] == "PAC0005"
+            post(delegate, draft + "/tier", dict(authority, revision=3, tier=2), 403)
+        elif capability == ACMI_TIERS:
+            post(delegate, draft + "/tier", dict(authority, revision=3, tier=2))
+            assert expect(delegate.get(URL + draft))["proposal"]["current_tier"] == 2
+            post(delegate, "/contracts/" + duplicate["id"] + "/award", dict(authority, revision=1), 403)
+        else:
+            post(delegate, "/contracts/" + duplicate["id"] + "/discard", dict(revision=1, confirmed=True))
+            expect(delegate.get(URL + "/contracts/" + duplicate["id"]), 404)
+        role(delegate, "PAC0005", roles[capability], remove=True)
+        expect(delegate.get(URL), 403)
+        post(delegate, "/customers", customer_body, 403, headers=token)
+
+    combined = expect(owner.post("/api/staff/roles/catalogue", headers=headers, json=dict(
+        operation="create", title="Combined ACMI grants", grants=[ACMI_VIEW, ACMI_DRAFT, *keys], stipend_cents=0)))
+    role(delegate, "PAC0005", combined["role_id"])
+    delegated = expect(delegate.get(URL))
+    assert set(delegated["permissions"]) == {ACMI_DRAFT, *keys}
+    for method, path in (
+        ("GET", "/api/staff/roles/authority"),
+        ("POST", "/api/staff/roles/authority"),
+        ("POST", "/api/staff/pilots/PAC0001/signin-link"),
+        ("DELETE", "/api/staff/pilots/PAC0001"),
+        ("GET", "/api/staff/backup/download"),
+        ("POST", "/api/staff/backup/restore"),
+        ("GET", "/api/staff/acars/build"),
+        ("POST", "/api/staff/acars/build"),
+        ("DELETE", "/api/staff/acars/build/PAC-ACARS-Setup-0.0.1.exe"),
+    ):
+        expect(delegate.open(path, method=method, headers={"X-ACMI-CSRF": delegated["csrf"]}), 403)
+    role(delegate, "PAC0005", combined["role_id"], remove=True)
+
+    role(observer, "PAC0002", roles[ACMI_CUSTOMERS])
+    post(observer, "/customers", dict(code="OBS-MGMT", name="Independent observer grant", active=True))
+    post(observer, draft + "/tier", dict(authority, revision=4, tier=1), 403)
+    role(observer, "PAC0002", roles[ACMI_CUSTOMERS], remove=True)
+    assert "csrf" not in expect(observer.get(URL))
+    token = csrf(scheduler)
+    settings(acmi_enabled=False)
+    expect(scheduler.get(URL), 404)
+    post(scheduler, "/drafts", dict(action="create", proposal=proposal), 404, headers=token)
+    settings(acmi_enabled=True)
+    role(scheduler, "PAC0004", "scheduler", remove=True)
+    expect(scheduler.get(URL), 403)
+    assert snapshot() == before
 
 
 def exercise_models(owner, observer):

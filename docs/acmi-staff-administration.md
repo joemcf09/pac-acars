@@ -4,13 +4,29 @@ ACMI PR2 adds **Staff → Company → ACMI Contracts**. The private server setti
 
 ## Staff workflow
 
-1. Full Staff creates a customer with an identity code, display name and optional plain-text brand label. The ID and code are permanent. Disabling availability stops new proposals and awards for the customer. Existing commercial records keep their references.
+1. Staff with **Manage ACMI customers** create a customer with an identity code, display name and optional plain-text brand label. The ID and code are permanent. Disabling availability stops new proposals and awards for the customer. Existing commercial records keep their references.
 2. Staff prepares a proposal with a UTC effective period, base, eligible fleet types, service and aircraft commitment models, and a payer for each operating cost. A contract can reference an existing PAC livery. The optional route payload-profile value is a commercial reference for later freight integration.
 3. Staff defines commercial routes with planned block minutes, then configures each ordered tier for fixed weekday frequencies, flexible ordered commitments or on-demand route authorizations. Enter each tier’s monthly target in whole hours and its rate in USD per block hour. Existing targets with partial hours carry forward unless staff enter a new target. Planned weekly departures are the sum of each frequency multiplied by its selected weekday count. Planned weekly hours use those departures and route block estimates. The contractual performance target is monthly.
-4. Staff validates the current revision. Full Staff confirms award with a reason. Award sets the initial version and tier and records the actor, reason and UTC time. The award has commercial status only.
-5. Full Staff can select a different tier from the same established version and record the reason. A tier change preserves every term of that version. Awards and tier changes leave existing schedules, bookings, fleet inventory and financial records untouched.
+4. Staff validate the current revision. Staff with **Award ACMI contracts** confirm the award with a reason. Award sets the initial version and tier and records the actor, reason and UTC time. The award has commercial status only.
+5. Staff with **Manage ACMI service tiers** can select a different tier from the same established version and record the reason. A tier change preserves every term of that version. Awards and tier changes leave existing schedules, bookings, fleet inventory and financial records untouched.
 
-The CEO can delegate `company.acmi.view` and `company.acmi.drafts.manage` through Staff Roles. Draft management requires the view grant and covers creation, editing, duplication and validation. Staff Observer can inspect customers, drafts, established terms, current tiers and proposal history. Observer alone receives no mutation token. Independently granted draft access uses the same role and current-session checks as any other delegate. Existing roles receive no automatic grants. Customer changes, award, draft deletion and established tier changes require Full Staff.
+### Staff role grants
+
+A CEO with Site Administrator authority can edit positions in **Staff → Company → Roles**. Enable **Inspect ACMI contracts** for read access and select any additional actions the position needs. Each mutation grant requires the inspection grant.
+
+| Grant | Access |
+|---|---|
+| `company.acmi.view` | Inspect registered customers, contracts, routes, terms and history |
+| `company.acmi.drafts.manage` | Create, edit, duplicate and validate drafts |
+| `company.acmi.customers.manage` | Create customers and edit metadata and availability |
+| `company.acmi.drafts.discard` | Permanently delete unawarded drafts |
+| `company.acmi.contracts.award` | Commercially award a draft |
+| `company.acmi.tiers.manage` | Change an established contract's service tier |
+
+The default Scheduler position includes ACMI inspection, draft preparation and SOC inspection. On upgrade PAC adds that position when the stable Scheduler ID and the Scheduler title are both available. Existing definitions, including a custom Scheduler position or an intentionally removed Scheduler definition, retain their configured permissions. To give an existing custom Scheduler the ACMI defaults, add **Inspect ACMI contracts** and **Prepare ACMI contract drafts** to that position in Roles. Assign the newly seeded position from Roles where it is needed.
+
+When ACMI is enabled, authorized staff can open **Staff → Company → ACMI Contracts**. Staff whose only management access is ACMI can open **ACMI Contracts** directly from the menu. Schedulers with ACMI inspection can also open it from the Scheduled Operations Center in Ops desk. The Permissions Matrix and effective-access preview list each grant separately. Observer alone has read access. An Observer with independent mutation grants can exercise only the granted actions. Site Administrators have all ACMI capabilities. SOC editing and publication grants are assigned separately.
+
 
 ## Storage and migration
 

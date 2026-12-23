@@ -135,6 +135,26 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert company.roles_of(legacy, "PAC0002") == {"fleet_mgr"}
     assert legacy.execute("SELECT amount FROM role_pay_runs WHERE period='2020-W01'").fetchone()[0] == 2500
 
+    scheduler = next(r for r in staff_roles.definitions(legacy) if r["key"] == staff_roles.SCHEDULER)
+    assert set(scheduler["grants"]) == set(staff_roles.SCHEDULER_GRANTS)
+    # A migrated database may already have an intentionally customized
+    # Scheduler position. Default seeding must preserve it and its grants.
+    legacy.execute("SAVEPOINT scheduler_fixture")
+    legacy.execute("DELETE FROM staff_role_migrations WHERE version=2")
+    legacy.execute("DELETE FROM staff_role_permissions WHERE role_id='scheduler'")
+    legacy.execute("DELETE FROM staff_role_rates WHERE role_id='scheduler'")
+    legacy.execute("DELETE FROM staff_role_definitions WHERE role_id='scheduler'")
+    custom = staff_roles.role_change(legacy, "PAC0001", {"operation": "create", "title": "Scheduler",
+        "grants": [staff_capabilities.SCHEDULE_VIEW]})["role_id"]
+    company.assign(legacy, "PAC0002", custom)
+    before = staff_roles.definitions(legacy)
+    staff_roles.migrate_scheduler(legacy)
+    staff_roles.migrate_scheduler(legacy)
+    assert staff_roles.definitions(legacy) == before and custom in company.roles_of(legacy, "PAC0002")
+    assert staff_capabilities.ACMI_VIEW not in company.grants_of(legacy, "PAC0002")
+    legacy.execute("ROLLBACK TO scheduler_fixture")
+    legacy.execute("RELEASE scheduler_fixture")
+
     # Compare the pre-migration route gate, handler checks, protected identities
     # and compatibility projections for all single roles and pairs.
     checks = baseline["checks"]
@@ -165,13 +185,17 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     mode_routes = {("GET", "/api/staff/scheduled-mode"), ("POST", "/api/staff/scheduled-mode")}
     acmi_reads = {("GET", "/api/staff/acmi"), ("GET", "/api/staff/acmi/contracts/<key>")}
     acmi_drafts = {("POST", "/api/staff/acmi/drafts")}
-    acmi_full = {("POST", "/api/staff/acmi/customers"), *{
+    acmi_admin = {("POST", "/api/staff/acmi/customers"), *{
         ("POST", "/api/staff/acmi/contracts/<key>/" + action) for action in ("award", "discard", "tier")}}
-    acmi_routes = acmi_reads | acmi_drafts | acmi_full
+    acmi_routes = acmi_reads | acmi_drafts | acmi_admin
     assert acmi_routes <= staff_routes
     assert all(observer_access.observer_read_allowed(rule, method) for method, rule in acmi_reads)
-    assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in acmi_drafts | acmi_full)
-    assert all(company.capability_for(rule, method) is None for method, rule in acmi_full)
+    assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in acmi_drafts | acmi_admin)
+    assert dict((rule.rsplit("/", 1)[-1], company.capability_for(rule, method)) for method, rule in acmi_admin) == {
+        "customers": staff_capabilities.ACMI_CUSTOMERS, "award": staff_capabilities.ACMI_AWARD,
+        "discard": staff_capabilities.ACMI_DISCARD, "tier": staff_capabilities.ACMI_TIERS,
+    }
+    assert set(company.capability_for(rule, method) for method, rule in acmi_drafts | acmi_admin) == set(staff_capabilities.ACMI_MUTATIONS)
     assert mode_routes <= staff_routes
     assert staff_routes - schedule_routes - mode_routes - acmi_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
@@ -181,7 +205,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     observer_reads = {rule: observer_access.classification(method, rule)
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
-    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_reads | acmi_drafts
+    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
     for roles in cases:
@@ -206,7 +230,8 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                     assert (full_staff or originally_scoped or originally_observed) == (
                         full_staff or now_scoped or now_observed), (roles, method, rule)
     defaults = {r["key"]: r for r in staff_roles.definitions(legacy)}
-    assert {key: [r["title"], r["does"]] for key, r in defaults.items()} == baseline["roles"]
+    assert set(defaults) == set(baseline["roles"]) | {staff_roles.SCHEDULER}
+    assert {key: [defaults[key]["title"], defaults[key]["does"]] for key in baseline["roles"]} == baseline["roles"]
     assert {key: r["pay"] for key, r in defaults.items()} == {key: baseline["pay"].get(key, 0) for key in defaults}
     with legacy:
         legacy.execute("UPDATE staff_role_definitions SET title='Saved edit' WHERE role_id='fleet_mgr'")

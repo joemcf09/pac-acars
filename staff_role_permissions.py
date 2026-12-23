@@ -16,7 +16,7 @@ GROUPS = (
         ("Fleet market", "market", "Purchases, leases, returns and approval of recommendations require Site Administrator and CEO."),
         ("Roles and account authority", "roles", "Role changes and account authority require an eligible CEO with Site Administrator authority."),
         ("Complaints, accounts and lanes", "complaints accounts lanes", "Complaint responses require CEO or Commercial, including for Site Administrator."),
-        ("ACMI Contracts", "acmi", "When enabled, Observer can inspect the catalogue and history. Draft preparation needs both ACMI grants. Customer administration, award, draft deletion and tier changes require Site Administrator."),
+        ("ACMI Contracts", "acmi", "When enabled, role grants control ACMI access and each commercial action. Observer can inspect the catalogue and history. Grant inspection with any ACMI mutation grant."),
         ("Financial statements", "statements", "Observer can inspect statements, not change finances."),
     )),
     ("Pilots", (
@@ -83,7 +83,7 @@ def _access(routes, role, grants):
         if rule in CEO_BACKUPS or head == "acars":
             check = "ceo_admin"
         cap = company.capability_for(rule, method)
-        scoped = cap in grants
+        scoped = cap in grants and set(CATALOGUE[cap].prerequisites) <= grants
         if role == "staff_observer":
             grant = observer.observer_read_allowed(rule, method)
         elif role == "full_staff":

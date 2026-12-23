@@ -5,8 +5,10 @@ import time
 import uuid
 from decimal import Decimal, InvalidOperation
 
-from staff_capabilities import CATALOGUE, DEFAULT_GRANTS_V1
+from staff_capabilities import ACMI_DRAFT, ACMI_VIEW, CATALOGUE, DEFAULT_GRANTS_V1, SCHEDULE_VIEW
 
+SCHEDULER = "scheduler"
+SCHEDULER_GRANTS = (SCHEDULE_VIEW, ACMI_VIEW, ACMI_DRAFT)
 PROTECTED = frozenset({"ceo", "staff_observer"})
 SITE_AUTHORITY = "full_staff"
 LAST_ADMINISTRATOR = "Establish another eligible CEO with Site Administrator authority first."
@@ -50,6 +52,28 @@ def migrate(con, defaults, playbook, stipends, owner):
     if not con.execute("SELECT 1 FROM roles WHERE role='ceo'").fetchone():
         con.execute("INSERT INTO roles VALUES (?,?,?,?)", (owner, "ceo", "Founder", now))
     con.execute("INSERT INTO staff_role_migrations VALUES (1)")
+
+
+def migrate_scheduler(con):
+    """Seed the Scheduler position once while preserving configured roles."""
+    if con.execute("SELECT 1 FROM staff_role_migrations WHERE version=2").fetchone():
+        return
+    # Titles are used only to avoid presenting a duplicate position. Existing
+    # custom roles receive grants only through the CEO's role editor.
+    exists = con.execute("""SELECT 1 FROM staff_role_definitions WHERE role_id=? OR lower(trim(title))='scheduler'
+                            UNION ALL SELECT 1 FROM staff_role_tombstones WHERE role_id=? LIMIT 1""",
+                         (SCHEDULER, SCHEDULER)).fetchone()
+    if not exists:
+        now = time.time()
+        con.execute("""INSERT INTO staff_role_definitions VALUES (?,?,?,?,?,0,0,1,'active',1,?,?,?)""", (
+            SCHEDULER, "Scheduler", "Review schedules, inspect commercial entitlements and prepare ACMI drafts.",
+            "Review contract routes and tiers when preparing the timetable.",
+            "Use ACMI Contracts for proposals and request the applicable SOC grants to edit or publish schedules.",
+            now, now, now))
+        con.execute("INSERT INTO staff_role_rates VALUES (?,0,0)", (SCHEDULER,))
+        con.executemany("INSERT INTO staff_role_permissions VALUES (?,?)",
+                        [(SCHEDULER, cap) for cap in SCHEDULER_GRANTS])
+    con.execute("INSERT INTO staff_role_migrations VALUES (2)")
 
 
 def assigned_roles(con, pid):

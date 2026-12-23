@@ -209,13 +209,13 @@ POST	/api/staff/acars/build	Staff authority		mutation	CEO and Site Administrator
 GET	/api/staff/acars/build	Staff authority		privileged_read	CEO and Site Administrator; website session; X-ACARS-Release-CSRF and origin for publish, replace or removal	app.py:5529
 DELETE	/api/staff/acars/build/<path:name>	Staff authority		mutation	CEO and Site Administrator; website session; X-ACARS-Release-CSRF and origin for publish, replace or removal	app.py:5622
 GET	/api/staff/accounts	Staff authority	company.accounts.view	read	Handler policy accounts	ceo.py:538
-GET	/api/staff/acmi	Staff authority	company.acmi.view	read	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:558
-GET	/api/staff/acmi/contracts/<key>	Staff authority	company.acmi.view	read	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:585
-POST	/api/staff/acmi/contracts/<key>/award	Staff authority		mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:606
-POST	/api/staff/acmi/contracts/<key>/discard	Staff authority		mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:606
-POST	/api/staff/acmi/contracts/<key>/tier	Staff authority		mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:606
-POST	/api/staff/acmi/customers	Staff authority		mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:602
-POST	/api/staff/acmi/drafts	Staff authority	company.acmi.drafts.manage	mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:597
+GET	/api/staff/acmi	Staff authority	company.acmi.view	read	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:563
+GET	/api/staff/acmi/contracts/<key>	Staff authority	company.acmi.view	read	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:593
+POST	/api/staff/acmi/contracts/<key>/award	Staff authority	company.acmi.contracts.award	mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:614
+POST	/api/staff/acmi/contracts/<key>/discard	Staff authority	company.acmi.drafts.discard	mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:614
+POST	/api/staff/acmi/contracts/<key>/tier	Staff authority	company.acmi.tiers.manage	mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:614
+POST	/api/staff/acmi/customers	Staff authority	company.acmi.customers.manage	mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:610
+POST	/api/staff/acmi/drafts	Staff authority	company.acmi.drafts.manage	mutation	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:605
 GET	/api/staff/activity	Staff authority		read	Exact method and route; downstream handler conditions apply	activity.py:201
 POST	/api/staff/airframes	Staff authority	fleet.airframes.manage	mutation	Exact method and route; downstream handler conditions apply	va.py:4285
 GET	/api/staff/airframes	Staff authority	fleet.airframes.manage	read	Exact method and route; downstream handler conditions apply	va.py:4279
@@ -352,13 +352,13 @@ GET	/api/staff/relief	Staff authority	cargo.relief.manage	read	Exact method and 
 POST	/api/staff/relief/<path:did>/<action>	Staff authority	cargo.relief.manage	mutation	Exact method and route; downstream handler conditions apply	relief.py:314
 POST	/api/staff/reviews/<int:pid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:3425
 POST	/api/staff/reviews/<int:pid>/waive	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:3474
-POST	/api/staff/roles	Staff authority		mutation	CEO and Site Administrator; X-Role-CSRF for browser sessions; existing bearer contract	company.py:292
-GET	/api/staff/roles	Staff authority		read	Exact method and route; downstream handler conditions apply	company.py:272
-GET	/api/staff/roles/access/<pid>	Staff authority		privileged_read	CEO and Site Administrator; X-Role-CSRF for catalogue writes	company.py:414
-GET	/api/staff/roles/audit	Staff authority		privileged_read	CEO and Site Administrator; X-Role-CSRF for catalogue writes	company.py:459
-POST	/api/staff/roles/authority	Staff authority		mutation	CEO and Site Administrator; browser session; X-Role-CSRF, origin and revision for changes	company.py:367
-GET	/api/staff/roles/authority	Staff authority		privileged_read	CEO and Site Administrator; browser session; X-Role-CSRF, origin and revision for changes	company.py:354
-POST	/api/staff/roles/catalogue	Staff authority		mutation	CEO and Site Administrator; X-Role-CSRF for catalogue writes	company.py:323
+POST	/api/staff/roles	Staff authority		mutation	CEO and Site Administrator; X-Role-CSRF for browser sessions; existing bearer contract	company.py:293
+GET	/api/staff/roles	Staff authority		read	Exact method and route; downstream handler conditions apply	company.py:273
+GET	/api/staff/roles/access/<pid>	Staff authority		privileged_read	CEO and Site Administrator; X-Role-CSRF for catalogue writes	company.py:415
+GET	/api/staff/roles/audit	Staff authority		privileged_read	CEO and Site Administrator; X-Role-CSRF for catalogue writes	company.py:460
+POST	/api/staff/roles/authority	Staff authority		mutation	CEO and Site Administrator; browser session; X-Role-CSRF, origin and revision for changes	company.py:368
+GET	/api/staff/roles/authority	Staff authority		privileged_read	CEO and Site Administrator; browser session; X-Role-CSRF, origin and revision for changes	company.py:355
+POST	/api/staff/roles/catalogue	Staff authority		mutation	CEO and Site Administrator; X-Role-CSRF for catalogue writes	company.py:324
 GET	/api/staff/roster.csv	Staff authority		privileged_read	Exact method and route; downstream handler conditions apply	va.py:3277
 POST	/api/staff/roster/<pid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:3748
 GET	/api/staff/scheduled-mode	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:1487
@@ -397,7 +397,7 @@ POST	/api/staff/shop/name	Staff authority		mutation	Exact method and route; down
 POST	/api/staff/shop/products	Staff authority		mutation	Exact method and route; downstream handler conditions apply	shop_admin.py:247
 GET	/api/staff/shop/products	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	shop_admin.py:227
 POST	/api/staff/site	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:4470
-GET	/api/staff/statements	Staff authority		read	Exact method and route; downstream handler conditions apply	company.py:467
+GET	/api/staff/statements	Staff authority		read	Exact method and route; downstream handler conditions apply	company.py:468
 POST	/api/staff/stations/<icao>/stands	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:1582
 GET	/api/staff/transfers	Staff authority		read	Exact method and route; downstream handler conditions apply	transfers.py:215
 POST	/api/staff/transfers/<int:rid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	transfers.py:249
