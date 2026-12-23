@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 import app as A
 import auth
 import relief
-from staff_capabilities import ACMI_DRAFT, ACMI_VIEW
+from staff_capabilities import ACMI_AWARD, ACMI_CUSTOMERS, ACMI_DRAFT, ACMI_VIEW
 
 PASSWORD = "Synthetic-ACMI-Browser-2027"
 images = Path(os.environ["PAC_ACMI_SCREENSHOTS"]) if os.environ.get("PAC_ACMI_SCREENSHOTS") else None
@@ -31,9 +31,9 @@ relief.fetch_gdacs = lambda *_: []
 owner = A.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 with A.db() as con:
-    for number in range(2, 5):
+    for number in range(2, 6):
         con.execute("INSERT INTO pilots(id,name,status) VALUES (?,?, 'Active')", (f"PAC{number:04d}", f"ACMI Staff {number}"))
-for number in range(2, 5):
+for number in range(2, 6):
     auth._set_password(f"PAC{number:04d}", PASSWORD)
 role_headers = {"X-Role-CSRF": owner.get("/api/staff/roles").json["csrf_token"]}
 
@@ -53,7 +53,9 @@ def role(title, grants):
 grant(2, "staff_observer")
 editor_role = role("ACMI draft editor", [ACMI_VIEW, ACMI_DRAFT])
 grant(3, editor_role)
-grant(4, role("ACMI contract reader", [ACMI_VIEW]))
+grant(4, "scheduler")
+admin_role = role("Delegated commercial approval", [ACMI_VIEW, ACMI_CUSTOMERS, ACMI_AWARD])
+grant(5, admin_role)
 A.save_json(A.SETTINGS_PATH, {**A.settings(), "acmi_enabled": True})
 
 server = make_server("127.0.0.1", 0, A.app, threaded=True)
@@ -62,7 +64,7 @@ thread.start()
 base = f"http://127.0.0.1:{server.server_port}"
 
 
-def open_staff(browser, pid, width=1440):
+def open_staff(browser, pid, width=1440, entry="staff"):
     context = browser.new_context(base_url=base, viewport={"width": width, "height": 960})
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
     assert context.request.post("/api/auth/login", data=dict(pilot_id=pid, password=PASSWORD)).ok
@@ -70,10 +72,15 @@ def open_staff(browser, pid, width=1440):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
-    page.goto("/#staff")
+    page.goto("/#" + entry)
     consent = page.locator("#consentOk")
     if consent.is_visible():
         consent.click()
+    if entry == "operations":
+        page.locator("#opsBody").get_by_role("button", name="ACMI Contracts", exact=True).click()
+    if entry == "dashboard":
+        expect(page.locator("#view-dashboard")).to_be_visible(timeout=30000)
+        page.locator("#mgmtDisclosure").get_by_text("ACMI Contracts", exact=True).click()
     try:
         expect(page.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
     except AssertionError as err:
@@ -334,9 +341,35 @@ try:
         assert narrow_form.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         screenshot(dp, "delegated-mobile-editor.png")
         assert delegated.request.get("/api/staff/overview").status == 403
-        viewer, _, view = open_staff(browser, "PAC0004")
-        expect(view.get_by_role("button", name="New draft")).to_have_count(0)
-        assert viewer.request.get("/api/staff/acmi").json()["can_edit"] is False
+        scheduler, scheduler_page, schedule_desk = open_staff(browser, "PAC0004", entry="operations")
+        assert scheduler.request.get("/api/auth/me").json()["pilot"]["staff"] is False
+        assert scheduler.request.get("/api/staff/acmi").json()["permissions"] == [ACMI_DRAFT]
+        expect(schedule_desk.get_by_role("button", name="New draft", exact=True)).to_be_visible()
+        expect(schedule_desk.get_by_role("button", name="New customer", exact=True)).to_have_count(0)
+        schedule_desk.get_by_role("button", name="Inspect Overnight parcel service").click()
+        review = scheduler_page.get_by_role("dialog")
+        expect(review.get_by_text("Awarded contract", exact=False).first).to_be_visible()
+        expect(review.get_by_role("button", name="Change service tier")).to_have_count(0)
+        review.get_by_role("button", name="Close").click()
+        screenshot(scheduler_page, "scheduler-acmi-contracts.png")
+
+        delegate, delegate_page, delegate_desk = open_staff(browser, "PAC0005", entry="dashboard")
+        assert delegate.request.get("/api/auth/me").json()["pilot"]["staff"] is False
+        expect(delegate_desk.get_by_role("button", name="New draft", exact=True)).to_have_count(0)
+        delegate_desk.get_by_role("button", name="New customer").click()
+        customer_editor = delegate_page.get_by_role("dialog")
+        customer_editor.get_by_label("Customer code").fill("GRANT")
+        customer_editor.get_by_label("Display name").fill("Delegated customer")
+        customer_editor.get_by_role("button", name="Save customer").click()
+        expect(customer_editor.get_by_role("heading", name="Delegated customer")).to_be_visible()
+        customer_editor.get_by_role("button", name="Close").click()
+        response = owner.post("/api/staff/roles", headers=role_headers,
+                              json=dict(pilot_id="PAC0005", role=admin_role, remove=True))
+        assert response.status_code == 200
+        delegate_page.evaluate("refreshStaffAuthorization()")
+        expect(delegate_page.locator("#view-staff")).to_be_hidden()
+        assert delegate.request.get("/api/staff/acmi").status == 403
+
         exercise_models(page, pane)
         assert not errors, errors
         browser.close()

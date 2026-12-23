@@ -13,7 +13,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 import acmi
 import auth
 import company
-from staff_capabilities import ACMI_DRAFT, ACMI_VIEW
+from staff_capabilities import ACMI_DRAFT, ACMI_MUTATIONS, ACMI_VIEW
 
 COSTS = ("fuel", "landing_fees", "handling", "navigation")
 HEADER = ("customer_id", "name", "starts_at", "ends_at", "base", "approved_aircraft_count")
@@ -502,21 +502,23 @@ def register(app, db, settings, context):
     def scope():
         return [session.get("pid"), session.get("hoppie_csrf_scope")]
 
-    def permissions(con, *, edit=False, full=False):
+    def permissions(con):
         pilot = auth.session_pilot(con)
         if not pilot:
             raise Denied("Sign in with an active Staff session.")
         policy = settings()
         if not acmi.enabled(policy):
             raise Missing("ACMI administration is unavailable.")
+        if pilot["staff"]:
+            return pilot, ACMI_MUTATIONS, policy
         grants = set(company.grants_of(con, pilot["id"]))
-        can_edit = pilot["staff"] or {ACMI_VIEW, ACMI_DRAFT} <= grants
-        if ((full and not pilot["staff"]) or (edit and not can_edit)
-                or not (pilot["staff"] or ACMI_VIEW in grants or company.is_observer(con, pilot["id"]))):
-            raise Denied("Your Staff account does not have the required ACMI permission.")
-        return pilot, bool(can_edit), policy
+        if ACMI_VIEW in grants:
+            return pilot, tuple(cap for cap in ACMI_MUTATIONS if cap in grants), policy
+        if company.is_observer(con, pilot["id"]):
+            return pilot, (), policy
+        raise Denied("Your Staff account does not have the ACMI inspection permission.")
 
-    def command(action, *, full=False, read_only=False):
+    def command(action, *, read_only=False):
         token = request.headers.get("X-ACMI-CSRF", "")
         try:
             valid = len(token) <= 400 and scope()[1] and signer().loads(token, max_age=3600) == scope()
@@ -532,7 +534,10 @@ def register(app, db, settings, context):
             raise ValueError("Expected an ACMI command.")
         with closing(db()) as con, con:
             con.execute("BEGIN" if read_only and body.get("action") == "validate" else "BEGIN IMMEDIATE")
-            pilot, _, policy = permissions(con, edit=not full, full=full)
+            pilot, allowed, policy = permissions(con)
+            permission = company.capability_for(request.url_rule.rule, request.method)
+            if permission not in allowed:
+                raise Denied("Your Staff account does not have the required ACMI permission.")
             result = action(con, body, pilot["id"], int(time.time()), policy)
         return jsonify(result)
 
@@ -559,7 +564,7 @@ def register(app, db, settings, context):
     def index():
         with closing(db()) as con, con:
             con.execute("BEGIN")
-            pilot, can_edit, policy = permissions(con)
+            pilot, allowed, policy = permissions(con)
             if request.args.get("availability") == "1":
                 return jsonify(available=True)
             if request.args.get("customer_lookup") == "1":
@@ -569,12 +574,15 @@ def register(app, db, settings, context):
             if request.args.get("contracts_only") == "1":
                 return jsonify(contracts=contracts, more=more)
             customers, customers_more = customer_page(con, request.args)
-            can_write = can_edit and bool(scope()[1])
+            allowed = allowed if scope()[1] else ()
+            can_edit = ACMI_DRAFT in allowed
             result = dict(customers=customers, customers_more=customers_more, contracts=contracts, more=more,
-                          statuses=acmi.STATUSES, can_edit=can_write, full_staff=bool(pilot["staff"] and can_write))
-            if can_write:
-                result.update(csrf=signer().dumps(scope()),
-                              fleet={k: a.get("name", k) for k, a in context["fleet"]().items() if not a.get("retired")},
+                          statuses=acmi.STATUSES, can_edit=can_edit, full_staff=bool(pilot["staff"] and allowed),
+                          permissions=allowed)
+            if allowed:
+                result["csrf"] = signer().dumps(scope())
+            if can_edit:
+                result.update(fleet={k: a.get("name", k) for k, a in context["fleet"]().items() if not a.get("retired")},
                               liveries=liveries(context), divisions=sorted(context["divisions"]))
                 try:
                     result["rate_limits"] = acmi.rate_limits(policy)
@@ -601,7 +609,7 @@ def register(app, db, settings, context):
 
     @bp.post("/customers")
     def customers():
-        return command(lambda con, body, *_: save_customer(con, body), full=True)
+        return command(lambda con, body, *_: save_customer(con, body))
 
     @bp.post("/contracts/<key>/award")
     @bp.post("/contracts/<key>/tier")
@@ -624,6 +632,6 @@ def register(app, db, settings, context):
                 return {"id": key}
             return {"id": key, "revision": row["revision"] + 1}
 
-        return command(change, full=True)
+        return command(change)
 
     app.register_blueprint(bp)

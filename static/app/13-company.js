@@ -358,7 +358,7 @@ async function staffRoles() {
         <label>Operational responsibilities <textarea name="watch" rows="3" maxlength="1600">${esc(role?.watch)}</textarea></label>
         <label>Playbook guidance <textarea name="action" rows="3" maxlength="1600">${esc(role?.action)}</textarea></label>
       </div>
-      <h3>Capability grants</h3><p class="muted">Select each capability this role needs. Required reads are included in the functions listed below.</p>
+      <h3>Capability grants</h3><p class="muted">Select the capabilities this position needs, including any listed prerequisites.</p>
       <div class="role-cap-groups">${groups.map(group => `<fieldset><legend>${group}</legend>
         ${capabilities.filter(c => c.group === group).map(c => `<label class="role-cap"><input type="checkbox" name="grant" value="${esc(c.key)}"
           ${!c.delegable ? "disabled" : (role?.grants.includes(c.key) ? "checked" : "")}><span><strong>${esc(c.title)}</strong>

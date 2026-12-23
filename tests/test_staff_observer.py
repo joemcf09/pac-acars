@@ -105,7 +105,7 @@ check("observer can inspect Roles", observer.get("/api/staff/roles").status_code
 permissions = founder.get("/api/staff/roles").get_json()["permissions"]
 observer_permissions = observer.get("/api/staff/roles").get_json()["permissions"]
 check("permission catalogue identical for founder and observer", permissions == observer_permissions)
-check("every current role plus separate Full Staff column", {c["key"] for c in permissions["columns"]} == set(company.ROLES) | {"full_staff"})
+check("every current role plus separate Full Staff column", {c["key"] for c in permissions["columns"]} == set(company.ROLES) | {"full_staff", "scheduler"})
 rows = {r["title"]: r["access"] for g in permissions["groups"] for r in g["rows"]}
 check("Observer never gains a write grant", all(r["staff_observer"] in ("none", "read") for r in rows.values()))
 check("Chief Pilot and Hub Manager have no scoped permissions", all(r[role] == "none" for r in rows.values() for role in ("chief_pilot", "hub_mgr")))
