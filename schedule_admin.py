@@ -12,12 +12,14 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from flask import Blueprint, Response, g, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
+import acmi
 import auth
 import company
 import schedule_calendar as cal
 import schedule_csv
 import schedule_planning as planning
 import schedules as store
+from staff_capabilities import ACMI_VIEW
 
 
 VIEW = "schedules.flights.view"
@@ -52,14 +54,19 @@ def register(app, db, context):
 
     def validate(data, aircraft, *, incomplete=False):
         if isinstance(data, dict) and data.get("customer_ref"):
-            ref = cal.text(data["customer_ref"], 160, "Customer reference", True)
+            data = {**data, "customer": ""}
+        terms = cal.definition(data, context["airports"], context["routes"], aircraft, context["divisions"],
+                               incomplete=incomplete)
+        if terms.get("customer_ref") or terms.get("contract_id"):
             with closing(connect()) as con:
-                match = planning.customers(con).get(ref)
-            if not match:
-                raise ValueError("Unknown or inactive customer reference.")
-            data = dict(data, customer=match[0][:45])
-        return cal.definition(data, context["airports"], context["routes"], aircraft, context["divisions"],
-                              incomplete=incomplete)
+                ref = terms.get("customer_ref")
+                if ref:
+                    match = planning.customer(con, ref)
+                    if not match:
+                        raise ValueError("Unknown customer reference.")
+                    terms["customer"] = match["name"][:45]
+                acmi.validate_soc_association(con, terms)
+        return terms
 
     def require_editor(con):
         full, grants = permissions(con)
@@ -375,13 +382,17 @@ def register(app, db, context):
         with closing(connect()) as con:
             kind = request.args.get("kind")
             query = cal.text(request.args.get("q", ""), 60, "Search").casefold()
-            if kind in ("customers", "zones"):
+            if kind in ("customers", "contracts", "zones"):
                 require(con)
                 if kind == "zones":
                     return jsonify(matches=[zone for zone in sorted(cal.iana_zones()) if query in zone.casefold()][:24])
-                return jsonify(matches=[dict(ref=ref, name=name, source=source) for ref, (name, source) in
-                                       sorted(planning.customers(con).items(), key=lambda item: item[1])
-                                       if query in (name + " " + source).casefold()][:24])
+                if kind == "contracts":
+                    full, grants = permissions(con)
+                    if not full and ACMI_VIEW not in grants:
+                        return jsonify(matches=[])
+                    ref = cal.text(request.args.get("customer_ref", ""), 160, "Customer reference")
+                    return jsonify(matches=planning.customer_contracts(con, ref, query))
+                return jsonify(matches=planning.customers(con, query))
             if kind == "routes":
                 require(con, CREATE)
                 return jsonify(planning.route_catalogue(con, context, request.args))

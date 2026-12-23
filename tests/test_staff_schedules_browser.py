@@ -23,8 +23,8 @@ def choose_type(editor, code):
 
 
 def choose_customer(editor):
-    editor.get_by_label("Find customer").fill("DHL")
-    customer = editor.get_by_label("Customer (optional)")
+    editor.get_by_label("Find registered customer").fill("DHL")
+    customer = editor.get_by_label("Registered customer (optional)")
     expect(customer.locator("option", has_text="DHL Global Forwarding")).to_have_count(1)
     customer.select_option("charter:dhl")
 
@@ -121,6 +121,9 @@ def exercise(app):
             with closing(app.db()) as con, con:
                 con.execute("INSERT INTO pilots(id,name,status) VALUES('PAC0097','SOC Observer','Active')")
                 company.assign(con, "PAC0097", "staff_observer")
+                con.execute("INSERT INTO acmi_customers(id,code,name) VALUES ('synthetic','SYN','Synthetic Parcel')")
+                con.execute("""INSERT INTO acmi_contracts(id,customer_id,name,starts_at,ends_at,base)
+                               VALUES ('synthetic-agreement','synthetic','Night Parcel Lift',100,200,'KCVG')""")
             auth._set_password("PAC0097", PASSWORD)
             page = staff.new_page()
             errors = []
@@ -145,6 +148,21 @@ def exercise(app):
             expect(dlg.get_by_role("button", name="Daily", exact=True)).not_to_be_visible()
             dlg.get_by_label("Service validity").select_option("seasonal")
             dlg.get_by_label("Service name").fill("Browser night freight")
+            dlg.get_by_text("Commercial association", exact=True).click()
+            dlg.get_by_label("Ordinary planning label").fill("Synthetic Parcel")
+            expect(dlg.get_by_label("Registered customer (optional)")).to_have_value("")
+            dlg.get_by_label("Find registered customer").fill("SYN")
+            registered = dlg.get_by_label("Registered customer (optional)")
+            expect(registered.locator("option", has_text="Synthetic Parcel · SYN")).to_have_count(1)
+            registered.select_option("acmi:synthetic")
+            suggestions = dlg.locator("datalist option[value='synthetic-agreement']")
+            expect(suggestions).to_have_text("Night Parcel Lift · draft")
+            dlg.get_by_label("Contract ID (optional)").fill("synthetic-agreement")
+            # Continue the ordinary publication workflow with planning metadata.
+            dlg.get_by_label("Contract ID (optional)").clear()
+            registered.select_option("")
+            dlg.get_by_label("Ordinary planning label").fill("Browser planning label")
+            dlg.get_by_text("Commercial association", exact=True).click()
             dlg.get_by_label("Operating namespace").fill("BROWSER")
             dlg.get_by_label("Service starts").fill(start.isoformat())
             dlg.get_by_label("Season ends").fill(end.isoformat())
@@ -401,7 +419,7 @@ def exercise(app):
             for row in (outbound_row, return_row):
                 row.get_by_role("button", name="Edit", exact=True).click()
                 expect(dlg.get_by_label("Contract ID (optional)")).to_have_value("acmi-browser-pair")
-                expect(dlg.get_by_label("Customer (optional)")).to_have_value("charter:dhl")
+                expect(dlg.get_by_label("Registered customer (optional)")).to_have_value("charter:dhl")
                 dlg.get_by_role("button", name="Close").click()
             outbound_row.get_by_role("checkbox").check()
             return_row.get_by_role("checkbox").check()

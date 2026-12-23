@@ -217,9 +217,17 @@ let staffOverviewRequest;
 async function loadStaff() {
   if (staffOverviewRequest) return;
   try {
-    staffOverviewRequest = api("/api/staff/overview");
-    S.staff = await staffOverviewRequest;
-    if (!$("#view-staff").hidden && (S.me?.staff || S.me?.staff_observer)) renderStaff();
+    const general = S.me?.staff || S.me?.staff_observer;
+    const id = S.me?.id;
+    staffOverviewRequest = Promise.all([
+      general ? api("/api/staff/overview") : null,
+      staffAcmiAvailable()
+    ]);
+    const [overview, acmiAvailable] = await staffOverviewRequest;
+    if (S.me?.id !== id || $("#view-staff").hidden) return;
+    S.staff = overview;
+    S.staffAcmiAvailable = acmiAvailable;
+    renderStaff();
   } catch (e) {
     S.staff = null;
     if (e.status === 403 && S.me?.staff_observer) {
@@ -239,12 +247,13 @@ async function switchStaffTab(next) {
       const current = (await api("/api/auth/me")).pilot;
       if (current) S.authPilot = current;
       S.me = current;
-      if (!current?.staff_observer && !current?.staff) {
+      if (!current?.staff_observer && !current?.staff && !hasRoleGrant("company.acmi.view")) {
         S.staff = null; applyAuth(); show("home");
         toast("Staff Observer access has ended.");
         return;
       }
       applyAuth(); // also picks up revoked or newly assigned functional roles
+      if (!current?.staff_observer && !current?.staff) S.staff = null;
     } catch (e) { toast(e.message); return; }
   }
   S.staffTab = next;
@@ -261,7 +270,7 @@ function staffObserverCanEdit(tab) {
 function staffObserverControls() {
   if (!S.me?.staff_observer || S.me?.staff) return;
   const root = $("#staffBody");
-  if (!root || S.staffTab === "schedules") return;
+  if (!root || ["schedules", "acmi"].includes(S.staffTab)) return;
   // Naming rights are sold through the Shop, even when a Fleet Manager may
   // edit the rest of an airframe record.
   root.querySelectorAll("[data-af-unname]").forEach(el => {
@@ -291,11 +300,19 @@ function renderStaff() {
   staffObserverWatch?.disconnect();
   closeStaffHoppie();
   const d = S.staff;
+  if (!d) {
+    $("#staffRoot").innerHTML = S.staffAcmiAvailable
+      ? '<div class="profile-bar"><h1>Staff</h1></div><div class="staff-groups" role="tablist"><button role="tab" aria-selected="true">Company</button></div><div class="staff-tabs" role="tablist"><button role="tab" aria-selected="true">ACMI Contracts</button></div><div id="staffBody"></div>'
+      : '<p class="muted">No Staff sections are available.</p>';
+    if (S.staffAcmiAvailable) { S.staffTab = "acmi"; staffAcmi(); }
+    return;
+  }
   const pendingReviews = d.reviews.filter(r => r.review_status === "Pending").length;
   const pendingApps = d.applications.filter(a => a.status === "Pending").length;
   const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["hoppie", "Communications Center", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["networkdashboard", "Network Dashboard", 0], ["schedules", "Scheduled Operations Center", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
     ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0], ["fuel", "Fuel economy", 0], ["shopadmin", "Shop Management", 0], ["programmes", "Tours & Rotations", 0]];
-  const GROUPS = [["Company", ["ceo", "market", "complaints", "roles"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
+  if (S.staffAcmiAvailable) tabs.push(["acmi", "ACMI Contracts", 0]);
+  const GROUPS = [["Company", ["ceo", "market", "complaints", "roles", "acmi"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
     ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "schedules", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel", "shopadmin", "programmes"]]];
   const ceoOnly = ["ceo", "market", "roles"];   // the CEO's desk, spending company money and handing out roles
   const T = Object.fromEntries(tabs.filter(t => d.is_ceo || S.me?.staff_observer || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
@@ -316,7 +333,7 @@ function renderStaff() {
     staffObserverWatch = new MutationObserver(staffObserverControls);
     staffObserverWatch.observe($("#staffBody"), {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
   }
-  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, schedules: staffSchedules, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop, programmes: staffProgrammes })[S.staffTab]();
+  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, schedules: staffSchedules, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop, programmes: staffProgrammes, acmi: staffAcmi })[S.staffTab]();
   staffObserverControls();
 }
 async function staffPilotSupport() {

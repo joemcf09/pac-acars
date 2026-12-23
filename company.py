@@ -236,7 +236,6 @@ def register(app, g):
     from contextlib import closing
     from flask import session
     from itsdangerous import BadData, URLSafeTimedSerializer
-    from werkzeug.wsgi import get_current_url
 
     import auth
     import staff_role_permissions
@@ -295,19 +294,8 @@ def register(app, g):
         # Authenticated requests without a pilot session use the existing bearer API.
         if (session.get("pid") or token is not None) and not valid_role_csrf(token):
             return jsonify(error="Refresh Staff Roles and try again."), 403
-        origin = request.headers.get("Origin")
-        # Caddy preserves Host. Compare against the original WSGI authority so
-        # forwarded headers cannot redefine this endpoint's origin boundary.
-        original = request.environ.get("werkzeug.proxy_fix.orig", {})
-        host_url = get_current_url({**request.environ, **original}, host_only=True).rstrip("/")
-        if origin is not None and origin != host_url:
-            # Waitress can report HTTP after Caddy terminates HTTPS. Accept only
-            # the external HTTPS scheme on the same authority with a valid
-            # session token in public mode. Bearer clients use the original
-            # scheme whenever they supply an Origin.
-            if not (token is not None and app.config["SESSION_COOKIE_SECURE"] and host_url.startswith("http://")
-                    and origin == "https://" + host_url.removeprefix("http://")):
-                return jsonify(error="Use a same-origin JSON request."), 403
+        if not auth.same_origin(app, session_token=token is not None):
+            return jsonify(error="Use a same-origin JSON request."), 403
         b = request.get_json(silent=True)
         try:
             with closing(g["db"]()) as con, con:

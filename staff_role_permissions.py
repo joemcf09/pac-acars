@@ -16,6 +16,7 @@ GROUPS = (
         ("Fleet market", "market", "Purchases, leases, returns and approval of recommendations require Full Staff and CEO."),
         ("Roles and assignments", "roles", "Assignment and revocation require Full Staff and CEO; the last CEO cannot be removed."),
         ("Complaints, accounts and lanes", "complaints accounts lanes", "Complaint responses require CEO or Commercial, including for Full Staff."),
+        ("ACMI Contracts", "acmi", "When enabled, Observer can inspect the catalogue and history. Draft preparation needs both ACMI grants. Customer administration, award, draft deletion and tier changes require Full Staff."),
         ("Financial statements", "statements", "Observer can inspect statements, not change finances."),
     )),
     ("Pilots", (
