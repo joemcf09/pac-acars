@@ -26,6 +26,7 @@ const acmiRate = cents => acmiCurrency.format(cents / 100);
 const acmiUtc = value => value ? acmiDateTime.format(new Date(value * 1000)) + "Z" : "—";
 const acmiTime = minutes => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 const acmiBlock = minutes => `${Math.floor(minutes / 60).toLocaleString()}h ${String(minutes % 60).padStart(2, "0")}m`;
+const acmiMonthlyTarget = minutes => minutes % 60 ? acmiBlock(minutes) : (minutes / 60).toLocaleString() + "h";
 const acmiOptions = (items, current) => items.map(([value, label]) =>
   `<option value="${esc(value)}"${String(value) === String(current) ? " selected" : ""}>${esc(label)}</option>`).join("");
 const acmiButton = (action, label, primary = false) =>
@@ -88,7 +89,7 @@ async function staffAcmi() {
         <td><b>${esc(r.base)}</b><small>${acmiUtc(r.starts_at)}<br>to ${acmiUtc(r.ends_at)}</small></td>
         <td><b>${esc(acmiService(r))}</b><small>${esc(acmiFleet(r))}${r.approved_aircraft_count ? " · " + r.approved_aircraft_count + " approved" : ""}
           <br>${esc(r.eligible_types.join(", ") || "—")}</small></td>
-        <td>${r.tier ? `<b>${esc(r.tier.name)}</b><small>${acmiRate(r.tier.rate_cents)} / BH<br>${acmiBlock(r.tier.target_minutes)} / month</small>` : "—"}</td>
+        <td>${r.tier ? `<b>${esc(r.tier.name)}</b><small>${acmiRate(r.tier.rate_cents)} / BH<br>${acmiMonthlyTarget(r.tier.target_minutes)} / month</small>` : "—"}</td>
         <td><button type="button" class="btn small ghost" data-acmi-inspect="${esc(r.id)}" aria-label="Inspect ${esc(r.name)}">Inspect</button></td></tr>`).join("")}
       </tbody></table></div>` : '<p class="muted">No matching contracts.</p>';
     host.querySelector("[data-contract-pages]").innerHTML = pager(filters.page, data.more, "contracts");
@@ -247,7 +248,7 @@ async function staffAcmi() {
       <h3>Service tiers</h3>
       <div class="acmi-tiers">${p.tiers.map(t => `<article><h4>${t.ordinal}. ${esc(t.name)} ${p.current_tier === t.ordinal
         ? `<span class="tag">${draft ? "Proposed initial tier" : "Current tier"}</span>` : ""}</h4>
-        <p><b>${acmiRate(t.rate_cents)} / BH</b> · ${acmiBlock(t.target_minutes)} monthly target</p>
+        <p><b>${acmiRate(t.rate_cents)} / BH</b> · ${acmiMonthlyTarget(t.target_minutes)} monthly target</p>
         ${p.service_model === "fixed_timetable" ? `<p class="muted">${row.summaries[t.ordinal].weekly_departures} departures per week ·
         ${acmiBlock(row.summaries[t.ordinal].weekly_minutes)} indicative planned block time per week</p>` : ""}
         ${tierEntitlements(p, t)}
@@ -408,12 +409,19 @@ async function staffAcmi() {
       sequenceFields(panel.lastElementChild, item.route_ids);
     }
     function addTier(tier = {}, checked = !tierList.children.length) {
+      const savedMinutes = tier.target_minutes || 0;
+      const hasPartialHour = savedMinutes % 60 !== 0;
+      const targetHours = savedMinutes && !hasPartialHour ? savedMinutes / 60 : "";
       tierList.insertAdjacentHTML("beforeend", `<article class="acmi-editor-item" data-acmi-tier>
         <div class="profile-bar"><h4 data-tier-index></h4><div class="acmi-actions">
           ${acmiButton("tier-up", "Move tier up")}${acmiButton("tier-down", "Move tier down")}</div></div>
         <div class="acmi-grid">
           ${input("Tier name", "tier_name", tier.name, "required maxlength=80")}
-          ${input("Monthly target (HH:MM)", "target_minutes", tier.target_minutes ? acmiTime(tier.target_minutes) : "", "placeholder=100:00 required")}
+          <label>Monthly target (hours)
+            <input name="target_hours" aria-label="Monthly target (hours)" inputmode="numeric" pattern="[0-9]+"
+              placeholder="40" value="${targetHours}" ${hasPartialHour ? `data-saved-minutes="${savedMinutes}"` : "required"}>
+            ${hasPartialHour ? `<small class="muted">Leave blank to keep the saved target of ${acmiBlock(savedMinutes)}.</small>` : ""}
+          </label>
           ${input("Rate per block hour (USD)", "rate_cents", tier.rate_cents != null ? (tier.rate_cents / 100).toFixed(2) : "", "inputmode=decimal required")}
           <label class="acmi-check"><input type="radio" name="initial_tier" ${checked ? "checked" : ""}> Initial service tier</label>
         </div>
@@ -452,8 +460,14 @@ async function staffAcmi() {
       if (!tierList.querySelector('[name="initial_tier"]:checked') && tierList.firstElementChild)
         tierList.firstElementChild.querySelector('[name="initial_tier"]').checked = true;
     }
+    function targetMinutes(field) {
+      if (field.value === "" && field.dataset.savedMinutes) return Number(field.dataset.savedMinutes);
+      const total = Number(field.value) * 60;
+      if (total < 60 || !Number.isSafeInteger(total)) throw new Error("Enter the monthly target in positive whole hours.");
+      return total;
+    }
     function minutes(raw) {
-      if (!/^\d+:[0-5]\d$/.test(raw)) throw new Error("Enter block targets and operating windows as hours:minutes.");
+      if (!/^\d+:[0-5]\d$/.test(raw)) throw new Error("Enter operating windows as hours:minutes.");
       const [hours, mins] = raw.split(":");
       return Number(hours) * 60 + Number(mins);
     }
@@ -479,7 +493,7 @@ async function staffAcmi() {
         tiers: tiers().map((t, i) => {
           const links = [...tierPanel(t).querySelectorAll(".acmi-link")];
           const terms = {ordinal: i + 1, name: value(t, "tier_name"), rate_cents: cents(value(t, "rate_cents")),
-            target_minutes: minutes(value(t, "target_minutes")), routes: []};
+            target_minutes: targetMinutes(t.querySelector('[name="target_hours"]')), routes: []};
           if (service() === "flexible_frequency") {
             terms.commitments = links.map(link => ({commitment_id: link.dataset.commitmentId,
               unit: value(link, "unit"), period: value(link, "period"), required_count: Number(value(link, "required_count")),
@@ -543,7 +557,7 @@ async function staffAcmi() {
       <p><b>${esc(row.customer.name)}</b> · ${esc(row.customer.code)}<br>${esc(acmiService(p))} · ${esc(acmiFleet(p))}
       ${p.approved_aircraft_count ? " · " + p.approved_aircraft_count + " approved" : ""}</p>
       <p>${acmiUtc(p.starts_at)} to ${acmiUtc(p.ends_at)} · ${esc(p.eligible_types.join(", "))}</p>
-      <p>Initial tier <b>${esc(initialTier.name)}</b> · ${acmiRate(initialTier.rate_cents)} / BH · ${acmiBlock(initialTier.target_minutes)} monthly target</p>
+      <p>Initial tier <b>${esc(initialTier.name)}</b> · ${acmiRate(initialTier.rate_cents)} / BH · ${acmiMonthlyTarget(initialTier.target_minutes)} monthly target</p>
       ${tierEntitlements(p, initialTier)}</div>` : "";
     modal(label, `<p><b>${esc(p.name)}</b></p><p>${explanation}</p>${summary}<form data-acmi-confirm="${action}" class="acmi-grid">
       ${action === "tier" ? `<label>Target service tier <select name="tier" required>${acmiOptions([["", "Choose a tier"],

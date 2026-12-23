@@ -93,7 +93,7 @@ def screenshot(page, name):
 
 def fill_tier(tier, name, rate, route):
     tier.get_by_label("Tier name").fill(name)
-    tier.get_by_label("Monthly target (HH:MM)").fill("80:30")
+    tier.get_by_label("Monthly target (hours)").fill("80")
     tier.get_by_label("Rate per block hour (USD)").fill(rate)
     schedule = tier.locator('[data-service-panel="fixed_timetable"]')
     schedule.get_by_label("Authorized route").select_option(index=route)
@@ -134,7 +134,10 @@ def exercise_models(page, pane):
     fill_route(dialog, "BGTL", "KBWI", 300, 1)
     tier = dialog.locator("[data-acmi-tier]")
     tier.get_by_label("Tier name").fill("Sustainment")
-    tier.get_by_label("Monthly target (HH:MM)").fill("40:00")
+    target = tier.get_by_label("Monthly target (hours)")
+    target.fill("40:00")
+    assert not target.evaluate("el => el.checkValidity()")
+    target.fill("40")
     tier.get_by_label("Rate per block hour (USD)").fill("9430.50")
     tier.get_by_label("Fulfillment unit").select_option("round_trip")
     tier.get_by_label("Operating period (UTC)").select_option("weekly")
@@ -180,7 +183,7 @@ def exercise_models(page, pane):
     fill_route(dialog, "KBWI", "BGTL", 290)
     tier = dialog.locator("[data-acmi-tier]")
     tier.get_by_label("Tier name").fill("Ad hoc")
-    tier.get_by_label("Monthly target (HH:MM)").fill("20:00")
+    tier.get_by_label("Monthly target (hours)").fill("20")
     tier.get_by_label("Rate per block hour (USD)").fill("9400")
     tier.locator('[data-service-panel="on_demand"]').get_by_label("Authorized route").select_option(index=1)
     dialog.get_by_role("radio", name="On Demand").scroll_into_view_if_needed()
@@ -247,10 +250,28 @@ try:
         expect(dialog.get_by_role("heading", name="Overnight parcel network")).to_be_visible()
         expect(dialog).to_contain_text("10 departures per week")
         expect(dialog).to_contain_text("15h 50m indicative planned block time per week")
+        expect(dialog.get_by_text("80h monthly target", exact=False)).to_have_count(2)
+        # Simulate a target saved by the earlier minutes-capable editor.
+        acmi_url = "/api/staff/acmi"
+        catalogue = staff.request.get(acmi_url).json()
+        draft = catalogue["contracts"][0]
+        proposal = staff.request.get(f"{acmi_url}/contracts/{draft['id']}").json()["proposal"]
+        assert proposal["tiers"][1]["target_minutes"] == 4800
+        proposal["tiers"][1]["target_minutes"] = 4830
+        response = staff.request.post(acmi_url + "/drafts", headers={"X-ACMI-CSRF": catalogue["csrf"]},
+                                      data=dict(action="edit", id=draft["id"], revision=draft["revision"], proposal=proposal))
+        assert response.ok, response.text()
+        dialog.get_by_role("button", name="Close").click()
+        pane.get_by_role("button", name="Inspect Overnight parcel network").click()
         dialog.get_by_role("button", name="Edit draft").click()
+        targets = dialog.get_by_label("Monthly target (hours)", exact=True)
+        expect(targets.first).to_have_value("80")
+        expect(targets.last).to_have_value("")
+        expect(dialog.get_by_text("Leave blank to keep the saved target of 80h 30m.")).to_be_visible()
         dialog.get_by_label("Contract name").fill("Overnight parcel service")
         dialog.get_by_role("button", name="Save draft").click()
         expect(dialog.get_by_role("heading", name="Overnight parcel service")).to_be_visible()
+        expect(dialog).to_contain_text("80h 30m monthly target")
         dialog.get_by_role("button", name="Duplicate draft").click()
         dialog.get_by_label("Contract name").fill("Training catalogue example")
         dialog.get_by_role("button", name="Save draft").click()
