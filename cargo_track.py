@@ -51,6 +51,12 @@ def events(shipment, movements, block_min=None):
             out.append(_ev("BKD", t, frm, fl, f"Booked onward to {to}"))
         elif kind in ("TRANSFER_RELEASED", "TRANSFER_CANCELLED"):
             out.append(_ev("RCF", t, frm, None, "Onward booking cancelled; waiting for another flight"))
+        elif kind == "BOOKING_CANCELLED":
+            out.append(_ev("DIS", t, frm, fl, "Flight-specific consignment withdrawn from the booking"))
+        elif kind == "BOOKING_REINSTATED":
+            out.append(_ev("BKD", t, to, fl, "Restored to the booking"))
+        elif kind == "ORDER_WITHDRAWN":
+            out.append(_ev("DIS", t, frm, None, "Forwarder transferred the freight to another carrier"))
         elif kind == "FLIGHT_ARRIVAL":
             mins = (block_min or {}).get(m["pirep_id"])
             if frm:
@@ -106,8 +112,11 @@ def lookup(con, awb):
     except (TypeError, ValueError):
         data = {}
     codes = [str(c) for c in (data.get("shc") or []) if c]
+    status_text = STATUS_TEXT.get(s["status"], s["status"].replace("_", " ").title())
+    if s["status"] == "WITHDRAWN" and any(m["event_type"] == "BOOKING_CANCELLED" for m in moves):
+        status_text = "Withdrawn from a flight booking"
     return {"awb": s["awb"], "origin": s["origin"], "destination": s["destination"], "station": s["current_station"],
-            "status": s["status"], "status_text": STATUS_TEXT.get(s["status"], s["status"].replace("_", " ").title()),
+            "status": s["status"], "status_text": status_text,
             "goods": s["commodity"], "pieces": s["pieces"], "weight_lbs": round(s["gross_weight_lbs"] or 0),
             "weight_kg": round((s["gross_weight_lbs"] or 0) * 0.45359237),
             "priority": s["priority"], "handling": codes[:8], "deadline": data.get("deadline"),

@@ -80,16 +80,33 @@ def review(va, report_id, body):
 def complete(con, r):
     """Staff ticked "deliver the cargo and move the aircraft": what the flight would have done had ACARS been running."""
     import cargo_network
+    r = dict(r)
     pilot, dep, arr, now = r['pilot_id'], r['dep'], r['arr'], time.time()
     out = {'cargo': 0, 'booking_closed': False, 'aircraft_moved': False, 'pilot_moved': False}
     row = con.execute('SELECT data FROM bookings WHERE pilot_id=?', (pilot,)).fetchone()
     booking = json.loads(row['data']) if row else None
     m = (booking or {}).get('mission') or {}
+    manual = (json.loads(r.get('detail') or '{}').get('manual') or {})
+    matching_at = manual.get('booking_at')
+    if r.get('booking_key') is not None and (not booking or str(booking.get('requested_at')) != r['booking_key']):
+        return out
+    if matching_at is not None and (not booking or booking.get('requested_at') != matching_at):
+        return out
     matches = (booking and (m.get('origin') or {}).get('icao') == dep and (m.get('destination') or {}).get('icao') == arr
                and booking.get('flight_number') == r['flight_number'] and booking.get('aircraft') == r['aircraft']
                and booking.get('airframe') in (None, r['registration'])
                and (booking.get('requested_at') or 0) <= r['filed_at'])
     if matches:
+        if matching_at is None and r.get('booking_key') is None:
+            # Legacy manual requests had no booking identity. Only complete a held commitment if
+            # its own saved snapshot is the sole matching booking known before the report.
+            history = con.execute("""SELECT booking_key FROM manual_pirep_booking_snapshots
+                WHERE pilot_id=? AND flight=? AND dep=? AND arr=? AND aircraft=? AND (tail IS NULL OR tail='' OR tail=?)
+                AND booked_at<=? LIMIT 2""",
+                                  (pilot, r['flight_number'], dep, arr, r['aircraft'], r['registration'],
+                                   r['filed_at'])).fetchall()
+            if len(history) != 1 or history[0]['booking_key'] != str(booking['requested_at']):
+                return out
         filed = con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=? AND id!=?",
                             (pilot, str(booking.get('requested_at') or ''), r['id'])).fetchone()
         if filed:
@@ -98,7 +115,7 @@ def complete(con, r):
         if (booking.get('dispatch') or {}).get('shipments'):
             cargo_network.record_flight(con, booking, {'arr': arr, 'status': 'Delivered', 'flight_number': r['flight_number']}, r['id'], pilot)
             out['cargo'] = con.execute("SELECT COUNT(*) FROM cargo_movements WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'", (r['id'],)).fetchone()[0]
-        con.execute('DELETE FROM bookings WHERE pilot_id=?', (pilot,))
+        con.execute('DELETE FROM bookings WHERE pilot_id=? AND requested_at=?', (pilot, booking['requested_at']))
         out['booking_closed'] = True
     elif booking:
         return out
@@ -239,6 +256,11 @@ def register(app, va):
                     AND h.booked_at<=? AND c.dep BETWEEN ? AND ? LIMIT 1""",
                     (pid,*match,start,start-dated.MAX_DEPARTURE_HOURS*3600,start+dated.MAX_BOOKING_HOURS*3600)).fetchone():
                     return jsonify(error="This matches a cancelled dated booking. Ask Staff to review the flight evidence."),409
+            if (booking.get("requested_at") is not None and booking.get("airframe") in (None, tail)
+                    and match[:4] == (booking.get("flight_number"), (mission.get("origin") or {}).get("icao"),
+                                      (mission.get("destination") or {}).get("icao"), booking.get("aircraft"))):
+                detail["manual"]["booking_at"] = booking["requested_at"]
+                data["detail"] = json.dumps(detail)
             keys=list(data);cur=con.execute('INSERT INTO pireps ('+','.join(keys)+') VALUES ('+','.join('?' for _ in keys)+')',list(data.values()));rid=cur.lastrowid
             if image: con.execute('INSERT INTO manual_pirep_evidence VALUES (?,?,?)',(rid,mime,image))
         return jsonify(ok=True,id=rid),201

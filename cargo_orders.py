@@ -150,7 +150,8 @@ CARRIERS = ("Cargolux", "Atlas Air", "Kalitta Air", "Nippon Cargo Airlines", "Si
 def _forfeit(service, chg_kg, gross_lbs):
     """What PAC leaves on the table when a waiting shipment rolls to another carrier: the freight charge it
     would have earned, from the chargeable weight and the per-kg rate for that service (shipments.RATE)."""
-    lo, hi, _cls = shipments.RATE.get((service or "").upper(), shipments.DEFAULT_RATE)
+    name = service.upper() if isinstance(service, str) else ""
+    lo, hi, _cls = shipments.RATE.get(name, shipments.DEFAULT_RATE)
     kg = chg_kg or (gross_lbs or 0) / 2.20462
     return round(max(0.0, kg) * (lo + hi) / 2)
 
@@ -170,35 +171,103 @@ def _roll_news(con, n, lost, now):
         print("roll news:", e)
 
 
-def withdraw_stale(con, now):
-    """Orders nobody took within a day of their deadline are rolled to another carrier. The box still gets
-    delivered, just not by PAC: the real cost is the revenue PAC could have flown but didn't (lost opportunity,
-    reported for the record) and the hit to the shipper's account standing, which makes it tender less freight to
-    PAC afterwards (accounts.py). No cash leaves the treasury, the way it works for real: you lose the business,
-    not a penalty cheque. Pilots are never penalized."""
-    gone, lost = 0, 0
-    for row in con.execute("""SELECT id, current_station, chargeable_weight_kg, gross_weight_lbs, priority, data
-            FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%'
-            AND status='AT_STATION' AND reserved_booking_key IS NULL AND current_station=origin""").fetchall():
-        try:
-            data = json.loads(row["data"]) if row["data"] else {}
-        except (TypeError, ValueError):
-            data = {}
-        deadline = data.get("deadline") or 0
-        if not (deadline and now > deadline + 86400):
+ROLLOVER_GRACE_S = 86400
+INTERMEDIATE_BATCH = 12
+_INTERMEDIATE_SERVICES = {"GENERAL", "EXPRESS", "PRIORITY"}
+_INTERMEDIATE_SHC = {"GEN", "EAP", "EAW", "XPS"}
+
+
+def rollover_candidates(con, now, *, intermediate_only=False):
+    """Yield qualifying orders with current, separately protected intermediate custody."""
+    clause = "AND s.current_station!=s.origin" if intermediate_only else ""
+    rows = con.execute("""SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
+            s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,
+            (SELECT m.details FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_RECEIVED'
+                ORDER BY m.event_time,m.id LIMIT 1) AS receipt
+        FROM cargo_shipments s WHERE s.booking_key LIKE 'ORDER:%'
+        AND s.status='AT_STATION' AND s.reserved_booking_key IS NULL """ + clause)
+    manifests = None
+    bridge_table = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone())
+    pireps = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pireps'").fetchone())
+    for row in rows:
+        data = cargo_network.shipment_data(row["data"])
+        receipt_due = cargo_network.shipment_data(row["receipt"]).get("deadline")
+        deadline = receipt_due if cargo_network.valid_deadline(receipt_due) else data.get("deadline")
+        if not (cargo_network.valid_deadline(deadline) and now > deadline + ROLLOVER_GRACE_S):
             continue
-        service = data.get("service") or row["priority"]
-        revenue = _forfeit(service, row["chargeable_weight_kg"], row["gross_weight_lbs"])
-        carrier = random.Random(f"roll|{row['id']}").choice(CARRIERS)
+        if (data.get("interline") or data.get("recovery") or data.get("contract")
+                or (bridge_table and con.execute("SELECT 1 FROM bridge_inbound WHERE shipment_id=? LIMIT 1",
+                                                  (row["id"],)).fetchone())):
+            continue
+        if manifests is None:
+            manifests = cargo_network.current_manifest_refs(con)
+        if row["id"] in manifests[0] or row["awb"] in manifests[1]:
+            continue
+        if row["current_station"] == row["origin"]:
+            yield row, data, deadline, "origin"
+            continue
+        service, shc = data.get("service") or row["priority"], data.get("shc") or []
+        if (not all(cargo_network.station_code(row[k]) for k in ("current_station", "origin", "destination"))
+                or row["current_station"] == row["destination"]
+                or row["gross_weight_lbs"] <= 0 or row["pieces"] <= 0
+                or (row["claimed_by"] and (row["claimed_until"] or 0) >= now)
+                or not isinstance(service, str) or service not in _INTERMEDIATE_SERVICES
+                or not isinstance(shc, list) or any(not isinstance(c, str) or c not in _INTERMEDIATE_SHC for c in shc)):
+            continue
+        movement = con.execute("""SELECT event_type,status,to_station,pirep_id,details FROM cargo_movements
+            WHERE shipment_id=? AND event_type IN
+            ('FLIGHT_ARRIVAL','FLIGHT_REJECTED','FLIGHT_REINSTATED','FLIGHT_NOT_CREDITED')
+            ORDER BY event_time DESC,id DESC LIMIT 1""", (row["id"],)).fetchone()
+        if not (movement and movement["event_type"] == "FLIGHT_ARRIVAL"
+                and movement["status"] == "AT_STATION" and movement["to_station"] == row["current_station"]
+                and cargo_network.shipment_data(movement["details"]).get("native_intermediate_arrival") is True):
+            yield row, data, deadline, "historical_intermediate"
+            continue
+        accepted = pireps and con.execute("""SELECT 1 FROM pireps WHERE id=? AND review_status='Accepted'
+                                              AND COALESCE(demo,0)=0""", (movement["pirep_id"],)).fetchone()
+        yield row, data, deadline, "intermediate" if accepted else "unconfirmed_intermediate"
+
+
+def intermediate_rollover_report(con, now):
+    out = {name: {"shipments": 0, "weight_lbs": 0} for name in
+           ("historical_intermediate", "unconfirmed_intermediate", "intermediate")}
+    for row, _, _, disposition in rollover_candidates(con, now, intermediate_only=True):
+        out[disposition]["shipments"] += 1
+        out[disposition]["weight_lbs"] += row["gross_weight_lbs"]
+    return out
+
+
+def withdraw_stale(con, now, *, intermediate_enabled=True):
+    """Use the original promise and grace. New intermediate custody requires an accepted arrival."""
+    gone, lost, onward = 0, 0, 0
+    for row, data, deadline, disposition in rollover_candidates(con, now):
+        if disposition == "intermediate":
+            if not intermediate_enabled or onward >= INTERMEDIATE_BATCH:
+                continue
+        elif disposition != "origin":
+            continue
+        sid = row["id"]
+        event_key = f"withdrawn:{sid}"
+        moved = con.execute("""UPDATE cargo_shipments SET status='WITHDRAWN', updated_at=? WHERE id=?
+            AND status='AT_STATION' AND reserved_booking_key IS NULL AND current_station=?
+            AND NOT EXISTS (SELECT 1 FROM cargo_movements WHERE event_key=?)""",
+                            (now, sid, row["current_station"], event_key)).rowcount
+        if not moved:
+            continue
+        revenue = _forfeit(data.get("service") or row["priority"], row["chargeable_weight_kg"], row["gross_weight_lbs"])
+        carrier = random.Random(f"roll|{sid}").choice(CARRIERS)
         forwarder = data.get("agent") or data.get("forwarder") or "the forwarder"
-        con.execute("UPDATE cargo_shipments SET status='WITHDRAWN', updated_at=? WHERE id=?", (now, row["id"]))
-        con.execute("""INSERT OR IGNORE INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
+        reason = ("Missed its delivery deadline while waiting for onward carriage." if disposition == "intermediate"
+                  else "Not picked up before its deadline.")
+        con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
             pilot_id, status, details) VALUES (?,?,?,?,?,?,?,?,?)""",
-            (row["id"], f"withdrawn:{row['id']}", "ORDER_WITHDRAWN", now, row["current_station"], None, ORDER_PILOT, "WITHDRAWN",
-             json.dumps({"reason": f"Not picked up before its deadline; {forwarder} rolled it to {carrier}.",
-                         "carrier": carrier, "lost_revenue": revenue})))
+            (sid, event_key, "ORDER_WITHDRAWN", now, row["current_station"], None, ORDER_PILOT, "WITHDRAWN",
+             json.dumps({"reason": f"{reason} {forwarder} rolled it to {carrier}.", "carrier": carrier,
+                         "lost_revenue": revenue, "deadline": deadline, "remaining_lbs": row["gross_weight_lbs"],
+                         "pieces": row["pieces"], "previous_status": "AT_STATION", "disposition": disposition})))
         gone += 1
         lost += revenue
+        onward += disposition == "intermediate"
     if gone:
         _roll_news(con, gone, lost, now)
     return gone
@@ -216,7 +285,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False):
     if not force and last and now - last[0] < TICK_S:
         return out
     con.execute("INSERT INTO cargo_orders_state (id, last) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last=excluded.last", (now,))
-    out["withdrawn"] = withdraw_stale(con, now)
+    out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=st.get("cargo_intermediate_rollover_enabled", True) is True)
     routes = list(routes)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")

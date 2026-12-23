@@ -116,7 +116,15 @@ with A.app.test_request_context():
 A.hoppie_auto_send = real_auto
 check("resuming a started flight doesn't issue an identical new loadsheet edition", rs.status_code == 200 and ed and not sent, (rs.status_code, rs.json, ed, sent))
 
-booking2 = dict(A.load_booking(pid), requested_at=time.time() + 5)
+booking2 = {"mission": route, "aircraft": "B738F", "flight_number": route["id"], "requested_at": time.time() + 5}
+booking2["dispatch"] = A.build_dispatch_with_transfers(booking2, [])
+try:
+    A.save_booking(booking2, pid, notify=False)
+    check("an active booking cannot be replaced", False)
+except A.BookingConflict:
+    check("an active booking cannot be replaced", A.app.test_client().get(path).status_code == 200)
+check("tracking can be explicitly closed before replacing the booking",
+      c.post("/api/acars/app/abort", json={"requested_at": bk["requested_at"]}).status_code == 200)
 A.save_booking(booking2, pid, notify=False)
 check("a new booking makes the old link expire", A.app.test_client().get(path).status_code == 404)
 

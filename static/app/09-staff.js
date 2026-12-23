@@ -535,7 +535,11 @@ async function staffCargoStock() {
   const P = d.policy;
   const when = d.last_stocked ? new Date(d.last_stocked * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "not yet";
   body.innerHTML = `<div class="notice" style="margin:0 0 12px;${P.enabled ? "" : "border-color:var(--line)"}"><label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" id="stockOn" ${P.enabled ? "checked" : ""}> Customer orders ${P.enabled ? "on" : "off"}</label>
-    <p style="margin:6px 0 0;font-size:14px">${P.enabled ? "PAC's hubs and busiest stations keep real-company freight waiting for pilots, topped up at most every 30 minutes. Orders nobody flies go to another carrier a day after their deadline." : "Off: no new orders are created. Orders already waiting stay until they're flown or their deadline passes."}</p></div>
+    <p style="margin:6px 0 0;font-size:14px">${P.enabled ? "PAC's hubs and busiest stations keep real-company freight waiting for pilots, topped up at most every 30 minutes. Orders nobody flies go to another carrier a day after their deadline." : "Off: scheduled stocking and competing-carrier processing are paused. Freight can still be booked."}</p></div>
+    <div class="notice" style="margin-bottom:12px">
+      <label><input type="checkbox" id="stockOnward" ${d.intermediate_rollover_enabled ? "checked" : ""}> Allow competing-carrier transfers after a verified onward arrival</label>
+      <p class="muted">${fmt(d.intermediate_rollover?.historical_intermediate?.shipments || 0)} overdue intermediate AWBs protected by the historical boundary · ${fmt(d.intermediate_rollover?.unconfirmed_intermediate?.shipments || 0)} awaiting accepted flight evidence · ${fmt(d.intermediate_rollover?.intermediate?.shipments || 0)} eligible under the onward rule.</p>
+    </div>
     <form id="stockForm" class="row" style="gap:14px;align-items:flex-end;margin-bottom:10px">
       <label>Shipments waiting at each hub<br><input name="hub" type="number" min="0" max="40" value="${P.hub_target}" style="width:90px"></label>
       <label>At each other station<br><input name="station" type="number" min="0" max="20" value="${P.station_target}" style="width:90px"></label>
@@ -548,6 +552,10 @@ async function staffCargoStock() {
     </tbody></table></div>`;
   $("#stockOn").onchange = async e => {
     try { await api("/api/settings", { method: "POST", body: { cargo_orders_enabled: e.target.checked } }); toast(e.target.checked ? "Customer orders on." : "Customer orders off."); staffCargoStock(); }
+    catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
+  };
+  $("#stockOnward").onchange = async e => {
+    try { await api("/api/settings", {method: "POST", body: {cargo_intermediate_rollover_enabled: e.target.checked}}); staffCargoStock(); }
     catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
   };
   $("#stockForm").onsubmit = async e => {

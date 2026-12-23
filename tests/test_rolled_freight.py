@@ -10,16 +10,12 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cargo_orders
+import cargo_network
 import accounts
 
 con = sqlite3.connect(":memory:")
 con.row_factory = sqlite3.Row
-con.execute("""CREATE TABLE cargo_shipments (id TEXT, awb TEXT, booking_key TEXT, source_awb TEXT, origin TEXT, destination TEXT,
-    current_station TEXT, status TEXT, shipper TEXT, consignee TEXT, commodity TEXT, pieces INT, gross_weight_lbs REAL,
-    chargeable_weight_kg REAL, priority TEXT, handling TEXT, security_status TEXT, reserved_booking_key TEXT,
-    reserved_previous_status TEXT, data TEXT, created_at REAL, updated_at REAL)""")
-con.execute("""CREATE TABLE cargo_movements (shipment_id TEXT, event_key TEXT UNIQUE, event_type TEXT, event_time REAL,
-    from_station TEXT, to_station TEXT, pilot_id TEXT, flight_number TEXT, status TEXT, details TEXT)""")
+cargo_network.migrate(con)
 con.execute("CREATE TABLE news (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, kind TEXT, title TEXT, body TEXT, important INT, expires REAL, author TEXT)")
 
 now = time.time()
@@ -31,11 +27,10 @@ def check(name, ok, got=None):
 
 def add_order(sid, service, chg_kg, deadline, shipper="Globe Pharma Ltd"):
     data = {"deadline": deadline, "service": service, "agent": "Kuehne+Nagel"}
-    con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, origin, destination, current_station, status,
-        shipper, gross_weight_lbs, chargeable_weight_kg, priority, reserved_booking_key, data, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (sid, "123-"+sid, f"ORDER:{sid}", "VHHH", "ELLX", "VHHH", "AT_STATION", shipper, chg_kg*2.20462, chg_kg, service, None,
-         json.dumps(data), now, now))
+    con.execute("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,current_station,status,
+        shipper,consignee,commodity,pieces,gross_weight_lbs,chargeable_weight_kg,priority,handling,data,created_at,updated_at)
+        VALUES (?,?,?,?,'VHHH','ELLX','VHHH','AT_STATION',?,'Fixture consignee','Freight',1,?,?,?,'[]',?,?,?)""",
+        (sid, "123-"+sid, f"ORDER:{sid}", sid, shipper, chg_kg*2.20462, chg_kg, service, json.dumps(data), now, now))
 
 add_order("fresh", "EXPRESS", 1000, now + 10 * 3600)
 add_order("stale", "EXPRESS", 2000, now - 2 * 86400)
