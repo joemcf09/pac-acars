@@ -578,10 +578,12 @@ def offload(d, unit_ids):
     drop = [p for p in positions if unit_key(p) in want and not p.get("transfer") and not _is_transfer(d, p)]
     if not drop or len(drop) >= len(positions):
         d.pop("offloaded", None)
+        d.pop("offloaded_cargo", None)
         return d
     gone = {p["pos"] for p in drop}
     keep = [p for p in positions if p["pos"] not in gone]
     d["positions"] = keep
+    offloaded_dg = {(g.get("pos"), g.get("awb")): g for g in d.get("dg") or [] if g.get("pos") in gone}
     d["dg"] = [g for g in d.get("dg") or [] if g.get("pos") not in gone]
     if d.get("onward"):
         last = keep[-1]
@@ -589,18 +591,24 @@ def offload(d, unit_ids):
             if it.get("pos") in gone:
                 it["pos"], it["awb"] = last["pos"], last["awb"]
     removed = {p["pos"]: p for p in drop}
-    ships = []
+    ships, offloaded_cargo = [], []
     for sh in d.get("shipments") or []:
         lost = [removed[u] for u in sh.get("units") or [] if u in removed]
         if lost:
+            weight = sum(int(x["weight_lbs"]) for x in lost)
+            pieces = sum(int(x["pieces"]) for x in lost)
+            units = [{**p, "dg_entry": offloaded_dg.get((p["pos"], p.get("awb")))} for p in lost]
+            offloaded_cargo.append(dict(sh, unit_details=units, cargo_source_awb=sh.get("cargo_source_awb") or sh["awb"],
+                                       units=[p["pos"] for p in units], weight_lbs=weight, pieces=pieces))
             sh["units"] = [u for u in sh["units"] if u not in removed]
-            sh["weight_lbs"] = int(sh.get("weight_lbs") or 0) - sum(int(x["weight_lbs"]) for x in lost)
-            sh["pieces"] = int(sh.get("pieces") or 0) - sum(int(x["pieces"]) for x in lost)
+            sh["weight_lbs"] = int(sh.get("weight_lbs") or 0) - weight
+            sh["pieces"] = int(sh.get("pieces") or 0) - pieces
         if sh.get("units"):
             ships.append(sh)
     for i, sh in enumerate(ships):
         sh["no"] = i + 1
     d["shipments"] = ships
+    d["offloaded_cargo"] = offloaded_cargo
     d["offloaded"] = [{"key": unit_key(p), "unit": p["unit"], "pos": p["pos"], "awb": p.get("awb"), "contents": p.get("contents"),
                        "weight_lbs": int(p["weight_lbs"]), "pieces": int(p["pieces"])} for p in drop]
     lbs = sum(x["weight_lbs"] for x in d["offloaded"])

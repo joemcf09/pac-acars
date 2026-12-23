@@ -547,12 +547,16 @@ async function loadCargo() {
   } catch (e) { if (active()) $("#cargoResults").textContent = e.message; return; }
   if (S.cargoSearch) search.value = S.cargoSearch;
   const c = overview.counts;
-  const views = [["waiting", "Waiting for onward flight", c.waiting, c.overdue ? `${c.overdue} over ${overview.overdue_hours} h` : "at PAC stations"],
-    ["transit", "On a booked flight", c.transit, "in the air or about to be"], ["delivered", "Delivered", c.delivered, "last 7 days"],
+  const views = [["waiting", "Waiting for onward flight", c.waiting, c.dwell_over_72h ? `${fmt(c.dwell_over_72h)} at station over ${overview.overdue_hours} h` : "at PAC stations"],
+    ["transit", "On a booked flight", c.transit, c.active_airborne ? `${fmt(c.active_airborne)} observed airborne` : "includes reserved cargo"], ["delivered", "Delivered", c.delivered, "last 7 days"],
+    ...(c.external_dispositions ? [["external", "External dispositions", c.external_dispositions, "competing carrier or partner return"]] : []),
     ...(c.exceptions ? [["exceptions", "Exceptions", c.exceptions, "need a look"]] : [])];
-  const drawStrip = () => { $("#cgoStrip").innerHTML = views.map(([k, l, n, sub]) => `<button type="button" role="tab" data-cgo-view="${k}" aria-selected="${S.cargoView === k}" class="${k === "waiting" && c.overdue ? "warn" : ""}"><small>${l}</small><b>${fmt(n)}</b><span>${esc(sub)}</span></button>`).join(""); };
+  const drawStrip = () => { $("#cgoStrip").innerHTML = views.map(([k, l, n, sub]) => `<button type="button" role="tab" data-cgo-view="${k}" aria-selected="${S.cargoView === k}" class="${k === "waiting" && (c.dwell_over_72h || c.deadline_overdue) ? "warn" : ""}"><small>${l}</small><b>${fmt(n)}</b><span>${esc(sub)}</span></button>`).join(""); };
   drawStrip();
-  const ago = h => h < 1 ? "under an hour" : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`;
+  const dueSummary = document.createElement("p");
+  dueSummary.className = "muted";
+  dueSummary.textContent = `${fmt(c.deadline_overdue || 0)} past customer deadline · ${fmt(c.missing_deadline || 0)} without a recorded deadline · ${fmt(c.unknown_dwell || 0)} without station-entry evidence`;
+  $("#cgoStrip").after(dueSummary);
   const sheds = overview.sheds || [];
   $("#cgoSheds").innerHTML = sheds.length ? `<h2>Warehouses</h2>${sheds.some(x => x.pct >= 85) ? `<p class="notice" style="margin:0 0 10px">${sheds.filter(x => x.pct >= 85).map(x => `<b>${esc(x.station)} shed ${x.pct}% full</b>`).join(", ")}: no new customer orders there until freight flies out. Every shipment you carry from there helps.</p>` : ""}
     <div class="shed-grid">${sheds.map(x => `<div class="shed shed-${esc(x.level.toLowerCase())}"><div class="shed-top"><b class="mono">${esc(x.station)}</b><span>${esc(x.level)}</span></div>
@@ -609,10 +613,10 @@ async function loadCargo() {
   if ((overview.coming || []).length) $("#cgoSeasons").insertAdjacentHTML("beforeend", `<h2>Coming up on the cargo calendar</h2><div class="cgo-coming">${overview.coming.map(x => `<article>
       <div class="kicker">From ${esc(new Date(x.starts + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric" }))}</div><h3>${esc(x.name)}</h3><p>${esc(x.blurb)}</p></article>`).join("")}</div>`);
   $("#cgoWaiting").innerHTML = overview.waiting.length ? `<h2>Freight waiting</h2><p class="muted">Cargo sitting at a station for its next leg. Fly it there and it's yours to deliver.</p>
-    <div class="cgo-wait-grid">${overview.waiting.slice(0, 12).map(w => `<article class="cgo-wait ${w.overdue ? "overdue" : ""}">
+    <div class="cgo-wait-grid">${overview.waiting.slice(0, 12).map(w => `<article class="cgo-wait ${w.deadline_overdue ? "overdue" : ""}">
       <div class="cgo-wait-route"><b>${esc(w.station)}</b><span aria-hidden="true">→</span><b>${esc(w.destination)}</b></div>
       <p>${fmt(w.shipments)} shipment${w.shipments === 1 ? "" : "s"} · ${fmt(w.weight_lbs)} lb</p>
-      <p class="muted">${w.due ? `Due ${cargoInventoryDate(w.due)}` : `Waiting ${ago(w.waiting_h)}`}${w.overdue ? " · <b>overdue</b>" : ""}</p>
+      <p class="muted">${w.customer_deadline ? `Earliest due ${cargoInventoryDate(w.customer_deadline)}` : "No recorded deadline"}${w.deadline_overdue ? ` · <b>${fmt(w.deadline_overdue)} past deadline</b>` : ""}${w.dwell_over_72h ? ` · ${fmt(w.dwell_over_72h)} over 72 h at station` : ""}</p>
       ${(w.fly_to || []).length ? `<button type="button" class="btn small" data-cgo-fly="${esc(w.station)}|${esc(w.destination)}|${esc(w.fly_to.join(","))}">Find a flight →</button>${w.direct_route ? "" : `<small class="muted" style="display:block;margin-top:4px">Fly to ${esc(w.fly_to.slice(0, 3).join(", "))}${w.fly_to.length > 3 ? "…" : ""}</small>`}` : `<span class="muted cgo-nodirect">No PAC flight reaches ${esc(w.destination)} from ${esc(w.station)} yet</span>`}
       <button type="button" class="linkish" data-cgo-show="${esc(w.station)}|${esc(w.destination)}">See the shipments</button></article>`).join("")}</div>` : "";
   document.querySelectorAll("#cgoWaiting [data-cgo-fly], #cgoSeasons [data-cgo-fly]").forEach(b => b.onclick = () => {
@@ -625,7 +629,7 @@ async function loadCargo() {
     const [from, to] = b.dataset.cgoShow.split("|"); S.cargoView = "waiting"; station.value = from; dest = to; drawStrip(); refresh(); cargoTab("shipments");
   });
   let requestNo = 0, searchTimer;
-  const statusWord = { AT_STATION: "Waiting", HELD_AT_STATION: "Held (diversion)", BOOKED: "On a booked flight", DELIVERED: "Delivered", DELIVERED_LATE: "Delivered late", EXCEPTION: "Exception" };
+  const statusWord = { AT_STATION: "Waiting", HELD_AT_STATION: "Held (diversion)", BOOKED: "On a booked flight", WITHDRAWN: "Withdrawn", DELIVERED: "Delivered", DELIVERED_LATE: "Delivered late", EXCEPTION: "Exception" };
   const refresh = async () => {
     if (!active()) return;
     const request = ++requestNo;
@@ -637,7 +641,7 @@ async function loadCargo() {
       const result = await api(`/api/cargo/shipments?${params}`);
       if (request !== requestNo || !active()) return;
       const shown = result.shipments || [];
-      $("#cargoResults").innerHTML = (result.total ? `${fmt(result.total)} shipment${result.total === 1 ? "" : "s"}${result.total > result.limit ? ` (showing the first ${result.limit})` : ""}` : "No shipments here right now.")
+      $("#cargoResults").innerHTML = (result.total ? `${fmt(result.total)} shipment${result.total === 1 ? "" : "s"}${result.total_weight_lbs != null ? ` · ${fmt(result.total_weight_lbs)} lb total` : ""}${(result.truncated ?? (result.total > result.limit)) ? ` (showing the first ${result.limit})` : ""}` : "No shipments here right now.")
         + (dest ? ` going to <b>${esc(dest)}</b> · <button type="button" class="linkish" id="cgoClearDest">show all destinations</button>` : "");
       $("#cgoClearDest")?.addEventListener("click", () => { dest = ""; refresh(); });
       $("#cargoList").innerHTML = shown.map(x => {
@@ -701,10 +705,14 @@ const CARGO_EVENT = {
   BOOKED: e => `Booked on ${e.flight_number || "a PAC flight"}`,
   TRANSFER_BOOKED: e => `Booked for its next leg on ${e.flight_number || "a PAC flight"}`,
   TRANSFER_CANCELLED: e => `Booking cancelled, waiting at ${e.to_station || "the station"} again`,
+  BOOKING_CANCELLED: () => "Flight-specific cargo closed after cancellation or amendment",
+  BOOKING_REINSTATED: () => "Restored to the booking",
   FLIGHT_ARRIVAL: e => (e.details?.care ? (x => x + ` · ${e.details.care.label}`) : (x => x))(e.details?.trucked_from ? `Arrived ${e.to_station}, then by truck to ${e.details.final_destination}: delivered${e.status === "DELIVERED_LATE" ? " late" : ""}` : ({ DELIVERED: `Arrived ${e.to_station}, delivered`, DELIVERED_LATE: `Arrived ${e.to_station}, delivered late`, AT_STATION: `Arrived ${e.to_station}, waiting for its next leg`,
     HELD_AT_STATION: `Diverted to ${e.to_station}, held there`, EXCEPTION: `Arrived ${e.to_station}: exception` }[e.status] || `Arrived ${e.to_station}`)),
   ORDER_RECEIVED: e => `Order received at ${e.to_station}${e.details?.truck_from ? ` (flies to ${e.details.truck_from}, then by truck)` : ""}${e.details?.deadline ? `, due by ${cargoInventoryDate(e.details.deadline)}` : ""}`,
-  ORDER_WITHDRAWN: e => `Not picked up in time: moved to another carrier`,
+  ORDER_WITHDRAWN: e => e.details?.disposition === "intermediate"
+    ? `Moved to another carrier from ${e.from_station || "the intermediate station"} after the deadline`
+    : "Moved to another carrier after the pickup deadline",
   CLAIMED: e => `Held for ${e.pilot_name || e.pilot_id || "a pilot"}'s next flight (24 hours)`,
   TRANSFER_RELEASED: e => `Back on the shelf at ${esc(e.from_station || "")}: the flight it was booked on sat unflown for three days`,
   FLIGHT_REJECTED: e => `Flight rejected, back at ${e.to_station}`,

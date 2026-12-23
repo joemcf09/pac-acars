@@ -25,9 +25,11 @@ def tier(score):
 def compute(con, now=None):
     """{shipper name: {...}} for shippers with at least one finished shipment in the window."""
     now = now or time.time()
-    rows = con.execute("""SELECT shipper, status, COUNT(*) n, MAX(updated_at) last FROM cargo_shipments
-        WHERE status IN ('DELIVERED','DELIVERED_LATE','EXCEPTION','WITHDRAWN') AND updated_at>=? AND COALESCE(shipper,'')!=''
-        GROUP BY shipper, status""", (now - WINDOW_S,)).fetchall()
+    rows = con.execute("""SELECT s.shipper, s.status, COUNT(*) n, MAX(s.updated_at) last FROM cargo_shipments s
+        WHERE s.status IN ('DELIVERED','DELIVERED_LATE','EXCEPTION','WITHDRAWN') AND s.updated_at>=? AND COALESCE(s.shipper,'')!=''
+        AND (s.status!='WITHDRAWN' OR NOT EXISTS (SELECT 1 FROM cargo_movements m
+            WHERE m.shipment_id=s.id AND m.event_type='BOOKING_CANCELLED'))
+        GROUP BY s.shipper, s.status""", (now - WINDOW_S,)).fetchall()
     out = {}
     for r in rows:
         a = out.setdefault(r["shipper"], {"shipper": r["shipper"], "on_time": 0, "late": 0, "failed": 0, "rolled": 0, "last": 0})

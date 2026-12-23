@@ -1,9 +1,16 @@
 """Persistent records for the shipment documents generated for each booked flight."""
 from __future__ import annotations
 
+from copy import deepcopy
 import json
+import logging
+import re
 import time
 import uuid
+
+
+LOG = logging.getLogger(__name__)
+WAITING_STATES = ("AT_STATION", "HELD_AT_STATION")
 
 
 def migrate(con):
@@ -58,6 +65,11 @@ def migrate(con):
         con.execute("ALTER TABLE cargo_shipments ADD COLUMN claimed_by TEXT")
     if "claimed_until" not in columns:
         con.execute("ALTER TABLE cargo_shipments ADD COLUMN claimed_until REAL")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_reservation ON cargo_shipments(reserved_booking_key, status)
+        WHERE reserved_booking_key IS NOT NULL""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_booked_origin ON cargo_shipments(booking_key)
+        WHERE status='BOOKED' AND reserved_booking_key IS NULL""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_status_updated ON cargo_shipments(status, updated_at)")
     # HUM is the IATA code for human remains. PAC once used it for humanitarian aid: take it off stored relief freight.
     for row in con.execute("SELECT id, handling FROM cargo_shipments WHERE handling LIKE '%\"HUM\"%'").fetchall():
         codes = [c for c in json.loads(row["handling"] or "[]") if c != "HUM"] or ["GEN"]
@@ -224,16 +236,74 @@ def _rewrite_awbs(value, replacements):
     return value
 
 
-def register_booking(con, booking, pilot_id):
+def booking_cargo_key(booking, pilot_id):
+    requested_at = booking.get("requested_at")
+    return f"{pilot_id}:{requested_at}" if requested_at is not None else None
+
+
+def station_code(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Z0-9]{3,4}", value))
+
+
+def shipment_data(raw):
+    try:
+        data = json.loads(raw or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def current_manifest_refs(con, *, other_than=None):
+    """IDs and AWBs in currently held manifests, including older AWB-only manifests."""
+    ids, awbs = set(), set()
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bookings'").fetchone():
+        return ids, awbs
+    for pid, raw in con.execute("SELECT pilot_id,data FROM bookings"):
+        if pid == other_than:
+            continue
+        bid = shipment_data(raw)
+        released = set(x for x in bid.get("cargo_released_ids") or () if isinstance(x, str))
+        dispatch = bid.get("dispatch")
+        if not isinstance(dispatch, dict):
+            continue
+        for item in dispatch.get("shipments") or ():
+            if not isinstance(item, dict):
+                continue
+            sid, awb = item.get("shipment_id"), item.get("awb")
+            if isinstance(sid, str) and sid in released:
+                continue
+            if isinstance(sid, str):
+                ids.add(sid)
+            if isinstance(awb, str):
+                awbs.add(awb)
+    return ids, awbs
+
+
+def valid_deadline(value):
+    return type(value) in (int, float) and 0 < value < 253402300800
+
+
+def customer_deadline(con, sid, native_order, data):
+    if native_order:
+        first = con.execute("""SELECT details FROM cargo_movements WHERE shipment_id=? AND event_type='ORDER_RECEIVED'
+                             ORDER BY event_time,id LIMIT 1""", (sid,)).fetchone()
+        if first:
+            deadline = shipment_data(first[0]).get("deadline")
+            if valid_deadline(deadline):
+                return deadline
+    deadline = data.get("deadline")
+    return deadline if valid_deadline(deadline) else None
+
+
+def register_booking(con, booking, pilot_id, *, amend=False):
     dispatch = booking.get("dispatch") or {}
     listed = dispatch.get("shipments") or []
     if not listed:
         return []
 
-    requested_at = booking.get("requested_at")
-    if requested_at is None:
+    booking_key = booking_cargo_key(booking, pilot_id)
+    if booking_key is None:
         raise ValueError("A booked cargo flight must have a booking timestamp.")
-    booking_key = f"{pilot_id}:{requested_at}"
     origin = (dispatch.get("origin") or {}).get("icao") or (booking.get("mission", {}).get("origin") or {}).get("icao") or ""
     destination = (dispatch.get("destination") or {}).get("icao") or (booking.get("mission", {}).get("destination") or {}).get("icao") or ""
     now = time.time()
@@ -243,8 +313,10 @@ def register_booking(con, booking, pilot_id):
     listed_transfer_ids = {shipment.get("shipment_id") for shipment in listed if shipment.get("transfer")}
     if selected_ids != listed_transfer_ids:
         raise ValueError("The selected transfer cargo does not match the dispatch manifest.")
+    other_manifest = None
     registered = []
     completed_transfers = set()
+    promises = {}
     replacements = {}
     source_awbs = set()
     reserved_awbs = set()
@@ -263,11 +335,13 @@ def register_booking(con, booking, pilot_id):
         shipment_id = shipment.get("shipment_id")
         if shipment_id:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status FROM cargo_shipments WHERE id=?""",
+                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data
+                FROM cargo_shipments WHERE id=?""",
                               (shipment_id,)).fetchone()
         if row is None:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status FROM cargo_shipments WHERE booking_key=? AND source_awb=?""",
+                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data
+                FROM cargo_shipments WHERE booking_key=? AND source_awb=?""",
                               (booking_key, source_awb)).fetchone()
 
         if row:
@@ -287,9 +361,29 @@ def register_booking(con, booking, pilot_id):
                         raise ValueError(f"Transfer shipment {permanent_awb} is no longer at {origin}.")
                     if row["reserved_booking_key"] not in (None, booking_key):
                         raise ValueError(f"Transfer shipment {permanent_awb} is already booked on another flight.")
-                    reserved_previous_status = row["reserved_previous_status"] or row["status"]
-            elif row["reserved_booking_key"] == booking_key:
-                raise ValueError(f"Reserved transfer shipment {permanent_awb} is missing from this dispatch.")
+                    if not already_reserved:
+                        if other_manifest is None:
+                            other_manifest = current_manifest_refs(con, other_than=pilot_id)
+                        if shipment_id in other_manifest[0] or permanent_awb in other_manifest[1]:
+                            raise ValueError(f"Transfer shipment {permanent_awb} appears on another manifest. Ask Staff to review it.")
+                    if (not already_reserved and row["claimed_by"] not in (None, pilot_id)
+                            and (row["claimed_until"] or 0) >= now):
+                        raise ValueError(f"Transfer shipment {permanent_awb} is held by another pilot.")
+                    if (not already_reserved and (shipment.get("weight_lbs") != row["gross_weight_lbs"]
+                            or shipment.get("pieces") != row["pieces"])):
+                        raise ValueError(f"The quantity of transfer shipment {permanent_awb} changed. Reload the manifest.")
+                    reserved_previous_status = row["reserved_previous_status"] or (
+                        "AT_STATION" if already_reserved else row["status"])
+            elif row["booking_key"] != booking_key or row["reserved_booking_key"] is not None:
+                raise ValueError(f"Air waybill {permanent_awb} belongs to another shipment commitment.")
+            if shipment_id in selected_ids:
+                # The station record owns the original promise, even if an older manifest omits it.
+                source_data = shipment_data(row["data"])
+                due = customer_deadline(con, shipment_id, row["booking_key"].startswith("ORDER:"), source_data)
+                if due is not None:
+                    promises[shipment_id] = due
+                elif "deadline" in source_data:
+                    promises[shipment_id] = source_data["deadline"]
         else:
             if shipment_id in selected_ids:
                 raise ValueError(f"Transfer shipment {source_awb} no longer exists.")
@@ -314,7 +408,8 @@ def register_booking(con, booking, pilot_id):
                                     if g.get("pos") == p.get("pos") and g.get("awb") == permanent_awb), None)}
             for p in dispatch.get("positions") or [] if p.get("awb") == permanent_awb
         ]
-        payload = json.dumps(shipment, separators=(",", ":"), ensure_ascii=False)
+        stored = dict(shipment, deadline=promises[shipment_id]) if shipment_id in promises else shipment
+        payload = json.dumps(stored, separators=(",", ":"), ensure_ascii=False)
         details = json.dumps({
             "service": shipment.get("service"),
             "units": shipment.get("units") or [],
@@ -325,12 +420,32 @@ def register_booking(con, booking, pilot_id):
         }, separators=(",", ":"))
         row = con.execute("SELECT id FROM cargo_shipments WHERE id=?", (shipment_id,)).fetchone()
         if row:
-            con.execute("""UPDATE cargo_shipments SET data=?, status=?, reserved_booking_key=?, reserved_previous_status=?,
-                updated_at=? WHERE id=?""",
-                (payload, "BOOKED" if shipment_id in selected_ids and shipment_id not in completed_transfers else existing_status,
-                 booking_key if shipment_id in selected_ids and shipment_id not in completed_transfers else None,
-                 reserved_previous_status if shipment_id in selected_ids and shipment_id not in completed_transfers else None,
-                 now, shipment_id))
+            if shipment_id in completed_transfers:
+                continue
+            if shipment_id in selected_ids:
+                con.execute("""UPDATE cargo_shipments SET data=?, status='BOOKED', reserved_booking_key=?,
+                    reserved_previous_status=?, updated_at=? WHERE id=?""",
+                    (payload, booking_key, reserved_previous_status, now, shipment_id))
+            else:
+                restored = amend and existing_status == "WITHDRAWN" and con.execute("""SELECT id FROM cargo_movements
+                    WHERE shipment_id=? AND event_type='BOOKING_CANCELLED'
+                    AND json_extract(details,'$.action')='amended'
+                    AND id=(SELECT MAX(id) FROM cargo_movements WHERE shipment_id=?)""",
+                    (shipment_id, shipment_id)).fetchone()
+                if restored:
+                    con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,from_station,
+                        to_station,pilot_id,flight_number,status,details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                        (shipment_id, f"booking-restored:{booking_key}:{restored['id']}", "BOOKING_REINSTATED", now,
+                         origin, origin, pilot_id, dispatch.get("flight"), "BOOKED",
+                         json.dumps({"booking_key": booking_key, "previous_status": "WITHDRAWN",
+                                     "reason": "Restored to the same booking by a dispatch amendment"})))
+                if amend and (restored or existing_status == "BOOKED"):
+                    con.execute("""UPDATE cargo_shipments SET data=?, status='BOOKED', gross_weight_lbs=?, pieces=?,
+                        chargeable_weight_kg=?, updated_at=? WHERE id=?""",
+                        (payload, float(shipment.get("weight_lbs") or 0), int(shipment.get("pieces") or 0),
+                         (shipment.get("awb_doc") or {}).get("chg_kg"), now, shipment_id))
+                elif existing_status == "BOOKED":
+                    con.execute("UPDATE cargo_shipments SET data=?, updated_at=? WHERE id=?", (payload, now, shipment_id))
         else:
             awb_doc = shipment.get("awb_doc") or {}
             screening = awb_doc.get("screen") or {}
@@ -365,10 +480,14 @@ def register_booking(con, booking, pilot_id):
 
 
 def record_flight(con, booking, pirep, pirep_id, pilot_id):
-    registered = register_booking(con, booking, pilot_id)
     dispatch = booking.get("dispatch") or {}
     released = set(booking.get("cargo_released_ids") or [])
     shipments = [s for s in dispatch.get("shipments") or [] if s.get("shipment_id") not in released]
+    # Filing is atomic. An exact replay must not re-register cargo now reserved elsewhere.
+    if shipments and all(s.get("shipment_id") and con.execute("SELECT 1 FROM cargo_movements WHERE event_key=?",
+            (f"pirep:{pirep_id}:{s['shipment_id']}",)).fetchone() for s in shipments):
+        return
+    registered = register_booking(con, booking, pilot_id)
     if len(registered) != len(shipments):
         raise RuntimeError("Not every dispatch shipment has a persistent cargo record.")
     actual_station = str(pirep.get("arr") or "").upper()
@@ -377,17 +496,17 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
                    for c in pirep.get("cargo_care") or [] if c.get("awb")}
 
     now = time.time()
+    key = booking_cargo_key(booking, pilot_id)
     for shipment, shipment_id in zip(shipments, registered):
-        row = con.execute("SELECT current_station, destination, data FROM cargo_shipments WHERE id=?", (shipment_id,)).fetchone()
-        if not row:
-            raise RuntimeError(f"Persistent shipment {shipment_id} was not created.")
+        row = con.execute("""SELECT current_station, origin, destination, booking_key, data, status,
+            reserved_booking_key FROM cargo_shipments WHERE id=?""", (shipment_id,)).fetchone()
+        if not row or row["status"] != "BOOKED" or (row["reserved_booking_key"] or row["booking_key"]) != key:
+            raise ValueError("A shipment on this flight no longer belongs to its booking.")
         previous_station = row["current_station"]
         trucked = False
         # a shipment is late against its own promised delivery time; without one, the flight's on-time result decides
-        try:
-            deadline = float(json.loads(row["data"] or "{}").get("deadline") or 0)
-        except (ValueError, TypeError):
-            deadline = 0
+        deadline = customer_deadline(con, shipment_id, row["booking_key"].startswith("ORDER:"),
+                                     shipment_data(row["data"]))
         late = (now > deadline) if deadline else flight_status == "Delivered late"
         if flight_status in ("Delivered", "Delivered late"):
             if actual_station == row["destination"]:
@@ -403,9 +522,13 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
         else:
             status = "EXCEPTION"
         event_key = f"pirep:{pirep_id}:{shipment_id}"
+        new_native_arrival = (status == "AT_STATION" and station_code(actual_station)
+                              and actual_station not in (previous_station, row["origin"])
+                              and row["booking_key"].startswith("ORDER:") and not pirep.get("demo"))
         details = json.dumps({"flight_status": flight_status, "planned_destination": dispatch.get("destination", {}).get("icao"),
                               "final_destination": row["destination"], "cargo_status": status,
                               **({"trucked_from": actual_station} if trucked else {}),
+                              **({"native_intermediate_arrival": True} if new_native_arrival else {}),
                               **({"care": care_by_awb[shipment.get("awb")]} if shipment.get("awb") in care_by_awb else {})},
                              separators=(",", ":"))
         inserted = con.execute("""INSERT OR IGNORE INTO cargo_movements
@@ -420,95 +543,106 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
                 (row["destination"] if trucked else (actual_station or previous_station), status, now, shipment_id))
 
 
-def create_volume_recovery(con, booking, pirep, pirep_id, pilot_id, fleet, pilot):
-    """Tender the unflown part of a consignment as waiting freight: cut for space (volume_cap) or weight
-    (weight_cap), or units the pilot left behind on the load sheet.
+def _save_recovery(con, booking, key, pirep_id, pilot_id, shipment, units, source_awbs, source_ref):
+    destination = (shipment.get("destination") or {}).get("icao") or booking["mission"]["destination"]["icao"]
+    origin = booking["mission"]["origin"]["icao"]
+    new_awb, sid, now = _next_awb(con, set()), uuid.uuid4().hex, time.time()
+    replacements = {shipment["awb"]: new_awb}
+    # Unloaded paperwork can point to a provisional AWB which was never issued to a flight.
+    payload = _rewrite_awbs(deepcopy(shipment), replacements)
+    details = _rewrite_awbs(deepcopy(units), replacements)
+    payload.pop("shipment_id", None)
+    payload.update(shipment_id=sid, cargo_source_awb=source_ref, unit_details=details,
+                   recovery=True, recovery_for=booking["flight_number"], recovery_pirep_id=pirep_id,
+                   recovery_source_awbs=source_awbs, recovery_prepaid_lbs=int(shipment["weight_lbs"]),
+                   recovery_source_ref=source_ref, destination={**(shipment.get("destination") or {}), "icao": destination})
+    doc = payload.setdefault("awb_doc", {})
+    doc["track"] = [e for e in doc.get("track") or [] if e.get("code") in ("BKD", "RCS")]
+    doc["freight"], doc["others"], doc["total"] = 0, [], 0
+    doc["terms"] = "PREPAID ON ORIGINAL CHARTER"
+    con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination,
+        current_station, status, shipper, consignee, commodity, pieces, gross_weight_lbs,
+        chargeable_weight_kg, priority, handling, security_status, data, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,'AT_STATION',?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (sid, new_awb, key, source_ref, origin, destination, origin, (payload.get("shipper") or {}).get("name") or "",
+         (payload.get("consignee") or {}).get("name") or "", payload.get("contents") or "",
+         int(payload["pieces"]), float(payload["weight_lbs"]), doc.get("chg_kg"), payload.get("service"),
+         json.dumps(payload.get("handling") or []), (doc.get("screen") or {}).get("status"),
+         json.dumps(payload, separators=(",", ":"), ensure_ascii=False), now, now))
+    con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station,
+        to_station, pilot_id, flight_number, pirep_id, status, details)
+        VALUES (?,?,'SPLIT_LOAD_WAITING',?,NULL,?,?,?,?,'AT_STATION',?)""",
+        (sid, f"recovery:{key}:{source_ref}", now, origin, pilot_id, booking["flight_number"], pirep_id,
+         json.dumps({"source_awbs": source_awbs, "prepaid": True, "source_ref": source_ref,
+                     "pieces": payload["pieces"], "weight_lbs": payload["weight_lbs"]})))
+    return new_awb
 
-    The booking key makes filing retries idempotent. Each new AWB has a loadable unit
-    manifest and a link to the original flight; it is prepaid by that charter.
-    """
+
+def create_volume_recovery(con, booking, pirep, pirep_id, pilot_id, fleet, pilot):
+    """Recover actual offloaded units first, then any unmanifested portion of a legacy preflight cap."""
     mission = booking.get("mission") or {}
-    cap = mission.get("volume_cap") or mission.get("weight_cap") or {}   # cut for space, or to stay under MZFW
+    cap = mission.get("volume_cap") or mission.get("weight_cap") or {}
     dispatched = booking.get("dispatch") or {}
-    left = sum(int(x.get("weight_lbs") or 0) for x in dispatched.get("offloaded") or [])   # units the pilot left behind
+    left = sum(int(x.get("weight_lbs") or 0) for x in dispatched.get("offloaded") or [])
     if ((not cap and not left) or pirep.get("status") not in ("Delivered", "Delivered late")
             or pirep.get("review_status") == "Rejected" or pirep.get("demo")):
         return []
-    carried = sum(int(s.get("weight_lbs") or 0) for s in dispatched.get("shipments") or []
-                  if not s.get("transfer"))
-    remainder = max(0, int(cap.get("from_lbs") or 0) - carried) if cap else left
+    source_key = booking_cargo_key(booking, pilot_id)
+    booking_key = f"RECOVERY:{source_key}"
+    # Use the existing booking-level result across retries, including bookings filed on an older release.
+    existing = [r["awb"] for r in con.execute("SELECT awb FROM cargo_shipments WHERE booking_key=? ORDER BY rowid",
+                                               (booking_key,))]
+    if existing:
+        return existing
+    carried = [s for s in dispatched.get("shipments") or [] if not s.get("transfer")]
+    cap_balance = int(cap.get("from_lbs") or 0) - sum(int(s.get("weight_lbs") or 0) for s in carried)
+    remainder = max(left, cap_balance)
     if remainder <= 0:
         return []
+    exact = dispatched.get("offloaded_cargo") or []
+    offloaded = dispatched.get("offloaded") or []
+    if exact and (sum(s["weight_lbs"] for s in exact) != left
+                  or sum(s["pieces"] for s in exact) != sum(p["pieces"] for p in offloaded)):
+        raise ValueError("The offloaded cargo quantities do not match the dispatch.")
+    source_awbs = {s["awb"] for s in carried}
+    made = []
+    for shipment in exact:
+        parent = shipment["awb"]
+        if (sum(p["weight_lbs"] for p in shipment["unit_details"]) != shipment["weight_lbs"]
+                or sum(p["pieces"] for p in shipment["unit_details"]) != shipment["pieces"]):
+            raise ValueError("An offloaded AWB does not match its unit quantities.")
+        made.append(_save_recovery(con, booking, booking_key, pirep_id, pilot_id, shipment,
+                                   shipment["unit_details"], [parent] if parent in source_awbs else [],
+                                   "OFFLOAD:" + shipment["cargo_source_awb"]))
+        remainder -= shipment["weight_lbs"]
     import dispatch as dispatch_module
     import shipments as shipments_module
-    mission = booking["mission"]
-    origin = mission["origin"]["icao"]
-    destination = mission["destination"]["icao"]
-    booking_key = f"RECOVERY:{pilot_id}:{booking['requested_at']}"
-    source_awbs = [s["awb"] for s in dispatched.get("shipments") or [] if not s.get("transfer")]
-    made = []
     batch = 0
-    while remainder:
+    while remainder > 0:
         batch_weight = min(remainder, int(mission.get("payload_lbs") or 0),
                            int(fleet[booking["aircraft"]]["max_payload_lbs"]))
         if batch_weight <= 0:
             raise ValueError("Recovery cargo has no available aircraft payload capacity.")
         fake = {"mission": dict(mission, payload_lbs=batch_weight, volume_cap=None),
-                "aircraft": booking["aircraft"], "ofp": None,
-                "flight_number": booking["flight_number"], "requested_at": booking["requested_at"],
+                "aircraft": booking["aircraft"], "ofp": None, "flight_number": booking["flight_number"],
+                "requested_at": booking["requested_at"],
                 "manifest_seed": f"RECOVERY|{booking.get('manifest_seed') or booking_key}|{batch}"}
         manifest = dispatch_module.generate(fake, fleet, pilot)
         shipments_module.enrich(manifest)
         for shipment in manifest.get("shipments") or []:
             source_awb = shipment["awb"]
-            old = con.execute("SELECT id, awb FROM cargo_shipments WHERE booking_key=? AND source_awb=?",
-                              (booking_key, source_awb)).fetchone()
-            if old:
-                made.append(old["awb"])
-                continue
-            sid = uuid.uuid4().hex
-            new_awb = _next_awb(con, set())
-            unit_details = [{**p, "dg_entry": next((g for g in manifest.get("dg") or []
-                              if g.get("pos") == p.get("pos") and g.get("awb") == source_awb), None)}
-                            for p in manifest.get("positions") or [] if p.get("awb") == source_awb]
-            shipment = _rewrite_awbs(dict(shipment), {source_awb: new_awb})
-            unit_details = _rewrite_awbs(unit_details, {source_awb: new_awb})
-            shipment.update(shipment_id=sid, cargo_source_awb=source_awb, unit_details=unit_details,
-                            recovery=True, recovery_for=booking["flight_number"],
-                            recovery_pirep_id=pirep_id, recovery_source_awbs=source_awbs,
-                            recovery_prepaid_lbs=int(shipment.get("weight_lbs") or 0))
-            doc = shipment.get("awb_doc") or {}
-            # The synthetic manifest supplies unit paperwork, not a flight that happened.
-            # Keep only origin acceptance until a pilot selects this AWB for a real leg.
-            doc["track"] = [event for event in doc.get("track") or []
-                            if event.get("code") in ("BKD", "RCS")]
-            doc["freight"], doc["others"], doc["total"] = 0, [], 0
-            doc["terms"] = "PREPAID ON ORIGINAL CHARTER"
-            screen = doc.get("screen") or {}
-            now = time.time()
-            con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination,
-                current_station, status, shipper, consignee, commodity, pieces, gross_weight_lbs,
-                chargeable_weight_kg, priority, handling, security_status, reserved_booking_key,
-                reserved_previous_status, data, created_at, updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (sid, new_awb, booking_key, source_awb, origin, destination, origin, "AT_STATION",
-                 (shipment.get("shipper") or {}).get("name") or "",
-                 (shipment.get("consignee") or {}).get("name") or "", shipment.get("contents") or "",
-                 int(shipment.get("pieces") or 0), float(shipment.get("weight_lbs") or 0), doc.get("chg_kg"),
-                 shipment.get("service"), json.dumps(shipment.get("handling") or []), screen.get("status"),
-                 None, None, json.dumps(shipment, separators=(",", ":"), ensure_ascii=False), now, now))
-            con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time,
-                from_station, to_station, pilot_id, flight_number, pirep_id, status, details)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (sid, f"recovery:{booking_key}:{source_awb}", "SPLIT_LOAD_WAITING", now, None, origin,
-                 pilot_id, booking["flight_number"], pirep_id, "AT_STATION",
-                 json.dumps({"source_awbs": source_awbs, "prepaid": True})))
-            made.append(new_awb)
+            units = [{**p, "dg_entry": next((g for g in manifest.get("dg") or []
+                      if g.get("pos") == p.get("pos") and g.get("awb") == source_awb), None)}
+                     for p in manifest.get("positions") or [] if p.get("awb") == source_awb]
+            # A notional cap has no original physical units or deadline to inherit.
+            # Preserve the legacy cap recovery destination and financial terms.
+            shipment["destination"] = mission["destination"]
+            made.append(_save_recovery(con, booking, booking_key, pirep_id, pilot_id, shipment,
+                                       units, sorted(source_awbs), source_awb))
         remainder -= batch_weight
         batch += 1
-    source_key = f"{pilot_id}:{booking['requested_at']}"
     for row in con.execute("SELECT id, data FROM cargo_shipments WHERE booking_key=?", (source_key,)).fetchall():
-        data = json.loads(row["data"])
+        data = shipment_data(row["data"])
         if data.get("recovery_awbs") != made:
             data["recovery_awbs"] = made
             con.execute("UPDATE cargo_shipments SET data=? WHERE id=?",
@@ -519,51 +653,101 @@ def create_volume_recovery(con, booking, pirep, pirep_id, pilot_id, fleet, pilot
 IDLE_RELEASE_S = 72 * 3600
 
 
-def release_idle(con, bookings, flying=(), now=None, idle_s=IDLE_RELEASE_S):
-    """Waiting freight a pilot picked for a flight they haven't flown in three days goes back on the shelf for
-    someone else. The booking itself stays: if the pilot flies it later, it files normally without that freight.
-    Returns {pilot_id: [shipment ids released]} so the caller can note it on each booking."""
+def release_idle(con, bookings, flying=(), now=None, idle_s=IDLE_RELEASE_S, *, protect=None):
+    """Return idle transfers while the existing bid and its own load remain available to its pilot."""
     now = now or time.time()
     out = {}
     for pilot_id, booking in bookings:
         req = booking.get("requested_at")
         if req is None or pilot_id in flying or now - float(req) < idle_s:
             continue
-        key = f"{pilot_id}:{req}"
-        rows = con.execute("""SELECT id, current_station, reserved_previous_status FROM cargo_shipments
-            WHERE reserved_booking_key=? AND booking_key!=?""", (key, key)).fetchall()
-        for row in rows:
-            status = row["reserved_previous_status"] or "AT_STATION"
-            con.execute("""UPDATE cargo_shipments SET status=?, reserved_booking_key=NULL, reserved_previous_status=NULL,
-                updated_at=? WHERE id=? AND reserved_booking_key=?""", (status, now, row["id"], key))
-            con.execute("""INSERT OR IGNORE INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station,
-                to_station, pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                (row["id"], f"transfer-idle:{key}:{row['id']}", "TRANSFER_RELEASED", now, row["current_station"],
-                 row["current_station"], pilot_id, (booking.get("dispatch") or {}).get("flight"), status,
-                 json.dumps({"reason": "The booked flight wasn't flown within three days."})))
-            out.setdefault(pilot_id, []).append(row["id"])
+        key = booking_cargo_key(booking, pilot_id)
+        if protect is not None and con.execute("""SELECT 1 FROM cargo_shipments
+                WHERE reserved_booking_key=? AND status='BOOKED' LIMIT 1""", (key,)).fetchone():
+            if protect(pilot_id, booking):
+                continue
+        released = release_booking(con, booking, pilot_id, reason="idle", now=now)
+        if released:
+            out[pilot_id] = released
     return out
 
 
-def release_booking(con, booking, pilot_id):
-    requested_at = booking.get("requested_at")
-    if requested_at is None:
-        return
-    booking_key = f"{pilot_id}:{requested_at}"
-    now = time.time()
-    rows = con.execute("""SELECT id, current_station, reserved_previous_status FROM cargo_shipments
-        WHERE reserved_booking_key=?""", (booking_key,)).fetchall()
+_RELEASE_EVENTS = {
+    "cancelled": ("TRANSFER_CANCELLED", "Booking cancelled"),
+    "expired": ("TRANSFER_CANCELLED", "Dated booking expired"),
+    "idle": ("TRANSFER_RELEASED", "The booked flight wasn't flown within three days"),
+    "amended": ("TRANSFER_RELEASED", "Cargo removed in a dispatch amendment"),
+}
+
+
+def local_bridge_custody(con, shipment_id):
+    """Check the local custody acknowledgement without contacting a partner."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone():
+        return False
+    rows = con.execute("SELECT status FROM bridge_inbound WHERE shipment_id=? LIMIT 2",
+                       (shipment_id,)).fetchall()
+    return len(rows) == 1 and rows[0]["status"] == "taken"
+
+
+def release_booking(con, booking, pilot_id, *, reason="cancelled", actor=None, only_ids=None, now=None):
+    """Release only exact booking-owned cargo, inside the caller's booking write transaction."""
+    key = booking_cargo_key(booking, pilot_id)
+    if key is None:
+        return []
+    now = now if now is not None else time.time()
+    transfer_event, message = _RELEASE_EVENTS[reason]
+    dispatch = booking.get("dispatch") or {}
+    origin = (dispatch.get("origin") or (booking.get("mission") or {}).get("origin") or {}).get("icao")
+    own = reason != "idle"
+    rows = con.execute("""SELECT id, awb, booking_key, origin, current_station, data, reserved_booking_key,
+                  reserved_previous_status, gross_weight_lbs, pieces
+           FROM cargo_shipments WHERE status='BOOKED' AND reserved_booking_key=?
+           UNION ALL
+           SELECT id, awb, booking_key, origin, current_station, data, reserved_booking_key,
+                  reserved_previous_status, gross_weight_lbs, pieces
+           FROM cargo_shipments INDEXED BY idx_cargo_booked_origin
+           WHERE ? AND status='BOOKED' AND booking_key=? AND reserved_booking_key IS NULL""",
+                       (key, own, key)).fetchall()
+    released = []
+    manifest_ids, manifest_awbs = current_manifest_refs(con, other_than=pilot_id) if rows else (set(), set())
     for row in rows:
-        status = row["reserved_previous_status"] or "AT_STATION"
-        con.execute("""UPDATE cargo_shipments SET status=?, reserved_booking_key=NULL, reserved_previous_status=NULL,
-            updated_at=? WHERE id=?""", (status, now, row["id"]))
-        con.execute("""INSERT OR IGNORE INTO cargo_movements
-            (shipment_id, event_key, event_type, event_time, from_station, to_station, pilot_id, flight_number,
-             status, details)
-            VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (row["id"], f"transfer-cancelled:{booking_key}:{row['id']}", "TRANSFER_CANCELLED", now,
-             row["current_station"], row["current_station"], pilot_id,
-             (booking.get("dispatch") or {}).get("flight"), status, "{}"))
+        sid, station = row["id"], row["current_station"]
+        if only_ids is not None and sid not in only_ids:
+            continue
+        explicit = row["reserved_booking_key"] is not None
+        external = row["booking_key"].startswith("INTERLINE:") or bool(shipment_data(row["data"]).get("interline"))
+        prior = row["reserved_previous_status"]
+        if (sid in manifest_ids or row["awb"] in manifest_awbs or not station_code(station) or (origin and origin != station)
+                or (not explicit and (station != row["origin"] or external))
+                or (explicit and prior is not None and prior not in WAITING_STATES)
+                or (external and not local_bridge_custody(con, sid))):
+            LOG.warning("Cargo reservation for shipment %s requires reconciliation", sid)
+            continue
+        if not explicit and con.execute("""SELECT 1 FROM cargo_movements WHERE shipment_id=?
+                                           AND event_type='FLIGHT_ARRIVAL' LIMIT 1""", (sid,)).fetchone():
+            LOG.warning("Booking-origin cargo %s has arrival history and requires reconciliation", sid)
+            continue
+        status = (prior or "AT_STATION") if explicit else "WITHDRAWN"
+        event = transfer_event if explicit else "BOOKING_CANCELLED"
+        moved = con.execute("""UPDATE cargo_shipments SET status=?, reserved_booking_key=NULL,
+                reserved_previous_status=NULL, updated_at=? WHERE id=? AND status='BOOKED'
+                AND reserved_booking_key IS ? AND booking_key=?""",
+                            (status, now, sid, row["reserved_booking_key"], row["booking_key"])).rowcount
+        if not moved:
+            continue
+        # The latest reservation movement differentiates re-added freight from a repeated release.
+        revision = con.execute("""SELECT MAX(id) FROM cargo_movements WHERE shipment_id=?
+                                  AND event_type IN ('TRANSFER_BOOKED','TRANSFER_RELEASED','TRANSFER_CANCELLED','BOOKING_REINSTATED')""",
+                               (sid,)).fetchone()[0]
+        details = {"reason": message, "action": reason, "booking_key": key, "actor": actor or pilot_id,
+                   "previous_status": "BOOKED", "remaining_lbs": row["gross_weight_lbs"], "pieces": row["pieces"]}
+        con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station,
+            to_station, pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (sid, f"{event}:{key}:{sid}:{revision or 0}", event, now, station, station, pilot_id,
+                     dispatch.get("flight"), status, json.dumps(details)))
+        if explicit:
+            released.append(sid)
+    return released
 
 
 def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
@@ -578,7 +762,8 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
     change is a logged movement, applied once."""
     moved = 0
     arrivals = con.execute("""SELECT m.shipment_id, m.from_station, m.to_station, m.status, m.flight_number, m.pilot_id,
-        s.destination FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+        s.destination, s.status AS current_status, s.booking_key, s.reserved_booking_key
+        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
         WHERE m.pirep_id=? AND m.event_type='FLIGHT_ARRIVAL'""", (pirep_id,)).fetchall()
     now = time.time()
     want = "FLIGHT_REINSTATED" if accepted else ("FLIGHT_NOT_CREDITED" if keep_cargo else "FLIGHT_REJECTED")
@@ -587,7 +772,8 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
     # unflown split-load orders. Reinstating the PIREP puts them back on the shelf.
     if accepted or not keep_cargo:
         recovery_rows = con.execute("""SELECT id, current_station, status FROM cargo_shipments
-            WHERE booking_key LIKE 'RECOVERY:%' AND json_extract(data,'$.recovery_pirep_id')=?""",
+            WHERE booking_key LIKE 'RECOVERY:%' AND reserved_booking_key IS NULL
+            AND CASE WHEN json_valid(data) THEN json_extract(data,'$.recovery_pirep_id') END=?""",
             (pirep_id,)).fetchall()
         for recovery in recovery_rows:
             current, wanted = recovery["status"], "AT_STATION" if accepted else "WITHDRAWN"
@@ -603,6 +789,9 @@ def set_flight_outcome(con, pirep_id, accepted, keep_cargo=False):
                 (recovery["id"], f"{event}:{pirep_id}:{recovery['id']}:{event_number}", event, now,
                  recovery["current_station"], recovery["current_station"], pirep_id, wanted, "{}"))
     for a in arrivals:
+        if (a["reserved_booking_key"] is not None or a["current_status"] in ("BOOKED", "WITHDRAWN")
+                or (a["booking_key"].startswith("INTERLINE:") and not local_bridge_custody(con, a["shipment_id"]))):
+            continue
         latest = con.execute("""SELECT pirep_id FROM cargo_movements WHERE shipment_id=? AND event_type='FLIGHT_ARRIVAL'
             ORDER BY event_time DESC, id DESC LIMIT 1""", (a["shipment_id"],)).fetchone()
         if not latest or latest["pirep_id"] != pirep_id:
@@ -706,7 +895,13 @@ def claim(con, shipment_id, pilot_id, now=None):
     if mine >= CLAIM_MAX:
         raise ValueError(f"You're already holding {CLAIM_MAX} shipments. Fly or release one first.")
     until = now + CLAIM_S
-    con.execute("UPDATE cargo_shipments SET claimed_by=?, claimed_until=? WHERE id=?", (pilot_id, until, shipment_id))
+    changed = con.execute("""UPDATE cargo_shipments SET claimed_by=?, claimed_until=? WHERE id=?
+        AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
+        AND (claimed_by IS NULL OR claimed_by=? OR COALESCE(claimed_until,0)<?)
+        AND (SELECT COUNT(*) FROM cargo_shipments WHERE claimed_by=? AND claimed_until>=? AND id!=?)<?""",
+                          (pilot_id, until, shipment_id, pilot_id, now, pilot_id, now, shipment_id, CLAIM_MAX)).rowcount
+    if not changed:
+        raise ValueError("That freight or your current holds changed. Refresh and try again.")
     con.execute("""INSERT OR IGNORE INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station, pilot_id,
         status, details) VALUES (?,?,?,?,?,?,?,?,?)""", (shipment_id, f"claim:{shipment_id}:{pilot_id}:{int(now // 60)}", "CLAIMED", now,
         row["current_station"], row["current_station"], pilot_id, row["status"], json.dumps({"until": until})))

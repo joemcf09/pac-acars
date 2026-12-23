@@ -252,7 +252,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "filing_icao": "PGI",
                     "holiday_themes": None,
                     "vatsim_partner_section": False, "ivao_partner_section": False,   # the VATSIM logo on the home page: only once VATSIM has accepted PAC     # the ICAO code pilots file under on VATSIM and IVAO (PAC belongs to Polar Air Cargo)
-                    "discord_ch_dispatch": "dispatch", "discord_ch_notams": "notams", "discord_ch_honeypot": "do-not-post", "discord_ch_modlog": "", "conflict_zones_enabled": False, "conflict_zone_overrides": {}, "activity_rule_on": False, "cargo_orders_enabled": True, "cargo_orders_hub_target": 6, "cargo_orders_station_target": 2, "cargo_orders_stations": 12, "activity_days": 45, "activity_remind_days": 7, "leave_max_days": 60, "activity_auto_inactive": False, "discord_dispatch_missions": True, "discord_dispatch_partners": True,
+                    "discord_ch_dispatch": "dispatch", "discord_ch_notams": "notams", "discord_ch_honeypot": "do-not-post", "discord_ch_modlog": "", "conflict_zones_enabled": False, "conflict_zone_overrides": {}, "activity_rule_on": False, "cargo_intermediate_rollover_enabled": True, "cargo_orders_enabled": True, "cargo_orders_hub_target": 6, "cargo_orders_station_target": 2, "cargo_orders_stations": 12, "activity_days": 45, "activity_remind_days": 7, "leave_max_days": 60, "activity_auto_inactive": False, "discord_dispatch_missions": True, "discord_dispatch_partners": True,
                     "discord_dispatch_urgent": True, "discord_dispatch_per_hour": 4,
                     "discord_recap_enabled": True, "discord_ch_recap": "", "discord_recap_last": "", "discord_ch_butter": "butter-board", "discord_butter_fpm": 100,
                     "discord_pilot_role": "PAC Pilot", "discord_staff_role": "PAC Staff", "discord_rank_roles": True,
@@ -2624,6 +2624,11 @@ def save_settings():
             b["fuel_price_gal"] = fuel_pricing.number(b["fuel_price_gal"], "a manual fuel price", 0.5, 10)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
+    if "cargo_intermediate_rollover_enabled" in airline:
+        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+            return jsonify(error="Use the staff Cargo stock page."), 403
+        if type(b["cargo_intermediate_rollover_enabled"]) is not bool:
+            return jsonify(error="Choose whether onward cargo rollover is enabled."), 400
     if "directional_cargo_demand" in airline and type(b["directional_cargo_demand"]) is not bool:
         return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
     if "technical_stop_policy" in airline:
@@ -4004,7 +4009,7 @@ def staff_booking_release():
             if reg and booking.get("airframe") != reg:
                 raise BookingConflict("This booking is no longer holding that aircraft.")
             reg = booking.get("airframe") or ""
-            remove_booking(con, held_pid, booking, canceled=True)
+            remove_booking(con, held_pid, booking, canceled=True, actor=va.current_pilot_id())
         elif reg:
             va.release_airframe(con, reg)
     out = {"ok": True, "had_booking": False, "pilot": None, "flight": None}
@@ -4052,11 +4057,31 @@ def booking_board_table(mission):
 
 
 def persist_booking(con, booking, pid, *, new=False):
-    current = None if new else con.execute("SELECT requested_at FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
-    if not current or current[0] != booking["requested_at"]:
+    current = None if new else con.execute("SELECT requested_at,data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
+    if current and current["requested_at"] != booking["requested_at"]:
+        previous = BookingSnapshot(current)
+        # Replacement and cancellation share the owner checks and writer transaction.
+        remove_booking(con, pid, previous, canceled=True)
+        current = None
+    if not current:
         communications.capture_preference(con, pid, booking)
-    if (booking.get("dispatch") or {}).get("shipments"):
-        cargo_network.register_booking(con, booking, pid)
+    previous = BookingSnapshot(current) if current else {}
+    prior_dispatch = previous.get("dispatch") or {}
+    dispatch_data = booking.get("dispatch") or {}
+    def quantities(manifest):
+        return [(s.get("cargo_source_awb") or s.get("awb"), s.get("weight_lbs"), s.get("pieces"))
+                for s in manifest.get("shipments") or []]
+    amended = bool(prior_dispatch and (dispatch_data.get("positions") != prior_dispatch.get("positions")
+                                      or quantities(dispatch_data) != quantities(prior_dispatch)))
+    if amended and booking_cargo_in_use(con, pid, previous):
+        raise BookingConflict("An active flight's manifest cannot be changed.")
+    listed = cargo_network.register_booking(con, booking, pid, amend=amended)
+    if current:
+        previous_shipments = prior_dispatch.get("shipments") or []
+        omitted = {s["shipment_id"] for s in previous_shipments if s.get("shipment_id")} - set(listed)
+        omitted.difference_update(previous.get("cargo_released_ids") or [])
+        if omitted:
+            cargo_network.release_booking(con, previous, pid, reason="amended", only_ids=omitted)
     data = json.dumps(booking)
     sql = "INSERT INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)"
     if not new:
@@ -4127,8 +4152,8 @@ def save_booking(booking, pid=None, notify=True, *, existing=False):
     if (booking.get("dispatch") or {}).get("shipments"):
         shipments.enrich(booking["dispatch"])
     with db() as con:
+        con.execute("BEGIN IMMEDIATE")
         if existing:
-            con.execute("BEGIN IMMEDIATE")
             require_current_booking(con, pid, booking)
         data = persist_booking(con, booking, pid)
     if isinstance(booking, BookingSnapshot):
@@ -4158,15 +4183,36 @@ def update_booking(booking, pid=None, notify=True):
     save_booking(booking, pid, notify, existing=True)
 
 
-def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None):
+def booking_cargo_in_use(con, pid, booking):
+    try:
+        checkpoint = acars_checkpoints.load(con, pid, booking["requested_at"])
+    except (TypeError, ValueError):
+        return True  # an unreadable but present checkpoint needs operator reconciliation
+    if has_dated_departure(booking):
+        # A dated preflight session is still subject to the existing no-show window.
+        return bool(booking.get("soc_started_at") or dated.movement_evidence((checkpoint or {}).get("record")))
+    session_ = SESSIONS.get(pid) or {}
+    recorder = session_.get("recorder")
+    recording_booking = getattr(recorder, "booking", {}) or {}
+    return bool(releases.started(booking) or checkpoint
+                or recording_booking.get("requested_at") == booking["requested_at"])
+
+
+def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, actor=None):
     if canceled:
         filed = con.execute("""SELECT e.pirep_id FROM pireps p LEFT JOIN pirep_effects e ON p.id=e.pirep_id
                                WHERE p.pilot_id=? AND p.booking_key=?""",
                             (pid, str(booking.get("requested_at") or ""))).fetchone()
-        if filed and filed["pirep_id"] is None:
+        pending_manual = con.execute("""SELECT 1 FROM pireps WHERE pilot_id=? AND source='Manual'
+            AND review_status='Pending' AND json_valid(detail)
+            AND json_extract(detail,'$.manual.booking_at')=? LIMIT 1""",
+            (pid, booking["requested_at"])).fetchone()
+        if pending_manual or (filed and filed["pirep_id"] is None):
             raise BookingConflict("A PIREP is being finalized for this booking. Finish filing before releasing it.")
         if filed:
             canceled = False
+        elif booking_cargo_in_use(con, pid, booking):
+            raise BookingConflict("This flight is active or recoverable. Close tracking before releasing its booking.")
         elif scheduled_expiry is not None:
             expired, now = scheduled_expiry
             dated.record_cancellation(con, expired, now, booking)
@@ -4179,8 +4225,11 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None):
                 if expired:
                     dated.record_cancellation(con, expired, now, booking)
     manual_pireps.remember_booking(con, pid, booking)
-    cargo_network.release_booking(con, booking, pid)
-    con.execute("DELETE FROM bookings WHERE pilot_id=?", (pid,))
+    if canceled:
+        cargo_network.release_booking(con, booking, pid,
+                                      reason="expired" if scheduled_expiry is not None else "cancelled",
+                                      actor=actor or ("PAC SOC" if scheduled_expiry is not None else pid))
+    con.execute("DELETE FROM bookings WHERE pilot_id=? AND requested_at=?", (pid, booking["requested_at"]))
     if canceled:
         mission = booking.get("mission") or {}
         table = booking_board_table(mission)
@@ -5512,6 +5561,9 @@ def acars_app_start():
         booking = BookingSnapshot(row)
         if b.get("requested_at") and b["requested_at"] != booking.get("requested_at"):
             return jsonify(error="The booking has changed on the website. Reload the flight in the ACARS app."), 409
+        if not has_dated_departure(booking) and con.execute(
+                "SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid, str(booking["requested_at"]))).fetchone():
+            return jsonify(error="A PIREP has already been submitted for this booking."), 409
         if has_dated_departure(booking):
             window = booked_departure_window(con, pid, booking, time.time())
             if error := dated.departure_error(booking["mission"]["soc"], window):
@@ -6005,7 +6057,10 @@ def recent_aborts(days=14, limit=25):
 @releases.serialized
 def acars_app_abort():
     booking = load_booking()
-    log_abort(booking, request.get_json(silent=True) or {}, "PAC ACARS")
+    body = request.get_json(silent=True) or {}
+    if body.get("requested_at") is not None and (not booking or body["requested_at"] != booking["requested_at"]):
+        raise BookingConflict("This tracking request belongs to a different booking.")
+    log_abort(booking, body, "PAC ACARS")
     if booking and booking.pop("release_start", None):
         update_booking(booking)
     state.update(recorder=None, remote=None, remote_status=None)
@@ -6677,7 +6732,11 @@ def release_idle_cargo():
             con.execute("BEGIN IMMEDIATE")
             bookings = [(row["pilot_id"], BookingSnapshot(row)) for row in
                         con.execute("SELECT pilot_id,data,requested_at FROM bookings")]
-            done = cargo_network.release_idle(con, bookings, flying)
+            def protect(pid, booking):
+                return (releases.started(booking) or booking_cargo_in_use(con, pid, booking)
+                        or con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?",
+                                       (pid, str(booking["requested_at"]))).fetchone())
+            done = cargo_network.release_idle(con, bookings, flying, protect=protect)
             for pid, ids in done.items():
                 row = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
                 if not row:
@@ -6694,9 +6753,13 @@ def release_idle_cargo():
 def stock_cargo_orders():
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
     release_idle_cargo()
+    rules = settings()
+    if not cargo_orders.policy(rules)["enabled"]:
+        return {"created": 0, "withdrawn": 0}
     try:
         with db() as con:
-            return cargo_orders.tick(con, ROUTES.values(), FLEET, dispatch_pilot(), settings())
+            con.execute("BEGIN IMMEDIATE")
+            return cargo_orders.tick(con, ROUTES.values(), FLEET, dispatch_pilot(), rules)
     except Exception as e:      # stocking freight must never break a page
         app.logger.exception("cargo orders: %s", e)
         return None
@@ -6765,6 +6828,7 @@ def staff_cargo_stock():
     names = cargo_orders.stations(list(ROUTES.values()), pol["stations"])
     with db() as con:
         sheds = warehouses.fill(con)
+        rollover = cargo_orders.intermediate_rollover_report(con, time.time())
         rows = {r["s"]: dict(r) for r in con.execute("""SELECT current_station AS s, COUNT(*) AS n, COALESCE(SUM(gross_weight_lbs),0) AS lbs,
             SUM(booking_key LIKE 'ORDER:%') AS orders FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
             AND reserved_booking_key IS NULL GROUP BY current_station""")}
@@ -6783,15 +6847,70 @@ def staff_cargo_stock():
                     "target": pol["hub_target"] if name in cargo_orders.HUBS else pol["station_target"],
                     "waiting": r.get("n", 0), "orders": r.get("orders", 0) or 0, "weight_lbs": round(r.get("lbs", 0))})
     return jsonify({"policy": pol, "stations": out, "last_stocked": last, "hubs": list(cargo_orders.HUBS),
-                    "truck_share": cargo_orders.TRUCK_SHARE, "idle_release_h": cargo_network.IDLE_RELEASE_S // 3600})
+                    "truck_share": cargo_orders.TRUCK_SHARE, "idle_release_h": cargo_network.IDLE_RELEASE_S // 3600,
+                    "intermediate_rollover_enabled": st.get("cargo_intermediate_rollover_enabled", True) is True,
+                    "intermediate_rollover": rollover})
 
 
 @app.post("/api/staff/cargo-stock/restock")
 def staff_cargo_restock():
     """Restock now instead of waiting for the next 30-minute window."""
     with db() as con:
+        con.execute("BEGIN IMMEDIATE")
         r = cargo_orders.tick(con, ROUTES.values(), FLEET, dispatch_pilot(), settings(), force=True)
     return jsonify({"ok": True, **r})
+
+
+def cargo_airborne_rows(con, now):
+    """Count booked rows only for exact, currently observed airborne bookings."""
+    airborne = 0
+    for pid, tracker_state in list(SESSIONS.items()):
+        remote = tracker_state.get("remote") or {}
+        live = (tracker_state.get("remote_status") or {}).get("live") or {}
+        if remote and now - (tracker_state.get("remote_seen") or 0) <= LIVE_STALE_S and live.get("on_ground") is False:
+            at = remote.get("requested_at")
+        else:
+            continue
+        row = con.execute("SELECT data,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?",
+                          (pid, at)).fetchone()
+        if row:
+            booking = BookingSnapshot(row)
+            key = cargo_network.booking_cargo_key(booking, pid)
+            released = set(booking.get("cargo_released_ids") or [])
+            manifested = {s["shipment_id"] for s in (booking.get("dispatch") or {}).get("shipments") or []
+                          if s.get("shipment_id")} - released
+            airborne += sum(r["id"] in manifested for r in con.execute("""
+                SELECT id FROM cargo_shipments WHERE status='BOOKED' AND reserved_booking_key=?
+                UNION ALL SELECT id FROM cargo_shipments WHERE status='BOOKED' AND booking_key=?
+                    AND reserved_booking_key IS NULL""", (key, key)))
+    return airborne
+
+
+# An update to a claim, booking or release does not move freight into a warehouse.
+_CARGO_CLOCK_MATERIALIZATION = "MATERIALIZED" if sqlite3.sqlite_version_info >= (3, 35, 0) else ""
+_CARGO_WAITING_CLOCKS = """WITH waiting_rows AS """ + _CARGO_CLOCK_MATERIALIZATION + """ (
+    SELECT s.current_station AS station, s.destination, s.gross_weight_lbs,s.updated_at,
+        CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.deadline') END AS legacy_due,
+        (SELECT CASE WHEN json_valid(o.details) THEN json_extract(o.details,'$.deadline') END
+         FROM cargo_movements o WHERE s.booking_key LIKE 'ORDER:%' AND o.shipment_id=s.id
+         AND o.event_type='ORDER_RECEIVED' ORDER BY o.event_time,o.id LIMIT 1) AS receipt_due,
+        COALESCE((SELECT m.event_time FROM cargo_movements m WHERE m.shipment_id=s.id
+                  AND m.to_station=s.current_station AND m.from_station IS NOT m.to_station
+                  AND m.event_type IN ('FLIGHT_ARRIVAL','FLIGHT_REJECTED','FLIGHT_REINSTATED','FLIGHT_NOT_CREDITED',
+                      'ORDER_RECEIVED','INTERLINE_RECEIVED','SPLIT_LOAD_WAITING','BOOKED')
+                  ORDER BY m.event_time DESC,m.id DESC LIMIT 1),
+                 CASE WHEN s.current_station=s.origin THEN s.created_at END) AS station_since
+    FROM cargo_shipments s WHERE s.status IN ('AT_STATION','HELD_AT_STATION')
+), normalized AS (
+    SELECT *, CASE WHEN typeof(receipt_due) IN ('integer','real') AND receipt_due>0 AND receipt_due<253402300800
+              THEN receipt_due WHEN typeof(legacy_due) IN ('integer','real') AND legacy_due>0 AND legacy_due<253402300800
+              THEN legacy_due END AS customer_deadline FROM waiting_rows
+) """
+
+
+_CARGO_EXTERNAL_DISPOSITION = """s.status='WITHDRAWN' AND (
+    EXISTS(SELECT 1 FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_WITHDRAWN')
+    OR s.id IN (SELECT b.shipment_id FROM bridge_inbound b WHERE b.status='released'))"""
 
 
 @app.get("/api/cargo/overview")
@@ -6808,18 +6927,30 @@ def cargo_overview():
     since = max(week, seen) if 0 < seen <= now else now - 86400
     overdue_s = 72 * 3600              # freight waiting at a station more than three days
     with db() as con:
-        waiting = con.execute("""SELECT current_station AS station, destination, COUNT(*) AS shipments,
-            SUM(gross_weight_lbs) AS weight_lbs, MIN(updated_at) AS oldest, MIN(json_extract(data,'$.deadline')) AS due
-            FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
-            GROUP BY current_station, destination ORDER BY MIN(updated_at)""").fetchall()
+        con.execute("BEGIN")
+        waiting = con.execute(_CARGO_WAITING_CLOCKS + """
+            SELECT station,destination,COUNT(*) AS shipments,SUM(gross_weight_lbs) AS weight_lbs,
+                   MIN(updated_at) AS oldest,MIN(legacy_due) AS due,
+                   MIN(station_since) AS oldest_station_since,MIN(customer_deadline) AS customer_deadline,
+                   SUM(CASE WHEN station_since+?< ? THEN 1 ELSE 0 END) AS dwell_over_72h,
+                   SUM(CASE WHEN customer_deadline<? THEN 1 ELSE 0 END) AS deadline_overdue,
+                   SUM(customer_deadline IS NULL) AS missing_deadline,SUM(station_since IS NULL) AS unknown_dwell,
+                   SUM(CASE WHEN customer_deadline IS NULL AND updated_at+?< ? THEN 1 ELSE 0 END) AS fallback_overdue,
+                   SUM(CASE WHEN COALESCE(legacy_due,updated_at+?)<? THEN 1 ELSE 0 END) AS legacy_overdue
+            FROM normalized GROUP BY station,destination ORDER BY MIN(updated_at)
+            """, (overdue_s, now, now, overdue_s, now, overdue_s, now)).fetchall()
         counts = {
-            "waiting": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')").fetchone()[0],
+            "waiting": sum(w["shipments"] for w in waiting),
             "transit": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status='BOOKED'").fetchone()[0],
+            "active_airborne": cargo_airborne_rows(con, now),
             "delivered": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status IN ('DELIVERED','DELIVERED_LATE') AND updated_at>=?",
                                      (week,)).fetchone()[0],
-            "overdue": con.execute("""SELECT COUNT(*) FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
-                AND COALESCE(json_extract(data,'$.deadline'), updated_at + ?) < ?""", (overdue_s, now)).fetchone()[0],
             "exceptions": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status='EXCEPTION'").fetchone()[0],
+            "external_dispositions": con.execute(
+                "SELECT COUNT(*) FROM cargo_shipments s WHERE " + _CARGO_EXTERNAL_DISPOSITION).fetchone()[0],
+            "overdue": sum(w["legacy_overdue"] for w in waiting),
+            **{field: sum(w[field] for w in waiting) for field in
+               ("dwell_over_72h", "deadline_overdue", "missing_deadline", "unknown_dwell", "fallback_overdue")},
         }
         activity_counts = {r["event_type"]: r["n"] for r in con.execute("""SELECT event_type, COUNT(*) AS n
             FROM cargo_movements WHERE event_time>? AND event_type IN
@@ -6838,13 +6969,14 @@ def cargo_overview():
             if r.get("category") == "Scheduled" and (r.get("origin") or {}).get("icao") == w["station"]
             and cargo_network.reachable(ROUTES.values(), (r.get("destination") or {}).get("icao"), w["destination"])[0]})
         groups.append({**dict(w), "weight_lbs": round(w["weight_lbs"] or 0), "waiting_h": round((now - w["oldest"]) / 3600, 1),
-                       "overdue": (w["due"] or (w["oldest"] + overdue_s)) < now, "direct_route": bool(direct),
+                       "overdue": bool(w["legacy_overdue"]), "direct_route": bool(direct),
                        "fly_to": ([w["destination"]] if direct else []) + [x for x in fly_to if x != w["destination"]][:11]})
     in_season = []
     with db() as con:
         for x in seasons.active():
             rows = con.execute("""SELECT current_station AS s, destination AS d, COUNT(*) AS n FROM cargo_shipments
-                WHERE status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL AND json_extract(data,'$.season')=?
+                WHERE status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
+                AND CASE WHEN json_valid(data) THEN json_extract(data,'$.season') END=?
                 GROUP BY current_station, destination ORDER BY n DESC""", (x["id"],)).fetchall()
             (a, b) = x["window"]
             end = f"{['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][b[0]]} {b[1]}"
@@ -6884,6 +7016,8 @@ def cargo_shipments_api():
             params.append(time.time() - 7 * 86400)
     elif view == "exceptions":
         where.append("s.status='EXCEPTION'")
+    elif view == "external":
+        where.append("(" + _CARGO_EXTERNAL_DISPOSITION + ")")
     dest = (request.args.get("destination") or "").strip().upper()
     if dest and re.fullmatch(r"[A-Z0-9]{3,4}", dest):
         where.append("s.destination=?")
@@ -6900,14 +7034,17 @@ def cargo_shipments_api():
         params.extend([like] * 4)
     clause = " WHERE " + " AND ".join(where) if where else ""
     with db() as con:
-        total = con.execute("SELECT COUNT(*) FROM cargo_shipments s" + clause, params).fetchone()[0]
+        con.execute("BEGIN")
+        total, total_lbs = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0) FROM cargo_shipments s" + clause, params).fetchone()
         rows = con.execute("""SELECT s.id, s.awb, s.origin, s.destination, s.current_station, s.status,
             s.shipper, s.consignee, s.commodity, s.pieces, s.gross_weight_lbs, s.chargeable_weight_kg,
             s.priority, s.handling, s.security_status, s.created_at, s.updated_at,
             m.event_type AS last_event, m.event_time AS last_event_time, m.flight_number AS last_flight,
-            m.pirep_id AS last_pirep, m.pilot_id AS last_pilot, json_extract(s.data,'$.deadline') AS deadline,
-            (s.booking_key LIKE 'ORDER:%') AS is_order, json_extract(s.data,'$.season_name') AS season_name,
-            json_extract(s.data,'$.recovery_for') AS recovery_for
+            m.pirep_id AS last_pirep, m.pilot_id AS last_pilot, CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.deadline') END AS deadline,
+            (s.booking_key LIKE 'ORDER:%') AS is_order,
+            CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.season_name') END AS season_name,
+            CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.recovery_for') END AS recovery_for
             FROM cargo_shipments s
             LEFT JOIN cargo_movements m ON m.id=(
                 SELECT m2.id FROM cargo_movements m2 WHERE m2.shipment_id=s.id ORDER BY m2.event_time DESC,m2.id DESC LIMIT 1
@@ -6921,7 +7058,7 @@ def cargo_shipments_api():
         x["leg_from"], x["leg_nm"] = here, round(nm) if nm else None
         x["leg_block_min"] = round(25 + nm / 440 * 60) if nm else None
         out.append(x)
-    return jsonify({"shipments": out, "total": total, "limit": 300})
+    return jsonify({"shipments": out, "total": total, "limit": 300, "total_weight_lbs": total_lbs, "truncated": total > 300})
 
 
 @app.get("/api/cargo/shipments/<shipment_id>")

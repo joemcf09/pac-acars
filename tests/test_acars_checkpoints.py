@@ -228,6 +228,9 @@ def main():
     assert a.save(ar[-1]).status_code == 409
 
     old_at = a.at
+    blocked = a.web.delete("/api/booking", json={"requested_at": a.at})
+    assert blocked.status_code == 409 and "active or recoverable" in blocked.json["error"]
+    ok(a.request("POST", "/api/acars/app/abort", {"requested_at": a.at}))
     ok(a.web.delete("/api/booking", json={"requested_at": a.at}))
     a.check(None)
     b.check(br[-1])
@@ -235,6 +238,10 @@ def main():
     assert a.at != old_at and a.save(ar[-1], requested_at=old_at).status_code == 409
     a.check(None)
     ok(a.save(ar[0]))
+    blocked = admin.post("/api/staff/booking/release", json={"pilot": a.pid, "requested_at": a.at})
+    assert blocked.status_code == 409 and "active or recoverable" in blocked.json["error"]
+    a.check(ar[0])
+    ok(a.request("POST", "/api/acars/app/abort", {"requested_at": a.at}))
     ok(admin.post("/api/staff/booking/release", json={"pilot": a.pid, "requested_at": a.at}))
     a.check(None)
     b.check(br[-1])

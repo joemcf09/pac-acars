@@ -82,12 +82,18 @@ c.post("/api/acars/app/complete", json={"record": rec.export(), "requested_at": 
 filed = c.post("/api/pirep", json={"remarks": "offload"})
 check("the flight files", filed.status_code == 200, filed.json)
 with A.db() as con:
-    rows = con.execute("SELECT gross_weight_lbs, current_station, status, data FROM cargo_shipments WHERE booking_key LIKE 'RECOVERY:%'").fetchall()
+    rows = con.execute("SELECT gross_weight_lbs, pieces, current_station, status, data FROM cargo_shipments WHERE booking_key LIKE 'RECOVERY:%'").fetchall()
 waiting = sum(r["gross_weight_lbs"] for r in rows if r["status"] == "AT_STATION" and r["current_station"] == o_)
 cap = (b.get("mission") or {}).get("volume_cap") or (b.get("mission") or {}).get("weight_cap")
 expect = left_w if not cap else None
 print(f"   left behind {left_w} lb · waiting at {o_}: {waiting} lb in {len(rows)} AWB(s)" + (f" · cap {cap}" if cap else ""))
 check("what was left behind waits in the warehouse at the origin", waiting >= left_w if cap else waiting == expect, (waiting, left_w))
 check("and it's tagged as split from this flight", rows and all(json.loads(r["data"]).get("recovery_for") for r in rows))
+exact = [r for r in rows if json.loads(r["data"]).get("recovery_source_ref", "").startswith("OFFLOAD:")]
+check("offloaded physical pieces and units are conserved in the recovery AWBs",
+      sum(r["pieces"] for r in exact) == sum(p["pieces"] for p in ls2["offloaded"])
+      and sum(r["gross_weight_lbs"] for r in exact) == left_w
+      and {p["unit"] for r in exact for p in json.loads(r["data"])["unit_details"]} ==
+          {p["unit"] for p in ls2["offloaded"]})
 print("\nOFFLOAD TEST " + ("PASSED" if not failures else f"FAILED: {failures}"))
 sys.exit(1 if failures else 0)
