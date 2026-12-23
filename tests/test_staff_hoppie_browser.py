@@ -320,10 +320,13 @@ def exercise(app, url, sent, poll_count):
                 communications.insert(con, flight, "PAC0001", entry, direction="in" if origin_type == "pilot" else "out",
                                       origin=origin_type, status="processed", callsign="PGI863")
         with closing(app.db()) as con, con:
-            con.execute("""INSERT INTO pireps(pilot_id,booking_key,demo,flight_number,aircraft,dep,arr,status,detail)
+            pirep_id = con.execute("""INSERT INTO pireps(pilot_id,booking_key,demo,flight_number,aircraft,dep,arr,status,detail)
                 VALUES(?,?,0,'PAC863','B738F','KCLT','KCVG','Delivered',?)""",
                         ("PAC0001", str(old["requested_at"]), json.dumps({"ofp": old_plan, "dispatch": old["dispatch"],
-                          "track": [[35.3, -80.9], [37.6, -82.5], [39.05, -84.66]]})))
+                          "track": [[35.3, -80.9], [37.6, -82.5], [39.05, -84.66]]}))).lastrowid
+            # This fixture represents an archived flight with its effects already applied.
+            app.cargo_network.record_flight(con, old, {"arr": "KCVG", "status": "Delivered"}, pirep_id, "PAC0001")
+            con.execute("INSERT INTO pirep_effects (pirep_id,applied) VALUES (?,?)", (pirep_id, time.time()))
         app.save_booking(booking, "PAC0001", notify=False)
         with app.app.test_request_context():
             signed_booking = app.load_booking("PAC0001")
