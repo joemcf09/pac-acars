@@ -516,7 +516,7 @@ class CenterTests(unittest.TestCase):
         response = self.A.app.test_client().post("/api/staff/roles", headers={"Authorization": "Bearer synthetic-non-ceo-key"},
                                                  json={"pilot_id": "PAC0004", "role": "dispatcher"})
         self.assertEqual(response.status_code, 403)
-        self.assertIn("requires CEO and Full Staff", response.json["error"])
+        self.assertIn("requires CEO and Site Administrator", response.json["error"])
         dispatcher, token = self.dispatcher()
         self.assertEqual(self.role("dir_ops").status_code, 200)
         pilot = dispatcher.get("/api/auth/me").json["pilot"]

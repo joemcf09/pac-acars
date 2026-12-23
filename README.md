@@ -299,7 +299,7 @@ members only.
 They change only their own things: their profile (photo, biography and secondary base; name, pilot ID, rank,
 title, callsign, home base, join date, type ratings and credentials come from their record, ratings and staff), their SimBrief, VATSIM and IVAO details and map style, their bookings and their own screenshots. Their logbook shows only their own flights (staff can open anyone's).
 
-**Full Staff** can administer the airline: airline rules and economics, fleet types, PIREPs, pilot records,
+**Site Administrator** can administer the airline: airline rules and economics, fleet types, PIREPs, pilot records,
 and the other Staff actions. Functional management roles grant only their existing scoped sections and actions.
 **Staff Observer** is an optional, airline-wide read-only view of the Staff panel. It adds no administrative
 write authority, CEO authority, or stipend; a pilot who also holds Dispatcher, Fleet Manager, or another
@@ -402,8 +402,7 @@ Downloads page, which also shows the coupon code to members. PAC's VA key never 
 ## Giving pilots the ACARS app
 
 Build on Windows with `acars_client\build\build_acars.bat` (it writes `acars_client/site_url.py` from `PAC_SITE`,
-so the build points at your website), then upload the installer or portable zip in **Downloads** as staff. Builds
-live in `data/acars-builds/`, so server updates never remove them, and they're served to signed-in pilots only.
+so the build points at your website), then sign in as a CEO with Site Administrator authority to publish or remove the installer or portable zip in **Downloads**. The newest version becomes available to pilots and ACARS update checks automatically. Uploading the same filename replaces that build. Releases live in `data/acars-builds/` and survive server updates. These files are served to signed-in pilots, and publication, replacement and removal appear in the Staff Roles audit history.
 
 Pilots' copies always use `https://pac-va.com` unless the pilot types another address in Settings. A copy left
 pointing at a test website on the same PC (such as `http://127.0.0.1:5050`) that isn't running switches to

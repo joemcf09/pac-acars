@@ -339,7 +339,8 @@ def exercise_delegation(owner, observer, scheduler, delegate, customer):
 
     def role(client, pid, key, *, remove=False):
         expect(owner.post("/api/staff/roles", headers=headers, json=dict(pilot_id=pid, role=key, remove=remove)))
-        assert expect(client.get("/api/auth/me"))["pilot"]["staff"] is False
+        pilot = expect(client.get("/api/auth/me"))["pilot"]
+        assert pilot["staff"] is False and pilot["staff_ceo"] is False
 
     role(scheduler, "PAC0004", "scheduler")
     scheduler_index = expect(scheduler.get(URL))
@@ -413,6 +414,25 @@ def exercise_delegation(owner, observer, scheduler, delegate, customer):
         role(delegate, "PAC0005", roles[capability], remove=True)
         expect(delegate.get(URL), 403)
         post(delegate, "/customers", customer_body, 403, headers=token)
+
+    combined = expect(owner.post("/api/staff/roles/catalogue", headers=headers, json=dict(
+        operation="create", title="Combined ACMI grants", grants=[ACMI_VIEW, ACMI_DRAFT, *keys], stipend_cents=0)))
+    role(delegate, "PAC0005", combined["role_id"])
+    delegated = expect(delegate.get(URL))
+    assert set(delegated["permissions"]) == {ACMI_DRAFT, *keys}
+    for method, path in (
+        ("GET", "/api/staff/roles/authority"),
+        ("POST", "/api/staff/roles/authority"),
+        ("POST", "/api/staff/pilots/PAC0001/signin-link"),
+        ("DELETE", "/api/staff/pilots/PAC0001"),
+        ("GET", "/api/staff/backup/download"),
+        ("POST", "/api/staff/backup/restore"),
+        ("GET", "/api/staff/acars/build"),
+        ("POST", "/api/staff/acars/build"),
+        ("DELETE", "/api/staff/acars/build/PAC-ACARS-Setup-0.0.1.exe"),
+    ):
+        expect(delegate.open(path, method=method, headers={"X-ACMI-CSRF": delegated["csrf"]}), 403)
+    role(delegate, "PAC0005", combined["role_id"], remove=True)
 
     role(observer, "PAC0002", roles[ACMI_CUSTOMERS])
     post(observer, "/customers", dict(code="OBS-MGMT", name="Independent observer grant", active=True))

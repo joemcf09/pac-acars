@@ -53,12 +53,13 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
-/api/staff/backup/download /api/staff/letter/<kind>/<pid>
+/api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv
-/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/hoppie/flights /api/staff/hoppie/conversations
+/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
+/api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
 """)
@@ -252,6 +253,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/reviews/<int:pid>'),
     ('POST', '/api/staff/reviews/<int:pid>/waive'),
     ('POST', '/api/staff/roles'),
+    ('POST', '/api/staff/roles/authority'),
     ('POST', '/api/staff/roles/catalogue'),
     ('POST', '/api/staff/roster/<pid>'),
     ('POST', '/api/staff/schedules/convert'),

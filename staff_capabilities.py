@@ -132,7 +132,7 @@ GET schedules/export
 POST schedules/policy
 """, (SCHEDULE_VIEW,)),
     capability("operations.hoppie.communicate", "Company communications", "Operations", "Manage",
-               "View traffic and stations, send and review messages. Station policy, credentials and service changes require Full Staff.", "hoppie_comms", """
+               "View traffic and stations, send and review messages. Station policy, credentials and service changes require Site Administrator.", "hoppie_comms", """
 GET hoppie/audit
 GET hoppie/stations
 GET hoppie/flights
@@ -185,7 +185,7 @@ POST maintenance/<int:iid>
 GET /api/system-flights/<flight_id>
 """),
     capability("fleet.acquisition.recommend", "Aircraft acquisition recommendations", "Fleet", "Recommend",
-               "Browse offers and submit recommendations. Approval, purchases and leases require Full Staff and CEO.", "fleet", """
+               "Browse offers and submit recommendations. Approval, purchases and leases require Site Administrator and CEO.", "fleet", """
 GET fleet-catalog
 GET fleet-recs
 POST fleet-recs
@@ -237,15 +237,16 @@ DEFAULT_GRANTS_V1 = {
 }
 
 RESTRICTED = (
-    ("Company", "Role administration", "Manage", "Requires CEO and Full Staff on the same active account."),
-    ("Company", "Fleet acquisition approval", "Approve", "Requires CEO and Full Staff. Approval places the order."),
-    ("Company", "Fleet purchases and leases", "Execute", "Requires CEO and Full Staff to commit company funds."),
-    ("Company", "Financial adjustments", "Execute", "Retain their existing Full Staff and workflow checks."),
-    ("Pilots", "Pilot account changes and Full Staff", "Manage", "Full Staff is an account flag. Roles cannot set it."),
+    ("Company", "Role administration", "Manage", "Requires CEO and Site Administrator on the same active account."),
+    ("Company", "Fleet acquisition approval", "Approve", "Requires CEO and Site Administrator. Approval places the order."),
+    ("Company", "Fleet purchases and leases", "Execute", "Requires CEO and Site Administrator to commit company funds."),
+    ("Company", "Financial adjustments", "Execute", "Retain their existing Site Administrator and workflow checks."),
+    ("Pilots", "Site Administrator account authority", "Manage", "Requires CEO and Site Administrator on the same active account. Functional roles cannot set it."),
     ("Pilots", "PIREP approval and checkrides", "Approve", "Existing administrative checks apply. There is no scoped grant."),
-    ("Operations", "Dispatch and flight intervention", "Execute", "Existing Full Staff checks apply."),
+    ("Operations", "Dispatch and flight intervention", "Execute", "Existing Site Administrator checks apply."),
     ("Operations", "Staff Observer access", "View", "Protected role with an explicit read allowlist and sensitive data projections."),
-    ("Settings", "Backups and restore", "Execute", "Full Staff only."),
+    ("Settings", "Full backup export and restore", "Execute", "Requires CEO and Site Administrator on the same active account."),
+    ("Settings", "ACARS software releases", "Manage", "Requires a CEO Site Administrator website session to publish, replace or remove a release."),
     ("Settings", "Server settings, integration credentials and API keys", "Manage", "Existing administrative checks apply."),
 )
 

@@ -15,7 +15,7 @@ import hashlib
 import secrets
 import time
 
-from flask import Blueprint, g, jsonify, request, session
+from flask import Blueprint, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.wsgi import get_current_url
 
@@ -117,14 +117,30 @@ def session_pilot(con):
     return pilot
 
 
+def request_authority():
+    original = request.environ.get("werkzeug.proxy_fix.orig", {})
+    return get_current_url({**request.environ, **original}, host_only=True).rstrip("/")
+
+
 def same_origin(app, *, session_token=False):
     origin = request.headers.get("Origin")
-    original = request.environ.get("werkzeug.proxy_fix.orig", {})
-    authority = get_current_url({**request.environ, **original}, host_only=True).rstrip("/")
+    authority = request_authority()
     # Caddy preserves Host but can terminate TLS before the WSGI server.
     return (origin is None or origin == authority or
             (session_token and app.config["SESSION_COOKIE_SECURE"] and authority.startswith("http://")
              and origin == "https://" + authority.removeprefix("http://")))
+
+
+def same_origin_browser_request(app):
+    """Check requests from legacy forms and links with no session token header."""
+    fetch_site = request.headers.get("Sec-Fetch-Site")
+    if fetch_site in ("cross-site", "same-site") or request.headers.get("Origin") == "null":
+        return False
+    if fetch_site == "same-origin" and app.config["SESSION_COOKIE_SECURE"]:
+        origin = request.headers.get("Origin")
+        if origin == "https://" + request_authority().removeprefix("http://"):
+            return True
+    return same_origin(app)
 
 
 def public_pilot(r):
@@ -360,17 +376,34 @@ def site_address(raw):
 def make_invite(pid):
     """A one-time sign-in link for a pilot, valid for INVITE_DAYS. Returns (link, pilot row, purpose) or (None, None, None).
     The address comes from the site's public_url when staff have set one, so links work outside this computer."""
-    r = pilot_row(pid)
-    if not r:
-        return None, None, None
+    import staff_roles
+
+    actor = current_id()
     token = secrets.token_urlsafe(24)
-    purpose = "reset" if r.get("password_hash") else "welcome"
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
+        r = pilot_row(pid, con)
+        if not r:
+            return None, None, None
+        protected = bool(r["staff"]) or staff_roles.has_ceo(con, pid)
+        if protected and not staff_roles.can_administer(con, actor):
+            raise PermissionError("Recovery for a CEO or Site Administrator requires CEO and Site Administrator authority.")
+        if protected and not same_origin_browser_request(current_app):
+            raise PermissionError("Use a same-origin request to generate a protected sign-in link.")
+        purpose = "reset" if r.get("password_hash") else "welcome"
+        stored_purpose = "protected_" + purpose if protected else purpose
         con.execute("UPDATE invites SET used=? WHERE pilot_id=? AND used IS NULL", (time.time(), pid))  # older links stop working
         con.execute("INSERT INTO invites (token_hash, pilot_id, created, expires, purpose) VALUES (?,?,?,?,?)",
-                    (_hash_token(token), pid, time.time(), time.time() + INVITE_DAYS * 86400, purpose))
-    public = site_address((C["load_json"](C["DATA"] / "site.json", {}) or {}).get("public_url", ""))
-    base = public or request.host_url.rstrip("/")
+                    (_hash_token(token), pid, time.time(), time.time() + INVITE_DAYS * 86400, stored_purpose))
+    if protected:
+        # A delegated administrator can edit the public recruitment URL. Links
+        # carrying protected account credentials use the issuing site's address.
+        base = request_authority()
+        if current_app.config["SESSION_COOKIE_SECURE"] and base.startswith("http://"):
+            base = "https://" + base.removeprefix("http://")
+    else:
+        public = site_address((C["load_json"](C["DATA"] / "site.json", {}) or {}).get("public_url", ""))
+        base = public or request.host_url.rstrip("/")
     return f"{base}/#set-password={token}", r, purpose
 
 
@@ -382,20 +415,41 @@ def invite_link(pid):
 @bp.post("/api/staff/pilots/<pid>/signin-link")
 def invite(pid):
     """Staff: a one-time link for a pilot to set (or reset) their password. Valid for 7 days."""
-    link, r, purpose = make_invite(pid)
+    try:
+        link, r, purpose = make_invite(pid)
+    except PermissionError as exc:
+        return jsonify(error=str(exc)), 403
     if not link:
         return jsonify({"error": "Pilot not found."}), 404
     return jsonify({"ok": True, "link": link, "pilot": public_pilot(r), "days": INVITE_DAYS, "purpose": purpose})
 
 
+def active_invite(con, token_hash):
+    import staff_roles
+
+    i = con.execute("SELECT * FROM invites WHERE token_hash=?", (token_hash,)).fetchone()
+    if not i or i["used"] or i["expires"] < time.time():
+        return None, None
+    p = _session_pilot(i["pilot_id"], con)
+    if not p or p["status"] in ("Suspended", "Removed"):
+        return None, None
+    if (p["staff"] or staff_roles.has_ceo(con, p["id"])) and i["purpose"] not in ("protected_reset", "protected_welcome"):
+        return None, None
+    return i, p
+
+
+def expired_invite():
+    return jsonify(error="This link has expired or was already used. Ask PAC staff for a new one."), 410
+
+
 @bp.get("/api/auth/invite/<token>")
 def invite_info(token):
     with C["db"]() as con:
-        i = con.execute("SELECT * FROM invites WHERE token_hash=?", (_hash_token(token),)).fetchone()
-    if not i or i["used"] or i["expires"] < time.time():
-        return jsonify({"error": "This link has expired or was already used. Ask PAC staff for a new one."}), 410
-    r = pilot_row(i["pilot_id"])
-    return jsonify({"pilot": public_pilot(r), "purpose": i["purpose"]})
+        con.execute("BEGIN")
+        i, p = active_invite(con, _hash_token(token))
+    if not i:
+        return expired_invite()
+    return jsonify({"pilot": public_pilot(p), "purpose": i["purpose"].removeprefix("protected_")})
 
 
 @bp.post("/api/auth/accept")
@@ -403,17 +457,24 @@ def accept():
     b = request.json or {}
     th = _hash_token(str(b.get("token") or ""))
     with C["db"]() as con:
-        i = con.execute("SELECT * FROM invites WHERE token_hash=?", (th,)).fetchone()
-    if not i or i["used"] or i["expires"] < time.time():
-        return jsonify({"error": "This link has expired or was already used. Ask PAC staff for a new one."}), 410
+        con.execute("BEGIN")
+        i, _ = active_invite(con, th)
+    if not i:
+        return expired_invite()
     err = _check_new_password(b.get("password"))
     if err:
         return jsonify({"error": err}), 400
-    _set_password(i["pilot_id"], b["password"])
+    password_hash = generate_password_hash(b["password"])
     with C["db"]() as con:
-        con.execute("UPDATE invites SET used=? WHERE token_hash=?", (time.time(), th))
-    _sign_in(_session_pilot(i["pilot_id"]), True)
-    return jsonify({"ok": True, "pilot": public_pilot(pilot_row(i["pilot_id"]))})
+        con.execute("BEGIN IMMEDIATE")
+        i, p = active_invite(con, th)
+        if not i:
+            return expired_invite()
+        now = time.time()
+        con.execute("UPDATE pilots SET password_hash=?, password_set=? WHERE id=?", (password_hash, now, p["id"]))
+        con.execute("UPDATE invites SET used=? WHERE token_hash=?", (now, th))
+    _sign_in(p, True)
+    return jsonify({"ok": True, "pilot": public_pilot(p)})
 
 
 @bp.post("/api/auth/token")
@@ -482,11 +543,14 @@ def badge_status():
 
 @bp.post("/api/auth/badge/issue")
 def badge_issue():
-    p = current()
-    if not p:
-        return jsonify({"error": "Sign in with your password first."}), 401
+    if not same_origin_browser_request(current_app):
+        return jsonify(error="Use a same-origin request to issue a badge."), 403
     tok = secrets.token_urlsafe(32)
-    with C["db"]() as con:
+    with closing(C["db"]()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        p = session_pilot(con)
+        if not p:
+            return jsonify(error="Sign in to the website before issuing a badge."), 401
         con.execute("INSERT INTO badge_tokens (token_hash, pilot_id, created, agent) VALUES (?,?,?,?)",
                     (_hash_token(tok), p["id"], time.time(), (request.user_agent.string or "")[:200]))
     resp = jsonify({"ok": True, "badge": _badge_card(p)})

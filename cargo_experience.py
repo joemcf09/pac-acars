@@ -70,7 +70,7 @@ def register(app,context):
         return p,None
 
     def staff_or(cap):
-        """Full admin, or a non-admin role-holder scoped to `cap` (e.g. Commercial for featured shipments)."""
+        """Site Administrator, or a non-admin role-holder scoped to `cap` (e.g. Commercial for featured shipments)."""
         import auth,company,observer_access
         p=auth.current()
         if not p:return None,reply({'error':'Please sign in.'},401)

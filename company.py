@@ -1,7 +1,7 @@
 """The company itself: management roles, the company ledger and the monthly profit and loss statement.
 
 Roles: Staff can assign responsibilities and reviewed capability grants to pilots. The protected CEO and
-Observer roles have independent authority, alongside the Full Staff flag on pilot accounts.
+Observer roles have independent authority, alongside the Site Administrator flag on pilot accounts.
 
 Ledger: money the company spends or earns outside flights (aircraft purchases, lease and wet-lease payments, goodwill
 discounts to shippers). Flight revenue and costs stay on each PIREP, as before; the ledger adds the rest so the cash
@@ -9,6 +9,7 @@ balance and the monthly statement cover everything."""
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import secrets
 import time
@@ -63,7 +64,7 @@ HANDLER_GRANTS = {"fleet_recs": "fleet.acquisition.recommend", "complaints": "co
 
 
 def capability_for(rule, method):
-    """Resolve the exact registered rule and method. New endpoints default to Full Staff."""
+    """Resolve the exact registered rule and method. New endpoints default to Site Administrator."""
     return capabilities.OPERATIONS.get((method, rule))
 
 
@@ -133,6 +134,8 @@ def assign(con, pid, role, note="", *, actor=None):
         return
     con.execute("""INSERT INTO roles (pilot_id,role,note,since) VALUES (?,?,?,?)
         ON CONFLICT(pilot_id,role) DO UPDATE SET note=excluded.note""", (pid, role, note, time.time()))
+    if role == "ceo" and before is None:
+        con.execute("UPDATE invites SET used=? WHERE pilot_id=? AND used IS NULL", (time.time(), pid))
     assignment_changed(con, pid, role, before, _assignment(con, pid, role), actor)
 
 
@@ -142,7 +145,7 @@ def unassign(con, pid, role, *, actor=None):
         return
     if role == "ceo" and (staff_roles.is_last_administrator(con, pid) or
             con.execute("SELECT COUNT(*) FROM roles WHERE role='ceo'").fetchone()[0] <= 1):
-        raise ValueError("Assign CEO to another authorized Full Staff account before removing this administrator.")
+        raise ValueError(staff_roles.LAST_ADMINISTRATOR)
     con.execute("DELETE FROM roles WHERE pilot_id=? AND role=?", (pid, role))
     assignment_changed(con, pid, role, before, None, actor)
 
@@ -259,7 +262,7 @@ def register(app, g):
         return staff_roles.can_administer(con, auth.current_id())
 
     def denied():
-        return jsonify(error="Role administration requires CEO and Full Staff."), 403
+        return jsonify(error="Role administration requires CEO and Site Administrator authority."), 403
 
     def private(payload):
         response = jsonify(payload)
@@ -336,6 +339,79 @@ def register(app, g):
         except ValueError as error:
             return jsonify(error=str(error)), 400
 
+    def authority_actor(con):
+        pilot = auth.session_pilot(con)
+        return pilot["id"] if pilot and staff_roles.can_administer(con, pilot["id"]) else None
+
+    def authority_snapshot(con, pilot):
+        pid = pilot["id"]
+        revision = con.execute("""SELECT COALESCE(MAX(audit_id),0) FROM staff_role_audit
+            WHERE pilot_id=? AND role_id IN (?, 'ceo')""", (pid, staff_roles.SITE_AUTHORITY)).fetchone()[0]
+        current = [pilot["session_subject"], bool(pilot["staff"]), pilot["status"], auth.active_pilot(pilot),
+                   staff_roles.has_ceo(con, pid), revision]
+        stamp = hashlib.sha256(json.dumps(current).encode()).hexdigest()
+        return ["site-authority", csrf_scope(), pid, stamp]
+
+    @app.get("/api/staff/roles/authority")
+    def authority_search():
+        with closing(g["db"]()) as con, con:
+            con.execute("BEGIN")
+            if not authority_actor(con):
+                return denied()
+            q = request.args.get("q", "").strip().lower()
+            if not 1 <= len(q) <= 100:
+                return private({"pilots": []})
+            rows = con.execute("""SELECT id,name,status FROM pilots WHERE instr(lower(id),?) OR instr(lower(name),?)
+                ORDER BY lower(id)=? DESC, lower(name), id LIMIT 30""", (q, q, q))
+            return private({"pilots": [dict(row) for row in rows]})
+
+    @app.post("/api/staff/roles/authority")
+    def authority_change():
+        token = request.headers.get("X-Role-CSRF")
+        if not valid_role_csrf(token):
+            return jsonify(error="Refresh Staff Roles and try again."), 403
+        if (not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+                or not auth.same_origin(app, session_token=True)):
+            return jsonify(error="Use a same-origin JSON request."), 403
+        body = request.get_json(silent=True)
+        try:
+            with closing(g["db"]()) as con, con:
+                con.execute("BEGIN IMMEDIATE")
+                actor = authority_actor(con)
+                if not actor:
+                    return denied()
+                if not isinstance(body, dict) or body.keys() != {"pilot_id", "staff", "revision", "confirmed", "reason"}:
+                    raise ValueError("Provide a pilot, authority change, revision, confirmation and reason.")
+                pid = staff_roles.text(body["pilot_id"], 50, "Pilot ID").upper()
+                staff = body["staff"]
+                if type(staff) is not bool or body["confirmed"] is not True:
+                    raise ValueError("Choose and explicitly confirm the proposed authority change.")
+                reason = staff_roles.text(body["reason"], 500, "Administrative reason")
+                if not reason:
+                    raise ValueError("Enter an administrative reason.")
+                pilot = auth._session_pilot(pid, con)
+                if not pilot:
+                    return jsonify(error="Pilot not found."), 404
+                revision = staff_roles.text(body["revision"], 2048, "Authority revision")
+                if signer().loads(revision, max_age=3600) != authority_snapshot(con, pilot) or staff == bool(pilot["staff"]):
+                    raise staff_roles.Conflict("Account authority has changed. Reload the pilot and review the change again.")
+                if staff and not auth.active_pilot(pilot):
+                    raise ValueError("The pilot must be able to sign in before receiving Site Administrator authority.")
+                if not staff and staff_roles.is_last_administrator(con, pid):
+                    raise staff_roles.Conflict(staff_roles.LAST_ADMINISTRATOR)
+                con.execute("UPDATE pilots SET staff=? WHERE id=?", (int(staff), pid))
+                con.execute("UPDATE invites SET used=? WHERE pilot_id=? AND used IS NULL", (time.time(), pid))
+                action = "grant_site_administrator" if staff else "revoke_site_administrator"
+                staff_roles.audit(con, actor, action, staff_roles.SITE_AUTHORITY,
+                                  {"staff": not staff}, {"staff": staff, "reason": reason}, pilot=pid)
+                return private({"pilot_id": pid, "staff": staff})
+        except BadData:
+            return jsonify(error="The account review has expired. Reload the pilot and review the change again."), 409
+        except staff_roles.Conflict as error:
+            return jsonify(error=str(error)), 409
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+
     @app.get("/api/staff/roles/access/<pid>")
     def roles_access(pid):
         with closing(g["db"]()) as con, con:
@@ -343,8 +419,7 @@ def register(app, g):
             if not can_admin(con):
                 return denied()
             pid = pid.upper()
-            pilot = con.execute("""SELECT id,name,staff,status,COALESCE(password_hash,'')<>'' AS has_password
-                FROM pilots WHERE id=?""", (pid,)).fetchone()
+            pilot = auth._session_pilot(pid, con)
             if not pilot:
                 return jsonify(error="Pilot not found."), 404
             assigned = staff_roles.assignments(con, pid=pid)
@@ -371,12 +446,15 @@ def register(app, g):
                               "operation": operation, "blocked": operation == "revoke" and proposed_key == "ceo"
                               and (staff_roles.is_last_administrator(con, pid)
                                    or con.execute("SELECT COUNT(*) FROM roles WHERE role='ceo'").fetchone()[0] <= 1)}
-            return private({"pilot": {"id": pilot["id"], "name": pilot["name"]}, "projection": projection,
-                            "can_sign_in": bool(pilot["has_password"] and pilot["status"] not in ("Suspended", "Removed")),
+            return private({"pilot": {"id": pilot["id"], "name": pilot["name"], "status": pilot["status"]},
+                            "projection": projection, "can_sign_in": auth.active_pilot(pilot),
                             "assignments": assigned, "grants": sources,
                             "pay_cents": sum(r["stipend_cents"] for r in assigned if r["status"] == "active"),
                             "full_staff": bool(pilot["staff"]), "ceo": "ceo" in active,
                             "role_admin": staff_roles.can_administer(con, pid),
+                            "observer_assigned": "staff_observer" in active,
+                            "authority_revision": signer().dumps(authority_snapshot(con, pilot)) if authority_actor(con) else None,
+                            "authority_revoke_blocked": staff_roles.is_last_administrator(con, pid),
                             "observer": "staff_observer" in active and not pilot["staff"]})
 
     @app.get("/api/staff/roles/audit")

@@ -1,7 +1,13 @@
+async function acarsReleaseHeaders() {
+  const {csrf_token} = await api("/api/staff/acars/build");
+  return {"X-ACARS-Release-CSRF": csrf_token};
+}
+
 async function loadDownloads() {
   const root = $("#downloadsRoot");
   let d; try { d = await api("/api/downloads"); } catch (e) { root.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
   const staff = !!S.me?.staff, mb = b => b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+  const canRelease = staff && S.me?.staff_ceo;
   const ac = d.acars;
   const byCat = Object.fromEntries(d.categories.map(c => [c, d.files.filter(f => f.category === c)]));
   // web addresses in descriptions become links
@@ -24,11 +30,11 @@ async function loadDownloads() {
     <section class="dl-sec"><h2>PAC ACARS</h2>
       ${ac ? `<div class="dl-row"><div><b>PAC ACARS ${esc(verLabel(ac.version))}</b><p>Tracks your flights from MSFS or X-Plane, talks to PAC Operations and files your PIREP.</p></div>
         <div class="dl-actions">${ac.installer ? `<a class="btn small" href="${esc(ac.installer.url)}">Installer (${ac.installer.size_mb} MB)</a>` : ""}${ac.portable ? `<a class="btn ghost small" href="${esc(ac.portable.url)}">Portable zip (${ac.portable.size_mb} MB)</a>` : ""}</div></div>`
-        : `<p class="muted">No PAC ACARS build here yet.${staff ? " Build it on Windows with <code>acars_client\\build\\build_acars.bat</code>, then upload <code>PAC-ACARS-…-portable.zip</code> or <code>PAC-ACARS-Setup-….exe</code> from your <code>static\\downloads</code> folder." : " Ask staff to upload one."}</p>`}
-      ${staff ? `<div class="row" style="margin-top:10px;align-items:center">
+        : `<p class="muted">No PAC ACARS build here yet.${canRelease ? " Build it on Windows with <code>acars_client\\build\\build_acars.bat</code>, then upload <code>PAC-ACARS-…-portable.zip</code> or <code>PAC-ACARS-Setup-….exe</code> from your <code>static\\downloads</code> folder." : ""}</p>`}
+      ${canRelease ? `<div class="row" style="margin-top:10px;align-items:center">
         <label class="btn ghost small" style="cursor:pointer">Upload a PAC ACARS build…<input type="file" id="acarsUp" accept=".exe,.zip" hidden></label>
-        ${ac?.installer ? `<button class="btn ghost small" type="button" data-acars-del="${esc(ac.installer.file)}">Remove ${esc(ac.installer.file)}</button>` : ""}
-        ${ac?.portable ? `<button class="btn ghost small" type="button" data-acars-del="${esc(ac.portable.file)}">Remove ${esc(ac.portable.file)}</button>` : ""}
+        ${[ac?.installer, ac?.portable].filter(build => build?.url.startsWith("/api/acars/build/")).map(build =>
+          `<button class="btn ghost small" type="button" data-acars-del="${esc(build.file)}">Remove ${esc(build.file)}</button>`).join("")}
         <span class="muted" id="acarsUpMsg" style="font-size:13px">Pilots download it from here once uploaded.</span></div>` : ""}</section>
     <section class="dl-sec" id="siCard"></section>
     ${d.categories.filter(c => byCat[c].length || c === "Livery" || c === "Document").map(c => `<section class="dl-sec"><h2>${{ Livery: "Liveries", Checklist: "Checklists", Document: "Documents", Scenery: "Scenery", Other: "Other files" }[c]}</h2>
@@ -59,16 +65,24 @@ async function loadDownloads() {
         <div class="field full"><label for="dlDesc">Description</label><textarea id="dlDesc" name="description" rows="2" maxlength="2000" placeholder="Which add-on it's for, how to install it"></textarea></div>
         <div class="full row"><button class="btn small" type="submit">Upload</button><span class="muted" id="dlProg" style="font-size:13px"></span></div></form></section>` : ""}`;
   loadSiCard();
-  if ($("#acarsUp")) $("#acarsUp").onchange = e => {
-    const file = e.target.files[0]; if (!file) return;
+  if ($("#acarsUp")) $("#acarsUp").onchange = async e => {
+    const input = e.target, file = input.files[0], message = root.querySelector("#acarsUpMsg");
+    if (!file) return;
+    input.disabled = true;
+    let headers;
+    try { headers = await acarsReleaseHeaders(); }
+    catch (err) { toast(err.message); input.disabled = false; input.value = ""; return; }
     const fd = new FormData(); fd.append("file", file);
     const xhr = new XMLHttpRequest();
-    xhr.upload.onprogress = ev => { if (ev.lengthComputable) $("#acarsUpMsg").textContent = `Uploading ${file.name}… ${Math.round(ev.loaded / ev.total * 100)}%`; };
+    xhr.upload.onprogress = ev => { if (ev.lengthComputable) message.textContent = `Uploading ${file.name}… ${Math.round(ev.loaded / ev.total * 100)}%`; };
     xhr.onload = () => { let r = {}; try { r = JSON.parse(xhr.responseText); } catch (err) { /* not JSON */ }
       if (xhr.status === 200) { toast(r.file && r.file !== file.name ? `PAC ACARS uploaded as ${r.file}. Pilots can download it now.` : "PAC ACARS uploaded. Pilots can download it now."); loadDownloads(); }
-      else { $("#acarsUpMsg").textContent = ""; toast(r.error || `Upload failed (HTTP ${xhr.status}).`, 9000); } };
-    xhr.onerror = () => { $("#acarsUpMsg").textContent = ""; toast("Upload failed."); };
-    xhr.open("POST", "/api/staff/acars/build"); xhr.send(fd);
+      else { message.textContent = ""; toast(r.error || `Upload failed (HTTP ${xhr.status}).`, 9000); } };
+    xhr.onerror = () => { message.textContent = ""; toast("Upload failed."); };
+    xhr.onloadend = () => { input.disabled = false; input.value = ""; };
+    xhr.open("POST", "/api/staff/acars/build");
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    xhr.send(fd);
   };
   root.querySelectorAll("[data-sb-setup]").forEach(a => a.onclick = e => { e.preventDefault(); openSbSetup(); });
   document.querySelectorAll("[data-sb-type]").forEach(box => {
@@ -85,7 +99,11 @@ async function loadDownloads() {
   });
   document.querySelectorAll("[data-acars-del]").forEach(b => b.onclick = async () => {
     if (!confirm(`Remove ${b.dataset.acarsDel}? Pilots won't be able to download it.`)) return;
-    try { await api(`/api/staff/acars/build/${encodeURIComponent(b.dataset.acarsDel)}`, { method: "DELETE" }); loadDownloads(); } catch (e) { toast(e.message); }
+    try {
+      const headers = await acarsReleaseHeaders();
+      await api(`/api/staff/acars/build/${encodeURIComponent(b.dataset.acarsDel)}`, { method: "DELETE", headers });
+      loadDownloads();
+    } catch (e) { toast(e.message); }
   });
   if ($("#dlHandbook")) $("#dlHandbook").onclick = () => { show("handbook"); setTimeout(() => print(), 600); };
   const applyFilter = () => {

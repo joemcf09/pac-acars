@@ -276,7 +276,7 @@ function staffObserverControls() {
   root.querySelectorAll("[data-af-unname]").forEach(el => {
     el.removeAttribute("href"); el.tabIndex = -1;
     el.setAttribute("aria-disabled", "true"); el.classList.add("observer-disabled");
-    el.title = "Removing an aircraft name requires full Staff access.";
+    el.title = "Removing an aircraft name requires Site Administrator authority.";
   });
   if (staffObserverCanEdit(S.staffTab)) return;
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-programme-inspect], [data-programme-close]";
@@ -293,7 +293,7 @@ function staffObserverControls() {
     el.removeAttribute("href"); el.removeAttribute("download");
     el.setAttribute("aria-disabled", "true");
     el.tabIndex = -1; el.classList.add("observer-disabled");
-    el.title = "Staff Observer: this download requires full Staff access.";
+    el.title = "Staff Observer: this download requires Site Administrator authority.";
   });
 }
 function renderStaff() {
@@ -367,7 +367,7 @@ async function staffPilotSupport() {
       a.unfiled_draft ? "Completed unfiled draft detected; review and file its PIREP." :
       a.saved_state || a.checkpoint ? "A saved flight state exists; ACARS may offer Resume." :
       "Booking and release permit ACARS start, subject to the pilot's local app connection.";
-    $("#supportResult").innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px"><b>${esc(p.name)} · ${esc(p.id)}</b><span class="tag ${p.status === "Active" ? "green" : "amber"}">${esc(p.status || "Unknown")}</span>${p.staff ? '<span class="tag dark">Full admin</span>' : ""}</div>
+    $("#supportResult").innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px"><b>${esc(p.name)} · ${esc(p.id)}</b><span class="tag ${p.status === "Active" ? "green" : "amber"}">${esc(p.status || "Unknown")}</span>${p.staff ? '<span class="tag dark">Site Administrator</span>' : ""}</div>
       ${p.can_sign_in ? "" : '<p class="tag amber">This pilot cannot currently sign in; the menu below is their projected access after sign-in is restored.</p>'}
       <div class="row" style="gap:18px;flex-wrap:wrap;align-items:start">
         <section class="card" style="padding:14px;flex:1;min-width:260px"><h3 style="margin-top:0">What appears in their menu</h3>
@@ -791,7 +791,7 @@ function staffRoster() {
       <span class="muted" style="font-size:13px">${noCid ? `<span class="tag amber">${noCid}</span> active pilot${noCid === 1 ? " has" : "s have"} no VATSIM CID — needed for the VATSIM VA roster. Ask them to add it in Settings.` : "Every active pilot has a VATSIM CID on file. ✓"}</span>
       <a class="btn ghost small" href="/api/staff/roster.csv" download>⬇ Download audit roster (CSV)</a></div>
     <div class="table-wrap"><table class="staff-table"><thead><tr><th>ID</th><th>Name</th><th title="VATSIM CID / IVAO VID — needed for the VATSIM VA roster">Network IDs</th><th>Rank</th><th>Hours</th><th>Flights</th><th>Avg</th><th>Wallet</th><th>Transfer hrs</th><th title="Home hub: where the pilot is based">Hub</th><th>Checkride</th><th>Rank setting</th><th title="Cleared to fly the Kodiak for Pagani Remote Aviation">PRA</th><th>Status</th><th></th></tr></thead><tbody>
-    ${S.staff.roster.map(p => `<tr data-pilot="${p.id}"><td><b>${p.id}</b>${p.staff ? ' <span class="tag dark">Staff</span>' : ""}</td><td>${esc(p.name)}<br><small class="muted">${esc(p.email || "")}</small></td>
+    ${S.staff.roster.map(p => `<tr data-pilot="${p.id}"><td><b>${p.id}</b>${p.staff ? ' <span class="tag dark">Site Administrator</span>' : ""}</td><td>${esc(p.name)}<br><small class="muted">${esc(p.email || "")}</small></td>
       <td style="white-space:nowrap;font-size:13px">${p.vatsim_cid ? `VATSIM ${esc(p.vatsim_cid)}` : ((p.status || "Active") === "Active" ? '<span class="tag amber">no VATSIM</span>' : '<span class="muted">—</span>')}${p.ivao_vid ? `<br>IVAO ${esc(p.ivao_vid)}` : ""}</td>
       <td style="white-space:nowrap">${rankImg(p.rank)}${esc(p.rank)}${p.rank_override ? ' <span class="tag dark">Appointed</span>' : ""}</td>
       <td>${esch(p.hours)}</td><td>${p.flights}</td><td>${p.avg_score ?? "–"}</td>
@@ -1183,10 +1183,11 @@ function staffSite() {
       <p class="muted" style="font-size:13px;margin:4px 0 8px">The logbook, roster, airframes, profile and settings are copied automatically every time ACARS starts. The last 14 copies are kept.</p>
       <div id="backupList" class="muted" style="font-size:13px">Loading…</div>
       <div class="row" style="margin:10px 0 6px"><button class="btn small" type="button" id="backupNow">Back up now</button></div>
-      <h2 style="padding:14px 0 0">Full backup</h2>
+      ${S.me?.staff && S.me?.staff_ceo ? `<h2 style="padding:14px 0 0">Full backup</h2>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">One file with everything that's yours: logbook, settings, profile and photo, home-page text, fleet edits and photos, gallery and sign-in. Keep a copy somewhere safe, or use it to move PAC to another computer or a server.</p>
       <div class="row" style="margin:0 0 6px"><a class="btn small" href="/api/staff/backup/download" download>Download a full backup</a>
-        <label class="btn ghost small" style="cursor:pointer">Restore from a backup…<input type="file" id="restoreFile" accept=".zip" hidden></label></div>
+        <label class="btn ghost small" style="cursor:pointer">Restore from a backup…<input type="file" id="restoreFile" accept=".zip" hidden></label></div>`
+        : '<p class="muted">Full backup export and restore require CEO and Site Administrator authority.</p>'}
       <h2 style="padding:14px 0 0">Email</h2>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">PAC's own mailbox, so letters come from the airline rather than your personal address. Gmail and Outlook need an <b>app password</b>, not your normal one.</p>
       <div id="mailBox"><span class="muted" style="font-size:13px">Loading…</span></div>
@@ -1238,7 +1239,11 @@ function staffSite() {
     if (!confirm(`Restore PAC from ${f.name}? Everything is replaced with what's in the backup. Your current data is backed up first, so this can be undone.`)) { e.target.value = ""; return; }
     const fd = new FormData(); fd.append("backup", f);
     toast("Restoring…");
-    const res = await fetch("/api/staff/backup/restore", { method: "POST", body: fd });
+    let res;
+    try {
+      const headers = await acarsReleaseHeaders();
+      res = await fetch("/api/staff/backup/restore", { method: "POST", body: fd, headers });
+    } catch (err) { toast(err.message, 9000); e.target.value = ""; return; }
     const r = await res.json().catch(() => ({ error: `Restore failed (HTTP ${res.status}).` }));
     if (!res.ok) { toast(r.error, 9000); e.target.value = ""; return; }
     alert(`Restored. Your previous data was saved as ${r.safety_backup} in the backups list. The page will now reload; you may need to sign in again.`);

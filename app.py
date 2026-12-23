@@ -31,6 +31,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from flask import Flask, Response, abort, g, jsonify, request, send_file, send_from_directory
+from flask import session as flask_session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from sim_sources import Telemetry, gc_distance_nm
@@ -4455,7 +4456,12 @@ def full_backup_zip(path):
 
 @app.get("/api/staff/backup/download")
 def backup_download():
+    import staff_roles
     import tempfile
+
+    with closing(db()) as con:
+        if not staff_roles.can_administer(con, auth.current_id()):
+            return jsonify(error="Full backup export requires CEO and Site Administrator authority."), 403
     out = Path(tempfile.gettempdir()) / f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
     full_backup_zip(out)
     return send_file(out, as_attachment=True, download_name=out.name, mimetype="application/zip")
@@ -4469,12 +4475,38 @@ def _safe_member(name):
             or any(name.startswith(d + "/") and not name.endswith("/") for d in USER_DIRS))
 
 
+def backup_release_changes(archive, names):
+    builds = [name for name in names if name.startswith("acars-builds/") and _safe_member(name)]
+    # Even a directory entry can make the restore replace the existing builds directory.
+    replaces_builds = any(name.startswith("acars-builds/") for name in names)
+    host_changed = False
+    if "site.json" in names:
+        with archive.open("site.json") as site:
+            content = site.read(1_048_577)
+        if len(content) > 1_048_576:
+            raise ValueError("The backup site settings are too large.")
+        incoming = json.loads(content)
+        if not isinstance(incoming, dict):
+            raise ValueError("The backup site settings are invalid.")
+        host_changed = incoming.get("download_host", "") != va.site().get("download_host", "")
+    if replaces_builds or host_changed:
+        return {"restored_builds": builds, "replaces_build_directory": replaces_builds, "update_host_changed": host_changed}
+
+
 @app.post("/api/staff/backup/restore")
 def backup_restore():
     """Puts a full backup back. The current data is backed up first, so a restore can itself be undone."""
     import sqlite3 as _sq
+    import staff_roles
     import tempfile
     import zipfile
+
+    actor = auth.current_id()
+    with closing(db()) as con:
+        if not staff_roles.can_administer(con, actor):
+            return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
+    if not auth.same_origin_browser_request(app):
+        return jsonify(error="Use a same-origin request to restore a backup."), 403
     f = request.files.get("backup")
     if not f:
         return jsonify({"error": "Choose a PAC backup file (.zip)."}), 400
@@ -4486,10 +4518,15 @@ def backup_restore():
             names = z.namelist()
             if BACKUP_MARK not in names or "logbook.db" not in names:
                 return jsonify({"error": "That isn't a PAC backup (made with Download a full backup)."}), 400
+            try:
+                release_changes = backup_release_changes(z, names)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            if release_changes and (denied := check_acars_release_request()):
+                return denied
             z.extract("logbook.db", tmpdir)
             if acars_checkpoints.LEGACY_NAME in names:
                 z.extract(acars_checkpoints.LEGACY_NAME, tmpdir)
-            from contextlib import closing
             staged = tmpdir / "logbook.db"
             try:
                 with closing(_sq.connect(staged)) as con:
@@ -4497,41 +4534,55 @@ def backup_restore():
                     ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT COUNT(*) FROM pilots").fetchone()[0]
                     if ok:
                         prepare_database(con, legacy_checkpoint=tmpdir / acars_checkpoints.LEGACY_NAME)
+                        if not staff_roles.has_administrator(con):
+                            return jsonify(error="The backup needs an eligible CEO with Site Administrator authority."), 400
             except _sq.Error:
                 app.logger.exception("Backup database validation or migration failed")
                 ok = False
             if not ok:
                 return jsonify({"error": "The backup logbook could not be validated or migrated. The current logbook was kept."}), 400
-            try:
-                with closing(_sq.connect(staged)) as con:
-                    restored_art = shop_art.restore_members(z, con, DATA / shop_art.DIRECTORY)
-            except ValueError as exc:
-                return jsonify({"error": str(exc)}), 400
-            before = backup_data("before-restore")  # the current state, in case you want it back
-            for d in USER_DIRS:
-                if any(n.startswith(d + "/") for n in names) and (DATA / d).exists():
-                    shutil.rmtree(DATA / d)
-            if any(n.startswith("pilot_photo.") for n in names):
-                for old in DATA.glob("pilot_photo.*"):
-                    old.unlink()
-            restored = restored_art
-            for n in names:
-                if n == "logbook.db" or not _safe_member(n):
-                    continue
-                target = DATA / n
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with z.open(n) as src, open(target, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+            with ACARS_RELEASE_LOCK:
+                release_changes = backup_release_changes(z, names)
+                with closing(db()) as con:
+                    if not staff_roles.can_administer(con, actor):
+                        return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
+                    if release_changes and (acars_release_actor(con) != actor or not valid_acars_release_request(actor)):
+                        return acars_release_denied()
+                if release_changes:
+                    # Write to the staged logbook so the restore retains its own audit record.
+                    with closing(_sq.connect(staged)) as con, con:
+                        staff_roles.audit(con, actor, "restore_acars_release", ACARS_RELEASE_AUDIT,
+                                          {"active": acars_downloads()}, release_changes)
+                try:
+                    with closing(_sq.connect(staged)) as con:
+                        restored_art = shop_art.restore_members(z, con, DATA / shop_art.DIRECTORY)
+                except ValueError as exc:
+                    return jsonify({"error": str(exc)}), 400
+                before = backup_data("before-restore")  # the current state, in case you want it back
+                for d in USER_DIRS:
+                    if any(n.startswith(d + "/") for n in names) and (DATA / d).exists():
+                        shutil.rmtree(DATA / d)
+                if any(n.startswith("pilot_photo.") for n in names):
+                    for old in DATA.glob("pilot_photo.*"):
+                        old.unlink()
+                restored = restored_art
+                for n in names:
+                    if n == "logbook.db" or not _safe_member(n):
+                        continue
+                    target = DATA / n
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(n) as src, open(target, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    restored += 1
+                # Other PAC processes detect the replacement by its file identity.
+                os.replace(staged, DB_PATH)
+                _MIGRATED[Path(DB_PATH).resolve()] = database_identity(DB_PATH)
                 restored += 1
-            # Other PAC processes detect the replacement by its file identity.
-            os.replace(staged, DB_PATH)
-            _MIGRATED[Path(DB_PATH).resolve()] = database_identity(DB_PATH)
-            restored += 1
+                app.secret_key = _secret_key()
     except zipfile.BadZipFile:
         return jsonify({"error": "That file isn't a zip."}), 400
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
-    app.secret_key = _secret_key() if "_secret_key" in globals() else app.secret_key
     state.update(recorder=None, remote=None, remote_status=None)
     return jsonify({"ok": True, "restored": restored, "safety_backup": before.name if before else None})
 
@@ -5363,12 +5414,14 @@ def clear_booking_checkpoint(booking, *, pid=None):
 
 
 ACARS_BUILD_DIR = DATA / "acars-builds"      # kept with your data, so updates never remove the installer
+ACARS_RELEASE_AUDIT = "acars_release"
+ACARS_RELEASE_HEADER = "X-ACARS-Release-CSRF"
+ACARS_RELEASE_LOCK = threading.Lock()
 
 
 def acars_downloads():
     """The newest PAC ACARS build: uploaded through Staff (data/acars-builds), or placed in static/downloads by
     build_acars.bat when PAC runs on the same PC you build on."""
-    ACARS_BUILD_DIR.mkdir(exist_ok=True)
     found = {}
     for folder, url_for in ((ACARS_BUILD_DIR, lambda n: f"/api/acars/build/{n}"),
                             (Path(app.static_folder) / "downloads", lambda n: f"/static/downloads/{n}")):
@@ -5376,10 +5429,14 @@ def acars_downloads():
             m = re.fullmatch(r"PAC-ACARS-(?:Setup-)?(\d+\.\d+\.\d+(?:\.\d+)?)(-portable)?\.(exe|zip)", f.name)
             if not m:
                 continue
+            try:
+                stat = f.stat()
+            except FileNotFoundError:
+                continue  # a release can be removed while a pilot checks for updates
             v = tuple(int(x) for x in m.group(1).split("."))
             kind = "portable" if m.group(2) else "installer"
-            found.setdefault(v, {}).setdefault(kind, {"url": url_for(f.name), "size_mb": round(f.stat().st_size / 1_048_576, 1),
-                                                      "file": f.name, "uploaded": f.stat().st_mtime})
+            found.setdefault(v, {}).setdefault(kind, {"url": url_for(f.name), "size_mb": round(stat.st_size / 1_048_576, 1),
+                                                      "file": f.name, "uploaded": stat.st_mtime})
     if not found:
         return None
     v = max(found)
@@ -5436,9 +5493,117 @@ def acars_build_name(filename, head=b""):
     return f"PAC-ACARS-{version}-portable.zip", None
 
 
+def acars_release_signer():
+    from itsdangerous import URLSafeTimedSerializer
+
+    return URLSafeTimedSerializer(app.secret_key, salt="pac-acars-release-v1")
+
+
+def acars_release_actor(con):
+    import staff_roles
+
+    pilot = auth.session_pilot(con)
+    if pilot and staff_roles.can_administer(con, pilot["id"]):
+        return pilot["id"]
+
+
+def acars_release_denied():
+    return jsonify(error="ACARS release management requires a CEO Site Administrator website session."), 403
+
+
+def valid_acars_release_request(actor):
+    from itsdangerous import BadData
+
+    token = request.headers.get(ACARS_RELEASE_HEADER, "")
+    scope = flask_session.get("hoppie_csrf_scope")
+    if (not scope or not 0 < len(token) <= 512 or not token.isascii()
+            or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+            or not auth.same_origin(app, session_token=True)):
+        return False
+    try:
+        return acars_release_signer().loads(token, max_age=3600) == [actor, scope]
+    except BadData:
+        return False
+
+
+@app.get("/api/staff/acars/build")
+def acars_release_session():
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        actor = acars_release_actor(con)
+        if not actor or not auth.same_origin_browser_request(app):
+            return acars_release_denied()
+        if not flask_session.get("hoppie_csrf_scope"):
+            import secrets
+
+            flask_session["hoppie_csrf_scope"] = secrets.token_urlsafe(18)
+        token = acars_release_signer().dumps([actor, flask_session["hoppie_csrf_scope"]])
+    response = jsonify(csrf_token=token)
+    response.cache_control.private = True
+    response.cache_control.no_store = True
+    return response
+
+
+def check_acars_release_request():
+    with closing(db()) as con:
+        actor = acars_release_actor(con)
+        if not actor:
+            return acars_release_denied()
+        if not valid_acars_release_request(actor):
+            return jsonify(error="Refresh Downloads and submit from the PAC website."), 403
+
+
+def change_acars_release(name, staging, upload=None):
+    """Serialize publication with authority changes and keep the old build until the audit commits."""
+    import staff_roles
+
+    target = ACARS_BUILD_DIR / name
+    previous = staging / "previous"
+    with ACARS_RELEASE_LOCK, closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        actor = acars_release_actor(con)
+        if not actor:
+            return acars_release_denied()
+        if not valid_acars_release_request(actor):
+            return jsonify(error="Refresh Downloads and submit from the PAC website."), 403
+        existed = target.is_file()
+        if not upload and not existed:
+            return jsonify(error="No such uploaded build."), 404
+        before = {"file": name, "bytes": target.stat().st_size if existed else None, "active": acars_downloads()}
+        if upload:
+            ACARS_BUILD_DIR.mkdir(exist_ok=True)
+        if upload and existed:
+            try:
+                os.link(target, previous)
+            except OSError:
+                shutil.copy2(target, previous)
+        if upload:
+            upload.replace(target)
+            action = "replace_acars_build" if existed else "publish_acars_build"
+        else:
+            target.replace(previous)
+            action = "remove_acars_build"
+        try:
+            acars = acars_downloads()
+            after = {"file": name, "bytes": target.stat().st_size if upload else None, "active": acars}
+            staff_roles.audit(con, actor, action, ACARS_RELEASE_AUDIT, before, after)
+            con.commit()
+        except Exception:
+            if existed:
+                previous.replace(target)
+            else:
+                target.unlink()
+            raise
+    return jsonify(ok=True, file=name, acars=acars)
+
+
 @app.post("/api/staff/acars/build")
 def acars_build_upload():
-    """Staff upload a PAC ACARS build made by build_acars.bat on Windows."""
+    """Publish a PAC ACARS installer or portable release."""
+    import tempfile
+
+    if denied := check_acars_release_request():
+        return denied
     f = request.files.get("file")
     if not f or not f.filename:
         return jsonify({"error": "Choose the PAC ACARS installer or portable zip."}), 400
@@ -5447,19 +5612,23 @@ def acars_build_upload():
     name, why = acars_build_name(f.filename, head)
     if not name:
         return jsonify({"error": why}), 400
-    ACARS_BUILD_DIR.mkdir(exist_ok=True)
-    tmp = ACARS_BUILD_DIR / (name + ".part")      # never leave a half-uploaded file where pilots can download it
-    f.save(tmp)
-    tmp.replace(ACARS_BUILD_DIR / name)
-    return jsonify({"ok": True, "file": name, "acars": acars_downloads()})
+    with tempfile.TemporaryDirectory(prefix=".release-", dir=DATA) as folder:
+        staging = Path(folder)
+        upload = staging / "upload"
+        f.save(upload)
+        return change_acars_release(name, staging, upload)
 
 
 @app.delete("/api/staff/acars/build/<path:name>")
 def acars_build_delete(name):
+    import tempfile
+
+    if denied := check_acars_release_request():
+        return denied
     if not re.fullmatch(r"PAC-ACARS-(?:Setup-)?\d+\.\d+\.\d+(?:\.\d+)?(-portable)?\.(exe|zip)", name):
         return jsonify({"error": "No such build."}), 404
-    (ACARS_BUILD_DIR / name).unlink(missing_ok=True)
-    return jsonify({"ok": True, "acars": acars_downloads()})
+    with tempfile.TemporaryDirectory(prefix=".release-", dir=DATA) as folder:
+        return change_acars_release(name, Path(folder))
 
 
 @app.get("/api/acars/app/download")

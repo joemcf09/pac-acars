@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 import app as A
 import auth
+import company
 import relief
 
 relief.fetch_gdacs = lambda *_: []
@@ -32,7 +33,11 @@ assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code ==
 with A.db() as con:
     con.execute("""INSERT INTO pilots(id,name,email,hub,joined,status,checkride,staff)
         VALUES ('PAC0002','Morgan Lee','morgan@example.invalid','KCVG',1767225600,'Active','Passed',0)""")
-auth._set_password("PAC0002", PASSWORD)
+    con.executemany("""INSERT INTO pilots(id,name,status,staff) VALUES (?,?,'Active',0)""",
+                    (("PAC0003", "Casey Patel"), ("PAC0004", "Jamie Chen")))
+    company.assign(con, "PAC0003", "staff_observer")
+for pid in ("PAC0002", "PAC0003", "PAC0004"):
+    auth._set_password(pid, PASSWORD)
 
 server = make_server("127.0.0.1", 0, A.app, threaded=True)
 thread = Thread(target=server.serve_forever, daemon=True)
@@ -111,7 +116,7 @@ try:
         screenshot(page, "01-role-catalogue.png")
         page.get_by_role("button", name="Permissions Matrix").click()
         matrix = page.locator("#rolePermissionTable")
-        expect(matrix).to_contain_text("Full Staff (no role)")
+        expect(matrix).to_contain_text("Site Administrator (account authority)")
         expect(matrix).to_contain_text("Cargo Operations Manager")
         expect(matrix).to_contain_text("Fleet acquisition approval")
         assert matrix.evaluate("el => el.scrollWidth > el.parentElement.clientWidth")
@@ -162,6 +167,86 @@ try:
         audit = page.get_by_role("dialog", name="Role audit history")
         expect(audit).to_contain_text("retire")
         expect(audit).to_contain_text("assign")
+        audit.get_by_role("button", name="Close").click()
+
+        page.get_by_role("button", name="Account Authority").click()
+        page.get_by_label("Pilot name or ID").fill("Morgan")
+        page.get_by_role("button", name="Search pilots").click()
+        page.get_by_role("button", name="Morgan Lee · PAC0002").click()
+        details = page.locator("#authorityDetails")
+        expect(details.locator("dd").nth(1)).to_have_text("Not assigned")
+        expect(details).to_contain_text("Cargo Operations Manager (retired)")
+        screenshot(page, "05-account-authority.png")
+        details.get_by_role("button", name="Grant Site Administrator").click()
+        dlg = page.get_by_role("dialog", name="Grant Site Administrator")
+        expect(dlg).to_contain_text("Broad website administration")
+        dlg.get_by_label("Administrative reason").fill("Synthetic website administration handoff")
+        dlg.get_by_label("I confirm this authority change.").check()
+        screenshot(page, "06-confirm-authority.png")
+        dlg.get_by_role("button", name="Grant Site Administrator").click()
+        expect(details).to_contain_text("Site Administrator granted.")
+
+        assert pilot_context.request.get("/api/staff/overview").ok
+        pilot.evaluate("refreshStaffAuthorization()")
+        pilot.evaluate("show('staff')")
+        expect(pilot.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+        pilot.locator('[data-sg="Company"]').click()
+        expect(pilot.locator('[data-st="roles"], [data-st="ceo"], [data-st="market"]')).to_have_count(0)
+        expect(pilot.get_by_role("button", name="Account Authority")).to_have_count(0)
+        assert pilot_context.request.get("/api/staff/roles/authority").status == 403
+        assert pilot_context.request.post("/api/staff/market/order", data={}).status == 403
+        pilot.locator('[data-sg="Pilots"]').click()
+        pilot.locator('[data-st="support"]').click()
+        pilot.locator("#supportPilot").select_option("PAC0002")
+        expect(pilot.locator("#supportResult")).to_contain_text("Site Administrator")
+        screenshot(pilot, "07-site-administrator-without-ceo.png")
+
+        # Exercise the real Downloads controls, including the browser's signed
+        # multipart upload and the use of the new release by ordinary pilots.
+        page.evaluate("show('downloads')")
+        expect(page.get_by_text("Upload a PAC ACARS build…", exact=True)).to_be_visible()
+        name = "PAC-ACARS-Setup-9.9.9.exe"
+        page.locator("#acarsUp").set_input_files({"name": name, "mimeType": "application/octet-stream",
+                                                "buffer": b"MZ-synthetic-release"})
+        expect(page.get_by_role("button", name="Remove " + name)).to_be_visible(timeout=15000)
+        pilot.evaluate("show('downloads')")
+        expect(pilot.get_by_role("link", name="Installer (0 MB)")).to_be_visible()
+        expect(pilot.locator("#acarsUp, [data-acars-del]")).to_have_count(0)
+        expect(pilot.locator("#dlForm")).to_be_visible()  # ordinary staff uploads are independent
+        assert pilot_context.request.get("/api/acars/build/" + name).body() == b"MZ-synthetic-release"
+        assert pilot_context.request.get("/api/staff/acars/build").status == 403
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Remove " + name).click()
+        expect(page.get_by_role("button", name="Remove " + name)).to_have_count(0)
+        assert pilot_context.request.get("/api/acars/build/" + name).status == 404
+        pilot.evaluate("show('staff')")
+        expect(pilot.locator("#staffRoot h1")).to_have_text("Staff")
+        page.evaluate("show('staff')")
+        expect(page.get_by_role("button", name="Account Authority")).to_be_visible()
+        page.get_by_label("Pilot name or ID").fill("Morgan")
+        page.get_by_role("button", name="Search pilots").click()
+        page.get_by_role("button", name="Morgan Lee · PAC0002").click()
+
+        for pid, view in (("PAC0003", "staff"), ("PAC0004", "dashboard")):
+            context, tab = signin(browser, pid, view)
+            if view == "staff":
+                expect(tab.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+                tab.locator('[data-sg="Company"]').click()
+                tab.locator('[data-st="roles"]').click()
+                expect(tab.get_by_role("button", name="Permissions Matrix")).to_be_visible()
+            expect(tab.get_by_role("button", name="Account Authority")).to_have_count(0)
+            assert context.request.post("/api/staff/roles/authority", data={}).status == 403
+            context.close()
+
+        details.get_by_role("button", name="Revoke Site Administrator").click()
+        dlg = page.get_by_role("dialog", name="Revoke Site Administrator")
+        dlg.get_by_label("Administrative reason").fill("Synthetic handoff complete")
+        dlg.get_by_label("I confirm this authority change.").check()
+        dlg.get_by_role("button", name="Revoke Site Administrator").click()
+        expect(details).to_contain_text("Site Administrator revoked.")
+        assert pilot_context.request.get("/api/staff/overview").status == 403
+        pilot.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(pilot.locator("#view-home")).to_be_visible()
         pilot_context.close()
         owner_context.close()
         browser.close()

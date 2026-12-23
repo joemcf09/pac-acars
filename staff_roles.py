@@ -10,6 +10,8 @@ from staff_capabilities import ACMI_DRAFT, ACMI_VIEW, CATALOGUE, DEFAULT_GRANTS_
 SCHEDULER = "scheduler"
 SCHEDULER_GRANTS = (SCHEDULE_VIEW, ACMI_VIEW, ACMI_DRAFT)
 PROTECTED = frozenset({"ceo", "staff_observer"})
+SITE_AUTHORITY = "full_staff"
+LAST_ADMINISTRATOR = "Establish another eligible CEO with Site Administrator authority first."
 FIELDS = {"title": 100, "description": 600, "watch": 1600, "action": 1600}
 MAX_STIPEND_CENTS = 100_000_000
 
@@ -114,20 +116,28 @@ def definitions(con):
             for row in con.execute("SELECT * FROM staff_role_definitions ORDER BY built_in DESC, rowid")]
 
 
-def can_administer(con, pid):
-    return bool(con.execute("""SELECT 1 FROM pilots p JOIN roles r ON r.pilot_id=p.id
+def has_ceo(con, pid):
+    return bool(con.execute("""SELECT 1 FROM roles r JOIN staff_role_definitions d ON d.role_id=r.role
+        WHERE r.pilot_id=? AND r.role='ceo' AND d.status='active' AND d.protected=1""", (pid,)).fetchone())
+
+
+ELIGIBLE_ADMINISTRATORS = """SELECT 1 FROM pilots p JOIN roles r ON r.pilot_id=p.id
         JOIN staff_role_definitions d ON d.role_id=r.role
-        WHERE p.id=? AND r.role='ceo' AND d.status='active' AND d.protected=1
-        AND p.staff=1 AND COALESCE(p.password_hash,'')<>'' AND COALESCE(p.status,'') NOT IN ('Suspended','Removed')""",
-                            (pid,)).fetchone())
+        WHERE r.role='ceo' AND d.status='active' AND d.protected=1
+        AND p.staff=1 AND COALESCE(p.password_hash,'')<>'' AND COALESCE(p.status,'') NOT IN ('Suspended','Removed')"""
+
+
+def can_administer(con, pid):
+    return bool(con.execute(ELIGIBLE_ADMINISTRATORS + " AND p.id=?", (pid,)).fetchone())
+
+
+def has_administrator(con, *, excluding=None):
+    return bool(con.execute(ELIGIBLE_ADMINISTRATORS + " AND (? IS NULL OR p.id<>?) LIMIT 1",
+                            (excluding, excluding)).fetchone())
 
 
 def is_last_administrator(con, pid):
-    if not can_administer(con, pid):
-        return False
-    return not con.execute("""SELECT 1 FROM pilots p JOIN roles r ON r.pilot_id=p.id
-        WHERE p.id<>? AND r.role='ceo' AND p.staff=1 AND COALESCE(p.password_hash,'')<>''
-        AND COALESCE(p.status,'') NOT IN ('Suspended','Removed') LIMIT 1""", (pid,)).fetchone()
+    return can_administer(con, pid) and not has_administrator(con, excluding=pid)
 
 
 def audit(con, actor, action, role, before, after, *, pilot=None):

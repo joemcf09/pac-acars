@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import company
+from staff_capabilities import CATALOGUE, OPERATIONS
 
 con = sqlite3.connect(":memory:")
 con.execute("CREATE TABLE pilots (id TEXT PRIMARY KEY, name TEXT, staff INT)")
@@ -83,6 +84,8 @@ protected = (
     ("POST", "/api/staff/roles"),
     ("POST", "/api/staff/roles/catalogue"),
     ("GET", "/api/staff/roles/audit"),
+    ("GET", "/api/staff/roles/authority"),
+    ("POST", "/api/staff/roles/authority"),
     ("POST", "/api/staff/site"),
     ("GET", "/api/staff/market"),
     ("POST", "/api/staff/market/order"),
@@ -101,3 +104,39 @@ assert not company.may(con, "PAC0005", "fleet_market")
 assert company.may(con, "PAC0005", "fleet_recs")
 assert not company.may(con, "PAC0002", "roles")
 print("  ok  compatibility navigation and separate handler authority")
+
+# Verify the exact gate for every registered operation, including capabilities
+# that are available only through a CEO-defined role.
+custom = "PAC0901"
+con.execute("INSERT INTO pilots VALUES (?,?,0)", (custom, "Synthetic custom role inspector"))
+for key in ("custom-first", "custom-second"):
+    con.execute("""INSERT INTO staff_role_definitions VALUES (?,?,?,?,?,0,0,0,'active',1,0,0,0)""",
+                (key, "Synthetic " + key, "", "", ""))
+    company.assign(con, custom, key)
+
+def prerequisites(key):
+    return {key}.union(*(prerequisites(prerequisite) for prerequisite in CATALOGUE[key].prerequisites))
+
+
+for key in CATALOGUE:
+    grants = prerequisites(key)
+    con.execute("DELETE FROM staff_role_permissions WHERE role_id IN ('custom-first','custom-second')")
+    con.executemany("INSERT INTO staff_role_permissions VALUES ('custom-first',?)", [(k,) for k in grants])
+    con.execute("INSERT INTO staff_role_permissions VALUES ('custom-first','unknown.permission')")
+    assert set(company.grants_of(con, custom)) == grants
+    for (method, rule), capability in OPERATIONS.items():
+        assert company.may_path(con, custom, rule, method) == (capability in grants), (key, method, rule)
+    for method, rule in protected:
+        assert not company.may_path(con, custom, rule, method), (key, method, rule)
+
+first, second = "liveries.manage", "academy.manage"
+con.execute("DELETE FROM staff_role_permissions WHERE role_id='custom-first'")
+con.executemany("INSERT INTO staff_role_permissions VALUES (?,?)", (("custom-first", first), ("custom-second", second)))
+for removed in (None, "custom-first", "custom-second"):
+    if removed:
+        con.execute("UPDATE staff_role_definitions SET status='retired' WHERE role_id=?", (removed,))
+    expected = {None: {first, second}, "custom-first": {second}, "custom-second": set()}[removed]
+    assert set(company.grants_of(con, custom)) == expected
+    for (method, rule), capability in OPERATIONS.items():
+        assert company.may_path(con, custom, rule, method) == (capability in expected), (removed, method, rule)
+print("  ok  every capability operation, custom grants, role combinations and retired grants at the route gate")

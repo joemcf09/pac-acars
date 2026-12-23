@@ -230,7 +230,7 @@ try:
             page.screenshot(path=str(images / "roles-after.png"), animations="disabled")
         page.get_by_role("button", name="Permissions Matrix").click()
         expect(page.locator("#rolePermissionTable")).to_be_visible()
-        expect(page.locator("#rolePermissionTable")).to_contain_text("Full Staff (no role)")
+        expect(page.locator("#rolePermissionTable")).to_contain_text("Site Administrator (account authority)")
         expect(page.locator("#rolePermissionTable")).to_contain_text("Restricted / conditional")
         fuel_row = page.locator("#rolePermissionTable tbody tr").filter(has_text="Fuel economy")
         expect(fuel_row).to_contain_text("inventory settlement setting")
