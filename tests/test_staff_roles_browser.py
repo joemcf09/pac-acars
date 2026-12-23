@@ -201,6 +201,32 @@ try:
         expect(pilot.locator("#supportResult")).to_contain_text("Site Administrator")
         screenshot(pilot, "07-site-administrator-without-ceo.png")
 
+        # Exercise the real Downloads controls, including the browser's signed
+        # multipart upload and the use of the new release by ordinary pilots.
+        page.evaluate("show('downloads')")
+        expect(page.get_by_text("Upload a PAC ACARS build…", exact=True)).to_be_visible()
+        name = "PAC-ACARS-Setup-9.9.9.exe"
+        page.locator("#acarsUp").set_input_files({"name": name, "mimeType": "application/octet-stream",
+                                                "buffer": b"MZ-synthetic-release"})
+        expect(page.get_by_role("button", name="Remove " + name)).to_be_visible(timeout=15000)
+        pilot.evaluate("show('downloads')")
+        expect(pilot.get_by_role("link", name="Installer (0 MB)")).to_be_visible()
+        expect(pilot.locator("#acarsUp, [data-acars-del]")).to_have_count(0)
+        expect(pilot.locator("#dlForm")).to_be_visible()  # ordinary staff uploads are independent
+        assert pilot_context.request.get("/api/acars/build/" + name).body() == b"MZ-synthetic-release"
+        assert pilot_context.request.get("/api/staff/acars/build").status == 403
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Remove " + name).click()
+        expect(page.get_by_role("button", name="Remove " + name)).to_have_count(0)
+        assert pilot_context.request.get("/api/acars/build/" + name).status == 404
+        pilot.evaluate("show('staff')")
+        expect(pilot.locator("#staffRoot h1")).to_have_text("Staff")
+        page.evaluate("show('staff')")
+        expect(page.get_by_role("button", name="Account Authority")).to_be_visible()
+        page.get_by_label("Pilot name or ID").fill("Morgan")
+        page.get_by_role("button", name="Search pilots").click()
+        page.get_by_role("button", name="Morgan Lee · PAC0002").click()
+
         for pid, view in (("PAC0003", "staff"), ("PAC0004", "dashboard")):
             context, tab = signin(browser, pid, view)
             if view == "staff":

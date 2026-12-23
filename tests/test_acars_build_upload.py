@@ -1,64 +1,196 @@
-"""Uploading a PAC ACARS build on the Downloads page: renamed copies are accepted, wrong files are refused clearly."""
+"""ACARS release authorization, audit, build naming and pilot compatibility."""
+from contextlib import closing
 import io
-import sys
+import json
+import os
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-DATA = Path(__file__).resolve().parent.parent / "data"
-for _f in ("logbook.db", "settings.json", "secret_key", "site.json"):
-    (DATA / _f).unlink(missing_ok=True)
+import shutil
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+import zipfile
 
-import app as A  # noqa: E402
+from itsdangerous import TimestampSigner
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-failures = []
+ROOT = Path(__file__).resolve().parents[1]
+if len(sys.argv) == 1:
+    with tempfile.TemporaryDirectory(prefix="pac-acars-release-") as isolated:
+        shutil.copy2(ROOT / "data/runways.json", isolated)
+        sys.exit(subprocess.run([sys.executable, __file__, "--isolated"], cwd=ROOT,
+                                env=dict(os.environ, PAC_DATA_DIR=isolated)).returncode)
+sys.path.insert(0, str(ROOT))
 
+import app as A
+import auth
+import company
+import staff_roles
 
-def check(name, cond, detail=""):
-    print(("  ok  " if cond else "  FAIL ") + name + ("" if cond else f" · {detail}"))
-    if not cond:
-        failures.append(name)
+URL = "/api/staff/acars/build"
+PUBLIC = "/api/acars/app/download"
+HEADER = "X-ACARS-Release-CSRF"
+PASSWORD = "Synthetic ACARS release password"
+EXE, ZIP = b"MZ" + b"installer fixture", b"PK\x03\x04" + b"portable fixture"
+OLD_BUILD = "PAC-ACARS-Setup-1.0.0.exe"
+NEW_BUILD = "PAC-ACARS-Setup-1.2.3.exe"
+PORTABLE = "PAC-ACARS-1.2.3-portable.zip"
 
-
-EXE, ZIP = b"MZ" + b"\0" * 64, b"PK\x03\x04" + b"\0" * 64
-
-for given, head, want in [
-    ("PAC-ACARS-Setup-1.0.0.exe", EXE, "PAC-ACARS-Setup-1.0.0.exe"),
+for given, head, want in (
+    ("PAC-ACARS-Setup-1.0.0.exe", EXE, OLD_BUILD),
     ("PAC-ACARS-1.0.0-portable.zip", ZIP, "PAC-ACARS-1.0.0-portable.zip"),
-    ("PAC-ACARS-Setup-1.0.0 (1).exe", EXE, "PAC-ACARS-Setup-1.0.0.exe"),
+    ("PAC-ACARS-Setup-1.0.0 (1).exe", EXE, OLD_BUILD),
     ("PAC-ACARS-1.0.0-portable (2).zip", ZIP, "PAC-ACARS-1.0.0-portable.zip"),
     ("pac-acars-1.0.0-portable - Copy.zip", ZIP, "PAC-ACARS-1.0.0-portable.zip"),
-    ("PAC ACARS Setup 1.2.3.exe", EXE, "PAC-ACARS-Setup-1.2.3.exe"),
-]:
-    name, why = A.acars_build_name(given, head)
-    check(f"accepts {given!r}", name == want, f"{name} / {why}")
+    ("PAC ACARS Setup 1.2.3.exe", EXE, NEW_BUILD),
+):
+    assert A.acars_build_name(given, head) == (want, None), given
+for given, head in (("PAC ACARS.exe", EXE), ("setup.exe", EXE), (OLD_BUILD, ZIP),
+                    ("PAC-ACARS-1.0.0-portable.zip", b"hello"), ("PAC-ACARS-1.0.0-portable.rar", ZIP)):
+    name, reason = A.acars_build_name(given, head)
+    assert name is None and reason, given
 
-for given, head in [("PAC ACARS.exe", EXE), ("setup.exe", EXE), ("PAC-ACARS-Setup-1.0.0.exe", ZIP),
-                    ("PAC-ACARS-1.0.0-portable.zip", b"hello"), ("PAC-ACARS-1.0.0-portable.rar", ZIP)]:
-    name, why = A.acars_build_name(given, head)
-    check(f"refuses {given!r} with a reason", name is None and why, f"{name}")
-check("the dist exe gets its own explanation", "dist folder" in A.acars_build_name("PAC ACARS.exe", EXE)[1])
+A.app.static_folder = str(A.DATA / "static")
+packaged = Path(A.app.static_folder) / "downloads"
+packaged.mkdir(parents=True)
+(packaged / OLD_BUILD).write_bytes(EXE)
 
-c = A.app.test_client()
-c.post("/api/auth/setup", json={"password": "Build-Upload-Test-1"})
-for f in A.ACARS_BUILD_DIR.glob("PAC-ACARS-*"):
-    f.unlink()
-# an installer built on this PC (static/downloads, from build_acars.bat) would outrank the test's uploads: hide it
-import tempfile  # noqa: E402
-_static = tempfile.mkdtemp(prefix="pac-static-")
-A.app.static_folder = _static
-r = c.post("/api/staff/acars/build", data={"file": (io.BytesIO(ZIP), "PAC-ACARS-1.0.0-portable (1).zip")},
-           content_type="multipart/form-data")
-check("upload of a renamed portable zip succeeds", r.status_code == 200, r.get_data(as_text=True))
-j = r.get_json() or {}
-check("saved under its proper name", j.get("file") == "PAC-ACARS-1.0.0-portable.zip", j)
-check("Downloads page offers it", (j.get("acars") or {}).get("portable", {}).get("file") == "PAC-ACARS-1.0.0-portable.zip", j)
-check("no half-upload left behind", not list(A.ACARS_BUILD_DIR.glob("*.part")))
-d = c.get("/api/acars/build/PAC-ACARS-1.0.0-portable.zip")
-check("pilots can download it", d.status_code == 200 and d.data == ZIP, d.status_code)
-d.close()     # a served file stays open until its response is closed, and Windows won't delete an open file
-r = c.post("/api/staff/acars/build", data={"file": (io.BytesIO(EXE), "PAC ACARS.exe")}, content_type="multipart/form-data")
-check("the dist exe is refused", r.status_code == 400 and "dist folder" in r.get_json()["error"])
-c.delete("/api/staff/acars/build/PAC-ACARS-1.0.0-portable.zip")
-check("removal works", A.acars_downloads() is None)
+OWNER, ADMIN, SCOPED, OBSERVER, PILOT, CEO_ONLY = (f"PAC{i:04}" for i in range(1, 7))
+owner = A.app.test_client()
+assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
+with closing(A.db()) as con, con:
+    for pid in (ADMIN, SCOPED, OBSERVER, PILOT, CEO_ONLY):
+        con.execute("INSERT INTO pilots(id,name,staff,status) VALUES (?,?,?,'Active')", (pid, pid, pid == ADMIN))
+    company.assign(con, SCOPED, "livery_mgr")
+    company.assign(con, OBSERVER, "staff_observer")
+    company.assign(con, CEO_ONLY, "ceo")
+for pid in (ADMIN, SCOPED, OBSERVER, PILOT, CEO_ONLY):
+    auth._set_password(pid, PASSWORD)
 
-print("\n" + ("All build-upload checks passed." if not failures else f"{len(failures)} failed: {failures}"))
-sys.exit(1 if failures else 0)
+
+def request(c, method, url, status=200, **kwargs):
+    response = c.open(url, method=method, **kwargs)
+    assert response.status_code == status, (method, url, status, response.status_code, response.get_json(silent=True))
+    return response
+
+
+def sign_in(pid):
+    session = A.app.test_client()
+    request(session, "POST", "/api/auth/login", json={"pilot_id": pid, "password": PASSWORD})
+    return session
+
+
+def upload(c, name, contents, *, headers=None, status=200):
+    return request(c, "POST", URL, status, headers=headers,
+                   data={"file": (io.BytesIO(contents), name)})
+
+
+def audit():
+    with closing(A.db()) as con:
+        return [r for r in staff_roles.history(con, 2**63 - 1)["entries"] if r["role_id"] == A.ACARS_RELEASE_AUDIT]
+
+
+def state():
+    return ({p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in A.ACARS_BUILD_DIR.glob("*") if p.is_file()},
+            request(guest, "GET", PUBLIC).json, audit())
+
+
+admin, scoped, observer, pilot, ceo_only = map(sign_in, (ADMIN, SCOPED, OBSERVER, PILOT, CEO_ONLY))
+guest = A.app.test_client()
+bearer = request(guest, "POST", "/api/auth/token", json={"pilot_id": OWNER, "password": PASSWORD}).json["token"]
+bearer_headers = {"Authorization": "Bearer " + bearer}
+session_response = request(owner, "GET", URL)
+assert session_response.cache_control.no_store and session_response.cache_control.private
+good = {HEADER: session_response.json["csrf_token"]}
+assert request(guest, "GET", PUBLIC).json["version"] == "1.0.0"
+assert request(pilot, "GET", "/api/downloads").json["acars"]["installer"]["file"] == OLD_BUILD
+
+upload(owner, "PAC ACARS Setup 1.2.3.exe", EXE, headers=good)
+upload(owner, "PAC-ACARS-1.2.3-portable (1).zip", ZIP, headers=good)
+assert request(pilot, "GET", "/api/downloads").json["acars"]["portable"]["file"] == PORTABLE
+download = request(pilot, "GET", "/api/acars/build/" + NEW_BUILD)
+assert download.data == EXE
+download.close()
+assert request(guest, "GET", "/api/acars/app/hello", headers=bearer_headers).json["latest_installer"]["file"] == NEW_BUILD
+assert request(guest, "GET", "/api/acars/build/" + NEW_BUILD, headers=bearer_headers).data == EXE
+before = state()
+
+for c, status, authorization in ((guest, 401, {}), (admin, 403, {}), (scoped, 403, {}), (observer, 403, {}),
+                                 (pilot, 403, {}), (ceo_only, 403, {}), (guest, 403, bearer_headers)):
+    request(c, "GET", URL, status, headers=authorization)
+    headers = {**good, **authorization}
+    upload(c, "PAC-ACARS-Setup-20.0.0.exe", EXE, headers=headers, status=status)
+    upload(c, NEW_BUILD, EXE + b"replacement", headers=headers, status=status)
+    request(c, "DELETE", f"{URL}/{NEW_BUILD}", status, headers=headers)
+    assert state() == before
+
+other = sign_in(OWNER)
+with owner.session_transaction() as session:
+    scope = session["hoppie_csrf_scope"]
+with patch.object(TimestampSigner, "get_timestamp", return_value=1):
+    expired = A.acars_release_signer().dumps([OWNER, scope])
+invalid_headers = (
+    {}, {HEADER: "invalid"}, {HEADER: expired}, {HEADER: request(other, "GET", URL).json["csrf_token"]},
+    {**good, "Origin": "https://other.invalid"}, {**good, "Sec-Fetch-Site": "same-site"},
+    {**good, "Sec-Fetch-Site": "cross-site"}, {**good, "Origin": "null"},
+)
+for headers in invalid_headers:
+    upload(owner, NEW_BUILD, EXE + b"replacement", headers=headers, status=403)
+    request(owner, "DELETE", f"{URL}/{NEW_BUILD}", 403, headers=headers)
+assert state() == before
+print("  ok  rejected principals and tokens cannot alter releases, active selection or audit records")
+
+proxied = ProxyFix(A.app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+with patch.object(A.app, "wsgi_app", proxied), patch.dict(A.app.config, {"SESSION_COOKIE_SECURE": True}):
+    https = {**good, "Origin": "https://localhost", "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"}
+    upload(owner, NEW_BUILD, EXE + b"replacement", headers=https)
+    upload(owner, NEW_BUILD, EXE, headers={**https, "Origin": "https://other.invalid",
+           "X-Forwarded-Host": "other.invalid"}, status=403)
+with patch.object(staff_roles, "audit", side_effect=RuntimeError("synthetic audit failure")):
+    failed = state()
+    upload(owner, NEW_BUILD, EXE, headers=good, status=500)
+    request(owner, "DELETE", f"{URL}/{NEW_BUILD}", 500, headers=good)
+    assert state() == failed
+bad = upload(owner, "PAC ACARS.exe", EXE, headers=good, status=400)
+assert "dist folder" in bad.json["error"]
+
+with closing(A.db()) as con, con:
+    con.execute("UPDATE pilots SET staff=0 WHERE id=?", (OWNER,))
+# A prior token remains insufficient after revocation in the same browser session.
+upload(owner, NEW_BUILD, EXE, headers=good, status=403)
+with closing(A.db()) as con, con:
+    con.execute("UPDATE pilots SET staff=1 WHERE id=?", (OWNER,))
+
+archive = A.DATA / "synthetic-release.zip"
+A.full_backup_zip(archive)
+backup_bytes = archive.read_bytes()
+for c, headers in ((owner, {}), (guest, bearer_headers), (admin, good)):
+    request(c, "POST", "/api/staff/backup/restore", 403,
+            data={"backup": (io.BytesIO(backup_bytes), "release.zip")}, headers=headers)
+assert state() == failed
+host_only = io.BytesIO()
+with zipfile.ZipFile(io.BytesIO(backup_bytes)) as source, zipfile.ZipFile(host_only, "w") as backup:
+    backup.writestr(A.BACKUP_MARK, "{}")
+    backup.writestr("logbook.db", source.read("logbook.db"))
+    backup.writestr("site.json", json.dumps({"download_host": "https://updates.example.invalid"}))
+request(owner, "POST", "/api/staff/backup/restore", 403,
+        data={"backup": (io.BytesIO(host_only.getvalue()), "host-only.zip")})
+request(admin, "POST", "/api/staff/site", json={"download_host": "https://updates.example.invalid"})
+assert request(guest, "GET", "/api/acars/app/hello", headers=bearer_headers).json["latest_installer"]["url"] == "/api/acars/build/" + NEW_BUILD
+assert state() == failed
+request(owner, "DELETE", f"{URL}/{NEW_BUILD}", headers=good)
+request(owner, "DELETE", f"{URL}/{PORTABLE}", headers=good)
+assert request(guest, "GET", PUBLIC).json["installer"]["file"] == OLD_BUILD
+actions = audit()
+assert [a["action"] for a in actions] == ["remove_acars_build", "remove_acars_build", "replace_acars_build",
+                                        "publish_acars_build", "publish_acars_build"]
+assert all(a["actor_pilot_id"] == OWNER and a["timestamp"] for a in actions)
+assert actions[0]["after_state"]["active"]["version"] == "1.0.0"
+assert actions[2]["before_state"]["file"] == NEW_BUILD and actions[2]["after_state"]["bytes"] > len(EXE)
+
+request(owner, "POST", "/api/staff/backup/restore", data={"backup": (io.BytesIO(backup_bytes), "release.zip")}, headers=good)
+assert request(guest, "GET", PUBLIC).json["installer"]["file"] == NEW_BUILD
+assert (A.ACARS_BUILD_DIR / NEW_BUILD).read_bytes() == EXE + b"replacement"
+assert audit()[0]["action"] == "restore_acars_release"
+assert not list(A.DATA.glob(".release-*"))
+print("  ok  publication, replacement, removal, restore, audit rollback, update checks and downloads")

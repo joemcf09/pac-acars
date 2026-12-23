@@ -2,23 +2,23 @@ Method	Flask route	Entry gate	Delegable capability	Observer classification	Addit
 GET	/api/academy/attachments/<int:attachment_id>	Public gate; handler policy applies			See handler	academy_content.py:95
 GET	/api/academy/content	Public gate; handler policy applies			See handler	academy_content.py:72
 GET	/api/academy/files/<int:item_id>	Public gate; handler policy applies			See handler	academy_content.py:81
-POST	/api/acars/app/abort	Pilot session or bearer; handler policy applies			See handler	app.py:6021
-GET	/api/acars/app/checkpoint	Pilot session or bearer; handler policy applies			See handler	app.py:5936
-POST	/api/acars/app/checkpoint	Pilot session or bearer; handler policy applies			See handler	app.py:5905
-POST	/api/acars/app/complete	Pilot session or bearer; handler policy applies			See handler	app.py:5867
-GET	/api/acars/app/download	Public gate; handler policy applies			See handler	app.py:5482
-GET	/api/acars/app/hello	Pilot session or bearer; handler policy applies			See handler	app.py:5490
-POST	/api/acars/app/live	Pilot session or bearer; handler policy applies			See handler	app.py:5672
-POST	/api/acars/app/ofp	Pilot session or bearer; handler policy applies			See handler	app.py:5951
-POST	/api/acars/app/sayintentions	Pilot session or bearer; handler policy applies			See handler	app.py:7297
-POST	/api/acars/app/start	Pilot session or bearer; handler policy applies			See handler	app.py:5518
-GET	/api/acars/build/<path:name>	Pilot session or bearer; handler policy applies			See handler	app.py:5421
-GET	/api/acars/status	Pilot session or bearer; handler policy applies			See handler	app.py:6050
-POST	/api/acars/stop	Pilot session or bearer; handler policy applies			See handler	app.py:6034
-POST	/api/accounts/freight	Pilot session or bearer; handler policy applies			See handler	app.py:6758
+POST	/api/acars/app/abort	Pilot session or bearer; handler policy applies			See handler	app.py:6173
+GET	/api/acars/app/checkpoint	Pilot session or bearer; handler policy applies			See handler	app.py:6088
+POST	/api/acars/app/checkpoint	Pilot session or bearer; handler policy applies			See handler	app.py:6057
+POST	/api/acars/app/complete	Pilot session or bearer; handler policy applies			See handler	app.py:6019
+GET	/api/acars/app/download	Public gate; handler policy applies			See handler	app.py:5634
+GET	/api/acars/app/hello	Pilot session or bearer; handler policy applies			See handler	app.py:5642
+POST	/api/acars/app/live	Pilot session or bearer; handler policy applies			See handler	app.py:5824
+POST	/api/acars/app/ofp	Pilot session or bearer; handler policy applies			See handler	app.py:6103
+POST	/api/acars/app/sayintentions	Pilot session or bearer; handler policy applies			See handler	app.py:7449
+POST	/api/acars/app/start	Pilot session or bearer; handler policy applies			See handler	app.py:5670
+GET	/api/acars/build/<path:name>	Pilot session or bearer; handler policy applies			See handler	app.py:5461
+GET	/api/acars/status	Pilot session or bearer; handler policy applies			See handler	app.py:6202
+POST	/api/acars/stop	Pilot session or bearer; handler policy applies			See handler	app.py:6186
+POST	/api/accounts/freight	Pilot session or bearer; handler policy applies			See handler	app.py:6910
 GET	/api/airframes	Pilot session or bearer; handler policy applies			See handler	va.py:3349
-GET	/api/airframes/<reg>	Pilot session or bearer; handler policy applies			See handler	app.py:6300
-GET	/api/airports/search	Pilot session or bearer; handler policy applies			See handler	app.py:1610
+GET	/api/airframes/<reg>	Pilot session or bearer; handler policy applies			See handler	app.py:6452
+GET	/api/airports/search	Pilot session or bearer; handler policy applies			See handler	app.py:1611
 POST	/api/applications	Public gate; handler policy applies			See handler	va.py:3354
 POST	/api/auth/accept	Public gate; handler policy applies			Authentication or credential-specific handler	auth.py:455
 GET	/api/auth/badge	Public gate; handler policy applies			Authentication or credential-specific handler	auth.py:538
@@ -34,9 +34,9 @@ POST	/api/auth/password	Pilot session or bearer; handler policy applies			Authen
 POST	/api/auth/setup	Public gate; handler policy applies			Authentication or credential-specific handler	auth.py:302
 POST	/api/auth/token	Public gate; handler policy applies			Authentication or credential-specific handler	auth.py:480
 POST	/api/auth/token/revoke	Pilot session or bearer; handler policy applies			Authentication or credential-specific handler	auth.py:500
-DELETE	/api/booking	Pilot session or bearer; handler policy applies			See handler	app.py:3965
-POST	/api/booking	Pilot session or bearer; handler policy applies			See handler	app.py:2838
-GET	/api/bootstrap	Public gate; handler policy applies			See handler	app.py:2440
+DELETE	/api/booking	Pilot session or bearer; handler policy applies			See handler	app.py:3966
+POST	/api/booking	Pilot session or bearer; handler policy applies			See handler	app.py:2839
+GET	/api/bootstrap	Public gate; handler policy applies			See handler	app.py:2441
 GET	/api/bot/activity	Discord bot service credential			See handler	botlink.py:488
 POST	/api/bot/activity/reminded	Discord bot service credential			See handler	botlink.py:503
 POST	/api/bot/claim	Discord bot service credential			See handler	botlink.py:306
@@ -54,42 +54,42 @@ GET	/api/bot/status	Discord bot service credential			See handler	botlink.py:547
 POST	/api/bot/unlink	Discord bot service credential			See handler	botlink.py:361
 GET	/api/bot/weekly	Discord bot service credential			See handler	botlink.py:453
 POST	/api/bot/weekly/posted	Discord bot service credential			See handler	botlink.py:462
-GET	/api/cargo/overview	Pilot session or bearer; handler policy applies			See handler	app.py:6814
-GET	/api/cargo/shipments	Pilot session or bearer; handler policy applies			See handler	app.py:6880
-GET	/api/cargo/shipments/<shipment_id>	Pilot session or bearer; handler policy applies			See handler	app.py:6944
-POST	/api/cargo/shipments/<shipment_id>/claim	Pilot session or bearer; handler policy applies			See handler	app.py:7110
-DELETE	/api/cargo/shipments/<shipment_id>/claim	Pilot session or bearer; handler policy applies			See handler	app.py:7126
-POST	/api/cargo/shipments/<shipment_id>/notes	Pilot session or bearer; handler policy applies			See handler	app.py:7091
-GET	/api/cargo/stations	Pilot session or bearer; handler policy applies			See handler	app.py:6671
-POST	/api/charter/quote	Pilot session or bearer; handler policy applies			See handler	app.py:1601
-GET	/api/conflict-zones	Public gate; handler policy applies			See handler	app.py:2956
-GET	/api/conflict-zones/map	Public gate; handler policy applies			See handler	app.py:2967
+GET	/api/cargo/overview	Pilot session or bearer; handler policy applies			See handler	app.py:6966
+GET	/api/cargo/shipments	Pilot session or bearer; handler policy applies			See handler	app.py:7032
+GET	/api/cargo/shipments/<shipment_id>	Pilot session or bearer; handler policy applies			See handler	app.py:7096
+POST	/api/cargo/shipments/<shipment_id>/claim	Pilot session or bearer; handler policy applies			See handler	app.py:7262
+DELETE	/api/cargo/shipments/<shipment_id>/claim	Pilot session or bearer; handler policy applies			See handler	app.py:7278
+POST	/api/cargo/shipments/<shipment_id>/notes	Pilot session or bearer; handler policy applies			See handler	app.py:7243
+GET	/api/cargo/stations	Pilot session or bearer; handler policy applies			See handler	app.py:6823
+POST	/api/charter/quote	Pilot session or bearer; handler policy applies			See handler	app.py:1602
+GET	/api/conflict-zones	Public gate; handler policy applies			See handler	app.py:2957
+GET	/api/conflict-zones/map	Public gate; handler policy applies			See handler	app.py:2968
 GET	/api/crew-plans	Pilot session or bearer; handler policy applies			See handler	crew_planning.py:20
 POST	/api/crew-plans	Pilot session or bearer; handler policy applies			See handler	crew_planning.py:20
 POST	/api/crew-plans/<int:plan_id>/<action>	Pilot session or bearer; handler policy applies			See handler	crew_planning.py:20
 GET	/api/crew-rest	Pilot session or bearer; handler policy applies			See handler	hotels.py:134
 POST	/api/discord/code	Pilot session or bearer; handler policy applies			See handler	botlink.py:146
 GET	/api/discord/me	Pilot session or bearer; handler policy applies			See handler	botlink.py:136
-POST	/api/discord/share	Pilot session or bearer; handler policy applies			See handler	app.py:4740
+POST	/api/discord/share	Pilot session or bearer; handler policy applies			See handler	app.py:4774
 POST	/api/discord/unlink	Pilot session or bearer; handler policy applies			See handler	botlink.py:158
-GET	/api/dispatch	Pilot session or bearer; handler policy applies			See handler	app.py:3072
-POST	/api/dispatch/hoppie	Pilot session or bearer; handler policy applies			See handler	app.py:3413
-POST	/api/dispatch/hoppie/auto	Pilot session or bearer; handler policy applies			See handler	app.py:3910
-GET	/api/dispatch/pirep/<int:pid>	Pilot session or bearer; handler policy applies			See handler	app.py:3940
-POST	/api/dispatch/reissue	Pilot session or bearer; handler policy applies			See handler	app.py:3396
-POST	/api/dispatch/sign	Pilot session or bearer; handler policy applies			See handler	app.py:3372
+GET	/api/dispatch	Pilot session or bearer; handler policy applies			See handler	app.py:3073
+POST	/api/dispatch/hoppie	Pilot session or bearer; handler policy applies			See handler	app.py:3414
+POST	/api/dispatch/hoppie/auto	Pilot session or bearer; handler policy applies			See handler	app.py:3911
+GET	/api/dispatch/pirep/<int:pid>	Pilot session or bearer; handler policy applies			See handler	app.py:3941
+POST	/api/dispatch/reissue	Pilot session or bearer; handler policy applies			See handler	app.py:3397
+POST	/api/dispatch/sign	Pilot session or bearer; handler policy applies			See handler	app.py:3373
 GET	/api/downloads	Pilot session or bearer; handler policy applies			See handler	va.py:1381
 GET	/api/downloads/<int:fid>/file	Pilot session or bearer; handler policy applies			See handler	va.py:1392
 GET	/api/downloads/simbrief/<code>.txt	Pilot session or bearer; handler policy applies			See handler	va.py:1403
-GET	/api/economics/estimate	Pilot session or bearer; handler policy applies			See handler	app.py:6425
-POST	/api/economics/estimate	Pilot session or bearer; handler policy applies			See handler	app.py:6437
-GET	/api/finance	Pilot session or bearer; handler policy applies			See handler	app.py:6483
-GET	/api/fleet	Public gate; handler policy applies			See handler	app.py:1817
+GET	/api/economics/estimate	Pilot session or bearer; handler policy applies			See handler	app.py:6577
+POST	/api/economics/estimate	Pilot session or bearer; handler policy applies			See handler	app.py:6589
+GET	/api/finance	Pilot session or bearer; handler policy applies			See handler	app.py:6635
+GET	/api/fleet	Public gate; handler policy applies			See handler	app.py:1818
 GET	/api/fleet-reservations	Pilot session or bearer; handler policy applies			See handler	crew_planning.py:75
-POST	/api/fleet/<code>	Staff authority			Exact method and route; downstream handler conditions apply	app.py:1826
-POST	/api/fleet/<code>/photo	Staff authority			Exact method and route; downstream handler conditions apply	app.py:1841
-GET	/api/fleet/<code>/photo	Public gate; handler policy applies			See handler	app.py:1860
-DELETE	/api/fleet/<code>/photo	Staff authority			Exact method and route; downstream handler conditions apply	app.py:1867
+POST	/api/fleet/<code>	Staff authority			Exact method and route; downstream handler conditions apply	app.py:1827
+POST	/api/fleet/<code>/photo	Staff authority			Exact method and route; downstream handler conditions apply	app.py:1842
+GET	/api/fleet/<code>/photo	Public gate; handler policy applies			See handler	app.py:1861
+DELETE	/api/fleet/<code>/photo	Staff authority			Exact method and route; downstream handler conditions apply	app.py:1868
 GET	/api/fleet/liveries	Public gate; handler policy applies			See handler	liveries.py:179
 GET	/api/fleet/liveries/<lid>/download	Public gate; handler policy applies			See handler	liveries.py:195
 GET	/api/fleet/liveries/<lid>/preview	Public gate; handler policy applies			See handler	liveries.py:187
@@ -105,15 +105,15 @@ POST	/api/group-flight/<action>	Pilot session or bearer; handler policy applies	
 GET	/api/group/v1/metar	Group service credential			See handler	group.py:399
 GET	/api/group/v1/summary	Group service credential			See handler	group.py:387
 GET	/api/interline	Pilot session or bearer; handler policy applies			See handler	bridge.py:570
-GET	/api/jobs	Pilot session or bearer; handler policy applies			See handler	app.py:6413
-GET	/api/lanes	Pilot session or bearer; handler policy applies			See handler	app.py:6730
-GET	/api/live	Public gate; handler policy applies			See handler	app.py:5610
-GET	/api/load-plan	Pilot session or bearer; handler policy applies			See handler	app.py:3306
-POST	/api/load-plan	Pilot session or bearer; handler policy applies			See handler	app.py:3306
-GET	/api/loadplan/link	Pilot session or bearer; handler policy applies			See handler	app.py:3169
-GET	/api/logbook	Pilot session or bearer; handler policy applies			See handler	app.py:6631
-DELETE	/api/logbook/<int:pid>	Pilot session or bearer; handler policy applies			See handler	app.py:7186
-GET	/api/logbook/<int:pid>	Pilot session or bearer; handler policy applies			See handler	app.py:7144
+GET	/api/jobs	Pilot session or bearer; handler policy applies			See handler	app.py:6565
+GET	/api/lanes	Pilot session or bearer; handler policy applies			See handler	app.py:6882
+GET	/api/live	Public gate; handler policy applies			See handler	app.py:5762
+GET	/api/load-plan	Pilot session or bearer; handler policy applies			See handler	app.py:3307
+POST	/api/load-plan	Pilot session or bearer; handler policy applies			See handler	app.py:3307
+GET	/api/loadplan/link	Pilot session or bearer; handler policy applies			See handler	app.py:3170
+GET	/api/logbook	Pilot session or bearer; handler policy applies			See handler	app.py:6783
+DELETE	/api/logbook/<int:pid>	Pilot session or bearer; handler policy applies			See handler	app.py:7338
+GET	/api/logbook/<int:pid>	Pilot session or bearer; handler policy applies			See handler	app.py:7296
 GET	/api/maintenance	Pilot session or bearer; handler policy applies			See handler	va.py:3888
 POST	/api/maintenance	Pilot session or bearer; handler policy applies			See handler	va.py:3930
 POST	/api/manual-pireps	Pilot session or bearer; handler policy applies			See handler	manual_pireps.py:157
@@ -124,11 +124,11 @@ POST	/api/messages	Pilot session or bearer; handler policy applies			See handler
 GET	/api/messages/<int:mid>	Pilot session or bearer; handler policy applies			See handler	messaging.py:80
 POST	/api/messages/<int:mid>/delete	Pilot session or bearer; handler policy applies			See handler	messaging.py:119
 GET	/api/messages/recipients	Pilot session or bearer; handler policy applies			See handler	messaging.py:72
-POST	/api/my/airframes	Pilot session or bearer; handler policy applies			See handler	app.py:2539
-GET	/api/my/simbrief-setup	Pilot session or bearer; handler policy applies			See handler	app.py:2572
+POST	/api/my/airframes	Pilot session or bearer; handler policy applies			See handler	app.py:2540
+GET	/api/my/simbrief-setup	Pilot session or bearer; handler policy applies			See handler	app.py:2573
 GET	/api/news	Public gate; handler policy applies			See handler	va.py:3989
-POST	/api/ofp/import	Pilot session or bearer; handler policy applies			See handler	app.py:2717
-POST	/api/ofp/watch	Pilot session or bearer; handler policy applies			See handler	app.py:5348
+POST	/api/ofp/import	Pilot session or bearer; handler policy applies			See handler	app.py:2718
+POST	/api/ofp/watch	Pilot session or bearer; handler policy applies			See handler	app.py:5382
 GET	/api/partner-photo/<key>/<ac>	Public gate; handler policy applies			See handler	partner_photos.py:309
 GET	/api/partner-photos	Public gate; handler policy applies			See handler	partner_photos.py:304
 GET	/api/pilot/activity	Pilot session or bearer; handler policy applies			See handler	activity.py:120
@@ -150,44 +150,44 @@ DELETE	/api/pilot/rotation-plan	Pilot session or bearer; handler policy applies	
 GET	/api/pilot/rotation-plan	Pilot session or bearer; handler policy applies			See handler	rotation_planner.py:160
 POST	/api/pilot/rotation-plan	Pilot session or bearer; handler policy applies			See handler	rotation_planner.py:160
 GET	/api/pilot/wallet-transactions	Pilot session or bearer; handler policy applies			See handler	va.py:4241
-GET	/api/pilots	Pilot session or bearer; handler policy applies			See handler	app.py:2151
-GET	/api/pilots/<pid>	Pilot session or bearer; handler policy applies			See handler	app.py:2168
-POST	/api/pirep	Pilot session or bearer; handler policy applies			See handler	app.py:6082
-GET	/api/pirep/draft	Pilot session or bearer; handler policy applies			See handler	app.py:6070
-GET	/api/pireps/<int:pid>/approach	Pilot session or bearer; handler policy applies			See handler	app.py:4602
-POST	/api/plan/helper	Pilot session or bearer; handler policy applies			See handler	app.py:5233
-POST	/api/plan/loadsheet	Pilot session or bearer; handler policy applies			See handler	app.py:5136
-POST	/api/plan/scheduled-demand	Pilot session or bearer; handler policy applies			See handler	app.py:1184
+GET	/api/pilots	Pilot session or bearer; handler policy applies			See handler	app.py:2152
+GET	/api/pilots/<pid>	Pilot session or bearer; handler policy applies			See handler	app.py:2169
+POST	/api/pirep	Pilot session or bearer; handler policy applies			See handler	app.py:6234
+GET	/api/pirep/draft	Pilot session or bearer; handler policy applies			See handler	app.py:6222
+GET	/api/pireps/<int:pid>/approach	Pilot session or bearer; handler policy applies			See handler	app.py:4636
+POST	/api/plan/helper	Pilot session or bearer; handler policy applies			See handler	app.py:5267
+POST	/api/plan/loadsheet	Pilot session or bearer; handler policy applies			See handler	app.py:5170
+POST	/api/plan/scheduled-demand	Pilot session or bearer; handler policy applies			See handler	app.py:1185
 GET	/api/pra/pass	Pilot session or bearer; handler policy applies			See handler	group.py:509
 POST	/api/pra/pass	Pilot session or bearer; handler policy applies			See handler	group.py:520
 GET	/api/problem-reports	Pilot session or bearer; handler policy applies			See handler	problem_reports.py:58
 POST	/api/problem-reports	Pilot session or bearer; handler policy applies			See handler	problem_reports.py:58
 GET	/api/problem-reports/<int:rid>/screenshot	Pilot session or bearer; handler policy applies			See handler	problem_reports.py:105
-GET	/api/profile	Pilot session or bearer; handler policy applies			See handler	app.py:2105
-POST	/api/profile	Pilot session or bearer; handler policy applies			See handler	app.py:2110
-GET	/api/profile/communications	Pilot session or bearer; handler policy applies			See handler	app.py:3866
-POST	/api/profile/communications	Pilot session or bearer; handler policy applies			See handler	app.py:3866
-DELETE	/api/profile/photo	Pilot session or bearer; handler policy applies			See handler	app.py:2235
-GET	/api/profile/photo	Public gate; handler policy applies			See handler	app.py:2219
-POST	/api/profile/photo	Pilot session or bearer; handler policy applies			See handler	app.py:2195
+GET	/api/profile	Pilot session or bearer; handler policy applies			See handler	app.py:2106
+POST	/api/profile	Pilot session or bearer; handler policy applies			See handler	app.py:2111
+GET	/api/profile/communications	Pilot session or bearer; handler policy applies			See handler	app.py:3867
+POST	/api/profile/communications	Pilot session or bearer; handler policy applies			See handler	app.py:3867
+DELETE	/api/profile/photo	Pilot session or bearer; handler policy applies			See handler	app.py:2236
+GET	/api/profile/photo	Public gate; handler policy applies			See handler	app.py:2220
+POST	/api/profile/photo	Pilot session or bearer; handler policy applies			See handler	app.py:2196
 POST	/api/profile/tablet-key	Pilot session or bearer; handler policy applies			See handler	tablet.py:180
 DELETE	/api/profile/tablet-key	Pilot session or bearer; handler policy applies			See handler	tablet.py:196
 GET	/api/profile/tablet-key	Pilot session or bearer; handler policy applies			See handler	tablet.py:171
 GET	/api/public/group-flight	Public gate; handler policy applies			See handler	group_flight.py:157
-GET	/api/public/network	Public gate; handler policy applies			See handler	app.py:6991
+GET	/api/public/network	Public gate; handler policy applies			See handler	app.py:7143
 GET	/api/public/roster	Public gate; handler policy applies			See handler	va.py:3295
-GET	/api/public/track/<path:awb>	Public gate; handler policy applies			See handler	app.py:7074
+GET	/api/public/track/<path:awb>	Public gate; handler policy applies			See handler	app.py:7226
 GET	/api/ratings	Pilot session or bearer; handler policy applies			See handler	va.py:2865
 POST	/api/ratings/company-travel	Pilot session or bearer; handler policy applies			See handler	va.py:2830
 GET	/api/recap	Pilot session or bearer; handler policy applies			See handler	va.py:3139
-GET	/api/sayintentions	Pilot session or bearer; handler policy applies			See handler	app.py:7272
-POST	/api/sayintentions/key	Pilot session or bearer; handler policy applies			See handler	app.py:7277
-POST	/api/sayintentions/push	Pilot session or bearer; handler policy applies			See handler	app.py:7290
-GET	/api/scheduled-network	Pilot session or bearer; handler policy applies			See handler	app.py:1318
-GET	/api/scheduled-network/continuation/<int:report>	Pilot session or bearer; handler policy applies			See handler	app.py:1444
-GET	/api/scheduled-network/sector/<sector>	Pilot session or bearer; handler policy applies			See handler	app.py:1435
-POST	/api/settings	Pilot session or bearer; handler policy applies			See handler	app.py:2606
-GET	/api/sheds	Pilot session or bearer; handler policy applies			See handler	app.py:6722
+GET	/api/sayintentions	Pilot session or bearer; handler policy applies			See handler	app.py:7424
+POST	/api/sayintentions/key	Pilot session or bearer; handler policy applies			See handler	app.py:7429
+POST	/api/sayintentions/push	Pilot session or bearer; handler policy applies			See handler	app.py:7442
+GET	/api/scheduled-network	Pilot session or bearer; handler policy applies			See handler	app.py:1319
+GET	/api/scheduled-network/continuation/<int:report>	Pilot session or bearer; handler policy applies			See handler	app.py:1445
+GET	/api/scheduled-network/sector/<sector>	Pilot session or bearer; handler policy applies			See handler	app.py:1436
+POST	/api/settings	Pilot session or bearer; handler policy applies			See handler	app.py:2607
+GET	/api/sheds	Pilot session or bearer; handler policy applies			See handler	app.py:6874
 GET	/api/shop	Pilot session or bearer; handler policy applies			See handler	shop.py:862
 POST	/api/shop/buy	Pilot session or bearer; handler policy applies			See handler	shop.py:867
 POST	/api/shop/featured-patches	Pilot session or bearer; handler policy applies			See handler	shop.py:1038
@@ -197,7 +197,7 @@ POST	/api/shop/reposition/quote	Pilot session or bearer; handler policy applies	
 POST	/api/shop/shelf	Pilot session or bearer; handler policy applies			See handler	shop.py:997
 POST	/api/shop/use	Pilot session or bearer; handler policy applies			See handler	shop.py:884
 POST	/api/shop/wear	Pilot session or bearer; handler policy applies			See handler	shop.py:895
-POST	/api/simbrief/apicode	Pilot session or bearer; handler policy applies			See handler	app.py:2693
+POST	/api/simbrief/apicode	Pilot session or bearer; handler policy applies			See handler	app.py:2694
 POST	/api/staff/academy	Staff authority	academy.manage	mutation	Exact method and route; downstream handler conditions apply	academy_content.py:175
 GET	/api/staff/academy	Staff authority	academy.manage	read	Exact method and route; downstream handler conditions apply	academy_content.py:170
 DELETE	/api/staff/academy/<int:item_id>	Staff authority	academy.manage	mutation	Exact method and route; downstream handler conditions apply	academy_content.py:240
@@ -205,8 +205,9 @@ POST	/api/staff/academy/<int:item_id>/attachments	Staff authority	academy.manage
 POST	/api/staff/academy/<int:item_id>/file	Staff authority	academy.manage	mutation	Exact method and route; downstream handler conditions apply	academy_content.py:210
 DELETE	/api/staff/academy/attachments/<int:attachment_id>	Staff authority	academy.manage	mutation	Exact method and route; downstream handler conditions apply	academy_content.py:160
 GET	/api/staff/academy/attachments/<int:attachment_id>	Staff authority	academy.manage	privileged_read	Exact method and route; downstream handler conditions apply	academy_content.py:149
-POST	/api/staff/acars/build	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:5456
-DELETE	/api/staff/acars/build/<path:name>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:5474
+POST	/api/staff/acars/build	Staff authority		mutation	CEO and Site Administrator; website session; X-ACARS-Release-CSRF and origin for publish, replace or removal	app.py:5600
+GET	/api/staff/acars/build	Staff authority		privileged_read	CEO and Site Administrator; website session; X-ACARS-Release-CSRF and origin for publish, replace or removal	app.py:5529
+DELETE	/api/staff/acars/build/<path:name>	Staff authority		mutation	CEO and Site Administrator; website session; X-ACARS-Release-CSRF and origin for publish, replace or removal	app.py:5622
 GET	/api/staff/accounts	Staff authority	company.accounts.view	read	Handler policy accounts	ceo.py:538
 GET	/api/staff/acmi	Staff authority	company.acmi.view	read	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:558
 GET	/api/staff/acmi/contracts/<key>	Staff authority	company.acmi.view	read	Session; enabled policy; exact capability; signed write token for commands	acmi_admin.py:585
@@ -223,22 +224,22 @@ POST	/api/staff/airframes/<reg>/rename	Staff authority	fleet.airframes.manage	mu
 POST	/api/staff/applications/<int:aid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:3611
 DELETE	/api/staff/applications/<int:aid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:3658
 POST	/api/staff/applications/clear-old	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:3672
-GET	/api/staff/automated-operations	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:6360
-GET	/api/staff/automated-operations/analytics	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:6379
-GET	/api/staff/backup/download	Staff authority		privileged_read	CEO and Site Administrator; origin and eligible CEO in archive for restore	app.py:4456
-POST	/api/staff/backup/restore	Staff authority		mutation	CEO and Site Administrator; origin and eligible CEO in archive for restore	app.py:4477
-POST	/api/staff/backups	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:4571
-GET	/api/staff/backups	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	app.py:4566
-POST	/api/staff/booking/release	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:3982
+GET	/api/staff/automated-operations	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:6512
+GET	/api/staff/automated-operations/analytics	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:6531
+GET	/api/staff/backup/download	Staff authority		privileged_read	CEO and Site Administrator for full export	app.py:4457
+POST	/api/staff/backup/restore	Staff authority		mutation	CEO and Site Administrator; origin and eligible CEO for restore; website session and X-ACARS-Release-CSRF for release-bearing restore	app.py:4496
+POST	/api/staff/backups	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:4605
+GET	/api/staff/backups	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	app.py:4600
+POST	/api/staff/booking/release	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:3983
 GET	/api/staff/bridge	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	bridge.py:415
 POST	/api/staff/bridge	Staff authority		mutation	Exact method and route; downstream handler conditions apply	bridge.py:420
 POST	/api/staff/bridge/sync	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	bridge.py:441
 GET	/api/staff/cargo-campaigns	Staff authority	cargo.campaigns.manage	read	Exact method and route; downstream handler conditions apply	cargo_programs.py:251
 POST	/api/staff/cargo-campaigns	Staff authority	cargo.campaigns.manage	mutation	Exact method and route; downstream handler conditions apply	cargo_programs.py:251
 POST	/api/staff/cargo-campaigns/<int:cid>	Staff authority	cargo.campaigns.manage	mutation	Exact method and route; downstream handler conditions apply	cargo_programs.py:277
-GET	/api/staff/cargo-stock	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:6777
-POST	/api/staff/cargo-stock/restock	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:6806
-DELETE	/api/staff/cargo/notes/<int:nid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:7136
+GET	/api/staff/cargo-stock	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:6929
+POST	/api/staff/cargo-stock/restock	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:6958
+DELETE	/api/staff/cargo/notes/<int:nid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:7288
 GET	/api/staff/ceo	Staff authority		read	Handler policy ceo_desk	ceo.py:455
 POST	/api/staff/ceo/hub	Staff authority		mutation	Handler policy ceo_desk	ceo.py:402
 POST	/api/staff/ceo/letter	Staff authority		mutation	Handler policy ceo_desk	ceo.py:480
@@ -246,12 +247,12 @@ POST	/api/staff/ceo/travel	Staff authority		mutation	Handler policy ceo_desk	ceo
 GET	/api/staff/ceo/travel	Staff authority		read	Handler policy ceo_desk	ceo.py:423
 GET	/api/staff/complaints	Staff authority	company.complaints.manage	read	Handler policy complaints	ceo.py:509
 POST	/api/staff/complaints/<int:cid>	Staff authority	company.complaints.manage	mutation	Handler policy complaints	ceo.py:526
-GET	/api/staff/conflict-zones	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:2975
-POST	/api/staff/conflict-zones	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:2980
-GET	/api/staff/discord	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	app.py:4707
-POST	/api/staff/discord	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:4715
+GET	/api/staff/conflict-zones	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:2976
+POST	/api/staff/conflict-zones	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:2981
+GET	/api/staff/discord	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	app.py:4741
+POST	/api/staff/discord	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:4749
 GET	/api/staff/discord-bot	Staff authority		read	Exact method and route; downstream handler conditions apply	botlink.py:477
-POST	/api/staff/discord/test	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4731
+POST	/api/staff/discord/test	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4765
 POST	/api/staff/downloads	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:1426
 DELETE	/api/staff/downloads/<int:fid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:1469
 POST	/api/staff/downloads/<int:fid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:1451
@@ -267,11 +268,11 @@ POST	/api/staff/featured-shipments/<int:fid>	Staff authority	cargo.featured.mana
 GET	/api/staff/fleet-catalog	Staff authority	fleet.acquisition.recommend	read	Handler policy fleet_recs	ceo.py:567
 POST	/api/staff/fleet-recs	Staff authority	fleet.acquisition.recommend	mutation	Handler policy fleet_recs	ceo.py:589
 GET	/api/staff/fleet-recs	Staff authority	fleet.acquisition.recommend	read	Handler policy fleet_recs	ceo.py:576
-POST	/api/staff/fleet-types	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1689
-GET	/api/staff/fleet-types	Staff authority	fleet.types.manage	read	Exact method and route; downstream handler conditions apply	app.py:1681
-DELETE	/api/staff/fleet-types/<code>	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1793
-POST	/api/staff/fleet-types/<code>/heritage	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1734
-POST	/api/staff/fleet-types/<code>/retire	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1725
+POST	/api/staff/fleet-types	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1690
+GET	/api/staff/fleet-types	Staff authority	fleet.types.manage	read	Exact method and route; downstream handler conditions apply	app.py:1682
+DELETE	/api/staff/fleet-types/<code>	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1794
+POST	/api/staff/fleet-types/<code>/heritage	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1735
+POST	/api/staff/fleet-types/<code>/retire	Staff authority	fleet.types.manage	mutation	Exact method and route; downstream handler conditions apply	app.py:1726
 POST	/api/staff/flight-incidents	Staff authority		mutation	Exact method and route; downstream handler conditions apply	staff_flight_ops.py:139
 POST	/api/staff/flight-incidents/<int:iid>/close	Staff authority		mutation	Exact method and route; downstream handler conditions apply	staff_flight_ops.py:208
 GET	/api/staff/flight-incidents/<int:iid>/evidence	Staff authority		read	Exact method and route; downstream handler conditions apply	staff_flight_ops.py:179
@@ -288,10 +289,10 @@ POST	/api/staff/group-flight	Staff authority		mutation	Exact method and route; d
 POST	/api/staff/group-flight/discord	Staff authority		mutation	Exact method and route; downstream handler conditions apply	group_flight.py:267
 GET	/api/staff/growth	Staff authority		read	Handler policy ceo_desk	growth.py:236
 POST	/api/staff/growth/<action>	Staff authority		mutation	Handler policy ceo_desk	growth.py:253
-POST	/api/staff/holiday-logos	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:2333
-DELETE	/api/staff/holiday-logos/<logo_id>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:2361
-POST	/api/staff/hoppie	Staff authority		mutation	Session; capability and configured station policy; X-Hoppie-CSRF for writes	app.py:3930
-GET	/api/staff/hoppie	Staff authority		read	Session; capability and configured station policy; X-Hoppie-CSRF for writes	app.py:3924
+POST	/api/staff/holiday-logos	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:2334
+DELETE	/api/staff/holiday-logos/<logo_id>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:2362
+POST	/api/staff/hoppie	Staff authority		mutation	Session; capability and configured station policy; X-Hoppie-CSRF for writes	app.py:3931
+GET	/api/staff/hoppie	Staff authority		read	Session; capability and configured station policy; X-Hoppie-CSRF for writes	app.py:3925
 GET	/api/staff/hoppie/audit	Staff authority	operations.hoppie.communicate	read	Session; capability and configured station policy; X-Hoppie-CSRF for writes	staff_hoppie.py:675
 GET	/api/staff/hoppie/conversations	Staff authority	operations.hoppie.communicate	privileged_read	Session; capability and configured station policy; X-Hoppie-CSRF for writes	staff_hoppie.py:654
 GET	/api/staff/hoppie/flight-context	Staff authority	operations.hoppie.communicate	privileged_read	Session; capability and configured station policy; X-Hoppie-CSRF for writes	occ_flight_context.py:235
@@ -305,14 +306,14 @@ POST	/api/staff/hoppie/stations/<station>	Staff authority		mutation	Session; cap
 GET	/api/staff/lanes	Staff authority	company.accounts.view	read	Handler policy accounts	ceo.py:550
 GET	/api/staff/letter/<kind>/<pid>	Staff authority		privileged_read	CEO and Site Administrator for credential issuance or deletion of protected accounts	va.py:3536
 GET	/api/staff/letter/rejected	Staff authority		privileged_read	Exact method and route; downstream handler conditions apply	va.py:3560
-POST	/api/staff/letter/send	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4695
+POST	/api/staff/letter/send	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4729
 POST	/api/staff/liveries	Staff authority	liveries.manage	mutation	Exact method and route; downstream handler conditions apply	liveries.py:216
 DELETE	/api/staff/liveries/<lid>	Staff authority	liveries.manage	mutation	Exact method and route; downstream handler conditions apply	liveries.py:279
 POST	/api/staff/liveries/<lid>	Staff authority	liveries.manage	mutation	Exact method and route; downstream handler conditions apply	liveries.py:246
-GET	/api/staff/mail	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	app.py:4635
-POST	/api/staff/mail	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:4644
-POST	/api/staff/mail/diagnose	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4690
-POST	/api/staff/mail/test	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4674
+GET	/api/staff/mail	Staff authority		redacted_read	Exact method and route; downstream handler conditions apply	app.py:4669
+POST	/api/staff/mail	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:4678
+POST	/api/staff/mail/diagnose	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4724
+POST	/api/staff/mail/test	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:4708
 POST	/api/staff/maintenance/<int:iid>	Staff authority	fleet.maintenance.manage	mutation	Exact method and route; downstream handler conditions apply	va.py:3946
 GET	/api/staff/maintenance/<int:iid>/context	Staff authority	fleet.maintenance.manage	read	Exact method and route; downstream handler conditions apply	va.py:3902
 GET	/api/staff/market	Staff authority		read	Handler policy fleet_market	ceo.py:645
@@ -360,8 +361,8 @@ GET	/api/staff/roles/authority	Staff authority		privileged_read	CEO and Site Adm
 POST	/api/staff/roles/catalogue	Staff authority		mutation	CEO and Site Administrator; X-Role-CSRF for catalogue writes	company.py:323
 GET	/api/staff/roster.csv	Staff authority		privileged_read	Exact method and route; downstream handler conditions apply	va.py:3277
 POST	/api/staff/roster/<pid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:3748
-GET	/api/staff/scheduled-mode	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:1486
-POST	/api/staff/scheduled-mode	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:1486
+GET	/api/staff/scheduled-mode	Staff authority		read	Exact method and route; downstream handler conditions apply	app.py:1487
+POST	/api/staff/scheduled-mode	Staff authority		mutation	Exact method and route; downstream handler conditions apply	app.py:1487
 GET	/api/staff/schedules	Staff authority	schedules.flights.view	read	Session; capability and lifecycle checks; signed write token for commands	schedule_admin.py:143
 GET	/api/staff/schedules/catalogue	Staff authority	schedules.flights.view	privileged_read	Session; capability and lifecycle checks; signed write token for commands	schedule_admin.py:380
 POST	/api/staff/schedules/convert	Staff authority	schedules.flights.create	mutation	Session; capability and lifecycle checks; signed write token for commands	schedule_admin.py:508
@@ -400,7 +401,7 @@ GET	/api/staff/statements	Staff authority		read	Exact method and route; downstre
 POST	/api/staff/stations/<icao>/stands	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:1582
 GET	/api/staff/transfers	Staff authority		read	Exact method and route; downstream handler conditions apply	transfers.py:215
 POST	/api/staff/transfers/<int:rid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	transfers.py:249
-GET	/api/staff/unicom/atc-selftest	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:7031
+GET	/api/staff/unicom/atc-selftest	Staff authority		external_effect	Exact method and route; downstream handler conditions apply	app.py:7183
 GET	/api/staff/usage	Staff authority		read	Exact method and route; downstream handler conditions apply	usage.py:184
 GET	/api/staff/vatsim-flights.csv	Staff authority		read	Exact method and route; downstream handler conditions apply	operations_health.py:184
 POST	/api/staff/wallet/<pid>	Staff authority		mutation	Exact method and route; downstream handler conditions apply	va.py:4152
@@ -408,10 +409,10 @@ GET	/api/staff/weekly-recap	Staff authority		read	Exact method and route; downst
 GET	/api/stations	Pilot session or bearer; handler policy applies			See handler	va.py:1611
 GET	/api/stations/<icao>	Pilot session or bearer; handler policy applies			See handler	va.py:1616
 GET	/api/stats	Pilot session or bearer; handler policy applies			See handler	va.py:3134
-GET	/api/system-flights/<flight_id>	Pilot session or bearer; handler policy applies	fleet.system_requests.view		See handler	app.py:6387
+GET	/api/system-flights/<flight_id>	Pilot session or bearer; handler policy applies	fleet.system_requests.view		See handler	app.py:6539
 GET	/api/tablet/release/<flight>	Tablet-scoped bearer credential			See handler	tablet.py:144
 GET	/api/tablet/release/current	Tablet-scoped bearer credential			See handler	tablet.py:133
-GET	/api/traffic	Pilot session or bearer; handler policy applies			See handler	app.py:4617
+GET	/api/traffic	Pilot session or bearer; handler policy applies			See handler	app.py:4651
 GET	/api/training/options	Pilot session or bearer; handler policy applies			See handler	va.py:4515
 POST	/api/training/preview	Pilot session or bearer; handler policy applies			See handler	va.py:4519
 GET	/api/transfers	Pilot session or bearer; handler policy applies			See handler	transfers.py:118
@@ -419,20 +420,20 @@ POST	/api/transfers	Pilot session or bearer; handler policy applies			See handle
 GET	/api/transfers/<int:rid>/proof/<int:i>	Pilot session or bearer; handler policy applies			See handler	transfers.py:198
 GET	/api/trips	Pilot session or bearer; handler policy applies			See handler	trips.py:224
 POST	/api/trips/<tid>/<action>	Pilot session or bearer; handler policy applies			See handler	trips.py:230
-GET	/api/unicom/airport	Pilot session or bearer; handler policy applies			See handler	app.py:7001
-GET	/api/unicom/atc	Pilot session or bearer; handler policy applies			See handler	app.py:7019
-GET	/api/urgent	Pilot session or bearer; handler policy applies			See handler	app.py:6419
+GET	/api/unicom/airport	Pilot session or bearer; handler policy applies			See handler	app.py:7153
+GET	/api/unicom/atc	Pilot session or bearer; handler policy applies			See handler	app.py:7171
+GET	/api/urgent	Pilot session or bearer; handler policy applies			See handler	app.py:6571
 POST	/api/usage	Public gate; handler policy applies			See handler	usage.py:177
-GET	/api/va/board	Public gate; handler policy applies			See handler	app.py:6546
+GET	/api/va/board	Public gate; handler policy applies			See handler	app.py:6698
 GET	/api/va/career	Pilot session or bearer; handler policy applies			See handler	va.py:3337
 GET	/api/va/config	Public gate; handler policy applies			See handler	va.py:3182
 GET	/api/va/home	Public gate; handler policy applies			See handler	va.py:3320
 GET	/api/va/home/network-logo/<net>	Public gate; handler policy applies			See handler	va.py:3222
-GET	/api/weather	Pilot session or bearer; handler policy applies			See handler	app.py:6265
-GET	/api/weather/network	Pilot session or bearer; handler policy applies			See handler	app.py:6288
-GET	/badge-login	Public page, asset or health endpoint			See handler	app.py:6981
-GET	/dispatch	Pilot session or bearer			See handler	app.py:3067
+GET	/api/weather	Pilot session or bearer; handler policy applies			See handler	app.py:6417
+GET	/api/weather/network	Pilot session or bearer; handler policy applies			See handler	app.py:6440
+GET	/badge-login	Public page, asset or health endpoint			See handler	app.py:7133
+GET	/dispatch	Pilot session or bearer			See handler	app.py:3068
 GET	/healthz	Public page, asset or health endpoint			See handler	operations_health.py:144
-GET	/loadplan/<pid>/<tok>	Load plan link credential			See handler	app.py:3206
-GET	/loadplan/<pid>/<tok>/printer.json	Load plan link credential			See handler	app.py:3194
-GET	/network	Public page, asset or health endpoint			See handler	app.py:6986
+GET	/loadplan/<pid>/<tok>	Load plan link credential			See handler	app.py:3207
+GET	/loadplan/<pid>/<tok>/printer.json	Load plan link credential			See handler	app.py:3195
+GET	/network	Public page, asset or health endpoint			See handler	app.py:7138

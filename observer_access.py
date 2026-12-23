@@ -53,7 +53,7 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
-/api/staff/backup/download /api/staff/letter/<kind>/<pid>
+/api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/partner-photos/<key>/<ac>/browse

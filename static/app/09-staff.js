@@ -1239,7 +1239,11 @@ function staffSite() {
     if (!confirm(`Restore PAC from ${f.name}? Everything is replaced with what's in the backup. Your current data is backed up first, so this can be undone.`)) { e.target.value = ""; return; }
     const fd = new FormData(); fd.append("backup", f);
     toast("Restoring…");
-    const res = await fetch("/api/staff/backup/restore", { method: "POST", body: fd });
+    let res;
+    try {
+      const headers = await acarsReleaseHeaders();
+      res = await fetch("/api/staff/backup/restore", { method: "POST", body: fd, headers });
+    } catch (err) { toast(err.message, 9000); e.target.value = ""; return; }
     const r = await res.json().catch(() => ({ error: `Restore failed (HTTP ${res.status}).` }));
     if (!res.ok) { toast(r.error, 9000); e.target.value = ""; return; }
     alert(`Restored. Your previous data was saved as ${r.safety_backup} in the backups list. The page will now reload; you may need to sign in again.`);

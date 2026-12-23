@@ -647,11 +647,15 @@ async function staffRoles() {
   async function showAudit(before) {
     const dlg = dialog('<h2 id="roleDialogTitle">Role audit history</h2><p data-role-loading class="muted">Loading audit history…</p><button class="btn ghost" data-role-close>Close</button>');
     const loading = dlg.querySelector("[data-role-loading]");
+    const actions = {grant_site_administrator: "Grant Site Administrator", revoke_site_administrator: "Revoke Site Administrator",
+      publish_acars_build: "Publish ACARS build", replace_acars_build: "Replace ACARS build",
+      remove_acars_build: "Remove ACARS build", restore_acars_release: "Restore ACARS releases"};
+    const subjects = {full_staff: "Account authority", acars_release: "ACARS software releases"};
     try {
       const d = await api("/api/staff/roles/audit" + (before ? "?before=" + before : ""));
       if (!loading.isConnected || !dlg.open) return;
       dialog(`<h2 id="roleDialogTitle">Role audit history</h2>${d.entries.length ? d.entries.map(entry =>
-        `<details class="role-audit-entry"><summary><b>${esc(({grant_site_administrator: "Grant Site Administrator", revoke_site_administrator: "Revoke Site Administrator"})[entry.action] || entry.action)}</b> · ${esc(entry.role_id === "full_staff" ? "Account authority" : byKey.get(entry.role_id)?.title || entry.role_id)} · ${esc(entry.actor_pilot_id)} · ${roleDate(entry.timestamp)}</summary>
+        `<details class="role-audit-entry"><summary><b>${esc(actions[entry.action] || entry.action)}</b> · ${esc(subjects[entry.role_id] || byKey.get(entry.role_id)?.title || entry.role_id)} · ${esc(entry.actor_pilot_id)} · ${roleDate(entry.timestamp)}</summary>
           ${entry.pilot_id ? `<p>Pilot ${esc(entry.pilot_id)}</p>` : ""}<div class="role-audit-values"><div><b>Before</b><pre>${esc(JSON.stringify(entry.before_state, null, 2) || "—")}</pre></div>
           <div><b>After</b><pre>${esc(JSON.stringify(entry.after_state, null, 2) || "—")}</pre></div></div></details>`).join("") :
         '<p class="muted">No role changes recorded.</p>'}

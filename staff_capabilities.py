@@ -227,6 +227,7 @@ RESTRICTED = (
     ("Operations", "Dispatch and flight intervention", "Execute", "Existing Site Administrator checks apply."),
     ("Operations", "Staff Observer access", "View", "Protected role with an explicit read allowlist and sensitive data projections."),
     ("Settings", "Full backup export and restore", "Execute", "Requires CEO and Site Administrator on the same active account."),
+    ("Settings", "ACARS software releases", "Manage", "Requires a CEO Site Administrator website session to publish, replace or remove a release."),
     ("Settings", "Server settings, integration credentials and API keys", "Manage", "Existing administrative checks apply."),
 )
 

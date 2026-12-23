@@ -51,7 +51,8 @@ GROUPS = (
         ("Shop and aircraft naming rights", "shop", "Observer gets catalogue/history without write tokens; management, artwork and name removal require Site Administrator."),
         ("Tours & Rotations", "programmes", "Observer sees programmes without write tokens; publish and modify require Site Administrator."),
         ("Integrations and external messaging", "bridge mail discord discord-bot pra-pass unicom", "Observer sees sanitized connection status; secrets, tests and synchronization remain Site Administrator. Available actions depend on configuration."),
-        ("Backups, downloads and reports", "backup backups downloads acars monthly-report", "Full backup export and restore require CEO and Site Administrator. Observer sees backup metadata only. Build uploads and sending reports require Site Administrator."),
+        ("Backups, downloads and reports", "backup backups downloads monthly-report", "Full backup export and restore require CEO and Site Administrator. Observer sees backup metadata only. Sending reports requires Site Administrator."),
+        ("ACARS software releases", "acars", "Publication, replacement and removal require a CEO Site Administrator website session. The latest published version is selected for pilots and ACARS updates."),
     )),
     ("Other scoped management", (
         ("Livery library", "liveries", "Livery Manager publishes and removes liveries; ordinary library browsing is not a staff grant."),
@@ -79,8 +80,8 @@ def _access(routes, role, grants):
         check = HANDLER_CHECK.get(head)
         if head == "roles" and (method != "GET" or rule != "/api/staff/roles"):
             check = "roles"
-        if rule in CEO_BACKUPS:
-            check = "ceo_backup"
+        if rule in CEO_BACKUPS or head == "acars":
+            check = "ceo_admin"
         cap = company.capability_for(rule, method)
         scoped = cap in grants
         if role == "staff_observer":

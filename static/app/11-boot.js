@@ -100,7 +100,7 @@ async function refreshStaffAuthorization() {
     const changed = !pilot || old?.staff !== pilot.staff || old?.staff_observer !== pilot.staff_observer ||
       old?.staff_ceo !== pilot.staff_ceo ||
       (old?.staff_grants || []).join() !== (pilot.staff_grants || []).join();
-    if (changed && ["staff", "creative", "fleetmgr", "commercial", "operations", "liverylib", "academy", "hoppie"].includes(view) &&
+    if (changed && ["staff", "creative", "fleetmgr", "commercial", "operations", "liverylib", "academy", "hoppie", "downloads"].includes(view) &&
         location.hash === "#" + view) {
       S.staff = null;
       if ($("#staffRoleDialog")?.open) $("#staffRoleDialog").close();
