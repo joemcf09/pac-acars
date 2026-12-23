@@ -1,0 +1,78 @@
+# FIN-00 — Staff Finance Center concept
+
+Assessment-only wireframes, illustrative simulated amounts and dates (not PAC financial data). Reuse PAC Staff styling and navigation semantics, not a new theme. Route Staff → Finance; do not replace the legacy pilot finance page. Finance loads nothing on Staff navigation or initial app bootstrap until its section opens. Accessible keyboard controls, responsive 2→1 column grid; table horizontal scroll only when necessary, sticky headers, sortable numeric columns, typeahead using already loaded approved filter catalogue; don't require another bootstrap data fetch.
+
+## Executive overview
+
+```text
+Staff / Finance                         Simulated finances • UTC
+[2026 Q4 ▾] [Quarter to date ▾] [Compare: prior-year elapsed ▾] [Refresh]
+Oct 1 – Dec 23 UTC | Current quarter (partial) | As of 18:00Z (example)
+
+ Overview  Statements  Fleet   Network & Cargo   ACMI   Costs   Trends
+ Scenarios   Ledger     (only sections the assigned role may access)
+
+ $12.8m             $9.2m             $3.6m             28.1%
+ Revenue            Operating expense Management result Operating margin
+ +8.3% YoY          +5.1% YoY         +17% YoY          +2.1 percentage pt
+
+ $18.4m             +$2.1m            2,148             7,910
+ Simulated treasury Treasury movement Accepted flights  Block hours
+ restated           investing included (human)          human + modeled split
+
+ [Quarterly revenue/cost bar chart]    [Restated treasury line]
+ 2025Q4 ... 2026Q3  Q4TD (hatched)     with cash/adjustment notes
+
+ Performance to review                [Coverage / reconciliation]
+ Route      Flights   Contribution     Priced reports: 98% (illustrative)
+ AAA-BBB       42      -$43k            Unknown cost breakdown: $7k
+ CCC-DDD       20      -$15k            Cash bridge residual: $0
+ [View Network]                        [View Statements]
+```
+
+Company-wide treasury cards do not change into fictional allocated cash when aircraft or customer filters selected; either show full-company card explicitly or hide for filtered cohort and display attributable contribution instead. Use neutral variance when no favorable direction established (e.g. maintenance expenses). Coverage and "unavailable" link to metric metadata. Current QTD compare equivalent elapsed prior period default; completed quarter full comparison, date selector custom and TTM/YTD. Selected period retained across sections; filters apply where authoritative and reset explicitly if irrelevant.
+
+## Financial Statements and position
+
+```text
+[Income | Treasury bridge | Financial position]    [Export CSV if permitted]
+Management Income           Current QTD    Prior elapsed   Variance
+Operating revenue              $12.8m          $11.8m        +$1.0m
+  Scheduled / charter / other        ▸  (exclusive activity categories)
+Flight costs                   ($8.6m)         ($8.0m)      ($0.6m)
+  Fuel / Crew / Maintenance          ▸  (drill breakdown)
+Company operating costs        ($0.6m)         (...)           ...
+Management operating result      $3.6m         (...)           ...
+Capital movements outside P&L  ($1.5m)         (...)           ...
+Unclassified & basis adjustments      $0         (...)           ...
+True net income: unavailable — no accrual ledger
+Treasury: opening + operating proxy + investing + unclassified = ending
+Financial position: current fleet/lease terms/fuel value coverage; no GAAP BS
+```
+
+Transactions expandable to source link when allowed, ledger list time/date, category, reference, signed amount, provenance and reconciliation class; stable sort and bounded pagination. Unknown category shown, no fabricated 0; CSV includes report basis/time/coverage and full bounded matching data, not only displayed page.
+
+## Fleet / network / costs / commercial
+
+```text
+Fleet economics [Type ▾] [Registration / asset ▾] [Ownership ▾]
+Tail(asset)   Type  BH     Revenue     Flight cost   Contribution   $/BH
+N*** (abc…)   B763  420    $1.2m       $0.9m         $0.3m         $714
+Former tail    ...   ...      ...          ...           ...         ...
+[Unallocated overhead: ...] [Current state vs historical scope ▾]
+
+Network & Cargo [Origin ▾] [Destination ▾] [Service ▾] [Division ▾]
+Direction Flights Cargo lb Eligible cap LF Contribution $/BH SOC completion
+AAA-BBB      42     ...     unknown     —  -$43k       ...  partial
+[Demand / inventory coverage: current only until verified historical custody]
+
+ACMI & Commercial [Customer ▾] [Contract ▾]
+Agreement       Terms        Target     Actual credited    Revenue
+Illustrative A  flexible     60 BH      unavailable        unavailable
+[Actual results require future managed settlement; registered terms only]
+
+Costs [Category ▾] [Group by type / route ▾] [Comparison ▾]
+[Activity versus unit-cost variance bridge] [Fuel and maintenance trend]
+```
+
+Fleet and route drill: frozen operating data, qualifying counts, unknowns, period, current status only in clearly labeled block. Tabs for trend plots and sortable tables; no automatic detail fetch in other tabs. Charts use totals, weighted ratios, units, negative zero-line and incomplete QTD appearance. Scenario sliders/inputs with baseline and assumed changes, resulting delta for management result and treasury proxy; resetting discards, no saved scenarios. Heavy detailed aggregation only on explicit tab click.
