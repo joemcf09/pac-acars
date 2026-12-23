@@ -244,17 +244,12 @@ function selectLiveFlight(flight, { toggle = false, poll = true } = {}) {
       if (f?.track?.length) selected.layer.updateTrack(f.track);
       panel.innerHTML = `<h3>${esc(data.flight_number || "Flight booking")}</h3>
         <p class="muted">${esc(data.departure?.icao || "—")} → ${esc(data.destination?.icao || "—")} · ${esc(data.pilot_id)}</p>
-        <p class="muted" id="occLivePosition" ${f ? "hidden" : ""}>Current aircraft position is unavailable.</p>
+        <p class="muted" id="occLivePosition" ${f ? "hidden" : ""}>Looking for the current aircraft position…</p>
         ${occMapControls()}${occFlightActions(data, true)}
         ${!selected.layer.geometry.route.some(line => line.length > 1) ? '<p class="muted">Planned route geometry is unavailable.</p>' : ""}`;
       wireOccMapControls(panel, selected.options, () => { selected.layer.draw(); globeSync(); });
       wireOccFlightActions(panel, data);
-      if (!f) {
-        const { route, airports } = selected.layer.geometry;
-        const actual = occPath(data.actual, selected.near).flat();
-        const bounds = [...route.flat(), ...actual, ...airports.map(a => [a.lat, a.lon])];
-        liveFit(bounds.map(p => p.slice(0, 2)));
-      }
+      if (selected.positionChecked) syncOccLiveSelection(live.flights);
       globeSync();
     }).catch(error => {
       if (!controller.signal.aborted) panel.textContent = error.message;
@@ -270,9 +265,23 @@ function syncOccLiveSelection(flights) {
     if (selected) clearOccLiveSelection();
     return;
   }
+  selected.positionChecked = true;
   const f = flights.find(flight => liveFlightKey(flight) === selected.key);
-  if ($("#occLivePosition")) $("#occLivePosition").hidden = !!f;
-  if (!f) return;
+  const position = $("#occLivePosition");
+  if (position) {
+    position.hidden = !!f;
+    position.textContent = "Current aircraft position is unavailable.";
+  }
+  if (!f) {
+    if (selected.focus && selected.layer && !selected.fittedRoute) {
+      selected.fittedRoute = true;
+      const { route, airports } = selected.layer.geometry;
+      const actual = occPath(selected.data.actual, selected.near).flat();
+      const bounds = [...route.flat(), ...actual, ...airports.map(a => [a.lat, a.lon])];
+      liveFit(bounds.map(p => p.slice(0, 2)), { animate: false });
+    }
+    return;
+  }
   if (selected.focus) {
     liveFocus(f.lat, f.lon, 5, { animate: false });
     selected.focus = false;

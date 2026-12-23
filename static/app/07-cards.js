@@ -101,7 +101,16 @@ async function pollLive() {
   const active = () => current() && request === liveRequest;
   if (!L_ || !active()) return;
   let d; try { d = await api(hasCap("hoppie_comms") ? "/api/live?dispatch=1" : "/api/live"); }
-  catch (e) { if (active()) $("#liveCount").textContent = e.message; return; }
+  catch (e) {
+    if (active()) {
+      $("#liveCount").textContent = e.message;
+      if (L_.occ && !L_.occ.positionChecked) {
+        L_.flights = [];
+        syncOccLiveSelection(L_.flights);
+      }
+    }
+    return;
+  }
   if (!active()) return;
   const map = L_.base.map, flights = d.flights;
   if (L_.occ && !d.dispatch_access) {

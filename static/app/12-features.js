@@ -1520,13 +1520,13 @@ function liveFocus(lat, lon, zoom = 6, { animate } = {}) {
     else g.map.flyTo({ ...target, duration: 1600, essential: true });
   } else S.live?.base.map.setView([lat, lon], Math.max(S.live.base.map.getZoom(), zoom), { animate });
 }
-function liveFit(pts) {
+function liveFit(pts, { animate } = {}) {
   if (!pts?.length) return;
   const g = S.live?.globe;
   if (g && S.live.view === "globe") {
     const lons = pts.map(p => p[1]), lats = pts.map(p => p[0]);
-    g.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 5, duration: 1400 });
-  } else S.live?.base.map.fitBounds(pts, { padding: [40, 40], maxZoom: 6 });
+    g.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 5, duration: animate === false ? 0 : 1400 });
+  } else S.live?.base.map.fitBounds(pts, { padding: [40, 40], maxZoom: 6, animate });
 }
 async function setLiveView(v) {
   const live = S.live; if (!live) return;

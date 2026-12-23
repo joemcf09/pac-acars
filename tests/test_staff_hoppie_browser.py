@@ -456,8 +456,15 @@ def exercise(app, url, sent, poll_count):
                                     remote_status={"phase_label": "Cruise", "connected": True,
                                                    "live": {"lat": lat, "lon": lon, "hdg": 135, "alt_ft": 33000},
                                                    "track": [[lat + 1, lon - 1.7], [lat + .8, lon - .25], [lat, lon]]})
-        context.get_by_role("button", name="View flight map").click()
+        held_live = []
+        live_url = "**/api/live?dispatch=1"
+        native.route(live_url, lambda request: held_live.append(request))
+        with native.expect_request(live_url):
+            context.get_by_role("button", name="View flight map").click()
         expect(native.locator("#occLiveDetails")).to_contain_text("PAC0001")
+        expect(native.locator("#occLivePosition")).to_contain_text("Looking for the current aircraft position")
+        held_live.pop(0).fulfill(response=desktop.request.get("/api/live?dispatch=1"))
+        native.unroute(live_url)
         expect(native.locator("#liveList .live-item.sel")).to_have_count(1)
         native.wait_for_function("""Math.abs(S.live.base.map.getCenter().lat - 37.8) < 0.1 &&
                                     Math.abs(S.live.base.map.getCenter().lng + 83.8) < 0.1""")
