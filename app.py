@@ -73,6 +73,7 @@ import technical_stops
 import hoppie
 import hoppie_retention
 import communications
+import occ_flight_context
 import staff_hoppie
 import acars_core
 import conflict_zones  # noqa: E402  (restricted and caution airspace)
@@ -612,7 +613,11 @@ def parse_ofp(raw: dict) -> dict:
     fixes = raw.get("navlog", {}).get("fix", []) if isinstance(raw.get("navlog"), dict) else []
     if isinstance(fixes, dict):
         fixes = [fixes]
-    route_pts = [[num(f.get("pos_lat")), num(f.get("pos_long")), f.get("ident", "")] for f in fixes if f.get("pos_lat")]
+    route_pts = []
+    for fix in fixes:
+        lat, lon = num(fix.get("pos_lat"), float("nan")), num(fix.get("pos_long"), float("nan"))
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            route_pts.append([lat, lon, fix.get("ident", "")])
     # planned fuel on board at each fix, for PAC ACARS's fuel checks (1.4.5): actual against plan at the same point
     fuel_plan = [[num(f.get("pos_lat")), num(f.get("pos_long")), round(num(f.get("fuel_plan_onboard")) * k)]
                  for f in fixes if f.get("pos_lat") and f.get("fuel_plan_onboard") not in (None, "")]
@@ -5550,7 +5555,7 @@ def _thin(track, n=160):
     return out
 
 
-def live_flights(member=True):
+def live_flights(member=True, *, booking_keys=False):
     """Everyone flying for PAC right now, from what their PAC ACARS reports."""
     now, out = time.time(), []
     names = {}
@@ -5579,6 +5584,8 @@ def live_flights(member=True):
         if member:
             f.update(pilot_id=pid, pilot=names.get(pid, pid), reg=b.get("airframe"), mission=m.get("title", ""),
                      cargo=m.get("cargo", ""))
+        if booking_keys and b.get("requested_at") == sess["remote"].get("requested_at") and b.get("requested_at"):
+            f["booking_at"] = b["requested_at"]
         out.append(f)
     return sorted(out, key=lambda x: x["flight"])
 
@@ -5590,7 +5597,15 @@ def live_map():
     member = bool(auth.current())
     if not member and not settings().get("live_map_public"):
         return jsonify({"error": "Please sign in.", "signin": True}), 401
-    return jsonify({"flights": live_flights(member), "time": time.time()})
+    booking_keys = member and request.args.get("dispatch") == "1" and occ_flight_context.browser_access(db)
+    result = {"flights": live_flights(member, booking_keys=booking_keys), "time": time.time()}
+    if booking_keys:
+        result["dispatch_access"] = True
+    response = jsonify(result)
+    if booking_keys:
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+    return response
 
 
 def readopt_remote(st, expected=None):
@@ -6092,6 +6107,7 @@ def file_pirep():
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
         booking = require_current_booking(con, pid_, booking, filing=True)
+        detail["occ_flight"] = {"callsign": atc_callsign(booking), "preference": communications.effective(booking)}
         if error := track_dated_operation(con, pid_, booking, rec.export()):
             return jsonify(error=error), 409
         if register_legacy_cargo:
@@ -7381,6 +7397,7 @@ import ops_exception_desk
 ops_exception_desk.register(app, globals())
 staff_hoppie.register(app, db, DATA, _hoppie_booking_index, _hoppie_callsign,
                       _communications_tracking, uplink_important)
+occ_flight_context.register(app, globals())
 fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
 
 if __name__ == "__main__":

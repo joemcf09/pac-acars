@@ -1,5 +1,12 @@
 /* Hoppie station operations use only Staff endpoints. Journal refresh never polls a station. */
 let activeStaffHoppie = null;
+let occConversationLaunch = null;
+
+function launchOccConversation(flight, compose = false) {
+  if (!hasCap("hoppie_comms") || !hccBooking(flight)) return;
+  occConversationLaunch = { booking: hccBooking(flight), compose };
+  show("hoppie");
+}
 let hoppieCenterPreferences = { mode: "all", auto: false, filters: {} };
 const HCC_LABELS = { pending: "Pending", processing: "Processing", done: "Processed", ignored: "Ignored",
   review: "Requires review", reviewed: "Reviewed", sent: "Relay accepted", failed: "Transmission failed", unconfirmed: "Delivery unconfirmed",
@@ -85,6 +92,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
         <button class="btn small ghost" id="hccFlightsNext" type="button">Next bookings</button>
       </div>
     </div>
+    <section id="hccFlightInfo" class="hcc-detail occ-flight-info" aria-label="Flight context" hidden></section>
     <div id="hccJournal" class="hcc-grid">
       <div><div id="hccTable" class="hcc-table" tabindex="0" role="region" aria-label="Message results"><table><thead><tr><th scope="col">UTC</th><th scope="col">Message</th><th scope="col">Status</th></tr></thead><tbody id="hccRows"></tbody></table></div>
       <ol id="hccTimeline" class="hcc-timeline" aria-label="Flight conversation history" hidden></ol>
@@ -97,7 +105,10 @@ function staffHoppieCenter(host = $("#staffBody")) {
   const el = id => root.querySelector("#" + id);
   const dialog = el("hccDialog"), filters = el("hccFilters"), rows = el("hccRows"), notice = el("hccNotice");
   const lifetime = new AbortController();
-  let listPage = 1, conversation = "";
+  const launch = occConversationLaunch;
+  occConversationLaunch = null;
+  let composeOnLoad = launch?.compose;
+  let listPage = 1, conversation = "", flightInfoKey = "", flightInfoRequest;
   let page = 1, controller, closed = false, timer, stations = [], canConfigure = false, csrf, selected, records = [];
   const valid = () => !closed && root.isConnected && !view.hidden && (hasCap("hoppie_comms") || S.me?.staff_observer);
   const lookup = record => record.direction === "in" ? `${record.callsign || "—"} → ${record.station}` : `${record.station} → ${record.callsign || "—"}`;
@@ -219,6 +230,23 @@ function staffHoppieCenter(host = $("#staffBody")) {
     paintDetail();
   }
 
+  function showFlightInfo(flight) {
+    const root = el("hccFlightInfo"), key = hccBooking(flight);
+    if (key === flightInfoKey) return;
+    flightInfoKey = key;
+    flightInfoRequest?.abort();
+    root.replaceChildren();
+    root.hidden = !key;
+    if (!key) return;
+    const current = flightInfoRequest = new AbortController();
+    root.textContent = "Loading flight context…";
+    api(OCC_FLIGHT_API + occFlightParams(flight), { signal: current.signal, cache: "no-store" }).then(data => {
+      if (valid() && !current.signal.aborted) renderOccFlight(root, data);
+    }).catch(error => {
+      if (valid() && !current.signal.aborted) root.textContent = error.message;
+    });
+  }
+
   function paintConversations(data) {
     const picker = el("hccConversation");
     const options = [...data.flights];
@@ -235,6 +263,12 @@ function staffHoppieCenter(host = $("#staffBody")) {
     el("hccFlightsPrev").disabled = data.list_page <= 1;
     el("hccFlightsNext").disabled = !data.more_flights || data.list_page >= 1000;
     paintRows(data.history);
+    showFlightInfo(data.flight);
+    if (composeOnLoad) {
+      composeOnLoad = false;
+      if (data.flight?.active) compose(null, "", hccBooking(data.flight), true);
+      else toast("This booking is no longer available for a new company message.");
+    }
   }
 
   async function load(refreshStations = false, quiet = false) {
@@ -297,6 +331,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
     root.querySelectorAll("[data-hcc-view]").forEach(button => button.setAttribute("aria-pressed", button.dataset.hccView === mode));
     el("hccDescription").textContent = HCC_COPY[mode];
     const inConversation = mode === "conversations";
+    showFlightInfo(null);
     el("hccJournal").hidden = mode === "stations";
     filters.hidden = mode === "stations" || inConversation;
     el("hccDirection").hidden = filters.elements.direction.disabled = mode !== "all";
@@ -318,7 +353,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
     dialog.showModal();
   }
 
-  function compose(item, alternative, booking = "") {
+  function compose(item, alternative, booking = "", exact = false) {
     const reply = item?.direction === "in";
     const eligible = stations.filter(s => s.can_send);
     openDialog(reply ? "Reply to company message" : "Compose company message", `
@@ -370,7 +405,9 @@ function staffHoppieCenter(host = $("#staffBody")) {
     };
     fields.transport.onchange = updateRoute;
     updateRoute();
-    api(HCC_PATH + "/flights", { signal: lifetime.signal, cache: "no-store" }).then(data => {
+    const [pilot_id, booking_at] = exact ? JSON.parse(booking) : [];
+    const query = exact ? "?" + new URLSearchParams({ pilot_id, booking_at }) : "";
+    api(HCC_PATH + "/flights" + query, { signal: lifetime.signal, cache: "no-store" }).then(data => {
       if (!valid() || !form.isConnected) return;
       flights = data.flights;
       const selected = flights.findIndex(matchingFlight);
@@ -381,7 +418,11 @@ function staffHoppieCenter(host = $("#staffBody")) {
         fields.flight.value = String(selected);
         if (!item) fields.transport.value = "auto";
       }
-      fields.flight.disabled = reply || !!alternative;
+      if (exact && selected < 0) {
+        result.textContent = "The selected booking is no longer available. Choose a current flight.";
+        return;
+      }
+      fields.flight.disabled = exact || reply || !!alternative;
       fields.transport.querySelector('[value="native"]').disabled = reply && selected < 0;
       updateRoute();
       preview.disabled = false;
@@ -469,6 +510,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
   };
   el("hccConversation").onchange = event => {
     conversation = event.target.value;
+    showFlightInfo(null);
     page = 1;
     paintRows(null);
     load();
@@ -476,7 +518,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
   el("hccFlightsPrev").onclick = () => { if (listPage > 1) { listPage--; load(); } };
   el("hccFlightsNext").onclick = () => { listPage++; load(); };
   el("hccReset").onclick = () => { delete state.filters[state.mode]; switchView(state.mode); };
-  el("hccRefresh").onclick = () => load(true);
+  el("hccRefresh").onclick = () => { showFlightInfo(null); load(true); };
   el("hccAuto").onchange = event => { state.auto = event.target.checked; schedule(); };
   el("hccPrev").onclick = () => { if (page > 1) { page--; load(); } };
   el("hccNext").onclick = () => { page++; load(); };
@@ -485,11 +527,11 @@ function staffHoppieCenter(host = $("#staffBody")) {
   const leavePage = () => closeStaffHoppie();
   window.addEventListener("pagehide", leavePage);
   activeStaffHoppie = { close() {
-    closed = true; clearInterval(timer); controller?.abort(); lifetime.abort(); document.removeEventListener("visibilitychange", schedule);
+    closed = true; clearInterval(timer); controller?.abort(); flightInfoRequest?.abort(); lifetime.abort(); document.removeEventListener("visibilitychange", schedule);
     window.removeEventListener("pagehide", leavePage);
     csrf = selected = null; records = []; stations = [];
     if (dialog.open) dialog.close(); root.remove();
   } };
-  switchView(state.mode);
+  switchView(launch ? "conversations" : state.mode, launch?.booking);
   schedule();
 }
