@@ -23,6 +23,11 @@ def capability(key, title, group, access, note, section, operations, prerequisit
 
 ACMI_VIEW = "company.acmi.view"
 ACMI_DRAFT = "company.acmi.drafts.manage"
+ACMI_CUSTOMERS = "company.acmi.customers.manage"
+ACMI_DISCARD = "company.acmi.drafts.discard"
+ACMI_AWARD = "company.acmi.contracts.award"
+ACMI_TIERS = "company.acmi.tiers.manage"
+ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS)
 SCHEDULE_VIEW = "schedules.flights.view"
 
 
@@ -35,6 +40,22 @@ GET acmi/contracts/<key>
     capability(ACMI_DRAFT, "Prepare ACMI contract drafts", "Company", "Manage",
                "Create, edit, duplicate and validate proposals. Requires the ACMI inspection grant.", "acmi", """
 POST acmi/drafts
+""", (ACMI_VIEW,)),
+    capability(ACMI_CUSTOMERS, "Manage ACMI customers", "Company", "Manage",
+               "Create customer identities and edit branding and availability.", "acmi", """
+POST acmi/customers
+""", (ACMI_VIEW,)),
+    capability(ACMI_DISCARD, "Delete ACMI drafts", "Company", "Discard",
+               "Permanently discard an unawarded draft and its draft-only history.", "acmi", """
+POST acmi/contracts/<key>/discard
+""", (ACMI_VIEW,)),
+    capability(ACMI_AWARD, "Award ACMI contracts", "Company", "Award",
+               "Validate and award a draft as an immutable commercial agreement.", "acmi", """
+POST acmi/contracts/<key>/award
+""", (ACMI_VIEW,)),
+    capability(ACMI_TIERS, "Manage ACMI service tiers", "Company", "Manage",
+               "Record a tier change for an awarded contract under its established terms.", "acmi", """
+POST acmi/contracts/<key>/tier
 """, (ACMI_VIEW,)),
     capability("company.accounts.view", "Shipper accounts and lanes", "Company", "View",
                "View account standing and lane performance.", "commercial", """
@@ -216,8 +237,6 @@ DEFAULT_GRANTS_V1 = {
 }
 
 RESTRICTED = (
-    ("Company", "ACMI customer administration", "Manage", "Full Staff only."),
-    ("Company", "ACMI award, discard and tier changes", "Manage", "Full Staff only."),
     ("Company", "Role administration", "Manage", "Requires CEO and Full Staff on the same active account."),
     ("Company", "Fleet acquisition approval", "Approve", "Requires CEO and Full Staff. Approval places the order."),
     ("Company", "Fleet purchases and leases", "Execute", "Requires CEO and Full Staff to commit company funds."),

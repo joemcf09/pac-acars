@@ -83,7 +83,9 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   host.innerHTML = `<section class="soc">
-    <div class="profile-bar"><h1>Scheduled Operations Center</h1></div>
+    <div class="profile-bar"><h1>Scheduled Operations Center</h1>
+      ${host.closest("#view-operations") && hasRoleGrant("company.acmi.view")
+        ? '<button type="button" class="btn ghost small" data-soc-acmi hidden>ACMI Contracts</button>' : ""}</div>
     <nav class="soc-tabs" aria-label="Scheduling views"></nav>
     <div class="soc-workstation">
       <div data-soc-panel aria-busy="true"><p role="status">Loading schedules…</p></div>
@@ -93,6 +95,13 @@ async function staffSchedules(host = $("#staffBody")) {
   const panel = host.querySelector("[data-soc-panel]");
   const dock = host.querySelector("[data-soc-dock]");
   const nav = host.querySelector(".soc nav");
+  const acmiLink = host.querySelector("[data-soc-acmi]");
+  if (acmiLink) {
+    click(acmiLink, () => { S.staffTab = "acmi"; show("staff"); });
+    staffAcmiAvailable().then(available => {
+      if (active() && acmiLink.isConnected) acmiLink.hidden = !available;
+    });
+  }
   if (can("view")) {
     try { workspace = await api(root + "/workspace"); }
     catch (error) {

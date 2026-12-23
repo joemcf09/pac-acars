@@ -46,9 +46,15 @@ async function staffAcmi() {
   const query = fields => "?" + new URLSearchParams(fields);
   const contractPath = id => "/contracts/" + encodeURIComponent(id);
   const customer = id => data.customers.find(c => c.id === id);
+  const can = action => data.permissions.includes("company.acmi." + action);
   const load = () => api(acmiEndpoint + query(filters));
   const post = (path, body) => api(acmiEndpoint + path, {
     method: "POST", headers: {"Content-Type": "application/json", "X-ACMI-CSRF": data.csrf}, body
+  }).catch(async err => {
+    if (err.status === 403 && active()) {
+      try { await refresh(); } catch { /* Show the original denial. */ }
+    }
+    throw err;
   });
 
   try { data = await load(); }
@@ -65,7 +71,7 @@ async function staffAcmi() {
     </div>
     <div data-acmi-catalogue></div><div class="acmi-paging" data-contract-pages></div>
     <section class="acmi-customers"><div class="profile-bar"><h3>Customers</h3>
-      ${data.full_staff ? acmiButton("add-customer", "New customer") : ""}</div>
+      ${can("customers.manage") ? acmiButton("add-customer", "New customer") : ""}</div>
       <div class="acmi-filters"><label>Search customers <input type="search" name="customer_q" placeholder="Name or code"></label></div>
       <div data-acmi-customers></div><div class="acmi-paging" data-customer-pages></div></section>
     <p data-acmi-page-status role="status"></p>
@@ -124,9 +130,17 @@ async function staffAcmi() {
   async function refresh(message = "") {
     pageStatus.textContent = "";
     const current = ++pendingFilters;
-    const fresh = await load();
+    let fresh;
+    try { fresh = await load(); }
+    catch (err) {
+      if (active() && [403, 404].includes(err.status)) {
+        host.textContent = err.message;
+        if (err.status === 403) refreshStaffAuthorization();
+      }
+      throw err;
+    }
     if (!active() || current !== pendingFilters) return;
-    if (fresh.can_edit !== data.can_edit || fresh.full_staff !== data.full_staff) {
+    if (fresh.permissions.join() !== data.permissions.join()) {
       await staffAcmi();
       return;
     }
@@ -144,7 +158,7 @@ async function staffAcmi() {
         : '<p class="muted">No associated contracts.</p>'}
       <div class="acmi-paging">${pager(page, more, "associated")}</div>`,
       (data.can_edit && row.active ? acmiButton("draft-for-customer", "New draft for this customer", true) : "") +
-      (data.full_staff ? acmiButton("edit-customer", "Edit customer") : ""), true);
+      (can("customers.manage") ? acmiButton("edit-customer", "Edit customer") : ""), true);
     dialog.acmiCustomer = row;
     dialog.acmiCustomerPage = page;
   }
@@ -265,8 +279,9 @@ async function staffAcmi() {
                data-acmi-revision="${e.new_state.revision}">Inspect proposal revision ${e.new_state.revision}</button>` : ""}</li>`).join("")}</ol>` : '<p class="muted">No history recorded.</p>'}
       <div class="acmi-paging">${pager(historyPage, row.history_more, "history")}</div>`,
       `${!historical && draft && data.can_edit ? acmiButton("edit", "Edit draft") + acmiButton("duplicate", "Duplicate draft") + acmiButton("validate-saved", "Validate draft") : ""}
-       ${!historical && draft && data.full_staff ? acmiButton("discard", "Delete draft") + acmiButton("award", "Award contract", true) : ""}
-       ${!historical && row.status === "awarded" && data.full_staff && p.tiers.length > 1 ? acmiButton("tier", "Change service tier", true) : ""}
+       ${!historical && draft && can("drafts.discard") ? acmiButton("discard", "Delete draft") : ""}
+       ${!historical && draft && can("contracts.award") ? acmiButton("award", "Award contract", true) : ""}
+       ${!historical && row.status === "awarded" && can("tiers.manage") && p.tiers.length > 1 ? acmiButton("tier", "Change service tier", true) : ""}
        ${historical ? acmiButton("back", "Current contract") : ""}`, true);
     dialog.acmiRecord = row;
     dialog.acmiHistoryPage = historyPage;
@@ -300,7 +315,7 @@ async function staffAcmi() {
         ${input("Contract name", "name", duplicate ? (p.name.slice(0, 113) + " (copy)") : p.name, "required maxlength=120")}
         ${input("Find registered customer", "customer_search", "", 'type=search placeholder="Name or customer code"')}
         ${select("Customer", "customer_id", customerChoices(customers), p.customer_id, "required")}
-        ${data.full_staff ? `<div class="acmi-inline-action">${acmiButton("inline-customer", "Create customer")}</div>` : ""}
+        ${can("customers.manage") ? `<div class="acmi-inline-action">${acmiButton("inline-customer", "Create customer")}</div>` : ""}
         ${input("Operating base (ICAO)", "base", p.base, "required maxlength=4")}
         ${input("Effective from (UTC)", "starts_at", iso(p.starts_at), "type=datetime-local step=1 required")}
         ${input("Expires (UTC, exclusive)", "ends_at", iso(p.ends_at), "type=datetime-local step=1 required")}

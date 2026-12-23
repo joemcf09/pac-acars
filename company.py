@@ -89,6 +89,7 @@ def migrate(con):
     con.execute("""CREATE TABLE IF NOT EXISTS company_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, time REAL, kind TEXT, amount REAL,
         description TEXT, ref TEXT, by_pilot TEXT)""")
     staff_roles.migrate(con, ROLES, ROLE_PLAYBOOK, payroll.ROLE_STIPEND, OWNER)
+    staff_roles.migrate_scheduler(con)
 
 
 def roles_of(con, pid):

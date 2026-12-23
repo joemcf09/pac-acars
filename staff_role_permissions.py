@@ -16,7 +16,7 @@ GROUPS = (
         ("Fleet market", "market", "Purchases, leases, returns and approval of recommendations require Full Staff and CEO."),
         ("Roles and assignments", "roles", "Assignment and revocation require Full Staff and CEO; the last CEO cannot be removed."),
         ("Complaints, accounts and lanes", "complaints accounts lanes", "Complaint responses require CEO or Commercial, including for Full Staff."),
-        ("ACMI Contracts", "acmi", "When enabled, Observer can inspect the catalogue and history. Draft preparation needs both ACMI grants. Customer administration, award, draft deletion and tier changes require Full Staff."),
+        ("ACMI Contracts", "acmi", "When enabled, role grants control ACMI access and each commercial action. Observer can inspect the catalogue and history. Grant inspection with any ACMI mutation grant."),
         ("Financial statements", "statements", "Observer can inspect statements, not change finances."),
     )),
     ("Pilots", (
@@ -79,7 +79,7 @@ def _access(routes, role, grants):
         if head == "roles" and (method != "GET" or rule != "/api/staff/roles"):
             check = "roles"
         cap = company.capability_for(rule, method)
-        scoped = cap in grants
+        scoped = cap in grants and set(CATALOGUE[cap].prerequisites) <= grants
         if role == "staff_observer":
             grant = observer.observer_read_allowed(rule, method)
         elif role == "full_staff":
