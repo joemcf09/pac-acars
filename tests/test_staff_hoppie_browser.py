@@ -1,5 +1,6 @@
 """Real Staff navigation and two-way TELEX in Chromium. All relay traffic is mocked."""
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import re
@@ -287,14 +288,29 @@ def exercise(app, url, sent, poll_count):
         # A repeated flight number has separate active and retained conversations.
         import communications
 
-        origin, dest = {"icao": "KCVG"}, {"icao": "KCLT"}
+        origin = dict(app.AIRPORTS["KCVG"], icao="KCVG")
+        dest = dict(app.AIRPORTS["KCLT"], icao="KCLT")
+        mission = next(m for m in app.MISSIONS.values() if "B738F" in m["aircraft"]) | {
+            "origin": origin, "destination": dest,
+        }
+        old_plan = {"origin": dest, "destination": origin, "route": "OLDXX DCT", "callsign": "PGI863",
+                    "route_points": [[dest["lat"], dest["lon"], "KCLT"], [36, -83, "OLDXX"], [origin["lat"], origin["lon"], "KCVG"]]}
+        plan = {"origin": origin, "destination": dest, "alternate": {"icao": "KATL"},
+                "route": "RAMPX DCT TESTY", "callsign": "PGI863", "cruise_tas_kt": 446, "cruise_ft": 33000,
+                "cost_index": 35, "est_enroute_min": 62, "est_block_min": 90, "generated": str(int(time.time())),
+                "route_points": [[origin["lat"], origin["lon"], "KCVG"], [37.8, -83.8, "RAMPX"],
+                                 [36.2, -82.1, "TESTY"], [dest["lat"], dest["lon"], "KCLT"]]}
         old = {"flight_number": "PAC863", "aircraft": "B738F", "requested_at": time.time() - 86400,
-               "mission": {"origin": dest, "destination": origin}}
+               "mission": mission | {"origin": dest, "destination": origin}, "ofp": old_plan}
         booking = {"flight_number": "PAC863", "aircraft": "B738F", "requested_at": time.time(),
-                   "mission": {"origin": origin, "destination": dest, "soc": {"id": "fixture-sector"}}}
+                   "mission": mission | {"title": "Staging cargo flight"}, "ofp": plan | {"registration": "N863PX"}}
+        with app.app.test_request_context():
+            booking["dispatch"] = app.build_dispatch_with_transfers(booking, [])
+            old["dispatch"] = app.build_dispatch_with_transfers(old, [])
         app.save_booking(old, "PAC0001", notify=False)
         pilot_ref = uuid4().hex
         with closing(app.db()) as con, con:
+            con.execute("UPDATE pilots SET name='Staging Pilot' WHERE id='PAC0001'")
             for flight, ref, text, origin_type, sent_at in (
                 (old, uuid4().hex, "PRIOR FLIGHT ONLY", "pilot", old["requested_at"] + 60),
                 (booking, pilot_ref, "REQUEST ARRIVAL PARKING", "pilot", time.time() - 60),
@@ -303,7 +319,24 @@ def exercise(app, url, sent, poll_count):
                 entry = {"id": ref, "at": sent_at, "from": "PAC OCC", "kind": "text", "text": text}
                 communications.insert(con, flight, "PAC0001", entry, direction="in" if origin_type == "pilot" else "out",
                                       origin=origin_type, status="processed", callsign="PGI863")
+        with closing(app.db()) as con, con:
+            con.execute("""INSERT INTO pireps(pilot_id,booking_key,demo,flight_number,aircraft,dep,arr,status,detail)
+                VALUES(?,?,0,'PAC863','B738F','KCLT','KCVG','Delivered',?)""",
+                        ("PAC0001", str(old["requested_at"]), json.dumps({"ofp": old_plan, "dispatch": old["dispatch"],
+                          "track": [[35.3, -80.9], [37.6, -82.5], [39.05, -84.66]]})))
         app.save_booking(booking, "PAC0001", notify=False)
+        with app.app.test_request_context():
+            signed_booking = app.load_booking("PAC0001")
+            error, _ = app.releases.sign(signed_booking, {"requested_at": signed_booking["requested_at"],
+                "revision": app.releases.revision(signed_booking), "reviewed": True, "notoc": True}, app.dispatch_pilot())
+            assert not error
+            signed_booking["dispatch"]["signed_snapshot"]["paper"] = app.dispatch.paperwork(
+                signed_booking["dispatch"], app.FLEET, signed_booking, app.va.active_notams(),
+                app.va.career("PAC0001")["rank"], app.AIRPORTS)
+            with closing(app.db()) as con, con:
+                app._save_booking_activity(con, "PAC0001", signed_booking)
+            assert app.releases.valid_signature(app.load_booking("PAC0001"))
+
         app._hoppie_store_batch([("PGI863", "telex", "HOPPIE RAMP UPDATE")], time.time(),
                                {"PGI863": [("PAC0001", booking["requested_at"], True)]}, "FAKELOGON")
 
@@ -363,12 +396,40 @@ def exercise(app, url, sent, poll_count):
         expect(timeline.nth(3)).to_contain_text("Staff · PAC0001")
         expect(timeline.nth(3)).to_contain_text("Available to native client")
         assert all(stamp.endswith("Z") for stamp in timeline.locator("time").all_text_contents())
+        context = native.locator("#hccFlightInfo")
+        expect(context.locator("[data-occ-route]")).to_have_text("RAMPX DCT TESTY")
+        expect(context).to_contain_text("33,000 ft")
+        expect(context).to_contain_text("Signed")
+        expect(context.get_by_role("link", name="Open in SkyVector")).to_have_attribute(
+            "href", "https://skyvector.com/?fpl=N0446F330%20KCVG%20RAMPX%20DCT%20TESTY%20KCLT")
+        if images:
+            context.screenshot(path=str(Path(images) / "occ-01b-flight-context.png"), animations="disabled")
+        with desktop.expect_page() as release_page:
+            context.get_by_role("link", name="View dispatch release").click()
+        release = release_page.value
+        release.on("pageerror", lambda error: errors.append(str(error)))
+        expect(release.locator("#barTitle")).to_contain_text("Dispatch release (read only)")
+        expect(release.locator("#signedTag")).to_contain_text("Signed")
+        expect(release.locator("#signBtn, #reissueBtn, #hoppieBtn")).to_have_count(0)
+        expect(release.locator("section.page").first).to_be_visible()
+        release.close()
         picker = native.locator("#hccConversation")
         expect(picker.locator("option:checked")).to_contain_text("PAC863 · KCVG → KCLT")
         retained = picker.locator("option").filter(has_text="PAC863 · KCLT → KCVG")
         expect(retained).to_contain_text("Historical")
         picker.select_option(value=retained.get_attribute("value"))
         expect(timeline.locator("pre")).to_have_text("PRIOR FLIGHT ONLY")
+        expect(context.locator("[data-occ-route]")).to_have_text("OLDXX DCT")
+        with desktop.expect_page() as archived_page:
+            context.get_by_role("link", name="View dispatch release").click()
+        expect(archived_page.value.locator("#barTitle")).to_contain_text("KCLT–KCVG")
+        archived_page.value.close()
+        context.get_by_role("button", name="View flight map").click()
+        expect(native.locator("#detailTitle")).to_contain_text("Historical flight map")
+        expect(native.locator("#detailMap path.occ-planned")).to_have_count(1)
+        expect(native.locator("#detailMap path.occ-actual")).to_have_count(1)
+        screenshot(native, "occ-01b-historical-map.png")
+        native.evaluate("closeDetail()")
         expect(native.locator("#hccPage")).to_have_text("Page 1")
         picker.select_option(value=picker.locator("option").filter(has_text="PAC863 · KCVG → KCLT").get_attribute("value"))
         expect(timeline).to_have_count(4)
@@ -388,6 +449,51 @@ def exercise(app, url, sent, poll_count):
         expect(timeline.nth(0)).to_contain_text("Reviewed")
         expect(timeline.nth(0)).to_contain_text("Processed locally")
         assert not errors and len(sent) == 3
+        twin = dict(booking, requested_at=time.time(), ofp=dict(plan, route="TWINX DCT"), dispatch=None, signed=None)
+        app.save_booking(twin, "PAC0002", notify=False)
+        for pid, bk, lat, lon in (("PAC0001", booking, 37.8, -83.8), ("PAC0002", twin, 48.5, -122.1)):
+            app.session(pid).update(remote={"requested_at": bk["requested_at"]}, remote_seen=time.time(),
+                                    remote_status={"phase_label": "Cruise", "connected": True,
+                                                   "live": {"lat": lat, "lon": lon, "hdg": 135, "alt_ft": 33000},
+                                                   "track": [[lat + 1, lon - 1.7], [lat + .8, lon - .25], [lat, lon]]})
+        held_live = []
+        live_url = "**/api/live?dispatch=1"
+        native.route(live_url, lambda request: held_live.append(request))
+        with native.expect_request(live_url):
+            context.get_by_role("button", name="View flight map").click()
+        expect(native.locator("#occLiveDetails")).to_contain_text("PAC0001")
+        expect(native.locator("#occLivePosition")).to_contain_text("Looking for the current aircraft position")
+        held_live.pop(0).fulfill(response=desktop.request.get("/api/live?dispatch=1"))
+        native.unroute(live_url)
+        expect(native.locator("#liveList .live-item.sel")).to_have_count(1)
+        native.wait_for_function("""Math.abs(S.live.base.map.getCenter().lat - 37.8) < 0.1 &&
+                                    Math.abs(S.live.base.map.getCenter().lng + 83.8) < 0.1""")
+        expect(native.locator("#liveMap path.occ-planned")).to_have_attribute("stroke-dasharray", "7 6")
+        expect(native.locator("#liveMap path.occ-actual")).to_have_attribute("stroke", "#d4111e")
+        native.locator('#occLiveDetails [data-occ-layer="actual"]').uncheck()
+        expect(native.locator("#liveMap path.occ-actual")).to_have_count(0)
+        native.locator('#occLiveDetails [data-occ-layer="actual"]').check()
+        native.locator('#occLiveDetails [data-occ-layer="planned"]').uncheck()
+        expect(native.locator("#liveMap path.occ-planned")).to_have_count(0)
+        native.locator('#occLiveDetails [data-occ-layer="planned"]').check()
+        native.locator('#occLiveDetails [data-occ-layer="labels"]').uncheck()
+        expect(native.locator("#liveMap .occ-waypoint")).to_have_count(0)
+        native.locator('#occLiveDetails [data-occ-layer="labels"]').check()
+        if images:
+            native.locator("#liveRoot .live-wrap").screenshot(
+                path=str(Path(images) / "occ-01b-live-map.png"), animations="disabled")
+        native.get_by_role("button", name="Open flight conversation").click()
+        expect(native.locator("#hccFlightInfo")).to_contain_text("RAMPX DCT TESTY")
+        native.locator("#hccFlightInfo").get_by_role("button", name="View flight map").click()
+        native.get_by_role("button", name="Send company message").click()
+        expect(native.locator("#hccFlightInfo")).to_contain_text("RAMPX DCT TESTY")
+        expect(native.locator('#hccDraft select[name="flight"] option:checked')).to_contain_text("PAC0001")
+        expect(native.locator('#hccDraft select[name="flight"]')).to_be_disabled()
+        native.get_by_label("Message", exact=True).fill("MAP WORKFLOW PREVIEW")
+        native.get_by_role("button", name="Review transmission").click()
+        expect(native.locator("#hccConfirmRoute")).to_contain_text("PAC0001")
+        native.get_by_role("button", name="Close", exact=True).click()
+        assert not errors and len(sent) == 3
         desktop.close()
 
         compact, native_phone = sign_in(browser, {"width": 390, "height": 844}, dark=True, view="hoppie")
@@ -400,11 +506,16 @@ def exercise(app, url, sent, poll_count):
         message_row(native_phone).get_by_role("button").click()
         expect(native_phone.locator("#hccDetail pre")).to_have_text(long_body)
         native_phone.get_by_role("button", name="Open flight conversation").click()
+        expect(native_phone.locator("#hccFlightInfo")).to_contain_text("RAMPX DCT TESTY")
+        assert native_phone.evaluate("occPath([[53,179],[53,-179]], -179)[0].map(p=>p[1]).join(',')") == "-181,-179"
         mobile_timeline = native_phone.locator("#hccTimeline")
         expect(mobile_timeline.locator('[data-transport="native"]').first).to_have_css("background-color", "rgb(24, 52, 85)")
         expect(mobile_timeline.locator('[data-transport="hoppie"]')).to_have_css("background-color", "rgb(57, 35, 78)")
         assert native_phone.locator("#hccCenter").evaluate("node => node.scrollWidth <= node.clientWidth + 2")
         if images:
+            native_phone.set_viewport_size({"width": 390, "height": 1000})
+            native_phone.locator("#hccFlightInfo").screenshot(
+                path=str(Path(images) / "occ-01b-mobile-context.png"), animations="disabled")
             native_phone.set_viewport_size({"width": 390, "height": 1800})
             screenshot(native_phone, "occ-ux-mobile-conversation.png")
         assert not errors

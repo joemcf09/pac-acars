@@ -116,6 +116,8 @@ GET hoppie/audit
 GET hoppie/stations
 GET hoppie/flights
 GET hoppie/conversations
+GET hoppie/flight-context
+GET hoppie/flight-release
 POST hoppie/preview
 POST hoppie/send
 POST hoppie/review
