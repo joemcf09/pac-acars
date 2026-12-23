@@ -105,11 +105,11 @@ check("observer can inspect Roles", observer.get("/api/staff/roles").status_code
 permissions = founder.get("/api/staff/roles").get_json()["permissions"]
 observer_permissions = observer.get("/api/staff/roles").get_json()["permissions"]
 check("permission catalogue identical for founder and observer", permissions == observer_permissions)
-check("every current role plus separate Full Staff column", {c["key"] for c in permissions["columns"]} == set(company.ROLES) | {"full_staff"})
+check("every current role plus separate Site Administrator column", {c["key"] for c in permissions["columns"]} == set(company.ROLES) | {"full_staff"})
 rows = {r["title"]: r["access"] for g in permissions["groups"] for r in g["rows"]}
 check("Observer never gains a write grant", all(r["staff_observer"] in ("none", "read") for r in rows.values()))
 check("Chief Pilot and Hub Manager have no scoped permissions", all(r[role] == "none" for r in rows.values() for role in ("chief_pilot", "hub_mgr")))
-check("CEO and Full Staff are distinct", rows["Roles and assignments"]["ceo"] == "conditional" and rows["Roles and assignments"]["full_staff"] == "conditional")
+check("CEO and Site Administrator are distinct", rows["Roles and account authority"]["ceo"] == "conditional" and rows["Roles and account authority"]["full_staff"] == "conditional")
 check("Fleet scope cannot execute market purchases", rows["Aircraft offers and recommendations"]["fleet_mgr"] == "manage" and rows["Fleet market"]["fleet_mgr"] == "none")
 check("Dispatcher has conditional Hoppie scope", rows["Communications Center"]["dispatcher"] == "conditional")
 check("Operations and Creative share notices", all(rows["News and NOTAMs"][role] == "manage" for role in ("dir_ops", "creative")))

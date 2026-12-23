@@ -12,11 +12,11 @@ from staff_capabilities import CATALOGUE
 # A route that does not match a group is surfaced in Other rather than omitted.
 GROUPS = (
     ("Company", (
-        ("CEO desk and growth", "ceo growth", "Hub decisions, visits and letters require both Full Staff and CEO."),
-        ("Fleet market", "market", "Purchases, leases, returns and approval of recommendations require Full Staff and CEO."),
-        ("Roles and assignments", "roles", "Assignment and revocation require Full Staff and CEO; the last CEO cannot be removed."),
-        ("Complaints, accounts and lanes", "complaints accounts lanes", "Complaint responses require CEO or Commercial, including for Full Staff."),
-        ("ACMI Contracts", "acmi", "When enabled, Observer can inspect the catalogue and history. Draft preparation needs both ACMI grants. Customer administration, award, draft deletion and tier changes require Full Staff."),
+        ("CEO desk and growth", "ceo growth", "Hub decisions, visits and letters require both Site Administrator and CEO."),
+        ("Fleet market", "market", "Purchases, leases, returns and approval of recommendations require Site Administrator and CEO."),
+        ("Roles and account authority", "roles", "Role changes and account authority require an eligible CEO with Site Administrator authority."),
+        ("Complaints, accounts and lanes", "complaints accounts lanes", "Complaint responses require CEO or Commercial, including for Site Administrator."),
+        ("ACMI Contracts", "acmi", "When enabled, Observer can inspect the catalogue and history. Draft preparation needs both ACMI grants. Customer administration, award, draft deletion and tier changes require Site Administrator."),
         ("Financial statements", "statements", "Observer can inspect statements, not change finances."),
     )),
     ("Pilots", (
@@ -25,33 +25,33 @@ GROUPS = (
         ("Transfer hours, activity and engagement", "transfers activity engagement weekly-recap vatsim-flights.csv", "Observer cannot approve transfers or send nudges."),
     )),
     ("Operations", (
-        ("Flight support and releases", "flight-ops booking", "Intervention and forced booking release require Full Staff."),
-        ("Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Full Staff. Sending depends on enabled service and station policy."),
+        ("Flight support and releases", "flight-ops booking", "Intervention and forced booking release require Site Administrator."),
+        ("Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Site Administrator. Sending depends on enabled service and station policy."),
         ("Exception desk", "ops-exceptions", "Operations may record decisions, not approve PIREPs or directly confirm cargo movement."),
         ("Health, network, usage and reports", "operations-health network-dashboard usage problem-reports", "Observer can inspect operational data, not resolve reports."),
         ("Scheduled Operations Center", "schedules", "Observer sessions inspect published services and the timetable. Separate scheduling grants control drafts, import, export, publication and withdrawal."),
         ("Events", "events", "Event management is scoped to Operations; group-flight setup is separate."),
         ("News and NOTAMs", "news", "Shared by Operations and Creative / Media."),
-        ("Group flights", "group group-flight", "Full Staff manages group flights; Observer sees only projected connection status."),
+        ("Group flights", "group group-flight", "Site Administrator manages group flights; Observer sees only projected connection status."),
     )),
     ("Cargo", (
         ("Cargo campaigns and relief", "cargo-campaigns relief", "Operations manages campaigns and reviews relief drafts."),
         ("Featured shipments", "featured-shipments", "Commercial manages featured shipments."),
-        ("Cargo stock and notes", "cargo-stock cargo", "Restocking and cargo note removal require Full Staff."),
+        ("Cargo stock and notes", "cargo-stock cargo", "Restocking and cargo note removal require Site Administrator."),
     )),
     ("Fleet", (
         ("Airframes, types and maintenance", "airframes fleet-types maintenance", "Fleet Manager can edit fleet records, rename registrations and rectify maintenance; booked aircraft and open AOG cases restrict deletion. Shop naming rights are separate."),
-        ("Aircraft offers and recommendations", "fleet-recs fleet-catalog", "Fleet Manager may browse offers and submit recommendations, not approve or execute purchases; Full Staff also needs CEO or Fleet Manager to use recommendations."),
+        ("Aircraft offers and recommendations", "fleet-recs fleet-catalog", "Fleet Manager may browse offers and submit recommendations, not approve or execute purchases; Site Administrator also needs CEO or Fleet Manager to use recommendations."),
         ("Automated Operations and station stands", "automated-operations stations", "Observer can inspect automation, not configure stands."),
         ("Partner photos", "partner-photos", "Creative can manage photos; Observer cannot browse external sources or request previews."),
     )),
     ("Settings", (
         ("Site, rules and branding", "site conflict-zones network-logo", "Observer sees public site fields and rules, not protected settings."),
-        ("Fuel economy", "fuel", "Observer can inspect saved prices and the inventory settlement setting. Policy edits, previews, market refreshes and changes to inventory settlement require Full Staff. Market prices depend on provider configuration."),
-        ("Shop and aircraft naming rights", "shop", "Observer gets catalogue/history without write tokens; management, artwork and name removal require Full Staff."),
-        ("Tours & Rotations", "programmes", "Observer sees programmes without write tokens; publish and modify require Full Staff."),
-        ("Integrations and external messaging", "bridge mail discord discord-bot pra-pass unicom", "Observer sees sanitized connection status; secrets, tests and synchronization remain Full Staff. Available actions depend on configuration."),
-        ("Backups, downloads and reports", "backup backups downloads acars monthly-report", "Observer sees backup metadata only; exports, restore, build upload and sending reports require Full Staff."),
+        ("Fuel economy", "fuel", "Observer can inspect saved prices and the inventory settlement setting. Policy edits, previews, market refreshes and changes to inventory settlement require Site Administrator. Market prices depend on provider configuration."),
+        ("Shop and aircraft naming rights", "shop", "Observer gets catalogue/history without write tokens; management, artwork and name removal require Site Administrator."),
+        ("Tours & Rotations", "programmes", "Observer sees programmes without write tokens; publish and modify require Site Administrator."),
+        ("Integrations and external messaging", "bridge mail discord discord-bot pra-pass unicom", "Observer sees sanitized connection status; secrets, tests and synchronization remain Site Administrator. Available actions depend on configuration."),
+        ("Backups, downloads and reports", "backup backups downloads acars monthly-report", "Full backup export and restore require CEO and Site Administrator. Observer sees backup metadata only. Build uploads and sending reports require Site Administrator."),
     )),
     ("Other scoped management", (
         ("Livery library", "liveries", "Livery Manager publishes and removes liveries; ordinary library browsing is not a staff grant."),
@@ -63,6 +63,7 @@ GROUPS = (
 HANDLER_CHECK = {"ceo": "ceo_desk", "growth": "ceo_desk", "market": "fleet_market",
                  "complaints": "complaints", "accounts": "accounts", "lanes": "accounts",
                  "fleet-recs": "fleet_recs", "fleet-catalog": "fleet_recs"}
+CEO_BACKUPS = {"/api/staff/backup/download", "/api/staff/backup/restore"}
 
 
 def _head(rule):
@@ -78,6 +79,8 @@ def _access(routes, role, grants):
         check = HANDLER_CHECK.get(head)
         if head == "roles" and (method != "GET" or rule != "/api/staff/roles"):
             check = "roles"
+        if rule in CEO_BACKUPS:
+            check = "ceo_backup"
         cap = company.capability_for(rule, method)
         scoped = cap in grants
         if role == "staff_observer":
@@ -87,7 +90,7 @@ def _access(routes, role, grants):
             conditional |= bool(check)
         else:
             grant = scoped and (not check or role == "ceo" or company.HANDLER_GRANTS.get(check) in grants)
-            # CEO and Full Staff are independent. A CEO title alone cannot
+            # CEO and Site Administrator are independent. A CEO title alone cannot
             # enter the Staff panel or pass an unscoped route's gate.
             conditional |= bool(check and role == "ceo" and not scoped)
         if grant:
@@ -141,7 +144,7 @@ def metadata(url_map, definitions):
     market_execution = {(m, r) for m, r in routes if _head(r) == "market" and m != "GET"} - market_approval
     for title, operations in (("Fleet acquisition approval", market_approval), ("Fleet purchase and lease execution", market_execution)):
         if operations:
-            by_group["Fleet"].append(row_for(title, "Reserved to CEO with Full Staff.", operations))
+            by_group["Fleet"].append(row_for(title, "Reserved to CEO with Site Administrator.", operations))
     return {"groups": groups, "columns": [{"key": key, "title": by_role[key]["title"],
                                            "status": by_role[key]["status"], "protected": bool(by_role[key]["protected"])}
-                                          if key in by_role else {"key": key, "title": "Full Staff (no role)"} for key in roles]}
+                                          if key in by_role else {"key": key, "title": "Site Administrator (account authority)"} for key in roles]}

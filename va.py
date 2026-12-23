@@ -3546,7 +3546,10 @@ def staff_letter(kind, pid):
         return jsonify({"error": "Pilot not found."}), 404
     link = ""
     if kind in ("accepted", "reminder"):
-        link = auth.invite_link(pid)
+        try:
+            link = auth.invite_link(pid)
+        except PermissionError as exc:
+            return jsonify(error=str(exc)), 403
         if not link:
             return jsonify({"error": "Couldn't make a sign-in link for that pilot."}), 400
     f = letter_fields(pid, r["name"] if r else "", (r["hub"] if r else "KCVG"))
@@ -3573,7 +3576,10 @@ def send_letter_now(kind, *, pid=None, name="", email="", reason=""):
         return {"sent": False, "why": "no_mail"}
     if not mailer.valid_email(email):
         return {"sent": False, "why": "no_address"}
-    link = auth.invite_link(pid) if kind in ("accepted", "reminder") and pid else ""
+    try:
+        link = auth.invite_link(pid) if kind in ("accepted", "reminder") and pid else ""
+    except PermissionError as exc:
+        return {"sent": False, "error": str(exc)}
     L = LT.letter(kind, link=link, reason=reason, **letter_fields(pid, name, "KCVG"))
     ok, err = mailer.send(st, email, L["subject"], L["text"], L["html"], wait=True)
     return {"sent": bool(ok), "to": email, "error": err if not ok else None, "subject": L["subject"]}
@@ -3709,10 +3715,12 @@ def staff_pilot_delete(pid):
             return jsonify({"error": "Pilot not found."}), 404
         if pid == me:
             return jsonify({"error": "You can't remove your own account. Ask another staff member."}), 400
-        if r["staff"] and con.execute("SELECT COUNT(*) FROM pilots WHERE staff=1").fetchone()[0] <= 1:
-            return jsonify({"error": "That's the only staff account. Make someone else staff first."}), 400
         if staff_roles.is_last_administrator(con, pid):
-            return jsonify(error="Transfer CEO to another authorized Full Staff account before removing this pilot."), 400
+            return jsonify(error=staff_roles.LAST_ADMINISTRATOR), 400
+        if r["staff"] and con.execute("SELECT COUNT(*) FROM pilots WHERE staff=1").fetchone()[0] <= 1:
+            return jsonify(error="Establish another Site Administrator before removing this pilot."), 400
+        if (r["staff"] or staff_roles.has_ceo(con, pid)) and not staff_roles.can_administer(con, me):
+            return jsonify(error="Removing a CEO or Site Administrator requires CEO and Site Administrator authority."), 403
         for held in staff_roles.assignments(con, pid=pid):
             company.assignment_changed(con, pid, held["role"], {"note": held["note"], "since": held["since"]}, None, me)
         counts = {}
@@ -3739,10 +3747,15 @@ def staff_pilot_delete(pid):
 
 @bp.post("/api/staff/roster/<pid>")
 def staff_roster(pid):
+    import staff_roles
+
     b = request.json or {}
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
         if not con.execute("SELECT 1 FROM pilots WHERE id=?", (pid,)).fetchone():
             return jsonify({"error": "Pilot not found."}), 404
+        if b.get("status") in ("Suspended", "Removed") and staff_roles.is_last_administrator(con, pid):
+            return jsonify(error=staff_roles.LAST_ADMINISTRATOR), 400
         if "transfer_hours" in b:
             con.execute("UPDATE pilots SET transfer_hours=? WHERE id=?", (max(0.0, C["num"](b["transfer_hours"])), pid))
         if b.get("status") in ("Active", "On leave", "Inactive"):

@@ -237,6 +237,7 @@ async function staffRoles() {
   const badge = level => `<span class="tag ${level === "manage" ? "green" : level === "conditional" ? "amber" : "grey"}">${labels[level]}</span>`;
   const groups = ["Company", "Pilots", "Operations", "Cargo", "Fleet", "Settings", "Other scoped management"];
   const tabs = [["catalogue", "Manage Roles"], ["matrix", "Permissions Matrix"], ["assignments", "Assignments"]];
+  if (admin && data.csrf_token) tabs.push(["authority", "Account Authority"]);
   const tabsHTML = tabs.map(([key, label]) => `<button type="button" data-role-tab="${key}" aria-pressed="${S.rolesTab === key}">${label}</button>`).join("");
   host.innerHTML = `<section class="staff-roles"><div class="profile-bar"><h2>Staff Roles</h2><span class="muted">Manage positions, weekly stipends and access to Staff functions.</span></div>
     <nav class="msg-tabs role-tabs" aria-label="Role management">${tabsHTML}</nav><div id="roleWorkspace"></div></section>`;
@@ -248,7 +249,7 @@ async function staffRoles() {
       button.setAttribute("aria-pressed", String(selected));
       button.classList.toggle("on", selected);
     });
-    ({catalogue: renderCatalogue, matrix: renderMatrix, assignments: renderAssignments})[key]();
+    ({catalogue: renderCatalogue, matrix: renderMatrix, assignments: renderAssignments, authority: renderAuthority})[key]();
   };
   host.querySelectorAll("[data-role-tab]").forEach(button => button.onclick = () => selectTab(button.dataset.roleTab));
 
@@ -272,8 +273,111 @@ async function staffRoles() {
     return dlg;
   }
 
+  function renderAuthority() {
+    root.innerHTML = `<h3>Site Administrator</h3>
+      <p>Site Administrators can manage most website operations. CEO authority is assigned separately. Use functional roles for specific responsibilities.</p>
+      <form class="row role-toolbar" id="authoritySearch">
+        <label>Pilot name or ID <input name="pilot" type="search" maxlength="100" required></label>
+        <button class="btn" type="submit">Search pilots</button>
+      </form>
+      <div id="authorityMatches" aria-live="polite"></div><div id="authorityDetails" aria-live="polite"></div>`;
+    const form = root.querySelector("#authoritySearch");
+    const matches = root.querySelector("#authorityMatches");
+    const details = root.querySelector("#authorityDetails");
+    let search = 0;
+    let selection = 0;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const current = ++search;
+      ++selection;
+      details.replaceChildren();
+      matches.textContent = "Searching…";
+      try {
+        const {pilots} = await api("/api/staff/roles/authority?q=" + encodeURIComponent(form.elements.pilot.value.trim()));
+        if (current !== search || !matches.isConnected) return;
+        matches.innerHTML = pilots.map(p => `<button class="btn ghost small" type="button" data-authority-pilot="${esc(p.id)}">
+          ${esc(p.name)} · ${esc(p.id)}</button>`).join(" ") || '<p class="muted">No matching pilots.</p>';
+        matches.querySelectorAll("button").forEach(button => button.onclick = () => inspect(button.dataset.authorityPilot));
+      } catch (e) {
+        if (current === search) matches.textContent = e.message;
+      }
+    };
+
+    async function inspect(pid, saved = "") {
+      const current = ++selection;
+      details.textContent = "Loading account authority…";
+      try {
+        const p = await api("/api/staff/roles/access/" + encodeURIComponent(pid));
+        if (current !== selection || !details.isConnected) return;
+        const roles = p.assignments.filter(r => r.role !== "ceo" && r.role !== "staff_observer");
+        details.innerHTML = `<section class="role-preview-summary"><div>
+          <h3>${esc(p.pilot.name)} · ${esc(pid)}</h3><p>Account status ${esc(p.pilot.status || "Unknown")}${p.can_sign_in ? "" : " · Sign-in unavailable"}</p>
+          <dl><dt>Site Administrator</dt><dd>${p.full_staff ? "Granted" : "Not granted"}</dd>
+          <dt>CEO</dt><dd>${p.ceo ? "Assigned" : "Not assigned"}</dd>
+          <dt>Staff Observer</dt><dd>${p.observer_assigned ? "Assigned" : "Not assigned"}</dd></dl>
+          <h4>Functional roles</h4><p>${roles.length ? roles.map(r => esc(r.title + (r.status === "active" ? "" : ` (${r.status})`))).join(", ") : "None assigned"}</p></div><div>
+          <h3>Effective access</h3><p>${esc(authorityAccess(p, p.full_staff))}</p>
+          ${Object.keys(p.grants).length ? `<p><strong>Scoped grants</strong> ${esc(capNames(Object.keys(p.grants)))}</p>` : ""}
+          ${p.authority_revoke_blocked ? '<p>Establish another eligible CEO with Site Administrator authority before revoking this grant.</p>' : ""}
+          <button class="btn ${p.full_staff ? "ghost" : ""}" type="button" id="authorityChange"
+            ${!p.authority_revision || p.authority_revoke_blocked || (!p.can_sign_in && !p.full_staff) ? "disabled" : ""}>
+            ${p.full_staff ? "Revoke" : "Grant"} Site Administrator</button>
+          ${saved ? `<p role="status">${esc(saved)}</p>` : ""}</div></section>`;
+        details.querySelector("#authorityChange").onclick = () => confirmAuthority(p, inspect);
+      } catch (e) {
+        if (current === selection) details.textContent = e.message;
+      }
+    }
+  }
+
+  function authorityAccess(p, staff) {
+    if (!p.can_sign_in) return "This account cannot sign in.";
+    const access = [];
+    if (staff) access.push("Broad website administration");
+    if (p.ceo && staff) access.push("CEO executive controls and authority management");
+    if (p.ceo && !staff) access.push("CEO role retained. Executive controls require Site Administrator authority.");
+    if (p.observer_assigned && !staff) access.push("Staff Observer read-only access");
+    if (Object.keys(p.grants).length) access.push("Independently assigned functional access");
+    return access.join(" · ") || "Standard pilot access";
+  }
+
+  function confirmAuthority(p, inspect) {
+    const staff = !p.full_staff;
+    const action = staff ? "Grant" : "Revoke";
+    const dlg = dialog(`<h2 id="roleDialogTitle">${action} Site Administrator</h2>
+      <p><strong>${esc(p.pilot.name)} · ${esc(p.pilot.id)}</strong></p>
+      <p>Current authority ${p.full_staff ? "Granted" : "Not granted"} → ${staff ? "Granted" : "Revoked"}</p>
+      <p>${esc(authorityAccess(p, staff))}</p>
+      <p>${staff ? "This grants broad access to website operations." : "Subsequent protected requests use the updated authority."}
+        CEO and functional role assignments stay in place.</p>
+      <form id="authorityConfirm"><label>Administrative reason <textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+        <label class="row"><input type="checkbox" name="confirmed" required> I confirm this authority change.</label>
+        <p id="roleDialogError" class="notice err" role="alert" hidden></p>
+        <div class="row role-dialog-footer"><button class="btn ghost" type="button" data-role-close>Cancel</button>
+        <button class="btn" type="submit">${action} Site Administrator</button></div></form>`);
+    const form = dlg.querySelector("#authorityConfirm");
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const submit = form.querySelector('[type="submit"]');
+      const error = form.querySelector("#roleDialogError");
+      submit.disabled = true;
+      error.hidden = true;
+      try {
+        await changeRole({pilot_id: p.pilot.id, staff, revision: p.authority_revision,
+          confirmed: form.elements.confirmed.checked, reason: form.elements.reason.value.trim()}, "/api/staff/roles/authority");
+        dlg.close();
+        if (p.pilot.id === S.me?.id) await refreshStaffAuthorization();
+        else if (S.rolesTab === "authority" && root.isConnected) inspect(p.pilot.id, `Site Administrator ${staff ? "granted" : "revoked"}.`);
+      } catch (e) {
+        error.textContent = e.message;
+        error.hidden = false;
+        submit.disabled = false;
+      }
+    };
+  }
+
   function roleSummary(role) {
-    if (role.protected) return role.key === "ceo" ? "CEO authority · Staff administration also requires Full Staff" : "Staff panel — read-only";
+    if (role.protected) return role.key === "ceo" ? "CEO authority · Staff administration also requires Site Administrator" : "Staff panel — read-only";
     if (role.status === "retired") return "Grants paused while retired";
     return capNames(role.grants) || "No additional software permissions";
   }
@@ -285,7 +389,7 @@ async function staffRoles() {
       <label>Status <select id="rolesFilter">${[["all", "All roles"], ["active", "Active"], ["retired", "Retired"], ["protected", "Protected"]].map(([key, title]) =>
         `<option value="${key}" ${status === key ? "selected" : ""}>${title}</option>`).join("")}</select></label>
       ${admin ? '<button class="btn" type="button" id="roleCreate">Create role</button><button class="btn ghost" type="button" id="roleAudit">Audit history</button>' : ""}
-      </div>${admin ? "" : '<p class="muted">Role changes require CEO and Full Staff on the same account.</p>'}
+      </div>${admin ? "" : '<p class="muted">Role changes require CEO and Site Administrator on the same account.</p>'}
       <div class="table-wrap"><table id="staffRoleTable" class="fin-table role-table ${admin ? "role-editable" : ""}"><thead><tr><th>Role</th><th>Status</th><th>Permissions</th><th>Weekly stipend</th><th>Assigned</th>${admin ? "<th>Actions</th>" : ""}</tr></thead><tbody></tbody></table></div>
       <p class="muted" id="rolesEmpty" hidden>No roles match the current filters.</p>`;
     const renderRows = () => {
@@ -324,7 +428,7 @@ async function staffRoles() {
   function renderMatrix() {
     const {columns, groups} = permissions;
     root.innerHTML = `<section id="rolePermissionMatrix">
-      <p class="muted">Each column shows one role. Combined roles add their grants. Full Staff is a separate account flag. Retired roles have no effective access.</p>
+      <p class="muted">Each column shows one role. Combined roles add their grants. Site Administrator is a separate account flag. Retired roles have no effective access.</p>
       <p>${Object.keys(labels).map(badge).join(" ")}</p>
       <div class="table-wrap role-matrix" tabindex="0" role="region" aria-label="Staff permissions matrix">
       <table class="fin-table" id="rolePermissionTable"><thead><tr><th scope="col">Function and restrictions</th>${columns.map(c =>
@@ -338,7 +442,7 @@ async function staffRoles() {
     const list = (label, keys) => keys.length ? `<li><b>${label}</b> ${esc(capNames(keys))}</li>` : "";
     const grants = list("Gains", p.gained) + list("Loses", p.lost) + list("Keeps through another role", p.retained);
     const pay = p.pay_change_cents ? `<p>Weekly stipend change ${p.pay_change_cents > 0 ? "+" : ""}${roleMoney(p.pay_change_cents)}</p>` : "";
-    const protectedChange = p.protected_role ? `<p>${p.operation === "revoke" ? "Remove" : "Assign"} protected ${esc(byKey.get(p.protected_role)?.title || p.protected_role)} authority. Full Staff remains an account setting.</p>` : "";
+    const protectedChange = p.protected_role ? `<p>${p.operation === "revoke" ? "Remove" : "Assign"} protected ${esc(byKey.get(p.protected_role)?.title || p.protected_role)} authority. Site Administrator remains an account setting.</p>` : "";
     return `${grants ? `<ul>${grants}</ul>` : '<p>No change to scoped role grants.</p>'}${pay}${protectedChange}`;
   }
 
@@ -491,7 +595,7 @@ async function staffRoles() {
     }
     if (!loading.isConnected || !dlg.open) return;
     const roleName = key => byKey.get(key)?.title || key;
-    const authority = [p.full_staff && "Full Staff account", p.ceo && "CEO role", p.observer && "Staff Observer (projected read-only access)",
+    const authority = [p.full_staff && "Site Administrator account", p.ceo && "CEO role", p.observer_assigned && "Staff Observer (assigned)",
       p.role_admin && "Role administration"].filter(Boolean);
     const submit = proposed && !p.projection.blocked;
     dialog(`<h2 id="roleDialogTitle">Effective access preview</h2>
@@ -508,7 +612,7 @@ async function staffRoles() {
           <span>From ${esc(roles.map(roleName).join(", "))}</span><small class="muted">${esc(c.note)}</small></li>`;
       }).join("")}</ul>` : '<p class="muted">No scoped role grants.</p>'}
       ${p.projection ? `<div class="notice"><h3>${proposed.remove ? "Revoke" : "Assign"} ${esc(roleName(proposed.role))}</h3>
-        ${p.projection.blocked ? "<p>Transfer CEO to another authorized Full Staff account first.</p>" : impactHTML(p.projection)}</div>` : ""}
+        ${p.projection.blocked ? "<p>Transfer CEO to another authorized Site Administrator account first.</p>" : impactHTML(p.projection)}</div>` : ""}
       <p id="roleDialogError" class="notice err" role="alert" hidden></p>
       <div class="row role-dialog-footer"><button type="button" class="btn ghost" data-role-close>${submit ? "Cancel" : "Close"}</button>
       ${submit ? `<button type="button" class="btn" id="roleAssignmentConfirm">${proposed.remove ? "Revoke role" : "Assign role"}</button>` : ""}</div>`);
@@ -547,7 +651,7 @@ async function staffRoles() {
       const d = await api("/api/staff/roles/audit" + (before ? "?before=" + before : ""));
       if (!loading.isConnected || !dlg.open) return;
       dialog(`<h2 id="roleDialogTitle">Role audit history</h2>${d.entries.length ? d.entries.map(entry =>
-        `<details class="role-audit-entry"><summary><b>${esc(entry.action)}</b> · ${esc(byKey.get(entry.role_id)?.title || entry.role_id)} · ${esc(entry.actor_pilot_id)} · ${roleDate(entry.timestamp)}</summary>
+        `<details class="role-audit-entry"><summary><b>${esc(({grant_site_administrator: "Grant Site Administrator", revoke_site_administrator: "Revoke Site Administrator"})[entry.action] || entry.action)}</b> · ${esc(entry.role_id === "full_staff" ? "Account authority" : byKey.get(entry.role_id)?.title || entry.role_id)} · ${esc(entry.actor_pilot_id)} · ${roleDate(entry.timestamp)}</summary>
           ${entry.pilot_id ? `<p>Pilot ${esc(entry.pilot_id)}</p>` : ""}<div class="role-audit-values"><div><b>Before</b><pre>${esc(JSON.stringify(entry.before_state, null, 2) || "—")}</pre></div>
           <div><b>After</b><pre>${esc(JSON.stringify(entry.after_state, null, 2) || "—")}</pre></div></div></details>`).join("") :
         '<p class="muted">No role changes recorded.</p>'}
@@ -557,7 +661,7 @@ async function staffRoles() {
     } catch (e) { loading.textContent = e.message; }
   }
 
-  selectTab(S.rolesTab || "catalogue");
+  selectTab(tabs.some(([key]) => key === S.rolesTab) ? S.rolesTab : "catalogue");
 }
 
 async function staffRelief(host = $("#staffBody")) {

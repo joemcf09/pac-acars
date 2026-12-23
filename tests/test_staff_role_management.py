@@ -153,6 +153,8 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     role_admin_routes = {
         ("GET", "/api/staff/roles/access/<pid>"),
         ("GET", "/api/staff/roles/audit"),
+        ("GET", "/api/staff/roles/authority"),
+        ("POST", "/api/staff/roles/authority"),
         ("POST", "/api/staff/roles/catalogue"),
     }
     staff_routes = {(method, rule) for method, rule in app_rules
@@ -214,7 +216,7 @@ print(f"  ok  transactional migration and parity across {len(cases)} role combin
 assert pilot.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}).status_code == 403
 full_api, full_headers = bearer_client("PAC0004")
 blocked = full_api.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"}, headers=full_headers)
-assert blocked.status_code == 403 and "CEO and Full Staff" in blocked.json["error"]
+assert blocked.status_code == 403 and "CEO and Site Administrator" in blocked.json["error"]
 assert full.get(ROLE_URL + "/audit").status_code == 403
 assert full.get(ROLE_URL + "/access/PAC0002").status_code == 403
 assert owner.post(ROLE_URL, json={"pilot_id": "PAC0002", "role": "ceo"},
@@ -449,7 +451,7 @@ with patch.dict(A.app.config, {"SESSION_COOKIE_SECURE": True}):
         denied = unauthorised.post(ROLE_URL, json=revocation, headers=proxy_headers)
         assert denied.status_code == 403 and denied.json["error"] == "That's for staff only."
     denied = full_api.post(ROLE_URL, json=revocation, headers=full_headers)
-    assert denied.status_code == 403 and "CEO and Full Staff" in denied.json["error"]
+    assert denied.status_code == 403 and "CEO and Site Administrator" in denied.json["error"]
     assert A.app.test_client().post(ROLE_URL, json=revocation, headers=proxy_headers).status_code == 401
     assert owner.post(ROLE_URL, data="not JSON", headers=proxy_headers).status_code == 403
 

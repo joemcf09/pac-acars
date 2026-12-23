@@ -299,7 +299,7 @@ members only.
 They change only their own things: their profile (photo, biography and secondary base; name, pilot ID, rank,
 title, callsign, home base, join date, type ratings and credentials come from their record, ratings and staff), their SimBrief, VATSIM and IVAO details and map style, their bookings and their own screenshots. Their logbook shows only their own flights (staff can open anyone's).
 
-**Full Staff** can administer the airline: airline rules and economics, fleet types, PIREPs, pilot records,
+**Site Administrator** can administer the airline: airline rules and economics, fleet types, PIREPs, pilot records,
 and the other Staff actions. Functional management roles grant only their existing scoped sections and actions.
 **Staff Observer** is an optional, airline-wide read-only view of the Staff panel. It adds no administrative
 write authority, CEO authority, or stipend; a pilot who also holds Dispatcher, Fleet Manager, or another

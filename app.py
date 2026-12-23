@@ -4455,7 +4455,12 @@ def full_backup_zip(path):
 
 @app.get("/api/staff/backup/download")
 def backup_download():
+    import staff_roles
     import tempfile
+
+    with closing(db()) as con:
+        if not staff_roles.can_administer(con, auth.current_id()):
+            return jsonify(error="Full backup export requires CEO and Site Administrator authority."), 403
     out = Path(tempfile.gettempdir()) / f"PAC-backup-{time.strftime('%Y-%m-%d-%H%M')}.zip"
     full_backup_zip(out)
     return send_file(out, as_attachment=True, download_name=out.name, mimetype="application/zip")
@@ -4473,8 +4478,16 @@ def _safe_member(name):
 def backup_restore():
     """Puts a full backup back. The current data is backed up first, so a restore can itself be undone."""
     import sqlite3 as _sq
+    import staff_roles
     import tempfile
     import zipfile
+
+    actor = auth.current_id()
+    with closing(db()) as con:
+        if not staff_roles.can_administer(con, actor):
+            return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
+    if not auth.same_origin_browser_request(app):
+        return jsonify(error="Use a same-origin request to restore a backup."), 403
     f = request.files.get("backup")
     if not f:
         return jsonify({"error": "Choose a PAC backup file (.zip)."}), 400
@@ -4489,7 +4502,6 @@ def backup_restore():
             z.extract("logbook.db", tmpdir)
             if acars_checkpoints.LEGACY_NAME in names:
                 z.extract(acars_checkpoints.LEGACY_NAME, tmpdir)
-            from contextlib import closing
             staged = tmpdir / "logbook.db"
             try:
                 with closing(_sq.connect(staged)) as con:
@@ -4497,11 +4509,16 @@ def backup_restore():
                     ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT COUNT(*) FROM pilots").fetchone()[0]
                     if ok:
                         prepare_database(con, legacy_checkpoint=tmpdir / acars_checkpoints.LEGACY_NAME)
+                        if not staff_roles.has_administrator(con):
+                            return jsonify(error="The backup needs an eligible CEO with Site Administrator authority."), 400
             except _sq.Error:
                 app.logger.exception("Backup database validation or migration failed")
                 ok = False
             if not ok:
                 return jsonify({"error": "The backup logbook could not be validated or migrated. The current logbook was kept."}), 400
+            with closing(db()) as con:
+                if not staff_roles.can_administer(con, actor):
+                    return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
             try:
                 with closing(_sq.connect(staged)) as con:
                     restored_art = shop_art.restore_members(z, con, DATA / shop_art.DIRECTORY)
