@@ -123,8 +123,10 @@ async function pollLive() {
   });
   if (!L_.fitted && flights.length) {
     L_.fitted = true;
-    if (flights.length === 1) map.setView([flights[0].lat, flights[0].lon], 5);
-    else map.fitBounds(flights.map(f => [f.lat, f.lon]), { padding: [60, 60], maxZoom: 6 });
+    if (!L_.occ) {
+      if (flights.length === 1) map.setView([flights[0].lat, flights[0].lon], 5);
+      else map.fitBounds(flights.map(f => [f.lat, f.lon]), { padding: [60, 60], maxZoom: 6 });
+    }
   }
   const fl = ft => ft >= 18000 ? `FL${String(Math.round(ft / 100)).padStart(3, "0")}` : `${fmt(ft)} ft`;
   $("#liveList").innerHTML = flights.length ? flights.map(f => `<button type="button" class="live-item ${L_.sel === liveFlightKey(f) ? "sel" : ""}" data-live="${esc(liveFlightKey(f))}">

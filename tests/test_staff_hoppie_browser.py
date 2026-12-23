@@ -459,7 +459,8 @@ def exercise(app, url, sent, poll_count):
         context.get_by_role("button", name="View flight map").click()
         expect(native.locator("#occLiveDetails")).to_contain_text("PAC0001")
         expect(native.locator("#liveList .live-item.sel")).to_have_count(1)
-        assert native.evaluate("Math.abs(S.live.base.map.getCenter().lat - 37.8) < 0.1")
+        native.wait_for_function("""Math.abs(S.live.base.map.getCenter().lat - 37.8) < 0.1 &&
+                                    Math.abs(S.live.base.map.getCenter().lng + 83.8) < 0.1""")
         expect(native.locator("#liveMap path.occ-planned")).to_have_attribute("stroke-dasharray", "7 6")
         expect(native.locator("#liveMap path.occ-actual")).to_have_attribute("stroke", "#d4111e")
         native.locator('#occLiveDetails [data-occ-layer="actual"]').uncheck()

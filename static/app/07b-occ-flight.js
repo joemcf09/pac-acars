@@ -274,7 +274,7 @@ function syncOccLiveSelection(flights) {
   if ($("#occLivePosition")) $("#occLivePosition").hidden = !!f;
   if (!f) return;
   if (selected.focus) {
-    liveFocus(f.lat, f.lon, 5);
+    liveFocus(f.lat, f.lon, 5, { animate: false });
     selected.focus = false;
   }
   if (selected.layer && selected.near != null && Math.abs(f.lon - selected.near) > 180) {

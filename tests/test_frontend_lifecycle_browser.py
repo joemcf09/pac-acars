@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -214,7 +215,7 @@ def delayed_revisits(page, context):
     page.locator("#settingsDlg [data-close]").press("Enter")
     page.unroute(path)
 
-    path = "**/api/live"
+    path = re.compile(r"/api/live(?:\?dispatch=1)?$")
     page.route(path, lambda route: held.append(route))
     with page.expect_request(path):
         go(page, "live")

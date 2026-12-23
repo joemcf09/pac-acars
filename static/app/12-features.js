@@ -1512,10 +1512,13 @@ function globeStyle(theme, key) {
   return { version: 8, projection: { type: "globe" }, sources, layers,
     sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0] } };
 }
-function liveFocus(lat, lon, zoom = 6) {
+function liveFocus(lat, lon, zoom = 6, { animate } = {}) {
   const g = S.live?.globe;
-  if (g && S.live.view === "globe") g.map.flyTo({ center: [lon, lat], zoom: Math.max(g.map.getZoom(), Math.min(zoom - 1, 5)), duration: 1600, essential: true });
-  else S.live?.base.map.setView([lat, lon], Math.max(S.live.base.map.getZoom(), zoom));
+  if (g && S.live.view === "globe") {
+    const target = { center: [lon, lat], zoom: Math.max(g.map.getZoom(), Math.min(zoom - 1, 5)) };
+    if (animate === false) g.map.jumpTo(target);
+    else g.map.flyTo({ ...target, duration: 1600, essential: true });
+  } else S.live?.base.map.setView([lat, lon], Math.max(S.live.base.map.getZoom(), zoom), { animate });
 }
 function liveFit(pts) {
   if (!pts?.length) return;
