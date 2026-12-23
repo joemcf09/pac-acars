@@ -142,6 +142,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     con = legacy
     scope_by_route = {tuple(route): section for section, operations in baseline["scope"].items() for route in operations}
     comms_routes = {("GET", "/api/staff/hoppie/flights"), ("GET", "/api/staff/hoppie/conversations"),
+                    ("GET", "/api/staff/hoppie/flight-context"), ("GET", "/api/staff/hoppie/flight-release"),
                     ("POST", "/api/staff/hoppie/preview")}
     scope_by_route.update(dict.fromkeys(comms_routes, "hoppie_comms"))
     known_routes = {tuple(r) for r in baseline["routes"]} | comms_routes | {

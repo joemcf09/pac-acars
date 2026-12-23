@@ -415,28 +415,63 @@ def _ferry_destination(con, pid, requested):
     return requested or location, location
 
 
-def _reposition_mission(con, reg, now):
-    """Return the single unclaimed recovery job that a ferry may replace."""
-    withdrawal = None
+def _assignment_label(mission, fallback=None):
+    soc = mission.get("soc") if isinstance(mission.get("soc"), dict) else {}
+    # Dated mission IDs identify database sectors, not the published flight.
+    number = soc.get("number") or (mission.get("id") if mission.get("job") else None) or fallback or mission.get("id")
+    origin, destination = (mission.get(k) for k in ("origin", "destination"))
+    route = (f" ({origin['icao']} to {destination['icao']})"
+             if isinstance(origin, dict) and isinstance(destination, dict)
+             and origin.get("icao") and destination.get("icao") else "")
+    return f" {number or ''}{route}".rstrip()
+
+
+def _assignment_problem(reg, mission, *, booked=False, fallback=None):
+    label = _assignment_label(mission, fallback)
+    soc = mission.get("soc") if isinstance(mission.get("soc"), dict) else {}
+    if mission.get("heavy_check") or mission.get("maintenance_ferry"):
+        return f"{reg} has a required maintenance ferry{label}. Contact Maintenance before repositioning it."
+    if mission.get("contract") or mission.get("acmi") or soc.get("contract_id") or mission.get("job_kind") == "contract":
+        return f"{reg} has a contract commitment{label}. Contact Staff to resolve it."
+    if booked:
+        assignment = "a booked ferry mission" if mission.get("job_kind") == "ferry" else "an active aircraft booking"
+        return f"{reg} has {assignment}{label}. The assignment must be completed or released before repositioning."
+    return f"{reg} has a protected aircraft assignment{label}. Contact Staff to resolve it."
+
+
+def _reposition_mission(con, tail, now):
+    """Return the single unclaimed discretionary ferry that may be replaced."""
+    reg = tail["reg"]
+    # An actual booking is authoritative even if the fleet status is stale.
+    booking = con.execute("""SELECT data FROM bookings WHERE json_valid(data)
+                             AND (json_extract(data,'$.airframe')=?
+                                  OR json_extract(data,'$.mission.fixed_airframe')=?) LIMIT 1""", (reg, reg)).fetchone()
+    if booking:
+        data = json.loads(booking["data"])
+        raise ValueError(_assignment_problem(reg, data.get("mission") or {}, booked=True, fallback=data.get("flight_number")))
+    withdrawals = []
     rows = con.execute("""SELECT * FROM jobs WHERE status IN ('open','booked') AND json_valid(data)
                           AND json_extract(data,'$.fixed_airframe')=?
                           AND (status='booked' OR COALESCE(json_extract(data,'$.expires'),?)>=?)""",
                        (reg, now, now))
     for row in rows:
         job = json.loads(row["data"])
-        if (withdrawal or row["status"] != "open" or row["pilot_id"] is not None
-                or row["kind"] != "ferry" or job.get("job_kind") != "ferry"
-                or job.get("job") is not True or job.get("bring_home") is not True
-                or job.get("id") != row["id"] or job.get("heavy_check") or job.get("contract")
-                or con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
-                                  AND json_extract(data,'$.mission.id')=? LIMIT 1""", (row["id"],)).fetchone()):
-            raise ValueError(f"{reg} has an existing aircraft assignment.")
+        booked = (row["status"] != "open" or row["pilot_id"] is not None
+                  or con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
+                                    AND json_extract(data,'$.mission.id')=? LIMIT 1""", (row["id"],)).fetchone())
+        kind = va.reposition_ferry_kind(job)
+        if (booked or row["kind"] != "ferry" or not kind or job.get("id") != row["id"]
+                or job["origin"]["icao"] != tail["location"] or job["aircraft"] != [tail["type"]]):
+            raise ValueError(_assignment_problem(reg, job, booked=bool(booked), fallback=row["id"]))
         # Board numbers are recycled. Include the creation time and stored content
         # (including the instance ID on newly generated jobs).
         revision = hashlib.sha256(json.dumps([row["day"], row["created"], job], sort_keys=True).encode()).hexdigest()
-        withdrawal = {"id": row["id"], "from": job["origin"]["icao"], "to": job["destination"]["icao"],
-                      "revision": revision}
-    return withdrawal
+        withdrawals.append({"id": row["id"], "from": job["origin"]["icao"], "to": job["destination"]["icao"],
+                            "revision": revision, "kind": kind})
+    if len(withdrawals) > 1:
+        labels = ", ".join(f"{m['id']} ({m['from']} to {m['to']})" for m in withdrawals)
+        raise ValueError(f"{reg} has multiple aircraft assignments: {labels}. Contact Staff to resolve them.")
+    return withdrawals[0] if withdrawals else None
 
 
 def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, reference=None, locked_fuel=None, locked_costing=None, legacy_costing=False):
@@ -462,15 +497,15 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         if locked_costing["ownership"] != ownership:
             raise ValueError(QUOTE_CHANGED)
         ac = {**ac, **locked_costing["aircraft"]}
-    if tail["status"] != "Available" or va.airframe_has_booking(con, reg):
-        raise ValueError(f"{reg} is not available to move.")
-    if (tail["hours_since_check"] or 0) >= va.A_CHECK_HOURS or (tail["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS:
-        raise ValueError(f"{reg} has a maintenance check due.")
-    if va.blocking_airframe_writeup(con, tail["asset_id"], now):
-        raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
-    withdrawal = _reposition_mission(con, reg, now)
+    withdrawal = _reposition_mission(con, tail, now)
     if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
-        raise ValueError(f"{reg} has an open AOG case.")
+        raise ValueError(f"{reg} has an open AOG case. Contact Maintenance before repositioning it.")
+    if (tail["hours_since_check"] or 0) >= va.A_CHECK_HOURS or (tail["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS:
+        raise ValueError(f"{reg} has a maintenance check due. Contact Maintenance before repositioning it.")
+    if va.blocking_airframe_writeup(con, tail["asset_id"], now):
+        raise ValueError(f"{reg} has a grounding or overdue maintenance item. Contact Maintenance to clear the restriction.")
+    if tail["status"] != "Available":
+        raise ValueError(f"{reg} is not available to move ({tail['status']}). Contact Staff if this status is unexpected.")
     if tail["location"] == destination:
         raise ValueError(f"{reg} is already at {destination}.")
     origin = va.C["airport_obj"](tail["location"])
@@ -664,6 +699,7 @@ def reposition_quote(reg, pid, destination=None):
         "revision": revision, "destination": target, "pilot_location": location,
         "fuel": {leg["from"]: leg["estimate"]["inputs"]["fuel_pricing"] for leg in legs},
         "reference": terms["technical_stop_policy"].get("reference"),
+        "withdrawal": terms.get("withdrawn_mission"),
         "operating_terms": economics.operating_terms(
             va.C["FLEET"][tail["type"]], tail.get("ownership")),
         "itinerary": [terms["from"], *(leg["to"] for leg in legs)] if len(legs) > 1 else None,
@@ -723,6 +759,13 @@ def reposition(pid, reg, expected=None, *, withdraw_mission=None):
             if path and q["technical_stop_policy"]["enabled"]:
                 raise ValueError(QUOTE_CHANGED)
             del q["technical_stop_policy"]
+        if "withdrawal" in quote and quote["withdrawal"] != q.get("withdrawn_mission"):
+            old = quote["withdrawal"] or q.get("withdrawn_mission")
+            raise ValueError(f"{reg}'s aircraft assignment {old['id']} ({old['from']} to {old['to']}) changed. {QUOTE_CHANGED}")
+        # Pre-follow-up Bring It Home quotes signed the same withdrawal without
+        # its type. Reproduce that schema only for a still-eligible recovery job.
+        if "withdrawal" not in quote and (q.get("withdrawn_mission") or {}).get("kind") == "bring_home":
+            del q["withdrawn_mission"]["kind"]
         if (_reposition_revision(con, q, tail, policy) != quote["revision"]
                 or sorted({name for leg in legs for name in leg["cautions"]}) != sorted(quote["cautions"])):
             raise ValueError(QUOTE_CHANGED)

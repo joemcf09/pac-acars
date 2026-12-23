@@ -1,6 +1,7 @@
 """Run the real Shop ferry and Staff history in Chromium on desktop and mobile."""
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -21,7 +22,7 @@ class QuietRequests(WSGIRequestHandler):
 
 def exercise(app, url):
     import va
-    from test_ferry_bring_home import insert_job, recovery_job
+    from test_ferry_bring_home import insert_job, regular_job
     from va import add_tx, set_location
 
     with sync_playwright() as playwright:
@@ -34,7 +35,10 @@ def exercise(app, url):
         with app.db() as con:
             con.execute("""UPDATE airframes SET status='Available', location='KCVG', hours_since_check=10,
                            hours_since_heavy=10 WHERE reg='N738PC'""")
-            direct_mission = recovery_job(app, va, con)
+            direct_mission = regular_job(app, va, con)
+            # The board was generated before the new instance metadata shipped.
+            direct_mission.pop("ferry_offer")
+            direct_mission.pop("ferry_instance")
             insert_job(va, con, direct_mission)
 
         page = context.new_page()
@@ -62,7 +66,8 @@ def exercise(app, url):
             picker.get_by_role("button", name="Review delivery quote").click()
         flight = response.value.json()
         assert "Estimated fuel" in messages[0] and "Company operating cost" in messages[0]
-        assert f"ferry to KMIA will withdraw Bring It Home mission {direct_mission['id']} (KCVG → KJFK)" in messages[0]
+        assert f"ferry to KMIA will withdraw unclaimed regular ferry mission {direct_mission['id']} (KCVG → KJFK)" in messages[0]
+        assert "Bring It Home mission PAC9603" in page.evaluate("ferryWithdrawalNotice({to:'KMIA', withdrawn_mission:{id:'PAC9603', from:'KCVG', to:'KJFK', kind:'bring_home'}})")
         assert flight["arrival_status"] == "Available"
         assert va.job_by_id(direct_mission["id"])[1] == "expired"
 
@@ -220,7 +225,7 @@ def exercise(app, url):
             con.execute("INSERT INTO pilots(id,name,status,password_hash,location) VALUES (?,?,?,?,?)",
                         ("PAC0091", "Browser pilot", "Active", generate_password_hash(password), "KSFO"))
             con.execute("UPDATE airframes SET location='KCVG' WHERE reg='N738PC'")
-            multi_mission = recovery_job(app, va, con)
+            multi_mission = regular_job(app, va, con)
             insert_job(va, con, multi_mission)
         add_tx("PAC0091", "adjustment", 10_000, "Fixture credit")
         pilot = browser.new_context(base_url=url, viewport={"width":375, "height":812})
@@ -246,10 +251,17 @@ def exercise(app, url):
             expect(review).to_contain_text("KABQ · $3.100/US gal")
             expect(review).to_contain_text("Company operating cost")
             expect(review).to_contain_text(
-                f"ferry to KSFO will withdraw Bring It Home mission {multi_mission['id']} (KCVG → KJFK)")
+                f"ferry to KSFO will withdraw unclaimed regular ferry mission {multi_mission['id']} (KCVG → KJFK)")
             assert review.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
             if evidence:
                 pilot_page.screenshot(path=dest / "last-resort-ferry-mobile.png", animations="disabled")
+            review.get_by_role("button", name="Cancel").click()
+            expect(review).to_have_count(0)
+            assert va.job_by_id(multi_mission["id"])[1] == "open"
+            pilot_page.get_by_role("button", name="Choose an aircraft").click()
+            picker.get_by_role("searchbox").fill("N738PC")
+            picker.get_by_role("button", name="Review delivery quote").click()
+            expect(review).to_contain_text("unclaimed regular ferry mission")
             with pilot_page.expect_response(lambda r: r.url.endswith("/api/shop/reposition") and r.ok) as response:
                 review.get_by_role("button", name="Confirm ferry and withdraw mission").click()
             receipt = response.value.json()
@@ -261,9 +273,7 @@ def exercise(app, url):
 
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
-    with tempfile.TemporaryDirectory(prefix="pac-ferry-browser-") as data:
-        os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
-        shutil.copy2(ROOT / "data" / "runways.json", data)
+    if "--isolated-ferry" in sys.argv:
         import app
 
         server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
@@ -275,3 +285,9 @@ if __name__ == "__main__":
         finally:
             server.shutdown()
             thread.join()
+    else:
+        # Release all of the server's SQLite handles before Windows cleanup.
+        with tempfile.TemporaryDirectory(prefix="pac-ferry-browser-") as data:
+            shutil.copy2(ROOT / "data" / "runways.json", data)
+            subprocess.run([sys.executable, __file__, "--isolated-ferry"], check=True,
+                           env=dict(os.environ, PAC_DATA_DIR=data, PAC_STAGING="1"))

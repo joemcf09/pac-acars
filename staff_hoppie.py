@@ -629,7 +629,12 @@ def register(app, db, data, booking_index, booking_callsign, tracking, important
             associations = {match[:2]: (callsign, len(matches) == 1)
                             for callsign, matches in index.items() for match in matches}
             output = []
-            for row in con.execute("SELECT pilot_id,requested_at FROM bookings ORDER BY requested_at DESC"):
+            rows = con.execute("SELECT pilot_id,requested_at FROM bookings ORDER BY requested_at DESC")
+            if "pilot_id" in request.args or "booking_at" in request.args:
+                from occ_flight_context import booking_ref
+                pid, key = booking_ref()
+                rows = con.execute("SELECT pilot_id,requested_at FROM bookings WHERE pilot_id=? AND requested_at=?", (pid, key))
+            for row in rows:
                 pid, key = row["pilot_id"], row["requested_at"]
                 try:
                     booking = communications.destination(con, tracking, pid, key)

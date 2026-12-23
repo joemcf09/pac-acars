@@ -1,0 +1,19 @@
+.occ-flight-info h3 .muted{font-weight:400;margin-inline-start:6px}
+.occ-flight-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px 18px;margin:12px 0}
+.occ-flight-facts dt{font-size:.8rem;color:var(--muted)}
+.occ-flight-facts dd{margin:2px 0 0;font-weight:600}
+.occ-flight-info h4{margin:12px 0 4px;font-size:.86rem}
+.occ-flight-info pre{margin:0 0 10px}
+.occ-flight-actions{gap:7px;margin:8px 0}
+.occ-route-note,.occ-map-controls{font-size:.84rem}
+.occ-map-controls{display:flex;gap:6px 14px;flex-wrap:wrap;padding:8px 0}
+.occ-map-controls label{display:inline-flex;align-items:center;gap:4px}
+#occLiveDetails{padding:12px;border-bottom:1px solid var(--line);background:var(--panel);overflow-wrap:anywhere}
+#occLiveDetails h3,#occLiveDetails p{margin:0 0 5px}
+.occ-waypoint,.occ-globe-airport{padding:2px 4px;background:#eaf4ff;color:#183f6d;border:1px solid #74a5d2;border-radius:3px;font:600 .72rem var(--sans, sans-serif)}
+.occ-globe-airport{background:var(--panel);color:var(--ink);font-weight:700}
+[data-occ-copy-field]{box-sizing:border-box;width:100%;min-height:64px}
+
+.occ-globe-airport[data-kind="Departure"]{border-color:#2475c4}
+.occ-globe-airport[data-kind="Destination"]{border-color:#168365}
+.occ-globe-airport[data-kind="Alternate"]{border-color:#8749a8}

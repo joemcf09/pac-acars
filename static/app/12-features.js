@@ -1512,18 +1512,21 @@ function globeStyle(theme, key) {
   return { version: 8, projection: { type: "globe" }, sources, layers,
     sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0] } };
 }
-function liveFocus(lat, lon, zoom = 6) {
+function liveFocus(lat, lon, zoom = 6, { animate } = {}) {
   const g = S.live?.globe;
-  if (g && S.live.view === "globe") g.map.flyTo({ center: [lon, lat], zoom: Math.max(g.map.getZoom(), Math.min(zoom - 1, 5)), duration: 1600, essential: true });
-  else S.live?.base.map.setView([lat, lon], Math.max(S.live.base.map.getZoom(), zoom));
+  if (g && S.live.view === "globe") {
+    const target = { center: [lon, lat], zoom: Math.max(g.map.getZoom(), Math.min(zoom - 1, 5)) };
+    if (animate === false) g.map.jumpTo(target);
+    else g.map.flyTo({ ...target, duration: 1600, essential: true });
+  } else S.live?.base.map.setView([lat, lon], Math.max(S.live.base.map.getZoom(), zoom), { animate });
 }
-function liveFit(pts) {
+function liveFit(pts, { animate } = {}) {
   if (!pts?.length) return;
   const g = S.live?.globe;
   if (g && S.live.view === "globe") {
     const lons = pts.map(p => p[1]), lats = pts.map(p => p[0]);
-    g.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 5, duration: 1400 });
-  } else S.live?.base.map.fitBounds(pts, { padding: [40, 40], maxZoom: 6 });
+    g.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 5, duration: animate === false ? 0 : 1400 });
+  } else S.live?.base.map.fitBounds(pts, { padding: [40, 40], maxZoom: 6, animate });
 }
 async function setLiveView(v) {
   const live = S.live; if (!live) return;
@@ -1571,7 +1574,16 @@ async function setLiveView(v) {
       map.addLayer({ id: "tracks", type: "line", source: "tracks", paint: { "line-color": "#d4111e", "line-width": ["case", ["get", "sel"], 3, 2], "line-opacity": ["case", ["get", "sel"], 0.9, 0.55] } });
       map.addSource("toarr", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "toarr", type: "line", source: "toarr", paint: { "line-color": "#d4111e", "line-width": 1.5, "line-dasharray": [3, 3], "line-opacity": 0.75 } });
+      for (const [id, color, dash] of [["occ-planned", "#2475c4", [3, 3]], ["occ-saved-track", "#d4111e", null]]) {
+        map.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        map.addLayer({ id, type: "line", source: id, paint: { "line-color": color, "line-width": 3,
+          ...(dash ? { "line-dasharray": dash } : {}) } });
+      }
       live.globe.ready = true;
+      if (live.occ) {
+        const f = live.flights?.find(item => liveFlightKey(item) === live.occ.key);
+        if (f) liveFocus(f.lat, f.lon, 5);
+      }
       globeSync();
       dayNightSync();
     });
@@ -1601,9 +1613,13 @@ function globeSync() {
   g.markers.forEach(m => m.remove()); g.markers = [];
   const showFlights = $("#pmFlying")?.checked !== false, showParked = $("#pmParked")?.checked !== false;
   const flights = showFlights ? live.flights || [] : [];
-  map.getSource("tracks")?.setData({ type: "FeatureCollection", features: flights.filter(f => f.track?.length > 1).map(f => ({ type: "Feature", properties: { sel: live.sel === f.flight },
+  const selected = live.occ;
+  map.getSource("tracks")?.setData({ type: "FeatureCollection", features: flights
+    .filter(f => f.track?.length > 1 && (selected?.key !== liveFlightKey(f) || selected.options.actual))
+    .map(f => ({ type: "Feature", properties: { sel: live.sel === liveFlightKey(f) },
     geometry: { type: "LineString", coordinates: unwrapLon(f.track.map(([la, lo]) => [lo, la])) } })) });
-  const s = flights.find(f => f.flight === live.sel && f.arr_pos);
+  const s = !selected && flights.find(f => liveFlightKey(f) === live.sel && f.arr_pos);
+  syncOccGlobe(map, g, selected);
   map.getSource("toarr")?.setData({ type: "FeatureCollection", features: s ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: unwrapLon(gfArc({ lat: s.lat, lon: s.lon }, { lat: s.arr_pos[0], lon: s.arr_pos[1] }, 48).map(([la, lo]) => [lo, la])) } }] : [] });
   if (showParked) Object.entries(live.parkedGroups || {}).forEach(([code, frames]) => {
     const a = live.airportCache?.[code]; if (!a) return;
@@ -1612,11 +1628,11 @@ function globeSync() {
     g.markers.push(new maplibregl.Marker({ element: el }).setLngLat([a.lon, a.lat]).addTo(map));
   });
   flights.forEach(f => {
-    const sel = live.sel === f.flight, el = globePlaneEl(f, sel);
-    el.onclick = ev => { ev.stopPropagation(); live.sel = sel ? null : f.flight; pollLive(); };
+    const sel = live.sel === liveFlightKey(f), el = globePlaneEl(f, sel);
+    el.onclick = ev => { ev.stopPropagation(); selectLiveFlight(f, { toggle: true }); };
     g.markers.push(new maplibregl.Marker({ element: el, rotation: f.hdg || 0, rotationAlignment: "map" }).setLngLat([f.lon, f.lat]).addTo(map));
   });
-  if (!g.fitted && flights.length) { g.fitted = true; map.flyTo({ center: [flights[0].lon, flights[0].lat], zoom: 2.2, duration: 1800 }); }
+  if (!g.fitted && flights.length) { g.fitted = true; if (selected) return; map.flyTo({ center: [flights[0].lon, flights[0].lat], zoom: 2.2, duration: 1800 }); }
 }
 function liveViewSwitch() {
   const bar = document.querySelector("#liveRoot .profile-bar");

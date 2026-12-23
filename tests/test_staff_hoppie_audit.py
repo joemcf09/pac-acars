@@ -360,6 +360,128 @@ class CenterTests(unittest.TestCase):
         self.assertEqual([f["booking_at"] for f in second["flights"]], [first])
         self.assertFalse(second["more_flights"])
 
+    def test_flight_context_is_scoped_and_resolves_bookings_and_pireps_exactly(self):
+        from urllib.parse import parse_qs, urlparse
+
+        app = self.A
+        self.enterContext(patch.object(app, "SESSIONS", {}))
+        mission = next(m for m in app.MISSIONS.values() if m["origin"]["icao"] == "KCVG")
+        pilot, other = "PAC0002", "PAC0003"
+        dep, arr = mission["origin"]["icao"], mission["destination"]["icao"]
+        key = time.time()
+        ofp = {"origin": mission["origin"], "destination": mission["destination"], "alternate": {"icao": "KCLT"},
+               "route": f"{dep}  52N050W  V4  {arr}", "callsign": "PGI402", "cruise_tas_kt": 450, "cruise_ft": 35000,
+               "cost_index": 0, "est_block_min": 240, "est_enroute_min": 211, "generated": "1766400000",
+               "route_points": [[5, 179, "FIX01"], [None, -178, "GAP"], [4, -177, "FIX02"]],
+               "request_id": "private-fixture-reference", "prefile": {"vatsim": "private-fixture-link"}}
+        booking = dict(mission=mission, aircraft=mission["aircraft"][0], flight_number="PAC402", requested_at=key, ofp=ofp)
+        app.save_booking(booking, pilot, notify=False)
+        app.save_booking(dict(booking, ofp=dict(ofp, route="OTHER"), requested_at=key), other, notify=False)
+        app.session(pilot).update(remote={"requested_at": key}, remote_seen=time.time(), remote_status={
+            "phase_label": "Cruise", "connected": True, "live": {"lat": 5, "lon": 179}, "track": [[4, 177], [5, 179]]})
+        app.session(other).update(remote={"requested_at": key - 20}, remote_seen=time.time(), remote_status={
+            "phase_label": "Wrong booking", "connected": True, "live": {"lat": 22, "lon": -25}, "track": [[5, 5], [6, 6]]})
+        dispatcher, _ = self.dispatcher()
+        query = dict(pilot_id=pilot, booking_at=key)
+        path = "/api/staff/hoppie/flight-context"
+        release_path = "/api/staff/hoppie/flight-release"
+        response = dispatcher.get(path, query_string=query)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        data = response.json
+        self.assertEqual((data["cost_index"], data["altitude"], data["preference"], data["native_tracking"]), (0, 35000, "native", "connected"))
+        self.assertEqual((data["block"], data["enroute"], data["route"], data["callsign"]), (240, 211, ofp["route"], "PGI402"))
+        self.assertEqual(data["planned"], [[5, 179, "FIX01"], None, [4, -177, "FIX02"]])
+        self.assertEqual(data["actual"], [[4, 177], [5, 179]])
+        fpl = parse_qs(urlparse(data["skyvector"]["url"]).query)["fpl"][0]
+        self.assertEqual(fpl, f"N0450F350 {dep} 52N050W V4 {arr}")
+        self.assertNotIn("private-fixture", response.get_data(as_text=True))
+        self.assertEqual(dispatcher.get(path, query_string=query | {"pilot_id": other}).json["actual"], [])
+        self.assertEqual(dispatcher.get(path, query_string=query | {"booking_at": key + 1}).status_code, 404)
+        self.assertEqual({f["pilot_id"] for f in dispatcher.get("/api/live?dispatch=1").json["flights"] if "booking_at" in f}, {pilot})
+        member, _ = self.login(pilot)
+        for endpoint in (path, release_path):
+            self.assertEqual(member.get(endpoint, query_string=query).status_code, 403)
+            self.assertEqual(app.app.test_client().get(endpoint, query_string=query).status_code, 401)
+        self.assertNotIn("booking_at", member.get("/api/live?dispatch=1").json["flights"][0])
+        self.assertNotIn("booking_at", dispatcher.get("/api/live").json["flights"][0])
+        self.assertNotIn("route", dispatcher.get("/api/live?dispatch=1").json["flights"][0])
+        self.assertEqual(dispatcher.get(release_path, query_string=query).status_code, 404)
+        self.assertNotIn("dispatch", app.load_booking(pilot))
+        self.assertEqual(dispatcher.post(release_path, query_string=query, json={}).status_code, 403)
+        self.assertEqual(dispatcher.post("/api/dispatch/sign", json=query).status_code, 404)
+        self.send.assert_not_called()
+        self.poll.assert_not_called()
+
+        with closing(app.db()) as con, con:
+            con.execute("DELETE FROM bookings WHERE pilot_id=?", (pilot,))
+            con.execute("""INSERT INTO pireps (pilot_id,booking_key,demo,flight_number,aircraft,dep,arr,planned_arr,status,detail)
+                VALUES (?,?,?,?,?,?,?,?,?,?)""", (pilot, str(key), 0, "PAC402", booking["aircraft"], dep, "KCLT", arr, "Diverted",
+                json.dumps({"ofp": ofp, "track": [[2, 2], [3, 3]], "occ_flight": {"preference": "hoppie"}})))
+        app.save_booking(dict(booking, requested_at=key + 30, ofp=None), pilot, notify=False)
+        historic = dispatcher.get(path, query_string=query).json
+        self.assertTrue(historic["historical"])
+        self.assertEqual((historic["route"], historic["actual"], historic["preference"], historic["status"]),
+                         (ofp["route"], [[2, 2], [3, 3]], "hoppie", "Diverted"))
+        replacement = dispatcher.get(path, query_string=query | {"booking_at": key + 30}).json
+        self.assertFalse(replacement["ofp_available"])
+        self.assertEqual(replacement["actual"], [])
+        self.assertFalse(replacement["skyvector"]["imported"])
+        self.assertEqual(self.role("staff_observer", pid=other).status_code, 200)
+        observer, _ = self.login(other)
+        self.assertEqual(observer.get(path, query_string=query).status_code, 403)
+
+    def test_context_reads_ofps_saved_through_both_normal_import_paths(self):
+        app = self.A
+        self.enterContext(patch.object(app, "SESSIONS", {}))
+        self.assertEqual(self.client.post("/api/settings", json={
+            "enforce_pilot_location": False, "enforce_airframes": False, "enforce_ranks": False,
+            "require_type_ratings": False, "cargo_orders_enabled": False,
+        }).status_code, 200)
+        mission = app.MISSIONS["PAC266"]
+        source, destination = mission["origin"], mission["destination"]
+        def airport_record(a):
+            return {"icao_code": a["icao"], "pos_lat": str(a["lat"]), "pos_long": str(a["lon"])}
+        raw = {"origin": airport_record(source), "destination": airport_record(destination),
+               "general": {"flight_number": "9911", "route": "WEBXP DCT", "initial_altitude": "31000", "cruise_tas": "445"},
+               "navlog": {"fix": [{"ident": "WEBXP", "pos_lat": "40", "pos_long": "-83"},
+                                  {"ident": "BADXP", "pos_lat": "39"}]}}
+        fields = dict(mission_id=mission["id"], aircraft="B748F", zone_ack=True)
+        imported = self.client.post("/api/ofp/import", json=fields | {"raw": json.dumps(raw)})
+        self.assertEqual(imported.status_code, 200, imported.json)
+        self.assertEqual(imported.json["errors"], [])
+        booked = self.client.post("/api/booking", json=fields | {"ofp": imported.json["ofp"]})
+        self.assertEqual(booked.status_code, 200, booked.json)
+        query = {"pilot_id": "PAC0001", "booking_at": booked.json["requested_at"]}
+        path = "/api/staff/hoppie/flight-context"
+        self.assertEqual(self.client.get(path, query_string=query).json["route"], "WEBXP DCT")
+        raw["general"]["route"] = "NATIV DCT"
+        raw["navlog"]["fix"][0]["ident"] = "NATIV"
+        import auth
+        self.update("INSERT INTO api_keys(key_hash,pilot_id) VALUES (?,'PAC0001')", (auth._hash_token("fixture-native"),))
+        native = app.app.test_client().post("/api/acars/app/ofp", json={"raw": json.dumps(raw)},
+                                             headers={"Authorization": "Bearer fixture-native"})
+        self.assertEqual(native.status_code, 200, native.json)
+        with patch.object(app, "fetch_simbrief", side_effect=AssertionError("A viewed OFP should come from its booking.")):
+            viewed = self.client.get(path, query_string=query).json
+        self.assertEqual((viewed["route"], viewed["planned"][0][2]), ("NATIV DCT", "NATIV"))
+        self.send.assert_not_called()
+
+    def test_skyvector_links_fall_back_without_rewriting_the_saved_route(self):
+        from urllib.parse import parse_qs, urlparse
+        from occ_flight_context import skyvector
+
+        def payload(link):
+            return parse_qs(urlparse(link["url"]).query)["fpl"][0]
+        for route in ("FIX/UNSUPPORTED DCT", "FIX &RMK", "PAC0002 DCT", "DCT " * 500):
+            result = skyvector("KCVG", "KCLT", route, None, None, pilot="PAC0002")
+            self.assertFalse(result["imported"])
+            self.assertEqual(payload(result), "KCVG KCLT")
+        result = skyvector("KCVG", "KCLT", "KCVG KCVG\t52N050W   KCLT KCLT", 448, None)
+        self.assertEqual(payload(result), "N0448 KCVG 52N050W KCLT")
+        self.assertEqual(payload(skyvector("KCVG", "KCLT", None, None, 9000)), "A090 KCVG KCLT")
+        self.assertIsNone(skyvector("KCVG", "???", "DCT", 450, 35000))
+
     def test_routes_require_authorized_browser_session_csrf_and_json(self):
         import auth
 

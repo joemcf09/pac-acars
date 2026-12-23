@@ -329,7 +329,11 @@ async function weatherLines(d) {
     out.push(...runwayWindLines(x.runway_wind));
     out.push("");
   });
-  out.push("<b>NOTAMS</b>");
+  return out.concat(companyNotamLines(d));
+}
+
+function companyNotamLines(d) {
+  const out = ["<b>NOTAMS</b>"];
   const nt = d.paper.notams || [], yy = String(new Date().getUTCFullYear()).slice(2);
   if (!nt.length) out.push("COMPANY NOTAMS  NIL");
   // company NOTAMs are often written for Discord: print them as plain teletype text (no **bold**, emoji or symbols)
@@ -782,9 +786,10 @@ const pageBreaks = (lines, size) => {
 };
 (async () => {
   const qs = new URLSearchParams(location.search), pid = qs.get("pirep");
+  const occ = qs.has("occ_pilot") || qs.has("occ_booking");
   const keep = pid ? `?pirep=${encodeURIComponent(pid)}` : "";
   try {                                   // remember the layout the pilot last chose
-    if (!qs.get("sign")) {           // ?sign=1 comes from the classic layout's Sign release: keep their choice of layout
+    if (!occ && !qs.get("sign")) {           // ?sign=1 comes from the classic layout's Sign release: keep their choice of layout
       if (qs.get("layout") !== "new" && localStorage.getItem("pac-dispatch-layout") === "classic") { location.replace("/static/dispatch-classic.html" + keep); return; }
       localStorage.setItem("pac-dispatch-layout", "new");
     }
@@ -792,16 +797,24 @@ const pageBreaks = (lines, size) => {
   $("#classic").href = "/static/dispatch-classic.html" + keep;
   $("#classic").onclick = () => { try { localStorage.setItem("pac-dispatch-layout", "classic"); } catch (e) { /* fine */ } };
   try {
-    const res = await fetch(pid ? `/api/dispatch/pirep/${pid}` : "/api/dispatch");
+    if (occ) {
+      for (const id of ["classic", "navigraph", "signBtn", "reissueBtn", "hoppieBtn", "hoppieAutoLbl", "unicomBtn", "signDlg"])
+        $("#" + id).remove();
+    }
+    const selection = new URLSearchParams({ pilot_id: qs.get("occ_pilot") || "", booking_at: qs.get("occ_booking") || "" });
+    const res = await fetch(occ ? "/api/staff/hoppie/flight-release?" + selection :
+      pid ? `/api/dispatch/pirep/${pid}` : "/api/dispatch", occ ? { cache: "no-store" } : {});
+
     const d = await res.json().catch(() => ({ error: `The PAC website answered with an error (HTTP ${res.status}).` }));
     if (!res.ok) throw new Error(d.error || "Could not load the dispatch release.");
     if (d.simbrief_request_id) { $("#navigraph").href = "https://charts.navigraph.com/flights/simbrief-instant-import?requestId=" + encodeURIComponent(d.simbrief_request_id); $("#navigraph").hidden = false; }
-    $("#barTitle").textContent = `Dispatch release · ${d.flight} · ${d.origin.icao}–${d.destination.icao} · ${d.date}`;
+    $("#barTitle").textContent = `Dispatch release${occ ? " (read only)" : ""} · ${d.flight} · ${d.origin.icao}–${d.destination.icao} · ${d.date}`;
     const f = d.paper.form, ROWS = 48;
     sheet("DISPATCH RELEASE", f.release, releasePage(d));
     const nav = navlogLines(d);
     if (nav) chunk(nav, ROWS).forEach((c, i) => sheet("NAVIGATION LOG" + (i ? " (CONT)" : ""), f.release, c));
-    sheet("WEATHER AND NOTAMS", f.weather, pid ? ["WEATHER IS PRINTED WITH THE RELEASE AT DISPATCH AND IS NOT KEPT WITH FILED FLIGHTS."] : await weatherLines(d));
+    sheet("WEATHER AND NOTAMS", f.weather, occ ? ["SAVED SIMBRIEF WEATHER, WHEN AVAILABLE, IS IN THE BRIEFING ANNEX.", "", ...companyNotamLines(d)] :
+      pid ? ["WEATHER IS PRINTED WITH THE RELEASE AT DISPATCH AND IS NOT KEPT WITH FILED FLIGHTS."] : await weatherLines(d));
     sheet("LOADSHEET", f.loadsheet, loadsheetLines(d));
     chunk(lirLines(d), ROWS).forEach((c, i) => sheet("LOADING INSTRUCTION / REPORT" + (i ? " (CONT)" : ""), f.loadsheet, c));
     chunk(manifestLines(d), ROWS).forEach((c, i) => sheet("CARGO MANIFEST" + (i ? " (CONT)" : ""), f.manifest, c));
@@ -817,10 +830,15 @@ const pageBreaks = (lines, size) => {
     addImportedBriefing(d);
     renderPages(d);
     $("#notamScope").onchange = () => { const cut=PAGES.findIndex(p=>p.form==='OCC-PERF / 01'||p.form==='OCC-BRF / 01'); if(cut>=0) PAGES.splice(cut); addImportedBriefing(d); renderPages(d); };
-    setupSigning(d, pid);
-    setupHoppie(d, pid);
-    setupUnicom(d, pid);
-    if (qs.get("sign") && !d.signed && !pid) $("#signBtn").click();
+    if (occ) {
+      $("#signedTag").textContent = d.signed ? `✓ Signed ${zulu(d.signed.at)}` : "Unsigned";
+      $("#signedTag").hidden = false;
+    } else {
+      setupSigning(d, pid);
+      setupHoppie(d, pid);
+      setupUnicom(d, pid);
+      if (qs.get("sign") && !d.signed && !pid) $("#signBtn").click();
+    }
   } catch (e) {
     $("#doc").innerHTML = `<div class="err"><h2 style="margin-top:0">No dispatch paperwork</h2><p>${esc(e.message)}</p><p><a href="/#missions">Go to the mission board</a></p></div>`;
   }

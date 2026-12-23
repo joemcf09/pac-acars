@@ -62,7 +62,7 @@ function openLive() {
   const root = $("#liveRoot");
   if (!S.live) {
     root.innerHTML = `<div class="profile-bar"><h1>Live map</h1><span class="muted" id="liveCount">Looking for PAC flights…</span></div>
-      <div class="live-wrap"><div id="liveMap" class="live-map"></div><aside class="live-list" id="liveList"></aside></div>
+      <div class="live-wrap"><div id="liveMap" class="live-map"></div><aside class="live-list"><section id="occLiveDetails" hidden></section><div id="liveList"></div></aside></div>
       <p class="muted" style="font-size:13px;margin-top:8px">Positions come from PAC ACARS and update every 10 seconds. A flight leaves the map when it's on block, or if PAC ACARS stops reporting for two minutes.</p>`;
     const base = makeBaseMap($("#liveMap"), { theme: document.documentElement.dataset.theme === "light" ? "light" : "dark", style: S.settings?.map_style });
     base.map.setView([39.05, -84.66], 3);
@@ -73,6 +73,11 @@ function openLive() {
   resizeMapSoon(S.live.base.map, 50, current);
   if (liveViewPref() === "globe" && (S.live.view !== "globe" || !S.live.globe)) setLiveView("globe");
   else if (S.live.view === "globe") setTimeout(() => { if (current()) S.live.globe?.map.resize(); }, 50);
+  if (S.occMapLaunch) {
+    const flight = S.occMapLaunch;
+    S.occMapLaunch = null;
+    selectLiveFlight(flight, { poll: false });
+  }
   pacParkedInit();
   pacParkedRefresh(true);
   pollLive();
@@ -84,48 +89,67 @@ function liveTrack(f) {
   const t = unwrap(f.track), last = t[t.length - 1], shift = Math.round((f.lon - last[1]) / 360) * 360;
   return shift ? t.map(([la, lo]) => [la, lo + shift]) : t;
 }
-function closeLive() { clearInterval(S.liveTimer); S.liveTimer = null; }
+function closeLive() {
+  clearInterval(S.liveTimer);
+  S.liveTimer = null;
+  if (S.live?.occ) S.live.sel = null;
+  clearOccLiveSelection();
+}
 let liveRequest = 0;
 async function pollLive() {
   const L_ = S.live, current = currentView("live"), request = ++liveRequest;
   const active = () => current() && request === liveRequest;
   if (!L_ || !active()) return;
-  let d; try { d = await api("/api/live"); }
-  catch (e) { if (active()) $("#liveCount").textContent = e.message; return; }
+  let d; try { d = await api(hasCap("hoppie_comms") ? "/api/live?dispatch=1" : "/api/live"); }
+  catch (e) {
+    if (active()) {
+      $("#liveCount").textContent = e.message;
+      if (L_.occ && !L_.occ.positionChecked) {
+        L_.flights = [];
+        syncOccLiveSelection(L_.flights);
+      }
+    }
+    return;
+  }
   if (!active()) return;
   const map = L_.base.map, flights = d.flights;
+  if (L_.occ && !d.dispatch_access) {
+    clearOccLiveSelection();
+    L_.sel = null;
+  }
   L_.flights = flights;
   pacParkedRefresh();
   $("#liveCount").textContent = flights.length ? `${flights.length} PAC flight${flights.length === 1 ? "" : "s"} in the air or on the move` : "Nobody's flying for PAC right now.";
   L_.layer.clearLayers(); L_.markers = {};
   flights.forEach(f => {
-    const sel = L_.sel === f.flight;
-    if (f.track?.length > 1) L.polyline(liveTrack(f), { color: "#d4111e", weight: sel ? 3 : 2, opacity: sel ? .9 : .55 }).addTo(L_.layer);
-    if (sel && f.arr_pos) L.polyline(unwrap([[f.lat, f.lon], f.arr_pos]), { color: "#d4111e", weight: 1.5, dashArray: "5 6", opacity: .7 }).addTo(L_.layer);
+    const key = liveFlightKey(f), sel = L_.sel === key, occ = sel && L_.occ;
+    if (!occ && f.track?.length > 1) L.polyline(liveTrack(f), { color: "#d4111e", weight: sel ? 3 : 2, opacity: sel ? .9 : .55 }).addTo(L_.layer);
+    if (sel && !occ && f.arr_pos) L.polyline(unwrap([[f.lat, f.lon], f.arr_pos]), { color: "#d4111e", weight: 1.5, dashArray: "5 6", opacity: .7 }).addTo(L_.layer);
     const mk = L.marker([f.lat, f.lon], { icon: planeIcon(f, sel), zIndexOffset: sel ? 1000 : 0 }).addTo(L_.layer);
     mk.bindTooltip(`<b>${esc(f.flight)}</b> ${esc(f.aircraft)}<br>${esc(f.dep || "")} → ${esc(f.arr || "")}`, { direction: "top", offset: [0, -12] });
-    mk.on("click", () => { L_.sel = f.flight; pollLive(); });
-    L_.markers[f.flight] = mk;
+    mk.on("click", () => selectLiveFlight(f, { toggle: true }));
+    L_.markers[key] = mk;
   });
   if (!L_.fitted && flights.length) {
     L_.fitted = true;
-    if (flights.length === 1) map.setView([flights[0].lat, flights[0].lon], 5);
-    else map.fitBounds(flights.map(f => [f.lat, f.lon]), { padding: [60, 60], maxZoom: 6 });
+    if (!L_.occ) {
+      if (flights.length === 1) map.setView([flights[0].lat, flights[0].lon], 5);
+      else map.fitBounds(flights.map(f => [f.lat, f.lon]), { padding: [60, 60], maxZoom: 6 });
+    }
   }
   const fl = ft => ft >= 18000 ? `FL${String(Math.round(ft / 100)).padStart(3, "0")}` : `${fmt(ft)} ft`;
-  $("#liveList").innerHTML = flights.length ? flights.map(f => `<button type="button" class="live-item ${L_.sel === f.flight ? "sel" : ""}" data-live="${esc(f.flight)}">
+  $("#liveList").innerHTML = flights.length ? flights.map(f => `<button type="button" class="live-item ${L_.sel === liveFlightKey(f) ? "sel" : ""}" data-live="${esc(liveFlightKey(f))}">
       <div class="live-top"><b>${esc(f.flight)}</b><span class="tag ${f.on_ground ? "grey" : ""}">${esc(f.phase_label || "")}</span></div>
       <div>${esc(f.dep || "")} → ${esc(f.arr || "")} · ${esc(f.aircraft)}${f.reg ? ` · ${esc(f.reg)}` : ""}</div>
       ${f.pilot ? `<div class="muted">${esc(f.pilot)}</div>` : ""}
-      ${L_.sel === f.flight ? `<div class="live-detail">${f.mission ? `<div>${esc(f.mission)}</div>` : ""}${f.cargo ? `<div class="muted">${esc(f.cargo)}</div>` : ""}
+      ${L_.sel === liveFlightKey(f) ? `<div class="live-detail">${f.mission ? `<div>${esc(f.mission)}</div>` : ""}${f.cargo ? `<div class="muted">${esc(f.cargo)}</div>` : ""}
         <div class="live-nums"><span><small>Altitude</small>${f.on_ground ? "Ground" : fl(f.alt_ft)}</span><span><small>Ground speed</small>${fmt(f.gs)} kt</span><span><small>To go</small>${f.dtg_nm != null ? fmt(f.dtg_nm) + " nm" : "–"}</span></div></div>` : ""}
     </button>`).join("") : `<p class="muted" style="padding:16px">When a pilot starts a flight in PAC ACARS, it appears here.</p>`;
   document.querySelectorAll("[data-live]").forEach(b => b.onclick = () => {
-    L_.sel = L_.sel === b.dataset.live ? null : b.dataset.live;
-    const f = flights.find(x => x.flight === b.dataset.live);
-    if (L_.sel && f) liveFocus(f.lat, f.lon, 5);
-    pollLive();
+    const f = flights.find(row => liveFlightKey(row) === b.dataset.live);
+    if (f) selectLiveFlight(f, { toggle: true });
   });
+  syncOccLiveSelection(flights);
   globeSync();
 }
 
@@ -358,7 +382,8 @@ async function afterShop() {
 }
 function ferryWithdrawalNotice(q) {
   const mission = q.withdrawn_mission;
-  return mission ? `Completing this ferry to ${q.to} will withdraw Bring It Home mission ${mission.id} (${mission.from} → ${mission.to}) from the mission board.` : "";
+  const kind = mission?.kind === "regular" ? "unclaimed regular ferry mission" : "Bring It Home mission";
+  return mission ? `Completing this ferry to ${q.to} will withdraw ${kind} ${mission.id} (${mission.from} → ${mission.to}) from the mission board.` : "";
 }
 
 // Multi-leg quotes can be longer than a browser confirmation box, especially on phones.
@@ -1340,14 +1365,16 @@ function cardData(src) {
     date: new Date((src.filed_at || Date.now() / 1000) * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) };
 }
 
-function setupReplay(map, profile, fallbackTrack) {
+function setupReplay(map, profile, fallbackTrack, trackLayer = map, near = null) {
   const pts = (profile?.length > 2 ? profile.map(p => ({ t: p[0], lat: p[1], lon: p[2], alt: p[3], ias: p[5], gs: p[6], vs: p[7], hdg: p[8] }))
     : (fallbackTrack || []).map((p, i) => ({ t: i * 30, lat: p[0], lon: p[1], alt: p[2], ias: null, gs: null, vs: null, hdg: 0 })));
   if (pts.length < 2) return;
-  const path = unwrap(pts.map(p => [p.lat, p.lon]));
+  const geometry = pts.map(p => [p.lat, p.lon]);
+  const path = near == null ? unwrap(geometry) : occPath(geometry, near)[0];
   pts.forEach((p, i) => { p.lat = path[i][0]; p.lon = path[i][1]; });
-  L.polyline(path, { color: "#C80000", weight: 2, opacity: .35 }).addTo(map);
-  const flown = L.polyline([], { color: "#C80000", weight: 3.5 }).addTo(map);
+  const scoped = trackLayer !== map, color = scoped ? "#d4111e" : "#C80000";
+  L.polyline(path, { color, weight: 2, opacity: .35, className: scoped ? "occ-actual" : "" }).addTo(trackLayer);
+  const flown = L.polyline([], { color, weight: 3.5 }).addTo(trackLayer);
   const plane = L.marker([pts[0].lat, pts[0].lon], { icon: planeIcon(pts[0].hdg), zIndexOffset: 1000 }).addTo(map);
   const T = pts[pts.length - 1].t, bar = $("#replayRange"), read = $("#replayRead"), btn = $("#replayPlay");
   const speed = $("#replaySpeed");
@@ -1375,6 +1402,18 @@ function setupReplay(map, profile, fallbackTrack) {
     }, 50);
   };
   draw();
+}
+
+function replayMapControls() {
+  return `<div class="replay-bar"><button class="btn small" id="replayPlay" type="button">Play replay</button>
+        <input type="range" id="replayRange" min="0" max="1000" value="1000" aria-label="Replay position">
+        <select id="replaySpeed" aria-label="Replay speed"><option value="30">×30</option><option value="60" selected>×60</option><option value="120">×120</option><option value="300">×300</option></select>
+        <span class="replay-read" id="replayRead"></span></div>`;
+}
+
+function createReplayMap() {
+  const style = { dark: "light", street: "street", satellite: "satellite", offline: "offline" }[S.settings.map_style] || "light";
+  return makeBaseMap($("#detailMap"), { theme: "light", style }).map.setView([20, 0], 2);
 }
 
 async function openDetail(id) {
@@ -1417,10 +1456,7 @@ async function openDetail(id) {
     <div id="pirepShots"><span class="muted" style="font-size:13px">Loading…</span></div>
     <h3 style="margin:8px 0 0;font-size:18px">Replay</h3>
     <div style="border:1px solid var(--line)"><div id="detailMap"></div>
-      <div class="replay-bar"><button class="btn small" id="replayPlay" type="button">Play replay</button>
-        <input type="range" id="replayRange" min="0" max="1000" value="1000" aria-label="Replay position">
-        <select id="replaySpeed" aria-label="Replay speed"><option value="30">×30</option><option value="60" selected>×60</option><option value="120">×120</option><option value="300">×300</option></select>
-        <span class="replay-read" id="replayRead"></span></div></div>
+      ${replayMapControls()}</div>
     
     ${d.bonuses?.length ? `<table class="breakdown"><tbody><tr><td>Base points</td><td>${fmt(d.base_points)}</td></tr>${d.bonuses.map(b => `<tr><td>${esc(b[0])}</td><td class="pos">+${fmt(b[1])}</td></tr>`).join("")}</tbody></table>` : ""}
     ${d.checkride ? `<div class="notice ${d.checkride.passed ? "" : "err"}">Checkride ${d.checkride.passed ? "passed" : "not passed: " + esc(d.checkride.reasons.join(", "))}</div>` : ""}
@@ -1451,8 +1487,7 @@ async function openDetail(id) {
   if ($("#pirepFault")) $("#pirepFault").onclick = () => openFaultAfter(p.airframe, id, p.flight_number);
   if ($("#delPirep")) $("#delPirep").onclick = async () => { if (!confirm("Delete this PIREP? It comes off the pilot's logbook and career.")) return; await api("/api/logbook/" + id, { method: "DELETE" }); if (current() && detailDialog.open) { closeDetail(); loadLogbook(); } };
   if (!HAS_MAP) return;
-  const lightStyle = { dark: "light", street: "street", satellite: "satellite", offline: "offline" }[S.settings.map_style] || "light";
-  detailMap = makeBaseMap($("#detailMap"), { theme: "light", style: lightStyle }).map;
+  detailMap = createReplayMap();
   const ap = d.ofp ? [d.ofp.origin, d.ofp.destination] : [];
   ap.filter(Boolean).forEach(a => L.circleMarker([a.lat, a.lon], { radius: 5, color: "#fff", weight: 2, fillColor: "#C80000", fillOpacity: 1 })
     .bindTooltip(a.icao, { permanent: true, direction: "top", offset: [0, -5], className: "apt-tip" }).addTo(detailMap));
