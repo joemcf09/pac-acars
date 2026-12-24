@@ -62,6 +62,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
+/api/staff/acmi/settings
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
@@ -172,6 +173,7 @@ MUTATIONS = frozenset({
     ('DELETE', '/api/staff/academy/<int:item_id>'),
     ('DELETE', '/api/staff/academy/attachments/<int:attachment_id>'),
     ('DELETE', '/api/staff/acars/build/<path:name>'),
+    ('POST', '/api/staff/acmi/settings'),
     ('DELETE', '/api/staff/airframes/<reg>'),
     ('DELETE', '/api/staff/applications/<int:aid>'),
     ('DELETE', '/api/staff/cargo/notes/<int:nid>'),

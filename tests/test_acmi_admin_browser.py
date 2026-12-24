@@ -31,6 +31,7 @@ relief.fetch_gdacs = lambda *_: []
 owner = A.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 with A.db() as con:
+    con.execute("UPDATE pilots SET name='Synthetic Site Administrator' WHERE id='PAC0001'")
     for number in range(2, 6):
         con.execute("INSERT INTO pilots(id,name,status) VALUES (?,?, 'Active')", (f"PAC{number:04d}", f"ACMI Staff {number}"))
 for number in range(2, 6):
@@ -56,7 +57,6 @@ grant(3, editor_role)
 grant(4, "scheduler")
 admin_role = role("Delegated commercial approval", [ACMI_VIEW, ACMI_CUSTOMERS, ACMI_AWARD])
 grant(5, admin_role)
-A.save_json(A.SETTINGS_PATH, {**A.settings(), "acmi_enabled": True})
 
 server = make_server("127.0.0.1", 0, A.app, threaded=True)
 thread = Thread(target=server.serve_forever, daemon=True)
@@ -64,18 +64,23 @@ thread.start()
 base = f"http://127.0.0.1:{server.server_port}"
 
 
-def open_staff(browser, pid, width=1440, entry="staff"):
+def open_session(browser, pid, width=1440, entry="staff"):
     context = browser.new_context(base_url=base, viewport={"width": width, "height": 960})
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
     assert context.request.post("/api/auth/login", data=dict(pilot_id=pid, password=PASSWORD)).ok
     page = context.new_page()
     errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("pageerror", lambda error: errors.append(error.stack))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.goto("/#" + entry)
     consent = page.locator("#consentOk")
     if consent.is_visible():
         consent.click()
+    return context, page, errors
+
+
+def open_staff(browser, pid, width=1440, entry="staff"):
+    context, page, errors = open_session(browser, pid, width, entry)
     if entry == "operations":
         page.locator("#opsBody").get_by_role("button", name="ACMI Contracts", exact=True).click()
     if entry == "dashboard":
@@ -208,12 +213,33 @@ def exercise_models(page, pane):
     dialog.get_by_role("button", name="Close").click()
 
 
+def open_acmi_settings(page):
+    page.get_by_role("tab", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="ACMI Contract Administration", exact=True).click()
+    return page.locator("#staffBody")
+
+
 try:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        staff, page, pane = open_staff(browser, "PAC0001")
+        staff, page, _ = open_session(browser, "PAC0001")
         errors = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("pageerror", lambda error: errors.append(error.stack))
+        page.get_by_role("tab", name="Company", exact=True).click()
+        expect(page.get_by_role("tab", name="ACMI Contracts", exact=True)).to_have_count(0)
+        control = open_acmi_settings(page)
+        expect(control.get_by_role("status")).to_have_text("Administration is disabled.")
+        screenshot(page, "acmi-administration-settings.png")
+        control.get_by_role("button", name="Enable administration").click()
+        confirm = control.get_by_role("dialog")
+        confirm.get_by_role("button", name="Cancel").click()
+        expect(control.get_by_role("status")).to_have_text("Administration is disabled.")
+        control.get_by_role("button", name="Enable administration").click()
+        confirm.get_by_role("button", name="Confirm enable").click()
+        expect(control.get_by_role("status")).to_have_text("Administration is enabled.")
+        page.get_by_role("tab", name="Company", exact=True).click()
+        page.get_by_role("tab", name="ACMI Contracts", exact=True).click()
+        pane = page.locator("#staffBody")
         dialog = page.get_by_role("dialog")
         pane.get_by_role("button", name="New customer").click()
         dialog.get_by_label("Customer code").fill("SYN")
@@ -371,6 +397,33 @@ try:
         assert delegate.request.get("/api/staff/acmi").status == 403
 
         exercise_models(page, pane)
+
+        small.get_by_role("tab", name="Settings", exact=True).click()
+        expect(small.get_by_role("tab", name="ACMI Contract Administration", exact=True)).to_have_count(0)
+        mobile, mobile_page, _ = open_session(browser, "PAC0001", 390)
+        mobile_page.on("pageerror", lambda error: errors.append(error.stack))
+        control = open_acmi_settings(mobile_page)
+        expect(control.get_by_role("status")).to_have_text("Administration is enabled.")
+        control.get_by_role("button", name="Disable administration").click()
+        confirm = control.get_by_role("dialog")
+        expect(confirm.get_by_text("Existing aircraft commitments", exact=False)).to_be_visible()
+        screenshot(mobile_page, "acmi-administration-disable-mobile.png")
+
+        def fail_save(route):
+            route.fulfill(status=500, json={"error": "Synthetic save failure."})
+
+        setting_route = "**/api/staff/acmi/settings"
+        mobile_page.route(setting_route, fail_save, times=1)
+        confirm.get_by_role("button", name="Confirm disable").click()
+        expect(confirm.get_by_role("alert")).to_have_text("Synthetic save failure.")
+        assert mobile.request.get("/api/staff/acmi/settings").json()["enabled"] is True
+        confirm.get_by_role("button", name="Confirm disable").click()
+        expect(control.get_by_role("status")).to_have_text("Administration is disabled.")
+        expect(mobile_page.locator("#toast")).to_have_text("ACMI administration disabled.")
+        mobile_page.get_by_role("tab", name="Company", exact=True).click()
+        expect(mobile_page.get_by_role("tab", name="ACMI Contracts", exact=True)).to_have_count(0)
+        page.evaluate("refreshStaffAuthorization()")
+        expect(page.get_by_role("tab", name="ACMI Contracts", exact=True)).to_have_count(0)
         assert not errors, errors
         browser.close()
 except Exception as error:

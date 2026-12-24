@@ -162,6 +162,7 @@ async function loadDownloads() {
 async function renderGroupBox(g) {
   const box = $("#groupBox"); if (!box) return;
   try { g = g || await api("/api/staff/group"); } catch (e) { box.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; return; }
+  if (!box.isConnected) return;
   const save = async body => { try { renderGroupBox(await api("/api/staff/group", { method: "POST", body })); } catch (e) { toast(e.message); } };
   box.innerHTML = `<label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="grpOn" ${g.enabled ? "checked" : ""}><span><b>Share PAC with the group hub</b><br><span class="muted" style="font-size:13px">Off: the feed answers nobody, even with the key.</span></span></label>
     <div class="field" style="margin:0 0 8px"><label for="grpUrl">Feed address</label><input id="grpUrl" readonly value="${esc(g.url)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
@@ -181,6 +182,7 @@ async function renderGroupBox(g) {
 async function renderPraPassBox(g) {
   const box = $("#praPassBox"); if (!box) return;
   try { g = g || await api("/api/staff/pra-pass"); } catch (e) { box.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; return; }
+  if (!box.isConnected) return;
   const save = async body => { try { renderPraPassBox(await api("/api/staff/pra-pass", { method: "POST", body })); return true; } catch (e) { toast(e.message); return false; } };
   box.innerHTML = `<label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="ppOn" ${g.enabled ? "checked" : ""}><span><b>Show "Fly for PRA" on pilots' Career page</b><br><span class="muted" style="font-size:13px">Current PAC pilots who've passed their checkride get a signed pass that signs them in to PRA without applying. Switch on once PRA accepts passes.</span></span></label>
     <div class="field" style="margin:0 0 8px"><label for="ppUrl">PRA's address</label><input id="ppUrl" value="${esc(g.pra_url)}" style="width:100%;font-family:var(--mono);font-size:12px"></div>
@@ -197,6 +199,7 @@ const BRIDGE_LABEL = { waiting: "Waiting at Anchorage", claimed: "On its way", d
 async function renderBridgeBox(g) {
   const box = $("#bridgeBox"); if (!box) return;
   try { g = g || await api("/api/staff/bridge"); } catch (e) { box.innerHTML = `<span class="muted" style="font-size:13px">${esc(e.message)}</span>`; return; }
+  if (!box.isConnected) return;
   const save = async body => { try { renderBridgeBox(await api("/api/staff/bridge", { method: "POST", body })); return true; } catch (e) { toast(e.message); return false; } };
   const st = g.status || {}, n = g.counts || {};
   const when = t => t ? new Date(t * 1000).toLocaleString() : "never";
@@ -231,6 +234,7 @@ async function renderBridgeBox(g) {
 async function renderZoneBox() {
   const el = $("#zoneBox"); if (!el) return;
   let d; try { d = await api("/api/staff/conflict-zones"); } catch (e) { el.innerHTML = `<span class="muted">${esc(e.message)}</span>`; return; }
+  if (!el.isConnected) return;
   el.innerHTML = `<label class="switch-row"><input type="checkbox" id="zoneOn" ${d.enabled ? "checked" : ""}><span><b>Enforce conflict zones</b><br><span class="muted" style="font-size:13px">${d.enabled ? "On: flights are tagged, pilots confirm before booking, and the rules apply when PIREPs are filed." : "Off: nothing is tagged or enforced. Switch on once the rules are announced."}</span></span></label>
     <div class="table-wrap"><table class="staff-table"><thead><tr><th>Area</th><th>Status</th><th>Hazard pay</th><th>Note</th></tr></thead><tbody>
     ${d.zones.map(z => `<tr data-zone="${z.id}"><td><b>${esc(z.name)}</b><br><small class="muted">${esc(z.prefixes.join(", "))}</small></td>
@@ -250,6 +254,7 @@ async function renderBotBox() {
   const el = $("#botBox"); if (!el) return;
   const st = S.settings || {};
   let live = {}; try { live = await api("/api/staff/discord-bot"); } catch (e) { /* older server */ }
+  if (!el.isConnected) return;
   const fld = (id, label, val, ph = "") => `<div class="field"><label for="${id}">${label}</label><input id="${id}" value="${esc(val ?? "")}" placeholder="${esc(ph)}" autocomplete="off"></div>`;
   el.innerHTML = `<label class="switch-row"><input type="checkbox" id="botOn" ${st.discord_bot_enabled ? "checked" : ""}><span><b>Run the PAC Discord bot</b><br><span class="muted" style="font-size:13px">${live.online ? `🟢 Online · ${live.linked} pilot${live.linked === 1 ? "" : "s"} linked` : st.discord_bot_enabled ? "🔴 Not connected yet. Is the pac-discord service set up and the token right?" : "Off."}</span></span></label>
     <div class="mail-grid">
@@ -375,6 +380,7 @@ async function loadSiCard() {
 async function loadMailBox() {
   const el = $("#mailBox"); if (!el) return;
   let m; try { m = await api("/api/staff/mail"); } catch (e) { el.innerHTML = `<span class="muted">${esc(e.message)}</span>`; return; }
+  if (!el.isConnected) return;
   const when = t => t ? new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
   const fld = (id, label, val, ph = "", type = "text") => `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(val ?? "")}" placeholder="${esc(ph)}" autocomplete="off"></div>`;
   el.innerHTML = `<div class="mail-grid">
@@ -442,6 +448,7 @@ async function loadMailBox() {
 async function loadDiscordBox() {
   const el = $("#discordBox"); if (!el) return;
   let d; try { d = await api("/api/staff/discord"); } catch (e) { el.innerHTML = `<span class="muted">${esc(e.message)}</span>`; return; }
+  if (!el.isConnected) return;
   const when = t => t ? new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
   el.innerHTML = `<div class="row" style="margin:0 0 8px;flex-wrap:nowrap">
       <input id="dcUrl" type="password" autocomplete="off" placeholder="${d.webhook_set ? `Webhook saved (${esc(d.webhook_hint)}). Paste a new one to replace it.` : "https://discord.com/api/webhooks/…"}" style="flex:1;border:1px solid var(--line);padding:7px 9px">

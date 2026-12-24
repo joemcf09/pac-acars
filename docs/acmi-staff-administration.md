@@ -54,3 +54,30 @@ The representative A306F profile models 11,400 lb of fuel burn per block hour, $
 Persistent aircraft fuel tracks remaining fuel and acquisition value against aircraft identity. Where enabled and eligible, current fuel settlement uses observed OUT/IN fuel and weighted-average acquisition cost. The existing eligibility gates and departure-price fallback still apply. Future ACMI settlement must carry the ownership or lease basis, crew, maintenance, actual uplift and retained fuel inventory, accepted eligible block minutes, and the agreed payer for fuel, landing, handling and navigation. Reconcile only eligible PIREPs through PAC's existing accounting and avoid duplicate ordinary freight revenue. PR2 creates no financial entries or commitments. The Lite policy uses manual tier decisions and has no minimum revenue guarantee. [Aircraft fuel inventory](aircraft-fuel-inventory.md)
 
 Design references [Issue #171](https://github.com/joemcf09/pac-acars/issues/171), [PR #174](https://github.com/joemcf09/pac-acars/pull/174) and [SOC responsibility boundary](https://github.com/joemcf09/pac-acars/issues/171#issuecomment-7918197579).
+
+## Site Administrator feature control
+
+In **Staff → Settings → ACMI Contract Administration**, review the current state
+and confirm the requested change. The control is available to active website
+sessions with Site Administrator authority. The general settings API and
+functional Staff roles give no access to this control. The mutation requires a
+same-origin request and a signed token scoped to the current website session.
+If another administrator changes the setting first, refresh and confirm the
+current state.
+
+The existing private `acmi_enabled` setting defaults to false, including on
+installations where the key is absent. This control applies to administration.
+Disabling it preserves existing commercial records, bookings, active flights,
+cargo and financial records. Where the aircraft commitment and operational
+preparation phases are installed, dedicated aircraft, reserved flight numbers,
+and approved plans remain protected.
+
+The **Roles → Audit history** records each transition with the acting pilot,
+UTC timestamp, and previous and new values. The server prepares the audit entry
+in a SQLite write transaction and publishes the settings file with an atomic
+replacement. If the audit insert or file save fails, the request reports an error
+and the transaction rolls back. If audit commit fails after publication, the
+server attempts to restore the previous settings before releasing the write lock
+and reports the error. A process interruption between file publication and audit
+commit, or a failed restore, can leave the two stores out of sync. If this occurs,
+review the current setting, audit history, and server log before retrying.

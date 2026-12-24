@@ -37,6 +37,102 @@ async function staffAcmiAvailable() {
   catch (err) { if (![403, 404].includes(err.status)) console.warn(err.message); return false; }
 }
 
+async function staffAcmiSettings() {
+  const host = $("#staffBody");
+  const endpoint = acmiEndpoint + "/settings";
+  const warning = "This setting controls ACMI administration only. It does not activate ACMI flying or financial settlement. Existing aircraft commitments and number reservations, where applicable, remain protected when disabled.";
+  const active = () => host.isConnected && !$("#view-staff").hidden && S.staffTab === "acmiSettings";
+  host.innerHTML = `<section class="panel" style="padding: 16px 20px" aria-labelledby="acmiSettingsTitle">
+    <h2 id="acmiSettingsTitle" style="padding: 0; margin: 0">ACMI Contract Administration</h2>
+    <p>Enable staff access to ACMI customer contracts and the administrative workflows supported by the installed version.</p>
+    <p class="notice">${warning}</p>
+    <p id="acmiSettingsStatus" role="status">Loading ACMI settings…</p>
+    <button id="acmiSettingsReview" class="btn small" type="button" hidden></button>
+    <dialog id="acmiSettingsConfirm" class="acmi-dialog" aria-labelledby="acmiSettingsConfirmTitle">
+      <form>
+        <h2 id="acmiSettingsConfirmTitle"></h2>
+        <p>${warning}</p>
+        <p class="notice err" role="alert" hidden></p>
+        <div class="row" style="gap: 8px; flex-wrap: wrap">
+          <button class="btn ghost" type="button">Cancel</button>
+          <button class="btn" type="submit"></button>
+        </div>
+      </form>
+    </dialog>
+  </section>`;
+  const status = host.querySelector("#acmiSettingsStatus");
+  const review = host.querySelector("#acmiSettingsReview");
+  const dialog = host.querySelector("dialog");
+  const form = dialog.querySelector("form");
+  const cancel = form.querySelector('button[type="button"]');
+  const submit = form.querySelector('button[type="submit"]');
+  const error = form.querySelector('[role="alert"]');
+  let current;
+
+  function draw() {
+    status.textContent = current.enabled ? "Administration is enabled." : "Administration is disabled.";
+    review.textContent = current.enabled ? "Disable administration" : "Enable administration";
+    review.hidden = false;
+  }
+
+  try {
+    current = await api(endpoint);
+    if (!active()) return;
+    draw();
+  } catch (err) {
+    status.textContent = err.message;
+    return;
+  }
+
+  review.onclick = () => {
+    const label = review.textContent;
+    form.querySelector("h2").textContent = label + "?";
+    submit.textContent = "Confirm " + (current.enabled ? "disable" : "enable");
+    error.hidden = true;
+    submit.disabled = false;
+    dialog.showModal();
+  };
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (cancel.disabled) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    submit.disabled = cancel.disabled = true;
+    error.hidden = true;
+    try {
+      const {enabled} = await api(endpoint, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-ACMI-Settings-CSRF": current.csrf_token},
+        body: {enabled: !current.enabled, previous: current.enabled, confirmed: true}
+      });
+      if (!active()) return;
+      current.enabled = enabled;
+      S.staffAcmiAvailable = enabled;
+      dialog.close();
+      draw();
+      toast(enabled ? "ACMI administration enabled." : "ACMI administration disabled.");
+    } catch (err) {
+      if (!active()) return;
+      if (err.status === 409) {
+        try {
+          current = await api(endpoint);
+          S.staffAcmiAvailable = current.enabled;
+          dialog.close();
+          draw();
+          toast("Review the current ACMI setting and confirm again.");
+        } catch (reloadError) {
+          error.textContent = reloadError.message;
+          error.hidden = false;
+        }
+      } else {
+        error.textContent = err.message;
+        error.hidden = false;
+      }
+    } finally {
+      submit.disabled = cancel.disabled = false;
+    }
+  };
+}
+
 async function staffAcmi() {
   const host = $("#staffBody");
   host.innerHTML = '<p role="status">Loading ACMI Contracts…</p>';
