@@ -2663,3 +2663,19 @@ body:has(#pac-test-banner) #view-staff:has(.finance-center) { padding-bottom: 4r
   .finance-table-pinned thead tr > :first-child { z-index: 2; background: var(--fin-subtle); }
   .finance-breakdown li { grid-template-columns: minmax(4.5rem, 1fr) minmax(1.6rem, .75fr) minmax(3.5rem, auto); gap: 5px; }
 }
+
+/* CEO earnings publication workflow */
+[data-ir-publications], [data-ir-editor], [data-ir-history] { display:grid;gap:11px;min-width:0; }
+[data-ir-publications] .finance-scenario-form textarea { width:min(37rem,95vw);max-width:100%;padding:7px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);resize:vertical; }
+[data-ir-publications] .finance-scenario-form label { max-width:100%; }
+.finance-pub-metrics { width:100%;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:4px 12px;border:1px solid var(--line);border-radius:6px;padding:8px; }
+.finance-pub-metrics label { display:flex;align-items:center;gap:5px; }
+.finance-pub-metrics input[type="checkbox"] { width:auto;min-width:0;min-height:0; }
+[data-ir-publications] .finance-toolbar-actions { margin-left:0; }
+.ir-comment { white-space:pre-wrap;overflow-wrap:anywhere; }
+.pilot-finance > .finance-panel { margin-bottom:12px; }
+.pilot-finance .finance-caption:last-child { margin-bottom:0; }
+.pilot-treasury-window { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.pilot-treasury-window select { width:auto; max-width:100%; }
+.pilot-finance [data-pilot-treasury-plot] > details { margin-top:8px; }
+.pilot-finance [data-pilot-treasury-plot] > figure { border:0;padding:0;max-width:900px; }

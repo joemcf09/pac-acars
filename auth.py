@@ -237,7 +237,7 @@ def gatekeeper():
         return None
     # Finance checks the active web session and current grants inside its own
     # read-only snapshot. Do not resolve bearer keys or prepare the database here.
-    if request.blueprint == "staff_finance":
+    if request.blueprint in ("staff_finance", "staff_earnings"):
         return None
     p = current()
     if not p:

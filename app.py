@@ -6693,27 +6693,38 @@ def finance():
     s = settings()
     start = float(s.get("starting_capital") or economics.DEFAULT_START_CAPITAL)
     import company
+    from pilot_treasury import History
     staff = auth.is_staff()
-    with db() as con:
+    pid = va.current_pilot_id()
+    with closing(db()) as con, con:
         con.execute("BEGIN")
-        rows = company.operating_rows(con)
+        history = History(time.time(), start)
+        rows = company.operating_rows(con, breakdown=staff)
         shares = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share'").fetchone()[0]
         base_pay = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind IN ('base_pay','role_stipend')").fetchone()[0]
         ledger = company.ledger_total(con)
         statements = company.statements(con, 6, operations=rows) if staff else []
+        history.include_postings(con)
+        mine = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share' AND pilot_id=?", (pid,)).fetchone()[0]
+        my_flights = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted'", (pid,)).fetchone()[0]
     cash, timeline, by_type, by_route, by_cat, cost_split, months = start, [], {}, {}, {}, {}, {}
     for r in rows:
-        costs = company.operating_cost_lines(r)
-        r.pop("cost_json")
-        cash += r["profit"] or 0
+        if staff:
+            for k, v in company.operating_cost_lines(r).items():
+                cost_split[k] = cost_split.get(k, 0) + v
+            r.pop("cost_json")
+        profit = r["profit"] or 0
+        cash += profit
+        history.flight(r["filed_at"], profit)
         timeline.append([r["filed_at"], round(cash)])
         bh = (r["block_min"] or 0) / 60
         for bucket, key in ((by_type, r["aircraft"]), (by_route, f"{r['dep']}-{r['arr']}"), (by_cat, r["category"] or "Other")):
             b = bucket.setdefault(key, {"flights": 0, "revenue": 0, "cost": 0, "profit": 0, "block_h": 0})
             b["flights"] += 1; b["revenue"] += r["revenue"]; b["cost"] += r["cost"]; b["profit"] += r["profit"]; b["block_h"] += bh
-        for k, v in costs.items():
-            cost_split[k] = cost_split.get(k, 0) + v
-        mo = _dt.datetime.fromtimestamp(r["filed_at"], _dt.timezone.utc).strftime("%Y-%m")
+        try:
+            mo = _dt.datetime.fromtimestamp(r["filed_at"], _dt.timezone.utc).strftime("%Y-%m")
+        except (TypeError, ValueError, OSError, OverflowError):
+            continue  # Keep the result in the legacy all-time totals. Its month is unknown.
         mb = months.setdefault(mo, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0})
         mb["revenue"] += r["revenue"]; mb["cost"] += r["cost"]; mb["profit"] += r["profit"]; mb["flights"] += 1
         if r["source"] == "system":
@@ -6725,17 +6736,17 @@ def finance():
     this_month = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m")
     tot = {"revenue": sum(r["revenue"] for r in rows), "cost": sum(r["cost"] for r in rows), "profit": sum(r["profit"] for r in rows)}
     routes = sorted(({"route": k, **v} for k, v in by_route.items()), key=lambda x: -x["profit"])
+    additional = {"treasury_history": history.report(cash), "profit_share_pct": va.PROFIT_SHARE * 100,
+                  "cash_exact": round(cash, 2), "profit_share_paid_exact": round(shares, 2),
+                  "my_share_exact": round(mine, 2)}
     if not staff:
-        # pilots see how the airline is doing and their own share of it; staff keep the full books
-        pid = va.current_pilot_id()
-        with db() as con:
-            mine = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share' AND pilot_id=?", (pid,)).fetchone()[0]
-            my_flights = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted'", (pid,)).fetchone()[0]
-        return jsonify({"summary": True, "cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares),
+        # Keep the legacy flight-only timeline for deployed clients. The page
+        # uses the additive UTC treasury history below.
+        return jsonify({**additional, "summary": True, "cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares),
                         "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
                         "timeline": timeline, "my_share": round(mine), "my_flights": my_flights,
                         "best_type": ({"aircraft": max(by_type.items(), key=lambda kv: kv[1]["profit"])[0]} if by_type else None)})
-    return jsonify({"cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares),
+    return jsonify({**additional, "my_share": round(mine), "my_flights": my_flights, "cash": round(cash), "starting_capital": start, "profit_share_paid": round(shares),
                     "fuel_mode": (s.get("fuel_economy") or {}).get("mode", "manual"),
                     "fuel_price": float(s.get("fuel_price_gal") or economics.DEFAULT_FUEL_PRICE),
                     "totals": tot, "this_month": months.get(this_month, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0}),
@@ -7647,6 +7658,8 @@ import company
 company.register(app, globals())
 import finance_api
 finance_api.register(app, lambda: DB_PATH, settings)
+import investor_relations
+investor_relations.register(app, lambda: DB_PATH, DATA / "investor_relations", settings, lambda: set(FLEET))
 import academy_content
 academy_content.register(app, globals())
 import ceo

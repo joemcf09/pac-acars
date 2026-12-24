@@ -55,6 +55,7 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
+/api/staff/finance/publications /api/staff/finance/publications/<key>
 /api/staff/finance/commercial /api/staff/finance/ledger /api/staff/finance/ledger/<source>/<entry> /api/staff/finance/export
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
@@ -164,6 +165,7 @@ def sanitize_response(response):
 # Frozen inventory of all Staff write routes. Keep it in sync with the actual
 # route map; the regression test fails when a new route is unclassified.
 MUTATIONS = frozenset({
+    ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
     ('POST', '/api/staff/acmi/contracts/<key>/award'),

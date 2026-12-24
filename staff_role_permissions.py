@@ -83,11 +83,11 @@ def _access(routes, role, grants):
         check = HANDLER_CHECK.get(head)
         if head == "roles" and (method != "GET" or rule != "/api/staff/roles"):
             check = "roles"
-        if rule in CEO_BACKUPS or head == "acars":
+        if rule in CEO_BACKUPS or head == "acars" or rule.startswith("/api/staff/finance/publications"):
             check = "ceo_admin"
         cap = company.capability_for(rule, method)
         scoped = cap in grants and set(CATALOGUE[cap].prerequisites) <= grants
-        if head == "finance" and role == "ceo":
+        if head == "finance" and role == "ceo" and not check:
             grant = True
         elif role == "staff_observer":
             grant = observer.observer_read_allowed(rule, method)

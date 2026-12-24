@@ -52,6 +52,7 @@ PUBLIC_OK = {
     "/load-planner-all", "/load-planner-727", "/api/va/config", "/api/public/roster", "/api/public/group-flight",
     "/api/group-flight.ics", "/loadplan/<pid>/<tok>", "/loadplan/<pid>/<tok>/printer.json",   # a signed read-only link per booking; a wrong token gets 404 (test_load_plan_view.py)
     "/track", "/track/<path:awb>", "/api/public/track/<path:awb>", "/network", "/api/public/network", "/healthz", "/up",   # air waybill tracking is public (test_tracking.py); /healthz and /up are for outside monitors
+    "/investor-relations/", "/investor-relations/<key>",  # only active approved editions, checked in test_fin02_publication.py
     "/", "/api/acars/app/download", "/api/bootstrap", "/api/fleet", "/api/fleet/<code>/photo", "/api/gallery",
              # liveries are on the public Fleet page; an uploaded file still needs a sign-in (checked in test_liveries.py)
              "/api/fleet/liveries", "/api/fleet/liveries/<lid>/preview", "/api/fleet/liveries/<lid>/download",

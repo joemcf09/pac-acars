@@ -1,0 +1,16 @@
+# FIN-02 operator acceptance
+
+Use synthetic or approved sanitized staging data. The draft awaits owner acceptance and activation is separate.
+
+1. As the protected CEO, open **Staff → Company → Finance → Publications**. Pick a completed quarter with retained operating records. Compare at least revenue, expenses, profit, margin and block hours with Staff Finance for that same period. Check one available zero and one unavailable metric if present.
+2. Select the public fields, add synthetic commentary and save. Open the private preview. Sign out in another browser context and confirm the public period URL stays unavailable until explicit approval. Verify a delegated Finance role, Site Administrator without CEO authority, Staff Observer and ordinary pilot cannot open or use Publications.
+3. Publish the quarter and verify the footer link, report URL, archive, print layout, light and dark themes, and narrow mobile display. Repeat with a completed fiscal year. Compare the annual figures with the full year in Staff Finance, and review the annual quarter table and coverage notes.
+4. In staging, change one synthetic source record. Confirm the approved edition remains unchanged. Publish a correction and verify the visible new edition number and retained private history. Withdraw and confirm the active archive and direct period URL update, including a browser that previously loaded the report.
+5. Open Pilot Finance as two different pilots. Confirm each receives their own profit share, configured rate, accepted flights, and the company share total. Follow the Investor Relations link. Check live company treasury at equivalent snapshots against CEO and the FIN-01 unfiltered treasury.
+6. In a disposable fixture, compare the chart’s final exact value with treasury before and after injecting a known undated movement. Verify the difference and count appear and the chart’s dated value stays unchanged. Walk through backup and recovery on staging before activating the public release process.
+
+## Pilot Finance figures
+
+Pilot Finance continues to report legacy monthly and lifetime flight profit, which includes modeled ferry costs and uses stored economics for eligible flights. Staff Finance uses the FIN-01 management result, including appropriate company postings and FIN-01 expense classifications. The difference is expected. Chart balances use starting capital plus dated flight results, signed eligible wallet deductions and signed company ledger postings, including acquisitions, disposals and other adjustments. The running balance uses reconstituted retained UTC records. Missing and invalid dates, future-dated movements and any residual appear as a reconciliation difference. Exact recorded closes are available in the chart details. Daily closes cover the most recent 90 UTC calendar days. Older observations use monthly bucket closes. Whole-USD legacy API fields and the legacy flight-only `timeline` remain available for deployed clients. Additive fields are `treasury_history`, `cash_exact`, `profit_share_paid_exact`, `my_share_exact` and `profit_share_pct`. Staff sessions also receive their own `my_share` and `my_flights` in the existing detailed response.
+
+The configured rate is the existing compensation rate. All settlement, compensation and account balance calculations retain their existing authoritative paths.

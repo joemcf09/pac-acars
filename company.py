@@ -169,18 +169,21 @@ COST_LINE = {"fuel": "Fuel", "crew": "Crew", "maintenance": "Maintenance", "owne
 
 
 def _month(t):
-    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m")
+    try:
+        return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 OPERATING_SCOPE = "(source='system' OR (demo=0 AND review_status='Accepted' AND revenue IS NOT NULL))"
 
 
-def operating_rows(con):
+def operating_rows(con, *, breakdown=True):
+    costs = """, CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
+            ELSE json_extract(detail,'$.economics.costs') END END AS cost_json""" if breakdown else ""
     return [dict(r) for r in con.execute(f"""SELECT id,source,filed_at,flight_number,mission_title,category,aircraft,
         dep,arr,block_min,revenue,COALESCE(cost,0) AS cost,
-        COALESCE(profit,revenue-COALESCE(cost,0)) AS profit,
-        CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
-            ELSE json_extract(detail,'$.economics.costs') END END AS cost_json
+        COALESCE(profit,revenue-COALESCE(cost,0)) AS profit{costs}
         FROM flight_operations WHERE {OPERATING_SCOPE} ORDER BY filed_at,id""")]
 
 
@@ -206,7 +209,10 @@ def statements(con, months=6, *, operations=None):
         return out.setdefault(key, {"month": key, "revenue": 0.0, "flights": 0, "ferries": 0, "ferry_cost": 0,
                                     "operating": {}, "people": {}, "other": {}})
     for row in operating_rows(con) if operations is None else operations:
-        s = m(_month(row["filed_at"]))
+        month = _month(row["filed_at"])
+        if month is None:
+            continue
+        s = m(month)
         s["revenue"] += row["revenue"] or 0
         s["flights"] += 1
         if row["source"] == "system":
@@ -217,10 +223,16 @@ def statements(con, months=6, *, operations=None):
             s["operating"][lbl] = s["operating"].get(lbl, 0) + v
     for r in con.execute("SELECT time, kind, amount FROM wallet WHERE kind IN ('per_diem','profit_share','campaign','base_pay','role_stipend')"):
         lbl = {"per_diem": "Per diem", "profit_share": "Pilot profit share", "campaign": "Campaign rewards", "base_pay": "Pilot base pay", "role_stipend": "Staff stipends"}[r[1]]
-        s = m(_month(r[0])); s["people"][lbl] = s["people"].get(lbl, 0) + (r[2] or 0)
+        month = _month(r[0])
+        if month is None:
+            continue
+        s = m(month); s["people"][lbl] = s["people"].get(lbl, 0) + (r[2] or 0)
     for r in con.execute("SELECT time, kind, amount FROM company_ledger"):
         lbl = LEDGER_LINE.get(r[1], r[1])
-        s = m(_month(r[0])); s["other"][lbl] = s["other"].get(lbl, 0) + (r[2] or 0)
+        month = _month(r[0])
+        if month is None:
+            continue
+        s = m(month); s["other"][lbl] = s["other"].get(lbl, 0) + (r[2] or 0)
     res = []
     for k in sorted(out, reverse=True)[:months]:
         s = out[k]
