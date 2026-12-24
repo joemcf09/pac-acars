@@ -38,3 +38,7 @@ Liquidity: average classified operating expenses over elapsed months (sum, for e
 
 ## Reconciliation tests
 Same fixture must show opening + movement = ending, all classified plus unallocated movements = T, raw cost components plus residual = C, signed credits/reversals honored once; stored profit variance displayed. Boundary, launch mid-quarter, backpay, pending acceptance, deleted/edited old report, unknown kinds/NULL/invalid JSON, zero denominator, negative profit, reused tail, multi-leg ferry, capex/insurance and fuel inventory fallback. Zero new transaction entries; use restated source as-of, not pseudo-accounting.
+
+## FIN-01 reconciliation implementation
+
+The quarter statement uses scalar recorded costs, plus separately requested classification by stored detail. Missing scalar cost and profit are counted in the applicable coverage. The current legacy treasury scans the retained monetary sources as aggregates, including undated or future-dated records when present. Period opening and closing use dated movements and current starting capital. Capital, operating company postings, the payroll trio, unclassified movements and the stored-profit difference remain individually visible. The ledger and statement rounding is for presentation. No transaction is written to explain or eliminate a residual.

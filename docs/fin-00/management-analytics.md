@@ -40,3 +40,9 @@ Scenarios (lightweight client/on-demand pure calculation, no writing):
 | ACMI new/lost customer/rate | explicit hours × rate, user-defined cost responsibility/delta; label scenario not earned revenue, even before PR8. |
 | Cost increases/decreases | apply to chosen mutually exclusive category and baseline coverage; compute operating result, margin and treasury proxy with disclosed assumptions. |
 Each output identifies baseline period/version, assumptions, changed values and coverage, no scenario persisted, server validates finite ranges and permission. No user-supplied SQL or callable code.
+
+## FIN-01 implementation
+
+Historical fleet sort and filters use recorded aircraft asset, type, ownership where recorded, and operation source. Current aircraft state and lease details are presented separately. Network reports use the recorded directional airport pair or frozen dated service ID. The dated completion cohort shows documented, eligible, completed, pending, withdrawn, cancelled and pruned counts. A retained partial UTC day cannot support a pruned denominator. Existing current status and accepted delivery events support a narrower cargo stock and transport report. No rate, stock value or customer earnings are inferred from AWB paperwork.
+
+The Commercial report shows overlap with the selected window and the currently recorded awarded tier. Target value and customer share are conditional terms-based indicators with covered contract counts. They do not allocate actual revenue. Recorded fuel/maintenance and cargo trends are explicit, two-quarter queries. The eight-quarter financial overview stays scalar. Scenario assumptions are validated on demand. Capital outlay and proceeds affect the treasury sensitivity separately from operating change.

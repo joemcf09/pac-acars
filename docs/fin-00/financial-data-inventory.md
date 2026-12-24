@@ -33,3 +33,9 @@ Baseline 01f025f; paths below are repository-relative. Financial values are simu
 - **F7 — future commercial scope:** managing an ACMI contract is not evidence of earned income/costs; cargo settlement must use authoritative flight/contract settlement once, not AWB rate estimates.
 
 No defects corrected in FIN-00. FIN-01 should test the identities and report anomalies without changing PIREP, wallet, ledger or operational state.
+
+## FIN-01 source update
+
+The implementation branch includes DC-01 #208. The Finance stock projection shares DC-01's existing customer deadline and station-entry SQL, with the same precedence for native order receipts and guards on invalid dates. It includes only current unreserved station or held records. Retained delivery counts confirm a currently delivered shipment against a qualifying accepted, non-demo movement. Repeated PIREP/AWB effects do not add a second record, and stock is not summed with movement weight. Historical unique customer obligations, complete history across splits or custody changes, and booked cargo business demand still lack comparable denominators.
+
+Legacy fleet logbooks may not yet have optional Fleet Market columns. Reports show the default owned inventory and leave lease-rate/expiry fields blank until the existing Fleet Market has prepared those fields. The Finance read path never prepares them.

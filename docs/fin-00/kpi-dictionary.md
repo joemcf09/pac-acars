@@ -97,3 +97,9 @@ Unless stated, apply period and attributable aircraft/type/route/category filter
 | Scenarios | baseline valid metric plus explicit hypothetical delta (fuel %, hours, payload, rate, cost, frequency, acquisition/lease, retirement, loss/new customer) in memory; show sensitivity and assumptions | D/M for supported input assumptions; estimate only, no settlement or guaranteed outcome; future dependencies cannot be actuals |
 
 Every source and formula is deliberately linked to the reporting model. Filters are capabilities, not permission bypass; unknown bucket is part of reconciled totals. Engine should expose metric metadata programmatically and use dictionary as acceptance contract.
+
+## FIN-01 implementation coverage
+
+Overview, Statements, Fleet, Network, Commercial, Costs, Trends and Ledger implement the available scalar and covered weighted families above. The report exposes relevant basis notes, comparison bounds, source/date coverage and coverage counts. Historical aircraft and route contributions do not allocate corporate postings. Current lease payments and expiry are shown when present. Direct duration, yield, capacity and cost division only use matching numeric evidence. Detailed cargo and cost trends cover the same eight-quarter horizon through explicitly selected two-quarter windows.
+
+DC-01 supports observed unreserved station stock, new station dwell evidence, original/missing promises and accepted retained shipment delivery records. It does not supply historical station inventory, distinct shipper obligation fulfillment, or conserved original volumes across all legacy recoveries. Mission identities have an observed completed count only. Published dated service completion uses exact sector IDs, retained service/day totals and current maturity policy. On-time service, available-aircraft-day rates, historical downtime and ACMI actuals remain unavailable.

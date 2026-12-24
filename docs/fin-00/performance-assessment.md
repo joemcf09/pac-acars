@@ -22,3 +22,49 @@ Overlapping reader transaction and writer on largest fixture: rollback DELETE jo
 - Benchmark staging with sanitized authorized backup, real Python/SQLite runtime, single-vCPU CPU quota, realistic JSON payload sizes, 1×/5× projected history, warm/cold, simultaneous read/operational write. Measure SQL statement count, plans, wall/CPU/memory, p50/p95, timeout/cancellation, disk size, bootstrap/no-report query trace, writer latency and blocked writes baseline vs under reports, across current and historical periods. Cache only if repeated requests materially improve and meet permissions/freshness requirements.
 - No new index/storage required based on this experiment. Any change needs measured benefit and write/lifecycle cost, separate owner approval.
 - Validate current /api/finance/CEO treasury parity in same snapshot and historical coverage on the authorized dataset; do not guess production balance, flight count, incidence or schedule coverage.
+
+## FIN-01 Flask and SQLite verification
+
+Run from the project environment, using a permitted logical CPU from `taskset -pc $$`.
+
+```sh
+taskset -c 7 python docs/fin-00/benchmark_runtime.py --rows 5000 --repetitions 5
+taskset -c 7 python docs/fin-00/benchmark_runtime.py --rows 25000 --repetitions 5
+taskset -c 7 python docs/fin-00/benchmark_runtime.py --rows 100000 --repetitions 5
+```
+
+Measured December 24, 2026 on Linux with Python 3.13 and SQLite 3.46.1 on one pinned logical CPU. The script exercised Flask's real request, session, authorization, serialization and SQLite paths through its in-process HTTP test client. Fixtures use the full application schema, with 3.5 KB of synthetic track per PIREP, 4% modeled system legs, 1.2 wallet records per PIREP and company entries distributed across roughly two years. Fixture sizes were 22.1, 105.8 and 420.6 MiB. Runs use warm files, five requests per measurement, and the default DELETE journal. These measurements exclude network overhead and are a synthetic runtime check. Five repetitions make the reported p95 effectively the highest sample.
+
+| Report | SELECTs | 5k p50 / p95 ms | 25k p50 / p95 ms | 100k p50 / p95 ms |
+|---|---:|---:|---:|---:|
+| Current quarter overview with comparison | 11 | 54 / 62 | 235 / 239 | 880 / 929 |
+| Historical quarter overview with comparison | 11 | 55 / 60 | 240 / 251 | 928 / 960 |
+| Historical Statements and Position | 15 | 54 / 56 | 235 / 236 | 1,008 / 1,036 |
+| Historical fleet economics | 12 | 27 / 30 | 63 / 68 | 215 / 220 |
+| Historical network and cargo | 11 | 95 / 99 | 238 / 247 | 835 / 841 |
+| Historical costs with comparison | 10 | 80 / 87 | 355 / 359 | 1,459 / 1,496 |
+| Historical transaction ledger, first page and total | 6 | 23 / 23 | 66 / 67 | 225 / 232 |
+| Eight-quarter financial trend | 29 | 121 / 125 | 495 / 510 | 2,048 / 2,172 |
+| Optional two-quarter fuel and maintenance trend | 6 | 30 / 31 | 95 / 100 | 374 / 407 |
+| Optional two-quarter cargo trend | 6 | 73 / 75 | 300 / 304 | 1,148 / 1,235 |
+| Optional historical Statements cost breakdown | 5 | 37 / 37 | 132 / 154 | 531 / 577 |
+
+All final-window samples returned HTTP 200. The table includes the schema check; traced SELECT totals include authorization. Application process peak RSS across the three fixture runs was 81.4, 100.8 and 179.6 MiB respectively, including population, standard pilot routes and the cumulative Flask process. It does not isolate report-only allocation. At 100k, process CPU p95 was 926 ms for the current quarter Overview, 955 ms for historical Overview and 2,164 ms for the eight-quarter trend. API times include authorization and response serialization, with current Overview snapshot p95 at 921 ms. A subsequent Statements cleanup folds the orphan check into its existing wallet query, reducing its query count by one.
+
+Both Overview targets passed the sampled synthetic run. The historical Statements p95 was 36 ms above the one-second target at the largest fixture. All bounded complex report samples stayed within three seconds. The initial eight-quarter detail design timed out at 2.6 seconds for 100k rows; fuel, maintenance and cargo trend detail now uses explicit two-quarter windows. No reporting cache was introduced.
+
+The 100k historical Overview plan uses the existing `idx_cargo_campaign_reports` composite PIREP index and `idx_system_flight_time` time index, with temporary grouping or distinct structures. Cost and network detail select bounded rows before interpreting JSON. Wallet and company postings use bounded date predicates with existing scan plans. Sample replay timings were 140 ms for the selected flight aggregate, 158 ms for the prior flight aggregate, 622 ms for the scalar whole-history treasury reconciliation, and 720 ms for the network grouped query. Monthly/current Fleet Market observations use existing columns and asset indexes.
+
+### Rollback-journal contention and idle operation
+
+The writer updated a flight scalar and a wallet scalar in one transaction. Five authorized historical Overview requests overlapped the writer at each size. The default application-style writer timeout was five seconds. The 80 ms diagnostic intentionally tested a much shorter writer tolerance.
+
+| PIREPs | Writer p95 idle / overlapping | Failed commits with 5 s timeout | Busy writes with 80 ms timeout |
+|---:|---:|---:|---:|
+| 5,000 | 0.26 / 53.59 ms | 0 / 60 | 0 / 64 |
+| 25,000 | 0.25 / 229.15 ms | 0 / 22 | 10 / 33 |
+| 100,000 | 0.25 / 1,029.78 ms | 0 / 18 | 45 / 69 |
+
+Every overlapping report returned HTTP 200. The 100k rollback-journal run demonstrated material tail latency under overlapping load even though normal-timeout writes completed. The snapshot is closed before JSON and CSV formatting. Finance uses a short busy wait, a SQL deadline, bounded requests and one active slot per worker. It does not change SQLite settings. Staging acceptance should check whether overlapping finance activity meets PAC's actual operational latency requirements before release.
+
+Application bootstrap, pilot profile, legacy pilot finance and ordinary Staff navigation executed zero Finance snapshots. Finance's focused tests also checked database bytes on either side of authorized reads, an exclusive-writer timeout and recovery, and current legacy cash parity. No production instance or authorized production snapshot was used.

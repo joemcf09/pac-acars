@@ -76,3 +76,7 @@ Costs [Category ▾] [Group by type / route ▾] [Comparison ▾]
 ```
 
 Fleet and route drill: frozen operating data, qualifying counts, unknowns, period, current status only in clearly labeled block. Tabs for trend plots and sortable tables; no automatic detail fetch in other tabs. Charts use totals, weighted ratios, units, negative zero-line and incomplete QTD appearance. Scenario sliders/inputs with baseline and assumed changes, resulting delta for management result and treasury proxy; resetting discards, no saved scenarios. Heavy detailed aggregation only on explicit tab click.
+
+## FIN-01 screens
+
+The Staff Company group includes Finance for authorized users. Staff users who only have a reporting role see a scoped Finance entry. Tabs, period controls, weighted cards, charts with a partial-period treatment, keyboard-focusable tables, bounded CSV and drill dialogs follow existing Staff styles. The Overview compares the selected period and its prior interval; the full history opens under Historical trends. Statements fetch their optional cost and revenue breakdowns only when expanded. Historical fleet, current position and unallocated company postings are labeled separately. The [operator guide](operator-guide.md) documents the resulting controls and limits.

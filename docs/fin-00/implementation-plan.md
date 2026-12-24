@@ -1,6 +1,6 @@
 # FIN-01 — Financial & Management Reporting Center implementation requirement
 
-**Ready for owner review, not authorization to begin.** Implement as one draft PR after approval of FIN-00. New branch from then-current upstream main via thunder175/pac-acars; verify merged ADM/SOC/ACMI/DC dependencies and current instructions. No deploy, merge or production data changes. Update authorized private PAC-PMO roadmap/evidence where accessible; report blockers. Use logical internal milestones below, one implementation PR unless major risk demands owner-approved split.
+**Accepted implementation scope.** FIN-00 and FIN-01 share existing draft PR #209 and its existing branch. The branch includes upstream DC-01, SOC, ACMI and ADM-01 changes. The draft remains pending owner acceptance. See the [operator guide](operator-guide.md) and [performance verification](performance-assessment.md).
 
 ## Scope and boundaries
 
