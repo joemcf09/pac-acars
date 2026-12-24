@@ -2742,7 +2742,7 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
   padding: 13px 0; border-bottom: 1px solid var(--line); }
 .staff-feature > div:first-child { flex: 1 1 300px; }
 .staff-feature p { margin: 4px 0; }
-.staff-feature-workflow { margin-top: 14px; }
+.staff-feature-workflow, .staff-otto-feature { margin-top: 14px; }
 .staff-feature-group summary { cursor: pointer; font-weight: 700; }
 .staff-feature-feedback:empty { display: none; }
 .staff-feature-dialog { width: min(460px, calc(100% - 28px)); padding: 20px; max-height: 90dvh;

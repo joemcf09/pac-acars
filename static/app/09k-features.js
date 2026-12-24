@@ -39,7 +39,7 @@ async function staffFeatureManagement() {
           </div></article>`).join("")}
         ${group === "Flight Operations" ? `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
           <div id="staffFeatureSchedule"></div></details>
-          <details class="staff-feature-workflow"><summary>Otto cargo flights</summary>
+          <details class="staff-otto-feature"><summary>Otto cargo flights</summary>
             <div id="staffFeatureOtto"></div></details>` : ""}
         ${group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
         ${group === "Finance" ? `<p><a href="#staff/fuel">Fuel pricing and inventory settlement</a></p>` : ""}
