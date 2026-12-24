@@ -37,7 +37,7 @@ class Subject:
     legacy: str = ""
 
 
-def subject(con, kind, key):
+def subject(con, kind, key, *, public=False):
     shared = SHARED_BADGES.get(key)
     if shared and shared[0] == kind:
         return Subject(shared[1], True)
@@ -57,7 +57,8 @@ def subject(con, kind, key):
     if kind == "tour":
         row = con.execute("""SELECT p.current_revision, r.terms FROM operational_programme p
             JOIN operational_programme_revision r ON p.id=r.programme_id
-            WHERE p.kind='tour' AND p.id=? ORDER BY r.revision DESC LIMIT 1""", (key,)).fetchone()
+            WHERE p.kind='tour' AND p.id=? AND (NOT ? OR r.revision=p.current_revision)
+            ORDER BY r.revision DESC LIMIT 1""", (key, public)).fetchone()
         if row:
             return Subject(json.loads(row["terms"]).get("name") or "Tour", row["current_revision"] is not None)
     return None
@@ -261,7 +262,7 @@ def register(app, db, root):
         if kind not in ACTIVITIES or not KEY.fullmatch(key):
             abort(404)
         with closing(db()) as con:
-            item = subject(con, kind, key)
+            item = subject(con, kind, key, public=True)
             if not item or not item.published:
                 abort(404)
             return deliver(con, item, kind, key, version)

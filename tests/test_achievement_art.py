@@ -53,6 +53,9 @@ with closing(A.db()) as con, con:
         con.execute("INSERT INTO relief_drafts VALUES(?,?,?, ?,?,NULL,?)",
                     (key, '{"label":"Synthetic supply mission"}', state, now, now, mission))
     tour = con.execute("SELECT id FROM operational_programme WHERE kind='tour' ORDER BY id").fetchone()[0]
+    con.execute("""INSERT INTO operational_programme_revision
+        SELECT ?,max(revision)+1,'draft',0,'{"name":"Synthetic private title"}','PAC0001',?
+        FROM operational_programme_revision WHERE programme_id=?""", (tour, now, tour))
     con.execute("""INSERT INTO operational_programme(id,kind,created,created_by,reserved_series)
         VALUES('synthetic_draft_tour','tour',?,'PAC0001',9990)""", (now,))
     con.execute("""INSERT INTO operational_programme_revision VALUES(
@@ -102,6 +105,9 @@ def snapshot():
 states = snapshot()
 campaign, relief, tour_path = "/api/staff/cargo-campaign-art/3", "/api/staff/relief-art/FL-test-2", f"/api/staff/programme-art/{tour}"
 observer, cargo_staff, relief_staff, pilot = [signin(i) for i in (2, 3, 4, 5)]
+assert b"Synthetic private title" in owner.get(tour_path + "/generated").data
+published_tour = pilot.get(f"/media/achievement/tour/{tour}/current")
+assert published_tour.mimetype == "image/svg+xml" and b"Synthetic private title" not in published_tour.data
 for path in (campaign, relief, tour_path):
     assert art(observer, path)["can_manage"] is False
     assert art(observer, path)["confirmation"] is None
