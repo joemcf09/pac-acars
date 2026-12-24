@@ -70,6 +70,8 @@ def test_otto_commercial_lifecycle():
                  for frame in [mixed, *fleet[1:20]]]
     flight_id, replay, reviewed = committed[0]
     assert json_ok(client.post(endpoint, json=replay, headers=header))["id"] == flight_id
+    filtered = json_ok(client.get(f"/api/staff/otto?status=Committed&dep=VHHH&aircraft={mixed[0]}"))
+    assert [row["id"] for row in filtered["flights"]] == [flight_id]
     over_cap, _ = submit(client, nonce, dispatch_body("PAC7001", fleet[20], departure=departure), commit=False)
     assert "limit" in json_ok(client.post(endpoint, json=over_cap, headers=header),409)["error"]
     with closing(A.db()) as con, con:

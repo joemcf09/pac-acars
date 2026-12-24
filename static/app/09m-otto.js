@@ -35,13 +35,13 @@ async function renderOttoPolicy(host) {
   }
 }
 
-async function staffOtto() {
+async function staffOtto(filters = {}) {
   const root = $("#staffBody");
   const active = () => root.isConnected && !$("#view-staff").hidden && S.staffTab === "otto";
   const utc = value => value == null ? "—" : aviation.stamp(value) + " UTC";
   root.innerHTML = '<p role="status">Loading Otto flights…</p>';
   let data;
-  try { data = await api(OTTO_API); }
+  try { data = await api(OTTO_API + "?" + new URLSearchParams(filters)); }
   catch (error) { if (active()) root.textContent = error.message; return; }
   if (!active()) return;
   const post = (url, body) => api(url, {method: "POST", headers: {"Content-Type": "application/json", "X-Otto-Confirmation": data.confirmation}, body});
@@ -56,6 +56,17 @@ async function staffOtto() {
     ${data.can_dispatch && data.config.enabled ? `<form data-search class="row">
       <label class="field">Flight or airport <input name="query" maxlength="40"></label>
       <button class="btn">Find scheduled flights</button></form><div data-work></div>` : ""}
+    <form class="row" data-filters>
+      <label class="field">Status <select name="status">
+        <option value="">All statuses</option>
+        ${["Committed", "Enroute", "Settling", "Completed", "Cancelled"].map(status =>
+          `<option ${filters.status === status ? "selected" : ""}>${status}</option>`).join("")}
+      </select></label>
+      <label class="field">Origin <input name="dep" maxlength="4" value="${esc(filters.dep || "")}"></label>
+      <label class="field">Destination <input name="arr" maxlength="4" value="${esc(filters.arr || "")}"></label>
+      <label class="field">Tail or type <input name="aircraft" maxlength="24" value="${esc(filters.aircraft || "")}"></label>
+      <button class="btn ghost">Filter flights</button>
+    </form>
     <div class="table-wrap"><table class="staff-table"><thead><tr><th>Flight</th><th>Aircraft and load</th>
     <th>Departure / Arrival</th><th>Status</th><th>Revenue / Expense</th><th>Staff</th></tr></thead>
     <tbody>${data.flights.map((f, i) => `<tr><td>${esc(f.flight_number)} · ${esc(f.dep)} → ${esc(f.arr)}
@@ -70,7 +81,11 @@ async function staffOtto() {
     <dialog data-recovery></dialog></section>`;
 
   const feedback = root.querySelector("[data-feedback]");
-  root.querySelector("[data-refresh]").onclick = staffOtto;
+  root.querySelector("[data-refresh]").onclick = () => staffOtto(filters);
+  root.querySelector("[data-filters]").onsubmit = event => {
+    event.preventDefault();
+    staffOtto(Object.fromEntries(new FormData(event.currentTarget)));
+  };
   root.querySelectorAll("[data-details]").forEach(button => {
     button.onclick = async () => {
       const flight = data.flights[Number(button.dataset.details)];
@@ -107,7 +122,7 @@ async function staffOtto() {
           await post(OTTO_API + "/" + encodeURIComponent(flight.id) + "/recovery",
                      {action, reason: event.currentTarget.elements.reason.value});
           dialog.close();
-          if (active()) staffOtto();
+          if (active()) staffOtto(filters);
         } catch (error) { dialog.querySelector("[role=status]").textContent = error.message; }
         finally { event.submitter.disabled = false; }
       };
@@ -173,7 +188,7 @@ async function staffOtto() {
             confirm.disabled = true;
             try {
               await post(OTTO_API + "/dispatch", {...input, action:"commit", review:result.review, request_key:requestKey});
-              if (active() && attempt === session) staffOtto();
+              if (active() && attempt === session) staffOtto(filters);
             } catch (error) { if (confirm.isConnected) review.querySelector("[role=status]").textContent = error.message; }
             finally { confirm.disabled = false; }
           };

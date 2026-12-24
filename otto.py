@@ -405,9 +405,24 @@ def register(app, context, clock=None):
             network = dated.mode(con)["mode"]
             config = policy(con)
             count = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE}").fetchone()[0]
-            rows = con.execute("""SELECT id,actor,network,source_id,flight_number,registration,aircraft,dep,arr,
+            filters = {key: request.args.get(key, "").strip()[:24] for key in ("status", "dep", "arr", "aircraft")}
+            terms, values = ["1=1"], []
+            for key, value in filters.items():
+                if not value:
+                    continue
+                if key == "aircraft":
+                    terms.append("(aircraft=? OR registration=?)")
+                    values.extend((value.upper(), value.upper()))
+                else:
+                    terms.append(f"{key}=?")
+                    values.append(value if key == "status" else value.upper())
+            listing = f"""SELECT id,actor,network,source_id,flight_number,registration,aircraft,dep,arr,
                 out_at,in_at,status,departed_at,arrived_at,completed_at,issue,revenue,cost,payload_lbs
-                FROM otto_flights ORDER BY committed_at DESC,id LIMIT 100""").fetchall()
+                FROM otto_flights WHERE {' AND '.join(terms)}"""
+            order = " ORDER BY committed_at DESC,id LIMIT ?"
+            rows = con.execute(listing + f" AND {ACTIVE}" + order, (*values, 100)).fetchall()
+            if len(rows) < 100:
+                rows += con.execute(listing + f" AND NOT ({ACTIVE})" + order, (*values, 100-len(rows))).fetchall()
             return jsonify(network=network, config=config, count=count, flights=[dict(row) for row in rows],
                            can_dispatch=dispatcher, now=clock(),
                            confirmation=auth.ensure_website_csrf_scope() if dispatcher else None)
