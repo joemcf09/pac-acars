@@ -117,10 +117,14 @@ with sync_playwright() as playwright:
 
     owner, operator, operator_errors = context(browser, "PAC0001")
     operator.goto("/#staff")
-    expect(operator.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+    expect(operator.locator("#staffRoot h1").first).to_have_text("Staff", timeout=30000)
     dismiss_consent(operator)
-    operator.locator('[data-sg="Company"]').click()
-    operator.locator('[data-st="finance"]').click()
+    if operator.locator(".staff-workspace").count():
+        from staff_navigation import open_staff_page
+        open_staff_page(operator, "finance")
+    else:
+        operator.locator('[data-sg="Company"]').click()
+        operator.locator('[data-st="finance"]').click()
     operator.locator('[data-fin-report="publications"]').click()
     desk = operator.locator("[data-ir-publications]")
     expect(desk.get_by_role("heading", name="Choose a completed period")).to_be_visible()
