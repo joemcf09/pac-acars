@@ -165,7 +165,6 @@ def sanitize_response(response):
 # Frozen inventory of all Staff write routes. Keep it in sync with the actual
 # route map; the regression test fails when a new route is unclassified.
 MUTATIONS = frozenset({
-    ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
     ('POST', '/api/staff/acmi/contracts/<key>/aircraft'),
@@ -250,6 +249,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/market/return/<reg>'),
     ('POST', '/api/staff/network-logo'),
     ('POST', '/api/staff/holiday-logos'),
+    ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/news'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
     ('POST', '/api/staff/partner-photos/<key>/<ac>'),

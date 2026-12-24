@@ -207,16 +207,17 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                           ("POST", "/api/staff/finance/publications/<key>")}
     assert publication_routes <= staff_routes
     assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in publication_routes)
+    staff_routes -= publication_routes
     assert finance_routes <= staff_routes
     assert all(observer_access.classification(method, rule) is not None for method, rule in finance_routes)
     assert mode_routes <= staff_routes
-    assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes - publication_routes == known_routes | role_admin_routes
+    assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")
     assert schedule_routes <= staff_capabilities.OPERATIONS.keys()
     assert all(observer_access.classification(method, rule) is not None for method, rule in schedule_routes)
     observer_reads = {rule: observer_access.classification(method, rule)
-                      for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes - publication_routes if observer_access.observer_read_allowed(rule, method)}
+                      for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes | finance_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
