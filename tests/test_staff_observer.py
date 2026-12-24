@@ -231,6 +231,13 @@ write_paths = [("/api/staff/roles", {"pilot_id": "PAC0003", "role": "ceo"}),
                ("/api/staff/market/order", {"offer": "x"}),
                ("/api/staff/hoppie", {"logon": "fake"}),
                ("/api/staff/shop/products", {"action": "create"})]
+otto_status = observer.get("/api/staff/otto")
+check("observer can inspect Otto without a dispatch write token",
+      otto_status.status_code == 200 and otto_status.json["can_dispatch"] is False
+      and otto_status.json["confirmation"] is None)
+check("observer cannot commit Otto or change Otto policy",
+      observer.post("/api/staff/otto/dispatch", json={"action":"commit"}).status_code == 403
+      and observer.post("/api/staff/otto-policy", json={"enabled":True}).status_code == 403)
 check("observer cannot mutate Staff", all(observer.post(path, json=body).status_code == 403 for path, body in write_paths))
 check("observer cannot change airline rules", observer.post("/api/settings", json={"require_type_ratings": False}).status_code == 403)
 with A.db() as con:

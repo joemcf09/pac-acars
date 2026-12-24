@@ -67,6 +67,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/partner-photos/preview /api/staff/roster.csv /api/staff/features
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/acmi/settings
+/api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
@@ -173,6 +174,9 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/relief-art/<key>'),
     ('POST', '/api/staff/programme-art/<key>'),
     ('POST', '/api/staff/features'),
+    ('POST', '/api/staff/otto-policy'),
+    ('POST', '/api/staff/otto/dispatch'),
+    ('POST', '/api/staff/otto/<flight_id>/recovery'),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
     ('POST', '/api/staff/acmi/contracts/<key>/aircraft'),

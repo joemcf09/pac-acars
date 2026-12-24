@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
+import subprocess
+import sys
 import time
 from unittest.mock import patch
 
@@ -13,6 +15,7 @@ from test_soc_operations import switch
 
 def test_otto_commercial_lifecycle():
     import app as A
+    import aircraft_fuel
     import economics
     import otto
     import schedule_operations
@@ -75,10 +78,19 @@ def test_otto_commercial_lifecycle():
         assert not set(va.heal_booked(con, now + 3*3600)) & {frame[0] for frame in fleet}
         assert con.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
     policy(client, False, 20)
-    assert otto.advance(A.db, A.app.logger, lambda: now + 1800, limit=40) == (20, 0)
+    restarted = subprocess.run(
+        [sys.executable, "-c", """import sys
+import app
+import otto
+result = otto.advance(app.db, app.app.logger, lambda: int(sys.argv[1]), limit=40)
+assert result == (20, 0), result
+""", str(now + 1800)],
+        cwd=A.BASE, check=False, capture_output=True, text=True, timeout=60,
+    )
+    assert restarted.returncode == 0, restarted.stdout + restarted.stderr
 
-    # Fresh connections model restart. Inject failure after cargo writes and verify the whole
-    # settlement rolls back for that flight. Other due flights continue independently.
+    # Resume from persisted Enroute records after the fresh application process exits.
+    # Inject failure after cargo writes; other due flights continue independently.
     after = now + 3 * 86400
     original = va.apply_airframe_movement
     fail_asset = mixed[0]
@@ -114,6 +126,9 @@ def test_otto_commercial_lifecycle():
                                  (mixed[1],)).fetchone()) == (mixed[2], "AT_STATION", "PANC")
         assert tuple(con.execute("SELECT location,cycles,fuel_observation_otto_id FROM airframes WHERE reg=?",
                                  (mixed[0],)).fetchone()) == ("PANC", 1, flight_id)
+        tail = con.execute("SELECT * FROM airframes WHERE reg=?", (mixed[0],)).fetchone()
+        fuel, reason = aircraft_fuel.retained_inventory(con, tail, "PANC", detail["capacity"], row["in_at"] + 1)
+        assert fuel == detail["fuel"]["block"] - row["fuel_used_lbs"] and reason is None
         assert con.execute("SELECT COUNT(*) FROM otto_audit WHERE event='completed'").fetchone()[0] == 20
         assert con.execute("SELECT COUNT(*) FROM pireps").fetchone()[0] == 0
         assert con.execute("SELECT COUNT(*) FROM wallet WHERE kind IN ('base_pay','profit_share')").fetchone()[0] == 0
