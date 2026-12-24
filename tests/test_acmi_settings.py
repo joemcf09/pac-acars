@@ -24,7 +24,7 @@ import app as A
 import auth
 import company
 import staff_roles
-from staff_capabilities import ACMI_MUTATIONS, ACMI_VIEW
+from staff_capabilities import ACMI_MUTATIONS, ACMI_VIEW, SCHEDULE_VIEW
 
 URL = "/api/staff/acmi/settings"
 PASSWORD = "Synthetic-ACMI-Settings-Test"
@@ -56,7 +56,8 @@ for number in range(2, 9):
 role_csrf = {"X-Role-CSRF": expect(owner.get("/api/staff/roles"))["csrf_token"]}
 delegated = expect(owner.post("/api/staff/roles/catalogue", headers=role_csrf,
                               json=dict(operation="create", title="Delegated ACMI",
-                                        grants=[ACMI_VIEW, *ACMI_MUTATIONS], stipend_cents=0)))["role_id"]
+                                        grants=[ACMI_VIEW, SCHEDULE_VIEW, "schedules.policy.manage", *ACMI_MUTATIONS],
+                                        stipend_cents=0)))["role_id"]
 expect(owner.post("/api/staff/roles", headers=role_csrf, json=dict(pilot_id="PAC0005", role=delegated)))
 
 
