@@ -43,11 +43,15 @@ def open_explorer(browser, pid):
     page.on("request", lambda request: requests.append(request) if "/api/staff/cargo-demand" in request.url else None)
     page.on("pageerror", errors.append)
     page.goto(url + "/#staff")
-    expect(page.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+    expect(page.locator("#staffRoot h1").first).to_have_text("Staff", timeout=30000)
     if page.locator("#consentOk").is_visible():
         page.locator("#consentOk").click()
-    page.locator('[data-sg="Cargo"]').click()
-    page.locator('[data-st="cargostock"]').click()
+    if page.locator(".staff-workspace").count():
+        from staff_navigation import open_staff_page
+        open_staff_page(page, "cargostock")
+    else:
+        page.locator('[data-sg="Cargo"]').click()
+        page.locator('[data-st="cargostock"]').click()
     expect(page.get_by_text("Demand Explorer", exact=True)).to_be_visible()
     assert not requests
     page.get_by_text("Demand Explorer", exact=True).click()
