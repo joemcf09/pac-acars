@@ -100,9 +100,11 @@ assert issued.status_code == 200
 assert bearer.get(ADMIN, headers={"Authorization": "Bearer " + issued.json["token"]}).status_code == 401
 action(Q, {"action": "generate", "token": None}, 403, headers={})
 action(Q, {"action": "generate", "token": None}, 403, headers={**token(), "Origin": "https://example.invalid"})
-expiring = token()
+expiration_client = client("PAC0001")
+expiring = token(expiration_client)
 with patch("itsdangerous.timed.time.time", return_value=time.time() + 3700):
-    action(Q, {"action": "generate", "token": None}, 403, headers=expiring)
+    expired = action(Q, {"action": "generate", "token": None}, 403, c=expiration_client, headers=expiring)
+    assert expired["error"] == "Refresh Publications before submitting an action."
 action("2099", {"action": "generate", "token": None}, 400)
 action("2019-Q2", {"action": "generate", "token": None}, 400)
 action(Q, {"action": "generate", "token": None, "metrics": ["treasury"]}, 400)
@@ -140,7 +142,7 @@ second = generate(Q2)
 assert second["report"]["metrics"]["revenue"] == 0
 assert second["report"]["metrics"]["operating_margin"] is None
 annual_draft = generate("2025")
-single_second = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=1)
+single_second = datetime.fromisoformat(public["published_at"]).replace(microsecond=0) + timedelta(seconds=1)
 with patch.object(investor_store, "datetime") as clock:
     clock.now.side_effect = [single_second, single_second + timedelta(microseconds=500)]
     publish(Q2, second)
