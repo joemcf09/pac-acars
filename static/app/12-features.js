@@ -272,13 +272,19 @@ function boardTypeList(m) {
 function boardMatchTypes(m) {
   return boardTypes(m).filter(a => (!S.boardQualifiedOnly || boardQualified(m,a)) && (!S.boardAvailableOnly || boardAvailable(m,a)));
 }
+function boardHasCapacity(m, type) {
+  if (m.contract || boardAvailable(m, type)) return true;
+  if (m.soc || S.settings.enforce_airframes !== false) return false;
+  const frames = (S.airframes || []).filter(a => a.type === type);
+  return !frames.some(a => a.commercially_committed) ||
+    frames.some(a => !a.commercially_committed && a.status === "Available" && (!m.fixed_airframe || a.reg === m.fixed_airframe));
+}
 function boardReadyAtStation(m, allTypes = false) {
   if (m.soc && !m.bookable) return false;
   const here = S.me?.location?.icao;
   const types = allTypes ? (m.aircraft || []).filter(a => S.fleet[a] && !S.fleet[a].retired) : boardTypes(m);
   return !!here && m.origin?.icao === here && zoneFor(m)?.level !== 'restricted' &&
-    types.some(a => boardQualified(m, a) &&
-      (m.contract || !m.soc && S.settings.enforce_airframes === false || boardAvailable(m, a)));
+    types.some(a => boardQualified(m, a) && boardHasCapacity(m, a));
 }
 function boardNextAction(m) {
   if (zoneFor(m)?.level === 'restricted') return 'Review airspace restriction';
@@ -288,7 +294,7 @@ function boardNextAction(m) {
   const qualified = types.filter(a => boardQualified(m, a));
   if (!qualified.length) return 'Review qualifications';
   if (S.me.enforce_location && S.me.location?.icao !== m.origin.icao) return `Travel to ${m.origin.icao}`;
-  if (!m.contract && (m.soc || S.settings.enforce_airframes !== false) && !qualified.some(a => boardAvailable(m, a))) return 'Arrange an aircraft';
+  if (!qualified.some(a => boardHasCapacity(m, a))) return 'Arrange an aircraft';
   return 'Review and plan';
 }
 function renderMissionChoiceBar() {
@@ -333,7 +339,7 @@ function boardStatus(m) {
   if (!S.me || !S.ratings || !S.career) return 'Review qualifications before planning';
   if (!qualified.length) return 'Review rank or type-rating requirements';
   if (S.me.enforce_location && S.me.location?.icao !== m.origin.icao) return `Pilot travel needed · departs ${m.origin.icao}`;
-  if (!m.contract && (m.soc || S.settings.enforce_airframes !== false) && !qualified.some(a => boardAvailable(m,a))) return 'Aircraft positioning needed for a qualified type';
+  if (!qualified.some(a => boardHasCapacity(m, a))) return 'Aircraft positioning needed for a qualified type';
   if (m.soc) {
     if (m.booking_opens > Date.now()/1000) return "Reservations open " + aviation.stamp(m.booking_opens);
     return m.bookable ? departureStatus(m.departure_window) || "Available to request" : "Booking unavailable for this departure";
