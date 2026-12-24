@@ -164,7 +164,8 @@ with sync_playwright() as playwright:
     desk.get_by_role("button", name="Publish edition 1").click()
     expect(desk.get_by_text("Published edition 1", exact=True)).to_be_visible()
     public.goto(PUBLIC)
-    expect(public.get_by_role("heading", name="2025 annual earnings report")).to_be_visible()
+    expect(public.get_by_role("heading", name="2025 annual earnings report"),
+           "The landing page selects the most recently approved annual edition").to_be_visible()
     expect(public.get_by_role("region", name="Quarterly results within the fiscal year")).to_be_visible()
     capture(public, "investor-annual")
     public.emulate_media(media="print")

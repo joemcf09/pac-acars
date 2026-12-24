@@ -8,6 +8,7 @@ from finance_periods import requested, shift_month
 
 KEY = re.compile(r"20\d{2}(?:-Q[1-4])?")
 TYPE = re.compile(r"[A-Z0-9]{2,8}")
+PUBLICATION_TIME = re.compile(r"20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?\+00:00")
 UTC = timezone.utc
 SCHEMA = 1
 METRICS = {
@@ -215,7 +216,7 @@ def validated_projection(data, *, published=False):
         if type(data["revision"]) is not int or not 1 <= data["revision"] <= 9999:
             raise ValueError("Invalid report revision.")
         published_at = data["published_at"]
-        if not isinstance(published_at, str) or not re.fullmatch(r"20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00", published_at):
+        if not isinstance(published_at, str) or not PUBLICATION_TIME.fullmatch(published_at):
             raise ValueError("Invalid publication time.")
         datetime.fromisoformat(published_at)
     return data

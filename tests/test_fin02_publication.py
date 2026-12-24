@@ -1,7 +1,7 @@
 """FIN-02 snapshot integrity, CEO authorization, isolation and pilot treasury parity."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Event
+import time
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,6 +85,8 @@ def publish(key, draft, revision=1):
 anon, pilot, observer, admin, cfo, ceo_only = [client()] + [client(f"PAC{i:04}") for i in range(2, 7)]
 assert anon.get(PUBLIC).status_code == 200 and b"not published" in anon.get(PUBLIC).data
 assert anon.get(PUBLIC + Q).status_code == 404
+assert anon.get(PUBLIC + "%2e%2e%2finvestor_relations%2fmanifest.json").status_code == 404
+assert not (A.DATA / investor_store.DIRECTORY).exists()
 for actor in (pilot, observer, admin, cfo, ceo_only):
     assert actor.get(ADMIN).status_code == 403
     assert actor.get(f"{ADMIN}/{Q}?preview=1").status_code == 403
@@ -97,6 +100,9 @@ assert issued.status_code == 200
 assert bearer.get(ADMIN, headers={"Authorization": "Bearer " + issued.json["token"]}).status_code == 401
 action(Q, {"action": "generate", "token": None}, 403, headers={})
 action(Q, {"action": "generate", "token": None}, 403, headers={**token(), "Origin": "https://example.invalid"})
+expiring = token()
+with patch("itsdangerous.timed.time.time", return_value=time.time() + 3700):
+    action(Q, {"action": "generate", "token": None}, 403, headers=expiring)
 action("2099", {"action": "generate", "token": None}, 400)
 action("2019-Q2", {"action": "generate", "token": None}, 400)
 action(Q, {"action": "generate", "token": None, "metrics": ["treasury"]}, 400)
@@ -133,8 +139,13 @@ assert anon.get(PUBLIC + Q).data == original_html
 second = generate(Q2)
 assert second["report"]["metrics"]["revenue"] == 0
 assert second["report"]["metrics"]["operating_margin"] is None
-publish(Q2, second)
-annual = publish("2025", generate("2025"))
+annual_draft = generate("2025")
+single_second = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=1)
+with patch.object(investor_store, "datetime") as clock:
+    clock.now.side_effect = [single_second, single_second + timedelta(microseconds=500)]
+    publish(Q2, second)
+    annual = publish("2025", annual_draft)
+assert b"<h2 id=\"report-title\">2025 annual earnings report</h2>" in anon.get(PUBLIC).data
 assert annual["metrics"]["revenue"] == 45500
 assert annual["quarters"][0]["metrics"]["revenue"] == 33000
 assert annual["quarters"][3]["metrics"]["revenue"] is None
@@ -211,7 +222,15 @@ artifact_file.write_bytes(original)
 assert anon.get(PUBLIC + "2025").status_code == 200
 
 # Dated and undated pilot treasury share the same snapshot and sources.
+def financial_records():
+    with closing(A.db()) as con:
+        return [tuple(tuple(row) for row in con.execute(f"SELECT * FROM {table} ORDER BY rowid"))
+                for table in ("pireps", "system_flights", "wallet", "company_ledger")]
+
+
+before_read = financial_records()
 finance_pilot = pilot.get("/api/finance").json
+assert financial_records() == before_read
 cash = finance_pilot["cash"]
 assert cash == owner.get("/api/staff/ceo").json["cash"]
 assert cash == round(owner.get("/api/staff/finance/overview").json["treasury"]["current_legacy_treasury"])

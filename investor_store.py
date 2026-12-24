@@ -8,7 +8,7 @@ import re
 import tempfile
 from uuid import uuid4
 
-from earnings_reports import KEY, FINANCIAL, validated_projection
+from earnings_reports import FINANCIAL, KEY, PUBLICATION_TIME, validated_projection
 
 DIRECTORY = "investor_relations"
 TOKEN = re.compile(r"[a-f0-9]{32}")
@@ -26,7 +26,7 @@ class Conflict(Exception):
 
 
 def utc_now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 def directory_sync(directory):
@@ -110,7 +110,7 @@ class Store:
             if (not KEY.fullmatch(key) or not isinstance(record, dict) or set(record) != {"revision", "ref", "at", "summary"}
                     or type(record["revision"]) is not int or not 1 <= record["revision"] <= 9999
                     or (record["ref"] is not None and (not isinstance(record["ref"], str) or not TOKEN.fullmatch(record["ref"])))
-                    or not isinstance(record["at"], str) or len(record["at"]) != 25
+                    or not isinstance(record["at"], str) or not PUBLICATION_TIME.fullmatch(record["at"])
                     or not isinstance(record["summary"], dict) or not record["summary"].keys() <= set(FINANCIAL)
                     or any(type(value) not in (int, float) or not -1e16 <= value <= 1e16 for value in record["summary"].values())):
                 raise StoreError("Invalid public index entry.")
