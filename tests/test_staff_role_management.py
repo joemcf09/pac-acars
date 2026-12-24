@@ -213,6 +213,12 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert finance_routes <= staff_routes
     assert all(observer_access.classification(method, rule) is not None for method, rule in finance_routes)
     assert mode_routes <= staff_routes
+    demand_routes = {(method, "/api/staff/cargo-demand") for method in ("GET", "POST")}
+    assert demand_routes <= staff_routes
+    assert observer_access.observer_read_allowed("/api/staff/cargo-demand", "GET")
+    assert not observer_access.observer_read_allowed("/api/staff/cargo-demand", "POST")
+    assert all(company.capability_for(rule, method) is None for method, rule in demand_routes)
+    staff_routes -= demand_routes
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")

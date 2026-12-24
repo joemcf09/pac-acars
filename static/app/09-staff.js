@@ -284,7 +284,7 @@ function staffObserverControls() {
   if (staffObserverCanEdit(S.staffTab)) return;
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-programme-inspect], [data-programme-close]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
-    const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
+    const keep = el.matches(inspect) || el.closest("#cargoDemandCompare, #hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
       el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort]");
     if (!keep && !el.disabled) {
       el.disabled = true;
@@ -581,6 +581,95 @@ async function staffCargoStock() {
     try { const r = await api("/api/staff/cargo-stock/restock", { method: "POST" }); toast(`Restocked: ${r.created} new order${r.created === 1 ? "" : "s"}${r.withdrawn ? `, ${r.withdrawn} expired` : ""}.`); staffCargoStock(); }
     catch (err) { toast(err.message); }
   };
+  body.insertAdjacentHTML("beforeend", `
+    <details id="cargoDemand" class="card" style="padding:14px;margin-top:14px">
+      <summary>Demand Explorer</summary>
+      <div id="cargoDemandBody"></div>
+    </details>`);
+  const demand = $("#cargoDemand");
+  demand.ontoggle = () => {
+    if (demand.open && !demand.dataset.loaded) staffCargoDemand(demand);
+  };
+}
+async function staffCargoDemand(details) {
+  const host = details.querySelector("#cargoDemandBody");
+  const url = "/api/staff/cargo-demand";
+  details.dataset.loaded = "true";
+  host.textContent = "Loading regional participation…";
+  try {
+    const profile = await api(url);
+    if (!host.isConnected) return;
+    const regions = Object.entries(profile.regions);
+    const fields = regions.map(([key, name]) => profile.can_edit
+      ? `<label>${esc(name)}<br><input required name="${key}" type="number" min="0" max="100" step="any" value="${profile.participation[key]}" style="width:80px"></label>`
+      : `<span>${esc(name)} <b>${profile.participation[key]}%</b></span>`).join("");
+    host.innerHTML = `<p class="muted">Participation is relative and does not need to total 100%. A zero excludes modeled demand involving that region. These settings affect forecasts only.</p>
+      <form id="cargoDemandProfile" class="row" style="gap:12px;align-items:flex-end">
+        ${fields}
+        ${profile.can_edit ? '<button type="submit" class="btn small">Save participation</button> <button type="button" class="btn ghost small" id="cargoDemandReset">Reset to neutral</button>' : ""}
+      </form>
+      <p id="cargoDemandSaved" class="muted" role="status">${profile.invalid_profile ? "Saved participation is invalid. The explorer is using neutral defaults." : ""}</p>
+      <form id="cargoDemandCompare" class="row" style="gap:12px;align-items:flex-end">
+        <label>Origin ICAO<br><input name="origin" required maxlength="4" pattern="[A-Za-z0-9]{4}" size="6" value="VHHH"></label>
+        <label>Destination ICAO<br><input name="destination" required maxlength="4" pattern="[A-Za-z0-9]{4}" size="6" value="KCVG"></label>
+        <label>Scenario date (UTC)<br><input name="date" type="date" required value="${new Date().toISOString().slice(0, 10)}"></label>
+        <button type="submit" class="btn small">Compare directions</button>
+      </form>
+      <div id="cargoDemandResult" aria-live="polite"></div>`;
+    const result = host.querySelector("#cargoDemandResult");
+    const form = host.querySelector("#cargoDemandProfile");
+    const compare = host.querySelector("#cargoDemandCompare");
+    const compareButton = compare.querySelector("button");
+    if (profile.can_edit) {
+      const buttons = [...form.querySelectorAll("button"), compareButton];
+      const save = async body => {
+        buttons.forEach(button => { button.disabled = true; });
+        const status = host.querySelector("#cargoDemandSaved");
+        try {
+          const saved = await api(url, {method: "POST", body});
+          for (const [key, value] of Object.entries(saved.participation)) form.elements[key].value = value;
+          status.textContent = body.reset ? "Reset to neutral participation." : "Participation saved.";
+          result.textContent = "";
+        } catch (error) { status.textContent = error.message; }
+        finally { buttons.forEach(button => { button.disabled = false; }); }
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        save({participation: Object.fromEntries(regions.map(([key]) => [key, form.elements[key].valueAsNumber]))});
+      };
+      host.querySelector("#cargoDemandReset").onclick = () => save({reset: true});
+    }
+    compare.onsubmit = async event => {
+      event.preventDefault();
+      const query = new URLSearchParams(new FormData(compare));
+      result.textContent = "Calculating relative demand…";
+      const buttons = [...form.querySelectorAll("button"), compareButton];
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        const data = await api(`${url}?${query}`);
+        const airport = value => `${esc(value.icao)} ${value.weight.toFixed(2)}${value.fallback ? " (fallback)" : ""}`;
+        const sourceIds = new Set(data.lanes.flatMap(lane =>
+          [...lane.origin.sources, ...lane.destination.sources, lane.trade_source].filter(Boolean)));
+        result.innerHTML = `<p class="muted">Relative market weights · ${esc(data.date)} UTC · Reference ${esc(data.reference_version)}</p>
+          <div class="aar-wrap"><table class="aar-table">
+            <thead><tr><th>Market and airport weights</th><th>Trade</th><th>Participation</th><th>Season</th><th>Relative weight</th><th>Cargo context</th></tr></thead>
+            <tbody>${data.lanes.map(lane => `<tr>
+              <td>${airport(lane.origin)} → ${airport(lane.destination)}</td>
+              <td>×${lane.trade_factor.toFixed(2)}${lane.trade_fallback ? ` (${esc(lane.trade_fallback.replaceAll("_", " "))})` : ""}</td>
+              <td>×${lane.participation.toFixed(3)}</td>
+              <td>×${lane.seasonal_factor.toFixed(2)}</td>
+              <td><b>${lane.weight.toPrecision(3)}</b></td>
+              <td>${esc(lane.cargo || "No listed route")}${lane.seasonal_cargo.length ? ` · ${lane.seasonal_cargo.map(esc).join(", ")}` : ""}</td>
+            </tr>`).join("")}</tbody>
+          </table></div>
+          ${sourceIds.size ? `<p class="muted">${[...sourceIds].map(key => `<a href="${esc(data.sources[key].url)}" target="_blank" rel="noopener">${esc(key)} · ${esc(data.sources[key].period)}</a>`).join(" · ")}</p>` : ""}`;
+      } catch (error) { result.textContent = error.message; }
+      finally { buttons.forEach(button => { button.disabled = false; }); }
+    };
+  } catch (e) {
+    host.textContent = e.message;
+    delete details.dataset.loaded;
+  }
 }
 async function staffActivity() {
   const body = $("#staffBody");

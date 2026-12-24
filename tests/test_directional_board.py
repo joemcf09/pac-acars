@@ -31,7 +31,9 @@ def exercise(app, url, day):
                                                       "cargo_orders_enabled": False}).ok
         page = ctx.new_page()
         page.set_default_timeout(12000)
-        page.goto("/#staff")
+        with page.expect_response(lambda response: response.url.endswith("/api/bootstrap"), timeout=60000) as startup:
+            page.goto("/#staff")
+        assert startup.value.ok, startup.value.text()
         page.locator("#consentOk").click()
         page.get_by_role("tab", name="Settings", exact=True).click()
         toggle = page.get_by_role("checkbox", name="Directional cargo demand", exact=False)
@@ -122,7 +124,10 @@ if __name__ == "__main__":
         shutil.copy(ROOT / "data" / "runways.json", data)
         import app
         import cargo_demand
+        import relief
 
+        # The scheduled demand scenario uses local fixtures.
+        relief.fetch_gdacs = lambda *_: []
         day = ["2026-12-09"]
         server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
         thread = Thread(target=server.serve_forever, daemon=True)

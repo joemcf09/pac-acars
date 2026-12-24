@@ -1,0 +1,34 @@
+{
+  "version": "dc-02.1",
+  "sources": {
+    "aci-2025": {"period": "CY 2025", "measure": "Freight and mail, metric tonnes. Anchorage includes transit.", "url": "https://aci.aero/2026/07/15/worlds-busiest-airports-atlanta-holds-asia-climbs-strong-demand-while-asia-pacific-growth-reshape-the-rankings/"},
+    "faa-2025": {"period": "CY 2025", "measure": "Qualifying all-cargo aircraft landed weight, pounds.", "url": "https://www.faa.gov/airports/planning_capacity/passenger_allcargo_stats/passenger/arp-CY2025-all-cargo-airports.pdf"},
+    "mia-2025": {"period": "CY 2025", "measure": "Freight and mail by arrival and departure, US short tons.", "url": "https://www.miami-airport.com/library/pdfdoc/Traffic%20Reports/Year-End%202025%20Traffic%20Report.pdf"},
+    "eu-2025": {"period": "CY 2025", "measure": "Airport freight and mail loaded and unloaded, metric tonnes. Cargo-only flights are counted separately.", "url": "https://ec.europa.eu/eurostat/statistics-explained/index.php?title=Air_freight_transport_statistics"},
+    "hi-2025": {"period": "CY 2025", "measure": "Enplaned and deplaned freight and mail, US short tons, excluding transit.", "url": "https://hidot.hawaii.gov/airports/files/2026/02/DOT-Air-Statistics-CY-2021-through-Dec-2025.pdf"},
+    "ak-freight-2022": {"period": "2022 state freight plan", "measure": "Qualitative regional air freight and resupply role.", "url": "https://dot.alaska.gov/alaskamoves2050/docs/25697_Alaska_Strategic_Freight_Plan_REDUCED_122222.pdf#page=42"},
+    "pac-catalog": {"period": "Legacy catalogue at 9377c56", "measure": "Listed route descriptions and airport roles in PAC, simulation evidence.", "url": "https://github.com/joemcf09/pac-acars/blob/9377c561f085569399db8166d490bf2ce4538998/data/routes.json"},
+    "wacf-2024": {"period": "2023 historical comparisons", "measure": "Aggregate directional air freight tonnes, broad trade regions.", "url": "https://www.boeing.com/content/dam/boeing/boeingdotcom/market/assets/downloads/Boeing-WACF-2024.pdf"}
+  },
+  "airports": {
+    "EDDF": {"iata": "FRA", "weight": 0.85, "role": "Industrial and mixed freight gateway", "sources": ["eu-2025"]},
+    "EDDP": {"iata": "LEJ", "weight": 0.55, "role": "Integrator hub with some external market potential", "sources": ["eu-2025"]},
+    "KCVG": {"iata": "CVG", "weight": 0.65, "role": "Integrator and PAC network hub", "sources": ["faa-2025", "pac-catalog"]},
+    "KMEM": {"iata": "MEM", "weight": 0.50, "role": "Integrator hub with substantial captive traffic", "sources": ["aci-2025", "faa-2025"]},
+    "KMIA": {"iata": "MIA", "weight": 0.90, "role": "Americas freight and perishables gateway", "sources": ["aci-2025", "mia-2025"]},
+    "KSDF": {"iata": "SDF", "weight": 0.50, "role": "Integrator hub with substantial captive traffic", "sources": ["aci-2025", "faa-2025"]},
+    "LIMC": {"iata": "MXP", "weight": 0.65, "role": "European industrial gateway and PAC hub", "sources": ["eu-2025", "pac-catalog"]},
+    "PABE": {"iata": "BET", "weight": 0.12, "role": "Remote regional resupply hub", "sources": ["ak-freight-2022", "pac-catalog"]},
+    "PANC": {"iata": "ANC", "weight": 0.55, "role": "Transit gateway and Alaska distribution hub", "sources": ["aci-2025", "faa-2025", "pac-catalog"]},
+    "PHNL": {"iata": "HNL", "weight": 0.55, "role": "Island freight distribution gateway", "sources": ["hi-2025"]},
+    "PHMK": {"iata": "MKK", "weight": 0.10, "role": "Thin island freight service", "sources": ["hi-2025"]},
+    "VHHH": {"iata": "HKG", "weight": 1.00, "role": "Global cargo gateway", "sources": ["aci-2025"]},
+    "ZSPD": {"iata": "PVG", "weight": 0.95, "role": "Global manufacturing and export gateway", "sources": ["aci-2025"]}
+  },
+  "trade_overrides": {
+    "AS-NA": {"factor": 1.20, "source": "wacf-2024"},
+    "NA-AS": {"factor": 0.60, "source": "wacf-2024"},
+    "AS-EU": {"factor": 1.05, "source": "wacf-2024"},
+    "EU-AS": {"factor": 0.95, "source": "wacf-2024"}
+  }
+}
