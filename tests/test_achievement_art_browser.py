@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 import app as A
 import auth
+import shop_art
 import weather
 
 weather.metars = lambda *_args, **_kwargs: {}
@@ -193,15 +194,26 @@ try:
         pilot_home = tab(pilot, "home")
         color(pilot_home.locator(".home-op").filter(has_text=LEGACY).locator("img"), RED)
         assert pilot.request.get(draft_url).status == 403
+
+        with Image.open(BytesIO(session.request.get(ORIGINAL).body())) as image:
+            pixel = image.convert("RGB").getpixel((image.width // 2, image.height // 2))
+        # An upload may still have a saved reference when its display derivative is unavailable.
+        asset = session.request.get(path).json()["revision"]
+        derivative = A.DATA / shop_art.DIRECTORY / shop_art.filename(asset, "medium")
+        derivative.rename(derivative.with_suffix(".missing"))
+        pilot_home.evaluate("window.dispatchEvent(new Event('focus'))")
+        color(pilot_home.locator(".home-op").filter(has_text=LEGACY).locator("img"), pixel)
+        legacy_button.click()
+        editor = page.get_by_role("dialog", name="artwork")
+        expect(editor.locator("[data-current-art-source]")).to_have_text("Existing artwork")
+        color(editor.get_by_role("img", name="Current artwork"), pixel)
+        editor.get_by_role("button", name="Close", exact=True).click()
+
         restore(legacy_button)
         original = session.request.get(legacy_url, max_redirects=0)
         assert original.status == 302 and original.headers["location"] == ORIGINAL
-        with Image.open(BytesIO(session.request.get(ORIGINAL).body())) as image:
-            pixel = image.convert("RGB").getpixel((image.width // 2, image.height // 2))
         for image in (legacy.locator(".cargo-card-top img"), home_art, stats_art, earned_art):
             color(image, pixel)
-        pilot_home.evaluate("window.dispatchEvent(new Event('focus'))")
-        color(pilot_home.locator(".home-op").filter(has_text=LEGACY).locator("img"), pixel)
 
         open_staff_page(page, "relief")
         button = page.get_by_role("button", name="Relief pilot badge artwork")
