@@ -252,8 +252,9 @@ def exercise(app, url, sent, poll_count):
         dispatch_mobile.close()
 
         desk.evaluate("show('staff')")
-        expect(desk.locator("#view-home")).to_be_visible()
-        expect(desk.locator("#hccCenter")).to_have_count(0)
+        expect(desk.locator("#staffBody #hccCenter")).to_be_visible()
+        expect(desk.locator("#staffNav [data-st=site], #staffNav [data-st=features]")).to_have_count(0)
+        expect(desk.locator("#view-hoppie #hccCenter")).to_have_count(0)
         menu.click()
         expect(desk.locator("#hccCenter")).to_have_count(1)
         desk.get_by_label("Auto-refresh").check()
