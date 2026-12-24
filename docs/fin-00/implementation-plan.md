@@ -39,3 +39,7 @@ Add Staff → Finance with lazy independently authorized reporting areas: Execut
 - Exact unfiltered treasury parity, explain known legacy monthly difference and profit residual; no changed company or pilot balances. Company subtotals reconcile; filtered cohorts do not fabricate allocated cash.
 - New reports read only, authorized, lazy and bounded; no performance regression when not accessed, no operational dependency. No persistent report state or new indexes unless specifically justified, approved and verified.
 - One PR is feasible because read-only and independently gated. If true financial accounting or upstream integrity fixes are requested, split those as separate approved program work; never include changes to authoritative transactions under Finance silently.
+
+## FIN-01A visual refinement
+
+FIN-01A remains within existing draft PR #209. The implementation changes the Finance presentation, adds no reporting endpoints or database work, and retains the FIN-01 period, authorization, export and calculation contracts. The [operator guide](operator-guide.md) and [before and after verification](ui-verification.md) describe the report navigation, exact value presentation, chart treatment, layout tests and remaining staging acceptance.

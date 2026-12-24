@@ -1,6 +1,6 @@
 # Staff Finance Center operator guide
 
-Open **Staff → Company → Finance**. If your role has only Finance access, open **Staff → Finance**. The Center opens the first report you can see. A role with Executive Overview access opens the current UTC fiscal quarter. Tabs load when selected. **Apply / refresh** submits the period and filters. The Center does not poll.
+Open **Staff → Company → Finance**. If your role has only Finance access, open **Staff → Finance**. The Center opens the first report you can see. A role with Executive Overview access opens the current UTC fiscal quarter. Tabs load when selected. **Apply / refresh** submits the period and filters. Open **Report filters** for the report's additional controls. The secondary **Export CSV** action is in the toolbar when your role can export the displayed selection. The Center does not poll.
 
 ## Reporting periods
 
@@ -8,7 +8,7 @@ PAC uses calendar quarters starting 1 January, 1 April, 1 July and 1 October at 
 
 Prior-year and previous-quarter comparisons normally use the same elapsed time for the current quarter, capped at the prior quarter's end. Completed periods use the full comparison period. Outside the quarter selection, the **Previous period** option uses an adjacent interval of equal elapsed length. A full-period comparison is available. Percentage growth requires a positive comparison value and a current value at or above zero. Margin changes are percentage points.
 
-Historical reports reflect currently retained records. A later PIREP review, deleted report, backdated adjustment or starting capital change can alter an earlier quarter. A blank amount indicates unavailable or uncovered data. Review the coverage section before comparing sparse periods.
+Historical reports reflect currently retained records. A later PIREP review, deleted report, backdated adjustment or starting capital change can alter an earlier quarter. N/A indicates unavailable or uncovered data. A recorded zero is displayed as zero. Compact amounts on cards show their full value on hover or through their accessible text. Review the coverage section before comparing sparse periods.
 
 ## Reports and reconciliation
 
@@ -45,3 +45,9 @@ Reports use one read-only SQLite snapshot per request. Finance does not write a 
 3. Give a test Finance Manager Overview and Costs. Check authorized tabs and direct routes, then add an export or ledger grant and revoke it again. Confirm the user still lacks account, backup, ACARS publication, PIREP and ACMI award authority.
 4. Run a scenario and confirm historical balances, bookings and statements remain intact. Exercise routine booking, tracking and filing while another authorized session opens reports, checking the host's actual operational write latency. Repeat with optional operational features disabled if staging supports those modes.
 5. Record any missing coverage and the accepted reporting basis in the private acceptance record. Production deployment follows the existing operator workflow after review and merge.
+
+## FIN-01A presentation acceptance
+
+Check the report strip, toolbar, and current/closed comparison labels in both PAC themes. At mobile width, swipe the report strip and scroll inside wide tables. The first column stays in view in the main fleet, route and ledger tables. Use a sort heading in Fleet or Network to apply the existing server order. Other sortable detail tables sort only the rows already on screen. Use Inspect for secondary fields and comparable aircraft or route results. The Ledger keeps its server-defined date order and full-result totals.
+
+Review a positive and a negative result, a valid zero, an unavailable period, and an incomplete quarter. Check exact amounts in the table, accessible card value or CSV alongside the compact card. Confirm that opening Overview or Trends makes one report request, changing an unapplied filter makes none, and opening a statement breakdown or optional trend requests only that section. On the test site, scroll to the last report control and check that it clears the fixed safety notice. The [visual evidence](ui-verification.md) records the isolated browser walkthrough.
