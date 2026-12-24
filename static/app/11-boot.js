@@ -31,12 +31,13 @@ function gcnm(a, b) {
   if (pm) S.pilotOpen = pm[1].toUpperCase();
   const careerRoute = /^career\/(overview|qualifications|wallet|activities|awards)$/.test(location.hash.slice(1));
   if (careerRoute) S.careerSection = location.hash.slice(1).split('/')[1];
-  const v = pm ? "pilots" : careerRoute ? "career" : location.hash.slice(1);
+  const staffRoute = staffPageRoute(location.hash.slice(1)) ? location.hash.slice(1) : null;
+  const v = pm ? "pilots" : careerRoute ? "career" : staffRoute ? "staff" : location.hash.slice(1);
   initialCoreNavigation = true;
   try {
   if (!S.me && VIEWS.includes(v) && !PUBLIC_VIEWS.includes(v)) {  // a bookmark to a members' page: sign in, then go there
-    show("home"); openSignIn(null, v);
-  } else show(VIEWS.includes(v) && (S.me || PUBLIC_VIEWS.includes(v)) ? v : (S.me ? "dashboard" : "home"));
+    show("home"); openSignIn(null, staffRoute || v);
+  } else show(VIEWS.includes(v) && (S.me || PUBLIC_VIEWS.includes(v)) ? staffRoute || v : (S.me ? "dashboard" : "home"));
   } finally { initialCoreNavigation = false; }
 })();
 
@@ -79,8 +80,9 @@ function applyAuth() {
   staffLink.textContent = staff || observer || finance ? "Staff" : "ACMI Contracts";
   compactMgmt();
   if (me && !staff && !observer && hasRoleGrant("company.acmi.view")) {
-    staffAcmiAvailable().then(available => {
+    checkStaffAcmiAvailability().then(available => {
       if (S.me !== me || !available) return;
+      S.staffAcmiAvailable = available;
       staffLink.classList.remove("auth-hidden");
       compactMgmt();
       fitNav();
@@ -93,7 +95,8 @@ function applyAuth() {
 async function refreshStaffAuthorization() {
   const previous = S.authPilot;
   if (!previous) return;
-  const view = location.hash.slice(1);
+  const route = location.hash.slice(1);
+  const view = staffPageRoute(route) ? "staff" : route;
   try {
     const {pilot} = await api("/api/auth/me");
     if (S.authPilot !== previous) return;
@@ -105,14 +108,14 @@ async function refreshStaffAuthorization() {
       old?.staff_ceo !== pilot.staff_ceo ||
       (old?.staff_grants || []).join() !== (pilot.staff_grants || []).join();
     if (changed && ["staff", "creative", "fleetmgr", "commercial", "operations", "liverylib", "academy", "hoppie", "downloads"].includes(view) &&
-        location.hash === "#" + view) {
+        location.hash === "#" + route) {
       S.staff = null;
       if ($("#staffRoleDialog")?.open) $("#staffRoleDialog").close();
       if (view === "hoppie" && pilot && !hasCap("hoppie_comms")) {
         show("dashboard");
         toast("Your Communications Center access has ended.");
       } else {
-        show(view);
+        show(route);
       }
     }
   } catch (e) { console.warn("Authorization refresh failed", e); }

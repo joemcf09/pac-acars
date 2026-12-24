@@ -288,11 +288,8 @@ async function offerDatedContinuation(report, target) {
   } catch (_) { /* Normal discovery remains available. */ }
 }
 
-async function renderScheduledMode() {
-  const container = $("#zoneBox");
-  if (!container) return;
-  const root = document.createElement("section");
-  container.previousElementSibling.previousElementSibling.before(root);
+async function renderScheduledMode(root) {
+  if (!root) return;
   const names = {legacy:"Legacy routes", soc:"Dated SOC timetable"};
   const endpoint = "/api/staff/scheduled-mode";
   function render(data) {

@@ -61,7 +61,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv
-/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
+/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority /api/staff/features
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
@@ -164,6 +164,7 @@ def sanitize_response(response):
 # Frozen inventory of all Staff write routes. Keep it in sync with the actual
 # route map; the regression test fails when a new route is unclassified.
 MUTATIONS = frozenset({
+    ('POST', '/api/staff/features'),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
     ('POST', '/api/staff/acmi/contracts/<key>/award'),
@@ -291,6 +292,7 @@ MUTATIONS = frozenset({
 # POST requests that communicate externally or invoke integration work are
 # distinguished from ordinary administrative writes. None is observer-safe.
 EXTERNAL_MUTATIONS = frozenset({
+    ('POST', '/api/staff/features'),
     ("POST", "/api/staff/bridge/sync"),
     ("POST", "/api/staff/discord/test"),
     ("POST", "/api/staff/engagement/nudge"),

@@ -327,8 +327,13 @@ def save_json(path, obj):
             staged.unlink(missing_ok=True)
 
 
-def settings():
-    return {**DEFAULT_SETTINGS, **load_json(SETTINGS_PATH, {})}
+def settings(*, strict=False):
+    saved = load_json(SETTINGS_PATH, None if strict else {})
+    if strict and saved is None and not SETTINGS_PATH.exists():
+        saved = {}
+    if strict and not isinstance(saved, dict):
+        raise OSError("The saved PAC settings are not a JSON object.")
+    return {**DEFAULT_SETTINGS, **saved}
 
 
 DEFAULT_WORDMARK = "/static/pac-wordmark-white.png"
@@ -2609,6 +2614,7 @@ def save_settings():
     """A pilot's own settings go on their pilot record. The airline's settings (rules, economics, the founder's
     pilot ID…) are for staff only."""
     import auth
+    import staff_features
     b = request.json or {}
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
@@ -2684,10 +2690,12 @@ def save_settings():
         # but a Staff save cannot publish between its checks and commit.
         if airline:
             s = settings()
+            previous = s.copy()
             for k in airline:
                 if k in ("si_va_key", "discord_bot_token") and not str(b[k] or "").strip():
                     continue                      # a blank key box means "keep the saved key"
                 s[k] = str(b[k]).strip() if k in ("si_va_key", "si_coupon", "si_dispatcher_freq", "discord_bot_token", "discord_guild") else b[k]
+            staff_features.audit_change(con, auth.current_id(), previous, s, set(airline), "Existing PAC settings workflow")
             save_json(SETTINGS_PATH, s)
             if PROFILE_PATH.exists() and "pilot_id" in airline:
                 p = load_json(PROFILE_PATH, {})
@@ -7690,6 +7698,9 @@ staff_hoppie.register(app, db, DATA, _hoppie_booking_index, _hoppie_callsign,
                       _communications_tracking, uplink_important)
 occ_flight_context.register(app, globals())
 fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
+import staff_features
+staff_features.register(app, db, lambda: settings(strict=True),
+                        lambda s: save_json(SETTINGS_PATH, s), DEFAULT_SETTINGS)
 
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)

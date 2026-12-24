@@ -56,11 +56,14 @@ function currentView(view) {
   return () => visit === viewVisit && root && !root.hidden;
 }
 function show(view) {
+  const staffPage = staffPageRoute(view);
+  const route = view;
+  if (staffPage) view = "staff";
   if (view === "reports" && location.hash !== "#reports") captureReportContext();
   if (/^career\/(overview|qualifications|wallet|activities|awards)$/.test(view)) {
     S.careerSection = view.split('/')[1]; view = 'career';
   }
-  if (view === "staff" && S.me && !(S.me.staff || S.me.staff_observer || financeSections().length || hasRoleGrant("company.acmi.view"))) view = "home";
+  if (view === "staff" && S.me && !hasStaffManagement() && !hasRoleGrant("company.acmi.view")) view = "home";
   if (view === "liverylib" && S.me && !hasCap("liveries")) view = "home";   // scoped section: full admin or the Livery Manager only
   if (view === "creative" && S.me && !hasCap("creative")) view = "home";   // scoped section: full admin or the Creative / Media Director only
   if (view === "commercial" && S.me && !hasCap("commercial")) view = "home";   // scoped section: full admin or the Commercial Director only
@@ -69,7 +72,7 @@ function show(view) {
   if (view === "academy" && S.me && !hasCap("academy")) view = "home";
   if (view === "hoppie" && S.me && !hasCap("hoppie_comms")) view = "home";
   if (!S.me && !PUBLIC_VIEWS.includes(view)) {  // a members' page: sign in first, then go there
-    openSignIn(null, view);
+    openSignIn(null, staffPage ? route : view);
     if (!document.querySelector(".view:not([hidden])")) view = "home"; else return;
   }
   document.querySelectorAll("nav button[data-view]").forEach(b => b.setAttribute("aria-current", b.dataset.view === view));
@@ -130,7 +133,8 @@ function show(view) {
   if (view === "staff") {
     // The overview rebuilds the tab. Don't leave the previous visit's form editable while it loads.
     $("#staffRoot").innerHTML = '<p class="muted" role="status" id="staffOverviewLoading">Loading staff overview…</p>';
-    loadStaff();
+    S.staff = null;
+    loadStaff(staffPage, true);
   }
   if (view === "hoppie") staffHoppieCenter($("#hoppieRoot"));
   if (view === "liverylib") loadLiveryLib();
@@ -139,6 +143,16 @@ function show(view) {
   if (view === "fleetmgr") loadFleetMgr();
   if (view === "operations") loadOps();
   if (view === "academy") loadAcademyDesk();
+  if (["academy", "commercial", "creative", "fleetmgr", "operations", "liverylib", "hoppie"].includes(view)) {
+    const section = document.getElementById("view-" + view);
+    if (!section.querySelector(".staff-return-link")) {
+      const link = document.createElement("a");
+      link.className = "staff-return-link";
+      link.href = "#staff";
+      link.textContent = "Staff workspace";
+      section.prepend(link);
+    }
+  }
   if (view === "messages") loadMessages();
   if (view === "reports") loadProblemReports();
   if (view === "updates") loadWhatsNew();
@@ -146,7 +160,12 @@ function show(view) {
   if (view === "groupflight") loadGroupFlight();
   scrollTo({ top: 0 });
   if (view === "missions") { const current = currentView("missions"); renderPilotStrip(); renderMissions(); refreshCore().then(() => { if (current()) renderMissions(); }); }
-  location.hash = view === "career" ? "career/" + (S.careerSection || "overview") : view === "pilots" && S.pilotOpen ? "pilots/" + S.pilotOpen : view;
+  if (view === "staff") {
+    const destination = "#" + (staffPage ? route : "staff");
+    if (location.hash !== destination) history.pushState(null, "", destination);
+  } else {
+    location.hash = view === "career" ? "career/" + (S.careerSection || "overview") : view === "pilots" && S.pilotOpen ? "pilots/" + S.pilotOpen : view;
+  }
   usageView(view);
 }
 document.querySelectorAll("nav button[data-view]").forEach(b => b.onclick = () => show(b.dataset.view));
@@ -206,6 +225,12 @@ addEventListener("hashchange", () => {
     return;
   }
   const cur = $(".view:not([hidden])")?.id.slice("view-".length);
+  const staffPage = staffPageRoute(v);
+  if (cur === "staff" && (staffPage || v === "staff")) {
+    switchStaffTab(staffPage || staffPreference("page"));
+    return;
+  }
+  if (staffPage) { show(v); return; }
   if (v && v !== cur && document.getElementById("view-" + v)) show(v);
 });
 

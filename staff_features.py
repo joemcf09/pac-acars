@@ -1,0 +1,176 @@
+"""Allowlisted operational controls backed by PAC's existing settings and audit."""
+from contextlib import closing
+from dataclasses import dataclass
+import json
+import re
+import sqlite3
+from typing import Callable
+
+from flask import jsonify, request, session
+
+import acmi
+import auth
+import cargo_demand
+import cargo_orders
+import staff_roles
+import volume
+
+
+@dataclass(frozen=True)
+class Feature:
+    id: str
+    label: str
+    group: str
+    impact: str
+    resolve: Callable[[dict], bool]
+    mode: str = "direct"
+    page: str = ""
+    requires: tuple = ()
+
+
+FEATURES = (
+    Feature("auto_ferry_enabled", "Automated aircraft repositioning", "Flight Operations",
+            "Controls new automatic ferry quotes and purchases. Completed ferry records are preserved.",
+            lambda s: bool(s.get("auto_ferry_enabled")), page="autoferry"),
+    Feature("cargo_orders_enabled", "Customer cargo orders", "Cargo & Commercial",
+            "Controls automated customer-order stocking. Existing inventory and reservations keep their lifecycle.",
+            lambda s: cargo_orders.policy(s)["enabled"], page="cargostock"),
+    Feature("cargo_intermediate_rollover_enabled", "Onward cargo rollover", "Cargo & Commercial",
+            "Controls competing-carrier transfers after a verified onward arrival.",
+            lambda s: s.get("cargo_intermediate_rollover_enabled") is True, page="cargostock"),
+    Feature("volumetric_loading", "Volumetric loading", "Cargo & Commercial",
+            "Applies cargo density and hold-volume limits to applicable new loads.", volume.enabled),
+    Feature("directional_cargo_demand", "Directional cargo demand", "Cargo & Commercial",
+            "Varies eligible new loads by direction and day. Requires volumetric loading.",
+            cargo_demand.enabled, requires=("volumetric_loading",)),
+    Feature("acmi_enabled", "ACMI contract administration", "Cargo & Commercial",
+            "Availability follows the existing private ACMI configuration.", acmi.enabled,
+            mode="server", page="acmi"),
+    Feature("shop_enabled", "PAC Shop purchases", "Finance",
+            "Controls new purchases. Staff can manage the catalogue and pilots retain previous purchases.",
+            lambda s: bool(s.get("shop_enabled")), page="shopadmin"),
+)
+
+BY_ID = {f.id: f for f in FEATURES}
+DIRECT = {f.id: f for f in FEATURES if f.mode == "direct"}
+AUDIT_ACTION = "staff_feature_setting"
+
+
+def validate_registry():
+    ordered = set()
+    for feature in FEATURES:
+        if not re.fullmatch(r"[a-z][a-z0-9_]+", feature.id) or feature.id in ordered:
+            raise ValueError(f"Invalid or duplicate feature ID: {feature.id}")
+        if not set(feature.requires) <= ordered:
+            raise ValueError(f"Dependencies for {feature.id} must be registered first")
+        ordered.add(feature.id)
+
+
+validate_registry()
+
+
+def audit_change(con, actor, before, after, keys, reason):
+    for key in DIRECT.keys() & keys:
+        feature = DIRECT[key]
+        if type(before[key]) is type(after[key]) and before[key] == after[key]:
+            continue
+        staff_roles.audit(con, actor, AUDIT_ACTION, key,
+                          {"configured": boolean(before[key]), "effective": feature.resolve(before)},
+                          {"configured": boolean(after[key]), "effective": feature.resolve(after), "reason": reason,
+                           "result": "applied"})
+
+
+def boolean(value):
+    return value if type(value) is bool else None
+
+
+def register(app, db, settings, save, defaults):
+    def revisions(con):
+        return {r["role_id"]: r["revision"] for r in con.execute(
+            "SELECT role_id, MAX(audit_id) AS revision FROM staff_role_audit WHERE action=? GROUP BY role_id",
+            (AUDIT_ACTION,))}
+
+    def revision(feature, config, versions):
+        ids = (feature.id, *feature.requires)
+        return json.dumps([(key, boolean(config[key]), versions.get(key, 0)) for key in ids],
+                          separators=(",", ":"))
+
+    def feature_state(feature, config, versions):
+        configured = boolean(config[feature.id])
+        return {"id": feature.id, "label": feature.label, "group": feature.group,
+                "impact": feature.impact, "page": feature.page, "mode": feature.mode,
+                "requires": list(feature.requires), "restart": False,
+                "configured": configured, "effective": feature.resolve(config) if configured is not None else None,
+                "default": defaults[feature.id], "revision": revision(feature, config, versions)}
+
+    @app.route("/api/staff/features", methods=["GET", "POST"])
+    def staff_feature_management():
+        scope = session.get("hoppie_csrf_scope")
+        if not session.get("pid") or not scope or not auth.same_origin_browser_request(app):
+            return jsonify(error="Use a Site Administrator website session."), 403
+        changing = request.method == "POST"
+        if changing and request.headers.get("X-Staff-Feature-Confirmation") != scope:
+            return jsonify(error="Reload Feature Management and confirm the change."), 403
+
+        try:
+            with closing(db()) as con, con:
+                con.execute("BEGIN IMMEDIATE" if changing else "BEGIN")
+                pilot = auth.session_pilot(con)
+                if not pilot or not pilot["staff"]:
+                    return jsonify(error="Feature Management requires Site Administrator authority."), 403
+                config = settings()
+                versions = revisions(con)
+                if not changing:
+                    history = con.execute("""SELECT actor_pilot_id, role_id, before_state, after_state, timestamp
+                        FROM staff_role_audit WHERE action=? ORDER BY audit_id DESC LIMIT 25""", (AUDIT_ACTION,))
+                    return jsonify(features=[feature_state(f, config, versions) for f in FEATURES],
+                                   history=[{"actor": row["actor_pilot_id"], "id": row["role_id"],
+                                             "before": json.loads(row["before_state"]),
+                                             "after": json.loads(row["after_state"]), "timestamp": row["timestamp"]}
+                                            for row in history], confirmation=scope)
+
+                body = request.get_json(silent=True)
+                if (not isinstance(body, dict) or set(body) != {"id", "enabled", "revision", "reason", "confirmed"}
+                        or not isinstance(body["id"], str) or type(body["enabled"]) is not bool
+                        or not isinstance(body["revision"], str) or len(body["revision"]) > 1024
+                        or not isinstance(body["reason"], str) or len(body["reason"]) > 240
+                        or not body["reason"].strip() or body["confirmed"] is not True):
+                    return jsonify(error="Supply a feature, a current revision, confirmation and a reason."), 400
+                feature = DIRECT.get(body["id"])
+                if feature is None:
+                    return jsonify(error="This feature cannot be changed here."), 400
+                if body["revision"] != revision(feature, config, versions):
+                    return jsonify(error="The configuration changed. Reload and review the current state."), 409
+
+                updated = dict(config, **{feature.id: body["enabled"]})
+                if body["enabled"] and not all(BY_ID[key].resolve(updated) is True for key in feature.requires):
+                    return jsonify(error="Enable the required features before applying this change."), 409
+                if not body["enabled"] and any(feature.id in f.requires and f.resolve(config) is True
+                                               for f in FEATURES):
+                    return jsonify(error="Disable dependent features before applying this change."), 409
+                audit_change(con, pilot["id"], config, updated, {feature.id}, body["reason"].strip())
+                published = False
+                try:
+                    if updated[feature.id] is not config[feature.id]:
+                        save(updated)
+                        published = True
+                    persisted = settings()
+                    if (persisted[feature.id] is not body["enabled"]
+                            or feature.resolve(persisted) is not body["enabled"]):
+                        raise OSError("Feature settings could not be verified after saving")
+                    state = feature_state(feature, persisted, revisions(con))
+                    con.commit()
+                except (OSError, sqlite3.Error):
+                    if published and settings() == updated:
+                        save(config)
+                    raise
+                return jsonify(feature=state)
+        except (OSError, sqlite3.Error):
+            app.logger.exception("Unable to complete Staff feature change or read")
+            return jsonify(error="Feature settings could not be verified. Reload to see the current state."), 503
+
+    @app.after_request
+    def private_feature_response(response):
+        if request.endpoint == "staff_feature_management":
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
