@@ -25,12 +25,12 @@ from finance_periods import requested
 PERIOD_KEYS = {"period", "quarter", "year", "start", "end", "compare"}
 GROUPS = {"fleet": {"asset", "type", "ownership"}, "network": {"route", "service", "activity"}}
 FILTERS = {
-    "fleet": {"asset", "type", "ownership", "source"}, "network": {"origin", "destination", "service", "category", "source"},
+    "fleet": {"asset", "type", "ownership", "source"}, "network": {"origin", "destination", "service", "category", "source", "activity"},
     "commercial": {"customer", "contract"}, "costs": {"source"}, "ledger": {"source", "kind", "class", "memo"},
 }
 EXTRA = {
     "statements": {"detail"},
-    "fleet": {"group", "sort", "direction"}, "network": {"group", "sort", "direction"},
+    "fleet": {"group", "sort", "direction", "drill"}, "network": {"group", "sort", "direction", "drill"},
     "ledger": {"cursor", "limit"}, "trends": {"cost_trend", "cargo_trend", "trend_offset"},
 }
 LEDGER_SOURCES = {"human", "system", "wallet", "company"}
@@ -111,7 +111,7 @@ META_FIELDS = {
 def parse_args(report, exporting=False):
     allowed = PERIOD_KEYS | FILTERS.get(report, set()) | EXTRA.get(report, set())
     if exporting:
-        allowed = (allowed | {"report"}) - {"limit", "cursor"}
+        allowed = (allowed | {"report"}) - {"limit", "cursor", "drill"}
     if set(request.args) - allowed or any(len(request.args.getlist(k)) != 1 for k in request.args):
         raise ValueError("Unknown or repeated report filter.")
     if any(len(value) > (200 if key == "cursor" else 80) for key, value in request.args.items()):
@@ -256,7 +256,18 @@ def report_data(con, objects, report, period, prior, settings, now, filters, *, 
             data.pop("wallet")
         return data
     if report in GROUPS:
-        data = reporting.grouped(con, period, filters, **order_for(report), limit=limit, cargo=report == "network")
+        order = order_for(report)
+        drill = request.args.get("drill")
+        if drill is not None:
+            exact = {"route": {"origin", "destination"}, "asset": {"asset"}, "type": {"type"},
+                     "ownership": {"ownership"}, "service": {"service"}, "activity": {"activity"}}
+            if drill != "1" or not exact[order["group"]] <= filters.keys():
+                raise ValueError("Choose a single recorded aircraft, route, service or activity.")
+            group_args = dict(order, limit=1, cargo=report == "network")
+            current = reporting.grouped(con, period, filters, **group_args)
+            previous = reporting.grouped(con, prior, filters, **group_args)["rows"] if prior else []
+            return {**current, "drill_comparison": previous}
+        data = reporting.grouped(con, period, filters, **order, limit=limit, cargo=report == "network")
         if not export:
             ledger, wallet = reporting.posted(con, period)
             data["unallocated_company"] = reporting.money(sum(r["amount"] or 0 for r in ledger) -

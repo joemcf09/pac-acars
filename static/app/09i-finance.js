@@ -438,6 +438,38 @@ function staffFinance() {
             if (!active() || !dialog.open || revision !== requestNumber) return;
             drill.innerHTML = financeTable("Report detail", Object.entries(fields).map(([key, value]) =>
               ({metric: financeLabel(key), value: financeValue(key, value)})), ["metric", "value"]);
+            if (!row.key || !data.comparison_period || !["fleet", "network"].includes(report)) return;
+            const group = query.get("group");
+            const identity = group === "route" ? {origin: row.dep, destination: row.arr} : {[group]: row.key};
+            if (Object.values(identity).some(value => !value)) return;
+            const compare = document.createElement("button");
+            compare.type = "button";
+            compare.className = "btn sm";
+            compare.textContent = "Compare with prior period";
+            drill.prepend(compare);
+            const comparison = document.createElement("div");
+            compare.after(comparison);
+            compare.onclick = async () => {
+              compare.disabled = true;
+              comparison.textContent = "Loading comparison…";
+              const comparisonQuery = new URLSearchParams(query);
+              Object.entries(identity).forEach(([key, value]) => comparisonQuery.set(key, value));
+              comparisonQuery.set("drill", "1");
+              try {
+                const result = await api(FINANCE_API + report + "?" + comparisonQuery, {signal, cache: "no-store"});
+                if (!active() || !dialog.open || revision !== requestNumber || !comparison.isConnected) return;
+                const previous = result.drill_comparison[0];
+                comparison.innerHTML = financeTable(result.comparison_period.label,
+                  (report === "network" ? [...FINANCE_GROUP_COLS.slice(1), ...FINANCE_CARGO_COLS] : FINANCE_GROUP_COLS.slice(1))
+                    .map(key => ({metric: financeLabel(key), selected: financeValue(key, result.rows[0]?.[key]),
+                      previous: financeValue(key, previous?.[key])})), ["metric", "selected", "previous"]);
+              } catch (error) {
+                if (dialog.open && comparison.isConnected) {
+                  comparison.textContent = error.message;
+                  compare.disabled = false;
+                }
+              }
+            };
           } catch (error) { if (dialog.open) drill.textContent = error.message; }
         };
       });

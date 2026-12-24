@@ -359,16 +359,16 @@ def cargo_metrics(row):
 
 
 FILTER_FIELDS = {"asset": "asset_id", "type": "aircraft", "origin": "dep", "destination": "arr", "category": "category",
-                 "source": "source", "service": "service", "ownership": "ownership"}
+                 "source": "source", "service": "service", "ownership": "ownership", "activity": "activity"}
 
 
 def grouped(con, period, filters, *, group, sort="contribution", direction="desc", limit=MAX_PAGE, cargo=False):
     fields, labels, key = GROUPS[group]
     conditions = {name: FILTER_FIELDS[name] for name in filters}
-    # service is derived from the dated snapshot and can only be filtered after projection.
-    raw = [f"{field}=:{name}" for name, field in conditions.items() if name not in ("service", "ownership")]
+    # These fields depend on the recorded detail or the activity classification.
+    raw = [f"{field}=:{name}" for name, field in conditions.items() if name not in ("service", "ownership", "activity")]
     where = "WHERE " + " AND ".join(raw) if raw else ""
-    projected = [f"{conditions[name]}=:{name}" for name in ("service", "ownership") if name in filters]
+    projected = [f"{conditions[name]}=:{name}" for name in ("service", "ownership", "activity") if name in filters]
     detailed = cargo or group in ("activity", "service", "ownership") or bool(projected)
     cte = detail_cte().format(filter=where) if detailed else (
         f"ops AS ({ops_cte()}), classified AS (SELECT * FROM ops {where})")

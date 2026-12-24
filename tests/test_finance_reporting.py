@@ -209,6 +209,9 @@ assert network["stock"] == [{"status": "AT_STATION", "shipment_records": 1, "sto
                              "dwell_hours": network["stock"][0]["dwell_hours"], "dwell_over_72h": 1}]
 assert network["retained_deliveries"] == {"shipment_records": 1, "delivered_weight_lbs": 500}
 assert response(finance, "network" + Q + "&origin=KSEA").json["schedule"]["status"] == "unavailable"
+detail = response(finance, "network" + Q + "&compare=qoq&group=route&origin=KCVG&destination=KSEA&drill=1").json
+assert detail["rows"][0]["revenue"] == 4000 and detail["drill_comparison"][0]["revenue"] == 500
+response(finance, "network" + Q + "&group=route&origin=KCVG&drill=1", 400)
 assert response(finance, "commercial" + Q).json["status"] == "unavailable"
 assert response(finance, "overview?quarter=2001-Q4").json["metrics"]["revenue"] is None
 assert len(response(finance, "trends" + Q).json["rows"]) == 8
