@@ -112,8 +112,10 @@ def check_airframe_controls(page):
     original_retired = next(frame for frame in frames if frame["reg"] == "NQAT30")
     assert next(frame for frame in frames if frame["reg"] == "NQAT10")["aog"]
     total = len(frames)
+    shown = sum(not ((frame["status"] == "Retired" or A.FLEET.get(frame["type"], {}).get("retired"))
+                    and frame["status"] != "Booked") for frame in frames)
     expect(retired).not_to_be_checked()
-    expect(count).to_have_text(f"Showing {total - 1} of {total} airframes")
+    expect(count).to_have_text(f"Showing {shown} of {total} airframes")
     expect(table.locator("th[aria-sort]")).to_have_text("Registration ▲")
     expect(table.locator("thead button")).to_have_count(10)
 
@@ -159,7 +161,7 @@ def check_airframe_controls(page):
     expect(table.get_by_text("No aircraft match the current filters.")).to_be_visible()
     expect(count).to_have_text(f"Showing 0 of {total} airframes")
     search.fill("")
-    expect(count).to_have_text(f"Showing {total - 1} of {total} airframes")
+    expect(count).to_have_text(f"Showing {shown} of {total} airframes")
 
     target = table.locator("tr[data-reg='NQAT2']")
     target.get_by_label("Location", exact=True).fill("KJFK")

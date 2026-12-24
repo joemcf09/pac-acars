@@ -202,18 +202,27 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
         ("GET", "/api/staff/finance/export"), ("GET", "/api/staff/finance/ledger/<source>/<entry>"),
         ("POST", "/api/staff/finance/scenario"),
     }
+    scoped_art_routes = {(method, f"/api/staff/{section}-art/<key>{suffix}")
+                         for section in ("cargo-campaign", "relief")
+                         for method, suffix in (("GET", ""), ("GET", "/<version>"), ("POST", ""))}
+    programme_art_routes = {(method, f"/api/staff/programme-art/<key>{suffix}")
+                            for method, suffix in (("GET", ""), ("GET", "/<version>"), ("POST", ""))}
+    art_routes = scoped_art_routes | programme_art_routes
+    assert art_routes <= staff_routes
+    assert all(observer_access.observer_read_allowed(rule, method) == (method == "GET") for method, rule in art_routes)
+    assert all(company.capability_for(rule, method) is None for method, rule in programme_art_routes)
     assert finance_routes <= staff_routes
     assert all(observer_access.classification(method, rule) is not None for method, rule in finance_routes)
     assert mode_routes <= staff_routes
-    assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
+    assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes - art_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")
     assert schedule_routes <= staff_capabilities.OPERATIONS.keys()
     assert all(observer_access.classification(method, rule) is not None for method, rule in schedule_routes)
     observer_reads = {rule: observer_access.classification(method, rule)
-                      for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
+                      for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes - art_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
-    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes | finance_routes
+    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes | finance_routes | scoped_art_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
     for roles in cases:
