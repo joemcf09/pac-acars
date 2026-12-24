@@ -121,7 +121,8 @@ paths = [("/api/staff/cargo-campaign-art/1", "campaign", "1", False, cargo_staff
          ("/api/staff/relief-art/badge:relief_10", "relief", "badge:relief_10", True, relief_staff),
          (tour_path, "tour", tour, True, owner),
          ("/api/staff/programme-art/synthetic_draft_tour", "tour", "synthetic_draft_tour", False, owner),
-         ("/api/staff/programme-art/badge:rotation", "tour", "badge:rotation", True, owner)]
+         ("/api/staff/programme-art/badge:rotation", "tour", "badge:rotation", True, owner),
+         ("/api/staff/programme-art/badge:rotations_5", "tour", "badge:rotations_5", True, owner)]
 
 for path, kind, key, published, editor in paths:
     base = art(editor, path)
@@ -136,6 +137,9 @@ for path, kind, key, published, editor in paths:
     first = changed.json
     url = f"/media/achievement/{kind}/{key}/{first['revision']}"
     assert A.app.test_client().get(url).status_code == (200 if published else 404)
+    effective_url = f"/media/achievement/{kind}/{key}/current"
+    assert A.app.test_client().get(effective_url).status_code == (200 if published else 404)
+    assert editor.get(first["current"]).data == editor.get(first["custom"]).data
     assert editor.get(first["custom"]).mimetype == "image/webp"
     assert editor.get(first["generated"]).data == svg.data
     assert command(editor, path, base, "restore").status_code == 409
@@ -144,6 +148,7 @@ for path, kind, key, published, editor in paths:
     assert editor.get(first["custom"]).status_code == 200
     restored = command(editor, path, second, "restore")
     assert restored.status_code == 200 and restored.json["source"] == "Generated"
+    assert editor.get(restored.json["current"]).data == svg.data
 
 meta = command(cargo_staff, campaign, art(cargo_staff, campaign), "upload", image("gold")).json
 assert command(cargo_staff, campaign, meta, "upload", BytesIO(b"a" * (shop_art.MAX_BYTES + 1))).status_code in (400, 413)
@@ -151,20 +156,50 @@ assert art(cargo_staff, campaign)["revision"] == meta["revision"]
 with closing(A.db()) as con:
     award = next(x for x in cargo_experience.awards(con, "PAC0005") if x["id"] == 3)
     assert award["custom_patch"].endswith(meta["revision"])
+    assert award["artwork"] == "/media/achievement/campaign/3/current"
 stored = A.DATA / shop_art.DIRECTORY / shop_art.filename(meta["revision"], "medium")
 stored.write_bytes(b"unreadable derivative")
 response = A.app.test_client().get(award["custom_patch"])
 assert response.mimetype == "image/svg+xml"
+assert A.app.test_client().get(award["artwork"]).data == response.data
 assert art(cargo_staff, campaign)["source"] == "Generated"
 command(cargo_staff, campaign, meta, "upload", image("gold"))
 assert stored.read_bytes() != b"unreadable derivative"
 relief_badge = "/api/staff/relief-art/badge:relief_10"
 saved = command(relief_staff, relief_badge, art(relief_staff, relief_badge), "upload", image("red")).json
-assert next(b for b in va.badges("PAC0005", include_art=True) if b["id"] == "relief_10")["artwork"].endswith(saved["revision"])
+earned_url = next(b for b in va.badges("PAC0005", include_art=True) if b["id"] == "relief_10")["artwork"]
+assert A.app.test_client().get(earned_url).data == relief_staff.get(saved["custom"]).data
 profile = pilot.get("/api/pilots/PAC0005")
 assert profile.status_code == 200, profile.json
-assert next(b for b in profile.json["awards"] if b["id"] == "relief_10")["artwork"].endswith(saved["revision"])
+assert next(b for b in profile.json["awards"] if b["id"] == "relief_10")["artwork"] == earned_url
+assert A.app.test_client().get(va.badge_artwork({"rotation"})["rotation"]).mimetype == "image/svg+xml"
 assert snapshot() == states
+
+# Archived campaigns retain legacy artwork, including when the custom derivative goes missing.
+archive_path = "/api/staff/cargo-campaign-art/4"
+legacy = "/static/patches/valentine-bloom.png"
+with closing(A.db()) as con, con:
+    con.execute("UPDATE cargo_campaigns SET patch=? WHERE id=4", (legacy,))
+original = art(cargo_staff, archive_path)
+assert original["source"] == "Existing artwork"
+assert cargo_staff.get(original["current"]).location == legacy
+active = command(cargo_staff, archive_path, original, "upload", image("plum")).json
+current_url = "/media/achievement/campaign/4/current"
+assert pilot.get(current_url).mimetype == "image/webp"
+assert cargo_staff.post("/api/staff/cargo-campaigns/4", json={
+    "action": "extras", "patch": "", "reward_cash": 44, "baseline_lbs": 12}).status_code == 200
+assert pilot.get(current_url).data == cargo_staff.get(active["current"]).data
+missing = A.DATA / shop_art.DIRECTORY / shop_art.filename(active["revision"], "medium")
+missing.unlink()
+assert pilot.get(current_url).location == legacy
+assert art(cargo_staff, archive_path)["source"] == "Existing artwork"
+restored = command(cargo_staff, archive_path, active, "restore").json
+assert restored["source"] == "Existing artwork"
+assert pilot.get(current_url).location == legacy
+with closing(A.db()) as con, con:
+    con.execute("UPDATE cargo_campaigns SET patch='/static/patches/synthetic-absent.png' WHERE id=4")
+assert art(cargo_staff, archive_path)["source"] == "Generated"
+assert pilot.get(current_url).mimetype == "image/svg+xml"
 backup = owner.get("/api/staff/backup/download")
 assert backup.status_code == 200
 with ZipFile(BytesIO(backup.data)) as export:

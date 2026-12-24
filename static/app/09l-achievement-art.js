@@ -10,11 +10,10 @@ function artworkButton(kind, key, label = "Patch artwork") {
     data-artwork-key="${esc(key)}">${esc(label)}</button>`;
 }
 
-const artworkEditors = new WeakMap();
-function bindArtworkEditor(host, onChange) {
-  const bound = artworkEditors.has(host);
-  artworkEditors.set(host, onChange);
-  if (bound) return;
+const artworkEditors = new WeakSet();
+function bindArtworkEditor(host) {
+  if (artworkEditors.has(host)) return;
+  artworkEditors.add(host);
   host.addEventListener("click", async event => {
     const button = event.target.closest("[data-artwork-inspect]");
     if (!button) return;
@@ -37,10 +36,11 @@ function bindArtworkEditor(host, onChange) {
     } finally { if (button.isConnected) button.disabled = false; }
 
     function draw(data, message = "") {
-      const figure = (label, href) => `<figure><img src="${esc(href)}" alt="${esc(label)}"><figcaption>${label}</figcaption></figure>`;
+      const figure = (label, href, current = false) => `<figure>${current ? achievementImage(href, label)
+        : `<img src="${esc(href)}" alt="${esc(label)}">`}<figcaption>${label}</figcaption></figure>`;
       dialog.innerHTML = `<h2 id="achievementArtTitle">${esc(data.title)} artwork</h2>
-        <p><b>Current source</b> · ${esc(data.source)}</p>
-        <div class="achievement-art-previews">${figure("Current artwork", data.current)}
+        <p><b>Current source</b> · <span data-current-art-source>${esc(data.source)}</span></p>
+        <div class="achievement-art-previews">${figure("Current artwork", data.current, true)}
           ${figure("Generated fallback", data.generated)}
           ${data.custom ? figure("Custom artwork", data.custom) : ""}</div>
         <div class="row">
@@ -51,7 +51,7 @@ function bindArtworkEditor(host, onChange) {
           <label class="field">Image file <input type="file" name="image" required accept="image/png,image/jpeg,image/webp"></label>
           <p class="muted">PNG, WebP or JPEG up to 10 MB. A square 1024 × 1024 image with transparency works well for patches.</p>
           <div class="row"><button class="btn" type="submit">${data.revision ? "Replace custom artwork" : "Upload custom artwork"}</button>
-            ${data.revision ? '<button type="button" class="btn ghost" data-artwork-restore>Restore generated artwork</button>' : ""}</div>
+            ${data.revision ? '<button type="button" class="btn ghost" data-artwork-restore>Restore original artwork</button>' : ""}</div>
         </form>` : ""}
         <p role="status">${esc(message)}</p>
         <button class="btn ghost" type="button" data-artwork-close>Close</button>`;
@@ -68,10 +68,12 @@ function bindArtworkEditor(host, onChange) {
           const reply = await fetch(path, {method: "POST", headers: {"X-Artwork-Confirmation": data.confirmation}, body: fields});
           const updated = await reply.json().catch(() => ({}));
           if (!reply.ok) throw new Error(updated.error || "Unable to save artwork.");
+          const change = {kind: button.dataset.artworkInspect, key: button.dataset.artworkKey, source: updated.source};
+          refreshAchievementArtwork(change);
+          if (updated.published) achievementArtworkChannel?.postMessage(change);
           if (dialog.open && host.isConnected) {
             draw(updated, action === "upload" ? "Custom artwork saved." : "Original artwork restored.");
             dialog.querySelector("[data-artwork-close]").focus();
-            artworkEditors.get(host)?.(button.dataset.artworkKey, updated);
           }
         } catch (error) {
           dialog.querySelector("[role=status]").textContent = error.message;
@@ -87,13 +89,58 @@ function bindArtworkEditor(host, onChange) {
 }
 
 function earnedBadgeArtwork(badge) {
-  return badge.artwork ? `<img src="${esc(badge.artwork)}" alt="" class="earned-artwork">` : "PAC";
+  return badge.artwork ? achievementImage(badge.artwork, "", "earned-artwork") : "PAC";
 }
+
+function achievementImage(src, alt, cssClass = "") {
+  return `<img src="${esc(src)}" data-achievement-current="${esc(src)}" alt="${esc(alt)}" class="${esc(cssClass)}">`;
+}
+
+function reloadAchievementImage(img) {
+  const url = new URL(img.dataset.achievementCurrent, location.href);
+  delete img.dataset.achievementFallback;
+  url.searchParams.set("v", Date.now());
+  img.src = url.href;
+}
+
+function refreshAchievementArtwork(change) {
+  if (!change || !Object.hasOwn(achievementArtRoutes, change.kind) || typeof change.key !== "string") return;
+  const key = encodeURIComponent(change.key);
+  const paths = [`${achievementArtRoutes[change.kind]}/${key}/current`, `/media/achievement/${change.kind}/${key}/current`];
+  for (const img of document.querySelectorAll("img[data-achievement-current]")) {
+    if (paths.includes(img.dataset.achievementCurrent.split("?")[0])) reloadAchievementImage(img);
+  }
+  const id = `${change.kind}:${change.key}`;
+  for (const status of document.querySelectorAll("[data-artwork-source]")) {
+    if (status.dataset.artworkSource === id) status.textContent = change.source;
+  }
+}
+
+let achievementArtworkChannel;
+try {
+  achievementArtworkChannel = new BroadcastChannel("pac-achievement-artwork");
+  achievementArtworkChannel.onmessage = event => refreshAchievementArtwork(event.data);
+} catch (_) { /* The active page can still update its own images. */ }
+
+window.addEventListener("focus", () => {
+  for (const img of document.querySelectorAll("img[data-achievement-current]")) {
+    if (img.getClientRects().length) reloadAchievementImage(img);
+  }
+});
 
 document.addEventListener("error", event => {
   const img = event.target;
-  if (!(img instanceof HTMLImageElement) || !img.dataset.achievementFallback) return;
-  const fallback = img.dataset.achievementFallback;
-  delete img.dataset.achievementFallback;
-  img.src = fallback;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.achievementCurrent) return;
+  if (img.dataset.achievementFallback === "generic") return;
+  const status = img.closest(".cargo-campaign, .achievement-art-dialog")
+    ?.querySelector("[data-artwork-source], [data-current-art-source]");
+  if (img.dataset.achievementFallback === "generated") {
+    img.dataset.achievementFallback = "generic";
+    img.src = "/static/pac-logo.png";
+    if (status) status.textContent = "Generic";
+  } else {
+    img.dataset.achievementFallback = "generated";
+    img.src = img.dataset.achievementCurrent.replace(/\/current(?:\?.*)?$/, "/generated");
+    if (status) status.textContent = "Generated";
+  }
 }, true);

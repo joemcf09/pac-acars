@@ -43,7 +43,7 @@ def skip_reason(name):
     return None
 
 
-SERIAL_UI |= {"test_staff_workspace_browser", "test_staff_amendments_browser"}
+SERIAL_UI |= {"test_staff_workspace_browser", "test_staff_amendments_browser", "test_achievement_art_browser"}
 
 
 def is_pytest(path):

@@ -2531,21 +2531,15 @@ def _emit_bot(events):
 
 # ---------------------------------------------------------------- awards and leaderboards
 def badge_artwork(badge_ids):
+    from achievement_art import SHARED_BADGES, image_url
+
     artwork = {}
-    from achievement_art import SHARED_BADGES, overrides, public_url
-    tour_keys = [badge[5:] for badge in badge_ids if badge.startswith("tour_")]
-    tour_keys.extend("badge:" + key for key in ("rotation", "rotations_5") if key in badge_ids)
-    relief_keys = ["badge:relief_10"] if "relief_10" in badge_ids else []
-    if not tour_keys and not relief_keys:
-        return artwork
-    with C["db"]() as con:
-        tour_art = overrides(con, "tour", tour_keys)
-        relief_art = overrides(con, "relief", relief_keys)
-    for key, asset in tour_art.items():
-        badge = key.removeprefix("badge:") if key in SHARED_BADGES else "tour_" + key
-        artwork[badge] = public_url("tour", key, asset)
-    if "badge:relief_10" in relief_art:
-        artwork["relief_10"] = public_url("relief", "badge:relief_10", relief_art["badge:relief_10"])
+    for badge in badge_ids:
+        shared_key = "badge:" + badge
+        if shared_key in SHARED_BADGES:
+            artwork[badge] = image_url(SHARED_BADGES[shared_key][0], shared_key)
+        elif badge.startswith("tour_"):
+            artwork[badge] = image_url("tour", badge.removeprefix("tour_"))
     return artwork
 
 

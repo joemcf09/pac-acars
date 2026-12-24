@@ -7,6 +7,7 @@ from contextlib import closing
 from datetime import datetime, timezone, timedelta
 import json
 import math
+from pathlib import Path
 import re
 import sqlite3
 import time
@@ -104,11 +105,11 @@ def campaign_input(b, airports):
     return (title.strip(),description.strip(),starts.timestamp(),ends.timestamp(),target,json.dumps(destinations))
 
 
-def campaigns(con, pid, staff=False):
+def campaigns(con, pid, staff=False, *, artwork_roots=None):
     rows=con.execute("SELECT * FROM cargo_campaigns " + ("WHERE state!='discarded' " if staff else "WHERE state IN ('published','archived') ") +
                      "ORDER BY CASE WHEN state IN ('draft','published') THEN 0 ELSE 1 END,created_at DESC,id DESC LIMIT 100").fetchall()
-    from achievement_art import overrides, public_url
-    assets = overrides(con, "campaign", (r["id"] for r in rows))
+    from achievement_art import image_url, public_url, resolve, stored_assets
+    assets = stored_assets(con, "campaign", (r["id"] for r in rows))
     result=[];now=time.time()
     for row in rows:
         c=dict(row);dest=json.loads(c.pop('destinations'));c.pop('created_by',None)
@@ -125,8 +126,13 @@ def campaigns(con, pid, staff=False):
         c['phase']='Draft' if c['state']=='draft' else 'Archived' if c['state']=='archived' else 'Upcoming' if now<c['starts'] else 'Ended' if now>=c['ends'] else 'Active'
         c['contributor_badge']=c['state']!='draft' and c['goal_met'] and c['personal_lbs']>0
         c['top']=top_contributors(con,c,dest) if c['state']!='draft' else []
-        if c["state"] != "draft":
-            c["custom_patch"] = public_url("campaign", c["id"], assets.get(str(c["id"])))
+        stored = assets.get(str(c["id"]))
+        draft = c["state"] == "draft"
+        c["artwork"] = image_url("campaign", c["id"], staff=draft)
+        if not draft:
+            c["custom_patch"] = public_url("campaign", c["id"], stored[0] if stored else None)
+        if artwork_roots:
+            c["artwork_source"] = resolve(*artwork_roots, c["patch"], stored).source
         c["year"] = time.strftime("%Y", time.gmtime(c["starts"]))
         result.append(c)
     return result
@@ -205,6 +211,9 @@ def wrap_up(con, add_tx=None, now=None):
 
 
 def register(app,context):
+    from shop_art import DIRECTORY
+    artwork_roots = (context["DATA"] / DIRECTORY, Path(app.static_folder).resolve())
+
     def db():
         con=sqlite3.connect(context['DB_PATH'],timeout=2);con.row_factory=sqlite3.Row;return con
     def reply(body,status=200):
@@ -265,7 +274,7 @@ def register(app,context):
             with closing(db()) as con:
                 can_manage = auth.is_staff() or 'cargo.campaigns.manage' in company.grants_of(con, p['id'])
             if can_manage: close_ended()
-            with closing(db()) as con:data=campaigns(con,p['id'],True)
+            with closing(db()) as con:data=campaigns(con,p['id'],True,artwork_roots=artwork_roots)
             return reply({'campaigns':data})
         try:values=campaign_input(request.get_json(silent=True),context['AIRPORTS'])
         except ValueError as exc:return reply({'error':str(exc)},400)
@@ -286,15 +295,18 @@ def register(app,context):
         b=request.get_json(silent=True)
         action=b.get('action') if isinstance(b,dict) else None
         if action=='extras':
+            # Older clients may still submit the legacy link. Keep their reward request
+            # compatible while leaving the stored original artwork reference intact.
+            from achievement_art import legacy_target
             patch=str(b.get('patch') or '').strip()[:300]
-            if patch and not re.fullmatch(r'(/static/[\w./-]+|https://[\w./%-]+)\.(png|jpg|jpeg|svg|webp)',patch,re.I):
+            if patch and not legacy_target(patch):
                 return reply({'error':'Patch must be an image link (PNG, JPG, SVG or WebP).'},400)
             try:reward=max(0.0,min(1e6,float(b.get('reward_cash') or 0)));base=max(0,min(10**9,int(b.get('baseline_lbs') or 0)))
             except (TypeError,ValueError):return reply({'error':'Reward and starting pounds must be numbers.'},400)
             with closing(db()) as con,con:
                 if not con.execute("SELECT 1 FROM cargo_campaigns WHERE id=? AND state!='discarded'",(cid,)).fetchone():return reply({'error':'Campaign not found.'},404)
                 if con.execute('SELECT 1 FROM cargo_campaign_wrapups WHERE campaign_id=?',(cid,)).fetchone():return reply({'error':'This campaign has already closed and paid out.'},409)
-                con.execute('UPDATE cargo_campaigns SET patch=?,reward_cash=?,baseline_lbs=? WHERE id=?',(patch or None,reward,base,cid))
+                con.execute('UPDATE cargo_campaigns SET reward_cash=?,baseline_lbs=? WHERE id=?',(reward,base,cid))
             return reply({'ok':True})
         if action=='edit':
             try:values=campaign_input(b,context['AIRPORTS'])

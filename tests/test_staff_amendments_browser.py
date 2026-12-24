@@ -113,7 +113,7 @@ def round_trip(page, button, screenshot):
     assert fallback.value.suggested_filename.endswith(".svg")
     picture(page, screenshot)
     page.once("dialog", lambda warning: warning.accept())
-    dialog.get_by_role("button", name="Restore generated artwork").click()
+    dialog.get_by_role("button", name="Restore original artwork").click()
     expect(dialog.get_by_role("status")).to_have_text("Original artwork restored.")
     expect(dialog.get_by_role("img", name="Custom artwork")).to_have_count(0)
     dialog.get_by_role("button", name="Close", exact=True).click()

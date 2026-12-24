@@ -23,7 +23,9 @@ today = time.strftime("%Y-%m-%d", time.gmtime())
 r = c.post("/api/staff/cargo-campaigns", json={"title": "Operation Island Supply", "description": "Relief", "start_date": today,
                                                "end_date": today, "target_lbs": 300000, "destinations": ["MYNN", "TJSJ", "TNCM"]})
 cid = r.json["id"]
-check("extras save", c.post(f"/api/staff/cargo-campaigns/{cid}", json={"action": "extras", "patch": "/static/patches/island-supply.png",
+with A.db() as con:
+    con.execute("UPDATE cargo_campaigns SET patch=? WHERE id=?", ("/static/patches/island-supply.png", cid))
+check("extras save with a legacy client", c.post(f"/api/staff/cargo-campaigns/{cid}", json={"action": "extras", "patch": "/static/patches/holiday-rush.png",
                                                                       "reward_cash": 5000, "baseline_lbs": 213500}).status_code == 200)
 check("bad patch link refused", c.post(f"/api/staff/cargo-campaigns/{cid}", json={"action": "extras", "patch": "javascript:x"}).status_code == 400)
 edit = {"action": "edit", "title": "Operation Island Supply", "description": "Relief flights to the islands", "start_date": today,
