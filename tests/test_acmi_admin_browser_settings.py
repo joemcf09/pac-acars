@@ -62,8 +62,9 @@ def open_settings(page):
 
 def expect_contracts(page, available):
     if page.locator(".staff-workspace").count():
-        page.get_by_role("button", name="Cargo & Commercial", exact=True).click()
-        expect(page.locator('#staffRoot a[href="#staff/acmi"]')).to_have_count(int(available))
+        from staff_navigation import open_staff_group
+        open_staff_group(page, "Cargo & Commercial")
+        expect(page.locator('#staffRoot a[data-st="acmi"]')).to_have_count(int(available))
     else:
         page.get_by_role("tab", name="Company", exact=True).click()
         expect(page.get_by_role("tab", name="ACMI Contracts", exact=True)).to_have_count(int(available))

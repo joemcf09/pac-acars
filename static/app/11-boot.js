@@ -120,7 +120,10 @@ async function refreshStaffAuthorization() {
       if (S.authPilot !== pilot || location.hash !== activeHash) return;
       if (view === "staff" && available !== S.staffAcmiAvailable) {
         S.staffAcmiAvailable = available;
-        if ($("#staffBody")) renderStaff();
+        if ($("#staffBody")) {
+          if (typeof renderStaff === "function") renderStaff();
+          else await loadStaff(undefined, false);
+        }
       }
       const socLink = $("#view-operations [data-soc-acmi]");
       if (socLink) socLink.hidden = !available;
