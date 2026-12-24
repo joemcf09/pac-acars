@@ -1423,7 +1423,9 @@ function staffSite() {
     `<div style="margin-top:6px">To restore, close ACARS and copy the files from a backup folder back into <span style="font-family:var(--mono);font-size:12px">data</span>.</div>`; };
   api("/api/staff/backups").then(showBackups).catch(() => {});
   const drawNetLogo = (url, uploaded) => {
-    $("#netLogoBox").innerHTML = (url ? `<span class="net-logo" style="padding:10px 16px"><img src="${esc(url)}" alt="VATSIM" style="height:40px"></span>
+    const box = $("#netLogoBox");
+    if (!box) return;
+    box.innerHTML = (url ? `<span class="net-logo" style="padding:10px 16px"><img src="${esc(url)}" alt="VATSIM" style="height:40px"></span>
         <span class="muted" style="font-size:13px">${uploaded ? "Your uploaded file" : "Built in"}</span>` : "")
       + `<label class="btn ghost small" style="cursor:pointer">Replace<input type="file" id="netLogoFile" accept="image/png,image/webp,image/svg+xml" hidden></label>`
       + (uploaded ? `<button class="btn ghost small" type="button" id="netLogoDel">Use the built-in logo</button>` : "");
@@ -1439,7 +1441,9 @@ function staffSite() {
     };
   };
   const drawIvaoLogo = url => {
-    $("#ivaoLogoBox").innerHTML = (url ? `<span class="net-logo" style="padding:10px 16px"><img src="${esc(url)}" alt="IVAO" style="height:40px"></span>` : `<span class="muted" style="font-size:13px">No IVAO logo uploaded yet.</span>`)
+    const box = $("#ivaoLogoBox");
+    if (!box) return;
+    box.innerHTML = (url ? `<span class="net-logo" style="padding:10px 16px"><img src="${esc(url)}" alt="IVAO" style="height:40px"></span>` : `<span class="muted" style="font-size:13px">No IVAO logo uploaded yet.</span>`)
       + `<label class="btn ghost small" style="cursor:pointer">${url ? "Replace" : "Upload the IVAO logo"}<input type="file" id="ivaoLogoFile" accept="image/png,image/webp,image/svg+xml" hidden></label>`
       + (url ? `<button class="btn ghost small" type="button" id="ivaoLogoDel">Remove</button>` : "");
     $("#ivaoLogoFile").onchange = async e => {
@@ -1479,14 +1483,24 @@ function staffSite() {
   };
   $("#backupNow").onclick = async () => { try { const r = await api("/api/staff/backups", { method: "POST" }); showBackups(r); toast("Backup saved."); } catch (e) { toast(e.message); } };
   const hoppieBox = async () => {
+    const box = $("#hoppieBox");
+    if (!box) return;
     const h = await api("/api/staff/hoppie").catch(() => ({}));
-    $("#hoppieBox").innerHTML = `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ${h.configured ? "green" : "amber"}">${h.configured ? "Configured" : "Not set up"}</span>
+    if (!box.isConnected) return;
+    box.innerHTML = `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ${h.configured ? "green" : "amber"}">${h.configured ? "Configured" : "Not set up"}</span>
       <input type="password" id="hoppieCode" autocomplete="off" placeholder="${h.configured ? "Paste a new code to replace it" : "Hoppie logon code"}" style="max-width:260px">
       <button class="btn small" type="button" id="hoppieSave">Save</button>${h.configured ? `<button class="btn ghost small" type="button" id="hoppieClear">Turn off</button>` : ""}</div>`;
     $("#hoppieSave").onclick = async () => { try { await api("/api/staff/hoppie", { method: "POST", body: { logon: $("#hoppieCode").value } }); toast("Saved."); hoppieBox(); } catch (err) { toast(err.message); } };
     if ($("#hoppieClear")) $("#hoppieClear").onclick = async () => { await api("/api/staff/hoppie", { method: "POST", body: { logon: "" } }); hoppieBox(); };
   };
   if ($("#hoppieBox")) hoppieBox();
+  // The legacy workspace hosts this control in Site and rules.
+  // The newer workspace registers the same editor as its own page.
+  if (S.me?.staff && S.me?.staff_ceo && typeof staffPageRoute !== "function") {
+    const acmiSettingsHost = document.createElement("div");
+    $("#staffBody").prepend(acmiSettingsHost);
+    staffAcmiSettings(acmiSettingsHost);
+  }
   $("#siteForm").onsubmit = async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target).entries());

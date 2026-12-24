@@ -114,6 +114,19 @@ async function refreshStaffAuthorization() {
       } else {
         show(view);
       }
+    } else if (["staff", "operations"].includes(view)) {
+      const activeHash = location.hash;
+      const available = await staffAcmiAvailable();
+      if (S.authPilot !== pilot || location.hash !== activeHash) return;
+      if (view === "staff" && available !== S.staffAcmiAvailable) {
+        S.staffAcmiAvailable = available;
+        if ($("#staffBody")) {
+          if (typeof renderStaff === "function") renderStaff();
+          else await loadStaff(undefined, false);
+        }
+      }
+      const socLink = $("#view-operations [data-soc-acmi]");
+      if (socLink) socLink.hidden = !available;
     }
   } catch (e) { console.warn("Authorization refresh failed", e); }
 }

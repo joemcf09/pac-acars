@@ -177,6 +177,8 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
         ("POST", "/api/staff/roles/authority"),
         ("POST", "/api/staff/roles/catalogue"),
         ("GET", "/api/staff/acars/build"),
+        ("GET", "/api/staff/acmi/settings"),
+        ("POST", "/api/staff/acmi/settings"),
     }
     staff_routes = {(method, rule) for method, rule in app_rules
                     if rule.startswith("/api/staff/") and method not in {"HEAD", "OPTIONS"}}
