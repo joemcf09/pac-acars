@@ -223,7 +223,7 @@ async function openReposition(preselect, after){
  document.body.append(dlg);
  const destinationField=dlg.querySelector('#shopFerryDestination');
  function render(){const q=dlg.querySelector('#shopAircraftSearch').value.trim().toLowerCase();const requested=destinationField?.value.trim().toUpperCase();const destination=requested||here;const rows=(S.airframes||[]).filter(a=>[a.reg,a.type,S.fleet[a.type]?.name,a.location].join(' ').toLowerCase().includes(q));
- dlg.querySelector('#shopAircraftResults').innerHTML=rows.map(a=>{const reason=!S.shop?.enabled&&S.shop?'Shop temporarily closed':a.location===destination?'Already at the destination':a.status!=='Available'?a.status||'Unavailable':'';return `<article><h3>${esc(a.reg)}</h3><p>${esc(S.fleet[a.type]?.name||a.type)}</p><p><b>${esc(a.location)}</b> → <b>${esc(destination||'your station')}</b></p><p>${esc(reason||'Available for a delivery quote')}</p><button class="btn small" data-deliver="${esc(a.reg)}" ${reason?'disabled':''}>Review delivery quote</button></article>`;}).join('')||'<p>No aircraft match your search.</p>';
+ dlg.querySelector('#shopAircraftResults').innerHTML=rows.map(a=>{const reason=!S.shop?.enabled&&S.shop?'Shop temporarily closed':a.location===destination?'Already at the destination':a.commercially_committed?'Commercially committed':a.status!=='Available'?a.status||'Unavailable':'';return `<article><h3>${esc(a.reg)}</h3><p>${esc(S.fleet[a.type]?.name||a.type)}</p><p><b>${esc(a.location)}</b> → <b>${esc(destination||'your station')}</b></p><p>${esc(reason||'Available for a delivery quote')}</p><button class="btn small" data-deliver="${esc(a.reg)}" ${reason?'disabled':''}>Review delivery quote</button></article>`;}).join('')||'<p>No aircraft match your search.</p>';
  dlg.querySelectorAll('[data-deliver]').forEach(b=>b.onclick=()=>{dlg.close();confirmReposition(b.dataset.deliver,after,requested);});}
  dlg.querySelector('#shopAircraftSearch').oninput=render;if(destinationField)destinationField.oninput=render;dlg.querySelector('#shopPickerClose').onclick=()=>dlg.close();dlg.querySelector('#pickerTraining').onclick=()=>dlg.close();render();dlg.showModal();dlg.querySelector('input').focus();
 }
@@ -432,7 +432,7 @@ function reviewFerryItinerary(q) {
 
 async function confirmReposition(preselect, after, destination) {
   const here = destination || S.shop?.location || S.me?.location?.icao;
-  const list = (S.airframes || []).filter(a => a.status === "Available" && a.location !== here);
+  const list = (S.airframes || []).filter(a => !a.commercially_committed && a.status === "Available" && a.location !== here);
   if (!list.length) { toast("No aircraft are free to move right now."); return; }
   const pick = preselect || prompt(`Which aircraft should PAC ferry to ${here}? Type its registration.\n\n${list.slice(0, 40).map(a => `${a.reg}  ${S.fleet[a.type]?.icao || a.type} at ${a.location}`).join("\n")}`);
   if (!pick) return;

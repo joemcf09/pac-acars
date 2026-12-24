@@ -229,8 +229,94 @@ async function staffAcmi() {
       · ${acmiTime(r.start_minute)}–${acmiTime(r.end_minute)}Z`}</li>`).join("")}</ul>`;
   }
 
-  async function inspect(id, proposalRevision = "", historyPage = 1) {
-    const options = {history_page: historyPage};
+  const ownership = frame => ({ owned: "PAC owned", leased: "Dry lease", wet_lease: "Wet lease" })[frame.ownership] || frame.ownership;
+  const frameStatus = frame => `${frame.status}${frame.readiness && frame.readiness !== frame.status + "." ? " · " + frame.readiness : ""}`;
+
+  function aircraftSummary(frame, base) {
+    return `<b>${esc(frame.reg)} · ${esc(frame.type)}</b>
+      <small>${esc(ownership(frame))}${frame.lease_until ? " through " + acmiUtc(frame.lease_until) : ""} · ${esc(frame.location)}
+        · ${esc(frameStatus(frame))}</small>
+      ${frame.positioning ? `<small>Positioning required to ${esc(base)}</small>` : ""}
+      ${frame.restriction ? `<small>${esc(frame.restriction)}</small>` : ""}`;
+  }
+
+  function aircraftCommitments(row, page) {
+    const c = row.aircraft_commitments;
+    if (!c) return "";
+    if (c.model === "shared_fleet") return `<section><h3>Aircraft Commitments</h3>
+      <p>Shared Fleet · Indicative availability. Capacity is unreserved.</p>
+      ${c.divisions.length ? `<p>Fleet divisions · ${esc(c.divisions.join(", "))}</p>` : ""}
+      ${c.lifecycle_problem ? `<p class="notice">${esc(c.lifecycle_problem)}</p>` : ""}
+      <dl class="acmi-facts">${Object.entries(c.counts).map(([type, count]) =>
+        `<div><dt>${esc(type)}</dt><dd>${count} eligible</dd></div>`).join("")}</dl>
+      ${Object.keys(c.exclusions).length ? `<details><summary>Eligibility restrictions</summary><ul>
+        ${Object.entries(c.exclusions).map(([reason, count]) => `<li>${count} · ${esc(reason)}</li>`).join("")}</ul></details>` : ""}</section>`;
+    const manage = can("aircraft.manage");
+    return `<section><div class="profile-bar"><h3>Aircraft Commitments</h3>
+      ${manage && !c.lifecycle_problem && c.remaining ? acmiButton("aircraft-assign", "Assign aircraft", true) : ""}</div>
+      <p>${c.approved} approved · ${c.assigned} assigned · ${c.remaining} remaining · Operating base ${esc(c.base)}</p>
+      ${c.lifecycle_problem ? `<p class="notice">${esc(c.lifecycle_problem)} Review current aircraft for explicit release.</p>` : ""}
+      ${c.current.length ? `<ul class="acmi-route-list acmi-aircraft-current">${c.current.map(a => `<li>
+        ${a.aircraft ? aircraftSummary(a.aircraft, c.base) : `<b>${esc(a.registration)}</b><small>Fleet asset unavailable</small>`}
+        <small>Ordinary fleet availability restricted</small>
+        ${manage ? `<div class="acmi-actions">
+          ${!c.lifecycle_problem ? `<button type="button" class="btn ghost small" data-acmi-action="aircraft-substitute"
+            data-assignment="${esc(a.id)}">Substitute ${esc(a.aircraft?.reg || a.registration)}</button>` : ""}
+          <button type="button" class="btn ghost small" data-acmi-action="aircraft-release"
+            data-assignment="${esc(a.id)}">Release ${esc(a.aircraft?.reg || a.registration)}</button></div>` : ""}</li>`).join("")}</ul>`
+        : '<p class="muted">No aircraft assigned.</p>'}
+      <details ${page > 1 ? "open" : ""}><summary>Assignment history</summary>
+      ${c.history.length ? `<ol class="acmi-history">${c.history.map(a => `<li>
+        <b>${esc(a.registration)}</b> · Terms version ${a.version}
+        <small>Assigned ${acmiUtc(a.assigned_at)} by ${esc(a.assigned_by)} · ${esc(a.assignment_reason)}</small>
+        ${a.replaces_id ? '<small>Replacement assignment</small>' : ""}
+        ${a.released_at ? `<small>Released ${acmiUtc(a.released_at)} by ${esc(a.released_by)} · ${esc(a.release_reason)}</small>` : ""}
+        </li>`).join("")}</ol>` : '<p class="muted">No assignments recorded.</p>'}
+      <div class="acmi-paging">${pager(page, c.history_more, "aircraft-log")}</div></details></section>`;
+  }
+
+  function aircraftCommand(row, action, assignment) {
+    const c = row.aircraft_commitments;
+    const current = c.current.find(a => a.id === assignment);
+    const verb = {assign: "Assign", substitute: "Substitute", release: "Release"}[action];
+    modal(verb + " aircraft", `<p><b>${esc(row.proposal.name)}</b> · Operating base ${esc(c.base)}</p>
+      ${current?.aircraft ? `<ul class="acmi-route-list"><li>${aircraftSummary(current.aircraft, c.base)}</li></ul>` : ""}
+      <form class="acmi-grid" data-aircraft-command="${action}">
+        ${action === "release" ? "" : `<label>Search aircraft <input type="search" name="search" placeholder="Registration, type or airport"></label>
+          <label>Eligibility <select name="eligibility"><option value="">All candidates</option><option value="eligible">Eligible</option><option value="unavailable">Unavailable</option></select></label>
+          <fieldset class="acmi-aircraft-picker"><legend>${action === "substitute" ? "Replacement aircraft" : "Candidate aircraft"}</legend>
+            <div class="af-pick" data-aircraft-candidates></div><p data-aircraft-count role="status"></p></fieldset>`}
+        <label>Administrative reason <textarea name="reason" required maxlength="500"></textarea></label>
+        <label class="acmi-check"><input name="confirmed" type="checkbox" required> Confirm ${verb.toLowerCase()} for ${esc(row.proposal.name)}</label>
+      </form>`, acmiButton("aircraft-apply", verb + " aircraft", true) + acmiButton("back", "Cancel"));
+    const form = dialog.querySelector("[data-aircraft-command]");
+    form.dataset.assignment = assignment || "";
+    form.onsubmit = event => event.preventDefault();
+    if (action === "release") return;
+    const candidates = form.querySelector("[data-aircraft-candidates]");
+    candidates.innerHTML = c.candidates.map(f => `<label data-candidate="${esc(f.asset_id)}" class="${f.eligible ? "" : "off"}">
+      <input type="radio" name="asset_id" value="${esc(f.asset_id)}" aria-label="${esc(f.reg)}" ${f.eligible ? "required" : "disabled"}>
+      <span>${aircraftSummary(f, c.base)}</span></label>`).join("");
+    function filter() {
+      const search = form.elements.search.value.trim().toLowerCase();
+      const eligibility = form.elements.eligibility.value;
+      let visible = 0;
+      [...candidates.children].forEach((candidate, i) => {
+        const f = c.candidates[i];
+        candidate.hidden = ![f.reg, f.type, f.location, f.division, ownership(f)].some(v => String(v || "").toLowerCase().includes(search))
+          || (eligibility === "eligible" && !f.eligible) || (eligibility === "unavailable" && f.eligible);
+        if (candidate.hidden) candidate.querySelector("input").checked = false;
+        else visible += 1;
+      });
+      form.querySelector("[data-aircraft-count]").textContent = visible ? `${visible} aircraft` : "No matching aircraft.";
+    }
+    form.elements.search.oninput = filter;
+    form.elements.eligibility.onchange = filter;
+    filter();
+  }
+
+  async function inspect(id, proposalRevision = "", historyPage = 1, aircraftPage = 1) {
+    const options = {history_page: historyPage, aircraft_page: aircraftPage};
     if (proposalRevision) options.proposal_revision = proposalRevision;
     const row = await api(acmiEndpoint + contractPath(id) + query(options));
     if (!active()) return;
@@ -251,6 +337,7 @@ async function staffAcmi() {
         <div><dt>Contract ID</dt><dd>${esc(row.id)}</dd></div>
         ${p.livery ? `<div><dt>Livery</dt><dd>${esc(data.liveries?.[p.livery] || p.livery)}</dd></div>` : ""}</dl>
       ${p.operating_restrictions ? `<p><b>Operating restrictions</b> · ${esc(p.operating_restrictions)}</p>` : ""}
+      ${aircraftCommitments(row, aircraftPage)}
       <h3>Operating cost responsibility</h3>
       <dl class="acmi-facts">${Object.entries(acmiCosts).map(([key, label]) =>
         `<div><dt>${label}</dt><dd>${p.cost_policy[key] === "customer" ? "Customer" : p.cost_policy[key] === "pac" ? "PAC" : "Unspecified"}</dd></div>`).join("")}</dl>
@@ -270,7 +357,8 @@ async function staffAcmi() {
       <h3>Administrative history</h3>
       ${row.history.length ? `<ol class="acmi-history">${row.history.map(e => `<li>
         <b>${esc(({create: "Draft created", edit: "Draft edited", duplicate: "Draft duplicated", award: "Commercial award",
-          tier_change: "Service tier changed"})[e.action] || e.action)}</b> · ${acmiUtc(e.at)} · ${esc(e.actor)}
+          tier_change: "Service tier changed", aircraft_assign: "Aircraft assigned",
+          aircraft_substitute: "Aircraft substituted", aircraft_release: "Aircraft released"})[e.action] || e.action)}</b> · ${acmiUtc(e.at)} · ${esc(e.actor)}
         ${e.action === "tier_change" ? `<small>Terms version ${e.new_state?.version} · Tier ${e.old_state?.tier} → ${e.new_state?.tier}</small>` : ""}
         ${e.new_state?.revision != null ? `<small>Revision ${e.new_state.revision}</small>` : ""}
         <p>${esc(e.reason)}</p>
@@ -285,6 +373,7 @@ async function staffAcmi() {
        ${historical ? acmiButton("back", "Current contract") : ""}`, true);
     dialog.acmiRecord = row;
     dialog.acmiHistoryPage = historyPage;
+    dialog.acmiAircraftPage = aircraftPage;
   }
 
   function offerEditor(row, duplicate = false, selectedCustomer = row?.customer) {
@@ -610,7 +699,10 @@ async function staffAcmi() {
       if (button.dataset.acmiInspect) await inspect(button.dataset.acmiInspect, button.dataset.acmiRevision);
       else if (button.dataset.acmiCustomer) await showCustomer(customer(button.dataset.acmiCustomer));
       else if (action === "close") dialog.close();
-      else if (action === "refresh") await refresh("Catalogue refreshed.");
+      else if (action === "refresh") {
+        clearTimeout(filterTimer);
+        await refresh("Catalogue refreshed.");
+      }
       else if (action === "new") offerEditor(null);
       else if (action === "draft-for-customer") offerEditor(null, false, dialog.acmiCustomer);
       else if (action?.startsWith("associated-")) {
@@ -625,6 +717,26 @@ async function staffAcmi() {
       else if (action === "add-customer") customerEditor(null);
       else if (action === "edit-customer") customerEditor(dialog.acmiCustomer);
       else if (action === "back") await inspect(row.id);
+      else if (action?.startsWith("aircraft-log-")) {
+        await inspect(row.id, "", dialog.acmiHistoryPage, dialog.acmiAircraftPage + (action.endsWith("next") ? 1 : -1));
+        dialog.querySelector("details[open]")?.scrollIntoView({block: "nearest"});
+      } else if (["aircraft-assign", "aircraft-substitute", "aircraft-release"].includes(action)) {
+        aircraftCommand(row, action.slice(9), button.dataset.assignment);
+      } else if (action === "aircraft-apply") {
+        const form = dialog.querySelector("[data-aircraft-command]");
+        if (!form.reportValidity()) return;
+        const fields = new FormData(form);
+        if (form.dataset.aircraftCommand !== "release" && !fields.get("asset_id")) {
+          report("Choose an eligible aircraft.", true);
+          return;
+        }
+        await post(contractPath(row.id) + "/aircraft", {action: form.dataset.aircraftCommand,
+          assignment_id: form.dataset.assignment, asset_id: fields.get("asset_id"),
+          revision: row.revision, confirmed: fields.get("confirmed") === "on", reason: fields.get("reason")});
+        await inspect(row.id);
+        report("Aircraft commitments updated.");
+        refreshCore().catch(() => {});
+      }
       else if (["award", "discard", "tier"].includes(action)) confirmAction(row, action);
       else if (action === "save-customer") {
         const form = dialog.querySelector("[data-customer-form]");
@@ -638,9 +750,11 @@ async function staffAcmi() {
         const fields = new FormData(form), type = form.dataset.acmiConfirm;
         await post(contractPath(row.id) + "/" + type, {revision: row.revision, confirmed: true,
           reason: fields.get("reason"), tier: Number(fields.get("tier"))});
-        if (type === "discard") dialog.close();
-        await refresh(type === "discard" ? "Draft deleted." : "");
-        if (type !== "discard") await inspect(row.id);
+        await refresh();
+        if (type === "discard") {
+          dialog.close();
+          report("Draft deleted.");
+        } else await inspect(row.id);
       } else if (action === "validate-saved") {
         await post("/drafts", {action: "validate", id: row.id, revision: row.revision});
         report("Draft is valid under the current commercial policy.");

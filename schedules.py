@@ -12,6 +12,7 @@ from itertools import chain, groupby
 from uuid import uuid4
 
 import acmi
+import acmi_fleet
 import schedule_calendar as cal
 import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
@@ -1021,6 +1022,8 @@ def rotation_terms(con, data, fleet):
     asset = con.execute("SELECT asset_id,type FROM airframes WHERE reg=?", (tail,)).fetchone() if tail else None
     if tail and (not asset or aircraft and asset["type"] != aircraft):
         raise ValueError("The preferred tail must exist and match the chosen type.")
+    if asset and acmi_fleet.committed(con, asset["asset_id"]):
+        raise ValueError(acmi_fleet.RESTRICTED)
     if not isinstance(data.get("legs"), list):
         raise ValueError("Add scheduled sectors.")
     legs = []
@@ -1048,6 +1051,8 @@ def rotation_preview(con, terms, rid=None):
             for r in _project(service, revs, start - 2 * cal.DAY, finish + 7 * cal.DAY, cache)}
     tail = con.execute("SELECT reg,type,location,status FROM airframes WHERE asset_id=?", (terms["asset"],)).fetchone() if terms["asset"] else None
     warnings = set()
+    if tail and acmi_fleet.committed(con, terms["asset"]):
+        warnings.add(tail["reg"] + ": " + acmi_fleet.RESTRICTED)
     dated_sectors = []
     spans = []
     block_seconds = ground_seconds = elapsed_seconds = complete = operating = 0

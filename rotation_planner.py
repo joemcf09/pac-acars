@@ -7,6 +7,8 @@ import sqlite3
 import time
 from flask import jsonify, request
 
+import acmi_fleet
+
 
 def migrate(con):
     con.execute('''CREATE TABLE IF NOT EXISTS pilot_rotation_plans (
@@ -228,7 +230,8 @@ def register(app, context):
             edges = route_graph(opt['aircraft'])
             plans, limited = search(edges, d['location']['icao'], d['hub']['icao'], opt)
             with closing(connection()) as con:
-                available = con.execute("SELECT COUNT(*) FROM airframes WHERE type=? AND location=? AND status='Available'",
+                available = con.execute(f"""SELECT COUNT(*) FROM airframes WHERE type=? AND location=? AND status='Available'
+                    AND {acmi_fleet.ordinary_sql('airframes.asset_id')}""",
                                         (opt['aircraft'], d['location']['icao'])).fetchone()[0]
             return response({'plans': plans, 'limited': limited, 'available_airframes': available,
                              'airframes_enforced': context['settings']().get('enforce_airframes', True),

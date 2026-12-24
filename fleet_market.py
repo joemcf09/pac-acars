@@ -16,6 +16,8 @@ import re
 import time
 import zlib
 
+import acmi_fleet
+
 import company
 
 DISCLAIMER = ("Pagani Air Cargo is a virtual airline for flight simulation. The manufacturers, lessors, conversion companies and "
@@ -225,6 +227,8 @@ def give_back(con, reg, by, now=None, fleet=None):
     if not r:
         raise ValueError("No such aircraft.")
     r = dict(r)
+    if acmi_fleet.committed(con, r["asset_id"]):
+        raise ValueError(acmi_fleet.RESTRICTED)
     if va.airframe_has_booking(con, reg) or r["status"] not in ("Available", ON_ORDER, "Heavy check due", "A-check due"):
         raise ValueError(f"{reg} is {r['status'].lower()}. Wait until it's parked and free.")
     if con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone():

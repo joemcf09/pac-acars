@@ -22,6 +22,8 @@ Each service model can use either fleet commitment. **Dedicated Aircraft** carri
 
 The existing block-hour limits, monthly performance target, per-tier rate, UTC validity, livery reference and cost responsibilities apply across the models. PR2's fixed weekly projection remains an estimate. Flexible counts describe obligations for their configured period. On-demand routes carry an authorization to prepare assignments. The commercial model uses hourly compensation and manual tier decisions.
 
+PR3 applies commercial commitments to PAC asset identities while flight operations continue through PAC's existing authorities. [Aircraft commitment and fleet protection](acmi-03-aircraft-commitments.md)
+
 ### Storage and API
 
 The migration adds `acmi_terms_models`, keyed to an existing terms version. It contains the service and aircraft models, optional operating divisions and restrictions, and tier requirements for Flexible Frequency and On Demand. Triggers protect model records with the existing terms and tier sealing rules. Fixed Timetable continues to use the PR1 route-entitlement rows and requires planned block minutes. The route table accepts null planned minutes for flexible and on-demand routes without an estimate. Migration copies historical duration and number values verbatim. Existing awarded terms receive no backfill. Missing model metadata projects Fixed Timetable and Dedicated Aircraft. Historic draft JSON remains readable. New drafts carry the models in their existing revision documents, and award writes terms, models, the initial tier and the audit event atomically.

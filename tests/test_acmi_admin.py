@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-if len(sys.argv) == 1:
+if __name__ == "__main__" and len(sys.argv) == 1:
     with tempfile.TemporaryDirectory(prefix="pac-acmi-admin-") as path:
         shutil.copy2(ROOT / "data/runways.json", path)
         sys.exit(subprocess.run([sys.executable, __file__, "--isolated"], cwd=ROOT,
@@ -527,6 +527,13 @@ def exercise_models(owner, observer):
             assert awarded["proposal"]["service_model"] == service and awarded["status"] == "awarded"
             assert awarded["proposal"]["aircraft_commitment"] == fleet and awarded["customer"]["id"] == customer
             assert awarded["proposal"]["tiers"] == revived["proposal"]["tiers"]
+            capacity = awarded["aircraft_commitments"]
+            assert capacity["model"] == fleet
+            if shared:
+                assert set(capacity["counts"]) == set(proposal["eligible_types"])
+                assert "current" not in capacity
+            else:
+                assert (capacity["approved"], capacity["assigned"], capacity["remaining"]) == (2, 0, 2)
             if service != "fixed_timetable":
                 with closing(A.db()) as con:
                     assert not con.execute("SELECT 1 FROM acmi_tier_routes WHERE contract_id=?", (key,)).fetchone()
@@ -616,5 +623,6 @@ def soc_roundtrip(owner, observer, contract, customer):
         assert expect(owner.get(SOC + "/service/" + ordinary["id"]))["revisions"][0]["terms"]["customer_ref"] == ref
 
 
-exercise()
-print("ok  ACMI schema compatibility, commercial lifecycle, permissions, concurrent award, SOC and operational isolation")
+if __name__ == "__main__":
+    exercise()
+    print("ok  ACMI schema compatibility, commercial lifecycle, permissions, concurrent award, SOC and operational isolation")
