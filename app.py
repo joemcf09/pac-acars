@@ -7021,6 +7021,65 @@ def staff_cargo_stock():
                     "intermediate_rollover": rollover})
 
 
+@app.get("/api/staff/cargo-demand")
+def staff_cargo_demand():
+    """Read the airline profile or compare a pair on demand."""
+    import cargo_markets
+
+    values, invalid = cargo_markets.configured(settings())
+    if not request.args:
+        return jsonify(participation=values, regions=cargo_markets.REGION_NAMES, invalid_profile=invalid,
+                       can_edit=auth.is_staff() and flask_session.get("pid") == auth.current_id()), 200, {"Cache-Control": "private, no-store"}
+    try:
+        origin = cargo_markets.airport_code(request.args.get("origin", ""))
+        dest = cargo_markets.airport_code(request.args.get("destination", ""))
+        day = cargo_markets.scenario_date(request.args.get("date", ""))
+        candidates = cargo_markets.candidate_routes(ROUTES.values())
+        if origin == dest:
+            raise ValueError("Choose two different airports.")
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    try:
+        model = cargo_markets.DemandModel(values, day)
+        lanes = cargo_markets.comparison(model, candidates, origin, dest)
+    except (OSError, ValueError):
+        return jsonify(error="Cargo market reference data is unavailable. Check the release reference files."), 503
+    return jsonify(**model.context(), lanes=lanes, invalid_profile=invalid), 200, {"Cache-Control": "private, no-store"}
+
+
+@app.post("/api/staff/cargo-demand")
+def save_cargo_demand():
+    """Save seven scenario values through the existing staff permissions and settings file."""
+    import cargo_markets
+    import staff_roles
+
+    actor = auth.current_id()
+    if not auth.is_staff() or flask_session.get("pid") != actor or not auth.same_origin_browser_request(app):
+        return jsonify(error="Only signed-in site administrators can change cargo demand participation."), 403
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.keys() not in ({"participation"}, {"reset"}):
+        return jsonify(error="Enter all regional participation values or reset to neutral."), 400
+    reset = body.get("reset") is True
+    try:
+        values = cargo_markets.NEUTRAL.copy() if reset else cargo_markets.participation(body.get("participation"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    key = cargo_markets.SETTING
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        stored = load_json(SETTINGS_PATH, {})
+        previous, invalid = cargo_markets.configured(stored)
+        if (reset and key in stored) or invalid or previous != values:
+            if reset:
+                stored.pop(key, None)
+            else:
+                stored[key] = values
+            staff_roles.audit(con, actor, "reset_participation" if reset else "save_participation",
+                              "cargo_demand", None if invalid else previous, values)
+            save_json(SETTINGS_PATH, stored)
+    return jsonify(ok=True, participation=values)
+
+
 @app.post("/api/staff/cargo-stock/restock")
 def staff_cargo_restock():
     """Restock now instead of waiting for the next 30-minute window."""
