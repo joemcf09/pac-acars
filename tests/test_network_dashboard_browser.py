@@ -141,7 +141,11 @@ if __name__ == "__main__":
         os.environ.pop("PAC_HOPPIE_LOGON", None)
         shutil.copy2(ROOT / "data/runways.json", data)
         import app
+        import relief
 
+        # The browser covers local workflows. Keep provider availability out of bootstrap.
+        relief.fetch_gdacs = lambda *_: []
+        app.weather.metars = lambda *_, **__: {}
         server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

@@ -275,7 +275,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
     if "--isolated-ferry" in sys.argv:
         import app
+        import relief
 
+        # The browser covers local workflows. Keep provider availability out of bootstrap.
+        relief.fetch_gdacs = lambda *_: []
+        app.weather.metars = lambda *_, **__: {}
         server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
