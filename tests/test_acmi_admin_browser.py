@@ -205,7 +205,10 @@ def exercise_models(page, pane):
     tier.locator('[data-service-panel="on_demand"]').get_by_label("Authorized route").select_option(index=1)
     dialog.get_by_role("radio", name="On Demand").scroll_into_view_if_needed()
     screenshot(page, "03-on-demand.png")
-    dialog.get_by_role("button", name="Save draft").click()
+    with page.expect_response(lambda response: response.url.endswith("/api/staff/acmi/drafts")
+                              and response.request.method == "POST") as saved:
+        dialog.get_by_role("button", name="Save draft").click()
+    assert saved.value.ok, saved.value.text()
     expect(dialog.get_by_role("heading", name="On-demand logistics")).to_be_visible()
     expect(dialog).to_contain_text("On Demand")
     expect(dialog).not_to_contain_text("departures per week")
