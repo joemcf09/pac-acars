@@ -31,12 +31,12 @@ owner = A.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 
 
-def person(number, role=None, admin=False):
+def person(number, role=None):
     pid = f"PAC{number:04}"
     with closing(A.db()) as con, con:
         con.execute("""INSERT INTO pilots(id,name,hub,joined,status,checkride,staff)
-                    VALUES (?,?, 'KCVG', 1767225600, 'Active', 'Passed', ?)""",
-                    (pid, f"Synthetic {role or number}", int(admin)))
+                    VALUES (?,?, 'KCVG', 1767225600, 'Active', 'Passed', 0)""",
+                    (pid, f"Synthetic {role or number}"))
         if role:
             company.assign(con, pid, role)
     auth._set_password(pid, PASSWORD)
@@ -67,11 +67,34 @@ def post(client, snapshot, key, state, **changes):
     return client.post(PATH, json=payload, headers=headers)
 
 
-admin = person(2, admin=True)
+admin = person(2)
 observer = person(3, "staff_observer")
 scheduler = person(4, "scheduler")
 dispatcher = person(5, "dispatcher")
 pilot = person(6)
+custom = person(7)
+role_headers = {"X-Role-CSRF": owner.get("/api/staff/roles").json["csrf_token"]}
+custom_role = owner.post("/api/staff/roles/catalogue", headers=role_headers,
+                         json={"operation": "create", "title": "Synthetic programme desk",
+                               "grants": ["schedules.flights.view"], "stipend_cents": 0})
+assert custom_role.status_code == 200, custom_role.json
+assert owner.post("/api/staff/roles", headers=role_headers,
+                  json={"pilot_id": "PAC0007", "role": custom_role.json["role_id"]}).status_code == 200
+
+
+def set_site_authority(staff):
+    access = owner.get("/api/staff/roles/access/PAC0002").json
+    response = owner.post("/api/staff/roles/authority", headers=role_headers,
+                          json={"pilot_id": "PAC0002", "staff": staff, "confirmed": True,
+                                "reason": "Synthetic ADM-01 check", "revision": access["authority_revision"]})
+    assert response.status_code == 200, response.json
+
+
+assert admin.get(PATH).status_code == 403
+set_site_authority(True)
+assert admin.get("/api/auth/me").json["pilot"]["staff"] is True
+assert admin.get("/api/staff/backup/download").status_code == 403
+assert admin.get("/api/staff/roles/authority").status_code == 403
 now = time.time()
 with closing(A.db()) as con, con:
     for pid, flight in (("PAC0005", "PAC1001"), ("PAC0006", "PAC4242")):
@@ -83,12 +106,34 @@ A.SESSIONS["PAC0006"] = tracking.copy()
 
 snapshot = get(owner)
 assert all(row["configured"] is row["default"] for row in snapshot["features"])
-assert entry(snapshot, "acmi_enabled")["mode"] == "server"
+assert entry(snapshot, "acmi_enabled")["mode"] == "workflow"
 assert A.app.test_client().get(PATH).status_code == 401
-for scoped in (observer, scheduler, dispatcher, pilot):
+for scoped in (observer, scheduler, dispatcher, pilot, custom):
     assert scoped.get(PATH).status_code == 403
     assert post(scoped, snapshot, "shop_enabled", False).status_code == 403
 assert post(admin, snapshot, "shop_enabled", False).status_code == 403
+
+# Model the older cookie by removing only the token from a normally authenticated session.
+previous = get(admin)
+with admin.session_transaction() as cookie:
+    del cookie["hoppie_csrf_scope"]
+    identity = dict(cookie)
+assert post(admin, previous, "shop_enabled", False).status_code == 403
+assert admin.get(PATH, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+with admin.session_transaction() as cookie:
+    assert dict(cookie) == identity
+restored = get(admin)
+with admin.session_transaction() as cookie:
+    assert {key: value for key, value in cookie.items() if key != "hoppie_csrf_scope"} == identity
+assert restored["confirmation"] != previous["confirmation"]
+assert post(admin, previous, "shop_enabled", False).status_code == 403
+assert post(admin, restored, "shop_enabled", True).status_code == 200
+invalid_session = login()
+with invalid_session.session_transaction() as cookie:
+    cookie["pilot_subject"] = "stale-identity"
+response = invalid_session.get(PATH)
+assert response.status_code in (401, 403)
+assert "sign in" in response.get_data(as_text=True).lower()
 assert post(owner, snapshot, "shop_enabled", False, headers={}).status_code == 403
 assert post(owner, snapshot, "shop_enabled", False,
             headers={"X-Staff-Feature-Confirmation": snapshot["confirmation"],
@@ -133,8 +178,8 @@ assert post(owner, before, "shop_enabled", True).status_code == 409
 assert post(owner, get(owner), "auto_ferry_enabled", False).status_code == 200
 subprocess.run([sys.executable, "-c", "import app; assert app.settings()['auto_ferry_enabled'] is False"],
                cwd=ROOT, check=True)
-with closing(A.db()) as con, con:
-    con.execute("UPDATE pilots SET staff=0 WHERE id='PAC0002'")
+set_site_authority(False)
+assert admin.get(PATH).status_code == 403
 assert post(admin, admin_snapshot, "shop_enabled", True).status_code == 403
 with closing(A.db()) as con:
     assert list(map(tuple, con.execute("SELECT * FROM bookings ORDER BY pilot_id"))) == previous_bookings

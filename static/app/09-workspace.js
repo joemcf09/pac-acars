@@ -32,7 +32,7 @@ function staffPageRoute(route) {
 }
 
 function staffAcmiSettingsAvailable() {
-  return typeof staffAcmiSettings === "function" && !!(S.me?.staff && S.me?.staff_ceo);
+  return typeof staffAcmiSettings === "function" && !!S.me?.staff;
 }
 
 function staffWorkspaceEntries() {
@@ -112,6 +112,24 @@ function staffPreference(key, value) {
 function staffLocation(id) { return "#staff/" + id; }
 let staffNavigationVisit = 0;
 let staffOverview;
+const staffMobileNavigation = matchMedia("(max-width: 840px)");
+
+function syncStaffNavigation(layout, mobileOpen = false) {
+  const mobile = staffMobileNavigation.matches;
+  const nav = layout.querySelector("#staffNav");
+  const toggle = layout.querySelector(".staff-menu-toggle");
+  const open = mobile ? mobileOpen : layout.dataset.desktopCompact !== "true";
+  if (!open && nav.contains(document.activeElement)) toggle.focus({preventScroll: true});
+  layout.dataset.mobile = String(mobile);
+  layout.dataset.compact = String(mobile || !open);
+  toggle.setAttribute("aria-expanded", String(open));
+  nav.hidden = !open;
+}
+
+staffMobileNavigation.addEventListener("change", () => {
+  const layout = $("#staffRoot .staff-workspace");
+  if (layout) syncStaffNavigation(layout);
+});
 
 async function loadStaff(requested = staffPageRoute(location.hash.slice(1)), refresh = true, focus = false) {
   const visit = ++staffNavigationVisit;
@@ -220,33 +238,33 @@ function renderStaffWorkspace(host, entries, selected, focus) {
           ${p.id === selected?.id ? 'aria-current="page"' : ""}>${esc(p.label)}</a></li>`).join("")}</ul>
     </section>`;
   }).join("");
-  const compact = staffPreference("compact") === "true";
-  host.innerHTML = `<div class="staff-workspace" data-compact="${compact}">
-    <aside class="staff-sidebar">
-      <button class="btn ghost staff-menu-toggle" type="button" aria-expanded="${!compact}" aria-controls="staffNav">Staff navigation</button>
-      <nav id="staffNav" aria-label="Staff workspace">${groups}</nav>
-    </aside>
-    <div class="staff-main">${selected ? `<nav class="staff-breadcrumb" aria-label="Breadcrumb">
+  host.innerHTML = `<div class="staff-workspace" data-desktop-compact="${staffPreference("compact") === "true"}">
+    <div class="staff-toolbar">
+      <button class="btn ghost small staff-menu-toggle" type="button" aria-controls="staffNav">Staff navigation
+        <span aria-hidden="true">⌄</span></button>
+      <nav id="staffNav" class="staff-sidebar" aria-label="Staff workspace">${groups}</nav>
+      ${selected ? `<nav class="staff-breadcrumb" aria-label="Breadcrumb">
       <ol><li><a href="#staff">Staff</a></li><li>${esc(STAFF_GROUPS[selected.group])}</li>
         <li aria-current="page">${esc(selected.label)}</li></ol></nav>` : ""}
+    </div>
+    <div class="staff-main">
       <div class="staff-heading"><h1 tabindex="-1">Staff</h1>${observerNote}</div>
       <div id="staffBody">${selected ? "" : '<p class="muted">Choose a management page from Staff navigation.</p>'}</div>
     </div>
   </div>`;
   const layout = host.firstElementChild;
-  const mobile = matchMedia("(max-width: 840px)");
   const toggle = layout.querySelector(".staff-menu-toggle");
-  if (mobile.matches) toggle.setAttribute("aria-expanded", "false");
+  syncStaffNavigation(layout);
   toggle.onclick = () => {
     const open = toggle.getAttribute("aria-expanded") !== "true";
-    toggle.setAttribute("aria-expanded", String(open));
-    if (!mobile.matches) {
-      layout.dataset.compact = String(!open);
+    if (!staffMobileNavigation.matches) {
+      layout.dataset.desktopCompact = String(!open);
       staffPreference("compact", String(!open));
     }
+    syncStaffNavigation(layout, open);
   };
   layout.querySelector("#staffNav").onkeydown = event => {
-    if (event.key === "Escape" && mobile.matches && toggle.getAttribute("aria-expanded") === "true") { toggle.click(); toggle.focus(); }
+    if (event.key === "Escape" && staffMobileNavigation.matches) { toggle.click(); toggle.focus(); }
   };
   layout.querySelectorAll("[data-staff-group]").forEach(button => {
     button.onclick = () => {

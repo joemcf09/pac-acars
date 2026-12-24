@@ -1,4 +1,4 @@
-"""Exercise the ACMI administration toggle in the legacy and sidebar workspaces."""
+"""Exercise the shared ACMI administration control and Staff navigation."""
 import os
 from pathlib import Path
 import shutil
@@ -30,10 +30,16 @@ owner = A.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 with A.db() as con:
     con.execute("INSERT INTO pilots(id,name,status) VALUES ('PAC0002','Synthetic Observer','Active')")
+    con.execute("INSERT INTO pilots(id,name,status) VALUES ('PAC0003','Synthetic Site Administrator','Active')")
 auth._set_password("PAC0002", PASSWORD)
+auth._set_password("PAC0003", PASSWORD)
 csrf = owner.get("/api/staff/roles").json["csrf_token"]
 assert owner.post("/api/staff/roles", headers={"X-Role-CSRF": csrf},
                   json={"pilot_id": "PAC0002", "role": "staff_observer"}).status_code == 200
+revision = owner.get("/api/staff/roles/access/PAC0003").json["authority_revision"]
+assert owner.post("/api/staff/roles/authority", headers={"X-Role-CSRF": csrf},
+                  json={"pilot_id": "PAC0003", "staff": True, "confirmed": True, "revision": revision,
+                        "reason": "Synthetic ACMI maintenance coverage"}).status_code == 200
 
 server = make_server("127.0.0.1", 0, A.app, threaded=True)
 thread = Thread(target=server.serve_forever, daemon=True)
@@ -55,14 +61,9 @@ def open_staff(browser, pid="PAC0001", width=1440):
 
 
 def open_settings(page):
-    if page.locator(".staff-workspace").count():
-        from staff_navigation import open_staff_page
-        open_staff_page(page, "features")
-        page.get_by_role("link", name="Manage ACMI administration").click()
-        return page.locator("#staffBody")
-    page.get_by_role("tab", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Site and rules", exact=True).click()
-    return page.locator("#staffBody section[aria-labelledby=acmiSettingsTitle]")
+    from staff_navigation import open_staff_page
+    open_staff_page(page, "features")
+    return page.locator("[data-feature-acmi]")
 
 
 def expect_contracts(page, available):
@@ -99,7 +100,7 @@ try:
         expect(observer_page.get_by_role("link", name="ACMI Contract Administration")).to_have_count(0)
         expect(observer_page.get_by_role("button", name="Disable administration")).to_have_count(0)
 
-        mobile, mobile_page = open_staff(browser, width=390)
+        mobile, mobile_page = open_staff(browser, "PAC0003", width=390)
         mobile_page.on("pageerror", lambda error: errors.append(error.stack))
         control = open_settings(mobile_page)
         status = control.locator("#acmiSettingsStatus")
@@ -115,6 +116,12 @@ try:
         confirm.get_by_role("button", name="Confirm disable").click()
         expect(status).to_have_text("Administration is disabled.")
         expect(mobile_page.locator("#toast")).to_have_text("ACMI administration disabled.")
+        mobile_page.get_by_text("Recent feature changes", exact=True).click()
+        expect(mobile_page.locator(".staff-feature-history")).to_contain_text("Enabled → Disabled")
+        expect(mobile_page.locator(".staff-feature-history")).to_contain_text("PAC0003")
+        mobile_page.reload()
+        expect(status).to_have_text("Administration is disabled.")
+        expect_contracts(mobile_page, False)
         page.evaluate("refreshStaffAuthorization()")
         expect_contracts(page, False)
         assert not errors, errors

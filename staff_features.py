@@ -9,6 +9,7 @@ from typing import Callable
 from flask import jsonify, request, session
 
 import acmi
+import acmi_settings
 import auth
 import cargo_demand
 import cargo_orders
@@ -43,9 +44,9 @@ FEATURES = (
     Feature("directional_cargo_demand", "Directional cargo demand", "Cargo & Commercial",
             "Varies eligible new loads by direction and day. Requires volumetric loading.",
             cargo_demand.enabled, requires=("volumetric_loading",)),
-    Feature("acmi_enabled", "ACMI contract administration", "Cargo & Commercial",
-            "Availability follows the existing private ACMI configuration.", acmi.enabled,
-            mode="server", page="acmi"),
+    Feature(acmi_settings.SETTING, "ACMI contract administration", "Cargo & Commercial",
+            "Controls access to ACMI customer contracts and their administrative workflows.", acmi.enabled,
+            mode="workflow", page="acmi"),
     Feature("shop_enabled", "PAC Shop purchases", "Finance",
             "Controls new purchases. Staff can manage the catalogue and pilots retain previous purchases.",
             lambda s: bool(s.get("shop_enabled")), page="shopadmin"),
@@ -84,11 +85,19 @@ def boolean(value):
     return value if type(value) is bool else None
 
 
+def history_state(row, column):
+    state = json.loads(row[column])
+    if row["action"] == acmi_settings.AUDIT_ACTION:
+        enabled = acmi.enabled(state)
+        return {"configured": enabled, "effective": enabled}
+    return state
+
+
 def register(app, db, settings, save, defaults):
     def revisions(con):
         return {r["role_id"]: r["revision"] for r in con.execute(
-            "SELECT role_id, MAX(audit_id) AS revision FROM staff_role_audit WHERE action=? GROUP BY role_id",
-            (AUDIT_ACTION,))}
+            "SELECT role_id, MAX(audit_id) AS revision FROM staff_role_audit WHERE action IN (?,?) GROUP BY role_id",
+            (AUDIT_ACTION, acmi_settings.AUDIT_ACTION))}
 
     def revision(feature, config, versions):
         ids = (feature.id, *feature.requires)
@@ -97,37 +106,41 @@ def register(app, db, settings, save, defaults):
 
     def feature_state(feature, config, versions):
         configured = boolean(config[feature.id])
+        effective = feature.resolve(config) if configured is not None or feature.id == acmi_settings.SETTING else None
         return {"id": feature.id, "label": feature.label, "group": feature.group,
                 "impact": feature.impact, "page": feature.page, "mode": feature.mode,
                 "requires": list(feature.requires), "restart": False,
-                "configured": configured, "effective": feature.resolve(config) if configured is not None else None,
+                "configured": configured, "effective": effective,
                 "default": defaults[feature.id], "revision": revision(feature, config, versions)}
 
     @app.route("/api/staff/features", methods=["GET", "POST"])
     def staff_feature_management():
         scope = session.get("hoppie_csrf_scope")
-        if not session.get("pid") or not scope or not auth.same_origin_browser_request(app):
-            return jsonify(error="Use a Site Administrator website session."), 403
+        if not auth.same_origin_browser_request(app):
+            return jsonify(error="Open Feature Management from the PAC website."), 403
         changing = request.method == "POST"
-        if changing and request.headers.get("X-Staff-Feature-Confirmation") != scope:
+        if changing and (not scope or request.headers.get("X-Staff-Feature-Confirmation") != scope):
             return jsonify(error="Reload Feature Management and confirm the change."), 403
 
         try:
             with closing(db()) as con, con:
                 con.execute("BEGIN IMMEDIATE" if changing else "BEGIN")
                 pilot = auth.session_pilot(con)
-                if not pilot or not pilot["staff"]:
+                if not pilot:
+                    return jsonify(error="Sign in again on the PAC website to use Feature Management."), 403
+                if not pilot["staff"]:
                     return jsonify(error="Feature Management requires Site Administrator authority."), 403
                 config = settings()
                 versions = revisions(con)
                 if not changing:
-                    history = con.execute("""SELECT actor_pilot_id, role_id, before_state, after_state, timestamp
-                        FROM staff_role_audit WHERE action=? ORDER BY audit_id DESC LIMIT 25""", (AUDIT_ACTION,))
+                    history = con.execute("""SELECT actor_pilot_id, role_id, action, before_state, after_state, timestamp
+                        FROM staff_role_audit WHERE action IN (?,?) ORDER BY audit_id DESC LIMIT 25""",
+                                          (AUDIT_ACTION, acmi_settings.AUDIT_ACTION))
                     return jsonify(features=[feature_state(f, config, versions) for f in FEATURES],
                                    history=[{"actor": row["actor_pilot_id"], "id": row["role_id"],
-                                             "before": json.loads(row["before_state"]),
-                                             "after": json.loads(row["after_state"]), "timestamp": row["timestamp"]}
-                                            for row in history], confirmation=scope)
+                                             "before": history_state(row, "before_state"),
+                                             "after": history_state(row, "after_state"), "timestamp": row["timestamp"]}
+                                            for row in history], confirmation=auth.ensure_website_csrf_scope())
 
                 body = request.get_json(silent=True)
                 if (not isinstance(body, dict) or set(body) != {"id", "enabled", "revision", "reason", "confirmed"}

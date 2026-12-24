@@ -11,9 +11,15 @@ Scoped management desks retain their legacy addresses and global menu entries an
 3. Look for the success message after the saved state is read back. Open **Recent feature changes** to check the actor, UTC time, previous state and reason.
 4. If another administrator changed the configuration, close the dialog, reload the page and review the new value before trying again.
 
+For **ACMI contract administration**, a Site Administrator can choose **Enable administration** or **Disable administration** directly on this page. Review the current state and confirm. The ACMI Contracts workspace appears when available to your account. Disabling administration leaves existing contracts, commitments and number reservations in place. Recent feature changes shows ACMI changes recorded by the ACMI settings workflow.
+
+If the page asks you to sign in again, sign in on the PAC website and reopen Feature Management. Staff Observer and scoped operational roles need an authorized Site Administrator to make feature changes.
+
 Use the expandable **Scheduled flight booking and policy** section for the existing SOC readiness checks, dated booking activation and legacy rollback. Use the adjacent links to open the existing specialized workspaces for Fuel Economy and Interline Bridge. Use the site workflow for service configuration. Use server access for startup configuration and service deployment.
 
 Manage catalogue products in **Finance → Shop Management**. Use the search and selectors to narrow the list and choose a page size. The headers remain visible while scrolling in the product table. Open a product by its name to inspect or edit it, and use **Shop preview** to inspect published products. Shop availability and catalogue editing are separate controls.
+
+On narrow layouts, the Site & Rules content form moves below the settings panel and PIREP decisions move beneath the report details. Use the scrollable table in Tours & Rotations to see full routes and row actions. Toggling Staff navigation keeps edits on the active page.
 
 ## Register an extension
 

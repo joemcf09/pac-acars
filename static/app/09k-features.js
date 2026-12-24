@@ -6,7 +6,13 @@ async function staffFeatureManagement() {
   const active = () => root.isConnected && !$("#view-staff").hidden && S.staffTab === "features";
   let data;
   try { data = await api(endpoint); }
-  catch (error) { if (active()) root.textContent = error.message; return; }
+  catch (error) {
+    if (active()) {
+      root.innerHTML = '<p class="notice err" role="alert"></p>';
+      root.firstElementChild.textContent = error.message;
+    }
+    return;
+  }
   if (!active()) return;
 
   const labels = Object.fromEntries(data.features.map(feature => [feature.id, feature.label]));
@@ -24,13 +30,12 @@ async function staffFeatureManagement() {
             ${f.configured !== f.effective ? " · Configured " + state(f.configured).toLowerCase() : ""}</p>
             ${f.requires.length ? `<p>Requires ${esc(f.requires.map(id => labels[id]).join(", "))}</p>` : ""}
           </div>
-          <div class="staff-feature-actions"><span class="tag ${f.effective === true ? "green" : "grey"}">${state(f.effective)}</span>
-            ${f.mode === "direct" ? `<button type="button" class="btn ghost small" data-feature-change="${esc(f.id)}"
-              aria-label="${f.effective === true ? "Disable" : "Enable"} ${esc(f.label)}">${f.effective === true ? "Disable" : "Enable"}</button>`
-              : f.id === "acmi_enabled" && staffAcmiSettingsAvailable()
-                ? '<a href="#staff/acmiSettings">Manage ACMI administration</a>'
-                : '<span class="muted">Server-managed</span>'}
-            ${f.page && (f.mode !== "server" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
+          <div class="staff-actions">
+            ${f.id === "acmi_enabled" ? '<div class="staff-actions" data-feature-acmi></div>'
+              : `<span class="tag ${f.effective === true ? "green" : "grey"}">${state(f.effective)}</span>
+                ${f.mode === "direct" ? `<button type="button" class="btn ghost small" data-feature-change="${esc(f.id)}"
+                  aria-label="${f.effective === true ? "Disable" : "Enable"} ${esc(f.label)}">${f.effective === true ? "Disable" : "Enable"}</button>` : ""}`}
+            ${f.page && (f.mode === "direct" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
         ${group === "Flight Operations" ? `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
           <div id="staffFeatureSchedule"></div></details>` : ""}
@@ -45,7 +50,7 @@ async function staffFeatureManagement() {
         ${data.history.length ? `<ol class="staff-feature-history">${data.history.map(item => `<li>
           <b>${esc(labels[item.id] || item.id)}</b> · ${state(item.before.effective)} → ${state(item.after.effective)}
           <span class="muted"> · ${esc(aviation.stamp(item.timestamp))} UTC · ${esc(item.actor)}</span>
-          <div>${esc(item.after.reason)}</div></li>`).join("")}</ol>` : '<p class="muted">No changes recorded yet.</p>'}
+          ${item.after.reason ? `<div>${esc(item.after.reason)}</div>` : ""}</li>`).join("")}</ol>` : '<p class="muted">No changes recorded yet.</p>'}
       </details>
       <dialog class="staff-feature-dialog" aria-labelledby="staffFeatureDialogTitle"></dialog>
     </div>`;
@@ -59,10 +64,18 @@ async function staffFeatureManagement() {
     root.querySelectorAll("[data-feature-change]").forEach(button => {
       button.onclick = () => confirmChange(data.features.find(f => f.id === button.dataset.featureChange));
     });
+    const acmi = data.features.find(f => f.id === "acmi_enabled");
+    if (acmi) staffAcmiSettings(root.querySelector("[data-feature-acmi]"), {
+      enabled: acmi.effective,
+      onChange: async () => {
+        await loadStaff("features", false);
+        $("#acmiSettingsReview")?.focus({preventScroll: true});
+      }
+    });
   }
 
   function confirmChange(feature) {
-    const dialog = root.querySelector("dialog");
+    const dialog = root.querySelector(".staff-feature-dialog");
     const enabled = feature.effective !== true;
     dialog.innerHTML = `<form><h3 id="staffFeatureDialogTitle">${enabled ? "Enable" : "Disable"} ${esc(feature.label)}?</h3>
       <p>${esc(feature.impact)}</p>
