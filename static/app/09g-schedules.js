@@ -84,7 +84,7 @@ async function staffSchedules(host = $("#staffBody")) {
 
   host.innerHTML = `<section class="soc">
     <div class="profile-bar"><h1>Scheduled Operations Center</h1>
-      ${host.closest("#view-operations") && hasRoleGrant("company.acmi.view")
+      ${hasRoleGrant("company.acmi.view")
         ? '<button type="button" class="btn ghost small" data-soc-acmi hidden>ACMI Contracts</button>' : ""}</div>
     <nav class="soc-tabs" aria-label="Scheduling views"></nav>
     <div class="soc-workstation">
@@ -185,7 +185,8 @@ async function staffSchedules(host = $("#staffBody")) {
         `${esc(row.terms.legs.map(route).join(" · "))}${row.terms.legs.length > 1 ? `<small>${row.terms.legs.length} sectors</small>` : ""}`,
         esc(flightDays(row.terms)),
         esc(dateLabel(row.terms)),
-        `<span class="soc-status" data-state="${row.state}">${esc(row.state)}</span>${row.state === "draft" ? `<small>${esc(statusName(row))}${row.release_state ? " · release retained" : ""}</small>` : ""}`,
+        `<span class="soc-status" data-state="${row.state}">${esc(row.state)}</span>${row.state === "draft" ? `<small>${esc(statusName(row))}${row.release_state ? " · release retained" : ""}</small>` : ""}
+        ${managedTerms(row.terms) ? "<small>ACMI · staff preparation</small>" : ""}`,
         `<div class="soc-row-actions">
           ${can("edit") ? `<button type="button" class="btn ghost" data-row-action="edit" data-soc-index="${index}">Edit</button>` : ""}
           <button type="button" class="btn ghost" data-row-action="inspect" data-soc-index="${index}">Inspect</button>
@@ -219,7 +220,7 @@ async function staffSchedules(host = $("#staffBody")) {
         pageBox.checked = pageRows.length > 0 && pageRows.every(r => selected.has(r.id));
         pageBox.indeterminate = !pageBox.checked && pageRows.some(r => selected.has(r.id));
       }
-      for (const [key, allowed] of [["bulk", selection("draft").length], ["publish-selected", selection("draft").length],
+      for (const [key, allowed] of [["bulk", selection("draft").length], ["publish-selected", selection("draft").length && selection("draft").every(row => !managedTerms(row.terms))],
         ["discard-selected", selection("draft").length], ["plan-selected", selected.size && selection().every(row=>row.state!=="retired")],
         ["clear-selection", selected.size], ["export-selected", selected.size]]) {
         const button = panel.querySelector(`[data-soc-action="${key}"]`);
@@ -261,6 +262,10 @@ async function staffSchedules(host = $("#staffBody")) {
     clickAction(panel, "export-selected", () => { window.location.href = queries("/export", {ids: [...selected.keys()].join(",")}); });
     clickAction(panel, "previous", () => { scheduleQuery.page = data.page - 1; return view("schedules"); });
     clickAction(panel, "next", () => { scheduleQuery.page = data.page + 1; return view("schedules"); });
+  }
+
+  function managedTerms(terms) {
+    return !!(terms?.contract_id && terms.customer_ref?.startsWith("acmi:"));
   }
 
   function flightDays(terms) {
@@ -460,6 +465,7 @@ async function staffSchedules(host = $("#staffBody")) {
   function inspect(item) {
     const latest = item.revisions[0];
     const terms = item.draft || latest.terms;
+    const managed = managedTerms(terms);
     const dlg = dialog(terms.name);
     const body = dlg.querySelector(".soc-dialog-body");
     body.innerHTML = `<p>${esc(dateLabel(terms))} · ${terms.basis === "utc" ? "UTC entry" : "Airport-local entry"}</p>
@@ -474,7 +480,8 @@ async function staffSchedules(host = $("#staffBody")) {
           ${can("create") ? btn("copy", "Copy") + btn("reverse", "Reverse") + btn("season", "Copy to new season") : ""}
           ${can("edit") && item.draft ? btn("validate", "Validate draft") : ""}
           ${can("discard") && item.draft ? btn("discard", "Discard draft") : ""}
-          ${can("publish") && item.draft ? btn("publish", "Preview publication") : ""}
+          ${managed && hasRoleGrant("company.acmi.view") ? btn("acmi-plan", "Open ACMI operational planning") : ""}
+          ${!managed && can("publish") && item.draft ? btn("publish", "Preview publication") : ""}
           ${can("retire") && latest?.state === "published" ? btn("retire", "Preview withdrawal") : ""}
           ${can("publish") && latest?.state === "retired" ? btn("restore", "Preview reinstatement") : ""}
           ${latest ? btn("show-in-timetable", "View in timetable") : ""}
@@ -503,6 +510,7 @@ async function staffSchedules(host = $("#staffBody")) {
       timeQuery = {start: terms.start, end: afterDays(terms.start, 6), service: item.id};
       return view("timetable");
     });
+    clickAction(body, "acmi-plan", () => { S.pendingAcmiContract = terms.contract_id; S.staffTab = "acmi"; show("staff"); });
   }
 
   let airportSequence = 0;
@@ -1508,6 +1516,7 @@ async function staffSchedules(host = $("#staffBody")) {
         if (dlg.isConnected && active()) {
           dlg.close(); selected.clear();
           await view("schedules");
+
         }
       });
     });
@@ -1863,4 +1872,10 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   await view(selectedTab);
+  if (S.pendingAcmiSoc) {
+    const id = S.pendingAcmiSoc;
+    S.pendingAcmiSoc = null;
+    try { if (active()) inspect(await api(root + "/service/" + encodeURIComponent(id))); }
+    catch (error) { if (active()) toast(error.message); }
+  }
 }

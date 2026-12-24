@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import time
 
+import acmi_fleet
+
 # Thresholds PAC uses after landing (adjustable here). Descent rate in fpm (negative), vertical load in G.
 INSPECT_FPM, DAMAGE_FPM = -600, -1000
 INSPECT_G, DAMAGE_G = 2.5, 3.0   # Nov 2026: the sim's peak G is spikier than a real accelerometer (Airbus calls 2.6 G a hard landing)
@@ -113,8 +115,9 @@ def _mission(con, case, kit, hub, ctx, now):
     n = next((n for n in AOG_IDS if f"PAC{n}" not in busy and not is_reserved(con, f"PAC{n}")), None)
     if n is None:
         return None
-    frame = con.execute("SELECT reg, type FROM airframes WHERE status='Available' AND location=? AND type IN (%s) ORDER BY type"
-                        % ",".join("?" * len(types)), (hub, *types)).fetchone()
+    frame = con.execute(f"""SELECT reg, type FROM airframes WHERE status='Available' AND location=?
+        AND type IN ({','.join('?' * len(types))}) AND {acmi_fleet.ordinary_sql('airframes.asset_id')}
+        ORDER BY type""", (hub, *types)).fetchone()
     ac0 = fleet[(frame["type"] if frame else types[0])]
     block = round(45 + dist / (ac0.get("cruise_ktas") or 450) * 60 * 1.05)
     expires = now + BOOK_WINDOW_H * 3600

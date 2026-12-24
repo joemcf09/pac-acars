@@ -11,9 +11,14 @@ from flask import Blueprint, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import acmi
+import acmi_fleet
+import acmi_numbers
+import acmi_operations
+import schedule_calendar as cal
+import schedules as soc
 import auth
 import company
-from staff_capabilities import ACMI_DRAFT, ACMI_MUTATIONS, ACMI_VIEW
+from staff_capabilities import ACMI_DRAFT, ACMI_MUTATIONS, ACMI_VIEW, CATALOGUE
 
 COSTS = ("fuel", "landing_fees", "handling", "navigation")
 HEADER = ("customer_id", "name", "starts_at", "ends_at", "base", "approved_aircraft_count")
@@ -513,7 +518,9 @@ def register(app, db, settings, context):
             return pilot, ACMI_MUTATIONS, policy
         grants = set(company.grants_of(con, pilot["id"]))
         if ACMI_VIEW in grants:
-            return pilot, tuple(cap for cap in ACMI_MUTATIONS if cap in grants), policy
+            allowed = tuple(cap for cap in ACMI_MUTATIONS
+                            if cap in grants and set(CATALOGUE[cap].prerequisites) <= grants)
+            return pilot, allowed, policy
         if company.is_observer(con, pilot["id"]):
             return pilot, (), policy
         raise Denied("Your Staff account does not have the ACMI inspection permission.")
@@ -550,7 +557,7 @@ def register(app, db, settings, context):
     def invalid(exc):
         if isinstance(exc, DuplicateCustomer):
             return jsonify(error=str(exc), code="duplicate_customer_name"), 409
-        code = {Denied: 403, Missing: 404, Conflict: 409}.get(type(exc), 400)
+        code = {Denied: 403, Missing: 404, Conflict: 409, cal.Conflict: 409}.get(type(exc), 400)
         return jsonify(error=str(exc)), code
 
     @bp.errorhandler(sqlite3.Error)
@@ -600,7 +607,16 @@ def register(app, db, settings, context):
                 if not re.fullmatch(r"[1-9][0-9]{0,18}", requested):
                     raise ValueError("Choose a valid draft proposal revision.")
                 requested = acmi._whole(int(requested), "proposal revision")
-            return jsonify(detail(con, key, requested, page_offset(request.args.get("history_page", "1"))))
+            record = detail(con, key, requested, page_offset(request.args.get("history_page", "1")))
+            if requested is None and record["current_version"] is not None:
+                contract = contract_row(con, key)
+                record["aircraft_commitments"] = acmi_fleet.inspect(
+                    con, contract, context["fleet"](), int(time.time()),
+                    history_offset=page_offset(request.args.get("aircraft_page", "1")), page_size=PAGE_SIZE)
+                record["operational_planning"] = acmi_operations.read(
+                    con, contract, offset=(page_offset(request.args.get("operations_page", "1")) // PAGE_SIZE)
+                    * acmi_operations.PAGE_SIZE, selected=request.args.get("operational_plan"))
+            return jsonify(record)
 
     @bp.post("/drafts")
     def drafts():
@@ -610,6 +626,121 @@ def register(app, db, settings, context):
     @bp.post("/customers")
     def customers():
         return command(lambda con, body, *_: save_customer(con, body))
+
+    @bp.post("/contracts/<key>/aircraft")
+    def aircraft(key):
+        def apply(con, body, actor, now, policy):
+            row = contract_row(con, key)
+            revision(body, row["revision"])
+            reason = confirmation(body)
+            action = body.get("action")
+            if action not in ("assign", "substitute", "release"):
+                raise ValueError("Choose an aircraft commitment action.")
+            asset = text(body.get("asset_id"), "aircraft", 64) if action != "release" else None
+            assignment = text(body.get("assignment_id"), "current assignment", 64) if action != "assign" else None
+            try:
+                old, new = acmi_fleet.change(con, row, action, asset, assignment, reason, actor, now, context["fleet"]())
+            except ValueError as exc:
+                raise Conflict(str(exc)) from exc
+            new_revision = row["revision"] + 1
+            con.execute("UPDATE acmi_contracts SET revision=? WHERE id=?", (new_revision, key))
+            audit(con, key, "aircraft_" + action, actor, reason, now,
+                  {"assignment_id": old} if old else None, {"assignment_id": new, "revision": new_revision})
+            return {"id": key, "revision": new_revision, "assignment_id": new}
+
+        return command(apply)
+
+    def check_preview(token, payload):
+        try:
+            valid = isinstance(token, str) and len(token) <= 1600 and signer().loads(token, max_age=900) == [scope(), payload]
+        except BadData:
+            valid = False
+        if not valid:
+            raise Conflict("The proposal changed or the preview expired. Review it again.")
+
+    @bp.post("/contracts/<key>/numbers")
+    def operational_numbers(key):
+        def apply(con, body, actor, now, policy):
+            row = contract_row(con, key)
+            revision(body, row["revision"])
+            action = body.get("operation")
+            if not row["current_version"]:
+                raise ValueError("Choose an awarded contract.")
+            if action != "release" and (row["status"] not in acmi_fleet.OPEN_STATES or row["ends_at"] <= now):
+                raise ValueError("The contract must be open for new allocations.")
+            if action not in ("allocate", "amend", "release"):
+                raise ValueError("Choose allocate, amend or release.")
+            old = body.get("block_id")
+            if action != "allocate" and not any(r["id"] == old for r in acmi_numbers.live(con, key)):
+                raise Conflict("The current allocation could not be found.")
+            try:
+                proposed = (acmi_numbers.validate(con, row, body, context, ignore=old if action == "amend" else None)
+                            if action != "release" else None)
+            except ValueError as exc:
+                if body.get("action") == "validate" and action == "allocate":
+                    suggestion = acmi_numbers.alternative(con, row, body, context)
+                    if suggestion:
+                        ns = suggestion["namespace"]
+                        raise ValueError(f"{exc} Review {ns}{suggestion['first']}–{ns}{suggestion['last']} as an alternative.") from exc
+                raise
+            payload = ["number", key, row["revision"], soc.generation(con)[0], action, old, proposed]
+            if body.get("action") == "validate":
+                return dict(block=proposed, token=signer().dumps([scope(),payload]))
+            if body.get("action") != "apply":
+                raise ValueError("Preview the number allocation before confirming it.")
+            reason = confirmation(body)
+            check_preview(body.get("token"), payload)
+            result = acmi_numbers.change(con, row, dict(body, action=action), context, actor, now, reason)
+            audit(con, key, "number_" + action, actor, reason, now, {"allocation":old}, {"allocation":result["id"]})
+            return result
+
+        return command(apply, read_only=True)
+
+    @bp.post("/contracts/<key>/operations")
+    def operational_proposals(key):
+        def apply(con, body, actor, now, policy):
+            row = contract_row(con, key)
+            spec = cal.record(body.get("proposal"), "Operational proposal")
+            request_key = text(body.get("request_key"), "Operational request identity", 80)
+            action = body.get("action")
+            if action == "prepare":
+                existing = con.execute("""SELECT id,input FROM acmi_operational_plan
+                    WHERE contract_id=? AND request_key=?""", (key, request_key)).fetchone()
+                if existing:
+                    if existing["input"] != soc.encode(spec):
+                        raise Conflict("That request identity already has a different proposal.")
+                    return dict(id=existing["id"], replay=True)
+            revision(body, row["revision"])
+            proposal = configuration(con, row)
+            result = acmi_operations.validate(con, row, proposal, spec, request_key, context, now)
+            payload = ["operations", key, request_key, acmi_operations.fingerprint(result),
+                       acmi_operations.fingerprint(spec)]
+            if action == "validate":
+                return dict(result=result, token=signer().dumps([scope(),payload]))
+            if action != "prepare":
+                raise ValueError("Choose preview or prepare.")
+            reason = confirmation(body)
+            check_preview(body.get("token"), payload)
+            saved = acmi_operations.prepare(con, row, spec, request_key, result, actor, now, reason)
+            if not saved["replay"]:
+                audit(con, key, "operations_prepared", actor, reason, now, None, {"plan":saved["id"]})
+            return saved
+
+        return command(apply, read_only=True)
+
+    @bp.post("/contracts/<key>/operations/approve")
+    def operational_approval(key):
+        def apply(con, body, actor, now, policy):
+            row = contract_row(con, key)
+            reason = confirmation(body)
+            entry = acmi_operations.plan(con, key, text(body.get("id"), "Plan", 40))
+            saved = acmi_operations.approve(con, row, configuration(con, row), entry, context, actor, now, reason)
+            if not saved["replay"]:
+                audit(con, key, "operations_approved", actor, reason, now,
+                      {"plan":entry["supersedes"]}, {"plan":entry["id"]})
+            return saved
+
+        return command(apply)
 
     @bp.post("/contracts/<key>/award")
     @bp.post("/contracts/<key>/tier")
