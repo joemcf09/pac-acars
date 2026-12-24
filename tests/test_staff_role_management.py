@@ -186,7 +186,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     acmi_reads = {("GET", "/api/staff/acmi"), ("GET", "/api/staff/acmi/contracts/<key>")}
     acmi_drafts = {("POST", "/api/staff/acmi/drafts")}
     acmi_admin = {("POST", "/api/staff/acmi/customers"), *{
-        ("POST", "/api/staff/acmi/contracts/<key>/" + action) for action in ("award", "discard", "tier")}}
+        ("POST", "/api/staff/acmi/contracts/<key>/" + action) for action in ("aircraft", "award", "discard", "tier")}}
     acmi_routes = acmi_reads | acmi_drafts | acmi_admin
     assert acmi_routes <= staff_routes
     assert all(observer_access.observer_read_allowed(rule, method) for method, rule in acmi_reads)
@@ -194,6 +194,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert dict((rule.rsplit("/", 1)[-1], company.capability_for(rule, method)) for method, rule in acmi_admin) == {
         "customers": staff_capabilities.ACMI_CUSTOMERS, "award": staff_capabilities.ACMI_AWARD,
         "discard": staff_capabilities.ACMI_DISCARD, "tier": staff_capabilities.ACMI_TIERS,
+        "aircraft": staff_capabilities.ACMI_AIRCRAFT,
     }
     assert set(company.capability_for(rule, method) for method, rule in acmi_drafts | acmi_admin) == set(staff_capabilities.ACMI_MUTATIONS)
     finance_routes = {("GET", "/api/staff/finance/" + report) for report in staff_capabilities.FINANCE_REPORTS} | {

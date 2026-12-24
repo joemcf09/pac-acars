@@ -750,9 +750,11 @@ async function staffAcmi() {
         const fields = new FormData(form), type = form.dataset.acmiConfirm;
         await post(contractPath(row.id) + "/" + type, {revision: row.revision, confirmed: true,
           reason: fields.get("reason"), tier: Number(fields.get("tier"))});
-        if (type === "discard") dialog.close();
-        await refresh(type === "discard" ? "Draft deleted." : "");
-        if (type !== "discard") await inspect(row.id);
+        await refresh();
+        if (type === "discard") {
+          dialog.close();
+          report("Draft deleted.");
+        } else await inspect(row.id);
       } else if (action === "validate-saved") {
         await post("/drafts", {action: "validate", id: row.id, revision: row.revision});
         report("Draft is valid under the current commercial policy.");

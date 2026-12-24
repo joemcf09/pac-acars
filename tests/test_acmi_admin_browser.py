@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 import app as A
 import auth
 import relief
+import weather
 from staff_capabilities import ACMI_AIRCRAFT, ACMI_AWARD, ACMI_CUSTOMERS, ACMI_DRAFT, ACMI_VIEW
 
 PASSWORD = "Synthetic-ACMI-Browser-2027"
@@ -28,6 +29,7 @@ images = Path(os.environ["PAC_ACMI_SCREENSHOTS"]) if os.environ.get("PAC_ACMI_SC
 if images:
     images.mkdir(parents=True, exist_ok=True)
 relief.fetch_gdacs = lambda *_: []
+weather.metars = lambda *_, **__: {}
 owner = A.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 with A.db() as con:
@@ -433,7 +435,7 @@ try:
         exercise_models(page, pane)
         aircraft_role = role("Delegated aircraft commitments", [ACMI_VIEW, ACMI_AIRCRAFT])
         grant(5, aircraft_role)
-        _, mobile, commitment_desk = open_staff(browser, "PAC0005", 390, entry="dashboard")
+        _, mobile, commitment_desk = open_staff(browser, "PAC0005", 390)
         mobile.evaluate("localStorage.setItem('pac-theme', 'dark'); applyTheme()")
         expect(mobile.locator("html")).to_have_attribute("data-theme", "dark")
         expect(commitment_desk.get_by_role("button", name="New draft")).to_have_count(0)
