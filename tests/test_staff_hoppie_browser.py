@@ -72,6 +72,9 @@ def exercise(app, url, sent, poll_count):
         consent = p.locator("#consentOk")
         if consent.is_visible():
             consent.click()
+        # The auth response can reveal the menu before boot renders the requested page.
+        # Wait for that render so startup cannot reopen the journal and reset pagination.
+        expect(p.locator(f"#view-{view}")).to_be_visible(timeout=60000)
         return ctx, p
 
     def context_for(browser, viewport, dark=False):
