@@ -240,16 +240,14 @@ def exercise_commitments(staff, page, dialog):
     frames = staff.request.get("/api/staff/airframes").json()["airframes"]
     assert next(a for a in frames if a["reg"] == "PACBROW1")["commercial_assignment"]["base"] == "EDDP"
     dialog.get_by_role("button", name="Close").click()
-    page.locator('[data-sg="Fleet"]').click()
-    page.locator('[data-st="airframes"]').click()
+    open_staff_page(page, "airframes")
     pane = page.locator("#staffBody")
     pane.get_by_role("searchbox", name="Search aircraft").fill("PACBROW1")
     held_row = pane.locator('[data-reg="PACBROW1"]')
     expect(held_row).to_contain_text("Overnight parcel service · Dedicated Aircraft · EDDP")
     expect(held_row.get_by_label("Status")).to_have_value("Available")
     screenshot(page, "acmi-pr3-staff-fleet.png")
-    page.locator('[data-sg="Company"]').click()
-    page.locator('[data-st="acmi"]').click()
+    open_staff_page(page, "acmi")
     pane.get_by_role("button", name="Inspect Overnight parcel service").click()
     dialog.get_by_role("button", name="Substitute PACBROW1").click()
     dialog.get_by_label("Search aircraft").fill("PACBROW2")
