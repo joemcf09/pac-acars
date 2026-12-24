@@ -659,9 +659,9 @@ async function browsePartnerPhotos(r, list, back, body = $("#staffBody")) {
 function staffReviews() {
   const list = S.staff.reviews;
   $("#staffBody").innerHTML = list.length ? list.map(r => `<div class="q-item pirep-review ${statusCls(r.review_status)}">
-    <div><b>${esc(r.flight_number)}</b> · ${esc(r.mission_title)} <span class="tag ${r.review_status === "Pending" ? "amber" : r.review_status === "Rejected" ? "" : "green"}">${r.review_status}</span>
-      <div class="meta">${aviation.stamp(r.filed_at)} · ${esc(r.pilot || "")} · ${r.dep} – ${r.arr}${r.arr !== r.planned_arr ? ` (planned ${r.planned_arr})` : ""} · ${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}${r.airframe ? " " + esc(r.airframe) : ""}
-      · landing ${r.landing_rate ?? "–"} fpm / ${r.landing_g ?? "–"} G · score ${r.score == null ? "Unscored · Manual" : `${r.score} (${r.grade})`} · ${esc(r.status)} · ${fmt(r.points)} pts</div>
+    <div><b>${esc(r.flight_number)}</b>${r.mission_title ? " · " + esc(r.mission_title) : ""} <span class="tag ${r.review_status === "Pending" ? "amber" : r.review_status === "Rejected" ? "" : "green"}">${r.review_status}</span>
+      <div class="meta">${aviation.stamp(r.filed_at)} · ${esc(r.pilot || "")} · ${esc(r.dep)} – ${esc(r.arr)}${r.planned_arr && r.arr !== r.planned_arr ? ` (planned ${esc(r.planned_arr)})` : ""} · ${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}${r.airframe ? " " + esc(r.airframe) : ""}
+      · landing ${r.landing_rate ?? "–"} fpm / ${r.landing_g ?? "–"} G · score ${r.score == null ? "Unscored · Manual" : esc(r.score) + (r.grade ? " (" + esc(r.grade) + ")" : "")} · ${esc(r.status)} · ${fmt(r.points)} pts</div>
       ${r.flags.length ? `<div style="margin-top:6px">${r.flags.map(f => `<span class="tag amber" style="margin:0 6px 0 0">${esc(f)}</span>`).join("")}</div>` : ""}
       ${[["checkride", "Line checkride"], ["type_checkride", "Type checkride"]].filter(([k]) => r[k]).map(([k, l]) => r[k].passed
         ? `<div style="margin-top:6px"><span class="tag green" style="margin:0">${l} passed${r[k].passed_after_review ? " after review" : ""}</span></div>`

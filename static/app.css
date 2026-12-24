@@ -2733,6 +2733,7 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .staff-form { display: grid; gap: 12px; }
 .staff-form .field { margin: 0; }
 .staff-form :is(textarea, input:not([type="checkbox"])) { width: 100%; min-width: 0; }
+.staff-features, .pirep-review { max-inline-size: 92rem; }
 .staff-main .table-wrap { max-width: 100%; }
 .staff-main .staff-panel .row { flex-wrap: wrap; }
 .staff-feature-group { padding: 16px; margin-bottom: 14px; }
