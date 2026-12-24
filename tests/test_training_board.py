@@ -65,8 +65,10 @@ def exercise(app, url):
         assert ctx.request.post("/api/auth/login", data={"pilot_id": pilot, "password": PASSWORD}).ok
         page = ctx.new_page()
         page.set_default_timeout(10000)
-        page.goto("/#missions")
-        page.locator("#consentOk").click()
+        with page.expect_response(lambda response: response.url.endswith("/api/bootstrap"), timeout=60000) as startup:
+            page.goto("/#missions")
+            page.locator("#consentOk").click()
+        assert startup.value.ok, startup.value.text()
         board = page.locator("#trainingBoard")
         start = page.locator("#trainingStart")
         search = page.locator("#boardSearch")
@@ -190,10 +192,13 @@ class QuietRequests(WSGIRequestHandler):
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
     with tempfile.TemporaryDirectory(prefix="pac-training-board-") as data:
-        os.environ["PAC_DATA_DIR"] = data
+        os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
         shutil.copy2(ROOT / "data" / "runways.json", data)
         import app
+        import relief
 
+        relief.fetch_gdacs = lambda *_: []
+        app.weather.metars = lambda *_, **__: {}
         server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
