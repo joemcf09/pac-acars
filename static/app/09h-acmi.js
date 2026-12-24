@@ -109,6 +109,7 @@ async function staffAcmiSettings(host = $("#staffBody")) {
       dialog.close();
       draw();
       toast(enabled ? "ACMI administration enabled." : "ACMI administration disabled.");
+      if (typeof staffPageRoute === "function") await loadStaff("acmiSettings", false);
     } catch (err) {
       if (!active()) return;
       if (err.status === 409) {
@@ -118,6 +119,7 @@ async function staffAcmiSettings(host = $("#staffBody")) {
           dialog.close();
           draw();
           toast("Review the current ACMI setting and confirm again.");
+          if (typeof staffPageRoute === "function") await loadStaff("acmiSettings", false);
         } catch (reloadError) {
           error.textContent = reloadError.message;
           error.hidden = false;
