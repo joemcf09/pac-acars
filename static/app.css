@@ -2672,18 +2672,16 @@ html[data-design="loadsheet"] main:has(#view-staff:not([hidden])) {
   padding-inline: clamp(14px, 1.8vw, 36px);
 }
 .staff-workspace {
-  --staff-sticky-top: 64px;
+  --staff-sticky-top: var(--staff-header-height, 64px);
   --staff-nav-button-height: 36px;
   display: grid; align-items: start;
   grid-template-columns: 196px minmax(0, 1fr);
   grid-template-areas: "toggle breadcrumb" "sidebar content";
   column-gap: clamp(12px, 1.5vw, 24px); row-gap: 8px;
 }
-@media (min-width: 961px) {
-  html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
-}
+html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 @media (max-width: 960px) {
-  html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 52px; }
+  .staff-workspace { --staff-sticky-top: 0px; }
 }
 .staff-toolbar { display: contents; }
 .staff-menu-toggle { grid-area: toggle; position: sticky; top: var(--staff-sticky-top); z-index: 5;

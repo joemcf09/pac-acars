@@ -130,6 +130,8 @@ try:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         page.set_viewport_size({"width": 390, "height": 844})
         expect(page.locator("#staffNav")).to_be_hidden()
+        page.evaluate("window.scrollTo(0, 600)")
+        page.wait_for_function("document.querySelector('.staff-toolbar').getBoundingClientRect().top <= 1")
         toggle.click()
         expect(page.locator("#staffNav")).to_be_visible()
         page.set_viewport_size({"width": 1920, "height": 1080})

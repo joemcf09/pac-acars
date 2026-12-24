@@ -218,6 +218,11 @@ def run():
     ordinary_publication_rejected(owner, FIXED)
     assert not expect(owner.get("/api/scheduled-network"))["flights"]
     expect(pilot.post("/api/booking",json={"mission_id":"SOC:"+movement["id"],"aircraft":"A306F"}),400)
+    verify_dated_isolation(owner, pilot, movement)
+    with closing(A.db()) as con, con:
+        con.execute("INSERT INTO company_ledger(time,kind,amount) VALUES (?, 'aircraft_purchase', -500000)",
+                    (stamp(TODAY),))
+
     def configuration_snapshot():
         with closing(A.db()) as con:
             tables = con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'acmi_*'")
@@ -239,7 +244,6 @@ def run():
     assert configuration_snapshot() == commercial_snapshot and protected_rows() == operational_snapshot
     toggle(False, True)
     assert configuration_snapshot() == commercial_snapshot and protected_rows() == operational_snapshot
-    verify_dated_isolation(owner, pilot, movement)
     authorization(owner,observer,scheduler,pilot,demand,demand_spec)
     races(owner,demand,flex)
     parallel_preparation(owner,demand,flex)
