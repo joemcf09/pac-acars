@@ -1,4 +1,6 @@
 """Staff tour/rotation management workflow in desktop and mobile Chromium."""
+from staff_navigation import open_staff_page
+
 import os, shutil, sys, tempfile
 from pathlib import Path
 from threading import Thread
@@ -29,7 +31,7 @@ def exercise(app):
             staff.route('**/*',lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
             assert staff.request.post('/api/auth/login',data={'pilot_id':'PAC0001','password':'Programme-Staff-123'}).ok
             page=staff.new_page(); errors=[]; page.on('pageerror',lambda error:errors.append(error.stack or str(error)))
-            page.goto('/#staff'); page.locator('#consentOk').click(); page.get_by_role('tab',name='Settings').click(); page.get_by_role('tab',name='Tours & Rotations').click()
+            page.goto('/#staff'); page.locator('#consentOk').click(); open_staff_page(page, "programmes")
             pane=page.locator('#staffBody'); expect(pane.get_by_role('heading',name='Tours & Rotations')).to_be_visible()
             dest=os.environ.get('PAC_PROGRAMME_SCREENSHOTS')
             if dest:

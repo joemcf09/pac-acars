@@ -19,6 +19,7 @@ def migrate(con):
 
 
 def awards(con, pid):
+    from achievement_art import overrides, public_url
     result=[]
     for c in con.execute("SELECT * FROM cargo_campaigns WHERE state IN ('published','archived') ORDER BY starts DESC,id DESC").fetchall():
         dest=json.loads(c['destinations']); marks=','.join('?' for _ in dest)
@@ -31,6 +32,9 @@ def awards(con, pid):
         if row['total']+base>=c['target_lbs'] and row['personal']>0:
             # Deliberately public fields only; other pilots' totals and wallet are private.
             result.append(dict(id=c['id'],title=c['title'],year=time.strftime('%Y',time.gmtime(c['starts'])),destinations=dest,patch=c['patch'] if 'patch' in c.keys() else None))
+    assets = overrides(con, "campaign", (award["id"] for award in result))
+    for award in result:
+        award["custom_patch"] = public_url("campaign", award["id"], assets.get(str(award["id"])))
     return result
 
 

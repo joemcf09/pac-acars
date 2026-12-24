@@ -83,7 +83,7 @@ function showReveal(u) {
     ${r ? `<div class="reveal-kicker">PROMOTION</div><img class="reveal-patch" src="${r.insignia}" alt="${esc(r.to)} insignia">
       <h2>${esc(r.to)}</h2><p>Congratulations, ${esc(displayName(S.profile || {}))}. You've been promoted from ${esc(r.from)}.</p>
       ${r.unlocks?.length ? `<p>Now unlocked: <b>${r.unlocks.map(a => esc(S.fleet[a]?.name || a)).join(", ")}</b></p>` : ""}` : `<div class="reveal-kicker">NEW ${u.badges.length === 1 ? "AWARD" : "AWARDS"}</div>`}
-    ${(u.badges || []).length ? `<div class="reveal-badges">${u.badges.map((b, i) => `<div class="reveal-badge" style="animation-delay:${(r ? .9 : .2) + i * .18}s"><i>PAC</i><b>${esc(b.name)}</b><small>${esc(b.description)}</small></div>`).join("")}</div>` : ""}
+    ${(u.badges || []).length ? `<div class="reveal-badges">${u.badges.map((b, i) => `<div class="reveal-badge" style="animation-delay:${(r ? .9 : .2) + i * .18}s"><i>${earnedBadgeArtwork(b)}</i><b>${esc(b.name)}</b><small>${esc(b.description)}</small></div>`).join("")}</div>` : ""}
     <button class="btn" style="margin-top:14px;background:#fff;color:var(--red);border-color:#fff" type="button">Continue</button></div>`;
   document.body.appendChild(el);
   const close = () => el.remove();

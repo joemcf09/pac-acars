@@ -297,7 +297,7 @@ async function renderPilotPage(pid, current) {
     </section>
     <section class="panel">
       <h2>Awards</h2>
-      ${d.awards.length ? `<ul class="pilot-awards">${d.awards.map(a => `<li><b>${esc(a.name)}</b><span>${esc(a.description)}</span></li>`).join("")}</ul>`
+      ${d.awards.length ? `<ul class="pilot-awards">${d.awards.map(a => `<li>${a.artwork ? earnedBadgeArtwork(a) : ""}<div><b>${esc(a.name)}</b><span>${esc(a.description)}</span></div></li>`).join("")}</ul>`
         : `<p class="panel-sub" style="padding-bottom:16px">No awards yet.</p>`}
     </section>
   </div>

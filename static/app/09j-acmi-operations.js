@@ -185,7 +185,7 @@ function acmiOperationalWorkspace({dialog, modal, post, inspect, report, can, pa
     const plan = row.operational_planning;
     if (name === "soc") {
       S.pendingAcmiSoc = id || null;
-      if (S.me?.staff) { S.staffTab = "schedules"; show("staff"); }
+      if (S.me?.staff) show("staff/schedules");
       else show("operations");
       return;
     }

@@ -330,8 +330,13 @@ def save_json(path, obj):
             staged.unlink(missing_ok=True)
 
 
-def settings():
-    return {**DEFAULT_SETTINGS, **load_json(SETTINGS_PATH, {})}
+def settings(*, strict=False):
+    saved = load_json(SETTINGS_PATH, None if strict else {})
+    if strict and saved is None and not SETTINGS_PATH.exists():
+        saved = {}
+    if strict and not isinstance(saved, dict):
+        raise OSError("The saved PAC settings are not a JSON object.")
+    return {**DEFAULT_SETTINGS, **saved}
 
 
 DEFAULT_WORDMARK = "/static/pac-wordmark-white.png"
@@ -528,6 +533,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         rotation_planner.migrate(con)
         import cargo_programs
         cargo_programs.migrate(con)
+        import relief
+        relief.migrate(con)
         import staff_flight_ops
         staff_flight_ops.migrate(con)
         import ops_exception_desk
@@ -2201,7 +2208,7 @@ def pilot_page(pid):
         "stats": profile_stats(pid, recent_n=10),
         "map": {"routes": st["routes"], "airports": st["airports"]},
         "collection": {k: st["collection"][k] for k in ("airports", "countries", "continents")},
-        "awards": [b for b in va.badges(pid) if b.get("earned")],
+        "awards": [b for b in va.badges(pid, include_art=True) if b.get("earned")],
         "status": row["status"] or "Active", "staff": bool(row["staff"]), "country": row["country"] or "",
         "location": row["location"] or va.pilot_location(pid), "joined": row["joined"],
         "you": pid == va.current_pilot_id(),
@@ -2624,6 +2631,7 @@ def save_settings():
     """A pilot's own settings go on their pilot record. The airline's settings (rules, economics, the founder's
     pilot ID…) are for staff only."""
     import auth
+    import staff_features
     b = request.json or {}
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
@@ -2699,10 +2707,12 @@ def save_settings():
         # but a Staff save cannot publish between its checks and commit.
         if airline:
             s = settings()
+            previous = s.copy()
             for k in airline:
                 if k in ("si_va_key", "discord_bot_token") and not str(b[k] or "").strip():
                     continue                      # a blank key box means "keep the saved key"
                 s[k] = str(b[k]).strip() if k in ("si_va_key", "si_coupon", "si_dispatcher_freq", "discord_bot_token", "discord_guild") else b[k]
+            staff_features.audit_change(con, auth.current_id(), previous, s, set(airline), "Existing PAC settings workflow")
             save_json(SETTINGS_PATH, s)
             if PROFILE_PATH.exists() and "pilot_id" in airline:
                 p = load_json(PROFILE_PATH, {})
@@ -6481,6 +6491,10 @@ def file_pirep():
         app.logger.exception("trips: %s", e)
     car = va.career(pid_)
     new_badges = [b for b in va.badges(pid_) if b["earned"] and b["id"] not in before_badges]
+    unlocked_art = va.badge_artwork({badge["id"] for badge in new_badges})
+    for badge in new_badges:
+        if badge["id"] in unlocked_art:
+            badge["artwork"] = unlocked_art[badge["id"]]
     ranks = [r["name"] for r in va.RANKS]
     p["unlocked"] = {"rank": {"from": before_rank, "to": car["rank"], "insignia": va.RANKS[ranks.index(car["rank"])]["insignia"],
                               "unlocks": va.ranks_effective()[ranks.index(car["rank"])]["unlocks"]}
@@ -7619,6 +7633,8 @@ schedule_admin.register(app, db, {
     "divisions": {division["name"] for division in DIVISIONS},
 })
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)
+import achievement_art
+achievement_art.register(app, db, DATA / shop_art.DIRECTORY)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
 app.register_blueprint(liveries.bp)
@@ -7734,6 +7750,9 @@ speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp, principal=auth.current)
 
 import pilot_dashboard
 pilot_dashboard.register(app, globals())
+import staff_features
+staff_features.register(app, db, lambda: settings(strict=True),
+                        lambda s: save_json(SETTINGS_PATH, s), DEFAULT_SETTINGS)
 import operations_health
 operations_health.register(app, globals())
 

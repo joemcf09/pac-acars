@@ -7,7 +7,7 @@ const SHOP_EFFECT_NAMES = {jumpseat_pass: "Jumpseat", ferry_discount_pass: "Ferr
 async function staffShop() {
   const host = $("#staffBody");
   const url = "/api/staff/shop/products";
-  const state = S.shopManagement ||= {query: "", kind: "", status: "", sort: "order", availability: ""};
+  const state = S.shopManagement ||= {query: "", kind: "", status: "", sort: "order", availability: "", pageSize: "25", page: 1};
   host.innerHTML = '<p role="status">Loading Shop Management…</p>';
   try {
     const data = await api(url);
@@ -43,17 +43,19 @@ function shopFallback(row) {
 function renderShopManagement(host, data, state, url) {
   const filter = (name, title, options) => `<label>${title}<select name="${name}">${shopOptions(options, state[name])}</select></label>`;
   const statusOptions = Object.fromEntries(SHOP_STATES.map(s => [s, s[0].toUpperCase() + s.slice(1)]));
-  host.innerHTML = `<section class="panel shop-management"><h2>Shop Management</h2>
-    <p>${data.enabled ? "Shop open" : "Shop closed"} · ${data.products.filter(p => p.available).length} available ·
-      ${data.products.filter(p => p.state === "draft").length} drafts</p>
-    <div class="row"><button class="btn" data-shop-new>Create product</button>
-      <button class="btn ghost" data-shop-preview>Shop preview</button></div>
+  host.innerHTML = `<section class="panel shop-management"><div class="staff-page-bar">
+      <div><h2>Shop Management</h2><p>${data.enabled ? "Shop open" : "Shop closed"} ·
+        ${data.products.filter(p => p.available).length} available · ${data.products.filter(p => p.state === "draft").length} drafts</p></div>
+      <div class="row"><button class="btn" data-shop-new>Create product</button>
+        <button class="btn ghost" data-shop-preview>Shop preview</button></div>
+    </div>
     <div class="shop-management-filters">
       <label>Search products<input type="search" name="query" value="${esc(state.query)}"></label>
       ${filter("kind", "Category", {"": "All categories", ...SHOP_KINDS})}
       ${filter("status", "Status", {"": "All current products", ...statusOptions})}
       ${filter("availability", "Availability", {"": "Any availability", yes: "On sale", no: "Unavailable"})}
       ${filter("sort", "Sort by", {order: "Display order", name: "Name", price: "Price"})}
+      ${filter("pageSize", "Products per page", {25: "25", 50: "50", 100: "100"})}
     </div><div data-shop-results></div></section>
     <dialog class="shop-management-dialog" aria-labelledby="shopEditorTitle"></dialog>`;
   const results = host.querySelector("[data-shop-results]");
@@ -70,18 +72,39 @@ function renderShopManagement(host, data, state, url) {
       `${p.terms.name} ${p.id}`.toLowerCase().includes(query));
     rows.sort((a, b) => (state.sort === "name" ? a.terms.name.localeCompare(b.terms.name)
       : state.sort === "price" ? price(a) - price(b) : a.position - b.position) || a.id.localeCompare(b.id));
-    results.innerHTML = rows.length ? `<div class="table-wrap"><table>
+    const size = Number(state.pageSize);
+    const pages = Math.max(1, Math.ceil(rows.length / size));
+    state.page = Math.max(1, Math.min(state.page, pages));
+    const start = (state.page - 1) * size;
+    results.innerHTML = rows.length ? `<p class="staff-table-count" role="status">Showing ${start + 1}–${Math.min(start + size, rows.length)}
+      of ${rows.length} matching products</p>
+      <div class="table-wrap staff-table-scroll" role="region" tabindex="0" aria-label="Product table"><table>
       <thead><tr><th>Artwork</th><th>Product</th><th>Category</th><th>Price</th><th>Status</th><th>Owners</th></tr></thead>
-      <tbody>${rows.map(p => `<tr><td><div class="shop-management-thumb">${shopFallback(p)}</div><small>${p.terms.artwork ? "Custom" : "Generated"}</small></td><td><button class="btn ghost small" data-edit-shop="${esc(p.id)}">${esc(p.terms.name)}</button>
+      <tbody>${rows.slice(start, start + size).map(p => `<tr><td><div class="shop-management-thumb">${shopFallback(p)}</div><small>${p.terms.artwork ? "Custom" : "Generated"}</small></td><td><button class="btn ghost small" data-edit-shop="${esc(p.id)}">${esc(p.terms.name)}</button>
       <small>${esc(p.id)}</small></td><td>${SHOP_KINDS[p.kind]}</td><td>${priceLabel(p)}</td>
       <td>${statusOptions[p.state]}${p.state === "draft" && p.published_state ? ` · live version ${p.published_state}` : ""}
-      <small>${p.available ? "On sale" : "Unavailable"}</small></td><td>${p.owners}</td></tr>`).join("")}</tbody></table></div>`
+      <small>${p.available ? "On sale" : "Unavailable"}</small></td><td>${p.owners}</td></tr>`).join("")}</tbody></table></div>
+      ${pages > 1 ? `<div class="staff-table-pages">
+        <button class="btn ghost small" data-shop-page="previous" ${state.page <= 1 ? "disabled" : ""}>Previous</button>
+        <span>Page ${state.page} of ${pages}</span>
+        <button class="btn ghost small" data-shop-page="next" ${state.page >= pages ? "disabled" : ""}>Next</button>
+      </div>` : ""}`
       : '<p role="status">No products match your filters.</p>';
     results.querySelectorAll("[data-edit-shop]").forEach(b => b.onclick =
       () => editor(data.products.find(p => p.id === b.dataset.editShop)));
   }
+  results.onclick = event => {
+    const button = event.target.closest("[data-shop-page]");
+    if (!button) return;
+    const direction = button.dataset.shopPage;
+    state.page += direction === "next" ? 1 : -1;
+    showList();
+    const preferred = results.querySelector(`[data-shop-page="${direction}"]:enabled`);
+    (preferred || results.querySelector("[data-shop-page]:enabled"))?.focus({preventScroll: true});
+  };
   host.querySelector(".shop-management-filters").oninput = e => {
     state[e.target.name] = e.target.value;
+    state.page = 1;
     showList();
   };
   host.querySelector("[data-shop-new]").onclick = () => editor(null);

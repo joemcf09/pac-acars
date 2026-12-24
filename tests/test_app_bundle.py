@@ -30,7 +30,7 @@ check("it still revalidates on every page load", r.headers.get("Cache-Control") 
 again = client.get("/static/app.js?v=test", headers={"If-None-Match": r.headers.get("ETag", "").strip('"')})
 check("an unchanged script answers 304, so reloads stay quick", again.status_code == 304, again.status_code)
 check("the home page loads it", '/static/app.js?v=' in (ROOT / "static" / "index.html").read_text(encoding="utf-8"))
-for name in ("show", "api", "renderMissions", "renderDossier", "renderAcars", "loadLogbook", "renderHome", "renderStaff",
+for name in ("show", "api", "renderMissions", "renderDossier", "renderAcars", "loadLogbook", "renderHome", "renderStaffWorkspace",
              "renderFleet", "applyAuth", "homeLayout", "staffRelief"):
     check(f"{name}() is still in the script", re.search(rf"\bfunction {name}\(", body) is not None)
 node = shutil.which("node")

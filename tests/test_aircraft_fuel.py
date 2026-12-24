@@ -341,8 +341,9 @@ def screenshot(A, password, evidence):
             assert context.request.post("/api/auth/login", data={"pilot_id": "PAC0001", "password": password}).ok
             page = context.new_page()
             page.goto("/#staff")
-            page.locator('[data-sg="Fleet"]').click(timeout=40000)
-            page.locator('[data-st="airframes"]').click()
+            from staff_navigation import open_staff_group, open_staff_page
+            open_staff_group(page, "Fleet & Maintenance")
+            open_staff_page(page, "airframes")
             row = page.locator(f'[data-reg="{TAIL}"]')
             assert "2,000 lb observed" in row.inner_text()
             assert "$1,500.00 estimated" in row.inner_text()

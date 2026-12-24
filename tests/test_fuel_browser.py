@@ -1,4 +1,6 @@
 """Staff editing and pilot fuel displays in local Chromium with synthetic market data."""
+from staff_navigation import open_staff_page
+
 
 import os
 import shutil
@@ -35,11 +37,11 @@ def exercise(A, base):
         page.set_default_timeout(15000)
         page.goto("/#staff")
         page.locator("#consentOk").click()
-        page.locator('[data-sg="Settings"]').click()
+        open_staff_page(page, "site")
         page.locator("#ec_fuel").fill("2.92")
         with page.expect_response(lambda r: r.url.endswith("/api/settings") and r.ok):
             page.locator("#ecSave").click()
-        page.locator('[data-st="fuel"]').click()
+        open_staff_page(page, "fuel")
         desk = page.locator("#fuelDesk")
         mode = desk.locator("#fuelMode")
         expect(mode).to_have_value("manual")
@@ -80,8 +82,8 @@ def exercise(A, base):
         submit("#fuelPolicy button")
         expect(desk.locator("#fuelOffline")).to_contain_text("Not Required")
         expect(desk.locator("#fuelExternal")).to_be_hidden()
-        page.locator('[data-st="site"]').click()
-        page.locator('[data-st="fuel"]').click()
+        open_staff_page(page, "site")
+        open_staff_page(page, "fuel")
         expect(mode).to_have_value("manual_regional")
         desk.locator("#fuelCode").fill("KJFK")
         desk.locator("#fuelLookup button").click()

@@ -1,4 +1,6 @@
 """Chromium owner workflows for the operational board and published timetable."""
+from staff_navigation import open_staff_page
+
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
@@ -80,7 +82,8 @@ def exercise(app, url):
 
         page.goto("/#staff")
         page.locator("#consentOk").click()
-        tab("Settings").click()
+        open_staff_page(page, "features")
+        page.locator(".staff-feature-workflow summary").click()
         policy = page.locator("[data-soc-policy]")
         advance = policy.get_by_label("Advance booking window (hours)")
         expect(advance).to_have_value("24")
@@ -302,8 +305,7 @@ def exercise(app, url):
 
         page.set_viewport_size({"width":1366,"height":950})
         page.goto("/#staff")
-        tab("Operations").click()
-        tab("Scheduled Operations Center").click()
+        open_staff_page(page, "schedules")
         page.get_by_role("button",name="New schedule",exact=True).click()
         expect(page.get_by_label("Block time (HH:MM)")).to_be_visible()
         picture("staff-schedule-editor")

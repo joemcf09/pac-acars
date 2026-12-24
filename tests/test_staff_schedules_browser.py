@@ -1,4 +1,6 @@
 """Exercise the Staff schedule editor, publication, CSV, timetable and Observer in Chromium."""
+from staff_navigation import open_staff_page
+
 from contextlib import closing
 from datetime import timedelta, timezone, datetime
 from pathlib import Path
@@ -60,8 +62,7 @@ def check_lan_http(browser, origin):
         page.goto("/#staff")
         page.reload()
         page.locator("#consentOk").click()
-        page.get_by_role("tab", name="Operations").click()
-        page.get_by_role("tab", name="Scheduled Operations Center").click()
+        open_staff_page(page, "schedules")
         page.get_by_role("button", name="New outbound and return").click()
         assert "crypto.randomUUID" not in page.locator("#toast").text_content(), page.locator("#toast").text_content()
         dialog = page.locator(".soc-workpanel")
@@ -131,8 +132,7 @@ def exercise(app):
             page.goto("/#staff")
             assert page.evaluate("isSecureContext && typeof crypto.randomUUID === 'function'")
             page.locator("#consentOk").click()
-            page.get_by_role("tab", name="Operations").click()
-            page.get_by_role("tab", name="Scheduled Operations Center").click()
+            open_staff_page(page, "schedules")
             pane = page.locator("#staffBody")
             expect(pane.get_by_role("heading", name="Scheduled Operations Center")).to_be_visible()
 
@@ -526,8 +526,7 @@ def exercise(app):
             read.on("pageerror", lambda error: errors.append(error.stack or str(error)))
             read.goto("/#staff")
             read.locator("#consentOk").click()
-            read.get_by_role("tab", name="Operations").click()
-            read.get_by_role("tab", name="Scheduled Operations Center").click()
+            open_staff_page(read, "schedules")
             observer_pane = read.locator("#staffBody")
             expect(observer_pane.get_by_text("Browser night freight", exact=True)).to_be_visible()
             expect(observer_pane.get_by_text("Imported freight", exact=True)).to_have_count(0)

@@ -50,6 +50,7 @@ GROUPS = (
     )),
     ("Settings", (
         ("Site, rules and branding", "site conflict-zones network-logo", "Observer sees public site fields and rules, not protected settings."),
+        ("Operational feature settings", "features", "Site Administrators can manage eligible settings from a website session. Controlled workflows retain their own authority."),
         ("Fuel economy", "fuel", "Observer can inspect saved prices and the inventory settlement setting. Policy edits, previews, market refreshes and changes to inventory settlement require Site Administrator. Market prices depend on provider configuration."),
         ("Shop and aircraft naming rights", "shop", "Observer gets catalogue/history without write tokens; management, artwork and name removal require Site Administrator."),
         ("Tours & Rotations", "programmes", "Observer sees programmes without write tokens; publish and modify require Site Administrator."),

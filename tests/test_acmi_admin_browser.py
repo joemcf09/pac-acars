@@ -1,4 +1,6 @@
 """Exercise ACMI staff permissions and the commercial workflow in Chromium."""
+from staff_navigation import open_staff_page
+
 import os
 from pathlib import Path
 import shutil
@@ -88,12 +90,11 @@ def open_staff(browser, pid, width=1440, entry="staff"):
         expect(page.locator("#view-dashboard")).to_be_visible(timeout=30000)
         page.locator("#mgmtDisclosure").get_by_text("ACMI Contracts", exact=True).click()
     try:
-        expect(page.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+        expect(page.locator("#staffRoot .staff-heading h1")).to_have_text("Staff", timeout=30000)
     except AssertionError as err:
         raise AssertionError(f"Staff did not open for {pid}: {errors}") from err
     if pid in ("PAC0001", "PAC0002"):
-        page.get_by_role("tab", name="Company", exact=True).click()
-        page.get_by_role("tab", name="ACMI Contracts", exact=True).click()
+        open_staff_page(page, "acmi")
     pane = page.locator("#staffBody")
     expect(pane.get_by_role("heading", name="ACMI Contracts")).to_be_visible()
     return context, page, pane
@@ -242,16 +243,14 @@ def exercise_commitments(staff, page, dialog):
     frames = staff.request.get("/api/staff/airframes").json()["airframes"]
     assert next(a for a in frames if a["reg"] == "PACBROW1")["commercial_assignment"]["base"] == "EDDP"
     dialog.get_by_role("button", name="Close").click()
-    page.locator('[data-sg="Fleet"]').click()
-    page.locator('[data-st="airframes"]').click()
+    open_staff_page(page, "airframes")
     pane = page.locator("#staffBody")
     pane.get_by_role("searchbox", name="Search aircraft").fill("PACBROW1")
     held_row = pane.locator('[data-reg="PACBROW1"]')
     expect(held_row).to_contain_text("Overnight parcel service · Dedicated Aircraft · EDDP")
     expect(held_row.get_by_label("Status")).to_have_value("Available")
     screenshot(page, "acmi-pr3-staff-fleet.png")
-    page.locator('[data-sg="Company"]').click()
-    page.locator('[data-st="acmi"]').click()
+    open_staff_page(page, "acmi")
     pane.get_by_role("button", name="Inspect Overnight parcel service").click()
     dialog.get_by_role("button", name="Substitute PACBROW1").click()
     dialog.get_by_label("Search aircraft").fill("PACBROW2")
@@ -535,8 +534,7 @@ try:
         grant(2, editor_role)
         small.bring_to_front()
         small.reload()
-        small.get_by_role("tab", name="Company", exact=True).click()
-        small.get_by_role("tab", name="ACMI Contracts", exact=True).click()
+        open_staff_page(small, "acmi")
         expect(observer_pane.get_by_role("button", name="New draft")).to_be_enabled()
 
         delegated, dp, desk = open_staff(browser, "PAC0003", 390)

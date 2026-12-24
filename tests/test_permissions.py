@@ -48,6 +48,7 @@ PUBLIC_OK = {
     "/academy", "/academy/", "/academy/<path:name>", "/api/academy/content", "/api/academy/files/<int:item_id>", "/robots.txt", "/sitemap.xml", "/api/conflict-zones",
     "/api/conflict-zones/map", "/media/image", "/api/partner-photos", "/api/partner-photo/<key>/<ac>", "/load-planner",
     "/media/shop/<asset>/<variant>",   # only published artwork, checked separately in test_shop_art.py
+    "/media/achievement/<kind>/<key>/<version>",  # activity publication gates are checked in test_achievement_art.py
     "/media/holiday-logo/<logo_id>",    # the site header image is public, upload and deletion require staff
     "/load-planner-all", "/load-planner-727", "/api/va/config", "/api/public/roster", "/api/public/group-flight",
     "/api/group-flight.ics", "/loadplan/<pid>/<tok>", "/loadplan/<pid>/<tok>/printer.json",   # a signed read-only link per booking; a wrong token gets 404 (test_load_plan_view.py)

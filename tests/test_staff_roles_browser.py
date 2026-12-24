@@ -1,4 +1,6 @@
 """Chromium acceptance of Staff Roles, scoped navigation and authorization refresh."""
+from staff_navigation import open_staff_group, open_staff_page
+
 import os
 from pathlib import Path
 import shutil
@@ -75,9 +77,9 @@ try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         owner_context, page = signin(browser, "PAC0001", "staff")
-        expect(page.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
-        page.locator('[data-sg="Company"]').click()
-        page.locator('[data-st="roles"]').click()
+        expect(page.locator("#staffRoot .staff-heading h1")).to_have_text("Staff", timeout=30000)
+        open_staff_group(page, "Company")
+        open_staff_page(page, "roles")
         expect(role_row(page, "Chief Executive Officer")).to_contain_text("Protected")
         page.get_by_role("button", name="Create role").click()
         dlg = page.get_by_role("dialog", name="Create role")
@@ -189,14 +191,14 @@ try:
         assert pilot_context.request.get("/api/staff/overview").ok
         pilot.evaluate("refreshStaffAuthorization()")
         pilot.evaluate("show('staff')")
-        expect(pilot.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
-        pilot.locator('[data-sg="Company"]').click()
+        expect(pilot.locator("#staffRoot .staff-heading h1")).to_have_text("Staff", timeout=30000)
+        open_staff_group(pilot, "Company")
         expect(pilot.locator('[data-st="roles"], [data-st="ceo"], [data-st="market"]')).to_have_count(0)
         expect(pilot.get_by_role("button", name="Account Authority")).to_have_count(0)
         assert pilot_context.request.get("/api/staff/roles/authority").status == 403
         assert pilot_context.request.post("/api/staff/market/order", data={}).status == 403
-        pilot.locator('[data-sg="Pilots"]').click()
-        pilot.locator('[data-st="support"]').click()
+        open_staff_group(pilot, "Personnel")
+        open_staff_page(pilot, "support")
         pilot.locator("#supportPilot").select_option("PAC0002")
         expect(pilot.locator("#supportResult")).to_contain_text("Site Administrator")
         screenshot(pilot, "07-site-administrator-without-ceo.png")
@@ -220,7 +222,7 @@ try:
         expect(page.get_by_role("button", name="Remove " + name)).to_have_count(0)
         assert pilot_context.request.get("/api/acars/build/" + name).status == 404
         pilot.evaluate("show('staff')")
-        expect(pilot.locator("#staffRoot h1")).to_have_text("Staff")
+        expect(pilot.locator("#staffRoot .staff-heading h1")).to_have_text("Staff")
         page.evaluate("show('staff')")
         expect(page.get_by_role("button", name="Account Authority")).to_be_visible()
         page.get_by_label("Pilot name or ID").fill("Morgan")
@@ -230,9 +232,9 @@ try:
         for pid, view in (("PAC0003", "staff"), ("PAC0004", "dashboard")):
             context, tab = signin(browser, pid, view)
             if view == "staff":
-                expect(tab.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
-                tab.locator('[data-sg="Company"]').click()
-                tab.locator('[data-st="roles"]').click()
+                expect(tab.locator("#staffRoot .staff-heading h1")).to_have_text("Staff", timeout=30000)
+                open_staff_group(tab, "Company")
+                open_staff_page(tab, "roles")
                 expect(tab.get_by_role("button", name="Permissions Matrix")).to_be_visible()
             expect(tab.get_by_role("button", name="Account Authority")).to_have_count(0)
             assert context.request.post("/api/staff/roles/authority", data={}).status == 403

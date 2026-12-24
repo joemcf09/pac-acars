@@ -61,7 +61,7 @@ con.close()
 beacon({"load_ms": 1450, "kind": "guest", "device": "phone"}, ip="198.51.100.41")
 beacon({"load_ms": 9000, "kind": "guest", "device": "phone"}, ip="198.51.100.42")
 text, _ = app_bundle.source()
-line = text.split("\n").index(next(l for l in text.split("\n") if l.startswith("function renderStaff()"))) + 1
+line = text.split("\n").index(next(l for l in text.split("\n") if l.startswith("function renderStaffWorkspace("))) + 1
 beacon({"error": {"message": "x is not defined", "place": f"/static/app.js:{line}:25"}, "kind": "staff"}, ip="198.51.100.43")
 beacon({"error": {"message": "ResizeObserver loop completed with undelivered notifications.", "place": "/#home:0"}, "kind": "pilot"}, ip="198.51.100.44")
 rep = usage.report(7)
@@ -69,7 +69,7 @@ check("browser warnings that aren't bugs are left out", not any("ResizeObserver"
 check("load times fall in their buckets", rep["loads"].get("phone") == [0, 1, 0, 0, 0, 1], rep["loads"])
 err = rep["errors"][0] if rep["errors"] else {}
 check("script errors are counted", err.get("message") == "x is not defined" and err.get("n") == 1, rep["errors"])
-check("and say which piece of the script they came from", "09-staff.js:" in (err.get("place") or ""), err.get("place"))
+check("and say which piece of the script they came from", "09-workspace.js:" in (err.get("place") or ""), err.get("place"))
 
 # too many beacons from one visitor are dropped
 for _ in range(80):
@@ -94,7 +94,7 @@ check("a silly period is clamped", client.get("/api/staff/usage?days=99999").jso
 
 js = app_bundle.plain_source()
 check("every page change is counted", "usageView(view);" in js and "function usageView(" in js)
-check("staff have a Usage tab", '["usage", "Usage", 0]' in js and "usage: staffUsage" in js)
+check("staff have a Usage page", 'general("usage", "admin", "Usage", staffUsage)' in js)
 check("the privacy policy says so", "Anonymous page counts" in js)
 
 print("\nUSAGE TESTS PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")

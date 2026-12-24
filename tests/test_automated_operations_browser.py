@@ -1,4 +1,6 @@
 """Run the real Shop ferry and Staff history in Chromium on desktop and mobile."""
+from staff_navigation import open_staff_page
+
 import os
 import shutil
 import subprocess
@@ -43,8 +45,10 @@ def exercise(app, url):
 
         page = context.new_page()
         page.set_default_timeout(12_000)
-        page.goto("/#shop")
-        page.locator("#consentOk").click()
+        with page.expect_response(lambda response: response.url.endswith("/api/bootstrap"), timeout=60000) as startup:
+            page.goto("/#shop")
+            page.locator("#consentOk").click()
+        assert startup.value.ok, startup.value.text()
         page.get_by_role("button", name="Choose an aircraft").click()
         picker = page.locator("#shopAircraftPicker")
         picker.get_by_role("searchbox").fill("N738PC")
@@ -72,8 +76,7 @@ def exercise(app, url):
         assert va.job_by_id(direct_mission["id"])[1] == "expired"
 
         page.goto("/#staff")
-        page.locator('[data-sg="Fleet"]').click()
-        page.get_by_role("tab", name="Automated Operations").click()
+        open_staff_page(page, "autoferry")
         pane = page.locator("#staffBody")
         expect(pane.get_by_role("heading", name="Completed system flights")).to_be_visible()
         pane.get_by_role("searchbox", name="Aircraft").fill("N738PC")
@@ -191,8 +194,7 @@ def exercise(app, url):
                 review.get_by_role("button", name="Confirm ferry").click()
             assert response.value.json()["leg_count"] == 2
         page.goto("/#staff")
-        page.locator('[data-sg="Fleet"]').click()
-        page.get_by_role("tab", name="Automated Operations").click()
+        open_staff_page(page, "autoferry")
         operation = pane.locator("details").filter(has_text="2 legs")
         operation.locator("summary").click()
         assert operation.get_by_role("button").count() == 2
@@ -275,7 +277,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
     if "--isolated-ferry" in sys.argv:
         import app
+        import relief
 
+        # The browser covers local workflows. Keep provider availability out of bootstrap.
+        relief.fetch_gdacs = lambda *_: []
+        app.weather.metars = lambda *_, **__: {}
         server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

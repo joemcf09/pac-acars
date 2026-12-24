@@ -43,6 +43,9 @@ def skip_reason(name):
     return None
 
 
+SERIAL_UI |= {"test_staff_workspace_browser", "test_staff_amendments_browser"}
+
+
 def is_pytest(path):
     return bool(re.search(r"^def test_\w+\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
 

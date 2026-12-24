@@ -18,6 +18,9 @@ def _rules(value):
 # These handlers only inspect operational state. See the inventory test before
 # adding a route; HTTP GET alone is not evidence that a handler is safe.
 SAFE_READ = _rules("""
+/api/staff/cargo-campaign-art/<key> /api/staff/cargo-campaign-art/<key>/<version>
+/api/staff/relief-art/<key> /api/staff/relief-art/<key>/<version>
+/api/staff/programme-art/<key> /api/staff/programme-art/<key>/<version>
 /api/staff/academy
 /api/staff/acmi /api/staff/acmi/contracts/<key>
 /api/staff/accounts /api/staff/activity /api/staff/airframes
@@ -61,7 +64,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/partner-photos/<key>/<ac>/browse
-/api/staff/partner-photos/preview /api/staff/roster.csv
+/api/staff/partner-photos/preview /api/staff/roster.csv /api/staff/features
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/acmi/settings
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
@@ -166,6 +169,10 @@ def sanitize_response(response):
 # Frozen inventory of all Staff write routes. Keep it in sync with the actual
 # route map; the regression test fails when a new route is unclassified.
 MUTATIONS = frozenset({
+    ('POST', '/api/staff/cargo-campaign-art/<key>'),
+    ('POST', '/api/staff/relief-art/<key>'),
+    ('POST', '/api/staff/programme-art/<key>'),
+    ('POST', '/api/staff/features'),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
     ('POST', '/api/staff/acmi/contracts/<key>/aircraft'),
@@ -300,6 +307,7 @@ MUTATIONS = frozenset({
 # POST requests that communicate externally or invoke integration work are
 # distinguished from ordinary administrative writes. None is observer-safe.
 EXTERNAL_MUTATIONS = frozenset({
+    ('POST', '/api/staff/features'),
     ("POST", "/api/staff/bridge/sync"),
     ("POST", "/api/staff/discord/test"),
     ("POST", "/api/staff/engagement/nudge"),

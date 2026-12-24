@@ -171,6 +171,8 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     }
     app_rules = {(method, rule.rule) for rule in A.app.url_map.iter_rules() for method in rule.methods}
     role_admin_routes = {
+        ("GET", "/api/staff/features"),
+        ("POST", "/api/staff/features"),
         ("GET", "/api/staff/roles/access/<pid>"),
         ("GET", "/api/staff/roles/audit"),
         ("GET", "/api/staff/roles/authority"),
@@ -182,6 +184,16 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     }
     staff_routes = {(method, rule) for method, rule in app_rules
                     if rule.startswith("/api/staff/") and method not in {"HEAD", "OPTIONS"}}
+    scoped_art_routes = {(method, f"/api/staff/{section}-art/<key>{suffix}")
+                         for section in ("cargo-campaign", "relief")
+                         for method, suffix in (("GET", ""), ("GET", "/<version>"), ("POST", ""))}
+    programme_art_routes = {(method, f"/api/staff/programme-art/<key>{suffix}")
+                            for method, suffix in (("GET", ""), ("GET", "/<version>"), ("POST", ""))}
+    art_routes = scoped_art_routes | programme_art_routes
+    assert art_routes <= staff_routes
+    assert all(observer_access.observer_read_allowed(rule, method) == (method == "GET") for method, rule in art_routes)
+    assert all(company.capability_for(rule, method) is None for method, rule in programme_art_routes)
+    staff_routes -= art_routes
     schedule_routes = {pair for pair in staff_routes if pair[1] == "/api/staff/schedules"
                        or pair[1].startswith("/api/staff/schedules/")}
     mode_routes = {("GET", "/api/staff/scheduled-mode"), ("POST", "/api/staff/scheduled-mode")}
@@ -227,7 +239,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     observer_reads = {rule: observer_access.classification(method, rule)
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
-    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes | finance_routes
+    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes | finance_routes | scoped_art_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
     for roles in cases:

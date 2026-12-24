@@ -107,6 +107,8 @@ def campaign_input(b, airports):
 def campaigns(con, pid, staff=False):
     rows=con.execute("SELECT * FROM cargo_campaigns " + ("WHERE state!='discarded' " if staff else "WHERE state IN ('published','archived') ") +
                      "ORDER BY CASE WHEN state IN ('draft','published') THEN 0 ELSE 1 END,created_at DESC,id DESC LIMIT 100").fetchall()
+    from achievement_art import overrides, public_url
+    assets = overrides(con, "campaign", (r["id"] for r in rows))
     result=[];now=time.time()
     for row in rows:
         c=dict(row);dest=json.loads(c.pop('destinations'));c.pop('created_by',None)
@@ -123,6 +125,9 @@ def campaigns(con, pid, staff=False):
         c['phase']='Draft' if c['state']=='draft' else 'Archived' if c['state']=='archived' else 'Upcoming' if now<c['starts'] else 'Ended' if now>=c['ends'] else 'Active'
         c['contributor_badge']=c['state']!='draft' and c['goal_met'] and c['personal_lbs']>0
         c['top']=top_contributors(con,c,dest) if c['state']!='draft' else []
+        if c["state"] != "draft":
+            c["custom_patch"] = public_url("campaign", c["id"], assets.get(str(c["id"])))
+        c["year"] = time.strftime("%Y", time.gmtime(c["starts"]))
         result.append(c)
     return result
 

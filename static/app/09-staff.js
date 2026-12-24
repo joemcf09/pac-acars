@@ -213,55 +213,7 @@ async function loadOps() {
   else if (S.opsTab === "relief") staffRelief(body);
   else staffEvents(undefined, body);
 }
-let staffOverviewRequest;
-async function loadStaff() {
-  if (staffOverviewRequest) return;
-  try {
-    const general = S.me?.staff || S.me?.staff_observer;
-    const id = S.me?.id;
-    staffOverviewRequest = Promise.all([
-      general ? api("/api/staff/overview") : null,
-      staffAcmiAvailable()
-    ]);
-    const [overview, acmiAvailable] = await staffOverviewRequest;
-    if (S.me?.id !== id || $("#view-staff").hidden) return;
-    S.staff = overview;
-    S.staffAcmiAvailable = acmiAvailable;
-    renderStaff();
-  } catch (e) {
-    S.staff = null;
-    if (e.status === 403 && S.me?.staff_observer) {
-      S.me.staff_observer = false; applyAuth();
-      $("#staffRoot").innerHTML = '<div class="notice">Staff Observer access has ended.</div>';
-    }
-    const loading = $("#staffOverviewLoading");
-    if (loading && !$("#view-staff").hidden) {
-      if (financeSections().length) renderStaff();
-      else loading.textContent = e.message;
-    }
-    toast(e.message);
-  }
-  finally { staffOverviewRequest = null; }
-}
 let staffObserverWatch;
-async function switchStaffTab(next) {
-  if (S.me?.staff_observer && !S.me?.staff) {
-    try {
-      const current = (await api("/api/auth/me")).pilot;
-      if (current) S.authPilot = current;
-      S.me = current;
-      if (!current?.staff_observer && !current?.staff && !financeSections().length && !hasRoleGrant("company.acmi.view")) {
-        S.staff = null; applyAuth(); show("home");
-        toast("Staff Observer access has ended.");
-        return;
-      }
-      applyAuth(); // also picks up revoked or newly assigned functional roles
-      if (!current?.staff_observer && !current?.staff) S.staff = null;
-    } catch (e) { toast(e.message); return; }
-  }
-  S.staffTab = next;
-  renderStaff();
-}
 function staffObserverCanEdit(tab) {
   if (S.me?.staff) return true;
   const grant = {complaints: "company.complaints.manage", hoppie: "operations.hoppie.communicate",
@@ -282,7 +234,7 @@ function staffObserverControls() {
     el.title = "Removing an aircraft name requires Site Administrator authority.";
   });
   if (staffObserverCanEdit(S.staffTab)) return;
-  const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-programme-inspect], [data-programme-close]";
+  const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-artwork-inspect], [data-artwork-close], [data-programme-inspect], [data-programme-close]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
     const keep = el.matches(inspect) || el.closest("#cargoDemandCompare, #hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
       el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort]");
@@ -298,57 +250,6 @@ function staffObserverControls() {
     el.tabIndex = -1; el.classList.add("observer-disabled");
     el.title = "Staff Observer: this download requires Site Administrator authority.";
   });
-}
-function renderStaff() {
-  staffObserverWatch?.disconnect();
-  closeStaffHoppie();
-  const d = S.staff;
-  if (!d) {
-    const scoped = [];
-    if (S.staffAcmiAvailable) scoped.push(["acmi", "ACMI Contracts", staffAcmi]);
-    if (financeSections().length) scoped.push(["finance", "Finance", staffFinance]);
-    const selected = scoped.find(([key]) => key === S.staffTab) || scoped[0];
-    if (!selected) {
-      $("#staffRoot").innerHTML = '<p class="muted">No Staff sections are available.</p>';
-      return;
-    }
-    S.staffTab = selected[0];
-    $("#staffRoot").innerHTML = `<div class="profile-bar"><h1>Staff</h1></div>
-      <div class="staff-tabs" aria-label="Staff sections">${scoped.map(([key, label]) =>
-        `<button data-st="${key}" aria-selected="${key === S.staffTab}">${label}</button>`).join("")}</div><div id="staffBody"></div>`;
-    scoped.forEach(([key]) => { $(`[data-st="${key}"]`).onclick = () => switchStaffTab(key); });
-    selected[2]();
-    return;
-  }
-  const pendingReviews = d.reviews.filter(r => r.review_status === "Pending").length;
-  const pendingApps = d.applications.filter(a => a.status === "Pending").length;
-  const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["hoppie", "Communications Center", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["networkdashboard", "Network Dashboard", 0], ["schedules", "Scheduled Operations Center", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
-    ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0], ["fuel", "Fuel economy", 0], ["shopadmin", "Shop Management", 0], ["programmes", "Tours & Rotations", 0]];
-  if (financeSections().length) tabs.push(["finance", "Finance", 0]);
-  if (S.staffAcmiAvailable) tabs.push(["acmi", "ACMI Contracts", 0]);
-  const GROUPS = [["Company", ["ceo", "market", "complaints", "roles", "acmi", "finance"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
-    ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "schedules", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel", "shopadmin", "programmes"]]];
-  const ceoOnly = ["ceo", "market", "roles"];   // the CEO's desk, spending company money and handing out roles
-  const T = Object.fromEntries(tabs.filter(t => d.is_ceo || S.me?.staff_observer || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
-  if (!T[S.staffTab]) S.staffTab = "reviews";
-  const groupOf = k => (GROUPS.find(([, ks]) => ks.includes(k)) || GROUPS[0])[0];
-  const cur = groupOf(S.staffTab);
-  const gCount = ks => ks.reduce((n, k) => n + (T[k]?.[2] || 0), 0);
-  const observerNotice = S.me?.staff_observer && !S.me?.staff
-    ? `Staff Observer — Read-only access${(S.me.staff_caps || []).length ? ". Actions from your assigned management roles remain available." : "."}`
-    : "Running the airline. Only staff accounts can see this area.";
-  $("#staffRoot").innerHTML = `<div class="profile-bar"><h1>Staff</h1><span class="muted">${observerNotice}</span></div>
-    <div class="staff-groups" role="tablist">${GROUPS.map(([g, ks]) => `<button role="tab" data-sg="${g}" aria-selected="${g === cur}">${g}${gCount(ks) ? `<span class="count">${gCount(ks)}</span>` : ""}</button>`).join("")}</div>
-    <div class="staff-tabs" role="tablist">${GROUPS.find(([g]) => g === cur)[1].map(k => T[k]).filter(Boolean).map(([k, t, n]) => `<button role="tab" data-st="${k}" aria-selected="${S.staffTab === k}">${t}${n ? `<span class="count">${n}</span>` : ""}</button>`).join("")}</div>
-    <div id="staffBody"></div>`;
-  document.querySelectorAll("[data-sg]").forEach(b => b.onclick = () => { const ks = GROUPS.find(([g]) => g === b.dataset.sg)[1]; switchStaffTab(ks.find(k => T[k]?.[2]) || ks.find(k => T[k]) || ks[0]); });
-  document.querySelectorAll("[data-st]").forEach(b => b.onclick = () => switchStaffTab(b.dataset.st));
-  if (S.me?.staff_observer && !S.me?.staff) {
-    staffObserverWatch = new MutationObserver(staffObserverControls);
-    staffObserverWatch.observe($("#staffBody"), {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
-  }
-  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, schedules: staffSchedules, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop, programmes: staffProgrammes, acmi: staffAcmi, finance: staffFinance })[S.staffTab]();
-  staffObserverControls();
 }
 async function staffPilotSupport() {
   const host = $("#staffBody");
@@ -548,10 +449,12 @@ async function staffCargoStock() {
   try { d = await api("/api/staff/cargo-stock"); } catch (e) { body.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   const P = d.policy;
   const when = d.last_stocked ? new Date(d.last_stocked * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "not yet";
-  body.innerHTML = `<div class="notice" style="margin:0 0 12px;${P.enabled ? "" : "border-color:var(--line)"}"><label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" id="stockOn" ${P.enabled ? "checked" : ""}> Customer orders ${P.enabled ? "on" : "off"}</label>
-    <p style="margin:6px 0 0;font-size:14px">${P.enabled ? "PAC's hubs and busiest stations keep real-company freight waiting for pilots, topped up at most every 30 minutes. Orders nobody flies go to another carrier a day after their deadline." : "Off: scheduled stocking and competing-carrier processing are paused. Freight can still be booked."}</p></div>
+  body.innerHTML = `<div class="notice" style="margin:0 0 12px">
+    <b>Customer orders ${P.enabled ? "on" : "off"}</b>
+    <p>${P.enabled ? "PAC tops up eligible stations at most every 30 minutes." : "Scheduled stocking is paused. Existing freight remains bookable."}</p></div>
     <div class="notice" style="margin-bottom:12px">
-      <label><input type="checkbox" id="stockOnward" ${d.intermediate_rollover_enabled ? "checked" : ""}> Allow competing-carrier transfers after a verified onward arrival</label>
+      <b>Onward rollover ${d.intermediate_rollover_enabled ? "on" : "off"}</b>
+      ${S.me?.staff ? '<p><a href="#staff/features">Manage cargo features</a></p>' : ""}
       <p class="muted">${fmt(d.intermediate_rollover?.historical_intermediate?.shipments || 0)} overdue intermediate AWBs protected by the historical boundary · ${fmt(d.intermediate_rollover?.unconfirmed_intermediate?.shipments || 0)} awaiting accepted flight evidence · ${fmt(d.intermediate_rollover?.intermediate?.shipments || 0)} eligible under the onward rule.</p>
     </div>
     <form id="stockForm" class="row" style="gap:14px;align-items:flex-end;margin-bottom:10px">
@@ -564,14 +467,6 @@ async function staffCargoStock() {
     <div class="aar-wrap"><table class="aar-table"><thead><tr><th>Station</th><th class="r">Target</th><th class="r">Waiting now</th><th class="r">Of which customer orders</th><th class="r">Weight</th><th>Shed</th></tr></thead><tbody>
     ${d.stations.map(x => `<tr><td><b class="mono">${esc(x.icao)}</b> ${esc(x.city || "")} ${x.hub ? '<span class="tag dark">Hub</span>' : ""}</td><td class="r">${x.target}</td><td class="r ${x.waiting < x.target ? "aar-bad" : ""}">${x.waiting}</td><td class="r">${x.orders}</td><td class="r mono">${fmt(x.weight_lbs)} lb</td><td>${x.shed_pct}% <small class="muted">${esc(x.shed_level)} · room for ${fmt(x.shed_capacity)} lb</small></td></tr>`).join("")}
     </tbody></table></div>`;
-  $("#stockOn").onchange = async e => {
-    try { await api("/api/settings", { method: "POST", body: { cargo_orders_enabled: e.target.checked } }); toast(e.target.checked ? "Customer orders on." : "Customer orders off."); staffCargoStock(); }
-    catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
-  };
-  $("#stockOnward").onchange = async e => {
-    try { await api("/api/settings", {method: "POST", body: {cargo_intermediate_rollover_enabled: e.target.checked}}); staffCargoStock(); }
-    catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
-  };
   $("#stockForm").onsubmit = async e => {
     e.preventDefault(); const f = e.target;
     try { await api("/api/settings", { method: "POST", body: { cargo_orders_hub_target: +f.hub.value, cargo_orders_station_target: +f.station.value, cargo_orders_stations: +f.stations.value } }); toast("Saved. Stations top up on the next restock."); staffCargoStock(); }
@@ -923,7 +818,7 @@ function staffRoster() {
     <p class="muted" style="font-size:13px">Transfer hours count towards rank, not towards PAC totals or leaderboards. Pilots normally request them under Career (reviewed in the Transfer hours tab); editing them here is for corrections. Tick <b>PRA</b> for pilots cleared to fly the Kodiak for Pagani Remote Aviation; they show in that division on the group hub. Each pilot signs in with their own pilot ID; <b>Sign-in link</b> makes a one-time link to set or reset a pilot's password.</p>`;
   document.querySelectorAll("[data-signin]").forEach(b => b.onclick = () => showSigninLink(b.dataset.signin));
   document.querySelectorAll("[data-ratings]").forEach(b => b.onclick = () => staffRatings(b.dataset.ratings));
-  document.querySelectorAll("[data-support]").forEach(b => b.onclick = () => { S.supportPilot = b.dataset.support; S.staffTab = "support"; renderStaff(); });
+  document.querySelectorAll("[data-support]").forEach(b => b.onclick = () => { S.supportPilot = b.dataset.support; location.hash = staffLocation("support"); });
   document.querySelectorAll("[data-letter]").forEach(b => b.onclick = () => openLetter("reminder", { pid: b.dataset.letter }));
   document.querySelectorAll("[data-remove]").forEach(b => b.onclick = () => removePilot(b.dataset.remove));
   document.querySelectorAll("[data-wadj]").forEach(b => b.onclick = async () => {
@@ -1058,7 +953,19 @@ async function staffAirframes(host = $("#staffBody")) {
     ["hours", "Hours", true], ["cycles", "Cycles", true], ["check_due_in", "A-check in", true],
     ["heavy_due_in", "C-check in", true], ["last_flight", "Last flight"], ["fuel_onboard_lbs", "Fuel inventory", true]
   ];
+  if (!host.isConnected) return;
   const typeLabel = a => S.fleet[a.type]?.icao || a.type;
+  const retiredType = a => !!S.fleet[a.type]?.retired;
+  const committed = a => a.status === "Booked" || a.reservation || a.liveOperation ||
+    a.commercially_committed || a.commercial_assignment || a.aog?.mission_id;
+  const retirement = a => a.status === "Retired" ? "Airframe retired"
+    : retiredType(a) ? "Type retired" : !S.fleet[a.type] ? "Unknown aircraft type" : "";
+  const displayStatus = a => retirement(a) || a.status || "Unknown";
+  const lifecycleNote = a => retirement(a) ? `<div class="airframe-lifecycle">
+    <b>${retirement(a)}</b>${a.status === "Retired" && retiredType(a) ? " · Type retired" : ""}
+    ${committed(a) ? '<small>Existing commitment</small>' : ""}
+    ${a.status !== "Retired" && a.status ? '<small>Recorded airframe status</small>' : ""}
+  </div>` : "";
   const registrations = new Intl.Collator("en", { numeric: true });
   const alphabetical = new Intl.Collator("en", { sensitivity: "base" });
   const fuelInventory = a => {
@@ -1080,6 +987,7 @@ async function staffAirframes(host = $("#staffBody")) {
     <div class="row airframe-filters">
       <input type="search" aria-label="Search aircraft" placeholder="Search aircraft..." value="${esc(S.afSearch)}">
       <label><input type="checkbox" ${S.afShowRetired ? "checked" : ""}> Show retired aircraft</label>
+      <span class="muted">Includes retired types and individual airframes. Existing commitments stay visible.</span>
     </div>
     <p class="muted airframe-count" role="status"></p>
     <div class="table-wrap airframe-table-wrap" role="region" aria-label="Airframes" tabindex="0">
@@ -1089,7 +997,7 @@ async function staffAirframes(host = $("#staffBody")) {
     ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
-      <td>${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
+      <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
       <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${esch(Math.max(0, a.check_due_in))} h</td>
       <td>${(a.heavy_due_in ?? 1) <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
       <td style="white-space:nowrap">${a.status === "Booked" ? "" : `${a.commercially_committed ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button>`} <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> ${a.commercially_committed ? "" : `<button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}`}</td></tr>`).join("")}
@@ -1107,13 +1015,13 @@ async function staffAirframes(host = $("#staffBody")) {
     const { key, dir } = S.afSort;
     const numeric = columns.find(([column]) => column === key)[2];
     const sortValue = a => {
-      const value = String((key === "type" ? typeLabel(a) : a[key]) ?? "").trim();
+      const value = String((key === "type" ? typeLabel(a) : key === "status" && a.status ? displayStatus(a) : a[key]) ?? "").trim();
       if (!value) return null;
       return numeric ? (Number.isFinite(Number(value)) ? Number(value) : null) : value;
     };
     const compareRegistration = (a, b) => registrations.compare(a.reg, b.reg) || a.reg.localeCompare(b.reg);
-    const visible = frames.filter(a => (showRetired.checked || a.status !== "Retired") &&
-      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, a.commercial_assignment?.name]
+    const visible = frames.filter(a => (showRetired.checked || committed(a) || (a.status !== "Retired" && !retiredType(a))) &&
+      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, displayStatus(a), a.commercial_assignment?.name]
         .some(value => String(value ?? "").toLowerCase().includes(query))))
       .map(a => ({ a, value: sortValue(a) }))
       .sort((left, right) => {
@@ -1258,16 +1166,13 @@ function staffSite() {
     </section>
     <div class="two-col" style="align-items:start">
     <section class="panel" style="padding:4px 20px 12px"><h2 style="padding:14px 0 0">Airline rules</h2>
-      <p class="muted" style="font-size:13px;margin:4px 0">Changes to these switches save automatically.</p>
+      <p class="muted" style="font-size:13px;margin:4px 0">Changes to these switches save automatically. ${S.me?.staff ? '<a href="#staff/features">Operational feature controls</a>' : ""}</p>
       <label class="switch-row"><input type="checkbox" data-rule="enforce_airframes" ${r.enforce_airframes ? "checked" : ""}><span><b>Airframes must be at the departure airport</b><br><span class="muted" style="font-size:13px">Pilots fly the aircraft that's physically there, or ferry one in first. Off: any available airframe of the type can be used, and it moves to wherever it lands.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="reuse_pilot_ids" ${r.reuse_pilot_ids ? "checked" : ""}><span><b>Reuse pilot IDs <span class="tag amber">Testing</span></b><br><span class="muted" style="font-size:13px">While this is on, a removed pilot's ID is given to the next pilot, so you can test joining over and over. <b>Turn it off before PAC goes live</b>, or a new pilot could inherit an old pilot's ID.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="require_type_ratings" ${r.require_type_ratings ? "checked" : ""}><span><b>Type ratings required</b><br><span class="muted" style="font-size:13px">Pilots need the type rating for an aircraft family before flying it (earned with a short checkride; types already flown count).</span></span></label>
-      <label class="switch-row"><input type="checkbox" data-rule="shop_enabled" ${r.shop_enabled !== false ? "checked" : ""}><span><b>PAC shop open</b><br><span class="muted" style="font-size:13px">Pilots can spend wallet money on patches, frames, jumpseat passes, aircraft repositions and naming rights. Closing it keeps what they've already bought.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="live_map_public" ${r.live_map_public ? "checked" : ""}><span><b>Live map on the public site</b><br><span class="muted" style="font-size:13px">Visitors can watch PAC flights on the live map (flight numbers, aircraft and routes; never pilots' names). Members always see it.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="enforce_pilot_location" ${r.enforce_pilot_location ? "checked" : ""}><span><b>Pilots fly from where they are</b><br><span class="muted" style="font-size:13px">A pilot's location is where their last flight ended. To fly from anywhere else they jumpseat there, paid from their wallet.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="direct_entry_checkrides" ${r.direct_entry_checkrides !== false ? "checked" : ""}><span><b>Direct entry type checkrides</b><br><span class="muted" style="font-size:13px">Experienced pilots can take any type checkride regardless of rank or hours. An accepted passing report unlocks that family for line flights. Rank and pay keep their existing progression rules. Turning this off restores rank-based access.</span></span></label>
-      <label class="switch-row"><input type="checkbox" data-rule="volumetric_loading" ${r.volumetric_loading ? "checked" : ""}><span><b>Volumetric loading <span class="tag amber">New</span></b><br><span class="muted" style="font-size:13px">Flights carry only what physically fits in the hold. Light, bulky freight (e-commerce, garments, flowers) fills the aircraft before its weight limit, so those flights load less weight, and PAC's contract price uses chargeable weight so a full hold still pays. Off: loads are planned by weight alone.</span></span></label>
-      <label class="switch-row"><input type="checkbox" data-rule="directional_cargo_demand" ${r.directional_cargo_demand ? "checked" : ""}><span><b>Directional cargo demand</b><br><span class="muted" style="font-size:13px">Scheduled cargo varies by day and direction. Eligible live missions use the same regional demand factors. Requires volumetric loading.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="require_release_signature" ${r.require_release_signature === true ? "checked" : ""}><span><b>Captain signs the release</b><br><span class="muted" style="font-size:13px">Pilots review and sign the dispatch release (and the NOTOC when dangerous goods are on board) before PAC ACARS will start the flight.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="enforce_ranks" ${r.enforce_ranks ? "checked" : ""}><span><b>Enforce rank limits</b><br><span class="muted" style="font-size:13px">Pilots can only book aircraft their rank has unlocked, and must pass the checkride before flying the line.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="allow_ground_reposition" ${r.allow_ground_reposition ? "checked" : ""}><span><b>Allow ground repositioning</b><br><span class="muted" style="font-size:13px">GSX or slew moves on the ground are logged but not penalized.</span></span></label>
@@ -1311,6 +1216,7 @@ function staffSite() {
       <h2 style="padding:14px 0 0">Discord bot</h2>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">PAC Operations, PAC's own bot: <code>/flights</code>, <code>/live</code>, <code>/pilot</code> and <code>/link</code>, rank roles for linked pilots, and posts for accepted PIREPs, promotions, new pilots and shop purchases. It runs on the server next to PAC (see deploy/DEPLOY.md, section 10).</p>
       <div id="botBox"></div>
+      <div id="staffScheduleMode"></div>
       <h2 style="padding:14px 0 0">Conflict zones</h2>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">Airspace a US cargo carrier wouldn't fly into or over. <b>Restricted</b>: flights stay on the board, but one that departs from, lands in or is planned to that country is rejected automatically, and one whose track crosses it goes to PIREP review. <b>Caution</b>: allowed, with hazard pay on top of flight pay. The list starts from the FAA's rules for US operators and Russia (closed to US carriers); change any area as the real world changes.</p>
       <div id="zoneBox"><span class="muted" style="font-size:13px">Loading…</span></div>
@@ -1339,7 +1245,14 @@ function staffSite() {
   loadMailBox();
   renderSiBox();
   renderBotBox();
-  renderScheduledMode();
+  if (S.me?.staff) {
+    $("#staffScheduleMode").innerHTML = '<a href="#staff/features">Scheduled booking mode and policy in Feature Management</a>';
+  } else {
+    renderScheduledMode($("#staffScheduleMode"));
+  }
+  if (new URLSearchParams(location.hash.split("?")[1]).get("section") === "interline") {
+    requestAnimationFrame(() => $("#bridgeBox")?.previousElementSibling?.previousElementSibling?.scrollIntoView({block: "center"}));
+  }
   renderZoneBox();
   loadDiscordBox();
   renderGroupBox();
@@ -1725,7 +1638,7 @@ async function staffAutomatedOperations() {
       <h2>Aircraft repositioning</h2>
       <p class="muted">Company ferries complete immediately. PAC applies the aircraft's range, runway and maintenance restrictions. Only the wallet fee and any discount pass affect the requesting pilot.</p>
       <form id="afPolicy" class="row">
-        <label><input name="enabled" type="checkbox" ${data.enabled ? "checked" : ""}> Enable Shop aircraft repositioning</label>
+        <p>Automatic repositioning ${data.enabled ? "enabled" : "disabled"}. ${S.me?.staff ? '<a href="#staff/features">Manage activation</a>' : ""}</p>
         <label>Company cost multiplier <input name="factor" type="number" min="${data.min_multiplier}" max="${data.max_multiplier}" step="any" value="${data.cost_multiplier}" required style="width:90px" aria-describedby="afFactorHelp"></label>
         <label>Maximum ferry legs <input name="max_legs" type="number" min="1" max="${data.max_legs_limit}" step="1" value="${data.max_legs}" required style="width:70px" aria-describedby="afLegsHelp"></label>
         <button class="btn small" type="submit">Save</button>
@@ -1767,7 +1680,6 @@ async function staffAutomatedOperations() {
   const policy = byId("afPolicy");
   const status = byId("afPolicyStatus");
   byId("afDefaults").onclick = () => {
-    policy.elements.enabled.checked = true;
     policy.elements.factor.value = 1;
     policy.elements.max_legs.value = data.default_max_legs;
     status.textContent = "Defaults loaded. Save to apply.";
@@ -1777,7 +1689,6 @@ async function staffAutomatedOperations() {
     e.submitter.disabled = true;
     try {
       await api("/api/settings", { method: "POST", body: {
-        auto_ferry_enabled: policy.elements.enabled.checked,
         auto_ferry_cost_multiplier: policy.elements.factor.valueAsNumber,
         auto_ferry_max_legs: policy.elements.max_legs.valueAsNumber,
       }});

@@ -1,4 +1,6 @@
 """Small Chromium acceptance check for observer navigation and additive controls."""
+from staff_navigation import open_staff_group, open_staff_page, staff_page_link
+
 import os
 from pathlib import Path
 import shutil
@@ -70,7 +72,7 @@ def signin(browser, pilot):
     page = context.new_page()
     page.set_default_timeout(12000)
     page.goto(url + "/#staff")
-    expect(page.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+    expect(page.locator("#staffRoot .staff-heading h1")).to_have_text("Staff", timeout=30000)
     consent = page.locator("#consentOk")
     if consent.is_visible():
         consent.click()
@@ -78,8 +80,8 @@ def signin(browser, pilot):
 
 
 def open_airframes(page):
-    page.locator('[data-sg="Fleet"]').click()
-    page.locator('[data-st="airframes"]').click()
+    open_staff_group(page, "Fleet & Maintenance")
+    open_staff_page(page, "airframes")
     return page.locator("#staffBody")
 
 
@@ -110,8 +112,10 @@ def check_airframe_controls(page):
     original_retired = next(frame for frame in frames if frame["reg"] == "NQAT30")
     assert next(frame for frame in frames if frame["reg"] == "NQAT10")["aog"]
     total = len(frames)
+    shown = sum(not ((frame["status"] == "Retired" or A.FLEET.get(frame["type"], {}).get("retired"))
+                    and frame["status"] != "Booked") for frame in frames)
     expect(retired).not_to_be_checked()
-    expect(count).to_have_text(f"Showing {total - 1} of {total} airframes")
+    expect(count).to_have_text(f"Showing {shown} of {total} airframes")
     expect(table.locator("th[aria-sort]")).to_have_text("Registration ▲")
     expect(table.locator("thead button")).to_have_count(10)
 
@@ -157,7 +161,7 @@ def check_airframe_controls(page):
     expect(table.get_by_text("No aircraft match the current filters.")).to_be_visible()
     expect(count).to_have_text(f"Showing 0 of {total} airframes")
     search.fill("")
-    expect(count).to_have_text(f"Showing {total - 1} of {total} airframes")
+    expect(count).to_have_text(f"Showing {shown} of {total} airframes")
 
     target = table.locator("tr[data-reg='NQAT2']")
     target.get_by_label("Location", exact=True).fill("KJFK")
@@ -207,11 +211,11 @@ try:
         for selector in ("[data-f]", "[data-af-save]", "[data-af-rename]", "[data-af-check]", "[data-af-del]"):
             expect(airframes.locator("tr[data-reg='NQAT30']").locator(selector).first).to_be_disabled()
         assert context.request.post("/api/staff/airframes", data={"reg": "NQAT30", "type": "B738F", "location": "KJFK"}).status == 403
-        page.locator('[data-sg="Company"]').click()
+        open_staff_group(page, "Company")
         expect(page.locator('[data-st="ceo"]')).to_be_visible()
-        expect(page.locator('[data-st="market"]')).to_be_visible()
+        expect(staff_page_link(page, "market")).to_be_visible()
         expect(page.locator('[data-st="roles"]')).to_be_visible()
-        page.locator('[data-st="roles"]').click()
+        open_staff_page(page, "roles")
         expect(page.locator("#staffRoleTable")).to_be_visible()
         if images and os.environ.get("PAC_ROLES_BASELINE"):
             # Render the exact baseline Roles function against the same synthetic
@@ -238,10 +242,10 @@ try:
         assert page.locator("#rolePermissionTable").evaluate("el => el.scrollWidth > el.parentElement.clientWidth")
         if images:
             page.screenshot(path=str(images / "roles-matrix-after.png"), animations="disabled")
-        page.locator('[data-st="ceo"]').click()
+        open_staff_page(page, "ceo")
         expect(page.locator("#ceoPost")).to_be_disabled()
-        page.locator('[data-sg="Settings"]').click()
-        page.locator('[data-st="site"]').click()
+        open_staff_group(page, "Administration")
+        open_staff_page(page, "site")
         expect(page.locator("#site_tagline")).to_have_value(A.va.DEFAULT_SITE["tagline"])
         expect(page.locator("#site_tagline")).to_be_disabled()
         expect(page.locator("#grpKey")).to_have_value("********")
@@ -265,7 +269,7 @@ try:
             if inventory_setting in fuel:
                 payload[inventory_setting] = True
             assert staff.post(fuel_url, headers=headers, json=payload).status_code == 200
-            page.locator('[data-st="fuel"]').click()
+            open_staff_page(page, "fuel")
             expect(desk.locator("#fuelMode")).to_have_value(mode)
             expect(desk.locator("#fuelMode option:checked")).to_have_text(label)
             expect(desk.locator("#fuelMode")).to_be_disabled()
@@ -284,7 +288,7 @@ try:
                 desk.get_by_label("Departure ICAO").fill("kcvg")
                 desk.get_by_role("button", name="Look up saved price").click()
                 expect(desk.locator("#fuelResult")).to_contain_text("KCVG · $3.100/US gal · Airport fixed")
-            page.locator('[data-st="site"]').click()
+            open_staff_page(page, "site")
 
         def incomplete_fuel(route):
             response = route.fetch()
@@ -293,15 +297,15 @@ try:
             route.fulfill(response=response, json=data)
 
         page.route("**/api/staff/fuel", incomplete_fuel)
-        page.locator('[data-st="fuel"]').click()
+        open_staff_page(page, "fuel")
         expect(desk.get_by_role("alert")).to_contain_text("Fuel economy data is incomplete")
         expect(desk.locator("#fuelMode")).to_have_count(0)
         page.unroute("**/api/staff/fuel", incomplete_fuel)
 
-        page.locator('[data-st="shopadmin"]').click()
+        open_staff_page(page, "shopadmin")
         expect(page.locator("[data-shop-new]")).to_be_disabled()
         expect(page.locator(".shop-management-filters input")).to_be_enabled()
-        page.locator('[data-st="programmes"]').click()
+        open_staff_page(page, "programmes")
         expect(page.get_by_role("heading", name="Tours & Rotations")).to_be_visible()
         page.locator("[data-kind]").select_option("tour")
         page.locator("[data-state]").select_option("published")
@@ -313,8 +317,8 @@ try:
         page.get_by_role("button", name="Close", exact=True).click()
         expect(page.locator(".programme-editor")).not_to_be_visible()
         assert "csrf" not in context.request.get("/api/staff/programmes").json()
-        page.locator('[data-sg="Operations"]').click()
-        page.locator('[data-st="hoppie"]').click()
+        open_staff_group(page, "Flight Operations")
+        open_staff_page(page, "hoppie")
         expect(page.locator("#hccTitle")).to_have_text("Communications Center")
         expect(page.locator("#hccCompose")).to_be_disabled()
         expect(page.locator("#hccRefresh")).to_be_enabled()
@@ -331,8 +335,8 @@ try:
 
         context, page = signin(browser, "PAC0003")
         expect(page.locator("#staffRoot")).to_contain_text("assigned management roles remain available")
-        page.locator('[data-sg="Operations"]').click()
-        page.locator('[data-st="hoppie"]').click()
+        open_staff_group(page, "Flight Operations")
+        open_staff_page(page, "hoppie")
         expect(page.locator("#hccTitle")).to_have_text("Communications Center")
         expect(page.locator("#hccCompose")).to_be_enabled()
         if images:
@@ -342,11 +346,11 @@ try:
         context, page = signin(browser, "PAC0001")
         check_airframe_controls(page)
         page.set_viewport_size({"width": 1440, "height": 980})
-        page.locator('[data-sg="Company"]').click()
-        page.locator('[data-st="ceo"]').click()
+        open_staff_group(page, "Company")
+        open_staff_page(page, "ceo")
         expect(page.locator("#ceoPost")).to_be_enabled()
-        page.locator('[data-sg="Settings"]').click()
-        page.locator('[data-st="shopadmin"]').click()
+        open_staff_group(page, "Administration")
+        open_staff_page(page, "shopadmin")
         expect(page.locator("[data-shop-new]")).to_be_enabled()
         context.close()
         browser.close()

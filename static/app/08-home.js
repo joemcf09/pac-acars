@@ -693,7 +693,7 @@ function renderCareer(c) {
   ${collectionPanel()}
   <section id="cargoCareerAwards"></section>
   <div class="section-h"><div><h2>Awards</h2><p>${c.badges.filter(b => b.earned).length} of ${c.badges.length} earned.</p></div></div>
-  <div class="badge-grid">${c.badges.map(b => `<div class="medal ${b.earned ? "earned" : ""}"><div class="m">${b.earned ? "PAC" : Math.min(99, Math.round(b.value / b.target * 100)) + "%"}</div>
+  <div class="badge-grid">${c.badges.map(b => `<div class="medal ${b.earned ? "earned" : ""}"><div class="m">${b.earned ? earnedBadgeArtwork(b) : Math.min(99, Math.round(b.value / b.target * 100)) + "%"}</div>
     <div><b>${esc(b.name)}</b><small>${esc(b.description)}</small>${!b.earned && b.target > 1 ? `<small>${esc(String(b.value))} / ${b.target}</small>` : ""}</div></div>`).join("")}</div>
 
   <div class="section-h"><div><h2>Leaderboards</h2><p>${month}, accepted flights only.</p></div></div>

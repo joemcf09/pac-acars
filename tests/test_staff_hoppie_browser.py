@@ -1,4 +1,6 @@
 """Real Staff navigation and two-way TELEX in Chromium. All relay traffic is mocked."""
+from staff_navigation import open_staff_group, open_staff_page
+
 from contextlib import closing
 import json
 import os
@@ -70,12 +72,15 @@ def exercise(app, url, sent, poll_count):
         consent = p.locator("#consentOk")
         if consent.is_visible():
             consent.click()
+        # The auth response can reveal the menu before boot renders the requested page.
+        # Wait for that render so startup cannot reopen the journal and reset pagination.
+        expect(p.locator(f"#view-{view}")).to_be_visible(timeout=60000)
         return ctx, p
 
     def context_for(browser, viewport, dark=False):
         ctx, p = sign_in(browser, viewport, dark)
-        p.locator('[data-sg="Operations"]').click()
-        p.locator('[data-st="hoppie"]').click()
+        open_staff_group(p, "Flight Operations")
+        open_staff_page(p, "hoppie")
         expect(p.locator("#hccTitle")).to_have_text("Communications Center")
         return ctx, p
 
@@ -167,8 +172,8 @@ def exercise(app, url, sent, poll_count):
 
         page.locator("#mgmtDisclosure").click()
         page.locator('#mainNav [data-view="staff"]').click()
-        page.locator('[data-sg="Company"]').click()
-        page.locator('[data-st="roles"]').click()
+        open_staff_group(page, "Company")
+        open_staff_page(page, "roles")
         page.get_by_role("button", name="Assignments", exact=True).click()
         assignment = page.locator("#roleAssign")
         assignment.get_by_label("Pilot ID", exact=True).fill("PAC0002")
@@ -250,8 +255,9 @@ def exercise(app, url, sent, poll_count):
         dispatch_mobile.close()
 
         desk.evaluate("show('staff')")
-        expect(desk.locator("#view-home")).to_be_visible()
-        expect(desk.locator("#hccCenter")).to_have_count(0)
+        expect(desk.locator("#staffBody #hccCenter")).to_be_visible()
+        expect(desk.locator("#staffNav [data-st=site], #staffNav [data-st=features]")).to_have_count(0)
+        expect(desk.locator("#view-hoppie #hccCenter")).to_have_count(0)
         menu.click()
         expect(desk.locator("#hccCenter")).to_have_count(1)
         desk.get_by_label("Auto-refresh").check()
