@@ -11,6 +11,7 @@ from flask import Blueprint, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import acmi
+import acmi_fleet
 import auth
 import company
 from staff_capabilities import ACMI_DRAFT, ACMI_MUTATIONS, ACMI_VIEW
@@ -600,7 +601,12 @@ def register(app, db, settings, context):
                 if not re.fullmatch(r"[1-9][0-9]{0,18}", requested):
                     raise ValueError("Choose a valid draft proposal revision.")
                 requested = acmi._whole(int(requested), "proposal revision")
-            return jsonify(detail(con, key, requested, page_offset(request.args.get("history_page", "1"))))
+            record = detail(con, key, requested, page_offset(request.args.get("history_page", "1")))
+            if requested is None and record["current_version"] is not None:
+                record["aircraft_commitments"] = acmi_fleet.inspect(
+                    con, contract_row(con, key), context["fleet"](), int(time.time()),
+                    history_offset=page_offset(request.args.get("aircraft_page", "1")), page_size=PAGE_SIZE)
+            return jsonify(record)
 
     @bp.post("/drafts")
     def drafts():
@@ -610,6 +616,29 @@ def register(app, db, settings, context):
     @bp.post("/customers")
     def customers():
         return command(lambda con, body, *_: save_customer(con, body))
+
+    @bp.post("/contracts/<key>/aircraft")
+    def aircraft(key):
+        def apply(con, body, actor, now, policy):
+            row = contract_row(con, key)
+            revision(body, row["revision"])
+            reason = confirmation(body)
+            action = body.get("action")
+            if action not in ("assign", "substitute", "release"):
+                raise ValueError("Choose an aircraft commitment action.")
+            asset = text(body.get("asset_id"), "aircraft", 64) if action != "release" else None
+            assignment = text(body.get("assignment_id"), "current assignment", 64) if action != "assign" else None
+            try:
+                old, new = acmi_fleet.change(con, row, action, asset, assignment, reason, actor, now, context["fleet"]())
+            except ValueError as exc:
+                raise Conflict(str(exc)) from exc
+            new_revision = row["revision"] + 1
+            con.execute("UPDATE acmi_contracts SET revision=? WHERE id=?", (new_revision, key))
+            audit(con, key, "aircraft_" + action, actor, reason, now,
+                  {"assignment_id": old} if old else None, {"assignment_id": new, "revision": new_revision})
+            return {"id": key, "revision": new_revision, "assignment_id": new}
+
+        return command(apply)
 
     @bp.post("/contracts/<key>/award")
     @bp.post("/contracts/<key>/tier")

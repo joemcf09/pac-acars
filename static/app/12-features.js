@@ -214,7 +214,7 @@ function missionReadiness(m) {
   if (rating) messages.push(`You need the ${rating} type rating for this aircraft.`);
   if (lockedByRank(m, ac)) messages.push('This aircraft is not unlocked at your current rank. Review Qualifications for your options.');
   const frames = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type));
-  if (!m.contract && S.settings.enforce_airframes !== false && !frames.some(a => a.status === 'Available' && a.location === dep && (!m.fixed_airframe || a.reg === m.fixed_airframe))) {
+  if (!m.contract && S.settings.enforce_airframes !== false && !frames.some(a => !a.commercially_committed && a.status === 'Available' && a.location === dep && (!m.fixed_airframe || a.reg === m.fixed_airframe))) {
     messages.push(`No available ${S.fleet[ac]?.icao || ac} airframe at ${dep}.`);
   }
   const training = !!m.type_checkride || m.category === "Checkride" || m.id === S.checkrideId;
@@ -246,14 +246,14 @@ function boardAvailable(m, a) {
   // Partner work supplies its own aircraft; never invent a PAC tail for it.
   if (m.contract) return true;
   if (m.soc && m.available_aircraft) return m.available_aircraft.includes(a);
-  return (S.airframes || []).some(f => f.type === a && f.status === 'Available' && f.location === m.origin.icao && (!m.fixed_airframe || f.reg === m.fixed_airframe));
+  return (S.airframes || []).some(f => f.type === a && !f.commercially_committed && f.status === 'Available' && f.location === m.origin.icao && (!m.fixed_airframe || f.reg === m.fixed_airframe));
 }
 /* Where the aircraft are: the nearest available tails of a flight's recommended types (qualified ones first), for the
    board cards and the campaign panel. Uses the fleet list already loaded; booking checks it again. */
 function boardNearest(m, n = 1) {
   if (m.contract || !m.origin || m.origin.lat == null) return [];
   const types = boardTypes(m), mine = types.filter(a => boardQualified(m, a)), want = new Set(mine.length ? mine : types);
-  return (S.airframes || []).filter(f => want.has(f.type) && f.status === 'Available' && f.lat != null && (!m.fixed_airframe || f.reg === m.fixed_airframe))
+  return (S.airframes || []).filter(f => want.has(f.type) && !f.commercially_committed && f.status === 'Available' && f.lat != null && (!m.fixed_airframe || f.reg === m.fixed_airframe))
     .map(f => ({ ...f, nm: f.location === m.origin.icao ? 0 : Math.round(gcnm(f, m.origin)) })).sort((a, b) => a.nm - b.nm).slice(0, n);
 }
 function boardNearestText(m) {
@@ -1140,7 +1140,7 @@ async function pacParkedRefresh(force=false) {
 }
 function pacParkedGroups(frames,flights,type,qualified,available) {
   const active=new Set((flights||[]).map(f=>f.reg).filter(Boolean));const groups={};
-  for(const a of frames||[]){if(active.has(a.reg)||['Flying','Airborne','In flight'].includes(a.status))continue;if(type&&a.type!==type)continue;if(available&&a.status!=='Available')continue;if(qualified&&!boardQualified({id:'parked-fleet',category:'Cargo'},a.type))continue;(groups[a.location||'Unknown']||=[]).push(a);}
+  for(const a of frames||[]){if(active.has(a.reg)||['Flying','Airborne','In flight'].includes(a.status))continue;if(type&&a.type!==type)continue;if(available&&(a.commercially_committed||a.status!=='Available'))continue;if(qualified&&!boardQualified({id:'parked-fleet',category:'Cargo'},a.type))continue;(groups[a.location||'Unknown']||=[]).push(a);}
   return groups;
 }
 function pacParkedRender() {
@@ -1162,7 +1162,7 @@ function pacParkedRender() {
 function pacParkedStation(code,frames){
   let dlg=document.getElementById('pmDialog');if(!dlg){dlg=document.createElement('dialog');dlg.id='pmDialog';document.body.append(dlg);}
   const a=S.live.airportCache[code],here=S.me?.location?.icao;
-  dlg.innerHTML=`<div class="row"><h2>${esc(code)} · ${esc(a?.city||a?.name||'Recorded aircraft location')}</h2><button class="btn ghost small" id="pmClose">Close</button></div><p>Availability is checked again when booking or moving an aircraft.</p>${code!==here&&code!=='Unknown'?'<button class="btn small" id="pmTravel">Travel here · review quote</button>':''}<div>${frames.map((f,i)=>`<article class="pm-airframe"><h3>${esc(f.reg)} · ${esc(S.fleet[f.type]?.name||f.type)}</h3><p>${esc(reservationSummary(f))} · ${boardQualified({id:'parked-fleet',category:'Cargo'},f.type)?'Qualified under current booking rules':'Check qualifications'}${f.name?' · '+esc(f.name):''}</p><div class="row"><button class="btn ghost small" data-pm-flights="${i}">Find departures here</button>${f.status==='Available'&&code!==here&&code!=='Unknown'?`<button class="btn small" data-pm-ferry="${i}">Deliver to my station · quote</button>`:''}<button class="btn ghost small" data-pm-history="${i}">Aircraft details</button></div></article>`).join('')}</div>`;
+  dlg.innerHTML=`<div class="row"><h2>${esc(code)} · ${esc(a?.city||a?.name||'Recorded aircraft location')}</h2><button class="btn ghost small" id="pmClose">Close</button></div><p>Availability is checked again when booking or moving an aircraft.</p>${code!==here&&code!=='Unknown'?'<button class="btn small" id="pmTravel">Travel here · review quote</button>':''}<div>${frames.map((f,i)=>`<article class="pm-airframe"><h3>${esc(f.reg)} · ${esc(S.fleet[f.type]?.name||f.type)}</h3><p>${esc(reservationSummary(f))} · ${boardQualified({id:'parked-fleet',category:'Cargo'},f.type)?'Qualified under current booking rules':'Check qualifications'}${f.name?' · '+esc(f.name):''}</p><div class="row"><button class="btn ghost small" data-pm-flights="${i}">Find departures here</button>${!f.commercially_committed&&f.status==='Available'&&code!==here&&code!=='Unknown'?`<button class="btn small" data-pm-ferry="${i}">Deliver to my station · quote</button>`:''}<button class="btn ghost small" data-pm-history="${i}">Aircraft details</button></div></article>`).join('')}</div>`;
   dlg.querySelector('#pmClose').onclick=()=>dlg.close();if(dlg.querySelector('#pmTravel'))dlg.querySelector('#pmTravel').onclick=()=>{dlg.close();openJumpseat(code);};
   dlg.querySelectorAll('[data-pm-flights]').forEach(b=>b.onclick=()=>{const f=frames[+b.dataset.pmFlights];dlg.close();resetMissionFilters();S.board='all';S.acFilter=f.type;S.parkedOrigin=code;show('missions');renderMissions();});
   dlg.querySelectorAll('[data-pm-ferry]').forEach(b=>b.onclick=()=>{dlg.close();confirmReposition(frames[+b.dataset.pmFerry].reg,()=>pacParkedRefresh(true));});
@@ -1193,6 +1193,7 @@ function cpCard(p){
 {const style=document.createElement('style');style.textContent='.cp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:18px 0}.cp-card,.cp-create{background:var(--white);color:var(--ink);border:1px solid var(--line);border-top:3px solid var(--red);padding:22px;margin:16px 0}.cp-card p{overflow-wrap:anywhere}.cp-card .row{flex-wrap:wrap;gap:8px}.cp-grid label{display:flex;flex-direction:column;gap:6px}.cp-grid input,.cp-grid select,.cp-grid textarea{width:100%;min-width:0;padding:10px;box-sizing:border-box;background:var(--white);color:var(--ink);border:1px solid var(--line)}@media(max-width:700px){.cp-grid{grid-template-columns:1fr}}';document.head.append(style);const nav=document.createElement('button');nav.dataset.view='crewplans';nav.textContent='Fly together';nav.onclick=()=>show('crewplans');document.querySelector('#navGroup2').append(nav);const section=document.createElement('section');section.className='view';section.id='view-crewplans';section.hidden=true;section.innerHTML='<div id="crewPlansRoot"></div>';document.querySelector('#view-pilots').parentElement.append(section);}
 
 function reservationSummary(a){
+ if(a.commercially_committed)return 'Commercially committed · ordinary fleet restricted';
  const r=a.reservation;
  if(a.liveOperation)return `${a.liveOperation.on_ground?'Operating on the ground':'Currently flying'} · ${a.liveOperation.flight}${r?' · '+r.pilot_name+' · '+r.dep+' → '+r.arr:''}`;
  if(r)return `Reserved for ${r.pilot_name || r.pilot_id} · ${r.pilot_id} · ${r.flight || 'Flight'} · ${r.dep || '?'} → ${r.arr || '?'}`;

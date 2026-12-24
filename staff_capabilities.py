@@ -27,7 +27,8 @@ ACMI_CUSTOMERS = "company.acmi.customers.manage"
 ACMI_DISCARD = "company.acmi.drafts.discard"
 ACMI_AWARD = "company.acmi.contracts.award"
 ACMI_TIERS = "company.acmi.tiers.manage"
-ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS)
+ACMI_AIRCRAFT = "company.acmi.aircraft.manage"
+ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS, ACMI_AIRCRAFT)
 SCHEDULE_VIEW = "schedules.flights.view"
 
 FINANCE_REPORTS = {
@@ -81,6 +82,10 @@ POST acmi/contracts/<key>/award
     capability(ACMI_TIERS, "Manage ACMI service tiers", "Company", "Manage",
                "Record a tier change for an awarded contract under its established terms.", "acmi", """
 POST acmi/contracts/<key>/tier
+""", (ACMI_VIEW,)),
+    capability(ACMI_AIRCRAFT, "Manage ACMI aircraft commitments", "Company", "Manage",
+               "Assign, substitute and release dedicated aircraft on established contracts.", "acmi", """
+POST acmi/contracts/<key>/aircraft
 """, (ACMI_VIEW,)),
     capability("company.accounts.view", "Shipper accounts and lanes", "Company", "View",
                "View account standing and lane performance.", "commercial", """

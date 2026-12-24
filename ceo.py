@@ -711,9 +711,13 @@ def register(app, g):
                 note = fleet_market.give_back(con, reg, pid(), fleet=g["FLEET"])
                 typ = row[0] if row else None
                 gone = bool(typ) and not con.execute("SELECT 1 FROM airframes WHERE type=?", (typ,)).fetchone()
-            if gone:   # that was the last one: the type leaves PAC's fleet (missions, booking, the fleet page)
-                g["save_fleet_custom"](typ, {"retired": True})
-                note += f". That was PAC's last {g['FLEET'].get(typ, {}).get('name', typ)}, so the type has left the fleet"
+            if gone:   # Lock against a replacement delivery or commercial assignment before retiring the type.
+                with g["db"]() as con:
+                    con.execute("BEGIN IMMEDIATE")
+                    gone = not con.execute("SELECT 1 FROM airframes WHERE type=?", (typ,)).fetchone()
+                    if gone:
+                        g["save_fleet_custom"](typ, {"retired": True})
+                        note += f". That was PAC's last {g['FLEET'].get(typ, {}).get('name', typ)}, so the type has left the fleet"
             return jsonify({"note": note, "type_retired": typ if gone else None})
         except ValueError as e:
             return jsonify({"error": str(e)}), 400

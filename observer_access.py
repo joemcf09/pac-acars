@@ -166,6 +166,7 @@ def sanitize_response(response):
 MUTATIONS = frozenset({
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
+    ('POST', '/api/staff/acmi/contracts/<key>/aircraft'),
     ('POST', '/api/staff/acmi/contracts/<key>/award'),
     ('POST', '/api/staff/acmi/contracts/<key>/discard'),
     ('POST', '/api/staff/acmi/contracts/<key>/tier'),
