@@ -203,14 +203,19 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert finance_routes <= staff_routes
     assert all(observer_access.classification(method, rule) is not None for method, rule in finance_routes)
     assert mode_routes <= staff_routes
-    assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
+    demand_routes = {(method, "/api/staff/cargo-demand") for method in ("GET", "POST")}
+    assert demand_routes <= staff_routes
+    assert observer_access.observer_read_allowed("/api/staff/cargo-demand", "GET")
+    assert not observer_access.observer_read_allowed("/api/staff/cargo-demand", "POST")
+    assert all(company.capability_for(rule, method) is None for method, rule in demand_routes)
+    assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes - demand_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")
     assert schedule_routes <= staff_capabilities.OPERATIONS.keys()
     assert all(observer_access.classification(method, rule) is not None for method, rule in schedule_routes)
     observer_reads = {rule: observer_access.classification(method, rule)
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
-    assert observer_reads == baseline["observer_reads"]
+    assert observer_reads == {**baseline["observer_reads"], "/api/staff/cargo-demand": "read"}
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes | finance_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
