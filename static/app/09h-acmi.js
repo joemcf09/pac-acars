@@ -610,7 +610,10 @@ async function staffAcmi() {
       if (button.dataset.acmiInspect) await inspect(button.dataset.acmiInspect, button.dataset.acmiRevision);
       else if (button.dataset.acmiCustomer) await showCustomer(customer(button.dataset.acmiCustomer));
       else if (action === "close") dialog.close();
-      else if (action === "refresh") await refresh("Catalogue refreshed.");
+      else if (action === "refresh") {
+        clearTimeout(filterTimer);
+        await refresh("Catalogue refreshed.");
+      }
       else if (action === "new") offerEditor(null);
       else if (action === "draft-for-customer") offerEditor(null, false, dialog.acmiCustomer);
       else if (action?.startsWith("associated-")) {
@@ -638,9 +641,11 @@ async function staffAcmi() {
         const fields = new FormData(form), type = form.dataset.acmiConfirm;
         await post(contractPath(row.id) + "/" + type, {revision: row.revision, confirmed: true,
           reason: fields.get("reason"), tier: Number(fields.get("tier"))});
-        if (type === "discard") dialog.close();
-        await refresh(type === "discard" ? "Draft deleted." : "");
-        if (type !== "discard") await inspect(row.id);
+        await refresh();
+        if (type === "discard") {
+          dialog.close();
+          report("Draft deleted.");
+        } else await inspect(row.id);
       } else if (action === "validate-saved") {
         await post("/drafts", {action: "validate", id: row.id, revision: row.revision});
         report("Draft is valid under the current commercial policy.");

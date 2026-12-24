@@ -27,7 +27,9 @@ async function staffFeatureManagement() {
           <div class="staff-feature-actions"><span class="tag ${f.effective === true ? "green" : "grey"}">${state(f.effective)}</span>
             ${f.mode === "direct" ? `<button type="button" class="btn ghost small" data-feature-change="${esc(f.id)}"
               aria-label="${f.effective === true ? "Disable" : "Enable"} ${esc(f.label)}">${f.effective === true ? "Disable" : "Enable"}</button>`
-              : '<span class="muted">Server-managed</span>'}
+              : f.id === "acmi_enabled" && staffAcmiSettingsAvailable()
+                ? '<a href="#staff/acmiSettings">Manage ACMI administration</a>'
+                : '<span class="muted">Server-managed</span>'}
             ${f.page && (f.mode !== "server" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
         ${group === "Flight Operations" ? `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>

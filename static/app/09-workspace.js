@@ -28,7 +28,11 @@ function checkStaffAcmiAvailability() {
 }
 
 function staffPageRoute(route) {
-  return /^staff\/([a-z][a-z0-9-]*)(?:\?.*)?$/.exec(route)?.[1];
+  return /^staff\/([a-z][a-zA-Z0-9-]*)(?:\?.*)?$/.exec(route)?.[1];
+}
+
+function staffAcmiSettingsAvailable() {
+  return typeof staffAcmiSettings === "function" && !!(S.me?.staff && S.me?.staff_ceo);
 }
 
 function staffWorkspaceEntries() {
@@ -85,6 +89,9 @@ function staffWorkspaceEntries() {
     general("shopadmin", "finance", "Shop Management", staffShop),
     general("site", "admin", "Site & Rules", staffSite, true),
     general("features", "admin", "Feature Management", staffFeatureManagement, false, () => !!S.me?.staff),
+    ...(staffAcmiSettingsAvailable()
+      ? [general("acmiSettings", "admin", "ACMI Contract Administration", staffAcmiSettings, false, staffAcmiSettingsAvailable)]
+      : []),
     general("reports", "admin", "Problem Reports", staffProblemReports),
     general("health", "admin", "Operations Health", staffOperationsHealth),
     general("usage", "admin", "Usage", staffUsage)

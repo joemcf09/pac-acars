@@ -131,7 +131,7 @@ function show(view) {
   if (view === "piracy") renderPiracy();
   if (view === "roster") loadRoster();
   if (view === "staff") {
-    // The overview rebuilds the tab. Don't leave the previous visit's form editable while it loads.
+    // Retire the previous Staff form while the workspace resolves the current destination.
     $("#staffRoot").innerHTML = '<p class="muted" role="status" id="staffOverviewLoading">Loading staff overview…</p>';
     S.staff = null;
     loadStaff(staffPage, true);
