@@ -33,8 +33,8 @@ EXTRA = {
     "fleet": {"group", "sort", "direction", "drill"}, "network": {"group", "sort", "direction", "drill"},
     "ledger": {"cursor", "limit"}, "trends": {"cost_trend", "cargo_trend", "trend_offset"},
 }
-LEDGER_SOURCES = {"human", "system", "wallet", "company"}
-SOURCES = {"human", "system"}
+LEDGER_SOURCES = {"human", "system", "otto", "wallet", "company"}
+SOURCES = {"human", "system", "otto"}
 LEDGER_CLASSES = {"operating", "investing", "payroll", "flight", "unclassified", "memo"}
 BASICS = {"overview", "statements"}
 EXPORT_COLUMNS = {

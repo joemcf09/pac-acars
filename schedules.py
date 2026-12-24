@@ -599,6 +599,10 @@ def publication(con, commands, action, effective, now, fleet, context):
         JOIN manual_pirep_booking_snapshots h ON h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=s.id
         WHERE s.service IN (SELECT value FROM json_each(?)) AND s.service_day>=?""",
                                                 (encode(sorted(ids)), effective))}
+    booked.update(tuple(row) for row in con.execute("""SELECT DISTINCT s.service,s.service_day FROM soc_sector s
+        JOIN otto_flights o ON o.source_id=s.id AND o.network='soc' AND o.status!='Cancelled'
+        WHERE s.service IN (SELECT value FROM json_each(?)) AND s.service_day>=?""",
+                                                   (encode(sorted(ids)), effective)))
     con.commit()
     if action != "retire":
         cal.check_projection_size([terms for terms in proposed_terms if terms], begin)
@@ -821,9 +825,15 @@ def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
     return False
 
 
-def timetable_watcher(db, logger, maintain_bookings=None):
+def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=None):
     global _maintenance_failed
+    next_maintenance = 0
     while True:
+        if advance_operations:
+            advance_operations()
+        if time.monotonic() < next_maintenance:
+            time.sleep(15)
+            continue
         try:
             complete = maintain_timetable(db, logger=logger)
             if maintain_bookings:
@@ -833,7 +843,9 @@ def timetable_watcher(db, logger, maintain_bookings=None):
             logger.exception("Scheduled timetable maintenance failed")
             complete = False
         # Check during the day as well, including after a concurrent publish or backup restore.
-        time.sleep(300 if complete else 60)
+        interval = 300 if complete else 60
+        next_maintenance = time.monotonic() + interval
+        time.sleep(15 if advance_operations else interval)
 
 
 def visible_terms(terms):
@@ -985,6 +997,8 @@ def timetable(con, filters, now, limit=75, *, commercial=False):
                         (SELECT CASE WHEN json_extract(b.data,'$.soc_started_at') IS NOT NULL THEN 'in progress'
                             ELSE 'booked' END FROM bookings b WHERE
                             CASE WHEN json_valid(b.data) THEN json_extract(b.data,'$.mission.soc.id') END=s.id) AS booking_status
+                        ,(SELECT o.status FROM otto_flights o
+                          WHERE o.network='soc' AND o.status!='Cancelled' AND o.source_id=s.id) AS otto_status
                         {columns} FROM soc_sector s {join}
                         LEFT JOIN soc_cancellation c ON c.id=s.id
                         WHERE {' AND '.join(where)} ORDER BY s.dep {direction},s.id {direction} LIMIT ?""", args + [limit + 1])]
@@ -993,6 +1007,9 @@ def timetable(con, filters, now, limit=75, *, commercial=False):
             row["state"] = "cancelled"
         elif row["report_status"] in ("Accepted","Pending"):
             row["state"] = "operated" if row["report_status"] == "Accepted" else "pending PIREP review"
+        elif row["otto_status"]:
+            row["state"] = "operated" if row["otto_status"] == "Completed" else (
+                "booked" if row["otto_status"] == "Committed" else "in progress")
         elif row["booking_status"]:
             row["state"] = row["booking_status"]
         elif row["state"] == "planned" and row["dep"] <= now:

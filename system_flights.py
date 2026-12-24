@@ -5,6 +5,8 @@ import datetime as dt
 import json
 from uuid import uuid4
 
+from otto_state import migrate as migrate_otto
+
 REPOSITION = "REPOSITION"
 MIN_COST_MULTIPLIER = 0.10
 MAX_COST_MULTIPLIER = 5.0
@@ -68,6 +70,10 @@ def migrate(con):
         con.execute("ALTER TABLE system_flights ADD COLUMN leg_sequence INTEGER")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_system_flight_leg ON system_flights(operation_id,leg_sequence)")
 
+    migrate_otto(con)
+    current = con.execute("SELECT sql FROM sqlite_master WHERE type='view' AND name='flight_operations'").fetchone()
+    if current and "otto_flights" not in current[0]:
+        con.execute("DROP VIEW flight_operations")
     con.execute("""CREATE VIEW IF NOT EXISTS flight_operations AS
         SELECT 'human' AS source, p.id, p.asset_id, p.airframe AS registration, p.filed_at,
                p.flight_number, p.mission_title, p.category, p.aircraft, p.dep, p.arr, p.block_min,
@@ -79,7 +85,13 @@ def migrate(con):
                s.flight_number, 'Automatic ferry', 'Automatic ferry', s.aircraft, s.dep, s.arr, s.block_min,
                s.flight_min, s.distance_nm, s.fuel_used_lbs, s.payload_lbs, NULL,
                NULL, s.status, NULL, s.revenue, s.cost, -s.cost, 0, NULL, s.detail
-        FROM system_flights s WHERE s.status='Completed'""")
+        FROM system_flights s WHERE s.status='Completed'
+        UNION ALL
+        SELECT 'otto', o.id, o.asset_id, o.registration, o.completed_at,
+               o.flight_number, 'Otto cargo flight', 'Otto cargo', o.aircraft, o.dep, o.arr, o.block_min,
+               o.flight_min, o.distance_nm, o.fuel_used_lbs, o.payload_lbs, NULL,
+               NULL, o.status, NULL, o.revenue, o.cost, o.revenue-o.cost, 0, NULL, o.settlement
+        FROM otto_flights o WHERE o.status='Completed'""")
 
 
 def insert(con, terms):

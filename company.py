@@ -175,11 +175,11 @@ def _month(t):
         return None
 
 
-OPERATING_SCOPE = "(source='system' OR (demo=0 AND review_status='Accepted' AND revenue IS NOT NULL))"
+OPERATING_SCOPE = "(source IN ('system','otto') OR (demo=0 AND review_status='Accepted' AND revenue IS NOT NULL))"
 
 
 def operating_rows(con, *, breakdown=True):
-    costs = """, CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
+    costs = """, CASE WHEN json_valid(detail) THEN CASE WHEN source IN ('system','otto') THEN json_extract(detail,'$.costs')
             ELSE json_extract(detail,'$.economics.costs') END END AS cost_json""" if breakdown else ""
     return [dict(r) for r in con.execute(f"""SELECT id,source,filed_at,flight_number,mission_title,category,aircraft,
         dep,arr,block_min,revenue,COALESCE(cost,0) AS cost,

@@ -9,6 +9,7 @@ import re
 import time
 
 import acmi_fleet
+from otto_state import SOC_HELD, migrate as migrate_otto
 import schedule_calendar as cal
 
 PREFIX = "SOC:"
@@ -139,6 +140,7 @@ ORDINARY_AVAILABLE_TAIL = AVAILABLE_TAIL + " AND " + acmi_fleet.ordinary_sql("f.
 
 
 def migrate(con):
+    migrate_otto(con)
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='soc_sector'").fetchone():
         return
     con.execute("""CREATE TABLE IF NOT EXISTS soc_operating_mode (
@@ -170,7 +172,12 @@ def migrate(con):
                      OR EXISTS (SELECT 1 FROM manual_pirep_booking_snapshots h WHERE h.soc IS NOT NULL
                                 AND json_extract(h.soc,'$.id')=OLD.id)
                      OR EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id='SOC:' || OLD.id)
+                     OR EXISTS (SELECT 1 FROM otto_flights o WHERE o.source_id=OLD.id AND o.network='soc' AND o.status!='Cancelled')
                    BEGIN SELECT RAISE(ABORT,'Scheduled sector must be retained'); END""")
+    con.execute("""CREATE TRIGGER IF NOT EXISTS soc_otto_protected_update BEFORE UPDATE OF rev,state,dep,arr ON soc_sector
+        WHEN (OLD.rev!=NEW.rev OR OLD.state!=NEW.state OR OLD.dep!=NEW.dep OR OLD.arr!=NEW.arr)
+         AND EXISTS (SELECT 1 FROM otto_flights o WHERE o.source_id=OLD.id AND o.network='soc' AND o.status!='Cancelled')
+        BEGIN SELECT RAISE(ABORT,'An Otto release protects this published departure'); END""")
 
 
 def mode(con):
@@ -189,7 +196,11 @@ def route_key(number, origin, destination):
 def protected_day(con, service, day):
     return con.execute("""SELECT 1 FROM soc_sector s
         JOIN manual_pirep_booking_snapshots h ON h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=s.id
-        WHERE s.service=? AND s.service_day=? LIMIT 1""", (service, day)).fetchone() is not None
+        WHERE s.service=? AND s.service_day=?
+        UNION ALL
+        SELECT 1 FROM soc_sector s JOIN otto_flights o ON o.source_id=s.id
+        WHERE s.service=? AND s.service_day=? AND o.network='soc' AND o.status!='Cancelled'
+        LIMIT 1""", (service, day, service, day)).fetchone() is not None
 
 
 def remember(con, pid, booking):
@@ -215,6 +226,7 @@ def cancellation_candidates(con, now, config, limit=24):
         LEFT JOIN acars_checkpoints c ON c.pilot_id=b.pilot_id AND c.booking_at=b.requested_at
         WHERE s.state='planned' AND s.dep<=? AND {expiry}<=?
           AND NOT EXISTS (SELECT 1 FROM {LEDGER} x WHERE x.id=s.id)
+          AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE source_id=s.id AND {SOC_HELD})
           AND NOT EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id=? || s.id AND COALESCE(p.demo,0)=0)
           AND (b.pilot_id IS NOT NULL OR (s.dep>=? AND (
               SELECT json_extract(detail,'$.mode') FROM soc_audit
@@ -257,6 +269,7 @@ def movement_evidence(record):
 def available_clause():
     return f"""s.state='planned'
         AND NOT EXISTS (SELECT 1 FROM {LEDGER} c WHERE c.id=s.id)
+        AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE source_id=s.id AND {SOC_HELD})
         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE {BOOKED_SECTOR}=s.id)
         AND NOT EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id=? || s.id AND COALESCE(p.demo,0)=0)
         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE CASE WHEN json_valid(data) THEN
@@ -478,6 +491,9 @@ def require_mode(con, mission, route):
             OR ({BOOKED_SECTOR} IS NOT NULL AND json_extract(data,'$.mission.soc.legacy_route')=?) LIMIT 1""",
                        (key, route["id"])).fetchone():
             raise ValueError("A dated booking still holds this scheduled service. Choose another flight.")
+        if con.execute("""SELECT 1 FROM otto_flights WHERE network='soc' AND status IN ('Committed','Enroute','Settling')
+            AND json_extract(detail,'$.booking.mission.soc.legacy_route')=? LIMIT 1""", (route["id"],)).fetchone():
+            raise ValueError("A dated Otto commitment still holds this scheduled service. Choose another flight.")
 
 
 def validate_booking(con, mission, aircraft, fleet, now, config):
@@ -497,6 +513,7 @@ def prune(con, now):
         WHERE s.dep<? AND s.arr<? AND NOT EXISTS(SELECT 1 FROM soc_sector x
           WHERE x.service=s.service AND x.service_day=s.service_day AND (
             x.arr>=? OR EXISTS (SELECT 1 FROM bookings WHERE {BOOKED_SECTOR}=x.id)
+            OR EXISTS (SELECT 1 FROM otto_flights WHERE source_id=x.id AND {SOC_HELD})
             OR EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id=? || x.id)
             OR EXISTS (SELECT 1 FROM manual_pirep_booking_snapshots h
                        WHERE h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=x.id)))

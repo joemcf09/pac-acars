@@ -322,18 +322,18 @@ def customer_deadline(con, sid, native_order, data):
     return deadline if valid_deadline(deadline) else None
 
 
-def register_booking(con, booking, pilot_id, *, amend=False):
+def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now=None):
     dispatch = booking.get("dispatch") or {}
     listed = dispatch.get("shipments") or []
     if not listed:
         return []
 
-    booking_key = booking_cargo_key(booking, pilot_id)
+    booking_key = owner_key or booking_cargo_key(booking, pilot_id)
     if booking_key is None:
         raise ValueError("A booked cargo flight must have a booking timestamp.")
     origin = (dispatch.get("origin") or {}).get("icao") or (booking.get("mission", {}).get("origin") or {}).get("icao") or ""
     destination = (dispatch.get("destination") or {}).get("icao") or (booking.get("mission", {}).get("destination") or {}).get("icao") or ""
-    now = time.time()
+    now = time.time() if now is None else now
     released = set(booking.get("cargo_released_ids") or [])     # waiting freight handed back while this booking sat idle
     listed = [s for s in listed if s.get("shipment_id") not in released]
     selected_ids = set(booking.get("cargo_transfer_ids") or []) - released
@@ -450,9 +450,9 @@ def register_booking(con, booking, pilot_id, *, amend=False):
             if shipment_id in completed_transfers:
                 continue
             if shipment_id in selected_ids:
-                con.execute("""UPDATE cargo_shipments SET data=?, status='BOOKED', reserved_booking_key=?,
+                con.execute("""UPDATE cargo_shipments SET data=COALESCE(?,data), status='BOOKED', reserved_booking_key=?,
                     reserved_previous_status=?, updated_at=? WHERE id=?""",
-                    (payload, booking_key, reserved_previous_status, now, shipment_id))
+                    (None if owner_key else payload, booking_key, reserved_previous_status, now, shipment_id))
             else:
                 restored = amend and existing_status == "WITHDRAWN" and con.execute("""SELECT id FROM cargo_movements
                     WHERE shipment_id=? AND event_type='BOOKING_CANCELLED'
@@ -517,14 +517,20 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
     registered = register_booking(con, booking, pilot_id)
     if len(registered) != len(shipments):
         raise RuntimeError("Not every dispatch shipment has a persistent cargo record.")
+    record_arrival(con, booking, shipments, pirep, booking_cargo_key(booking, pilot_id),
+                   f"pirep:{pirep_id}", time.time(), pilot_id=pilot_id, pirep_id=pirep_id)
+
+
+def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pilot_id=None, pirep_id=None):
+    """Move the exact cargo owned by a committed flight, inside the caller's write transaction."""
+    dispatch = booking.get("dispatch") or {}
     actual_station = str(pirep.get("arr") or "").upper()
     flight_status = str(pirep.get("status") or "")
     care_by_awb = {c.get("awb"): {"label": c.get("label"), "status": c.get("status"), "log": c.get("log")}
                    for c in pirep.get("cargo_care") or [] if c.get("awb")}
 
-    now = time.time()
-    key = booking_cargo_key(booking, pilot_id)
-    for shipment, shipment_id in zip(shipments, registered):
+    for shipment in shipments:
+        shipment_id = shipment["shipment_id"]
         row = con.execute("""SELECT current_station, origin, destination, booking_key, data, status,
             reserved_booking_key FROM cargo_shipments WHERE id=?""", (shipment_id,)).fetchone()
         if not row or row["status"] != "BOOKED" or (row["reserved_booking_key"] or row["booking_key"]) != key:
@@ -548,7 +554,7 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
             status = "HELD_AT_STATION"
         else:
             status = "EXCEPTION"
-        event_key = f"pirep:{pirep_id}:{shipment_id}"
+        event_key = f"{arrival_key}:{shipment_id}"
         new_native_arrival = (status == "AT_STATION" and station_code(actual_station)
                               and actual_station not in (previous_station, row["origin"])
                               and row["booking_key"].startswith("ORDER:") and not pirep.get("demo"))
@@ -716,9 +722,9 @@ def local_bridge_custody(con, shipment_id):
     return len(rows) == 1 and rows[0]["status"] == "taken"
 
 
-def release_booking(con, booking, pilot_id, *, reason="cancelled", actor=None, only_ids=None, now=None):
+def release_booking(con, booking, pilot_id, *, reason="cancelled", actor=None, only_ids=None, now=None, owner_key=None):
     """Release only exact booking-owned cargo, inside the caller's booking write transaction."""
-    key = booking_cargo_key(booking, pilot_id)
+    key = owner_key or booking_cargo_key(booking, pilot_id)
     if key is None:
         return []
     now = now if now is not None else time.time()

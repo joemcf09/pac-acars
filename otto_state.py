@@ -1,0 +1,39 @@
+"""Durable Staff-directed system flight records shared by dispatch and reporting."""
+
+ACTIVE = "status IN ('Committed','Enroute','Settling')"
+SOC_HELD = "network='soc' AND status!='Cancelled'"
+
+
+def migrate(con):
+    con.execute("""CREATE TABLE IF NOT EXISTS otto_flights (
+        id TEXT PRIMARY KEY NOT NULL, actor TEXT NOT NULL, request_key TEXT NOT NULL,
+        network TEXT NOT NULL CHECK(network IN ('legacy','soc')), source_id TEXT NOT NULL,
+        flight_number TEXT NOT NULL, asset_id TEXT NOT NULL, registration TEXT NOT NULL,
+        aircraft TEXT NOT NULL, dep TEXT NOT NULL, arr TEXT NOT NULL,
+        committed_at REAL NOT NULL, out_at REAL NOT NULL, in_at REAL NOT NULL,
+        block_min REAL NOT NULL, flight_min REAL NOT NULL, distance_nm REAL NOT NULL,
+        payload_lbs REAL NOT NULL, fuel_used_lbs INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('Committed','Enroute','Settling','Completed','Cancelled')),
+        next_at REAL, departed_at REAL, arrived_at REAL, completed_at REAL,
+        attempts INTEGER NOT NULL DEFAULT 0, issue TEXT, revenue REAL, cost REAL,
+        detail TEXT NOT NULL, settlement TEXT,
+        UNIQUE(actor,request_key)
+    )""")
+    con.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS otto_held_tail ON otto_flights(asset_id)
+        WHERE {ACTIVE}""")
+    con.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS otto_held_sector ON otto_flights(source_id)
+        WHERE {SOC_HELD}""")
+    con.execute(f"""CREATE INDEX IF NOT EXISTS otto_due ON otto_flights(next_at,id) WHERE {ACTIVE}""")
+    con.execute("""CREATE INDEX IF NOT EXISTS otto_history ON otto_flights(completed_at,id)
+        WHERE status='Completed'""")
+    con.execute("""CREATE INDEX IF NOT EXISTS otto_recent ON otto_flights(committed_at DESC,id)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS otto_policy (
+        id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+        maximum INTEGER NOT NULL CHECK(maximum BETWEEN 1 AND 100), revision INTEGER NOT NULL
+    )""")
+    con.execute("INSERT OR IGNORE INTO otto_policy VALUES (1,0,10,0)")
+    con.execute("""CREATE TABLE IF NOT EXISTS otto_audit (
+        id INTEGER PRIMARY KEY, flight_id TEXT REFERENCES otto_flights(id), actor TEXT, event TEXT NOT NULL,
+        occurred_at REAL NOT NULL, processed_at REAL NOT NULL, detail TEXT NOT NULL
+    )""")
+    con.execute("CREATE INDEX IF NOT EXISTS otto_audit_flight ON otto_audit(flight_id,id)")

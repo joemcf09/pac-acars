@@ -24,7 +24,7 @@ INVESTING = ("aircraft_purchase", "conversion", "aircraft_sale")
 COST_KEYS = ("fuel", "crew", "maintenance", "ownership", "landing_fees", "navigation", "handling")
 INCIDENT_KEYS = ("incidents", "damage_repairs", "hard_landing_inspection", "tail_strike_repairs",
                  "diversion", "insurance_deductible")
-CORE_OBJECTS = {"pireps", "system_flights", "flight_operations", "wallet", "company_ledger", "staff_role_permissions"}
+CORE_OBJECTS = {"pireps", "system_flights", "otto_flights", "flight_operations", "wallet", "company_ledger", "staff_role_permissions"}
 
 
 class Unavailable(Exception):
@@ -82,7 +82,12 @@ OPS = """SELECT 'human' source,id,filed_at ts,asset_id,airframe registration,air
         SELECT 'system',id,completed_at,asset_id,registration,aircraft,dep,arr,'Automatic ferry',
           NULL,block_min,distance_nm,fuel_used_lbs,NULL,revenue,cost,-cost,status,
           COALESCE(operation_id,id) {system_detail}
-        FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end"""
+        FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
+        UNION ALL
+        SELECT 'otto',id,completed_at,asset_id,registration,aircraft,dep,arr,'Scheduled',
+          CASE WHEN network='soc' THEN 'SOC:' || source_id ELSE source_id END,
+          block_min,distance_nm,fuel_used_lbs,payload_lbs,revenue,cost,revenue-cost,status,id {otto_detail}
+        FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end"""
 
 PRICED = "revenue IS NOT NULL OR source='system'"
 CONTRIBUTION = "revenue-COALESCE(cost,0)"
@@ -95,8 +100,8 @@ SCALARS = f"""
  SUM(CASE WHEN {PRICED} THEN revenue END) revenue,
  SUM(CASE WHEN {PRICED} THEN COALESCE(cost,0) END) cost,
  SUM(CASE WHEN {PRICED} THEN {STORED} END) stored_profit,
- COUNT(CASE WHEN block_min>=0 THEN 1 END) block_covered,
- SUM(CASE WHEN block_min>=0 THEN block_min END) block_minutes,
+ COUNT(CASE WHEN source!='otto' AND block_min>=0 THEN 1 END) block_covered,
+ SUM(CASE WHEN source!='otto' AND block_min>=0 THEN block_min END) block_minutes,
  SUM(CASE WHEN block_min>0 AND revenue IS NOT NULL THEN revenue END) block_revenue,
  SUM(CASE WHEN block_min>0 AND revenue IS NOT NULL THEN block_min END) revenue_minutes,
  SUM(CASE WHEN block_min>0 AND ({PRICED}) AND cost IS NOT NULL THEN cost END) block_cost,
@@ -158,7 +163,9 @@ def parameters(period, **extra):
 
 
 def ops_cte(detail=False):
-    return OPS.format(human_detail=",detail" if detail else "", system_detail=",detail" if detail else "")
+    return OPS.format(human_detail=",detail" if detail else "", system_detail=",detail" if detail else "",
+                      otto_detail=",json_object('economics',json(settlement),'soc',"
+                                  "json_extract(detail,'$.booking.mission.soc'))" if detail else "")
 
 
 def flight_summary(con, period):
@@ -214,6 +221,7 @@ CASH_BRANCHES = (
     ("human", "filed_at", "COALESCE(profit,revenue-COALESCE(cost,0))", "pireps",
      "demo=0 AND review_status='Accepted' AND revenue IS NOT NULL"),
     ("system", "completed_at", "-cost", "system_flights", "status='Completed'"),
+    ("otto", "completed_at", "revenue-cost", "otto_flights", "status='Completed'"),
     ("wallet", "time", "-amount", "wallet", f"kind IN ({PAY_SQL})"),
     ("company", "time", "amount", "company_ledger", "1"),
 )
@@ -291,6 +299,7 @@ def detail_cte():
     ), classified AS (
         SELECT *, CASE
             WHEN source='system' THEN 'Automatic ferry'
+            WHEN source='otto' THEN 'Otto cargo'
             WHEN category='Ferry' THEN 'Human ferry'
             WHEN category='Contract' THEN 'Partner crew placement'
             WHEN category='Scheduled' OR mission_id LIKE 'SOC:%' THEN 'Scheduled'
@@ -298,10 +307,10 @@ def detail_cte():
             WHEN category='Tour' THEN 'Tour'
             WHEN category IN ({MISSION_SQL}) THEN 'Other missions'
             ELSE 'Unallocated' END activity,
-          CASE WHEN source='human' AND category IN ({CARGO_CATEGORY_SQL})
+          CASE WHEN source IN ('human','otto') AND category IN ({CARGO_CATEGORY_SQL})
                AND NOT COALESCE(training,0) AND payload_lbs>=0 THEN payload_lbs END cargo,
           CASE WHEN typeof(capacity) IN ('integer','real') AND capacity>0 AND capacity<=1e9 THEN capacity END ceiling,
-          CASE WHEN source='human' AND mission_id LIKE 'SOC:%' AND typeof(soc_service)='text' THEN soc_service END service,
+          CASE WHEN source IN ('human','otto') AND mission_id LIKE 'SOC:%' AND typeof(soc_service)='text' THEN soc_service END service,
           CASE WHEN json_valid(costs_blob) THEN
             CASE WHEN json_type(costs_blob)='object' THEN costs_blob END END cost_json
         FROM details
@@ -401,9 +410,9 @@ def cost_details(con, period, source_filter=None):
         SELECT source,cost,fuel_used_lbs,
           CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
             ELSE json_extract(detail,'$.economics.costs') END END cost_blob,
-          CASE WHEN source='human' AND json_valid(detail) THEN
+          CASE WHEN source IN ('human','otto') AND json_valid(detail) THEN
             json_extract(detail,'$.economics.fuel_settlement.method') END fuel_method,
-          CASE WHEN source='human' AND json_valid(detail) THEN
+          CASE WHEN source IN ('human','otto') AND json_valid(detail) THEN
             json_extract(detail,'$.economics.fuel_settlement.policy_enabled') END fuel_policy
         FROM ops WHERE ({PRICED}) {source_where}
     ), costs AS MATERIALIZED (
@@ -632,6 +641,9 @@ TRANSACTIONS = f"""
  SELECT completed_at,'system',id,'automatic_ferry','flight',-cost,revenue,cost
  FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
  UNION ALL
+ SELECT completed_at,'otto',id,'otto_cargo','flight',revenue-cost,revenue,cost
+ FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
+ UNION ALL
  SELECT time,'wallet',CAST(id AS TEXT),kind,CASE WHEN kind IN ({PAY_SQL}) THEN 'payroll' ELSE 'memo' END,
     -amount,NULL,NULL FROM wallet WHERE time>=:start AND time<:end AND (kind IN ({PAY_SQL}) OR :memo)
  UNION ALL
@@ -677,13 +689,16 @@ def trend_costs(con, period):
         UNION ALL
         SELECT CASE WHEN json_valid(detail) THEN {system['fuel']} END,
                CASE WHEN json_valid(detail) THEN {system['maintenance']} END
-        FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end)""",
+        FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
+        UNION ALL
+        SELECT json_extract(settlement,'$.costs.fuel'),json_extract(settlement,'$.costs.maintenance')
+        FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end)""",
                        parameters(period)).fetchone()
     return {key: money(rows[key]) for key in ("fuel", "maintenance")}
 
 
 def trend_cargo(con, period):
-    row = con.execute(f"""WITH {detail_cte().format(filter="WHERE source='human'")}
+    row = con.execute(f"""WITH {detail_cte().format(filter="WHERE source IN ('human','otto')")}
         SELECT {CARGO} FROM classified""", parameters(period)).fetchone()
     return cargo_metrics(row)
 

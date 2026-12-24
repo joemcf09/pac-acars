@@ -70,7 +70,7 @@ const FINANCE_LABELS = {
   approved_aircraft_count: "Approved aircraft", in_service: "Aircraft in service", available: "Available aircraft",
   covered_contracts: "Contracts with rates", quantity_effect: "Activity effect", unit_effect: "Unit rate effect",
   kind: "Type", class: "Classification", report: "Report", trend_offset: "History window", dataset: "Dataset",
-  delta: "Variance", amount_count: "With amounts", owned: "Owned", human: "Crewed flights", system: "Automated ferries"
+  delta: "Variance", amount_count: "With amounts", owned: "Owned", human: "Crewed flights", system: "Automated ferries", otto: "Otto cargo", otto_cargo: "Otto cargo flight"
 };
 const FINANCE_OTHER_UNITS = {
   dwell_hours: "h", matched_fuel_lbs: "lb", matched_fuel_cost: "$", treasury_movement_proxy: "$",

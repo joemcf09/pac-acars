@@ -10,6 +10,7 @@ a hosted server later without a rewrite. Today it runs locally for one pilot.
 from __future__ import annotations
 import aircraft_fuel
 import acmi_fleet
+from otto_state import ACTIVE as OTTO_ACTIVE
 
 import datetime as dt
 import hashlib
@@ -2079,10 +2080,10 @@ def heal_booked(con, now=None):
     now = now or time.time()
     freed = []
     for row in con.execute("SELECT reg FROM airframes WHERE status='Booked' AND COALESCE(updated,0) < ?", (now - 600,)).fetchall():
-        changed = con.execute("""UPDATE airframes SET status='Available',updated=? WHERE reg=? AND status='Booked'
+        changed = con.execute(f"""UPDATE airframes SET status='Available',updated=? WHERE reg=? AND status='Booked'
             AND COALESCE(updated,0) < ? AND NOT EXISTS (
                 SELECT 1 FROM bookings WHERE json_valid(data) AND json_extract(data,'$.airframe')=airframes.reg
-            )""", (now, row["reg"], now - 600))
+            ) AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE asset_id=airframes.asset_id AND {OTTO_ACTIVE})""", (now, row["reg"], now - 600))
         if changed.rowcount:
             freed.append(row["reg"])
     if freed:
@@ -2245,9 +2246,15 @@ def blocking_airframe_writeup(con, asset_id, now=None):
                           AND (severity='grounding' OR due<?) LIMIT 1""", (asset_id, time.time() if now is None else now)).fetchone() is not None
 
 
-def airframe_has_booking(con, reg):
+def airframe_has_human_booking(con, reg):
     return con.execute("""SELECT 1 FROM bookings WHERE json_valid(data)
                           AND json_extract(data, '$.airframe')=? LIMIT 1""", (reg,)).fetchone() is not None
+
+
+def airframe_has_booking(con, reg):
+    return airframe_has_human_booking(con, reg) or con.execute(f"""SELECT 1 FROM otto_flights
+        WHERE asset_id=(SELECT asset_id FROM airframes WHERE reg=?) AND {OTTO_ACTIVE}""",
+        (reg,)).fetchone() is not None
 
 
 def claim_airframe(con, reg, aircraft, origin, status="Available"):
@@ -2405,7 +2412,7 @@ def movement_projection(row, destination, airborne_min, now, status="Available",
 
 def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *, arrival_status="Available",
                             arrival_note=None, stand=None, pilot_id=None, pirep_id=None, system_flight_id=None,
-                            fuel_observation=None):
+                            fuel_observation=None, otto_fuel=None):
     """Update the tail and its checks inside the caller's transaction."""
     movement = movement_projection(row, destination, airborne_min, now, arrival_status, arrival_note)
     con.execute("""UPDATE airframes SET location=?, status=?, hours=hours+?, cycles=cycles+1, hours_since_check=?,
@@ -2422,6 +2429,9 @@ def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *,
         ac = C["FLEET"].get(row["type"], {})
         aircraft_fuel.observe(con, row, p, rec, pirep_id, now, destination,
                               ac.get("usable_fuel_lbs") or ac.get("mtow_lbs"))
+    elif otto_fuel is not None:
+        p, rec, processed = otto_fuel
+        aircraft_fuel.observe_otto(con, row, p, rec, system_flight_id, processed, destination)
     elif system_flight_id:
         aircraft_fuel.invalidate(con, row["asset_id"], now, "Automated movement without IN fuel")
     return movement
