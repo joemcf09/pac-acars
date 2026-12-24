@@ -30,8 +30,33 @@ ACMI_TIERS = "company.acmi.tiers.manage"
 ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS)
 SCHEDULE_VIEW = "schedules.flights.view"
 
+FINANCE_REPORTS = {
+    "overview": "Executive overview", "statements": "Statements and financial position",
+    "fleet": "Fleet economics", "network": "Network and cargo economics",
+    "commercial": "ACMI and commercial performance", "costs": "Cost analysis",
+    "trends": "Historical trends", "ledger": "Transaction ledger",
+}
+FINANCE_OBSERVER = frozenset({"overview", "statements", "fleet", "network", "costs", "trends"})
+FINANCE_SCENARIOS = "finance.scenarios.use"
+FINANCE_EXPORT = "finance.export"
+
+
+def finance_grant(report):
+    return f"finance.{report}.view"
+
+
 
 CATALOGUE = {cap.key: cap for cap in (
+    *(capability(finance_grant(report), title, "Finance", "View",
+                 "Read retained company reporting records for this area. Trends also require a financial baseline grant."
+                 if report == "trends" else "Read this Finance Center area.", "finance",
+                 f"GET finance/{report}" + ("\nGET finance/ledger/<source>/<entry>" if report == "ledger" else ""))
+      for report, title in FINANCE_REPORTS.items()),
+    capability(FINANCE_EXPORT, "Export Finance reports", "Finance", "Export",
+               "Download approved CSV fields only for report areas you can view.", "", "GET finance/export"),
+    capability(FINANCE_SCENARIOS, "Run management scenarios", "Finance", "Use",
+               "Calculate a hypothetical result. Requires Overview or Statements, plus Costs for recorded cost sensitivities.",
+               "", "POST finance/scenario"),
     capability(ACMI_VIEW, "Inspect ACMI contracts", "Company", "View",
                "Inspect customers, proposals, commercial terms and administrative history.", "acmi", """
 GET acmi

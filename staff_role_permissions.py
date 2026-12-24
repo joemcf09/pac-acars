@@ -19,6 +19,9 @@ GROUPS = (
         ("ACMI Contracts", "acmi", "When enabled, role grants control ACMI access and each commercial action. Observer can inspect the catalogue and history. Grant inspection with any ACMI mutation grant."),
         ("Financial statements", "statements", "Observer can inspect statements, not change finances."),
     )),
+    ("Finance", (
+        ("Finance Center", "finance", "Scoped read-only finance grants apply per report. Observer receives aggregate areas; export, ledger, commercial and scenarios require distinct authorization."),
+    )),
     ("Pilots", (
         ("Roster, applications and pilot support", "overview roster roster.csv applications pilots pilot-support ratings wallet letter", "Observer sees projected roster and applications, not private contact details, invitations or roster export."),
         ("PIREP reviews and flight incidents", "reviews flight-incidents", "Observer sees reviews and evidence, not acceptance, waiver or incident decisions."),
@@ -84,7 +87,9 @@ def _access(routes, role, grants):
             check = "ceo_admin"
         cap = company.capability_for(rule, method)
         scoped = cap in grants and set(CATALOGUE[cap].prerequisites) <= grants
-        if role == "staff_observer":
+        if head == "finance" and role == "ceo":
+            grant = True
+        elif role == "staff_observer":
             grant = observer.observer_read_allowed(rule, method)
         elif role == "full_staff":
             grant = not check
@@ -102,7 +107,7 @@ def _access(routes, role, grants):
         return "read"
     if conditional or len(allowed) < len(routes):
         return "conditional"
-    return "manage" if any(m != "GET" or observer.classification(m, r) == "external_effect"
+    return "manage" if any((m != "GET" and observer.classification(m, r) != "calculation") or observer.classification(m, r) == "external_effect"
                            for m, r in allowed) else "read"
 
 

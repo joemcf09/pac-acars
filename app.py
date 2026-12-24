@@ -7055,27 +7055,7 @@ def cargo_airborne_rows(con, now):
     return airborne
 
 
-# An update to a claim, booking or release does not move freight into a warehouse.
-_CARGO_CLOCK_MATERIALIZATION = "MATERIALIZED" if sqlite3.sqlite_version_info >= (3, 35, 0) else ""
-_CARGO_WAITING_CLOCKS = """WITH waiting_rows AS """ + _CARGO_CLOCK_MATERIALIZATION + """ (
-    SELECT s.current_station AS station, s.destination, s.gross_weight_lbs,s.updated_at,
-        CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.deadline') END AS legacy_due,
-        (SELECT CASE WHEN json_valid(o.details) THEN json_extract(o.details,'$.deadline') END
-         FROM cargo_movements o WHERE s.booking_key LIKE 'ORDER:%' AND o.shipment_id=s.id
-         AND o.event_type='ORDER_RECEIVED' ORDER BY o.event_time,o.id LIMIT 1) AS receipt_due,
-        COALESCE((SELECT m.event_time FROM cargo_movements m WHERE m.shipment_id=s.id
-                  AND m.to_station=s.current_station AND m.from_station IS NOT m.to_station
-                  AND m.event_type IN ('FLIGHT_ARRIVAL','FLIGHT_REJECTED','FLIGHT_REINSTATED','FLIGHT_NOT_CREDITED',
-                      'ORDER_RECEIVED','INTERLINE_RECEIVED','SPLIT_LOAD_WAITING','BOOKED')
-                  ORDER BY m.event_time DESC,m.id DESC LIMIT 1),
-                 CASE WHEN s.current_station=s.origin THEN s.created_at END) AS station_since
-    FROM cargo_shipments s WHERE s.status IN ('AT_STATION','HELD_AT_STATION')
-), normalized AS (
-    SELECT *, CASE WHEN typeof(receipt_due) IN ('integer','real') AND receipt_due>0 AND receipt_due<253402300800
-              THEN receipt_due WHEN typeof(legacy_due) IN ('integer','real') AND legacy_due>0 AND legacy_due<253402300800
-              THEN legacy_due END AS customer_deadline FROM waiting_rows
-) """
-
+_CARGO_WAITING_CLOCKS = cargo_network.waiting_clocks_sql()
 
 _CARGO_EXTERNAL_DISPOSITION = """s.status='WITHDRAWN' AND (
     EXISTS(SELECT 1 FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_WITHDRAWN')
@@ -7665,6 +7645,8 @@ import hotels
 hotels.register(app, globals())
 import company
 company.register(app, globals())
+import finance_api
+finance_api.register(app, lambda: DB_PATH, settings)
 import academy_content
 academy_content.register(app, globals())
 import ceo

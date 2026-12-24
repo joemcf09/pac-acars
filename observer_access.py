@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from flask import jsonify, request
 
+from staff_capabilities import FINANCE_OBSERVER
+
 
 def _rules(value):
     return frozenset(value.split())
@@ -38,7 +40,7 @@ SAFE_READ = _rules("""
 /api/staff/schedules/rotations
 /api/staff/scheduled-mode
 /api/staff/usage /api/staff/vatsim-flights.csv /api/staff/weekly-recap
-""")
+""") | frozenset("/api/staff/finance/" + report for report in FINANCE_OBSERVER)
 
 # These handlers return useful read-only data, but their normal response has
 # credentials, contact details, local paths, or session-bound write tokens.
@@ -53,6 +55,7 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
+/api/staff/finance/commercial /api/staff/finance/ledger /api/staff/finance/ledger/<source>/<entry> /api/staff/finance/export
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
@@ -311,6 +314,8 @@ def classification(method, rule):
             return "external_effect"
         if rule in PRIVILEGED_READ:
             return "privileged_read"
+    if (method, rule) == ("POST", "/api/staff/finance/scenario"):
+        return "calculation"
     if (method, rule) in EXTERNAL_MUTATIONS:
         return "external_effect"
     if (method, rule) in PRIVILEGED_OPERATIONS:

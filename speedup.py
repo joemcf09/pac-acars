@@ -78,7 +78,8 @@ def init(app, bootstrap_stamp=None, *, principal=None):
     @app.after_request
     def _speedup_store(resp):
         p = request.path
-        if request.method in ("POST", "PUT", "PATCH", "DELETE") and p not in LIVE:
+        if (request.method in ("POST", "PUT", "PATCH", "DELETE") and p not in LIVE
+                and request.endpoint != "staff_finance.scenario"):
             with _lock:
                 _store.clear()                      # something changed: everyone gets fresh data
             return resp
