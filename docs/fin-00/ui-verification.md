@@ -32,20 +32,20 @@ The capture tool creates a temporary logbook, blocks requests to external hosts 
 
 ## Request and rendering comparison
 
-Each walkthrough made **nine Finance requests**, one for each selected report, including the explicit scenario submission. The combined JSON responses were 61,131 bytes before and 61,127 bytes after. Small differences reflect independently timed fixture runs. The backend, session authorization, report queries, response projections, CSV endpoints and schema are unchanged. The Finance browser regression confirms that inactive reports and unapplied control changes make no report requests. The same backend isolation tests still exercise bootstrap and ordinary pilot activity without opening a Finance snapshot.
+Each walkthrough made **nine Finance requests**, one for each selected report, including the explicit scenario submission. The combined JSON responses were 61,131 bytes before and 61,129 bytes after. Small differences reflect independently timed fixture runs. The backend, session authorization, report queries, response projections, CSV endpoints and schema are unchanged. The Finance browser regression confirms that inactive reports and unapplied control changes make no report requests. The same backend isolation tests still exercise bootstrap and ordinary pilot activity without opening a Finance snapshot.
 
 The shared bundled assets grew by about 10 kB combined when gzip-compressed using the same local settings. This adds neither a dependency nor a separate script or stylesheet fetch. The following sampled client times are p95 in milliseconds across 30 format-and-parse operations per report, using the captured response. They exclude layout and network time and are descriptive for this synthetic fixture.
 
 | Report | FIN-01 p95 ms | FIN-01A p95 ms |
 | --- | ---: | ---: |
-| Overview | 2.0 | 9.8 |
-| Statements | 4.4 | 5.7 |
-| Fleet | 7.4 | 11.1 |
-| Network | 3.4 | 7.5 |
-| ACMI | 1.2 | 5.0 |
-| Costs | 4.0 | 3.3 |
-| Trends | 11.1 | 9.6 |
-| Ledger | 7.6 | 5.3 |
+| Overview | 2.0 | 2.2 |
+| Statements | 4.4 | 4.7 |
+| Fleet | 7.4 | 5.2 |
+| Network | 3.4 | 2.4 |
+| ACMI | 1.2 | 1.4 |
+| Costs | 4.0 | 1.6 |
+| Trends | 11.1 | 3.4 |
+| Ledger | 7.6 | 4.6 |
 
 ## Regression and acceptance
 

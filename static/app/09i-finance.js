@@ -75,11 +75,14 @@ function financeScenarios(host, query, active, updatePeriod) {
       if (!active() || !output.isConnected || calculation !== revision) return;
       updatePeriod(data, "scenario", query.get("period"));
       const keys = ["revenue", "operating_expense", "operating_result", "operating_margin", "treasury_movement"];
+      const oldMargin = data.baseline.operating_margin, newMargin = data.adjusted_operating_margin;
+      const changes = {...data.changes, treasury_movement: data.changes.treasury_movement_proxy,
+        operating_margin: financeNumberIsSet(oldMargin) && financeNumberIsSet(newMargin) ? newMargin - oldMargin : null};
       output.innerHTML = `<p class="finance-caption">${esc(data.period.label)} · Hypothetical change</p>`
         + financeCards(data.changes, ["operating_result", "treasury_movement_proxy"], {
           signed: true, captions: {operating_result: "Modeled change", treasury_movement_proxy: "Operating and investing effects"}})
         + financeTable("Management scenario", keys.map(key => ({metric: financeMeaning(key), metricKey: key,
-          baseline: data.baseline[key], delta: data.changes[key === "treasury_movement" ? "treasury_movement_proxy" : key]}))
+          baseline: data.baseline[key], delta: changes[key]}))
           .concat({metric: "Investing movement", metricKey: "investing", delta: data.changes.investing}),
           ["metric", "baseline", "delta"], "", {layout: "statement", rowHead: true,
             labels: {metric: "Measure", baseline: "Recorded", delta: "Modeled change"}})

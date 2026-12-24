@@ -435,11 +435,11 @@ function financeCosts(data) {
     const values = lines.map(row => row[key]).filter(financeNumberIsSet);
     return values.length ? [{label: financeMeaning(key), flight_cost: values.reduce((a, b) => a + b)}] : [];
   }).sort((a, b) => b.flight_cost - a.flight_cost);
-  return `<div class="finance-split">
+  return `<div class="finance-split finance-cost-grid">
     ${financeBars("Recorded flight cost by category", categories, "flight_cost", {expense: true,
       note: "Covered flight costs. Company postings and treasury payroll are shown separately."})}
     ${financeTable("Comparable-period cost drivers", variance, ["source", "driver", "quantity_effect", "unit_effect", "change"],
-      "", {empty: "Insufficient comparable hours or fuel observations.", description: "Arithmetic effects on covered records."})}</div>`
+      "", {empty: "Insufficient comparable hours or fuel observations.", layout: "drivers", description: "Arithmetic effects on covered records."})}</div>`
     + financeTable("Company adjustments", data.company_ledger, FINANCE_POSTINGS,
       "", {sortable: true, description: "Signed postings include leases, insurance, repair offsets and investing."})
     + financeDisclosure("Flight cost breakdown and coverage", financeTable("Recorded flight cost breakdown", lines, FINANCE_COST_COLS))

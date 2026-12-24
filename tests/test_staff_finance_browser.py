@@ -117,6 +117,8 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("heading", name="Current unreserved station stock")).to_be_visible()
     page.locator('[data-fin-report="costs"]').click()
     expect(page.get_by_role("heading", name="Recorded flight cost by category")).to_be_visible()
+    assert page.get_by_role("region", name="Comparable-period cost drivers").evaluate(
+        "(e) => e.scrollWidth <= e.clientWidth + 1")
     page.locator('[data-fin-report="trends"]').click()
     expect(page.get_by_role("heading", name="Quarterly operating results")).to_be_visible()
     assert "cost_trend" not in reports[-1] and "cargo_trend" not in reports[-1]
