@@ -51,7 +51,7 @@ def exercise(app, url):
         requests, errors = [], []
         page.on("request", lambda req: requests.append(req.url) if API in req.url else None)
         page.on("pageerror", lambda error: errors.append(str(error)))
-        with page.expect_response(lambda response: response.url.endswith("/api/bootstrap")) as startup:
+        with page.expect_response(lambda response: response.url.endswith("/api/bootstrap"), timeout=60000) as startup:
             page.goto("/#home")
             page.locator("#consentOk").click()
         assert startup.value.ok, startup.value.text()

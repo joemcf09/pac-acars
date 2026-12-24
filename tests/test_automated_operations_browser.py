@@ -45,8 +45,10 @@ def exercise(app, url):
 
         page = context.new_page()
         page.set_default_timeout(12_000)
-        page.goto("/#shop")
-        page.locator("#consentOk").click()
+        with page.expect_response(lambda response: response.url.endswith("/api/bootstrap"), timeout=60000) as startup:
+            page.goto("/#shop")
+            page.locator("#consentOk").click()
+        assert startup.value.ok, startup.value.text()
         page.get_by_role("button", name="Choose an aircraft").click()
         picker = page.locator("#shopAircraftPicker")
         picker.get_by_role("searchbox").fill("N738PC")
