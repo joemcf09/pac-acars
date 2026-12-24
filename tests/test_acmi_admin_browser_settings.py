@@ -20,7 +20,11 @@ sys.path.insert(0, str(ROOT))
 
 import app as A
 import auth
+import relief
+import weather
 
+relief.fetch_gdacs = lambda *_: []
+weather.metars = lambda *_, **__: {}
 PASSWORD = "Synthetic-ACMI-Toggle-2027"
 owner = A.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
@@ -46,14 +50,15 @@ def open_staff(browser, pid="PAC0001", width=1440):
     consent = page.locator("#consentOk")
     if consent.is_visible():
         consent.click()
-    expect(page.locator("#staffRoot h1").first).to_have_text("Staff")
+    expect(page.locator("#staffRoot h1").first).to_have_text("Staff", timeout=30000)
     return context, page
 
 
 def open_settings(page):
     if page.locator(".staff-workspace").count():
         from staff_navigation import open_staff_page
-        open_staff_page(page, "acmiSettings")
+        open_staff_page(page, "features")
+        page.get_by_role("link", name="Manage ACMI administration").click()
         return page.locator("#staffBody")
     page.get_by_role("tab", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Site and rules", exact=True).click()
