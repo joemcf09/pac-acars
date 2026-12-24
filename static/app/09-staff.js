@@ -563,15 +563,7 @@ async function staffCargoStock() {
     <p class="muted" style="max-width:90ch;font-size:14px">Hubs: ${d.hubs.map(esc).join(", ")}. The other stations are the ones with the most scheduled departures. A target is a minimum: freight pilots leave behind adds to it. About ${Math.round(d.truck_share * 100)}% of new orders go to a town near a PAC destination with the last leg by truck. Freight on a booking left unflown for ${d.idle_release_h / 24} days goes back on the shelf. Last restocked: ${esc(when)}.</p>
     <div class="aar-wrap"><table class="aar-table"><thead><tr><th>Station</th><th class="r">Target</th><th class="r">Waiting now</th><th class="r">Of which customer orders</th><th class="r">Weight</th><th>Shed</th></tr></thead><tbody>
     ${d.stations.map(x => `<tr><td><b class="mono">${esc(x.icao)}</b> ${esc(x.city || "")} ${x.hub ? '<span class="tag dark">Hub</span>' : ""}</td><td class="r">${x.target}</td><td class="r ${x.waiting < x.target ? "aar-bad" : ""}">${x.waiting}</td><td class="r">${x.orders}</td><td class="r mono">${fmt(x.weight_lbs)} lb</td><td>${x.shed_pct}% <small class="muted">${esc(x.shed_level)} · room for ${fmt(x.shed_capacity)} lb</small></td></tr>`).join("")}
-    </tbody></table></div>
-    <details id="cargoDemand" class="card" style="padding:14px;margin-top:14px">
-      <summary>Demand Explorer</summary>
-      <div id="cargoDemandBody"></div>
-    </details>`;
-  const demand = $("#cargoDemand");
-  demand.ontoggle = () => {
-    if (demand.open && !demand.dataset.loaded) staffCargoDemand(demand);
-  };
+    </tbody></table></div>`;
   $("#stockOn").onchange = async e => {
     try { await api("/api/settings", { method: "POST", body: { cargo_orders_enabled: e.target.checked } }); toast(e.target.checked ? "Customer orders on." : "Customer orders off."); staffCargoStock(); }
     catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
@@ -588,6 +580,15 @@ async function staffCargoStock() {
   $("#stockNow").onclick = async () => {
     try { const r = await api("/api/staff/cargo-stock/restock", { method: "POST" }); toast(`Restocked: ${r.created} new order${r.created === 1 ? "" : "s"}${r.withdrawn ? `, ${r.withdrawn} expired` : ""}.`); staffCargoStock(); }
     catch (err) { toast(err.message); }
+  };
+  body.insertAdjacentHTML("beforeend", `
+    <details id="cargoDemand" class="card" style="padding:14px;margin-top:14px">
+      <summary>Demand Explorer</summary>
+      <div id="cargoDemandBody"></div>
+    </details>`);
+  const demand = $("#cargoDemand");
+  demand.ontoggle = () => {
+    if (demand.open && !demand.dataset.loaded) staffCargoDemand(demand);
   };
 }
 async function staffCargoDemand(details) {
