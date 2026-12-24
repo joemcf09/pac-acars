@@ -1,4 +1,6 @@
 """Chromium verification of lazy Finance navigation and bounded report controls."""
+from staff_navigation import open_staff_group
+
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -62,7 +64,7 @@ def open_staff(browser, pid):
     page.on("pageerror", errors.append)
     page.on("request", lambda request: reports.append(request.url) if prefix in request.url else None)
     page.goto(url + "/#staff")
-    expect(page.locator("#staffRoot h1")).to_have_text("Staff", timeout=30000)
+    expect(page.locator("#staffRoot .staff-heading h1")).to_have_text("Staff", timeout=30000)
     consent = page.locator("#consentOk")
     if consent.is_visible():
         consent.click()
@@ -73,7 +75,7 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     owner_context, page, errors, reports = open_staff(browser, "PAC0001")
     assert reports == []
-    page.locator('[data-sg="Company"]').click()
+    open_staff_group(page, "Finance")
     assert reports == []
     page.locator('[data-st="finance"]').focus()
     with page.expect_response(lambda r: "/overview?" in r.url) as overview_response:

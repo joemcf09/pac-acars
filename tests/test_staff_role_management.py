@@ -171,6 +171,8 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     }
     app_rules = {(method, rule.rule) for rule in A.app.url_map.iter_rules() for method in rule.methods}
     role_admin_routes = {
+        ("GET", "/api/staff/features"),
+        ("POST", "/api/staff/features"),
         ("GET", "/api/staff/roles/access/<pid>"),
         ("GET", "/api/staff/roles/audit"),
         ("GET", "/api/staff/roles/authority"),

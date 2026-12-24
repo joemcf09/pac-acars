@@ -1,4 +1,6 @@
 """Real Staff navigation and two-way TELEX in Chromium. All relay traffic is mocked."""
+from staff_navigation import open_staff_group, open_staff_page
+
 from contextlib import closing
 import json
 import os
@@ -74,8 +76,8 @@ def exercise(app, url, sent, poll_count):
 
     def context_for(browser, viewport, dark=False):
         ctx, p = sign_in(browser, viewport, dark)
-        p.locator('[data-sg="Operations"]').click()
-        p.locator('[data-st="hoppie"]').click()
+        open_staff_group(p, "Flight Operations")
+        open_staff_page(p, "hoppie")
         expect(p.locator("#hccTitle")).to_have_text("Communications Center")
         return ctx, p
 
@@ -167,8 +169,8 @@ def exercise(app, url, sent, poll_count):
 
         page.locator("#mgmtDisclosure").click()
         page.locator('#mainNav [data-view="staff"]').click()
-        page.locator('[data-sg="Company"]').click()
-        page.locator('[data-st="roles"]').click()
+        open_staff_group(page, "Company")
+        open_staff_page(page, "roles")
         page.get_by_role("button", name="Assignments", exact=True).click()
         assignment = page.locator("#roleAssign")
         assignment.get_by_label("Pilot ID", exact=True).fill("PAC0002")

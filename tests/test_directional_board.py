@@ -1,4 +1,6 @@
 """Chromium verifies the scheduled board, staff switch and overnight planning."""
+from staff_navigation import open_staff_page
+
 import os
 from pathlib import Path
 import re
@@ -33,10 +35,12 @@ def exercise(app, url, day):
         page.set_default_timeout(12000)
         page.goto("/#staff")
         page.locator("#consentOk").click()
-        page.get_by_role("tab", name="Settings", exact=True).click()
-        toggle = page.get_by_role("checkbox", name="Directional cargo demand", exact=False)
-        expect(toggle).not_to_be_checked()
-        toggle.check()
+        open_staff_page(page, "features")
+        page.get_by_role("button", name="Enable Directional cargo demand").click()
+        confirmation = page.get_by_role("dialog", name="Enable Directional cargo demand?")
+        confirmation.get_by_label("Reason").fill("Synthetic directional demand acceptance")
+        confirmation.get_by_role("button", name="Confirm change").click()
+        expect(page.get_by_role("button", name="Disable Directional cargo demand")).to_be_visible()
         page.wait_for_function("() => S.settings.directional_cargo_demand === true")
 
         page.goto("/#missions")

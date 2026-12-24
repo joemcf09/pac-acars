@@ -1,4 +1,6 @@
 """Run the real Shop ferry and Staff history in Chromium on desktop and mobile."""
+from staff_navigation import open_staff_page
+
 import os
 import shutil
 import subprocess
@@ -72,8 +74,7 @@ def exercise(app, url):
         assert va.job_by_id(direct_mission["id"])[1] == "expired"
 
         page.goto("/#staff")
-        page.locator('[data-sg="Fleet"]').click()
-        page.get_by_role("tab", name="Automated Operations").click()
+        open_staff_page(page, "autoferry")
         pane = page.locator("#staffBody")
         expect(pane.get_by_role("heading", name="Completed system flights")).to_be_visible()
         pane.get_by_role("searchbox", name="Aircraft").fill("N738PC")
@@ -191,8 +192,7 @@ def exercise(app, url):
                 review.get_by_role("button", name="Confirm ferry").click()
             assert response.value.json()["leg_count"] == 2
         page.goto("/#staff")
-        page.locator('[data-sg="Fleet"]').click()
-        page.get_by_role("tab", name="Automated Operations").click()
+        open_staff_page(page, "autoferry")
         operation = pane.locator("details").filter(has_text="2 legs")
         operation.locator("summary").click()
         assert operation.get_by_role("button").count() == 2

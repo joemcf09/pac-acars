@@ -1,0 +1,143 @@
+"""Feature management authorization, configuration continuity and concurrent writes."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+if len(sys.argv) == 1:
+    with tempfile.TemporaryDirectory(prefix="pac-feature-management-") as temp:
+        data_dir = Path(temp)
+        shutil.copy2(ROOT / "data/runways.json", data_dir / "runways.json")
+        sys.exit(subprocess.run([sys.executable, __file__, "--isolated"], cwd=ROOT,
+                                env=dict(os.environ, PAC_DATA_DIR=temp)).returncode)
+sys.path.insert(0, str(ROOT))
+
+import app as A
+import auth
+import company
+import staff_features
+
+PATH = "/api/staff/features"
+PASSWORD = "Synthetic-Feature-Directory-2026"
+owner = A.app.test_client()
+assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
+
+
+def person(number, role=None, admin=False):
+    pid = f"PAC{number:04}"
+    with closing(A.db()) as con, con:
+        con.execute("""INSERT INTO pilots(id,name,hub,joined,status,checkride,staff)
+                    VALUES (?,?, 'KCVG', 1767225600, 'Active', 'Passed', ?)""",
+                    (pid, f"Synthetic {role or number}", int(admin)))
+        if role:
+            company.assign(con, pid, role)
+    auth._set_password(pid, PASSWORD)
+    return login(pid)
+
+
+def login(pid="PAC0001"):
+    client = A.app.test_client()
+    assert client.post("/api/auth/login", json={"pilot_id": pid, "password": PASSWORD}).status_code == 200
+    return client
+
+
+def get(client):
+    response = client.get(PATH)
+    assert response.status_code == 200, response.json
+    assert response.headers["Cache-Control"] == "private, no-store"
+    return response.json
+
+
+def entry(snapshot, key):
+    return next(row for row in snapshot["features"] if row["id"] == key)
+
+
+def post(client, snapshot, key, state, **changes):
+    headers = changes.pop("headers", {"X-Staff-Feature-Confirmation": snapshot["confirmation"]})
+    payload = {"id": key, "enabled": state, "confirmed": True, "reason": "Synthetic acceptance",
+               "revision": entry(snapshot, key)["revision"], **changes}
+    return client.post(PATH, json=payload, headers=headers)
+
+
+admin = person(2, admin=True)
+observer = person(3, "staff_observer")
+scheduler = person(4, "scheduler")
+dispatcher = person(5, "dispatcher")
+pilot = person(6)
+now = time.time()
+with closing(A.db()) as con, con:
+    for pid, flight in (("PAC0005", "PAC1001"), ("PAC0006", "PAC4242")):
+        booking = {"flight_number": flight, "aircraft": "B738F", "mission": A.ROUTES["PAC1001"]}
+        con.execute("INSERT INTO bookings(pilot_id,data,requested_at) VALUES (?,?,?)", (pid, json.dumps(booking), now))
+    previous_bookings = list(map(tuple, con.execute("SELECT * FROM bookings ORDER BY pilot_id")))
+tracking = {"remote": {"flight": "PAC4242"}, "remote_seen": now, "remote_status": {"phase": "CRUISE"}}
+A.SESSIONS["PAC0006"] = tracking.copy()
+
+snapshot = get(owner)
+assert all(row["configured"] is row["default"] for row in snapshot["features"])
+assert entry(snapshot, "acmi_enabled")["mode"] == "server"
+assert A.app.test_client().get(PATH).status_code == 401
+for scoped in (observer, scheduler, dispatcher, pilot):
+    assert scoped.get(PATH).status_code == 403
+    assert post(scoped, snapshot, "shop_enabled", False).status_code == 403
+assert post(admin, snapshot, "shop_enabled", False).status_code == 403
+assert post(owner, snapshot, "shop_enabled", False, headers={}).status_code == 403
+assert post(owner, snapshot, "shop_enabled", False,
+            headers={"X-Staff-Feature-Confirmation": snapshot["confirmation"],
+                     "Origin": "https://other.example"}).status_code == 403
+assert post(owner, snapshot, "shop_enabled", False, id="settings.json").status_code == 400
+assert post(owner, snapshot, "shop_enabled", "false").status_code == 400
+assert post(owner, snapshot, "shop_enabled", False, extra=True).status_code == 400
+assert post(owner, snapshot, "acmi_enabled", True).status_code == 400
+assert post(owner, snapshot, "directional_cargo_demand", True).status_code == 409
+assert post(owner, snapshot, "volumetric_loading", True).status_code == 200
+assert post(owner, get(owner), "directional_cargo_demand", True).status_code == 200
+assert post(owner, get(owner), "volumetric_loading", False).status_code == 409
+assert post(owner, get(owner), "directional_cargo_demand", False).status_code == 200
+assert post(owner, get(owner), "volumetric_loading", False).status_code == 200
+assert owner.post("/api/settings", json={"acmi_enabled": True}).status_code == 200
+assert entry(get(owner), "acmi_enabled")["effective"] is False
+
+# Two separately signed-in administrators compare against the same revision.
+owner2 = login()
+snapshot = get(owner2)
+admin_snapshot = get(admin)
+with ThreadPoolExecutor(2) as pool:
+    outcomes = [pool.submit(post, client, base, "shop_enabled", False)
+                for client, base in [(owner2, snapshot), (admin, admin_snapshot)]]
+    assert sorted(result.result().status_code for result in outcomes) == [200, 409]
+assert post(owner2, snapshot, "shop_enabled", False).status_code == 409
+assert entry(get(owner), "shop_enabled")["effective"] is False
+assert owner.get("/api/staff/shop/products").json["enabled"] is False
+assert len([row for row in get(owner)["history"] if row["id"] == "shop_enabled"]) == 1
+
+# A failed atomic publication cannot leave a success audit row.
+before = get(owner)
+with patch.object(A, "save_json", side_effect=OSError("synthetic write failure")):
+    assert post(owner, before, "shop_enabled", True).status_code == 503
+assert get(owner)["history"] == before["history"]
+assert A.settings()["shop_enabled"] is False
+assert owner.post("/api/settings", json={"shop_enabled": True}).status_code == 200
+assert get(owner)["history"][0]["after"]["reason"] == "Existing PAC settings workflow"
+assert post(owner, before, "shop_enabled", True).status_code == 409
+
+# A newly started process uses the same authoritative values.
+assert post(owner, get(owner), "auto_ferry_enabled", False).status_code == 200
+subprocess.run([sys.executable, "-c", "import app; assert app.settings()['auto_ferry_enabled'] is False"],
+               cwd=ROOT, check=True)
+with closing(A.db()) as con, con:
+    con.execute("UPDATE pilots SET staff=0 WHERE id='PAC0002'")
+assert post(admin, admin_snapshot, "shop_enabled", True).status_code == 403
+with closing(A.db()) as con:
+    assert list(map(tuple, con.execute("SELECT * FROM bookings ORDER BY pilot_id"))) == previous_bookings
+assert A.SESSIONS["PAC0006"] == tracking
+assert staff_features.DIRECT.keys() <= A.DEFAULT_SETTINGS.keys()
+print("ok  Staff feature settings, confirmation, authorization, revision, audit and restart")

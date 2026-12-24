@@ -1,4 +1,6 @@
 """Verify Staff dashboard navigation and rendered states in Chromium."""
+from staff_navigation import open_staff_group, open_staff_page, staff_page_link
+
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -55,9 +57,9 @@ def exercise(app, url):
         assert startup.value.ok, startup.value.text()
         expect(page.locator('[data-view="home"]')).to_have_attribute("aria-current", "true")
         page.goto("/#staff")
-        page.locator('[data-sg="Operations"]').click()
+        open_staff_group(page, "Flight Operations")
         assert not requests
-        tab = page.get_by_role("tab", name="Network Dashboard")
+        tab = staff_page_link(page, "networkdashboard")
         tab.click()
         pane = page.locator("#staffBody")
         expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
@@ -126,7 +128,7 @@ def exercise(app, url):
         expect(pane.get_by_role("status")).to_contain_text("Staff access is required")
         expect(pane.get_by_role("table")).to_have_count(0)
         assert len(requests) == 7
-        page.locator('[data-sg="Cargo"]').click()
+        open_staff_page(page, "cargostock")
         expect(pane.get_by_role("heading", name="Network Dashboard")).to_have_count(0)
         assert len(requests) == 7 and not errors, errors
         browser.close()
