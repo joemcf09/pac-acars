@@ -9,20 +9,34 @@ async function staffProgrammes() {
       const j=await r.json(); if(!r.ok) throw new Error(j.error || 'Request failed'); return j;
     };
     let filterKind='', filterState='', query='';
-    host.innerHTML=`<section class="panel programme-management"><h2>Tours &amp; Rotations</h2><p>Manage published programmes and drafts. Published definitions appear to pilots immediately.</p>
-      ${canEdit ? '<div class="row"><button class="btn" data-new="tour">Create tour</button><button class="btn" data-new="rotation">Create rotation</button></div>' : ""}
-      <div class="row programme-achievement-art">${artworkButton("tour", "badge:rotation", "Rotation badge artwork")}
+    host.innerHTML=`<section class="panel programme-management staff-panel"><h2>Tours &amp; Rotations</h2><p>Manage published programmes and drafts. Published definitions appear to pilots immediately.</p>
+      ${canEdit ? '<div class="staff-actions"><button class="btn" data-new="tour">Create tour</button><button class="btn" data-new="rotation">Create rotation</button></div>' : ""}
+      <div class="staff-actions programme-achievement-art">${artworkButton("tour", "badge:rotation", "Rotation badge artwork")}
         ${artworkButton("tour", "badge:rotations_5", "Line pilot badge artwork")}</div>
-      <div class="row programme-filters"><label>Kind <select data-kind><option value="">All</option><option>tour</option><option>rotation</option></select></label>
+      <div class="staff-filters programme-filters"><label>Type <select data-kind><option value="">All</option><option>tour</option><option>rotation</option></select></label>
       <label>Status <select data-state><option value="">All</option><option>draft</option><option>published</option><option>retired</option></select></label>
-      <label>Search <input type="search" data-query></label></div><div data-list></div><dialog data-editor class="programme-editor"></dialog></section>`;
+      <label class="staff-search">Search <input type="search" data-query></label></div>
+      <p class="staff-table-count" role="status"></p><div data-list></div><dialog data-editor class="programme-editor"></dialog></section>`;
     bindArtworkEditor(host);
     const list=host.querySelector('[data-list]'), dialog=host.querySelector('dialog');
     function draw(){
       const rows=data.programmes.filter(p=>(!filterKind||p.kind===filterKind)&&(!filterState||p.state===filterState)&&
         (`${p.id} ${p.name} ${p.legs.join(' ')} ${Array.from({length:p.legs.length-1},(_,i)=>`PAC${p.series+i+1}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())));
-      list.innerHTML=rows.length?`<div class="table-wrap programme-table-wrap"><table><thead><tr><th>ID</th><th>Programme</th><th>Route</th><th>Series</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.name)}<small>${esc(p.kind)} · rev ${p.revision}</small></td><td>${p.legs.map(esc).join(' → ')}</td><td>PAC${p.series+1}</td><td>${esc(p.state)}</td><td><button class="btn ghost small" data-programme-inspect="${esc(p.id)}">${canEdit ? "Edit / preview" : "Inspect"}</button>
-        ${p.kind === "tour" ? artworkButton("tour", p.id, "Tour badge artwork") : ""} ${canEdit ? `<button class="btn ghost small" data-duplicate="${esc(p.id)}">Duplicate</button>` : ""}</td></tr>`).join('')}</tbody></table></div>`:'<p>No matching programmes.</p>';
+      host.querySelector(".staff-table-count").textContent = rows.length
+        ? `${rows.length} of ${data.programmes.length} programmes` : "No matching programmes.";
+      list.innerHTML = rows.length ? `<div class="table-wrap staff-table-scroll programme-table-wrap"
+        role="region" aria-label="Programme table" tabindex="0">
+        <table class="staff-table"><thead><tr><th scope="col">ID</th><th scope="col">Programme</th>
+        <th scope="col">Route</th><th scope="col">Flight series</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+        <tbody>${rows.map(p => `<tr><td class="mono">${esc(p.id)}</td><td><strong>${esc(p.name)}</strong>
+          <small class="staff-table-meta">${p.kind === "tour" ? "Tour" : "Rotation"} · Revision ${p.revision}</small></td>
+          <td class="programme-route">${p.legs.map(esc).join(" → ")}</td>
+          <td class="mono">PAC${p.series + 1}${p.legs.length > 2 ? `–${p.series + p.legs.length - 1}` : ""}</td>
+          <td>${esc(p.state)}</td><td><div class="staff-actions">
+          <button class="btn ghost small" data-programme-inspect="${esc(p.id)}">${canEdit ? "Edit / preview" : "Inspect"}</button>
+          ${p.kind === "tour" ? artworkButton("tour", p.id, "Tour badge artwork") : ""}
+          ${canEdit ? `<button class="btn ghost small" data-duplicate="${esc(p.id)}">Duplicate</button>` : ""}
+          </div></td></tr>`).join("")}</tbody></table></div>` : "";
       list.querySelectorAll('[data-programme-inspect]').forEach(button => button.onclick = () => {
         const row = rows.find(p => p.id === button.dataset.programmeInspect);
         if (canEdit) editor(row);

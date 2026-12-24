@@ -218,13 +218,27 @@ def run():
     ordinary_publication_rejected(owner, FIXED)
     assert not expect(owner.get("/api/scheduled-network"))["flights"]
     expect(pilot.post("/api/booking",json={"mission_id":"SOC:"+movement["id"],"aircraft":"A306F"}),400)
-    settings(acmi_enabled=False)
+    def configuration_snapshot():
+        with closing(A.db()) as con:
+            tables = con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'acmi_*'")
+            return {row["name"]: list(map(tuple, con.execute(f'SELECT * FROM "{row["name"]}"'))) for row in tables}
+
+    def toggle(previous, enabled):
+        endpoint = URL + "/settings"
+        token = expect(owner.get(endpoint))["csrf_token"]
+        assert expect(owner.post(endpoint, headers={"X-ACMI-Settings-CSRF": token},
+                                 json=dict(previous=previous, enabled=enabled, confirmed=True)))["enabled"] == enabled
+
+    commercial_snapshot, operational_snapshot = configuration_snapshot(), protected_rows()
+    toggle(True, False)
     expect(owner.get(URL+fixed),404)
     with closing(A.db()) as con:
         assert acmi_numbers.reserved(con,"PAC20100")
         assert not acmi_numbers.reserved(con,"PAC20415")
         assert not list(con.execute("PRAGMA foreign_key_check"))
-    settings(acmi_enabled=True)
+    assert configuration_snapshot() == commercial_snapshot and protected_rows() == operational_snapshot
+    toggle(False, True)
+    assert configuration_snapshot() == commercial_snapshot and protected_rows() == operational_snapshot
     verify_dated_isolation(owner, pilot, movement)
     authorization(owner,observer,scheduler,pilot,demand,demand_spec)
     races(owner,demand,flex)

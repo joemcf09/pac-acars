@@ -658,7 +658,7 @@ async function browsePartnerPhotos(r, list, back, body = $("#staffBody")) {
 }
 function staffReviews() {
   const list = S.staff.reviews;
-  $("#staffBody").innerHTML = list.length ? list.map(r => `<div class="q-item ${statusCls(r.review_status)}">
+  $("#staffBody").innerHTML = list.length ? list.map(r => `<div class="q-item pirep-review ${statusCls(r.review_status)}">
     <div><b>${esc(r.flight_number)}</b> · ${esc(r.mission_title)} <span class="tag ${r.review_status === "Pending" ? "amber" : r.review_status === "Rejected" ? "" : "green"}">${r.review_status}</span>
       <div class="meta">${aviation.stamp(r.filed_at)} · ${esc(r.pilot || "")} · ${r.dep} – ${r.arr}${r.arr !== r.planned_arr ? ` (planned ${r.planned_arr})` : ""} · ${esc(S.fleet[r.aircraft]?.icao || r.aircraft)}${r.airframe ? " " + esc(r.airframe) : ""}
       · landing ${r.landing_rate ?? "–"} fpm / ${r.landing_g ?? "–"} G · score ${r.score == null ? "Unscored · Manual" : `${r.score} (${r.grade})`} · ${esc(r.status)} · ${fmt(r.points)} pts</div>
@@ -666,13 +666,13 @@ function staffReviews() {
       ${[["checkride", "Line checkride"], ["type_checkride", "Type checkride"]].filter(([k]) => r[k]).map(([k, l]) => r[k].passed
         ? `<div style="margin-top:6px"><span class="tag green" style="margin:0">${l} passed${r[k].passed_after_review ? " after review" : ""}</span></div>`
         : `<div class="notice err" style="margin-top:8px;font-size:13px"><b>${l} not passed:</b> ${esc(r[k].reasons.join(", "))}. Accepting the PIREP doesn't change this. If a penalty was ACARS misreading something, waive it below and the checkride is checked again. Otherwise the pilot flies it again.</div>`).join("")}
-      ${r.review_note ? `<div class="meta" style="margin-top:4px">Staff note: ${esc(r.review_note)}</div>` : ""}</div>
-    ${r.breakdown.some(x => x[1] < 0) ? `<details class="waive" style="grid-column:1/-1"><summary>Adjust penalties</summary>
+      ${r.review_note ? `<div class="meta" style="margin-top:4px">Staff note: ${esc(r.review_note)}</div>` : ""}
+    ${r.breakdown.some(x => x[1] < 0) ? `<details class="waive"><summary>Adjust penalties</summary>
       <p class="muted" style="font-size:13px;margin:6px 0">Waive a penalty when ACARS misread something. Score, grade and points are recalculated, and the waiver stays visible on the PIREP.</p>
       ${r.breakdown.map((x, i) => x[1] < 0 ? `<label style="display:flex;gap:8px;font-size:14px;padding:3px 0"><input type="checkbox" data-waive="${r.id}" value="${i}" style="accent-color:var(--red)">${esc(x[0])} <b class="neg">${x[1]}</b></label>` : "").join("")}
       ${r.airframe ? `<label style="display:flex;gap:8px;font-size:14px;padding:6px 0 3px"><input type="checkbox" data-release="${r.id}" style="accent-color:var(--red)">Also return ${esc(r.airframe)} to service if it was grounded by this flight</label>` : ""}
-      <div class="row" style="margin-top:6px"><input placeholder="Reason (shown on the PIREP)" data-wnote="${r.id}" style="border:1px solid var(--line);border-radius:3px;padding:6px 9px;min-width:280px"><button class="btn small" data-waive-go="${r.id}">Waive selected</button></div></details>` : ""}
-    <div class="q-actions"><button class="btn ghost small" data-open-pirep="${r.id}">Details</button>
+      <div class="staff-actions" style="margin-top:6px"><input placeholder="Reason (shown on the PIREP)" aria-label="Penalty waiver reason" data-wnote="${r.id}" style="border:1px solid var(--line);border-radius:3px;padding:6px 9px"><button class="btn small" data-waive-go="${r.id}">Waive selected</button></div></details>` : ""}
+    </div><div class="q-actions staff-actions"><button class="btn ghost small" data-open-pirep="${r.id}">Details</button>
       <input placeholder="${r.manual ? "Required: reason for your decision (5+ characters)" : "Note to the pilot (optional)"}" data-note="${r.id}" aria-label="Review note">
       ${r.manual && r.review_status === "Pending" ? `<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" data-complete="${r.id}"> Deliver the booked cargo and move the aircraft and pilot to ${esc(r.arr)}</label>` : ""}
       ${(r.manual ? r.review_status === "Pending" : r.review_status !== "Accepted") ? `<button class="btn small" data-review="${r.id}" data-act="accept">Accept</button>` : ""}
@@ -683,11 +683,12 @@ function staffReviews() {
   const ab = S.staff.aborts || [];   // ACARS 1.1.7: flights pilots aborted in the last 14 days
   if (ab.length) $("#staffBody").insertAdjacentHTML("beforeend", `<h3 style="margin:24px 0 6px">Aborted flights · last 14 days</h3>
     <p class="muted" style="font-size:13px;margin:0 0 8px">Nothing was filed for these. Many aborts on one flight or by one pilot can point to a sim, ACARS or planning problem worth a word.</p>
+    <div class="table-wrap staff-table-scroll" role="region" tabindex="0" aria-label="Aborted flights">
     <table class="staff-table"><thead><tr><th>When</th><th>Pilot</th><th>Flight</th><th>Route</th><th>Got to</th><th>Reason</th></tr></thead><tbody>${ab.map(a => `<tr>
       <td class="mono">${new Date(a.at * 1000).toISOString().substr(5, 11).replace("T", " ")}Z</td><td>${esc(a.pilot || a.pilot_id || "")}</td>
       <td>${esc(a.flight || "")} <span class="muted">${esc(a.aircraft || "")}</span></td><td>${esc(a.dep || "")}–${esc(a.arr || "")}</td>
       <td>${esc((a.phase || "before start").replace(/_/g, " ").toLowerCase())}${a.flown_nm ? ` · ${fmt(a.flown_nm)} nm` : ""}${a.auto_started ? ` <span class="tag grey">auto-started</span>` : ""}</td>
-      <td>${esc(a.reason || "—")} <span class="muted">(${esc(a.source || "")})</span></td></tr>`).join("")}</tbody></table>`);
+      <td>${esc(a.reason || "—")} <span class="muted">(${esc(a.source || "")})</span></td></tr>`).join("")}</tbody></table></div>`);
   document.querySelectorAll("[data-review]").forEach(b => b.onclick = async () => {
     try { await api("/api/staff/reviews/" + b.dataset.review, { method: "POST", body: { action: b.dataset.act, note: document.querySelector(`[data-note="${b.dataset.review}"]`).value, complete_flight: !!document.querySelector(`[data-complete="${b.dataset.review}"]`)?.checked, keep_cargo: document.querySelector(`[data-keep="${b.dataset.review}"]`)?.checked ?? true } });
     toast(b.dataset.act === "accept" ? "PIREP accepted." : "PIREP rejected."); loadStaff(); } catch(e) { toast(e.message); }
@@ -1164,8 +1165,8 @@ function staffSite() {
         </fieldset>
       </form>
     </section>
-    <div class="two-col" style="align-items:start">
-    <section class="panel" style="padding:4px 20px 12px"><h2 style="padding:14px 0 0">Airline rules</h2>
+    <div class="staff-panel-grid">
+    <section class="panel staff-panel"><h2 style="padding:0">Airline rules</h2>
       <p class="muted" style="font-size:13px;margin:4px 0">Changes to these switches save automatically. ${S.me?.staff ? '<a href="#staff/features">Operational feature controls</a>' : ""}</p>
       <label class="switch-row"><input type="checkbox" data-rule="enforce_airframes" ${r.enforce_airframes ? "checked" : ""}><span><b>Airframes must be at the departure airport</b><br><span class="muted" style="font-size:13px">Pilots fly the aircraft that's physically there, or ferry one in first. Off: any available airframe of the type can be used, and it moves to wherever it lands.</span></span></label>
       <label class="switch-row"><input type="checkbox" data-rule="reuse_pilot_ids" ${r.reuse_pilot_ids ? "checked" : ""}><span><b>Reuse pilot IDs <span class="tag amber">Testing</span></b><br><span class="muted" style="font-size:13px">While this is on, a removed pilot's ID is given to the next pilot, so you can test joining over and over. <b>Turn it off before PAC goes live</b>, or a new pilot could inherit an old pilot's ID.</span></span></label>
@@ -1230,7 +1231,7 @@ function staffSite() {
       <p class="muted" style="font-size:13px;margin:4px 0 8px">PAC Load Control sends the loadsheet to the aircraft as <b>PACLD</b>. Paste PAC's Hoppie logon code here. It's kept on the server only and is never shown again.</p>
       <div id="hoppieBox"><span class="muted" style="font-size:13px">Loading…</span></div>
     </section>
-    <form class="panel" id="siteForm" style="padding:4px 20px 18px;display:flex;flex-direction:column;gap:12px"><h2 style="padding:14px 0 0;margin:0">Home page text</h2>
+    <form class="panel staff-panel staff-form" id="siteForm"><h2 style="padding:0;margin:0">Home page text</h2>
       ${[["tagline", "Headline", 1], ["intro", "Introduction", 3], ["story", "PAC story", 7], ["recruiting", "Recruiting message", 3]].map(([k, l, rows]) =>
         `<div class="field"><label for="site_${k}">${l}</label><textarea id="site_${k}" name="${k}" rows="${rows}" style="width:100%;border:1px solid var(--line);border-radius:3px;padding:8px 10px;font-family:var(--font);font-size:14px">${esc(st[k])}</textarea></div>`).join("")}
       <h2 style="padding:14px 0 0;margin:0">Letters and links</h2>
@@ -1240,7 +1241,7 @@ function staffSite() {
         `<div class="field"><label for="site_${k}">${l}</label><input id="site_${k}" name="${k}" placeholder="${ph}" value="${esc(st?.[k] || "")}" style="width:100%;border:1px solid var(--line);border-radius:3px;padding:8px 10px;font:inherit;background:var(--white);color:var(--ink)"></div>`).join("")}
       <h2 style="padding:14px 0 0;margin:0">Alliances</h2>
       <label class="field" style="display:flex;flex-direction:row;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="site_interline_badge" name="interline_badge" ${st?.interline_badge ? "checked" : ""}> <span>Show the “Founding Member of Interline Freight Partners” badge in the site footer</span></label>
-      <div class="row"><button class="btn" type="submit">Save home page and letters</button>
+      <div class="staff-actions"><button class="btn" type="submit">Save home page and letters</button>
         <button class="btn ghost small" type="button" id="previewAccept">Preview the welcome letter</button></div></form></div>`;
   loadMailBox();
   renderSiBox();

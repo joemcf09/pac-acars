@@ -143,6 +143,14 @@ def same_origin_browser_request(app):
     return same_origin(app)
 
 
+def ensure_website_csrf_scope():
+    """Restore the missing scope of a validated, same-origin website session."""
+    scope = session.get("hoppie_csrf_scope")
+    if not scope:
+        scope = session["hoppie_csrf_scope"] = secrets.token_urlsafe(18)
+    return scope
+
+
 def public_pilot(r):
     import staff_capabilities
 

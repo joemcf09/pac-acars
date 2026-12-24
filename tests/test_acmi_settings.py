@@ -97,7 +97,7 @@ payload = dict(enabled=True, previous=False, confirmed=True)
 anonymous = A.app.test_client()
 expect(anonymous.get(URL), 401)
 change(anonymous, False, True, 401, headers=headers)
-for number in range(2, 8):
+for number in range(3, 8):
     client = sign_in(f"PAC{number:04d}")
     expect(client.get(URL), 403)
     change(client, False, True, 403, headers=headers)
@@ -170,7 +170,8 @@ with patch.object(staff_roles, "audit", side_effect=fail_commit):
     change(owner, False, True, 500)
 assert A.load_json(A.SETTINGS_PATH, None) == baseline and not audit()
 
-admin = sign_in("PAC0008")
+admin = sign_in("PAC0002")
+assert not expect(admin.get("/api/auth/me"))["pilot"]["staff_ceo"]
 assert change(admin, False, True) == {"enabled": True}
 assert A.load_json(A.SETTINGS_PATH, None) == dict(baseline, acmi_enabled=True)
 assert read(owner)["enabled"] is True
@@ -192,8 +193,10 @@ with A.app.test_client() as c:
 subprocess.run([sys.executable, "-c", probe, PASSWORD, "true"], cwd=ROOT, check=True)
 
 admin_token = read(admin)["csrf_token"]
-with closing(A.db()) as con, con:
-    con.execute("UPDATE pilots SET staff=0 WHERE id='PAC0008'")
+revision = expect(owner.get("/api/staff/roles/access/PAC0002"))["authority_revision"]
+expect(owner.post("/api/staff/roles/authority", headers=role_csrf,
+                  json=dict(pilot_id="PAC0002", staff=False, confirmed=True, revision=revision,
+                            reason="Synthetic authority withdrawal")))
 change(admin, True, False, 403, headers={HEADER: admin_token})
 assert read(owner)["enabled"] is True
 assert change(owner, True, False) == {"enabled": False}
@@ -209,7 +212,10 @@ events = audit()
 assert len(events) == 2
 assert [(e["actor_pilot_id"], e["before_state"], e["after_state"]) for e in events] == [
     ("PAC0001", {"acmi_enabled": True}, {"acmi_enabled": False}),
-    ("PAC0008", {"acmi_enabled": False}, {"acmi_enabled": True}),
+    ("PAC0002", {"acmi_enabled": False}, {"acmi_enabled": True}),
 ]
+feature_history = expect(owner.get("/api/staff/features"))["history"]
+assert [(e["actor"], e["before"]["effective"], e["after"]["effective"]) for e in feature_history] == [
+    ("PAC0001", True, False), ("PAC0002", False, True)]
 assert now <= events[1]["timestamp"] <= events[0]["timestamp"] <= time.time()
 print("ok  ACMI administration authority, CSRF, confirmation, persistence, audit and booking isolation")

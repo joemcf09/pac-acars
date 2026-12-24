@@ -117,6 +117,28 @@ try:
         expect(page.locator("#staffBody")).to_contain_text("Shop closed")
         page.goto("/#staff")
         expect(page.get_by_role("heading", name="Shop Management")).to_be_visible()
+        open_staff_page(page, "site")
+        site_form = page.locator("#siteForm")
+        expect(site_form).to_be_visible()
+        site_form.locator("#site_tagline").fill("Unsaved synthetic headline")
+        pending = []
+        page.on("request", lambda request: pending.append(request.url) if "/api/" in request.url else None)
+        page.wait_for_load_state("networkidle")
+        pending.clear()
+        toggle = page.get_by_role("button", name="Staff navigation")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator("#staffNav")).to_be_hidden()
+        toggle.click()
+        expect(page.locator("#staffNav")).to_be_visible()
+        page.set_viewport_size({"width": 1920, "height": 1080})
+        expect(page.locator("#staffNav")).to_be_hidden()
+        toggle.click()
+        expect(page.locator("#staffNav")).to_be_visible()
+        expect(site_form.locator("#site_tagline")).to_have_value("Unsaved synthetic headline")
+        assert not pending, pending
+        no_overflow(page)
         assert not errors, errors
         desk.close()
 

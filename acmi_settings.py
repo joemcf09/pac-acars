@@ -1,6 +1,5 @@
 """Site Administrator control of the file-backed ACMI administration flag."""
 from contextlib import closing
-import secrets
 import sqlite3
 
 from flask import Blueprint, jsonify, request, session
@@ -25,7 +24,7 @@ def register(app, db, load_stored_settings, save_settings):
 
     def authorized_actor(con):
         pilot = auth.session_pilot(con)
-        if pilot and staff_roles.can_administer(con, pilot["id"]):
+        if pilot and pilot["staff"]:
             return pilot["id"]
 
     def denied():
@@ -48,8 +47,7 @@ def register(app, db, load_stored_settings, save_settings):
             con.execute("BEGIN")
             if not auth.same_origin_browser_request(app) or not authorized_actor(con):
                 return denied()
-            if not session.get("hoppie_csrf_scope"):
-                session["hoppie_csrf_scope"] = secrets.token_urlsafe(18)
+            auth.ensure_website_csrf_scope()
             return jsonify(enabled=acmi.enabled(stored_settings()), csrf_token=signer().dumps(token_scope()))
 
     @bp.post("")
