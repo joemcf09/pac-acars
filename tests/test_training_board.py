@@ -88,6 +88,12 @@ def exercise(app, url):
                 !window.trainingBoardPreviousResults.isConnected""")
             expect(search).to_have_value(query)
 
+        def open_training(button):
+            with page.expect_response(lambda response: response.url.endswith("/api/training/options"),
+                                      timeout=60000) as options:
+                button.click()
+            assert options.value.ok, options.value.text()
+
         expect(start).to_be_visible()
         start.get_by_role("button", name="Go to Training").click()
         expect(tab("Training")).to_have_attribute("aria-selected", "true")
@@ -97,7 +103,7 @@ def exercise(app, url):
         expect(page.locator("#boardPagination")).to_be_hidden()
         other_flight = board.locator(".rating").filter(has_text="Board fixture proficiency sector")
         expect(other_flight).to_contain_text("24,000 lb training ballast")
-        board.get_by_role("button", name="Start line checkride").click()
+        open_training(board.get_by_role("button", name="Start line checkride"))
         modal = page.get_by_role("dialog", name="Start checkride")
         expect(modal.get_by_role("combobox", name="Checkride", exact=True)).to_have_value("PAC001")
         expect(modal).to_contain_text("temporary training aircraft")
@@ -139,11 +145,11 @@ def exercise(app, url):
         expect(board.get_by_text("Completed qualifications and optional retakes")).to_be_visible()
         checkride = board.locator(f'[data-training-course="{type_course}"]')
         expect(checkride).to_be_visible()
-        checkride.click()
+        open_training(checkride)
         expect(modal.get_by_role("combobox", name="Checkride", exact=True)).to_have_value(type_course)
         modal.get_by_role("button", name="Close", exact=True).click()
         board.get_by_role("button", name="View Career qualifications").click()
-        page.locator(f'#view-career [data-training-course="{type_course}"]').click()
+        open_training(page.locator(f'#view-career [data-training-course="{type_course}"]'))
         expect(modal.get_by_role("combobox", name="Checkride", exact=True)).to_have_value(type_course)
         modal.get_by_role("button", name="Close", exact=True).click()
 
@@ -165,7 +171,7 @@ def exercise(app, url):
         completed.locator("summary").click()
         expect(completed.get_by_role("button", name="Retake line checkride (optional)")).to_be_visible()
         assert board.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-        completed.get_by_role("button", name="Retake line checkride (optional)").click()
+        open_training(completed.get_by_role("button", name="Retake line checkride (optional)"))
         expect(modal.get_by_label("Training option")).to_have_value("dedicated")
         assert modal.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         modal.get_by_role("button", name="Review checkride").click()
