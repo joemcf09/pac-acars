@@ -18,6 +18,9 @@ def _rules(value):
 # These handlers only inspect operational state. See the inventory test before
 # adding a route; HTTP GET alone is not evidence that a handler is safe.
 SAFE_READ = _rules("""
+/api/staff/cargo-campaign-art/<key> /api/staff/cargo-campaign-art/<key>/<version>
+/api/staff/relief-art/<key> /api/staff/relief-art/<key>/<version>
+/api/staff/programme-art/<key> /api/staff/programme-art/<key>/<version>
 /api/staff/academy
 /api/staff/acmi /api/staff/acmi/contracts/<key>
 /api/staff/accounts /api/staff/activity /api/staff/airframes
@@ -164,6 +167,9 @@ def sanitize_response(response):
 # Frozen inventory of all Staff write routes. Keep it in sync with the actual
 # route map; the regression test fails when a new route is unclassified.
 MUTATIONS = frozenset({
+    ('POST', '/api/staff/cargo-campaign-art/<key>'),
+    ('POST', '/api/staff/relief-art/<key>'),
+    ('POST', '/api/staff/programme-art/<key>'),
     ('POST', '/api/staff/features'),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),

@@ -2723,3 +2723,16 @@ main:has(#view-staff:not([hidden])) { max-width: 1780px; }
 }
 
 .staff-return-link { display: inline-block; margin-bottom: 10px; }
+.airframe-lifecycle { color: var(--muted); margin-block-end: 4px; }
+.airframe-lifecycle small { display: block; }
+
+.achievement-art-dialog { width: min(640px, calc(100% - 24px)); max-height: 90dvh; overflow: auto;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); padding: 20px; }
+.achievement-art-dialog .row { flex-wrap: wrap; gap: 12px; margin-block: 10px; }
+.achievement-art-previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 10px; }
+.achievement-art-previews figure { display: grid; justify-items: center; gap: 5px; margin: 0; padding: 10px;
+  border: 1px solid var(--line); border-radius: 5px; }
+.achievement-art-previews img { width: 100%; height: 116px; object-fit: contain; }
+.earned-artwork { width: min(100%, 40px); height: min(100%, 40px); object-fit: contain; }
+.cargo-card-top > svg { width: 72px; flex: none; }
+.relief-artwork { display: block; margin: 8px 0; object-fit: contain; }

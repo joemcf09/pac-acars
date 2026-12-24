@@ -234,7 +234,7 @@ function staffObserverControls() {
     el.title = "Removing an aircraft name requires Site Administrator authority.";
   });
   if (staffObserverCanEdit(S.staffTab)) return;
-  const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-programme-inspect], [data-programme-close]";
+  const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-artwork-inspect], [data-artwork-close], [data-programme-inspect], [data-programme-close]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
     const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
       el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort]");
@@ -864,7 +864,19 @@ async function staffAirframes(host = $("#staffBody")) {
     ["hours", "Hours", true], ["cycles", "Cycles", true], ["check_due_in", "A-check in", true],
     ["heavy_due_in", "C-check in", true], ["last_flight", "Last flight"], ["fuel_onboard_lbs", "Fuel inventory", true]
   ];
+  if (!host.isConnected) return;
   const typeLabel = a => S.fleet[a.type]?.icao || a.type;
+  const retiredType = a => !!S.fleet[a.type]?.retired;
+  const committed = a => a.status === "Booked" || a.reservation || a.liveOperation ||
+    a.commercially_committed || a.commercial_assignment || a.aog?.mission_id;
+  const retirement = a => a.status === "Retired" ? "Airframe retired"
+    : retiredType(a) ? "Type retired" : !S.fleet[a.type] ? "Unknown aircraft type" : "";
+  const displayStatus = a => retirement(a) || a.status || "Unknown";
+  const lifecycleNote = a => retirement(a) ? `<div class="airframe-lifecycle">
+    <b>${retirement(a)}</b>${a.status === "Retired" && retiredType(a) ? " · Type retired" : ""}
+    ${committed(a) ? '<small>Existing commitment</small>' : ""}
+    ${a.status !== "Retired" && a.status ? '<small>Recorded airframe status</small>' : ""}
+  </div>` : "";
   const registrations = new Intl.Collator("en", { numeric: true });
   const alphabetical = new Intl.Collator("en", { sensitivity: "base" });
   const fuelInventory = a => {
@@ -886,6 +898,7 @@ async function staffAirframes(host = $("#staffBody")) {
     <div class="row airframe-filters">
       <input type="search" aria-label="Search aircraft" placeholder="Search aircraft..." value="${esc(S.afSearch)}">
       <label><input type="checkbox" ${S.afShowRetired ? "checked" : ""}> Show retired aircraft</label>
+      <span class="muted">Includes retired types and individual airframes. Existing commitments stay visible.</span>
     </div>
     <p class="muted airframe-count" role="status"></p>
     <div class="table-wrap airframe-table-wrap" role="region" aria-label="Airframes" tabindex="0">
@@ -895,7 +908,7 @@ async function staffAirframes(host = $("#staffBody")) {
     ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
-      <td>${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
+      <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
       <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${esch(Math.max(0, a.check_due_in))} h</td>
       <td>${(a.heavy_due_in ?? 1) <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
       <td style="white-space:nowrap">${a.status === "Booked" ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button> <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> <button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}</td></tr>`).join("")}
@@ -913,13 +926,13 @@ async function staffAirframes(host = $("#staffBody")) {
     const { key, dir } = S.afSort;
     const numeric = columns.find(([column]) => column === key)[2];
     const sortValue = a => {
-      const value = String((key === "type" ? typeLabel(a) : a[key]) ?? "").trim();
+      const value = String((key === "type" ? typeLabel(a) : key === "status" && a.status ? displayStatus(a) : a[key]) ?? "").trim();
       if (!value) return null;
       return numeric ? (Number.isFinite(Number(value)) ? Number(value) : null) : value;
     };
     const compareRegistration = (a, b) => registrations.compare(a.reg, b.reg) || a.reg.localeCompare(b.reg);
-    const visible = frames.filter(a => (showRetired.checked || a.status !== "Retired") &&
-      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location]
+    const visible = frames.filter(a => (showRetired.checked || committed(a) || (a.status !== "Retired" && !retiredType(a))) &&
+      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, displayStatus(a)]
         .some(value => String(value ?? "").toLowerCase().includes(query))))
       .map(a => ({ a, value: sortValue(a) }))
       .sort((left, right) => {

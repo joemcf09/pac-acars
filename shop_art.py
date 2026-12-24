@@ -27,6 +27,10 @@ def migrate(con):
     con.execute("""CREATE TABLE IF NOT EXISTS shop_asset(
         id TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL,
         created REAL NOT NULL, hashes TEXT NOT NULL)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS achievement_artwork(
+        kind TEXT NOT NULL, subject TEXT NOT NULL, asset TEXT NOT NULL REFERENCES shop_asset(id),
+        PRIMARY KEY(kind,subject))""")
+    con.execute("CREATE INDEX IF NOT EXISTS achievement_artwork_asset ON achievement_artwork(asset)")
     for slot in SLOTS:
         con.execute(f"CREATE INDEX IF NOT EXISTS shop_asset_ref_{slot} ON shop_revision(json_extract(terms,'$.{slot}'))")
 
@@ -146,8 +150,9 @@ def referenced(con, asset, latest=False):
 def collect(con, root, now):
     """Caller holds the writer lock. Protect every revision, including historical drafts."""
     count = 0
+    achievements = {row[0] for row in con.execute("SELECT DISTINCT asset FROM achievement_artwork")}
     for (asset,) in con.execute("SELECT id FROM shop_asset WHERE created<?", (now - 86400,)).fetchall():
-        if not valid_id(asset) or referenced(con, asset):
+        if not valid_id(asset) or asset in achievements or referenced(con, asset):
             continue
         for variant in VARIANTS:
             (root / filename(asset, variant)).unlink(missing_ok=True)
@@ -156,7 +161,7 @@ def collect(con, root, now):
     # A crash between an atomic file install and its metadata commit may leave files.
     for path in root.iterdir() if root.exists() else ():
         match = ASSET_FILE.fullmatch(path.name)
-        if (match and path.stat().st_mtime < now - 86400
+        if (match and match[1] not in achievements and path.stat().st_mtime < now - 86400
                 and not con.execute("SELECT 1 FROM shop_asset WHERE id=?", (match[1],)).fetchone()
                 and not referenced(con, match[1])):
             path.unlink()

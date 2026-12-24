@@ -702,11 +702,14 @@ async function staffRelief(host = $("#staffBody")) {
           <button class="btn ghost small" type="button" data-act="later">Remind me in 24 hours</button><button class="btn ghost small" type="button" data-act="dismiss">Dismiss</button></div>
         <p class="muted" style="font-size:13px">Dismissed drafts never come back for the same event.</p></form>`
       : x.status === "posted" ? `<button class="btn ghost small" type="button" data-close="${esc(x.id)}">Close this mission now</button>` : ""}
+      <div class="row">${artworkButton("relief", x.id, "Relief mission artwork")}</div>
     </div></details>`;
   };
   body.innerHTML = `<p class="muted" style="max-width:90ch">Drafts come from real <a href="https://www.gdacs.org/" target="_blank" rel="noopener">GDACS</a> alerts at Orange or Red level for earthquakes, tropical cyclones, floods and volcanoes from the last two weeks. Nothing is posted until you review it. Events that ended more than three days ago are skipped, and events in PAC's conflict zones are held. Last checked: ${esc(when(d.fetched))}.</p>
+    <div class="row">${artworkButton("relief", "badge:relief_10", "Relief pilot badge artwork")}</div>
     ${d.error ? `<div class="notice err">Couldn't reach GDACS on the last check (${esc(d.error)}). It tries again within the hour.</div>` : ""}
     ${d.drafts.length ? d.drafts.map(draftHTML).join("") : `<p>No drafts. When a serious disaster is reported, a draft appears here for you to review.</p>`}`;
+  bindArtworkEditor(body);
   const send = async (id, act, payload) => {
     try { await api(`/api/staff/relief/${encodeURIComponent(id)}/${act}`, { method: "POST", body: payload || {} }); return true; } catch (e) { toast(e.message); return false; }
   };

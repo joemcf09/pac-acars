@@ -11,14 +11,18 @@ async function staffProgrammes() {
     let filterKind='', filterState='', query='';
     host.innerHTML=`<section class="panel programme-management"><h2>Tours &amp; Rotations</h2><p>Manage published programmes and drafts. Published definitions appear to pilots immediately.</p>
       ${canEdit ? '<div class="row"><button class="btn" data-new="tour">Create tour</button><button class="btn" data-new="rotation">Create rotation</button></div>' : ""}
+      <div class="row programme-achievement-art">${artworkButton("tour", "badge:rotation", "Rotation badge artwork")}
+        ${artworkButton("tour", "badge:rotations_5", "Line pilot badge artwork")}</div>
       <div class="row programme-filters"><label>Kind <select data-kind><option value="">All</option><option>tour</option><option>rotation</option></select></label>
       <label>Status <select data-state><option value="">All</option><option>draft</option><option>published</option><option>retired</option></select></label>
       <label>Search <input type="search" data-query></label></div><div data-list></div><dialog data-editor class="programme-editor"></dialog></section>`;
+    bindArtworkEditor(host);
     const list=host.querySelector('[data-list]'), dialog=host.querySelector('dialog');
     function draw(){
       const rows=data.programmes.filter(p=>(!filterKind||p.kind===filterKind)&&(!filterState||p.state===filterState)&&
         (`${p.id} ${p.name} ${p.legs.join(' ')} ${Array.from({length:p.legs.length-1},(_,i)=>`PAC${p.series+i+1}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())));
-      list.innerHTML=rows.length?`<div class="table-wrap programme-table-wrap"><table><thead><tr><th>ID</th><th>Programme</th><th>Route</th><th>Series</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.name)}<small>${esc(p.kind)} · rev ${p.revision}</small></td><td>${p.legs.map(esc).join(' → ')}</td><td>PAC${p.series+1}</td><td>${esc(p.state)}</td><td><button class="btn ghost small" data-programme-inspect="${esc(p.id)}">${canEdit ? "Edit / preview" : "Inspect"}</button> ${canEdit ? `<button class="btn ghost small" data-duplicate="${esc(p.id)}">Duplicate</button>` : ""}</td></tr>`).join('')}</tbody></table></div>`:'<p>No matching programmes.</p>';
+      list.innerHTML=rows.length?`<div class="table-wrap programme-table-wrap"><table><thead><tr><th>ID</th><th>Programme</th><th>Route</th><th>Series</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.name)}<small>${esc(p.kind)} · rev ${p.revision}</small></td><td>${p.legs.map(esc).join(' → ')}</td><td>PAC${p.series+1}</td><td>${esc(p.state)}</td><td><button class="btn ghost small" data-programme-inspect="${esc(p.id)}">${canEdit ? "Edit / preview" : "Inspect"}</button>
+        ${p.kind === "tour" ? artworkButton("tour", p.id, "Tour badge artwork") : ""} ${canEdit ? `<button class="btn ghost small" data-duplicate="${esc(p.id)}">Duplicate</button>` : ""}</td></tr>`).join('')}</tbody></table></div>`:'<p>No matching programmes.</p>';
       list.querySelectorAll('[data-programme-inspect]').forEach(button => button.onclick = () => {
         const row = rows.find(p => p.id === button.dataset.programmeInspect);
         if (canEdit) editor(row);

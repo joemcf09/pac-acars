@@ -173,11 +173,17 @@ POST hoppie/review
 GET cargo-campaigns
 POST cargo-campaigns
 POST cargo-campaigns/<int:cid>
+GET cargo-campaign-art/<key>
+GET cargo-campaign-art/<key>/<version>
+POST cargo-campaign-art/<key>
 """),
     capability("cargo.relief.manage", "Relief drafts", "Cargo", "Manage",
                "Review relief drafts and take the actions allowed by the relief workflow.", "operations", """
 GET relief
 POST relief/<path:did>/<action>
+GET relief-art/<key>
+GET relief-art/<key>/<version>
+POST relief-art/<key>
 """),
     capability("cargo.featured.manage", "Featured shipments", "Cargo", "Manage",
                "Read, publish and manage featured shipments.", "commercial", """

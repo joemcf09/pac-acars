@@ -2517,11 +2517,28 @@ def _emit_bot(events):
 
 
 # ---------------------------------------------------------------- awards and leaderboards
-def badges(pilot_id):
+def badge_artwork(definitions):
+    artwork = {}
+    from achievement_art import SHARED_BADGES, overrides, public_url
+    tours_with_badges = [badge[5:] for badge, _, _ in definitions if badge.startswith("tour_")]
+    with C["db"]() as con:
+        tour_art = overrides(con, "tour", [*tours_with_badges, "badge:rotation", "badge:rotations_5"])
+        relief_art = overrides(con, "relief", ["badge:relief_10"])
+    for key, asset in tour_art.items():
+        badge = key.removeprefix("badge:") if key in SHARED_BADGES else "tour_" + key
+        artwork[badge] = public_url("tour", key, asset)
+    if "badge:relief_10" in relief_art:
+        artwork["relief_10"] = public_url("relief", "badge:relief_10", relief_art["badge:relief_10"])
+    return artwork
+
+
+def badges(pilot_id, *, include_art=False):
     with C["db"]() as con:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted' ORDER BY filed_at", (pilot_id,))]
         p = pilot_record(pilot_id, con)
+    definitions = programme_snapshot().badges
+    artwork = badge_artwork(definitions) if include_art else {}
     ok = [r for r in rows if r["status"] != "Failed"]
     hours = sum(r["block_min"] or 0 for r in rows) / 60
     types = {r["aircraft"] for r in ok}
@@ -2558,8 +2575,9 @@ def badges(pilot_id):
             continue
         pr = tours[t["id"]]
         have[f"tour_{t['id']}"] = (pr["completed"], pr["total"])
-    return [{"id": b, "name": n, "description": d, "value": have[b][0], "target": have[b][1], "earned": have[b][0] >= have[b][1]}
-            for b, n, d in programme_snapshot().badges]
+    return [{"id": b, "name": n, "description": d, "value": have[b][0], "target": have[b][1], "earned": have[b][0] >= have[b][1],
+             **({"artwork": artwork[b]} if b in artwork and have[b][0] >= have[b][1] else {})}
+            for b, n, d in definitions]
 
 
 # ---------------------------------------------------------------- type ratings and type checkrides
@@ -3339,7 +3357,7 @@ def va_career():
     pid = current_pilot_id()
     evs = sorted(load_events(), key=lambda e: e["start"])
     d = today().isoformat()
-    return jsonify({"career": career(pid), "badges": badges(pid), "leaderboards": leaderboards(),
+    return jsonify({"career": career(pid), "badges": badges(pid, include_art=True), "leaderboards": leaderboards(),
                     "events": [dict(e, state="active" if e["start"] <= d <= e["end"] else "upcoming" if e["start"] > d else "past") for e in evs],
                     "featured": featured_routes(), "tours": programme_snapshot().tours, "tour_progress": tour_progress(pid),
                     "rotations": programme_snapshot().rotations, "rotation_progress": rotation_progress(pid),
@@ -4298,6 +4316,8 @@ def staff_airframe_save():
         if old and (old["status"] == "Booked" or airframe_has_booking(con, reg)):
             return jsonify({"error": f"{reg} is booked on a flight. Finish or cancel that flight first."}), 409
         if old:
+            if old["status"] == "Retired" and b.get("status") == "Retired":
+                status = "Retired"
             reset = b.get("reset_check")
             con.execute("UPDATE airframes SET type=?, location=?, status=?, note=?, updated=?, hours_since_check=CASE WHEN ? THEN 0 ELSE hours_since_check END WHERE reg=?",
                         (typ, loc, status, None if status == "Available" else old["note"], time.time(), 1 if reset else 0, reg))

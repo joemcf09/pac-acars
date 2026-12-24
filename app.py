@@ -530,6 +530,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         rotation_planner.migrate(con)
         import cargo_programs
         cargo_programs.migrate(con)
+        import relief
+        relief.migrate(con)
         import staff_flight_ops
         staff_flight_ops.migrate(con)
         import ops_exception_desk
@@ -2191,7 +2193,7 @@ def pilot_page(pid):
         "stats": profile_stats(pid, recent_n=10),
         "map": {"routes": st["routes"], "airports": st["airports"]},
         "collection": {k: st["collection"][k] for k in ("airports", "countries", "continents")},
-        "awards": [b for b in va.badges(pid) if b.get("earned")],
+        "awards": [b for b in va.badges(pid, include_art=True) if b.get("earned")],
         "status": row["status"] or "Active", "staff": bool(row["staff"]), "country": row["country"] or "",
         "location": row["location"] or va.pilot_location(pid), "joined": row["joined"],
         "you": pid == va.current_pilot_id(),
@@ -7524,6 +7526,8 @@ schedule_admin.register(app, db, {
     "divisions": {division["name"] for division in DIVISIONS},
 })
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)
+import achievement_art
+achievement_art.register(app, db, DATA / shop_art.DIRECTORY)
 import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
 app.register_blueprint(liveries.bp)
