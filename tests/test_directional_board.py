@@ -122,7 +122,10 @@ if __name__ == "__main__":
         shutil.copy(ROOT / "data" / "runways.json", data)
         import app
         import cargo_demand
+        import relief
 
+        # The scheduled demand scenario uses local fixtures.
+        relief.fetch_gdacs = lambda *_: []
         day = ["2026-12-09"]
         server = make_server("127.0.0.1", 0, app.app, threaded=True, request_handler=QuietRequests)
         thread = Thread(target=server.serve_forever, daemon=True)
