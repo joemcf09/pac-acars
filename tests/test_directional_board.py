@@ -33,8 +33,8 @@ def exercise(app, url, day):
         page.set_default_timeout(12000)
         with page.expect_response(lambda response: response.url.endswith("/api/bootstrap"), timeout=60000) as startup:
             page.goto("/#staff")
-            page.locator("#consentOk").click()
         assert startup.value.ok, startup.value.text()
+        page.locator("#consentOk").click()
         page.get_by_role("tab", name="Settings", exact=True).click()
         toggle = page.get_by_role("checkbox", name="Directional cargo demand", exact=False)
         expect(toggle).not_to_be_checked()
