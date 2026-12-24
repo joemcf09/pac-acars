@@ -104,6 +104,10 @@ async function openAirframe(reg, page = 1) {
         <img src="${esc(displayPhoto(ac.thumb || ac.photo))}" alt="" style="width:100%;border-radius:6px;aspect-ratio:16/9;object-fit:cover">
         <div class="la-facts">
           <div><span>Now at</span><b>${esc(a.location)}</b><small>${esc(a.status)}</small></div>
+          ${a.commercially_committed ? `<div><span>Commercial assignment</span>
+            <b>${esc(a.commercial_assignment?.name || "Commercially committed")}</b>
+            <small>${a.commercial_assignment ? "Dedicated Aircraft · Base " + esc(a.commercial_assignment.base) + " · " : ""}Ordinary fleet restricted</small>
+          </div>` : ""}
           <div><span>Hours / cycles</span><b>${esch(a.hours || 0)} / ${a.cycles || 0}</b></div>
           <div><span>A-check due in</span><b>${esch(Math.max(0, a.check_due_in))} h</b></div>
           <div><span>C-check due in</span><b>${a.heavy_due_in == null ? "–" : esch(Math.max(0, a.heavy_due_in)) + " h"}</b></div>

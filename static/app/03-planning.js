@@ -35,7 +35,7 @@ function applyPlanningDraft(m, draft, restoreBoard = false) {
   if (restoreBoard && draft.board !== "training" && document.querySelector(`[data-board="${CSS.escape(draft.board || "")}"]`)) S.board = draft.board;
   if (!m.charter && draft.aircraft && S.fleet[draft.aircraft] && fleetOrder(m).includes(draft.aircraft)) S.aircraft = draft.aircraft;
   S.airframe = null;
-  const frame = (S.airframes || []).find(a => a.reg === draft.airframe && tailTypes(S.aircraft).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
+  const frame = (S.airframes || []).find(a => a.reg === draft.airframe && !a.commercially_committed && tailTypes(S.aircraft).includes(a.type) && !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao);
   if (frame) S.airframe = frame.reg;
   else if (!draft.airframe) S.airframe = defaultAirframe(m, S.aircraft);
   S.cargoTransferIds[m.id] = Array.isArray(draft.transferIds) ? draft.transferIds.filter(x => typeof x === "string").slice(0, 50) : [];
@@ -86,7 +86,7 @@ function dossierAcReady(m) {
     ? !boardQualified(m, ac) : lockedByRank(m, ac) || needsRating(m, ac))) return false;
   if (S.settings.enforce_airframes === false && !m.soc) return true;
   const a = (S.airframes || []).find(x => x.reg === S.airframe);
-  return !!(a && tailTypes(ac).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
+  return !!(a && tailTypes(ac).includes(a.type) && !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao);
 }
 function lsKey(m) {
   const transfers = (S.cargoTransferIds?.[m.id] || []).slice().sort().join(",");
@@ -702,16 +702,18 @@ async function loadDossierEcon(m) {
 function defaultAirframe(m, ac) {
   if(m.training)return m.training.reg||null;
   if (m.contract) return null;
-  if (m.fixed_airframe) return m.fixed_airframe;
-  const here = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type) && a.status === "Available" && a.location === m.origin.icao);
+  if (m.fixed_airframe) return (S.airframes || []).some(a => a.reg === m.fixed_airframe && a.commercially_committed)
+    ? null : m.fixed_airframe;
+  const here = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type) && !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao);
   if (here.length) return here[0].reg;
-  if (S.settings.enforce_airframes === false && !m.soc) return (S.airframes || []).find(a => tailTypes(ac).includes(a.type) && a.status === "Available")?.reg || null;
+  if (S.settings.enforce_airframes === false && !m.soc) return (S.airframes || []).find(a => tailTypes(ac).includes(a.type) && !a.commercially_committed && a.status === "Available")?.reg || null;
   return null;
 }
 function airframePicker(m, ac) {
   if(m.training)return `<p class="notice">${m.training.mode==='dedicated'?'Dedicated training aircraft · no operational tail reserved':'Training aircraft: '+esc(m.training.reg)} · $0 training cost</p>`;
   if (m.fixed_airframe) {
     const a = (S.airframes || []).find(x => x.reg === m.fixed_airframe);
+    if (a?.commercially_committed) return '<p class="notice">This aircraft is commercially committed.</p>';
     return `<div class="af-pick"><label class="sel"><input type="radio" name="af" value="${m.fixed_airframe}" checked><b style="font-family:var(--mono)">${m.fixed_airframe}</b><span>at ${esc(a?.location || m.origin.icao)} · this ferry is for this aircraft</span></label></div>`;
   }
   const list = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type));
@@ -721,12 +723,12 @@ function airframePicker(m, ac) {
   const away = a => a.lat == null ? 99999 : gcnm(a, m.origin);
   const sorted = [...list].sort((a, b) => (b.location === dep) - (a.location === dep) || (b.status === "Available") - (a.status === "Available") || away(a) - away(b));
   const rows = sorted.map(a => {
-    const here = a.location === dep, ok = a.status === "Available" && (here || !strict);
-    const right = a.status !== "Available" ? `<span class="tag ${a.status === "Booked" ? "dark" : "amber"}">${esc(a.status === "Booked" ? "Reserved" : a.status)}</span><span class="journey-reason">${esc(reservationSummary(a))}. ${a.status === "Booked" ? "Reserved for another flight. Choose an available tail or check again later." : "This tail is unavailable. Choose another or contact Dispatch."}</span>`
+    const here = a.location === dep, ok = !a.commercially_committed && a.status === "Available" && (here || !strict);
+    const right = a.commercially_committed ? '<span class="tag amber">Commercially committed</span>' : a.status !== "Available" ? `<span class="tag ${a.status === "Booked" ? "dark" : "amber"}">${esc(a.status === "Booked" ? "Reserved" : a.status)}</span><span class="journey-reason">${esc(reservationSummary(a))}. ${a.status === "Booked" ? "Reserved for another flight. Choose an available tail or check again later." : "This tail is unavailable. Choose another or contact Dispatch."}</span>`
       : here ? `<span class="tag green">At ${dep}</span>` : strict ? `<button type="button" class="btn ghost small" data-ferry="${a.reg}">Fly it to ${dep}</button>${S.settings.shop_enabled === false ? `<span class="journey-reason">Aircraft delivery is unavailable while the PAC shop is closed.</span>` : S.me?.location?.icao === dep ? ` <button type="button" class="btn ghost small" data-repo="${a.reg}" title="Paid aircraft delivery to your PAC location">Have it ferried</button>` : `<span class="journey-reason">Have it ferried: travel to ${esc(dep)} first. Your PAC location is ${esc(S.me?.location?.icao || 'not loaded')}.</span>`}` : `<span class="tag grey">Moves on booking</span>`;
     return `<label class="${ok ? "" : "off"}"><input type="radio" name="af" value="${a.reg}" ${S.airframe === a.reg ? "checked" : ""} ${ok ? "" : "disabled"}><b>${a.reg}</b>${a.name ? `<i class="af-name">“${esc(a.name)}”</i>` : ""}<span>at ${a.location}${!here && a.lat != null ? ` · ${fmt(away(a))} nm away` : ""} · ${esch(a.hours || 0)} h${(a.open_items || []).length ? `<span class="af-mx" title="${esc(a.open_items.map(i => `ATA ${String(i.ata).padStart(2, "0")} ${i.description}`).join("; "))}">${a.open_items.length} deferred ${a.open_items.length === 1 ? "item" : "items"}</span>` : ""}</span>${right}</label>`;
   }).join("");
-  const none = strict && !list.some(a => a.location === dep && a.status === "Available");
+  const none = strict && !list.some(a => !a.commercially_committed && a.location === dep && a.status === "Available");
   return `${heritageNote}<div class="af-pick" role="radiogroup" aria-label="Airframe">${rows}</div>${none ? `<p class="muted" style="font-size:13px;margin:0 0 10px">${m.type_checkride ? `No ${esc(S.fleet[ac].icao)} is available at ${dep}. <button type="button" class="btn ghost small" onclick="show('career/qualifications')">Free checkride travel</button>` : `No ${esc(tailTypes(ac).map(t => S.fleet[t].icao).join(" or "))} is available at ${dep}. Ferry one in, pick another type, or ask staff to reposition one.`}</p>` : ""}`;
 }
 async function ferryAirframe(reg, m) {

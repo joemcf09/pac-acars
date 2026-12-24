@@ -27,7 +27,12 @@ ACMI_CUSTOMERS = "company.acmi.customers.manage"
 ACMI_DISCARD = "company.acmi.drafts.discard"
 ACMI_AWARD = "company.acmi.contracts.award"
 ACMI_TIERS = "company.acmi.tiers.manage"
-ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS)
+ACMI_AIRCRAFT = "company.acmi.aircraft.manage"
+ACMI_PREPARE = "company.acmi.operations.prepare"
+ACMI_APPROVE = "company.acmi.operations.approve"
+ACMI_NUMBERS = "company.acmi.numbers.manage"
+ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS, ACMI_AIRCRAFT,
+                  ACMI_PREPARE, ACMI_APPROVE, ACMI_NUMBERS)
 SCHEDULE_VIEW = "schedules.flights.view"
 
 FINANCE_REPORTS = {
@@ -82,6 +87,19 @@ POST acmi/contracts/<key>/award
                "Record a tier change for an awarded contract under its established terms.", "acmi", """
 POST acmi/contracts/<key>/tier
 """, (ACMI_VIEW,)),
+    capability(ACMI_AIRCRAFT, "Manage ACMI aircraft commitments", "Company", "Manage",
+               "Assign, substitute and release dedicated aircraft on established contracts.", "acmi", """
+POST acmi/contracts/<key>/aircraft
+""", (ACMI_VIEW,)),
+    capability(ACMI_PREPARE, "Prepare ACMI operations", "Company", "Prepare",
+               "Validate and retain staff-only operational proposals.", "acmi",
+               "POST acmi/contracts/<key>/operations", (ACMI_VIEW,)),
+    capability(ACMI_APPROVE, "Approve ACMI operational preparation", "Company", "Approve",
+               "Approve staff-only preparation after revalidating the commercial and operational references.", "acmi",
+               "POST acmi/contracts/<key>/operations/approve", (ACMI_VIEW,)),
+    capability(ACMI_NUMBERS, "Allocate ACMI flight-number blocks", "Operations", "Manage",
+               "Manage exclusive SOC number reservations for awarded contracts.", "acmi",
+               "POST acmi/contracts/<key>/numbers", (ACMI_VIEW, "schedules.policy.manage")),
     capability("company.accounts.view", "Shipper accounts and lanes", "Company", "View",
                "View account standing and lane performance.", "commercial", """
 GET accounts

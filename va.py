@@ -9,6 +9,7 @@ a hosted server later without a rewrite. Today it runs locally for one pilot.
 """
 from __future__ import annotations
 import aircraft_fuel
+import acmi_fleet
 
 import datetime as dt
 import hashlib
@@ -1052,7 +1053,7 @@ def stranded_airframes(con):
         for t in j.get("aircraft") or []:
             leaving.add((j["origin"]["icao"], t))
     out = []
-    for fr in [dict(r) for r in con.execute("SELECT reg, type, location FROM airframes WHERE status='Available' ORDER BY reg")]:
+    for fr in [dict(r) for r in con.execute(f"SELECT reg, type, location FROM airframes WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')} ORDER BY reg")]:
         ac, here = F.get(fr["type"]), fr["location"]
         if not ac or ac.get("retired") or here in departs.get(fr["type"], ()) or (here, fr["type"]) in leaving:
             continue
@@ -1169,12 +1170,12 @@ def refresh_jobs_today(here=None):
                 if j:
                     new.append(j)
             import heavy_check
-            for fr in [dict(r) for r in con.execute(f"SELECT reg, type, location FROM airframes WHERE status=? AND location NOT IN ({','.join('?' * len(heavy_check.MX_BASES))})",
+            for fr in [dict(r) for r in con.execute(f"SELECT reg, type, location FROM airframes WHERE status=? AND location NOT IN ({','.join('?' * len(heavy_check.MX_BASES))}) AND {acmi_fleet.ordinary_sql('airframes.asset_id')}",
                                                     (heavy_check.DUE, *heavy_check.MX_BASES))]:
                 j = heavy_check.ferry_job(fr, C["airport_obj"], C["gc_distance_nm"], C["FLEET"], _next_job_id(con, used), _day_end(), FERRY_BONUS)
                 if j:
                     new.append(j)
-            frames = [dict(r) for r in con.execute("SELECT reg, type, location FROM airframes WHERE status='Available'")]
+            frames = [dict(r) for r in con.execute(f"SELECT reg, type, location FROM airframes WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')}")]
             rng.shuffle(frames)
             frames.sort(key=lambda f: f["location"] in LIVE_HUBS)
             for fr in frames[: JOBS_PER_DAY["ferry"] * 2]:
@@ -1912,7 +1913,7 @@ def _make_urgent(con, rng, now):
     used_regs = {t.get("suggested_airframe") for t in taken}
     used_origins = {t["origin"]["icao"] for t in taken}
     used_types = {t["aircraft"][0] for t in taken}
-    frames = [dict(r) for r in con.execute("SELECT reg, type, location FROM airframes WHERE status='Available'")
+    frames = [dict(r) for r in con.execute(f"SELECT reg, type, location FROM airframes WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')}")
               if r["reg"] not in used_regs and r["location"] not in used_origins]
     frames.sort(key=lambda f: (f["type"] in used_types, rng.random()))
     stations = _stations()
@@ -2089,7 +2090,7 @@ def heal_booked(con, now=None):
     return freed
 
 
-def airframes(con=None, reg=None, *, include_fuel=False):
+def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
     if con is None:
         enforce_overdue()
         try:
@@ -2117,7 +2118,13 @@ def airframes(con=None, reg=None, *, include_fuel=False):
                                   "weight_lbs": k.get("weight_lbs"), "team": k.get("team"), "cause_flight": c["cause_flight"], "opened": c["opened"]}
     except Exception as e:
         print("AOG list:", e)
+    commitments = acmi_fleet.fleet_projection(con, staff=staff)
     for r in rows:
+        commitment = commitments.get(r["asset_id"])
+        if commitment:
+            r["commercially_committed"] = True
+            if staff:
+                r["commercial_assignment"] = commitment
         if not include_fuel:
             for key in aircraft_fuel.COLUMNS:
                 r.pop(key, None)
@@ -2203,6 +2210,11 @@ def check_booking(m, ac, reg, st):
         return None, None  # the partner airline's aircraft, not a PAC airframe
     with C["db"]() as con:
         row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone() if reg else None
+        try:
+            acmi_fleet.require_ordinary_booking(con, dict(mission=m, aircraft=ac, airframe=reg,
+                                                         asset_id=row["asset_id"] if row else None))
+        except ValueError as exc:
+            return str(exc), None
     frame = dict(row) if row else None
     problem = booking_airframe_problem(frame, m, ac, reg, st)
     return (problem, None) if problem else (None, frame)
@@ -2242,8 +2254,9 @@ def claim_airframe(con, reg, aircraft, origin, status="Available"):
     """Claim the prepared tail in the transaction that saves its new booking."""
     if airframe_has_booking(con, reg):
         return False
-    return con.execute("""UPDATE airframes SET status='Booked', updated=?
-                          WHERE reg=? AND type=? AND location=? AND status=?""",
+    return con.execute(f"""UPDATE airframes SET status='Booked', updated=?
+                          WHERE reg=? AND type=? AND location=? AND status=?
+                            AND {acmi_fleet.ordinary_sql('airframes.asset_id')}""",
                        (time.time(), reg, aircraft, origin, status)).rowcount == 1
 
 
@@ -2740,7 +2753,7 @@ def checkride_mission(pilot_id, mission_id, origin=None, aircraft=None, _career=
     import conflict_zones as _cz
     st = C["settings"]()
     with C["db"]() as con:
-        local_types = {r[0] for r in con.execute("SELECT type FROM airframes WHERE location=? AND status='Available'", (here,))}
+        local_types = {r[0] for r in con.execute(f"SELECT type FROM airframes WHERE location=? AND status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')}", (here,))}
     unlocked.sort(key=lambda t: t not in local_types)
     lead = C["FLEET"][unlocked[0]]
     min_rwy = max(C["FLEET"][t].get("min_rwy_ft") or 6000 for t in unlocked)
@@ -2827,7 +2840,7 @@ def checkride_aircraft_stations(pilot_id, entry, _career=None):
     if not entry.get("unlocked") or not entry.get("mission"):
         return []
     with C["db"]() as con:
-        rows = con.execute("SELECT reg, type, location FROM airframes WHERE status='Available' ORDER BY location, reg").fetchall()
+        rows = con.execute(f"SELECT reg, type, location FROM airframes WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')} ORDER BY location, reg").fetchall()
     by_station = {}
     for row in rows:
         if row["type"] in entry["types"] and row["location"] in C["AIRPORTS"]:
@@ -3429,7 +3442,7 @@ def staff_overview():
     import company
     with C["db"]() as con:
         is_ceo = company.may(con, current_pilot_id(), "ceo_desk")
-    return jsonify({"is_ceo": is_ceo, "reviews": reviews, "applications": apps, "roster": roster, "airframes": airframes(include_fuel=True), "transfer_pending": transfer_pending, "activity_overdue": _overdue_count(), "aborts": C["recent_aborts"]() if "recent_aborts" in C else [],
+    return jsonify({"is_ceo": is_ceo, "reviews": reviews, "applications": apps, "roster": roster, "airframes": airframes(include_fuel=True, staff=True), "transfer_pending": transfer_pending, "activity_overdue": _overdue_count(), "aborts": C["recent_aborts"]() if "recent_aborts" in C else [],
                     "events": sorted(load_events(), key=lambda e: e["start"]), "site": site(),
                     "rules": {"enforce_ranks": bool(s.get("enforce_ranks")), "enforce_airframes": bool(s.get("enforce_airframes", True)),
                               "allow_ground_reposition": bool(s.get("allow_ground_reposition", True)),
@@ -4301,7 +4314,7 @@ def jumpseat_go():
 @bp.get("/api/staff/airframes")
 def staff_airframes_list():
     """The fleet roster for the Fleet section, so a scoped Fleet Manager doesn't need the admin overview feed."""
-    return jsonify({"airframes": airframes(include_fuel=True)})
+    return jsonify({"airframes": airframes(include_fuel=True, staff=True)})
 
 
 @bp.post("/api/staff/airframes")
@@ -4323,13 +4336,16 @@ def staff_airframe_save():
             if old["status"] == "Retired" and b.get("status") == "Retired":
                 status = "Retired"
             reset = b.get("reset_check")
+            if ((typ, loc, status) != (old["type"], old["location"], old["status"]) or reset
+                    ) and acmi_fleet.committed(con, old["asset_id"]):
+                return jsonify(error=acmi_fleet.RESTRICTED), 409
             con.execute("UPDATE airframes SET type=?, location=?, status=?, note=?, updated=?, hours_since_check=CASE WHEN ? THEN 0 ELSE hours_since_check END WHERE reg=?",
                         (typ, loc, status, None if status == "Available" else old["note"], time.time(), 1 if reset else 0, reg))
             if (typ, loc) != (old["type"], old["location"]):
                 aircraft_fuel.invalidate(con, old["asset_id"], time.time(), "Staff location or type change")
         else:
             con.execute("INSERT INTO airframes (reg, type, location, status, updated) VALUES (?,?,?,?,?)", (reg, typ, loc, status, time.time()))
-    return jsonify(airframes(include_fuel=True))
+    return jsonify(airframes(include_fuel=True, staff=True))
 
 
 def _clean_reg(v):
@@ -4440,20 +4456,22 @@ def staff_airframe_rename(reg):
         out = rename_airframe(reg, (request.json or {}).get("to"))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
-    return jsonify({"renamed": out, "airframes": airframes(include_fuel=True)})
+    return jsonify({"renamed": out, "airframes": airframes(include_fuel=True, staff=True)})
 
 
 @bp.delete("/api/staff/airframes/<reg>")
 def staff_airframe_delete(reg):
     with C["db"]() as con:
         con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT status FROM airframes WHERE reg=?", (reg,)).fetchone()
+        row = con.execute("SELECT status,asset_id FROM airframes WHERE reg=?", (reg,)).fetchone()
+        if row and acmi_fleet.committed(con, row["asset_id"]):
+            return jsonify(error=acmi_fleet.RESTRICTED), 409
         if row and (row["status"] == "Booked" or airframe_has_booking(con, reg)):
             return jsonify({"error": f"{reg} is booked on a flight."}), 409
         if con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone():
             return jsonify({"error": f"{reg} has an open AOG case."}), 409
         con.execute("DELETE FROM airframes WHERE reg=?", (reg,))
-    return jsonify(airframes(include_fuel=True))
+    return jsonify(airframes(include_fuel=True, staff=True))
 
 
 @bp.get("/api/staff/events")

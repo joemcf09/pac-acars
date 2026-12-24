@@ -6,10 +6,13 @@ import sqlite3
 
 from flask import jsonify
 
+import acmi_fleet
+
 
 def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, offer=None):
     """Bounded direct/two-sector suggestions using recommended, qualified aircraft."""
     by_origin = defaultdict(list)
+    held_types = {f["type"] for f in frames if f.get("commercially_committed")}
     for r in routes:
         types = [t for t in r.get("aircraft", []) if t in eligible and t in fleet
                  and not fleet[t].get("retired")
@@ -25,12 +28,13 @@ def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, off
         if not types:
             continue
         available = [f for f in frames if f["type"] in types and f["status"] == "Available"
-                     and (not strict or f["location"] == r["origin"]["icao"])]
+                     and not f.get("commercially_committed") and (not strict or f["location"] == r["origin"]["icao"])]
+        virtual = [t for t in types if t not in held_types] if not strict else []
         item = {"id": r["id"], "flight_number": (r.get("soc") or {}).get("number", r["id"]), "origin": r["origin"], "destination": r["destination"],
                 "minutes": r.get("target_block_min", 0), "distance": r.get("distance_nm", 0),
-                "types": types, "available": bool(available) or not strict,
+                "types": types, "available": bool(available or virtual),
                 "airframe": available[0]["reg"] if available else None,
-                "aircraft": available[0]["type"] if available else types[0]}
+                "aircraft": available[0]["type"] if available else (virtual or types)[0]}
         if demand:
             item.update(payload_lbs=r["payload_lbs"], offer_id=demand["id"], operating_date=demand["operating_date"])
         if sector := r.get("soc"):
@@ -69,7 +73,8 @@ def register(app, context):
             pilot = car["pilot"]
             here = pilot.get("location") or va.HOME_BASE
             hub = pilot.get("hub") or va.HOME_BASE
-            frames = [dict(r) for r in con.execute("SELECT reg,type,location,status FROM airframes")]
+            frames = [dict(r) for r in con.execute(f"""SELECT reg,type,location,status,
+                NOT ({acmi_fleet.ordinary_sql('airframes.asset_id')}) AS commercially_committed FROM airframes""")]
             held = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
             booking = json.loads(held[0]) if held else None
             rated = set(ratings)

@@ -67,7 +67,7 @@ function bookTiming(m) {
 }
 function paneBook(m) {
   const ok = !dossierBlockers(m) && !S.booking;
-  const recoveryPositioning = m.aog_case && !(S.airframes || []).some(a => a.status === "Available" && a.location === m.origin.icao && m.aircraft.includes(a.type))
+  const recoveryPositioning = m.aog_case && !(S.airframes || []).some(a => !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao && m.aircraft.includes(a.type))
     ? `<div class="notice"><b>Bring an aircraft to ${esc(m.origin.icao)} first.</b> The engineers and kit leave from this airport, but no suitable PAC tail is parked here. Choose a qualified type and an available tail below, then click <b>Fly it to ${esc(m.origin.icao)}</b>.</div>` : "";
   const ptail = partnerTail(m, S.aircraft);
   const poss = n => /s$/i.test(n) ? `${n}'` : `${n}'s`;

@@ -165,7 +165,7 @@ def register(app, db, context):
         with closing(connect()) as con:
             require(con)
             return jsonify(csrf=seal("csrf", None) if scope()[1] else None,
-                           zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con), epoch=store.generation(con)[0],
+                           zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False), epoch=store.generation(con)[0],
                            aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
                            divisions=sorted(context["divisions"]))
 
@@ -613,6 +613,10 @@ def register(app, db, context):
             elif mode == "remove_range":
                 con.execute("DELETE FROM soc_number_block WHERE id=:id", entry)
             else:
+                if entry["reserved"] and con.execute("""SELECT 1 FROM soc_acmi_block
+                        WHERE namespace=:namespace AND released IS NULL AND first<=:last AND last>=:first""",
+                        entry).fetchone():
+                    raise ValueError("This reservation overlaps a confirmed ACMI allocation.")
                 duplicate = con.execute("""SELECT 1 FROM soc_number_block WHERE namespace=:namespace AND reserved=:reserved
                           AND last>=:first AND first<=:last AND lower(customer)=lower(:customer)
                           AND id IS NOT :id""", entry).fetchone()
@@ -623,7 +627,7 @@ def register(app, db, context):
                                reserved=excluded.reserved,parity=excluded.parity,customer=excluded.customer,label=excluded.label""", entry)
             store.changed(con)
             store.audit(con, None, auth.current_id(), clock(), mode, entry)
-            return jsonify(epoch=store.generation(con)[0], zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con))
+            return jsonify(epoch=store.generation(con)[0], zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False))
 
     def csv_response(source, name):
         return Response(source, mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})

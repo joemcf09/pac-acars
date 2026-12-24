@@ -32,7 +32,7 @@ function aogBoard() {
     <h2>🔧 Aircraft on ground</h2>
     <p class="muted">Grounded away from maintenance. Fly the recovery mission to get the parts and engineers there: the aircraft returns to service when the repair is done.</p>
     ${list.map(a => { const g = a.aog, mission = (S.urgent || []).find(m => m.id === g.mission_id);
-      const needsFerry = mission && !(S.airframes || []).some(f => f.status === "Available" && f.location === g.hub && mission.aircraft.includes(f.type));
+      const needsFerry = mission && !(S.airframes || []).some(f => !f.commercially_committed && f.status === "Available" && f.location === g.hub && mission.aircraft.includes(f.type));
       return `<div class="aog-card">
       <div class="aog-top"><b>${esc(a.reg)}</b> <span class="muted">${esc(S.fleet[a.type]?.name || a.type)} · at ${esc(g.station)}</span><span class="aog-title">${esc(g.title)}</span></div>
       <ol class="aog-steps"><li class="done">Grounded after ${esc(g.cause_flight || "its last flight")}</li>
