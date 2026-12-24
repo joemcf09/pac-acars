@@ -6458,6 +6458,10 @@ def file_pirep():
         app.logger.exception("trips: %s", e)
     car = va.career(pid_)
     new_badges = [b for b in va.badges(pid_) if b["earned"] and b["id"] not in before_badges]
+    unlocked_art = va.badge_artwork({badge["id"] for badge in new_badges})
+    for badge in new_badges:
+        if badge["id"] in unlocked_art:
+            badge["artwork"] = unlocked_art[badge["id"]]
     ranks = [r["name"] for r in va.RANKS]
     p["unlocked"] = {"rank": {"from": before_rank, "to": car["rank"], "insignia": va.RANKS[ranks.index(car["rank"])]["insignia"],
                               "unlocks": va.ranks_effective()[ranks.index(car["rank"])]["unlocks"]}

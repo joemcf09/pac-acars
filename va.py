@@ -2517,13 +2517,17 @@ def _emit_bot(events):
 
 
 # ---------------------------------------------------------------- awards and leaderboards
-def badge_artwork(definitions):
+def badge_artwork(badge_ids):
     artwork = {}
     from achievement_art import SHARED_BADGES, overrides, public_url
-    tours_with_badges = [badge[5:] for badge, _, _ in definitions if badge.startswith("tour_")]
+    tour_keys = [badge[5:] for badge in badge_ids if badge.startswith("tour_")]
+    tour_keys.extend("badge:" + key for key in ("rotation", "rotations_5") if key in badge_ids)
+    relief_keys = ["badge:relief_10"] if "relief_10" in badge_ids else []
+    if not tour_keys and not relief_keys:
+        return artwork
     with C["db"]() as con:
-        tour_art = overrides(con, "tour", [*tours_with_badges, "badge:rotation", "badge:rotations_5"])
-        relief_art = overrides(con, "relief", ["badge:relief_10"])
+        tour_art = overrides(con, "tour", tour_keys)
+        relief_art = overrides(con, "relief", relief_keys)
     for key, asset in tour_art.items():
         badge = key.removeprefix("badge:") if key in SHARED_BADGES else "tour_" + key
         artwork[badge] = public_url("tour", key, asset)
@@ -2538,7 +2542,7 @@ def badges(pilot_id, *, include_art=False):
             "SELECT * FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted' ORDER BY filed_at", (pilot_id,))]
         p = pilot_record(pilot_id, con)
     definitions = programme_snapshot().badges
-    artwork = badge_artwork(definitions) if include_art else {}
+    artwork = badge_artwork({badge for badge, _, _ in definitions}) if include_art else {}
     ok = [r for r in rows if r["status"] != "Failed"]
     hours = sum(r["block_min"] or 0 for r in rows) / 60
     types = {r["aircraft"] for r in ok}

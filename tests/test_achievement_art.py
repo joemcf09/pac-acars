@@ -57,8 +57,8 @@ with closing(A.db()) as con, con:
         VALUES('synthetic_draft_tour','tour',?,'PAC0001',9990)""", (now,))
     con.execute("""INSERT INTO operational_programme_revision VALUES(
         'synthetic_draft_tour',1,'draft',0,'{"name":"Synthetic tour"}','PAC0001',?)""", (now,))
-    con.executemany("""INSERT INTO pireps(pilot_id,filed_at,category,payload_lbs,dep,arr,status,review_status,demo,block_min)
-                    VALUES('PAC0005',?,'Medical',500,'KCVG','KSEA','Delivered','Accepted',0,60)""",
+    con.executemany("""INSERT INTO pireps(pilot_id,filed_at,category,payload_lbs,dep,arr,status,review_status,demo,block_min,aircraft,registration,score,grade)
+                    VALUES('PAC0005',?,'Medical',500,'KCVG','KSEA','Delivered','Accepted',0,60,'B738F','N-TEST',90,'A')""",
                     [(now - 200 - n,) for n in range(10)])
 for i in range(2, 7):
     auth._set_password(f"PAC{i:04}", PASSWORD)
@@ -161,6 +161,9 @@ assert stored.read_bytes() != b"unreadable derivative"
 relief_badge = "/api/staff/relief-art/badge:relief_10"
 saved = command(relief_staff, relief_badge, art(relief_staff, relief_badge), "upload", image("red")).json
 assert next(b for b in va.badges("PAC0005", include_art=True) if b["id"] == "relief_10")["artwork"].endswith(saved["revision"])
+profile = pilot.get("/api/pilots/PAC0005")
+assert profile.status_code == 200, profile.json
+assert next(b for b in profile.json["awards"] if b["id"] == "relief_10")["artwork"].endswith(saved["revision"])
 assert snapshot() == states
 backup = owner.get("/api/staff/backup/download")
 assert backup.status_code == 200

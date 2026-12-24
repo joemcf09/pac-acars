@@ -932,7 +932,7 @@ async function staffAirframes(host = $("#staffBody")) {
     };
     const compareRegistration = (a, b) => registrations.compare(a.reg, b.reg) || a.reg.localeCompare(b.reg);
     const visible = frames.filter(a => (showRetired.checked || committed(a) || (a.status !== "Retired" && !retiredType(a))) &&
-      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, displayStatus(a)]
+      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, displayStatus(a), a.commercial_assignment?.name]
         .some(value => String(value ?? "").toLowerCase().includes(query))))
       .map(a => ({ a, value: sortValue(a) }))
       .sort((left, right) => {
