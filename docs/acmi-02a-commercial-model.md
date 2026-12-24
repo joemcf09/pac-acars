@@ -53,6 +53,8 @@ Award leaves the existing mode in place. The central publication guard checks ge
 
 Future staff-authorized aircraft rotations can plan or position eligible tails for a connected sequence through normal fleet and schedule authorities. Execution and claims stay subject to the human booking, release and movement policies.
 
+PR4 adds reserved contract flight-number blocks and staff-only operational preparation using audited SOC drafts. [ACMI operational planning and combined staging acceptance](acmi-04-operational-planning.md)
+
 ### Period boundaries and reporting
 
 Daily periods start at 0000Z, weekly periods start Monday at 0000Z, and monthly periods start at 0000Z on the first calendar day. Use half-open intervals. A weekly requirement for one round trip creates one obligation with two ordered sectors. It does not create seven alternative trips.

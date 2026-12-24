@@ -46,6 +46,8 @@ import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_network
 import acmi
 import acmi_fleet
+import acmi_numbers
+import acmi_operations
 import cargo_demand
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import seasons  # noqa: E402  (real air cargo seasons)
@@ -536,6 +538,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import schedules
         schedules.migrate(con)
         dated.migrate(con)
+        acmi_numbers.migrate(con)
+        acmi_operations.migrate(con)
         _hoppie_inbox_init(con)
 
 
@@ -4085,6 +4089,9 @@ def persist_booking(con, booking, pid, *, new=False):
             acmi_fleet.require_ordinary_booking(con, booking)
         except ValueError as exc:
             raise BookingConflict(str(exc)) from exc
+    flight = booking.get("flight_number")
+    if (not current or flight != previous.get("flight_number")) and acmi_numbers.reserved(con, flight):
+        raise BookingConflict("This flight number is reserved for ACMI preparation. Use an ordinary flight number.")
     prior_dispatch = previous.get("dispatch") or {}
     dispatch_data = booking.get("dispatch") or {}
     def quantities(manifest):
@@ -7547,7 +7554,8 @@ liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": 
 app.register_blueprint(liveries.bp)
 import acmi_admin  # noqa: E402
 acmi_admin.register(app, db, settings, {"fleet": schedule_fleet, "airports": AIRPORTS, "liveries": liveries.load,
-                                      "divisions": {division["name"] for division in DIVISIONS}})
+                                      "divisions": {division["name"] for division in DIVISIONS},
+                                      "routes": ROUTES, "missions": MISSIONS, "distance": gc_distance_nm})
 import transfers  # noqa: E402  (pilots ask for verified hours from other VAs to count towards rank)
 transfers.init({"db": db, "settings": settings, "clean_text": clean_text, "DATA": DATA})
 app.register_blueprint(transfers.bp)

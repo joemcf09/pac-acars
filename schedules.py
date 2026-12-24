@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import acmi
 import acmi_fleet
+import acmi_numbers
 import schedule_calendar as cal
 import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
@@ -270,8 +271,11 @@ def receipt(con, actor, command, result):
     return result
 
 
-def policies(con):
-    return [dict(r) for r in con.execute("SELECT * FROM soc_number_block ORDER BY namespace,first,reserved,id")]
+def policies(con, *, include_acmi=True, contract=None):
+    rows = [dict(r) for r in con.execute("SELECT * FROM soc_number_block ORDER BY namespace,first,reserved,id")]
+    if include_acmi:
+        rows.extend(acmi_numbers.policy_rows(con, contract=contract))
+    return rows
 
 
 def zone_map(con, *, overrides_only=False):
@@ -1155,11 +1159,15 @@ def _rotation_spans(con, terms, cache):
 def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=None, block_id=None):
     if parity not in ("any", "odd", "even"):
         raise ValueError("Choose any, odd or even outbound numbers.")
-    blocks = policies(con)
+    key = terms.get("contract_id")
+    managed = acmi.managed_reference(con, key)
+    blocks = policies(con, contract=key if managed else None)
     occupied = occupied_pac(con, context)
     prefix = terms["namespace"]
     applicable = [b for b in blocks if b["namespace"] == prefix and not b["reserved"]
                   and (not b["customer"] or b["customer"].casefold() == terms["customer"].casefold())]
+    if managed:
+        applicable = [b for b in acmi_numbers.live(con, key) if b["namespace"] == prefix]
     if block_id is not None:
         applicable = [b for b in applicable if b["id"] == block_id]
     if not applicable:
@@ -1198,7 +1206,10 @@ def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=No
             for neighbour in (number + preferred, number - preferred):
                 if not 1 <= neighbour <= 999999 or number_problem(terms, neighbour, blocks, occupied):
                     continue
-                if block_id is not None and (not block["first"] <= neighbour <= block["last"] or block["parity"] != "any"):
+                if (managed or block_id is not None) and not any(
+                    b["first"] <= neighbour <= b["last"] and b["parity"] in ("any","odd" if neighbour % 2 else "even")
+                    for b in (applicable if managed else [block])
+                ):
                     continue
                 related_returns = _candidate_ids(con, [dict(terms, numbers={"pair": neighbour})])
                 return_releases = _revisions(con, related_returns)

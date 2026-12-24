@@ -79,6 +79,7 @@ async function staffAcmi() {
     <dialog class="acmi-dialog" data-inline-customer aria-labelledby="acmiInlineCustomerTitle"></dialog>
   </section>`;
   const dialog = host.querySelector("dialog");
+  const operationUI = acmiOperationalWorkspace({dialog, modal, post, inspect, report, can, pager});
   const customerFilter = host.querySelector('[name="customer"]');
   const pageStatus = host.querySelector("[data-acmi-page-status]");
 
@@ -315,8 +316,9 @@ async function staffAcmi() {
     filter();
   }
 
-  async function inspect(id, proposalRevision = "", historyPage = 1, aircraftPage = 1) {
-    const options = {history_page: historyPage, aircraft_page: aircraftPage};
+  async function inspect(id, proposalRevision = "", historyPage = 1, aircraftPage = 1, operationsPage = 1, plan = "") {
+    const options = {history_page: historyPage, aircraft_page: aircraftPage, operations_page: operationsPage};
+    if (plan) options.operational_plan = plan;
     if (proposalRevision) options.proposal_revision = proposalRevision;
     const row = await api(acmiEndpoint + contractPath(id) + query(options));
     if (!active()) return;
@@ -338,6 +340,7 @@ async function staffAcmi() {
         ${p.livery ? `<div><dt>Livery</dt><dd>${esc(data.liveries?.[p.livery] || p.livery)}</dd></div>` : ""}</dl>
       ${p.operating_restrictions ? `<p><b>Operating restrictions</b> · ${esc(p.operating_restrictions)}</p>` : ""}
       ${aircraftCommitments(row, aircraftPage)}
+      ${operationUI.section(row, operationsPage)}
       <h3>Operating cost responsibility</h3>
       <dl class="acmi-facts">${Object.entries(acmiCosts).map(([key, label]) =>
         `<div><dt>${label}</dt><dd>${p.cost_policy[key] === "customer" ? "Customer" : p.cost_policy[key] === "pac" ? "PAC" : "Unspecified"}</dd></div>`).join("")}</dl>
@@ -358,7 +361,9 @@ async function staffAcmi() {
       ${row.history.length ? `<ol class="acmi-history">${row.history.map(e => `<li>
         <b>${esc(({create: "Draft created", edit: "Draft edited", duplicate: "Draft duplicated", award: "Commercial award",
           tier_change: "Service tier changed", aircraft_assign: "Aircraft assigned",
-          aircraft_substitute: "Aircraft substituted", aircraft_release: "Aircraft released"})[e.action] || e.action)}</b> · ${acmiUtc(e.at)} · ${esc(e.actor)}
+          aircraft_substitute: "Aircraft substituted", aircraft_release: "Aircraft released",
+          number_allocate: "Number block allocated", number_amend: "Number block amended", number_release: "Number block released",
+          operations_prepared: "Operational proposal saved", operations_approved: "Operational preparation approved"})[e.action] || e.action)}</b> · ${acmiUtc(e.at)} · ${esc(e.actor)}
         ${e.action === "tier_change" ? `<small>Terms version ${e.new_state?.version} · Tier ${e.old_state?.tier} → ${e.new_state?.tier}</small>` : ""}
         ${e.new_state?.revision != null ? `<small>Revision ${e.new_state.revision}</small>` : ""}
         <p>${esc(e.reason)}</p>
@@ -374,6 +379,7 @@ async function staffAcmi() {
     dialog.acmiRecord = row;
     dialog.acmiHistoryPage = historyPage;
     dialog.acmiAircraftPage = aircraftPage;
+    dialog.acmiOperationsPage = operationsPage;
   }
 
   function offerEditor(row, duplicate = false, selectedCustomer = row?.customer) {
@@ -717,6 +723,7 @@ async function staffAcmi() {
       else if (action === "add-customer") customerEditor(null);
       else if (action === "edit-customer") customerEditor(dialog.acmiCustomer);
       else if (action === "back") await inspect(row.id);
+      else if (action?.startsWith("op-")) await operationUI.action(action.slice(3), row, button.dataset.opId);
       else if (action?.startsWith("aircraft-log-")) {
         await inspect(row.id, "", dialog.acmiHistoryPage, dialog.acmiAircraftPage + (action.endsWith("next") ? 1 : -1));
         dialog.querySelector("details[open]")?.scrollIntoView({block: "nearest"});
@@ -771,4 +778,9 @@ async function staffAcmi() {
   };
   dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
   draw(); drawCustomers();
+  if (S.pendingAcmiContract) {
+    const id = S.pendingAcmiContract;
+    S.pendingAcmiContract = null;
+    try { await inspect(id); } catch (error) { if (active()) report(error.message, true); }
+  }
 }

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import acmi
 import acmi_fleet
+import acmi_operations
 import company
 import va
 
@@ -35,7 +36,8 @@ def tables(con):
 
 
 def empty(con, *, application=True):
-    schema = TABLES | {"acmi_aircraft_identities", "acmi_aircraft_commitments"} if application else TABLES
+    schema = TABLES | {"acmi_aircraft_identities", "acmi_aircraft_commitments", "acmi_operational_plan",
+                       "acmi_plan_approval", "acmi_prepared_sector"} if application else TABLES
     assert tables(con) == schema
     assert all(not con.execute(f"SELECT 1 FROM {t}").fetchone() for t in schema)
 
@@ -74,7 +76,7 @@ def migration(app, path):
     # Model PAC immediately before PR1 using every other real migration.
     with closing(sqlite3.connect(path)) as con:
         con.row_factory = sqlite3.Row
-        with patch.object(acmi, "migrate"), patch.object(acmi_fleet, "migrate"):
+        with patch.object(acmi, "migrate"), patch.object(acmi_fleet, "migrate"), patch.object(acmi_operations, "migrate"):
             app.prepare_database(con)
         assert not tables(con)
         con.execute("""INSERT INTO airframes(reg,type,location,status) VALUES
