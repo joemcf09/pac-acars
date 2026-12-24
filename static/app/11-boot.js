@@ -114,9 +114,10 @@ async function refreshStaffAuthorization() {
       } else {
         show(view);
       }
-    } else if (location.hash === "#" + view && ["staff", "operations"].includes(view)) {
+    } else if (["staff", "operations"].includes(view)) {
+      const activeHash = location.hash;
       const available = await staffAcmiAvailable();
-      if (S.authPilot !== pilot || location.hash !== "#" + view) return;
+      if (S.authPilot !== pilot || location.hash !== activeHash) return;
       if (view === "staff" && available !== S.staffAcmiAvailable) {
         S.staffAcmiAvailable = available;
         if ($("#staffBody")) renderStaff();

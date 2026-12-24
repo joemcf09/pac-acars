@@ -30,6 +30,8 @@ Review row and field errors in **Dry run**, then choose **Import drafts**. A rep
 
 **Rotations** uses published sector references, offsets, operating days, optional aircraft type and an optional preferred registration. Validate the plan to inspect ground time, positioning gaps, incompatible types and overlapping tail hints. Revalidate after a schedule change. A rotation has no effect on the aircraft’s actual location, availability, fuel, maintenance or ownership.
 
+PR4 adds reserved contract flight-number blocks and staff-only operational preparation using audited SOC drafts. [ACMI operational planning and combined staging acceptance](acmi-04-operational-planning.md)
+
 ## Data and rollout
 
 The startup transaction adds the `soc_*` schema. The existing route file and historical logbook receive no timetable backfill. Schedule definitions retain a stable service and leg sequence, and published revisions are immutable. Dated identities use the service key, operating date and sector ordinal. A preview binds the draft versions, timetable generation, effective date and planned delta. Publication checks those guards inside the SQLite writer transaction. Preview, publication, backup and restore stay on PAC’s existing app and logbook. The regular Staff backup includes the SOC tables. Stage both a pre-SOC and post-SOC backup in isolated test instances before rollout. Preserve the post-SOC backup when trying older code in staging.

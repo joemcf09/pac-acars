@@ -75,3 +75,8 @@ dialog.acmi-dialog {
 .acmi-paging { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 .acmi-paging:empty { display: none; }
 .acmi-award-summary { padding: 0 12px; border-inline-start: 3px solid var(--line); overflow-wrap: anywhere; }
+.acmi-aircraft-picker { grid-column: 1 / -1; }
+.acmi-dialog [data-aircraft-candidates] label { grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.acmi-dialog [data-aircraft-candidates] small,
+.acmi-dialog .acmi-aircraft-current small { display: block; color: var(--muted); }
+.acmi-dialog [data-aircraft-candidates] { max-height: min(40dvh, 360px); overflow: auto; }

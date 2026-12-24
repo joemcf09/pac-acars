@@ -3,6 +3,7 @@ import json
 import time
 from contextlib import closing
 
+import acmi_fleet
 from communications import capture_preference
 
 HUBS = ('KCVG', 'PANC', 'LIMC', 'KMIA', 'OMDW', 'VHHH')
@@ -41,7 +42,7 @@ def resolve(va, spec):
         reg = ''
     else:
         with closing(va.C['db']()) as con:
-            row = con.execute('SELECT * FROM airframes WHERE reg=?',(reg,)).fetchone()
+            row = con.execute(f"SELECT * FROM airframes WHERE reg=? AND {acmi_fleet.ordinary_sql('airframes.asset_id')}", (reg,)).fetchone()
         if not row or row['type'] != ac or row['location'] != origin or row['status'] != 'Available':
             raise ValueError('That fleet aircraft is no longer available there. Refresh the training options.')
     if origin not in va.C['AIRPORTS'] or (va.C['AIRPORTS'][origin].get('rwy_ft') or 0) < (va.C['FLEET'][ac].get('min_rwy_ft') or 6000):
@@ -65,7 +66,7 @@ def options(va):
     courses=[dict(id=va.CHECKRIDE_ID,name='737 line checkride',types=[va.CHECKRIDE['aircraft']],standard=va.CHECKRIDE)]
     courses += [dict(id=f['checkride_id'],name=f['family']+' type checkride',types=f['types'],standard=va.TYPE_CHECKRIDE) for f in va.ratings_overview(pid) if f['unlocked']]
     with closing(va.C['db']()) as con:
-        frames=[dict(r) for r in con.execute("SELECT reg,type,location FROM airframes WHERE status='Available' ORDER BY location,reg")]
+        frames=[dict(r) for r in con.execute(f"SELECT reg,type,location FROM airframes WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')} ORDER BY location,reg")]
         me=con.execute('SELECT hub FROM pilots WHERE id=?',(pid,)).fetchone()
     home=(me['hub'] or '').upper() if me else ''
     hubs=sorted(HUBS,key=lambda h:h!=home)   # the pilot's own home base first, so it's the default training airport
@@ -105,6 +106,7 @@ def book(va, spec, ofp=None, context=None):
             if pilot['location']!=t['origin']:
                 va.add_tx(pid,'training_travel',0,f'Company checkride travel: {pilot["location"]} to {t["origin"]}',None,con)
                 con.execute('UPDATE pilots SET location=? WHERE id=?',(t['origin'],pid))
+        acmi_fleet.require_ordinary_booking(con, booking)
         capture_preference(con, pid, booking)
         con.execute('INSERT INTO bookings(pilot_id,data,requested_at) VALUES(?,?,?)',(pid,json.dumps(booking),booking['requested_at']))
     # The booking is already committed; optional integrations must not turn success into a failure.

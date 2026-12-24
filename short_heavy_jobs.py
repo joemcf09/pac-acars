@@ -8,6 +8,8 @@ No urgent flag: these jobs must not enter the separate urgent booking/payment fl
 import json
 import random
 
+import acmi_fleet
+
 HEAVIES = {'A306F', 'A332F', 'MD11F', 'B77F', 'B748F', 'B763F', 'B742F', 'B744F'}
 DAILY_LIMIT = 36
 HANDLING_POINTS = 80
@@ -190,7 +192,8 @@ def generate(ctx, con, day, here, used, next_id, day_end, pending=()):
         return []
     rng = random.Random(day + '|short-heavy-v1')
     origins = {}
-    for row in con.execute("SELECT type,location FROM airframes WHERE status='Available'"):
+    for row in con.execute(f"""SELECT type,location FROM airframes WHERE status='Available'
+        AND {acmi_fleet.ordinary_sql('airframes.asset_id')}"""):
         if row['type'] in heavy:
             origins.setdefault(row['location'],set()).add(row['type'])
     locations = sorted(origins)

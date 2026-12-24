@@ -21,19 +21,24 @@ sys.path.insert(0, str(ROOT))
 import app as A
 import auth
 import relief
-from staff_capabilities import ACMI_AWARD, ACMI_CUSTOMERS, ACMI_DRAFT, ACMI_VIEW
+import weather
+from staff_capabilities import ACMI_AIRCRAFT, ACMI_AWARD, ACMI_CUSTOMERS, ACMI_DRAFT, ACMI_PREPARE, ACMI_VIEW
 
 PASSWORD = "Synthetic-ACMI-Browser-2027"
 images = Path(os.environ["PAC_ACMI_SCREENSHOTS"]) if os.environ.get("PAC_ACMI_SCREENSHOTS") else None
 if images:
     images.mkdir(parents=True, exist_ok=True)
 relief.fetch_gdacs = lambda *_: []
+weather.metars = lambda *_, **__: {}
 owner = A.app.test_client()
 assert owner.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 with A.db() as con:
-    con.execute("UPDATE pilots SET name='Synthetic Site Administrator' WHERE id='PAC0001'")
     for number in range(2, 6):
         con.execute("INSERT INTO pilots(id,name,status) VALUES (?,?, 'Active')", (f"PAC{number:04d}", f"ACMI Staff {number}"))
+    con.execute("""INSERT INTO airframes(reg,type,location,status,ownership,hours_since_heavy) VALUES
+        ('PACBROW1','A306F','EPWA','Available','owned',0),
+        ('PACBROW2','A306F','EDDP','Available','leased',0),
+        ('PACBROW3','A306F','EDDP','Maintenance','owned',0)""")
 for number in range(2, 6):
     auth._set_password(f"PAC{number:04d}", PASSWORD)
 role_headers = {"X-Role-CSRF": owner.get("/api/staff/roles").json["csrf_token"]}
@@ -57,6 +62,7 @@ grant(3, editor_role)
 grant(4, "scheduler")
 admin_role = role("Delegated commercial approval", [ACMI_VIEW, ACMI_CUSTOMERS, ACMI_AWARD])
 grant(5, admin_role)
+A.save_json(A.SETTINGS_PATH, {**A.settings(), "acmi_enabled": True})
 
 server = make_server("127.0.0.1", 0, A.app, threaded=True)
 thread = Thread(target=server.serve_forever, daemon=True)
@@ -64,23 +70,18 @@ thread.start()
 base = f"http://127.0.0.1:{server.server_port}"
 
 
-def open_session(browser, pid, width=1440, entry="staff"):
+def open_staff(browser, pid, width=1440, entry="staff"):
     context = browser.new_context(base_url=base, viewport={"width": width, "height": 960})
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
     assert context.request.post("/api/auth/login", data=dict(pilot_id=pid, password=PASSWORD)).ok
     page = context.new_page()
     errors = []
-    page.on("pageerror", lambda error: errors.append(error.stack))
+    page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.goto("/#" + entry)
     consent = page.locator("#consentOk")
     if consent.is_visible():
         consent.click()
-    return context, page, errors
-
-
-def open_staff(browser, pid, width=1440, entry="staff"):
-    context, page, errors = open_session(browser, pid, width, entry)
     if entry == "operations":
         page.locator("#opsBody").get_by_role("button", name="ACMI Contracts", exact=True).click()
     if entry == "dashboard":
@@ -172,6 +173,10 @@ def exercise_models(page, pane):
     dialog.get_by_label("Confirm award contract").check()
     dialog.get_by_role("button", name="Award contract").click()
     expect(dialog.get_by_text("Commercial award", exact=True)).to_be_visible()
+    expect(dialog).to_contain_text("Indicative availability")
+    expect(dialog.get_by_role("button", name="Assign aircraft")).to_have_count(0)
+    dialog.get_by_role("heading", name="Aircraft Commitments").scroll_into_view_if_needed()
+    screenshot(page, "acmi-pr3-shared.png")
     dialog.get_by_role("button", name="Close").click()
 
     pane.get_by_role("button", name="New draft", exact=True).click()
@@ -213,33 +218,204 @@ def exercise_models(page, pane):
     dialog.get_by_role("button", name="Close").click()
 
 
-def open_acmi_settings(page):
-    page.get_by_role("tab", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="ACMI Contract Administration", exact=True).click()
-    return page.locator("#staffBody")
 
+def exercise_commitments(staff, page, dialog):
+    expect(dialog).to_contain_text("2 approved · 0 assigned · 2 remaining")
+    dialog.get_by_role("button", name="Assign aircraft", exact=True).click()
+    dialog.get_by_label("Search aircraft").fill("PACBROW")
+    dialog.get_by_label("Eligibility").select_option("unavailable")
+    expect(dialog.get_by_role("radio", name="PACBROW3")).to_be_disabled()
+    expect(dialog.get_by_role("radio", name="PACBROW1")).to_be_hidden()
+    dialog.get_by_label("Eligibility").select_option("eligible")
+    dialog.get_by_role("radio", name="PACBROW1").check()
+    expect(dialog).to_contain_text("Positioning required to EDDP")
+    dialog.get_by_label("Administrative reason").fill("Reserve synthetic airframe for the agreement.")
+    dialog.get_by_label("Confirm Assign for").check()
+    screenshot(page, "acmi-pr3-candidates.png")
+    dialog.get_by_role("button", name="Assign aircraft", exact=True).click()
+    expect(dialog).to_contain_text("2 approved · 1 assigned · 1 remaining")
+    dialog.get_by_role("heading", name="Aircraft Commitments").scroll_into_view_if_needed()
+    screenshot(page, "acmi-pr3-dedicated.png")
+    frames = staff.request.get("/api/staff/airframes").json()["airframes"]
+    assert next(a for a in frames if a["reg"] == "PACBROW1")["commercial_assignment"]["base"] == "EDDP"
+    dialog.get_by_role("button", name="Close").click()
+    page.locator('[data-sg="Fleet"]').click()
+    page.locator('[data-st="airframes"]').click()
+    pane = page.locator("#staffBody")
+    pane.get_by_role("searchbox", name="Search aircraft").fill("PACBROW1")
+    held_row = pane.locator('[data-reg="PACBROW1"]')
+    expect(held_row).to_contain_text("Overnight parcel service · Dedicated Aircraft · EDDP")
+    expect(held_row.get_by_label("Status")).to_have_value("Available")
+    screenshot(page, "acmi-pr3-staff-fleet.png")
+    page.locator('[data-sg="Company"]').click()
+    page.locator('[data-st="acmi"]').click()
+    pane.get_by_role("button", name="Inspect Overnight parcel service").click()
+    dialog.get_by_role("button", name="Substitute PACBROW1").click()
+    dialog.get_by_label("Search aircraft").fill("PACBROW2")
+    dialog.get_by_role("radio", name="PACBROW2").check()
+    dialog.get_by_label("Administrative reason").fill("Use dry-leased replacement at the operating base.")
+    dialog.get_by_label("Confirm Substitute for").check()
+    dialog.get_by_role("button", name="Substitute aircraft", exact=True).click()
+    expect(dialog.get_by_role("button", name="Release PACBROW2")).to_be_visible()
+    dialog.get_by_role("button", name="Release PACBROW2").click()
+    dialog.get_by_label("Administrative reason").fill("Release the synthetic capacity after review.")
+    dialog.get_by_label("Confirm Release for").check()
+    dialog.get_by_role("button", name="Release aircraft", exact=True).click()
+    expect(dialog).to_contain_text("2 approved · 0 assigned · 2 remaining")
+    dialog.get_by_text("Assignment history", exact=True).click()
+    expect(dialog.get_by_text("Replacement assignment", exact=True)).to_be_visible()
+    expect(dialog.get_by_text("Release the synthetic capacity after review.", exact=False).first).to_be_visible()
+    dialog.get_by_text("Assignment history", exact=True).scroll_into_view_if_needed()
+    screenshot(page, "acmi-pr3-history.png")
+
+
+def exercise_operational_preparation(staff, page, pane):
+    acmi = "/api/staff/acmi"
+    soc = "/api/staff/schedules"
+    entries = staff.request.get(acmi).json()["contracts"]
+    key = next(x["id"] for x in entries if x["name"] == "Overnight parcel service")
+    record = staff.request.get(acmi+"/contracts/"+key).json()
+    customer_ref = "acmi:" + record["customer"]["id"]
+    token = {"X-Schedule-CSRF":staff.request.get(soc+"/workspace").json()["csrf"]}
+    # The Peak tier authorizes the westbound route on Tuesdays at 0600Z.
+    draft = staff.request.post(soc+"/drafts", headers=token, data={"terms":dict(
+        name="Parcel preparation", validity="once", start="2027-01-05", end="2027-01-05", basis="utc",
+        namespace="PAC", numbers={"1":20500}, customer_ref=customer_ref, contract_id=key,
+        legs=[dict(origin="EPWA", destination="EDDP", departure="06:00", block=100, types=["A306F"])])})
+    assert draft.ok, draft.text()
+    pane.get_by_role("button", name="Inspect Overnight parcel service").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading",name="Operational Planning")).to_be_visible()
+    dialog.get_by_role("button",name="Allocate number block").click()
+    dialog.get_by_label("First number").fill("8400")
+    dialog.get_by_label("Last number").fill("8499")
+    dialog.get_by_role("button",name="Review number block").click()
+    expect(dialog.get_by_role("status")).to_contain_text("existing PAC dynamic")
+    dialog.get_by_label("First number").fill("20500")
+    dialog.get_by_label("Last number").fill("20519")
+    dialog.get_by_role("button",name="Review number block").click()
+    expect(dialog.get_by_role("status")).to_contain_text("Preview validated")
+    dialog.get_by_label("Administrative reason").fill("Reserve synthetic SOC flight numbers")
+    dialog.get_by_label("Confirm number allocation decision").check()
+    dialog.get_by_role("button",name="Allocate number block",exact=True).click()
+    expect(dialog.get_by_text("PAC20500–PAC20519",exact=False).first).to_be_visible()
+    dialog.get_by_role("button",name="Prepare operational plan").click()
+    dialog.get_by_label("First operating date (UTC)").fill("2027-01-05")
+    dialog.get_by_label("Last operating date (UTC)").fill("2027-01-05")
+    dialog.get_by_label("Parcel preparation").check()
+    dialog.get_by_role("button",name="Preview operational plan").click()
+    expect(dialog.get_by_role("heading",name="Commercial coverage")).to_be_visible()
+    expect(dialog.get_by_text("1 proposed",exact=False).first).to_be_visible()
+    dialog.get_by_label("Administrative reason").fill("Prepare the selected dated sector")
+    dialog.get_by_label("Confirm preparation and operational assumptions").check()
+    screenshot(page, "acmi-pr4-fixed-preview.png")
+    dialog.get_by_role("button",name="Prepare plan",exact=True).click()
+    dialog.get_by_role("button",name="Approve operational plan").click()
+    dialog.get_by_label("Administrative reason").fill("Approve isolated staff-only preparation")
+    dialog.get_by_label("Confirm staff-only prepared status").check()
+    dialog.get_by_role("button",name="Approve preparation",exact=True).click()
+    expect(dialog.get_by_text("Prepared for activation",exact=False).first).to_be_visible()
+    dialog.get_by_text("Ordered sectors (1)").click()
+    expect(dialog.get_by_role("cell",name="PAC20500",exact=True)).to_be_visible()
+    screenshot(page, "acmi-pr4-prepared.png")
+    dialog.get_by_role("button",name="Open SOC draft Parcel preparation").click()
+    expect(page.get_by_role("heading",name="Scheduled Operations Center",exact=True)).to_be_visible()
+    schedule_dialog = page.get_by_role("region",name="Parcel preparation")
+    expect(schedule_dialog.get_by_role("button",name="Open ACMI operational planning")).to_be_visible()
+    expect(schedule_dialog.get_by_role("button",name="Preview publication")).to_have_count(0)
+    screenshot(page, "acmi-pr4-soc-link.png")
+    schedule_dialog.get_by_role("button",name="Open ACMI operational planning").click()
+    expect(page.get_by_role("dialog").get_by_role("heading",name="Operational Planning")).to_be_visible()
+
+
+
+
+def exercise_other_operations(staff, page, pane):
+    root = "/api/staff/acmi"
+    catalogue = staff.request.get(root).json()
+    csrf = {"X-ACMI-CSRF":catalogue["csrf"]}
+
+    def record(name):
+        key = next(x["id"] for x in staff.request.get(root).json()["contracts"] if x["name"] == name)
+        path = root+"/contracts/"+key
+        return path,staff.request.get(path).json()
+
+    def allocate(path, revision, first):
+        fields = dict(operation="allocate",namespace="PAC",first=first,last=first+19,revision=revision)
+        preview = staff.request.post(path+"/numbers",headers=csrf,data=dict(fields,action="validate"))
+        assert preview.ok, preview.text()
+        result = staff.request.post(path+"/numbers",headers=csrf,data=dict(fields,action="apply",
+                                    token=preview.json()["token"],confirmed=True,reason="Synthetic range approval"))
+        assert result.ok, result.text()
+
+    def open_contract(name):
+        dlg = page.get_by_role("dialog")
+        if dlg.is_visible():
+            dlg.get_by_role("button",name="Close",exact=True).click()
+        pane.get_by_role("button",name="Refresh").click()
+        expect(pane.get_by_role("status").filter(has_text="Catalogue refreshed.")).to_be_visible()
+        pane.get_by_role("button",name="Inspect " + name).click()
+        return dlg
+
+    def prepare_and_confirm(dlg, screenshot_name):
+        dlg.get_by_label("Administrative reason").fill("Synthetic preparation")
+        dlg.get_by_label("Confirm preparation and operational assumptions").check()
+        dlg.get_by_role("button",name="Prepare plan",exact=True).click()
+        dlg.get_by_role("button",name="Approve operational plan").click()
+        dlg.get_by_label("Administrative reason").fill("Approve for staff review")
+        dlg.get_by_label("Confirm staff-only prepared status").check()
+        dlg.get_by_role("button",name="Approve preparation").click()
+        expect(dlg.get_by_text("Prepared for activation",exact=False).first).to_be_visible()
+        dlg.locator("[data-op-detail]").scroll_into_view_if_needed()
+        screenshot(page,screenshot_name)
+
+    path, flex = record("Greenland sustainment")
+    allocate(path,flex["revision"],20600)
+    dlg = open_contract("Greenland sustainment")
+    dlg.get_by_role("button",name="Prepare operational plan").click()
+    dlg.get_by_label("Date in operating period (UTC)").fill("2027-01-05")
+    dlg.get_by_label("Flight number 1",exact=True).fill("20600")
+    dlg.get_by_label("Flight number 2",exact=True).fill("20601")
+    dlg.get_by_role("button",name="Preview operational plan").click()
+    expect(dlg.get_by_text("2 constituent sectors",exact=False)).to_be_visible()
+    prepare_and_confirm(dlg,"acmi-pr4-flexible.png")
+
+    path, demand = record("On-demand logistics")
+    awarded = staff.request.post(path+"/award",headers=csrf,data=dict(revision=demand["revision"],confirmed=True,reason="Synthetic award"))
+    assert awarded.ok, awarded.text()
+    allocate(path,awarded.json()["revision"],20700)
+    dlg = open_contract("On-demand logistics")
+    dlg.get_by_role("button",name="Prepare operational plan").click()
+    dlg.get_by_label("First operating date (UTC)").fill("2027-01-05")
+    dlg.get_by_label("Last operating date (UTC)").fill("2027-01-05")
+    dlg.get_by_label("Flight number",exact=True).fill("20700")
+    dlg.get_by_label("Customer request reference (optional)").fill("SYN-017")
+    dlg.get_by_role("button",name="Preview operational plan").click()
+    expect(dlg.get_by_text("One customer-requested assignment",exact=True)).to_be_visible()
+    prepare_and_confirm(dlg,"acmi-pr4-on-demand.png")
+
+    path, fixed = record("Overnight parcel service")
+    aircraft = next(a for a in staff.request.get("/api/staff/airframes").json()["airframes"] if a["reg"] == "PACBROW1")
+    assigned = staff.request.post(path+"/aircraft",headers=csrf,data=dict(revision=fixed["revision"],action="assign",
+        asset_id=aircraft["asset_id"],confirmed=True,reason="Synthetic positioning review"))
+    assert assigned.ok, assigned.text()
+    dlg = open_contract("Overnight parcel service")
+    dlg.get_by_role("button",name="Plan positioning").click()
+    dlg.get_by_label("First operating date (UTC)").fill("2027-01-05")
+    dlg.get_by_label("Last operating date (UTC)").fill("2027-01-05")
+    dlg.get_by_label("Positioning purpose").fill("Move to the agreement base after future authorization")
+    dlg.get_by_role("button",name="Preview operational plan").click()
+    expect(dlg.get_by_text("One positioning requirement",exact=True)).to_be_visible()
+    prepare_and_confirm(dlg,"acmi-pr4-positioning.png")
+    assert next(a for a in staff.request.get("/api/staff/airframes").json()["airframes"]
+                if a["reg"] == "PACBROW1")["location"] == "EPWA"
 
 try:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        staff, page, _ = open_session(browser, "PAC0001")
+        staff, page, pane = open_staff(browser, "PAC0001")
         errors = []
-        page.on("pageerror", lambda error: errors.append(error.stack))
-        page.get_by_role("tab", name="Company", exact=True).click()
-        expect(page.get_by_role("tab", name="ACMI Contracts", exact=True)).to_have_count(0)
-        control = open_acmi_settings(page)
-        expect(control.get_by_role("status")).to_have_text("Administration is disabled.")
-        screenshot(page, "acmi-administration-settings.png")
-        control.get_by_role("button", name="Enable administration").click()
-        confirm = control.get_by_role("dialog")
-        confirm.get_by_role("button", name="Cancel").click()
-        expect(control.get_by_role("status")).to_have_text("Administration is disabled.")
-        control.get_by_role("button", name="Enable administration").click()
-        confirm.get_by_role("button", name="Confirm enable").click()
-        expect(control.get_by_role("status")).to_have_text("Administration is enabled.")
-        page.get_by_role("tab", name="Company", exact=True).click()
-        page.get_by_role("tab", name="ACMI Contracts", exact=True).click()
-        pane = page.locator("#staffBody")
+        page.on("pageerror", lambda error: errors.append(str(error)))
         dialog = page.get_by_role("dialog")
         pane.get_by_role("button", name="New customer").click()
         dialog.get_by_label("Customer code").fill("SYN")
@@ -330,6 +506,7 @@ try:
         expect(dialog.get_by_text("Service tier changed", exact=True)).to_be_visible()
         expect(dialog.get_by_role("heading", name="2. Peak Current tier")).to_be_visible()
         screenshot(page, "fixed-awarded-contract.png")
+        exercise_commitments(staff, page, dialog)
         dialog.get_by_role("button", name="Close").click()
         pane.get_by_label("Lifecycle").select_option("draft")
         expect(pane.get_by_text("No matching contracts.")).to_be_visible()
@@ -346,6 +523,7 @@ try:
         read = small.get_by_role("dialog")
         expect(read.get_by_text("Service tier changed", exact=True)).to_be_visible()
         expect(read.get_by_role("button", name="Change service tier")).to_have_count(0)
+        expect(read.get_by_role("button", name="Assign aircraft")).to_have_count(0)
         expect(read.get_by_role("button", name="Close")).to_be_enabled()
         assert observer_pane.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         assert read.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
@@ -397,33 +575,26 @@ try:
         assert delegate.request.get("/api/staff/acmi").status == 403
 
         exercise_models(page, pane)
-
-        small.get_by_role("tab", name="Settings", exact=True).click()
-        expect(small.get_by_role("tab", name="ACMI Contract Administration", exact=True)).to_have_count(0)
-        mobile, mobile_page, _ = open_session(browser, "PAC0001", 390)
-        mobile_page.on("pageerror", lambda error: errors.append(error.stack))
-        control = open_acmi_settings(mobile_page)
-        expect(control.get_by_role("status")).to_have_text("Administration is enabled.")
-        control.get_by_role("button", name="Disable administration").click()
-        confirm = control.get_by_role("dialog")
-        expect(confirm.get_by_text("Existing aircraft commitments", exact=False)).to_be_visible()
-        screenshot(mobile_page, "acmi-administration-disable-mobile.png")
-
-        def fail_save(route):
-            route.fulfill(status=500, json={"error": "Synthetic save failure."})
-
-        setting_route = "**/api/staff/acmi/settings"
-        mobile_page.route(setting_route, fail_save, times=1)
-        confirm.get_by_role("button", name="Confirm disable").click()
-        expect(confirm.get_by_role("alert")).to_have_text("Synthetic save failure.")
-        assert mobile.request.get("/api/staff/acmi/settings").json()["enabled"] is True
-        confirm.get_by_role("button", name="Confirm disable").click()
-        expect(control.get_by_role("status")).to_have_text("Administration is disabled.")
-        expect(mobile_page.locator("#toast")).to_have_text("ACMI administration disabled.")
-        mobile_page.get_by_role("tab", name="Company", exact=True).click()
-        expect(mobile_page.get_by_role("tab", name="ACMI Contracts", exact=True)).to_have_count(0)
-        page.evaluate("refreshStaffAuthorization()")
-        expect(page.get_by_role("tab", name="ACMI Contracts", exact=True)).to_have_count(0)
+        exercise_operational_preparation(staff, page, pane)
+        exercise_other_operations(staff, page, pane)
+        aircraft_role = role("Delegated aircraft commitments", [ACMI_VIEW, ACMI_AIRCRAFT, ACMI_PREPARE])
+        grant(5, aircraft_role)
+        _, mobile, commitment_desk = open_staff(browser, "PAC0005", 390)
+        mobile.evaluate("localStorage.setItem('pac-theme', 'dark'); applyTheme()")
+        expect(mobile.locator("html")).to_have_attribute("data-theme", "dark")
+        expect(commitment_desk.get_by_role("button", name="New draft")).to_have_count(0)
+        commitment_desk.get_by_role("button", name="Inspect Overnight parcel service").click()
+        picker = mobile.get_by_role("dialog")
+        picker.get_by_role("button", name="Assign aircraft").click()
+        picker.get_by_label("Search aircraft").fill("PACBROW")
+        expect(picker.get_by_role("radio", name="PACBROW2")).to_be_enabled()
+        assert picker.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        screenshot(mobile, "acmi-pr3-dark-mobile.png")
+        picker.get_by_role("button", name="Cancel", exact=True).click()
+        picker.get_by_role("button",name="Prepare operational plan").click()
+        expect(picker.get_by_role("button",name="Preview operational plan")).to_be_visible()
+        assert picker.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        screenshot(mobile, "acmi-pr4-dark-mobile.png")
         assert not errors, errors
         browser.close()
 except Exception as error:
@@ -433,4 +604,4 @@ except Exception as error:
 finally:
     server.shutdown()
     thread.join()
-print("ok  Chromium customer, draft, award, tier change, role and narrow viewport workflow")
+print("ok  Chromium commercial, dedicated commitment, Shared Fleet, role and narrow viewport workflows")

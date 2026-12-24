@@ -45,6 +45,9 @@ import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_network
 import acmi
+import acmi_fleet
+import acmi_numbers
+import acmi_operations
 import cargo_demand
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import seasons  # noqa: E402  (real air cargo seasons)
@@ -513,8 +516,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         manual_pireps.migrate(con)
         import auth
         auth.migrate(con)
-        import company
-        company.migrate(con)
+        import fleet_market
+        fleet_market.migrate(con)
         import academy_content
         academy_content.migrate(con)
         import group
@@ -531,9 +534,12 @@ def prepare_database(con, *, legacy_checkpoint=None):
         ops_exception_desk.migrate(con)
         cargo_network.migrate(con)
         acmi.migrate(con)
+        acmi_fleet.migrate(con)
         import schedules
         schedules.migrate(con)
         dated.migrate(con)
+        acmi_numbers.migrate(con)
+        acmi_operations.migrate(con)
         _hoppie_inbox_init(con)
 
 
@@ -1369,7 +1375,7 @@ def scheduled_network():
                 if next_departure:
                     next_change = next_departure["dep"] - early
             frames = {(r["location"], r["type"]) for r in con.execute(
-                f"SELECT location,type FROM airframes f WHERE {dated.AVAILABLE_TAIL}", (now,))} if rows else set()
+                f"SELECT location,type FROM airframes f WHERE {dated.ORDINARY_AVAILABLE_TAIL}", (now,))} if rows else set()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     flights = []
@@ -1455,8 +1461,9 @@ def dated_continuation(report):
         identity = f"{sector['service']}:{sector['service_day']}:{sector['leg']+1}"
         next_flight = pilot_dated_offer(con, identity, pid)
         if (not next_flight or next_flight["origin"]["icao"] != row["arr"] or not con.execute(
-                """SELECT 1 FROM airframes WHERE location=? AND status='Available'
+                f"""SELECT 1 FROM airframes WHERE location=? AND status='Available'
                    AND type IN (SELECT value FROM json_each(?))
+                   AND {acmi_fleet.ordinary_sql('airframes.asset_id')}
                    AND NOT EXISTS (SELECT 1 FROM maint WHERE maint.asset_id=airframes.asset_id AND status='open'
                          AND (severity='grounding' OR due<?)) LIMIT 1""",
                 (row["arr"],json.dumps(next_flight["aircraft"]),time.time())).fetchone()):
@@ -1728,7 +1735,11 @@ def staff_fleet_type_retire(code):
     if code not in FLEET:
         return jsonify({"error": "Unknown aircraft type."}), 404
     retired = bool((request.json or {}).get("retired", True))
-    save_fleet_custom(code, {"retired": retired, **({} if retired else {"heritage_for": []})})
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        if retired and acmi_fleet.type_committed(con, code):
+            return jsonify(error=acmi_fleet.RESTRICTED), 409
+        save_fleet_custom(code, {"retired": retired, **({} if retired else {"heritage_for": []})})
     return jsonify({"ok": True, "retired": retired})
 
 
@@ -1747,7 +1758,11 @@ def staff_fleet_type_heritage(code):
     bad = [t for t in want if t == code or t not in FLEET or FLEET[t].get("retired")]
     if bad:
         return jsonify({"error": f"A heritage type stands in for active fleet types only: {', '.join(bad)}."}), 400
-    save_fleet_custom(code, {"retired": True, "heritage_for": want})
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        if acmi_fleet.type_committed(con, code):
+            return jsonify(error=acmi_fleet.RESTRICTED), 409
+        save_fleet_custom(code, {"retired": True, "heritage_for": want})
     return jsonify({"ok": True, "retired": True, "heritage_for": want})
 
 
@@ -4067,6 +4082,16 @@ def persist_booking(con, booking, pid, *, new=False):
     if not current:
         communications.capture_preference(con, pid, booking)
     previous = BookingSnapshot(current) if current else {}
+    # Protect the resolved fleet identity in the same transaction as cargo and
+    # the booking. Existing bookings can still save dispatch/checkpoint data.
+    if not current or acmi_fleet.booking_identity(booking) != acmi_fleet.booking_identity(previous):
+        try:
+            acmi_fleet.require_ordinary_booking(con, booking)
+        except ValueError as exc:
+            raise BookingConflict(str(exc)) from exc
+    flight = booking.get("flight_number")
+    if (not current or flight != previous.get("flight_number")) and acmi_numbers.reserved(con, flight):
+        raise BookingConflict("This flight number is reserved for ACMI preparation. Use an ordinary flight number.")
     prior_dispatch = previous.get("dispatch") or {}
     dispatch_data = booking.get("dispatch") or {}
     def quantities(manifest):
@@ -4121,6 +4146,8 @@ def commit_booking(booking, frame, rules, offer=None):
                 raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
             if current["location"] != frame["location"] or current.get("ownership") != frame.get("ownership") or current["asset_id"] != frame["asset_id"]:
                 raise ValueError(f"{reg} changed while planning. Refresh and review the aircraft.")
+            if acmi_fleet.committed(con, current["asset_id"]):
+                raise ValueError(acmi_fleet.RESTRICTED)
             if not va.claim_airframe(con, reg, tail_type(booking), frame["location"], current["status"]):
                 raise ValueError(f"{reg} has already been claimed. Choose another aircraft.")
         table = booking_board_table(mission)
@@ -4380,7 +4407,13 @@ def migrate_booking_file():
     if b:
         pid = b.get("pilot_id") or settings().get("pilot_id") or "PAC0001"
         with db() as con:
+            con.execute("BEGIN IMMEDIATE")
             if not con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
+                try:
+                    acmi_fleet.require_ordinary_booking(con, b)
+                except ValueError as exc:
+                    app.logger.warning("Retained legacy booking file for staff review: %s", exc)
+                    return
                 b["requested_at"] = b.get("requested_at") or time.time()
                 con.execute("INSERT INTO bookings (pilot_id, data, requested_at) VALUES (?,?,?)",
                             (pid, json.dumps(b), b["requested_at"]))
@@ -6512,7 +6545,7 @@ def airframe_history(reg):
     import company
     with db() as con:
         con.execute("BEGIN")
-        frame = next((a for a in va.airframes(con=con, reg=reg)), None)
+        frame = next((a for a in va.airframes(con=con, reg=reg, staff=auth.is_staff())), None)
         if not frame:
             return jsonify({"error": "Airframe not found."}), 404
         if auth.is_staff():
@@ -7521,7 +7554,8 @@ liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": 
 app.register_blueprint(liveries.bp)
 import acmi_admin  # noqa: E402
 acmi_admin.register(app, db, settings, {"fleet": schedule_fleet, "airports": AIRPORTS, "liveries": liveries.load,
-                                      "divisions": {division["name"] for division in DIVISIONS}})
+                                      "divisions": {division["name"] for division in DIVISIONS},
+                                      "routes": ROUTES, "missions": MISSIONS, "distance": gc_distance_nm})
 import transfers  # noqa: E402  (pilots ask for verified hours from other VAs to count towards rank)
 transfers.init({"db": db, "settings": settings, "clean_text": clean_text, "DATA": DATA})
 app.register_blueprint(transfers.bp)

@@ -4,6 +4,8 @@ import base64, binascii, json, re, time
 from datetime import datetime, timezone
 from flask import request, jsonify, Response
 
+import acmi_fleet
+
 
 class ManualReportValidationError(ValueError):
     """A report field the pilot can correct before submitting again."""
@@ -222,6 +224,8 @@ def register(app, va):
             con.execute('BEGIN IMMEDIATE')
             frame=con.execute('SELECT type,asset_id FROM airframes WHERE reg=?',(tail,)).fetchone()
             if not frame or frame['type']!=aircraft: return jsonify(error='Tail number must match the selected PAC aircraft type.'),400
+            if acmi_fleet.committed(con, frame['asset_id']):
+                return jsonify(error=acmi_fleet.RESTRICTED), 409
             if con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND source='Manual' AND review_status='Pending'",(pid,)).fetchone()[0]>=5:
                 return jsonify(error='You already have five manual reports awaiting review.'),409
             for r in con.execute('SELECT detail,filed_at FROM pireps WHERE pilot_id=? AND dep=? AND arr=? AND aircraft=?',(pid,dep,arr,aircraft)):

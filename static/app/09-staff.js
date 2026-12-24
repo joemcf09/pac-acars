@@ -324,11 +324,10 @@ function renderStaff() {
   const pendingApps = d.applications.filter(a => a.status === "Pending").length;
   const tabs = [["ceo", "CEO desk", 0], ["market", "Fleet market", 0], ["complaints", "Complaints", 0], ["roles", "Roles", 0], ["reports", "Problem reports", 0], ["flightops", "Flight support", 0], ["hoppie", "Communications Center", 0], ["exceptions", "Exceptions", 0], ["health", "Operations health", 0], ["networkdashboard", "Network Dashboard", 0], ["schedules", "Scheduled Operations Center", 0], ["usage", "Usage", 0], ["campaigns", "Cargo campaigns", 0], ["relief", "Relief missions", 0], ["cargostock", "Cargo stock", 0], ["reviews", "PIREP review", pendingReviews], ["applications", "Applications", pendingApps], ["transfers", "Transfer hours", d.transfer_pending || 0], ["activity", "Activity", d.activity_overdue || 0], ["engagement", "Engagement", d.engagement_pending || 0], ["roster", "Roster", 0], ["support", "Pilot support view", 0],
     ["news", "News", 0], ["mx", "Maintenance", d.airframes.reduce((n, a) => n + (a.open_items || []).length, 0)], ["types", "Fleet types", 0], ["autoferry", "Automated Operations", 0], ["pphotos", "Partner photos", 0], ["airframes", "Airframes", d.airframes.filter(a => ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(a.status)).length], ["events", "Events", 0], ["site", "Site and rules", 0], ["fuel", "Fuel economy", 0], ["shopadmin", "Shop Management", 0], ["programmes", "Tours & Rotations", 0]];
-  if (S.me?.staff && S.me?.staff_ceo) tabs.push(["acmiSettings", "ACMI Contract Administration", 0]);
   if (financeSections().length) tabs.push(["finance", "Finance", 0]);
   if (S.staffAcmiAvailable) tabs.push(["acmi", "ACMI Contracts", 0]);
   const GROUPS = [["Company", ["ceo", "market", "complaints", "roles", "acmi", "finance"]], ["Pilots", ["reviews", "applications", "transfers", "activity", "engagement", "roster", "support"]],
-    ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "schedules", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel", "shopadmin", "programmes", "acmiSettings"]]];
+    ["Operations", ["flightops", "hoppie", "exceptions", "reports", "health", "networkdashboard", "schedules", "usage", "events", "news"]], ["Cargo", ["campaigns", "relief", "cargostock"]], ["Fleet", ["airframes", "mx", "types", "autoferry", "pphotos"]], ["Settings", ["site", "fuel", "shopadmin", "programmes"]]];
   const ceoOnly = ["ceo", "market", "roles"];   // the CEO's desk, spending company money and handing out roles
   const T = Object.fromEntries(tabs.filter(t => d.is_ceo || S.me?.staff_observer || !ceoOnly.includes(t[0])).map(t => [t[0], t]));
   if (!T[S.staffTab]) S.staffTab = "reviews";
@@ -348,7 +347,7 @@ function renderStaff() {
     staffObserverWatch = new MutationObserver(staffObserverControls);
     staffObserverWatch.observe($("#staffBody"), {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});
   }
-  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, schedules: staffSchedules, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop, programmes: staffProgrammes, acmi: staffAcmi, acmiSettings: staffAcmiSettings, finance: staffFinance })[S.staffTab]();
+  ({ ceo: staffCeo, market: staffMarket, complaints: staffComplaints, roles: staffRoles, reports: staffProblemReports, flightops: staffFlightOps, hoppie: staffHoppieCenter, exceptions: staffOpsExceptions, health: staffOperationsHealth, networkdashboard: staffNetworkDashboard, schedules: staffSchedules, usage: staffUsage, campaigns: staffCargoCampaigns, relief: staffRelief, cargostock: staffCargoStock, reviews: staffReviews, applications: staffApps, transfers: staffTransfers, activity: staffActivity, engagement: staffEngagement, roster: staffRoster, support: staffPilotSupport, news: staffNews, mx: staffMx, types: staffTypes, autoferry: staffAutomatedOperations, pphotos: staffPartnerPhotos, airframes: staffAirframes, events: staffEvents, site: staffSite, fuel: staffFuel, shopadmin: staffShop, programmes: staffProgrammes, acmi: staffAcmi, finance: staffFinance })[S.staffTab]();
   staffObserverControls();
 }
 async function staffPilotSupport() {
@@ -961,8 +960,8 @@ const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Hea
 async function staffAirframes(host = $("#staffBody")) {
   const types = fleetCodes();
   let frames;
-  if (S.staff?.airframes) frames = S.staff.airframes;
-  else { try { frames = (await api("/api/staff/airframes")).airframes || []; } catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; } }
+  try { frames = (await api("/api/staff/airframes")).airframes || []; }
+  catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   const setFrames = fr => { frames = fr; if (S.staff) S.staff.airframes = fr; };
   S.afSort ??= { key: "reg", dir: "asc" };
   const columns = [
@@ -998,13 +997,13 @@ async function staffAirframes(host = $("#staffBody")) {
     <table class="staff-table"><thead><tr>${columns.map(([key, label]) =>
       `<th scope="col"><button type="button" data-afsort="${key}">${label} <span aria-hidden="true"></span></button></th>`).join("")}
       <th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
-    ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}</td>
+    ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
       <td>${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
       <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${esch(Math.max(0, a.check_due_in))} h</td>
       <td>${(a.heavy_due_in ?? 1) <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
-      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button> <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> <button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}</td></tr>`).join("")}
+      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `${a.commercially_committed ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button>`} <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> ${a.commercially_committed ? "" : `<button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}`}</td></tr>`).join("")}
     <tr class="airframe-empty"><td colspan="${columns.length + 1}" class="muted"></td></tr></tbody></table></div>`;
   const tbody = host.querySelector(".airframe-table-wrap tbody");
   const rows = new Map([...tbody.querySelectorAll("[data-reg]")].map(row => [row.dataset.reg, row]));
@@ -1025,7 +1024,7 @@ async function staffAirframes(host = $("#staffBody")) {
     };
     const compareRegistration = (a, b) => registrations.compare(a.reg, b.reg) || a.reg.localeCompare(b.reg);
     const visible = frames.filter(a => (showRetired.checked || a.status !== "Retired") &&
-      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location]
+      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, a.commercial_assignment?.name]
         .some(value => String(value ?? "").toLowerCase().includes(query))))
       .map(a => ({ a, value: sortValue(a) }))
       .sort((left, right) => {
@@ -1495,6 +1494,13 @@ function staffSite() {
     if ($("#hoppieClear")) $("#hoppieClear").onclick = async () => { await api("/api/staff/hoppie", { method: "POST", body: { logon: "" } }); hoppieBox(); };
   };
   if ($("#hoppieBox")) hoppieBox();
+  // The legacy workspace hosts this control in Site and rules.
+  // The newer workspace registers the same editor as its own page.
+  if (S.me?.staff && S.me?.staff_ceo && typeof staffPageRoute !== "function") {
+    const acmiSettingsHost = document.createElement("div");
+    $("#staffBody").prepend(acmiSettingsHost);
+    staffAcmiSettings(acmiSettingsHost);
+  }
   $("#siteForm").onsubmit = async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target).entries());

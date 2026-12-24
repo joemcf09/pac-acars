@@ -38,14 +38,16 @@ UTC Unix seconds represent effective periods with exclusive ends. Rates use whol
 
 ## SOC integration
 
-ACMI owns customers, commercial contract identity, dates, eligible types and capacity, authorized routes and frequencies, tiers, targets, rates and cost responsibilities. SOC owns operational service definitions, flight-number policies, rotations, scheduled times, revisions, conflict checking and dated sectors. Existing PAC systems retain authority for actual aircraft assignment, movement, booking, dispatch, communications, PIREPs, maintenance, cargo and accounts.
+ACMI owns customers, commercial contract identity, dates, eligible types and capacity, authorized routes and frequencies, tiers, targets, rates and cost responsibilities. PR3 adds commercial aircraft commitments. [Aircraft Commitments](acmi-03-aircraft-commitments.md) SOC owns operational service definitions, flight-number policies, rotations, scheduled times, revisions, conflict checking and dated sectors. Existing PAC systems retain authority for operational tail selection, movement, booking, dispatch, communications, PIREPs, maintenance, cargo and accounts.
 
 SOC retains `acmi:<customer_id>` as its typed customer reference and `contract_id` as the reference to the commercial agreement. Previously selected customer references continue to resolve for copy, revision and CSV workflows after customer availability changes. SOC's restricted projections continue to omit customer and contract associations. A typed customer reference or unrelated planning label alone leaves a service eligible for ordinary publication. SOC's central publication validation and commit reject an exact managed contract ID or a reserved managed contract identifier. The check applies with ACMI administration disabled as well. Archived releases and their dated operations retain their existing identities.
 
 ### PR3 and PR4
 
-- **PR3** needs dedicated aircraft assignment, eligibility and capacity checks, substitution and release, actual availability and movement safeguards, and protection of existing fleet and booking commitments.
+- **PR3** records dedicated commitments against stable asset IDs and exposes indicative Shared Fleet eligibility. Assignment, substitution and release share a writer transaction with the contract revision and audit event. [Fleet protection and staging procedure](acmi-03-aircraft-commitments.md)
 - **PR4** needs a traceable link from contract ID, terms version, tier and route requirement to SOC service ID, publication revision and dated sector ID. Use SOC to propose times, numbers and rotations for staff review. Reuse existing number blocks and policies and allow one or more blocks per contract. Propose weekday-specific numbers within assigned blocks, check conflicts and reserved ranges, and protect identities already published or booked. Changes to awarded capacity or tiers should produce reviewable proposals for future flying and preserve booked, in-progress and historical sectors. Compare eligible published departures and indicative hours against the commercial requirements. Dedicated fleet, freight, booking and settlement protections remain prerequisites for operational use.
+
+PR4 adds reserved contract flight-number blocks and staff-only operational preparation using audited SOC drafts. [ACMI operational planning and combined staging acceptance](acmi-04-operational-planning.md)
 
 ## Economic integration
 
@@ -57,7 +59,7 @@ Design references [Issue #171](https://github.com/joemcf09/pac-acars/issues/171)
 
 ## Site Administrator feature control
 
-In **Staff → Settings → ACMI Contract Administration**, review the current state
+In **Staff → Settings → Site and rules → ACMI Contract Administration**, review the current state
 and confirm the requested change. The control is available to active website
 sessions with Site Administrator authority. The general settings API and
 functional Staff roles give no access to this control. The mutation requires a

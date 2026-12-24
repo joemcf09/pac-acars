@@ -8,12 +8,14 @@ import tempfile
 import time
 
 BOARDS = ('jobs', 'live_missions', 'urgent')
-INPUTS = BOARDS + ('airframes', 'pilots')
+INPUTS = BOARDS + ('airframes', 'pilots', 'acmi_aircraft_commitments')
 
 def worker_data_dir():
     return Path(os.environ.get('PAC_DATA_DIR') or Path(__file__).resolve().parent / 'data').expanduser().resolve()
 
 def rows(con, table):
+    if table == 'acmi_aircraft_commitments':
+        return dict(con.execute('SELECT asset_id,id FROM acmi_aircraft_commitments WHERE released_at IS NULL'))
     return {r[0]: tuple(r) for r in con.execute('SELECT * FROM ' + table)}
 
 def publish(live, before, after):
