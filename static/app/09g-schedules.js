@@ -97,7 +97,7 @@ async function staffSchedules(host = $("#staffBody")) {
   const nav = host.querySelector(".soc nav");
   const acmiLink = host.querySelector("[data-soc-acmi]");
   if (acmiLink) {
-    click(acmiLink, () => { S.staffTab = "acmi"; show("staff"); });
+    click(acmiLink, () => { show("staff/acmi"); });
     staffAcmiAvailable().then(available => {
       if (active() && acmiLink.isConnected) acmiLink.hidden = !available;
     });
@@ -510,7 +510,7 @@ async function staffSchedules(host = $("#staffBody")) {
       timeQuery = {start: terms.start, end: afterDays(terms.start, 6), service: item.id};
       return view("timetable");
     });
-    clickAction(body, "acmi-plan", () => { S.pendingAcmiContract = terms.contract_id; S.staffTab = "acmi"; show("staff"); });
+    clickAction(body, "acmi-plan", () => { S.pendingAcmiContract = terms.contract_id; show("staff/acmi"); });
   }
 
   let airportSequence = 0;
