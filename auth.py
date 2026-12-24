@@ -235,6 +235,10 @@ def gatekeeper():
         return None
     if method == "POST" and path in PUBLIC_POST:
         return None
+    # Finance checks the active web session and current grants inside its own
+    # read-only snapshot. Do not resolve bearer keys or prepare the database here.
+    if request.blueprint == "staff_finance":
+        return None
     p = current()
     if not p:
         return jsonify({"error": "Please sign in.", "signin": True}), 401

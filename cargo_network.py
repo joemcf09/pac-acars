@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+import sqlite3
 import logging
 import re
 import time
@@ -281,6 +282,32 @@ def current_manifest_refs(con, *, other_than=None):
 
 def valid_deadline(value):
     return type(value) in (int, float) and 0 < value < 253402300800
+
+
+def waiting_clocks_sql(*, unreserved=False):
+    """Station-entry and original customer promise expressions used in reports."""
+    materialization = "MATERIALIZED" if sqlite3.sqlite_version_info >= (3, 35, 0) else ""
+    fields = ",s.status" if unreserved else ""
+    reservations = " AND s.reserved_booking_key IS NULL" if unreserved else ""
+    # Claim, booking and release updates are not station-entry events.
+    return """WITH waiting_rows AS """ + materialization + """ (
+    SELECT s.current_station AS station, s.destination, s.gross_weight_lbs,s.updated_at""" + fields + """,
+        CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.deadline') END AS legacy_due,
+        (SELECT CASE WHEN json_valid(o.details) THEN json_extract(o.details,'$.deadline') END
+         FROM cargo_movements o WHERE s.booking_key LIKE 'ORDER:%' AND o.shipment_id=s.id
+         AND o.event_type='ORDER_RECEIVED' ORDER BY o.event_time,o.id LIMIT 1) AS receipt_due,
+        COALESCE((SELECT m.event_time FROM cargo_movements m WHERE m.shipment_id=s.id
+                  AND m.to_station=s.current_station AND m.from_station IS NOT m.to_station
+                  AND m.event_type IN ('FLIGHT_ARRIVAL','FLIGHT_REJECTED','FLIGHT_REINSTATED','FLIGHT_NOT_CREDITED',
+                      'ORDER_RECEIVED','INTERLINE_RECEIVED','SPLIT_LOAD_WAITING','BOOKED')
+                  ORDER BY m.event_time DESC,m.id DESC LIMIT 1),
+                 CASE WHEN s.current_station=s.origin THEN s.created_at END) AS station_since
+    FROM cargo_shipments s WHERE s.status IN ('AT_STATION','HELD_AT_STATION')""" + reservations + """
+), normalized AS (
+    SELECT *, CASE WHEN typeof(receipt_due) IN ('integer','real') AND receipt_due>0 AND receipt_due<253402300800
+              THEN receipt_due WHEN typeof(legacy_due) IN ('integer','real') AND legacy_due>0 AND legacy_due<253402300800
+              THEN legacy_due END AS customer_deadline FROM waiting_rows
+) """
 
 
 def customer_deadline(con, sid, native_order, data):
