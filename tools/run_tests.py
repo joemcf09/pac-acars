@@ -29,6 +29,7 @@ SERIAL_UI |= {"test_acmi_admin_browser_settings"}
 # need a package that is only installed where it's used (discord.py runs on the server, not on Windows PCs)
 NEEDS = {"test_discord_bot": "discord"}
 TIMEOUT = 600
+SERIAL_UI |= {"test_staff_finance_browser_fin02"}
 
 
 def skip_reason(name):

@@ -15,10 +15,11 @@ echo "Live data:  $(du -sh "$LIVE" | cut -f1) at $LIVE"
 
 if [ "$RESTART" = 1 ]; then sudo systemctl stop pac-staging 2>/dev/null || true; fi
 mkdir -p "$STAGE"
-# everything except the database (copied safely below), secrets, backups and the live site's own run files
+# The publication store stays local to each environment, including unpublished drafts.
 rsync -a --delete \
   --exclude 'logbook.db' --exclude 'logbook.db-wal' --exclude 'logbook.db-shm' \
   --exclude 'bot_secret' --exclude 'hoppie_logon' --exclude 'secret_key' --exclude 'backups/' \
+  --exclude '/investor_relations/' \
   "$LIVE/" "$STAGE/"
 # the database with SQLite's online backup, so a flight being filed on the live site can't corrupt the copy
 python3 - "$LIVE/logbook.db" "$STAGE/logbook.db" <<'PY'

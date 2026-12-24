@@ -4,7 +4,7 @@ const FINANCE_AREAS = [
   ["fleet", "Fleet", "Fleet economics"], ["network", "Network & Cargo", "Network & cargo economics"],
   ["commercial", "ACMI", "ACMI & commercial performance"], ["costs", "Costs", "Cost analysis"],
   ["trends", "Trends", "Historical trends"], ["scenario", "Scenarios", "Management scenarios"],
-  ["ledger", "Ledger", "Transaction ledger"]
+  ["ledger", "Ledger", "Transaction ledger"], ["publications", "Publications", "Earnings publications"]
 ];
 const FINANCE_OBSERVER_AREAS = ["overview", "statements", "fleet", "network", "costs", "trends"];
 const FINANCE_API = "/api/staff/finance/";
@@ -16,7 +16,8 @@ function financeCan(key) {
 function financeSections() {
   const report = key => financeCan(`finance.${key}.view`) || (S.me?.staff_observer && FINANCE_OBSERVER_AREAS.includes(key));
   const baseline = report("overview") || report("statements");
-  return FINANCE_AREAS.filter(([key]) => key === "scenario" ? baseline && financeCan("finance.scenarios.use")
+  return FINANCE_AREAS.filter(([key]) => key === "publications" ? !!(S.me?.staff && S.me?.staff_ceo)
+    : key === "scenario" ? baseline && financeCan("finance.scenarios.use")
     : key === "trends" ? baseline && report(key) : report(key));
 }
 
@@ -213,6 +214,14 @@ function staffFinance() {
       button.setAttribute("aria-pressed", String(selected));
       if (focus && selected) button.focus();
     });
+    form.hidden = report === "publications";
+    interval.hidden = report === "publications";
+    if (report === "publications") {
+      controller?.abort();
+      ++requestNumber;
+      financePublications(output, () => active() && displayed === "publications");
+      return;
+    }
     const reportFilters = state.filters[report] || {};
     filters.innerHTML = financeFilters(report, reportFilters);
     extra.hidden = !filters.hasChildNodes();

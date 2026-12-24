@@ -55,6 +55,7 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
+/api/staff/finance/publications /api/staff/finance/publications/<key>
 /api/staff/finance/commercial /api/staff/finance/ledger /api/staff/finance/ledger/<source>/<entry> /api/staff/finance/export
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
@@ -250,6 +251,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/market/return/<reg>'),
     ('POST', '/api/staff/network-logo'),
     ('POST', '/api/staff/holiday-logos'),
+    ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/news'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
     ('POST', '/api/staff/partner-photos/<key>/<ac>'),

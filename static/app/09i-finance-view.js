@@ -6,6 +6,11 @@ const financeDate = new Intl.DateTimeFormat("en-GB", {dateStyle: "medium", timeZ
 const financeDateTime = value => financeTime.format(new Date(typeof value === "number" ? value * 1000 : value)) + " UTC";
 
 const FINANCE_FIELDS = {
+  pilot_capital: ["Starting capital", "$"], pilot_month: ["Flight profit this month", "$"],
+  pilot_profit: ["Flight profit all time", "$"], pilot_shared: ["Total shared with pilots", "$"],
+  pilot_share: ["Your profit share", "$"], pilot_rate: ["Profit-sharing rate", "%"],
+  pilot_accepted: ["Your accepted flights"], pilot_operations: ["Operations this month"],
+
   revenue: ["Operating revenue", "$"], flight_cost: ["Flight cost", "$"], contribution: ["Flight contribution", "$"],
   flight_margin: ["Flight margin", "%"], operating_expense: ["Operating expense", "$"],
   operating_result: ["Management operating result", "$"], operating_margin: ["Operating margin", "%"],
@@ -73,7 +78,7 @@ const FINANCE_OTHER_UNITS = {
 };
 const FINANCE_UNIT_RATES = new Set(["revenue_per_bh", "cost_per_bh", "profit_per_bh", "hourly_rate"]);
 const FINANCE_RESULTS = new Set(["contribution", "operating_result", "operating_margin", "flight_margin",
-  "profit_per_bh", "adjusted_operating_result", "adjusted_operating_margin"]);
+  "profit_per_bh", "adjusted_operating_result", "adjusted_operating_margin", "pilot_month", "pilot_profit"]);
 const FINANCE_SIGNED = new Set(["amount", "treasury_amount", "treasury_total", "treasury_movement", "treasury_movement_proxy",
   "delta", "quantity_effect", "unit_effect", "change", "profit_variance", "bridge_difference", "investing", "operating_ledger", "treasury_wallet", "unclassified"]);
 const financeCompactMoney = [1, 2].map(digits => new Intl.NumberFormat("en-US", {
@@ -214,7 +219,7 @@ function financeSeries(key, value) {
   return "revenue";
 }
 
-function financePlot(title, rows, keys, {kind = "line", detail = false, chartUnit = "USD"} = {}) {
+function financePlot(title, rows, keys, {kind = "line", detail = false, chartUnit = "USD", timeKey = null} = {}) {
   const points = rows.flatMap(row => keys.map(key => row[key]).filter(financeNumberIsSet));
   if (!points.length) return `<figure class="finance-panel finance-plot"><figcaption><h3>${esc(title)}</h3></figcaption>
     ${financeState("No recorded values in this interval.")}</figure>`;
@@ -225,7 +230,10 @@ function financePlot(title, rows, keys, {kind = "line", detail = false, chartUni
   const min = Math.floor(rawMin / step) * step, max = Math.max(min + step, Math.ceil(rawMax / step) * step);
   const left = 69, right = 612, top = 13, bottom = 183;
   const y = value => bottom - (value - min) / (max - min) * (bottom - top);
-  const stride = (right - left) / rows.length, x = index => left + stride * (index + .5);
+  const stride = (right - left) / rows.length;
+  const duration = timeKey ? rows.at(-1)[timeKey] - rows[0][timeKey] : 0;
+  const x = index => duration ? left + 30 + (right - left - 60) *
+    (rows[index][timeKey] - rows[0][timeKey]) / duration : left + stride * (index + .5);
   const barWidth = Math.min(32, stride * .65 / keys.length);
   const ticks = [];
   for (let index = 0; index <= Math.round((max - min) / step); index++) {
@@ -259,7 +267,12 @@ function financePlot(title, rows, keys, {kind = "line", detail = false, chartUni
     }
     return segment + `<circle class="${css} finance-point" cx="${px}" cy="${py}" r="4.4" data-value="${value}"><title>${esc(mark)}</title></circle>`;
   }).join("")).join("");
+  const labelIndexes = duration && rows.length > 5
+    ? new Set(Array.from({length: 5}, (_, i) => Math.round(i * (rows.length - 1) / 4))) : null;
+  let lastLabel = -100;
   const labels = rows.map((r, i) => {
+    if (labelIndexes && (!labelIndexes.has(i) || x(i) - lastLabel < 65)) return "";
+    lastLabel = x(i);
     const label = r.label.replace(/^(20)(\d{2}) (Q\d)$/, "$3 ’$2");
     return `<text x="${x(i)}" y="208" text-anchor="middle" class="${r.incomplete ? "finance-tick-partial" : ""}">${esc(label)}${r.incomplete ? "*" : ""}</text>`;
   });

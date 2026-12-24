@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Published simulated earnings reports from the Pagani Air Cargo virtual airline.">
+  <title>{% if report %}{{ report.title }} · {% endif %}PAC Investor Relations</title>
+  <link rel="stylesheet" href="/static/investor-relations.css?v=1">
+  <script src="/static/investor-relations.js?v=1" defer></script>
+</head>
+<body>
+<a class="ir-skip" href="#main">Skip to earnings</a>
+<header class="ir-header">
+  <div class="ir-width">
+    <a aria-label="Pagani Air Cargo home" href="/"><img src="/static/pac-wordmark-white.png" alt="PAC" width="110" height="34"></a>
+    <nav aria-label="Investor Relations">
+      {% if report %}<a href="/investor-relations/">Latest results</a>{% endif %}
+      <a href="#archive">Archive</a>
+      <button type="button" id="ir-appearance" hidden>Appearance</button>
+    </nav>
+  </div>
+</header>
+<main class="ir-width" id="main">
+  <div class="ir-overview">
+    <h1>Investor Relations</h1>
+    <p>Pagani Air Cargo is a virtual cargo airline and a community for flight simulation pilots. Explore our published simulated financial and operating results.</p>
+  </div>
+  {% if report %}
+  <article aria-labelledby="report-title">
+    <div class="ir-report-heading">
+      <div>
+        <p class="ir-eyebrow">{{ report.key[:4] }} fiscal reporting</p>
+        <h2 id="report-title">{{ report.title|capitalize }}</h2>
+        <p class="ir-meta">{{ report.dates[0] }} to {{ report.dates[1] }} UTC <span>Simulated USD</span></p>
+      </div>
+      <div class="ir-issued">
+        {% if draft %}<span class="ir-status">Unpublished draft · proposed edition {{ report.revision }}</span>
+        {% else %}<time datetime="{{ report.published_at }}">Published {{ report.published_at[:10] }}</time>{% endif %}
+        {% if report.revision > 1 %}<span class="ir-status">Revised · edition {{ report.revision }}</span>{% endif %}
+        {% if not draft %}<button id="ir-print" type="button" hidden>Print report</button>{% endif %}
+      </div>
+    </div>
+    {% if report.correction %}<p class="ir-note"><strong>Correction</strong> {{ report.correction }}</p>{% endif %}
+    {% if report.metrics.keys()|select('in', ['revenue','operating_expense','operating_result','operating_margin'])|list %}
+    <section class="ir-section" aria-labelledby="finance-highlights">
+      <h3 id="finance-highlights">Financial highlights</h3>
+      <dl class="ir-scorecard">
+        {% for key in ('revenue','operating_expense','operating_result','operating_margin') if key in report.metrics %}
+        {% set value = report.metrics[key] %}
+        <div><dt>{{ metrics[key][0] }}</dt><dd{% if key in ('operating_result','operating_margin') and value is not none %} class="{{ 'ir-gain' if value > 0 else 'ir-loss' if value < 0 else '' }}"{% endif %}>{{ format_number(value, metrics[key][1]) }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if report.comparisons %}
+      <div class="ir-scroll" role="region" aria-label="Published comparisons" tabindex="0">
+        <table><thead><tr><th scope="col">Measure</th><th scope="col">Comparable period</th><th scope="col">Prior result</th><th scope="col">Change</th></tr></thead>
+          <tbody>{% for prior in report.comparisons %}{% for metric, value in prior.metrics.items() %}
+          {% set delta = report.metrics[metric] - value %}
+          <tr><th scope="row">{{ metrics[metric][0] }}</th><td>{{ prior.key|replace('-Q',' Q') }} · {{ 'quarter over quarter' if prior.kind == 'qoq' else 'year over year' }}</td>
+            <td>{{ format_number(value, metrics[metric][1]) }}</td><td>{{ '+' if delta > 0 else '' }}{{ ('%.2f'|format(delta)) ~ ' pp' if metric == 'operating_margin' else format_number(delta, metrics[metric][1]) }}</td></tr>
+          {% endfor %}{% endfor %}</tbody>
+        </table>
+      </div>
+      {% else %}<p class="ir-meta">No comparable approved prior release is available for this edition.</p>{% endif %}
+    </section>
+    {% endif %}
+    {% set operating = report.metrics.items()|rejectattr('0','in',['revenue','operating_expense','operating_result','operating_margin'])|list %}
+    {% if operating %}
+    <section class="ir-section" aria-labelledby="operating-highlights">
+      <h3 id="operating-highlights">Operational highlights</h3>
+      <dl class="ir-scorecard">{% for key, value in operating %}
+      <div><dt>{{ metrics[key][0] }}</dt><dd>{{ format_number(value, metrics[key][1]) }}{% if value is not none and metrics[key][1] == 'lb' %} <small>lb</small>{% endif %}</dd></div>
+      {% endfor %}</dl>
+    </section>
+    {% endif %}
+    {% if history %}
+    <section class="ir-section" aria-labelledby="published-performance">
+      <h3 id="published-performance">Published {{ 'quarterly' if '-Q' in report.key else 'annual' }} performance</h3>
+      {% set ns = namespace(max=1) %}
+      {% for key, figures in history %}{% for metric in ('revenue','operating_expense','operating_result') if metric in figures %}
+        {% set ns.max = [ns.max, figures[metric]|abs]|max %}
+      {% endfor %}{% endfor %}
+      <p class="ir-meta">Simulated USD · shared scale · signed amounts</p>
+      <div class="ir-chart">
+      {% for key, figures in history %}
+        <div><strong>{{ key|replace('-Q',' Q') }}</strong>
+        {% for metric in ('revenue','operating_expense','operating_result') if metric in figures %}
+          {% set value = figures[metric] %}{% set width = value|abs / ns.max * 50 %}
+          <div class="ir-chart-line"><span>{{ metrics[metric][0] }}</span>
+            <span class="ir-track" aria-hidden="true"><i class="ir-series-{{ metric }}{% if value < 0 %} ir-negative{% endif %}" style="--size:{{ width }}%;--start:{{ 50 - width if value < 0 else 50 }}%"></i></span>
+            <span>{{ format_number(value,'USD') }}</span></div>
+        {% endfor %}
+        </div>
+      {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+    {% if report.quarters and report.quarters[0].metrics %}
+    <section class="ir-section" aria-labelledby="year-quarters">
+      <h3 id="year-quarters">Quarterly results on this annual basis</h3>
+      <div class="ir-scroll" role="region" aria-label="Quarterly results within the fiscal year" tabindex="0">
+        <table><thead><tr><th scope="col">Quarter</th>{% for name in report.quarters[0].metrics %}<th scope="col">{{ metrics[name][0] }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for quarter in report.quarters %}<tr><th scope="row">{{ quarter.key|replace('-Q',' Q') }}</th>
+          {% for name in report.quarters[0].metrics %}<td>{{ format_number(quarter.metrics.get(name),metrics[name][1]) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+      </div>
+      <p class="ir-meta">The annual result is calculated directly from retained fiscal-year records. Separately published quarterly editions can differ after changes in historical records or coverage.</p>
+    </section>
+    {% endif %}
+    {% if report.commentary %}
+    <section class="ir-section" aria-labelledby="commentary">
+      <h3 id="commentary">Management commentary</h3>
+      <p class="ir-copy">{{ report.commentary }}</p>
+    </section>
+    {% endif %}
+    <aside class="ir-note" aria-label="Reporting coverage">
+      <strong>Reporting coverage</strong>
+      <p>Figures reflect retained records as approved for this edition. Earlier periods may have incomplete coverage. N/A indicates unavailable data. Operating profit is a simulated management result.</p>
+      {% if report.coverage %}<ul>{% for flag in report.coverage %}<li>{{ coverage[flag] }}</li>{% endfor %}</ul>{% endif %}
+    </aside>
+  </article>
+  {% elif detail %}
+  <p class="ir-note" role="status">{{ detail }}</p>
+  {% else %}
+  <p class="ir-note">PAC has not published an earnings report yet. Approved quarterly and annual releases will appear here.</p>
+  {% endif %}
+  <section class="ir-section" id="archive" aria-labelledby="archive-title">
+    <h2 id="archive-title">Earnings report archive</h2>
+    {% if archive %}<div class="ir-archive">{% for year, releases in archive.items() %}
+      <div><h3>{{ year }}</h3><ul>{% for item in releases %}
+        <li><a href="{{ url_for('public_earnings.investor_page', key=item.key) }}"{% if report and item.key == report.key %} aria-current="page"{% endif %}>{{ item.label|capitalize }}</a>{% if item.revision > 1 %} <span>Revised</span>{% endif %}</li>
+      {% endfor %}</ul></div>
+    {% endfor %}</div>{% else %}<p class="ir-meta">There are no published reports in the archive.</p>{% endif %}
+  </section>
+</main>
+<footer class="ir-footer"><div class="ir-width"><p>{{ disclaimer }}</p><a href="/">Pagani Air Cargo</a></div></footer>
+</body>
+</html>

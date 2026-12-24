@@ -204,6 +204,12 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
         ("GET", "/api/staff/finance/export"), ("GET", "/api/staff/finance/ledger/<source>/<entry>"),
         ("POST", "/api/staff/finance/scenario"),
     }
+    publication_routes = {("GET", "/api/staff/finance/publications"),
+                          ("GET", "/api/staff/finance/publications/<key>"),
+                          ("POST", "/api/staff/finance/publications/<key>")}
+    assert publication_routes <= staff_routes
+    assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in publication_routes)
+    staff_routes -= publication_routes
     assert finance_routes <= staff_routes
     assert all(observer_access.classification(method, rule) is not None for method, rule in finance_routes)
     assert mode_routes <= staff_routes
