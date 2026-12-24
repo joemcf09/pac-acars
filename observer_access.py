@@ -63,8 +63,8 @@ PRIVILEGED_READ = _rules("""
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/partner-photos/<key>/<ac>/browse
-/api/staff/partner-photos/preview /api/staff/roster.csv
-/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority /api/staff/features
+/api/staff/partner-photos/preview /api/staff/roster.csv /api/staff/features
+/api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template

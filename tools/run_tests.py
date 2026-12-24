@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 ACARS_UI = {"test_acars_app", "test_acars_window"}
-SERIAL_UI = ACARS_UI | {"test_training_board", "test_directional_board", "test_automated_operations_browser", "test_network_dashboard_browser", "test_staff_hoppie_browser", "test_staff_observer_browser", "test_staff_roles_browser", "test_fuel_browser", "test_tablet_release_browser", "test_operational_programmes_browser", "test_frontend_lifecycle_browser", "test_staff_schedules_browser", "test_soc_operations_browser", "test_acmi_admin_browser", "test_staff_finance_browser", "test_staff_workspace_browser", "test_staff_amendments_browser"}
+SERIAL_UI = ACARS_UI | {"test_training_board", "test_directional_board", "test_automated_operations_browser", "test_network_dashboard_browser", "test_staff_hoppie_browser", "test_staff_observer_browser", "test_staff_roles_browser", "test_fuel_browser", "test_tablet_release_browser", "test_operational_programmes_browser", "test_frontend_lifecycle_browser", "test_staff_schedules_browser", "test_soc_operations_browser", "test_acmi_admin_browser", "test_staff_finance_browser"}
 # stop and kill process groups (os.killpg, SIGKILL, SIGSTOP): Linux and macOS only. GitHub runs them on every pull request.
 POSIX_ONLY = ACARS_UI | {"test_acars_handoff"}
 # need a package that is only installed where it's used (discord.py runs on the server, not on Windows PCs)
@@ -39,6 +39,9 @@ def skip_reason(name):
         if importlib.util.find_spec(module) is None:
             return f"needs the {module} package, which isn't installed here (GitHub installs it)"
     return None
+
+
+SERIAL_UI |= {"test_staff_workspace_browser", "test_staff_amendments_browser"}
 
 
 def is_pytest(path):

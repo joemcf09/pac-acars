@@ -7680,6 +7680,9 @@ speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp, principal=auth.current)
 
 import pilot_dashboard
 pilot_dashboard.register(app, globals())
+import staff_features
+staff_features.register(app, db, lambda: settings(strict=True),
+                        lambda s: save_json(SETTINGS_PATH, s), DEFAULT_SETTINGS)
 import operations_health
 operations_health.register(app, globals())
 
@@ -7740,9 +7743,6 @@ staff_hoppie.register(app, db, DATA, _hoppie_booking_index, _hoppie_callsign,
                       _communications_tracking, uplink_important)
 occ_flight_context.register(app, globals())
 fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
-import staff_features
-staff_features.register(app, db, lambda: settings(strict=True),
-                        lambda s: save_json(SETTINGS_PATH, s), DEFAULT_SETTINGS)
 
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
