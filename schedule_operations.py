@@ -8,6 +8,7 @@ import os
 import re
 import time
 
+import acmi_fleet
 import schedule_calendar as cal
 
 PREFIX = "SOC:"
@@ -134,6 +135,7 @@ SELECT = """SELECT s.*, json_extract(r.terms,'$.name') AS title,
 AVAILABLE_TAIL = """f.status='Available' AND NOT EXISTS (
     SELECT 1 FROM maint m WHERE m.asset_id=f.asset_id AND m.status='open'
     AND (m.severity='grounding' OR m.due<?))"""
+ORDINARY_AVAILABLE_TAIL = AVAILABLE_TAIL + " AND " + acmi_fleet.ordinary_sql("f.asset_id")
 
 
 def migrate(con):
@@ -389,7 +391,7 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None, flee
         values.append(divisions)
     if at_departure:
         matching_types += f""" AND EXISTS (SELECT 1 FROM airframes f
-            WHERE f.location=s.origin AND f.type=t.value AND {AVAILABLE_TAIL})"""
+            WHERE f.location=s.origin AND f.type=t.value AND {ORDINARY_AVAILABLE_TAIL})"""
         values.append(now)
     filters.append(f"EXISTS (SELECT 1 FROM json_each(s.types) t WHERE {matching_types})")
     sorts = {"earliest":"s.dep", "latest":"-s.dep", "number":"soc_flight_order(s.namespace || s.number)",
@@ -400,7 +402,7 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None, flee
     if sort == "suggested":
         expression = f"""-(CASE WHEN s.origin=? THEN 4 ELSE 0 END + 2 * EXISTS (
              SELECT 1 FROM json_each(s.types) t JOIN airframes f ON f.type=t.value AND f.location=s.origin
-             WHERE t.value IN (SELECT value FROM json_each(?)) AND {active_division} AND {AVAILABLE_TAIL}))"""
+             WHERE t.value IN (SELECT value FROM json_each(?)) AND {active_division} AND {ORDINARY_AVAILABLE_TAIL}))"""
         sort_values = [station,json.dumps(sorted(set(qualified) & set(types))),divisions,now]
     else:
         if sort not in sorts:

@@ -168,7 +168,8 @@ def occupied_numbers(con, context, programme_id=None):
     """Sources of permanent or current ownership, excluding this programme's own records."""
     owned = {row[0] for row in con.execute(
         "SELECT mission_id FROM operational_programme_leg WHERE programme_id IS ?", (programme_id,))}
-    busy = set(context["ROUTES"]) | set(context["MISSIONS"])
+    import acmi_numbers
+    busy = set(context["ROUTES"]) | set(context["MISSIONS"]) | acmi_numbers.pac_numbers(con)
     busy.update(f"PAC{n}" for numbers in EXCLUSIVE_DYNAMIC_NUMBERS for n in numbers if f"PAC{n}" not in owned)
     for table in ("live_missions", "jobs", "urgent"):
         busy.update(row[0] for row in con.execute(f"SELECT id FROM {table}"))

@@ -601,7 +601,14 @@ async function selectMission(id, offerId) {
     if (S.missionSelection !== selection || !current()) return;
   }
   if (!S.selected && !$("#view-missions").hidden) S.missionBrowseScrollY = window.scrollY;
-  if (S.selected?.id !== id) { S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; S.aircraft = m.qualified_aircraft?.[0] || m.aircraft[0]; S.airframe = S.pendingAirframe || (m.urgent && m.suggested_airframe) || defaultAirframe(m, S.aircraft); S.pendingAirframe = null; S.briefReviewed = false; S.plannerDraftRestored = false; S.cargoChange = null; S.cargoPending = null; }
+  if (S.selected?.id !== id) {
+    const suggestion = S.pendingAirframe || (m.urgent && m.suggested_airframe);
+    const restricted = (S.airframes || []).some(a => a.reg === suggestion && a.commercially_committed);
+    S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false;
+    S.aircraft = m.qualified_aircraft?.[0] || m.aircraft[0];
+    S.airframe = (!restricted && suggestion) || defaultAirframe(m, S.aircraft);
+    S.pendingAirframe = null; S.briefReviewed = false; S.plannerDraftRestored = false; S.cargoChange = null; S.cargoPending = null;
+  }
   if (S.board !== "training" && S.selected?.id !== id && (S.acFilter || S.simFilter || S.boardQualifiedOnly || S.boardAvailableOnly)) {
     const matched = boardMatchTypes(m)[0];
     if (matched) { S.aircraft = matched; S.airframe = defaultAirframe(m,matched); }

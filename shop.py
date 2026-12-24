@@ -11,6 +11,8 @@ import re
 import sqlite3
 import time
 
+import acmi_fleet
+
 from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import BadData, URLSafeSerializer
 from uuid import uuid4
@@ -487,6 +489,8 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
     if not tail:
         raise ValueError("That aircraft isn't in the PAC fleet.")
     tail = dict(tail)
+    if acmi_fleet.committed(con, tail["asset_id"]):
+        raise ValueError(acmi_fleet.RESTRICTED)
     ac = va.C["FLEET"].get(tail["type"])
     if not ac or ac.get("retired") or tail.get("ownership") == "wet_lease":
         raise ValueError(f"{reg} is ineligible for company ferry operations.")

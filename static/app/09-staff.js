@@ -1048,8 +1048,8 @@ const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Hea
 async function staffAirframes(host = $("#staffBody")) {
   const types = fleetCodes();
   let frames;
-  if (S.staff?.airframes) frames = S.staff.airframes;
-  else { try { frames = (await api("/api/staff/airframes")).airframes || []; } catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; } }
+  try { frames = (await api("/api/staff/airframes")).airframes || []; }
+  catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   const setFrames = fr => { frames = fr; if (S.staff) S.staff.airframes = fr; };
   S.afSort ??= { key: "reg", dir: "asc" };
   const columns = [
@@ -1085,13 +1085,13 @@ async function staffAirframes(host = $("#staffBody")) {
     <table class="staff-table"><thead><tr>${columns.map(([key, label]) =>
       `<th scope="col"><button type="button" data-afsort="${key}">${label} <span aria-hidden="true"></span></button></th>`).join("")}
       <th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
-    ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}</td>
+    ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
       <td>${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
       <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${esch(Math.max(0, a.check_due_in))} h</td>
       <td>${(a.heavy_due_in ?? 1) <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
-      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button> <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> <button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}</td></tr>`).join("")}
+      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `${a.commercially_committed ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button>`} <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> ${a.commercially_committed ? "" : `<button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}`}</td></tr>`).join("")}
     <tr class="airframe-empty"><td colspan="${columns.length + 1}" class="muted"></td></tr></tbody></table></div>`;
   const tbody = host.querySelector(".airframe-table-wrap tbody");
   const rows = new Map([...tbody.querySelectorAll("[data-reg]")].map(row => [row.dataset.reg, row]));
@@ -1112,7 +1112,7 @@ async function staffAirframes(host = $("#staffBody")) {
     };
     const compareRegistration = (a, b) => registrations.compare(a.reg, b.reg) || a.reg.localeCompare(b.reg);
     const visible = frames.filter(a => (showRetired.checked || a.status !== "Retired") &&
-      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location]
+      (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, a.commercial_assignment?.name]
         .some(value => String(value ?? "").toLowerCase().includes(query))))
       .map(a => ({ a, value: sortValue(a) }))
       .sort((left, right) => {

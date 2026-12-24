@@ -13,6 +13,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import acmi
+import acmi_fleet
+import acmi_operations
 import company
 import va
 
@@ -33,9 +35,11 @@ def tables(con):
     return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'acmi_*'")}
 
 
-def empty(con):
-    assert tables(con) == TABLES
-    assert all(not con.execute(f"SELECT 1 FROM {t}").fetchone() for t in TABLES)
+def empty(con, *, application=True):
+    schema = TABLES | {"acmi_aircraft_identities", "acmi_aircraft_commitments", "acmi_operational_plan",
+                       "acmi_plan_approval", "acmi_prepared_sector"} if application else TABLES
+    assert tables(con) == schema
+    assert all(not con.execute(f"SELECT 1 FROM {t}").fetchone() for t in schema)
 
 
 def fresh_start(app):
@@ -72,7 +76,7 @@ def migration(app, path):
     # Model PAC immediately before PR1 using every other real migration.
     with closing(sqlite3.connect(path)) as con:
         con.row_factory = sqlite3.Row
-        with patch.object(acmi, "migrate"):
+        with patch.object(acmi, "migrate"), patch.object(acmi_fleet, "migrate"), patch.object(acmi_operations, "migrate"):
             app.prepare_database(con)
         assert not tables(con)
         con.execute("""INSERT INTO airframes(reg,type,location,status) VALUES
@@ -408,7 +412,7 @@ def exercise(app):
             con.execute(f"PRAGMA foreign_keys={mode}")
             con.execute("BEGIN IMMEDIATE")
             acmi.migrate(con)
-            empty(con)
+            empty(con, application=False)
             configuration(app, con)
             constraints(con)
             deletion(con)
