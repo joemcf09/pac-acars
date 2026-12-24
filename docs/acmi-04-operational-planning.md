@@ -1,6 +1,6 @@
 # ACMI operational planning
 
-PR4 is stacked on verified PR3 `c5419154382e137d76bf04b0e34631b7a52c6d87` while #211 is open. The upstream baseline is `9377c561f085569399db8166d490bf2ce4538998`. After a squash merge of #211, fetch and merge the new upstream main into the PR4 review branch. This advances the review's merge base even though the original PR3 commits and the upstream squash have different IDs. Verify `git diff upstream/main...HEAD` against the PR4-only changes and run the upgrade from the merged PR3 schema. Reconcile any changed PR3 behavior under PR4 without replaying the PR3 migrations.
+PR4 is based on the merged PR3 implementation in upstream main at `cf9ef01046721c518ded19a1f626d68e00b8dcfd` (#211). That squash commit has the same source tree as the original PR3 head. The #212 review diff contains PR4 operational planning and its integration with the existing PR3 schema, aircraft commitments, fleet protections, and Staff Roles.
 
 ## Integration design
 
