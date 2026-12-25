@@ -52,11 +52,8 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         assert page.evaluate("typeof crypto.randomUUID") == ("function" if secure else "undefined")
         assert page.evaluate("typeof crypto.getRandomValues") == "function"
         page.goto("/#staff/features")
-        if secure:
-            expect(page.get_by_role("heading", name="Feature Management")).to_be_visible()
-            expect(page.get_by_text("Scheduled flight booking and policy")).to_have_count(0)
-        else:
-            expect(page.get_by_text("Scheduled flight booking and policy")).to_be_visible()
+        expect(page.get_by_role("heading", name="Feature Management")).to_be_visible()
+        expect(page.get_by_text("Scheduled flight booking and policy")).to_be_visible()
         if prior_count == 0:
             page.get_by_text("Otto cargo flights", exact=True).click()
             page.get_by_label("Enable Otto dispatch").check()
