@@ -1,5 +1,6 @@
 """Staff Otto release on both ordinary staging HTTP and a secure browser origin."""
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from uuid import UUID
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from otto_fixtures import dispatch_body, otto_accounts, simbrief_document, stock, submit
+from otto_fixtures import dispatch_body, otto_accounts, policy, simbrief_document, stock, submit
 
 ROOT = Path(__file__).resolve().parents[1]
 expect.set_options(timeout=15000)
@@ -264,6 +265,46 @@ def verify_map_and_expedite(page, frame):
     page.wait_for_function("""frame => (S.live.parkedGroups?.KLAX || []).some(r => r.reg === frame)""", arg=frame)
 
 
+def verify_home_board(browser, origin, *, empty=False):
+    with browser.new_context(base_url=origin) as context:
+        context.add_init_script("localStorage.setItem('pac-consent','1')")
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+        page = context.new_page()
+        if not empty:
+            page.clock.install()
+        page.goto("/#home")
+        arrivals = page.locator("#fbArr")
+        if empty:
+            expect(arrivals.locator("caption")).to_have_text("Arrivals and active flights · 0 displayed · UTC")
+            expect(arrivals.get_by_text("No flights to display right now.")).to_be_visible()
+            return
+
+        expect(arrivals.locator("caption")).to_have_text("Arrivals and active flights · 19 displayed · UTC")
+        enroute = arrivals.get_by_text("OTTO · ENROUTE", exact=True)
+        expect(enroute).to_have_count(19)
+        expect(enroute.first).to_have_css("background-color", "rgb(37, 43, 51)")
+        expect(page.locator("#boardFreshness")).to_contain_text("Updated")
+
+        with closing(A.db()) as con:
+            latest = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE status='Enroute'").fetchone()[0]
+        now = time.time()
+        future = datetime.fromtimestamp(latest + 3600, timezone.utc).isoformat()
+        frame = stock(A, 1, now=now, origin="KCVG", destination="KLAX", aircraft="B763F")[0]
+        token = staff.get("/api/staff/otto").json["confirmation"]
+        submit(staff, token, dispatch_body("PAC1001", frame, departure=future))
+        assert otto.advance(A.db, A.app.logger, lambda: latest + 1, limit=50) == (38, 0)
+        policy(staff, False, 20)
+
+        with page.expect_response(lambda response: response.url.endswith("/api/va/board")) as refreshed:
+            page.clock.fast_forward(30000)
+        assert refreshed.value.ok
+        departures = page.locator("#fbDep")
+        expect(departures.get_by_text("OTTO · SCHEDULED", exact=True)).to_have_count(1)
+        expect(arrivals.get_by_text("OTTO · ARRIVED", exact=True)).to_have_count(10)
+        expect(arrivals.locator("caption")).to_have_text("Arrivals and active flights · 10 displayed · UTC")
+        expect(arrivals.get_by_text("No flights to display right now.")).to_have_count(0)
+
+
 staff = A.app.test_client()
 assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 accounts = otto_accounts(A, PASSWORD)
@@ -287,6 +328,7 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
             browser = p.chromium.launch(args=["--host-resolver-rules=MAP pac-staging.test 127.0.0.1",
                                              "--no-proxy-server", "--enable-unsafe-swiftshader"])
             insecure_origin = f"http://pac-staging.test:{http.server_port}"
+            verify_home_board(browser, insecure_origin, empty=True)
             first = exercise(browser, insecure_origin, secure=False, pilot=accounts["site_observer"],
                              frame="N764PC", freight=freight[:2], prior_count=0)
             assert otto.advance(A.db, A.app.logger) == (1, 0)
@@ -295,8 +337,9 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
                               secure=True, pilot=accounts["ceo"], frame=freight[2][0],
                               freight=freight[2:], prior_count=1)
             assert first != second
+            verify_home_board(browser, insecure_origin)
             browser.close()
     finally:
         for server in (http, https):
             server.shutdown()
-print("Otto role visibility, HTTP and HTTPS dispatch and replay, map and expedited arrival")
+print("Otto role visibility, HTTP and HTTPS dispatch, map, expedited arrival and public homepage refresh")

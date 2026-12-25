@@ -326,6 +326,11 @@ def discovery_dates(args, now):
     return None
 
 
+def discovery_destinations(args):
+    value = cal.text(args.get("destinations", ""), 1000, "Destinations")
+    return [cal.text(code, 4, "Destination").upper() for code in value.split(",")] if value else []
+
+
 def browse(con, args, now, types, *, at_departure=False, ready_origin=None, fleet=None, qualified=(),
            station="", search_airports=(), search_routes=(), rewards=None, account_ranks=None,
            restricted=(), cargo_routes=None, config=None, bookable_only=False):
@@ -399,10 +404,9 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None, flee
             OR {legacy_route} IN (SELECT value FROM json_each(?))
             OR ({legacy_route}='' AND instr('general cargo',?)) OR instr('scheduled',?))""")
         values.extend((q,q,q,q,airports,airports,json.dumps(sorted(search_routes)),q,q))
-    if destinations := args.get("destinations"):
-        codes = [cal.text(code,4,"Destination").upper() for code in cal.text(destinations,1000,"Destinations").split(",")]
+    if destinations := discovery_destinations(args):
         filters.append("s.destination IN (SELECT value FROM json_each(?))")
-        values.append(json.dumps(codes))
+        values.append(json.dumps(destinations))
     matching_types = "t.value IN (SELECT value FROM json_each(?))"
     values.append(json.dumps(sorted(types)))
     active_division = """(COALESCE(json_array_length(r.terms,'$.legs[' || (s.leg-1) || '].divisions'),0)=0 OR

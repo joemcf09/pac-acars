@@ -35,5 +35,5 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install -r requirements.txt pytest playwright
       - run: python -m playwright install --with-deps chromium
-      - run: python tools/run_tests.py staff_workspace_browser staff_amendments_browser achievement_art_browser cargo_revenue_browser otto_browser
+      - run: python tools/run_tests.py staff_workspace_browser staff_amendments_browser achievement_art_browser cargo_revenue_browser otto_browser advanced_campaigns_browser
       - run: python tools/run_tests.py acars_app acars_window training_board directional_board automated_operations_browser network_dashboard_browser staff_hoppie_browser staff_observer_browser staff_roles_browser fuel_browser operational_programmes_browser tablet_release_browser frontend_lifecycle_browser staff_schedules_browser soc_operations_browser soc_basic_browser acmi_admin_browser staff_finance_browser

@@ -25,7 +25,8 @@ SAFE_READ = _rules("""
 /api/staff/acmi /api/staff/acmi/contracts/<key>
 /api/staff/accounts /api/staff/activity /api/staff/airframes
 /api/staff/automated-operations /api/staff/automated-operations/analytics
-/api/staff/cargo-campaigns /api/staff/cargo-demand /api/staff/cargo-stock /api/staff/ceo
+/api/staff/cargo-campaigns /api/staff/cargo-campaigns/history /api/staff/cargo-campaigns/<int:cid>/analytics
+/api/staff/cargo-demand /api/staff/cargo-stock /api/staff/ceo
 /api/staff/ceo/travel /api/staff/complaints /api/staff/conflict-zones
 /api/staff/discord-bot /api/staff/engagement/roster /api/staff/events
 /api/staff/featured-shipments /api/staff/fleet-catalog /api/staff/fleet-recs

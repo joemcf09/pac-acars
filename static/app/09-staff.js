@@ -235,7 +235,7 @@ function staffObserverControls() {
     el.title = "Removing an aircraft name requires Site Administrator authority.";
   });
   if (staffObserverCanEdit(S.staffTab)) return;
-  const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-artwork-inspect], [data-artwork-close], [data-programme-inspect], [data-programme-close]";
+  const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-artwork-inspect], [data-artwork-close], [data-programme-inspect], [data-programme-close], [data-campaign-read]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
     const keep = el.matches(inspect) || el.closest("#cargoDemandCompare, #hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
       el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort]");

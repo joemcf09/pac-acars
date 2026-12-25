@@ -1,6 +1,6 @@
 """Flexible services share SOC publication, booking and Otto execution."""
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -16,6 +16,7 @@ from test_staff_schedules import URL, json_ok
 
 def exercise(app):
     import schedule_csv
+    import speedup
 
     staff, first, second, observer, frames = setup(app)
     headers = {"X-Schedule-CSRF": json_ok(staff.get(URL + "/workspace"))["csrf"]}
@@ -89,10 +90,21 @@ def exercise(app):
         sector = next(r["soc"] for r in mixed if r.get("soc"))
         assert app.dated.automatic_dispatch_candidate(con, sector["id"], time.time(), app.dated.policy())
         assert app.dated.automatic_dispatch_candidate(con, mission["id"], time.time(), app.dated.policy()) is None
+    assert json_ok(first.get(url + "?scheduling_model=basic&destinations=KJFK,KCLT"))["flights"]
+    assert not json_ok(first.get(url + "?scheduling_model=basic&destinations=KJFK,KATL"))["flights"]
+    campaign_url = "/api/staff/cargo-campaigns"
+    valid_day = date.fromisoformat(day)
+    campaign = json_ok(staff.post(campaign_url, json=dict(
+        title="Human flexible lift", start_date=day, end_date=(valid_day + timedelta(days=1)).isoformat(),
+        target_lbs=1, destinations=["KCLT"],
+        rules=dict(origins=["KCVG"], aircraft=["B733F"], operations=["Scheduled"], min_cargo_lbs=1))), 201)["id"]
+    campaign_url += f"/{campaign}"
+    json_ok(staff.post(campaign_url, json={"action": "publish"}))
+    human_freight, otto_freight = stock(app, 2, now=time.time(), origin="KCVG", destination="KCLT", aircraft="B733F")
     body = dict(mission_id=mission["id"], soc_revision=1, aircraft="B733F", airframe=frames[0])
     preflight = json_ok(first.get(url + "/basic/" + mission["id"]))
     assert preflight["soc_basic"]["rev"] == 1
-    booking = json_ok(first.post("/api/booking", json=body))
+    booking = json_ok(first.post("/api/booking", json=dict(body, cargo_transfer_ids=[human_freight[1]])))
     assert booking["flight_number"] == "SOC412"
     assert first.post("/api/booking", json=body).status_code == 409
     assert second.post("/api/booking", json=body).status_code >= 400
@@ -101,24 +113,45 @@ def exercise(app):
     assert json_ok(first.get("/api/acars/app/hello"))["booking"]["requested_at"] == booking["requested_at"]
 
     now = time.time()
-    shipment = stock(app, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B733F")[0]
     confirmation = policy(staff, True, 10)
     options = json_ok(staff.get("/api/staff/otto/schedules?flight=SOC412"))
     assert options["schedules"][0]["id"] == mission["id"]
-    release = dispatch_body(mission["id"], shipment, network="soc")
+    out = datetime.fromtimestamp(now, timezone.utc) + timedelta(minutes=5)
+    release = dispatch_body(mission["id"], otto_freight, departure=out.isoformat(), network="soc")
     flight, replay, reviewed = submit(staff, confirmation, release)
     assert reviewed["payload_lbs"] > 0
     retried = json_ok(staff.post("/api/staff/otto/dispatch", json=replay,
                                 headers={"X-Otto-Confirmation": confirmation}))
     assert retried["id"] == flight
+
+    visitor = app.app.test_client()
+
+    def public_board():
+        speedup._store.clear()
+        return json_ok(visitor.get("/api/va/board"))
+
+    departures = public_board()["departures"]
+    projected = [row for row in departures if row["flight"] == "SOC412"]
+    assert len(projected) == 3 and all(row["status"] != "SCHEDULED" for row in projected)
+    (public_otto,) = [row for row in projected if row["status"] == "OTTO · SCHEDULED"]
+    assert public_otto["time"] == out.strftime("%H%M")
+    assert not public_otto["tail"] and not public_otto["pilot"] and not public_otto["remark"]
+    assert all(value not in json.dumps(public_otto) for value in (*otto_freight, flight))
+    with closing(app.db()) as con:
+        assert con.execute("SELECT COUNT(*) FROM soc_sector WHERE service=?", (draft["id"],)).fetchone()[0] == 0
     assert switch(staff, "legacy")["mode"] == "legacy"
     assert not json_ok(first.get(url))["flights"]
     assert json_ok(first.get("/api/dispatch"))["flight"] == "SOC412"
+    assert public_otto in public_board()["departures"]
     assert app.otto.advance(app.db, app.app.logger, lambda: now + 86400)[1] == 0
     with closing(app.db()) as con:
         stored = con.execute("SELECT status,detail FROM otto_flights WHERE id=?", (flight,)).fetchone()
         assert stored["status"] == "Completed", dict(stored)
         assert json.loads(stored["detail"])["booking"]["mission"]["soc_basic"] == mission["soc_basic"]
+    assert any(row["flight"] == "SOC412" and row["status"] == "OTTO · ARRIVED" for row in public_board()["arrivals"])
+    stats = json_ok(staff.get(campaign_url + "/analytics"))
+    assert stats["summary"]["flights"] == stats["summary"]["cargo_lbs"] == 0
+    assert not stats["contributors"]
     from flightgen import fly
     from tracker import FlightRecorder
     start = dict(requested_at=booking["requested_at"], source="MSFS")
@@ -132,6 +165,11 @@ def exercise(app):
     app.SESSIONS["PAC0002"]["recorder"] = FlightRecorder.from_export(booking, recorder.export())
     report = json_ok(first.post("/api/pirep", json={}))
     assert report["soc_basic"] == mission["soc_basic"] and report["flight_number"] == "SOC412"
+    if report["review_status"] == "Pending":
+        json_ok(staff.post(f"/api/staff/reviews/{report['id']}", json=dict(action="accept", note="Synthetic flight")))
+    stats = json_ok(staff.get(campaign_url + "/analytics"))
+    assert stats["summary"]["flights"] == 1 and stats["summary"]["cargo_lbs"] == report["payload_lbs"] > 0
+    assert [row["id"] for row in stats["contributors"]] == ["PAC0002"]
     json_ok(second.delete("/api/booking", json=dict(requested_at=other["requested_at"])))
 
     dated_booking = None
@@ -143,7 +181,8 @@ def exercise(app):
         assert result["revisions"][draft["id"]] == revision and preview["conversions"] == [draft["id"]]
         if dated_booking is None:
             switch(staff, "soc", source=())
-            offer = json_ok(first.get(url + "?scheduling_model=advanced&number=SOC412"))["flights"][0]
+            offered = json_ok(first.get(url + "?scheduling_model=advanced&number=SOC412"))["flights"]
+            offer = next(row for row in offered if row["soc"]["dep"] > time.time())
             dated_booking = json_ok(first.post("/api/booking", json=dict(
                 mission_id=offer["id"], soc_revision=offer["soc"]["rev"], aircraft="B733F", airframe=frames[1])))
         else:
@@ -152,6 +191,9 @@ def exercise(app):
             assert json_ok(first.get("/api/acars/app/hello"))["booking"]["mission"]["soc"] == slot
             json_ok(first.delete("/api/booking", json=dict(requested_at=dated_booking["requested_at"])))
             assert first.get(url + "/sector/" + slot["id"]).status_code == 404
+            rows = public_board()["departures"]
+            assert not any(row["flight"] == "SOC412" and row["status"] == "SCHEDULED" for row in rows)
+            assert any(row["flight"] == "SOC413" and row["status"] == "SCHEDULED" for row in rows)
             with closing(app.db()) as con:
                 assert con.execute("SELECT rev FROM soc_sector WHERE id=?", (slot["id"],)).fetchone()[0] == slot["rev"]
                 assert app.dated.automatic_dispatch_candidate(con, slot["id"], time.time(), app.dated.policy()) is None

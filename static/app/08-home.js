@@ -178,6 +178,7 @@ const flapQueue = new Set();
 let flapRunning = false;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function fbTone(st) {
+  if (st.startsWith("OTTO · ")) return "otto";
   if (/ARRIVED|AT GATE|LANDED/.test(st)) return "green";
   if (/EN ROUTE|CLIMB|DESCEND|APPROACH|DEPART|TAXI|PUSH|BOARD/.test(st)) return "amber";
   if (/INCIDENT|DIVERT|GO AROUND|LATE/.test(st)) return "red";
@@ -284,10 +285,10 @@ async function fillHomeCampaigns() {
     const live = (d.campaigns || []).filter(c => c.phase === "Active");
     el.innerHTML = live.length ? `<div class="section-h"><div><div class="kicker">Operation in progress</div><h2>Fly for the shared goal</h2></div><button class="btn ghost small" data-stats-tab="campaigns">All campaigns</button></div>
       ${live.map(c => { const left = Math.max(0, Math.ceil((c.ends - Date.now() / 1000) / 86400)); return `<div class="home-op">${cargoAwardArt(c)}<div class="home-op-body"><h3>${esc(c.title)}</h3>
-        <div class="cargo-progress"><strong>${fmt(c.cargo_lbs)} <small>/ ${fmt(c.target_lbs)} lb to ${c.destinations.map(esc).join(" · ")}</small></strong><span>${c.pct}%</span></div>
+        <div class="cargo-progress"><strong>${fmt(c.cargo_lbs)} <small>/ ${fmt(c.target_lbs)} lb ${c.destinations.length ? "to " + c.destinations.map(esc).join(" · ") : "· All destinations"}</small></strong><span>${c.pct}%</span></div>
         <progress max="100" value="${c.pct}">${c.pct}%</progress>
         <p class="muted" style="margin:4px 0 10px">${fmt(c.flights)} ${c.flights === 1 ? "delivery" : "deliveries"} · ${fmt(c.pilots)} ${c.pilots === 1 ? "pilot" : "pilots"} · ${left} day${left === 1 ? "" : "s"} left${c.personal_lbs > 0 ? ` · You: <b>${fmt(c.personal_lbs)} lb</b>` : ""}${c.reward_cash > 0 ? ` · Reward: patch + $${fmt(c.reward_cash)}` : ""}</p>
-        <button class="btn small" onclick="S.boardCampaignId='${Number(c.id)}';show('missions')">Find flights to ${esc(c.destinations[0])} and more →</button></div></div>`; }).join("")}` : "";
+        <button class="btn small" onclick="S.boardCampaignId='${Number(c.id)}';show('missions')">Find potential campaign flights →</button></div></div>`; }).join("")}` : "";
   } catch (e) { el.innerHTML = ""; }
 }
 // Real-world tools and platforms PAC flies with. Edit freely. "kind" is the little label on each card.
@@ -360,7 +361,7 @@ async function renderHome(h, st, current) {
     <div class="board-scroll" tabindex="0" role="region" aria-label="Departures flight table"><table class="fb-table" id="fbDep"></table></div>
     <div class="fb-sep"></div>
     <div class="fb-head"><div class="fb-title"><i style="transform:rotate(90deg)">✈</i>ARRIVALS &amp; ACTIVE FLIGHTS</div></div>
-    <div class="board-scroll" tabindex="0" role="region" aria-label="Arrivals flight table"><table class="fb-table" id="fbArr"></table></div><div class="board-foot"><span>Every PAC pilot's booked and active flights, then the latest arrivals. OPEN rows are featured routes anyone can fly.</span><span id="boardFreshness" role="status">Waiting for flight data…</span></div>
+    <div class="board-scroll" tabindex="0" role="region" aria-label="Arrivals flight table"><table class="fb-table" id="fbArr"></table></div><div class="board-foot"><span>Pilot and Otto flights, followed by recent arrivals. OPEN rows are featured routes anyone can fly.</span><span id="boardFreshness" role="status">Waiting for flight data…</span></div>
   </div>
 
   <div id="homeCampaigns"></div>
