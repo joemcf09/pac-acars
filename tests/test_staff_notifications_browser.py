@@ -69,9 +69,12 @@ try:
         page = context.new_page()
         requests = []
         browser_errors = []
+        pending_notifications = []
         page.on("pageerror", lambda error: browser_errors.append(str(error)))
         page.on("console", lambda msg: browser_errors.append(msg.text) if msg.type == "error" and not msg.text.startswith("Failed to load resource:") else None)
         page.on("request", lambda request: requests.append(request.url))
+        endpoint = url + "/api/staff/notifications"
+        page.route(endpoint, pending_notifications.append, times=1)
         page.goto("/#staff/features")
         try:
             expect(page.get_by_role("heading", name="Feature Management")).to_be_visible(timeout=45000)
@@ -84,6 +87,10 @@ try:
         transfers = staff_page_link(page, "transfers")
         personnel = page.locator("[data-staff-group=personnel]")
         toggle = page.get_by_role("button", name="Staff navigation")
+        expect(count(applications)).to_be_hidden()
+        # The page renders even when the first badge request is held back.
+        assert len(pending_notifications) == 1
+        pending_notifications.pop().continue_()
         expect(count(applications)).to_have_text("2")
         expect(count(applications)).to_be_visible()
         expect(count(reviews)).to_have_text("99+")
@@ -91,7 +98,7 @@ try:
         expect(personnel).to_have_accessible_description("outstanding actions · 104")
         expect(count(transfers)).to_be_hidden()
         expect(page.locator("[data-st=acmi]")).to_have_count(0)
-        assert requests.count(url + "/api/staff/notifications") == 1, requests
+        assert requests.count(endpoint) == 1, requests
         assert url + "/api/staff/overview" not in requests
         screenshot(page, "staff-badges-desktop-light")
 
@@ -105,7 +112,7 @@ try:
         expect(toggle).to_have_accessible_description("outstanding actions · 104")
         toggle.click()
         personnel.click()
-        assert requests.count(url + "/api/staff/notifications") == 1
+        assert requests.count(endpoint) == 1
 
         applications.click()
         expect(page.locator("#staffBody")).to_contain_text("Synthetic Applicant A")

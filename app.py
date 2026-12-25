@@ -541,6 +541,10 @@ def prepare_database(con, *, legacy_checkpoint=None):
         staff_flight_ops.migrate(con)
         import ops_exception_desk
         ops_exception_desk.migrate(con)
+        import ceo
+        import transfers
+        ceo.migrate(con)
+        transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
         acmi.migrate(con)
@@ -8070,8 +8074,6 @@ investor_relations.register(app, lambda: DB_PATH, DATA / "investor_relations", s
 import academy_content
 academy_content.register(app, globals())
 import ceo
-with closing(db()) as con, con:
-    ceo.migrate(con)
 ceo.register(app, globals())
 import growth
 growth.register(app, globals())

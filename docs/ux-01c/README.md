@@ -51,3 +51,9 @@ Set `PAC_UX01C_SCREENSHOTS` to an output directory to capture the screenshots. T
 - [Collapsed Personnel group](staff-badges-group-collapsed.jpg)
 - [Mobile, dark theme](staff-badges-mobile-dark.jpg)
 - [Collapsed mobile navigation](staff-badges-mobile-dark-compact.jpg)
+
+### Performance
+
+An isolated Flask test-client run used 101 pilots, 10,000 PIREPs, and 800 applications, including 25 pending applications. Across 10 requests after warmup, the 590-byte response returned all 150 pending reviews in 66 ms median and 88 ms at the 95th percentile on a shared development host. SQLite used the existing covering `idx_pireps_feed` index for the PIREP aggregate. These timings cover server processing in the synthetic fixture.
+
+Chromium held the count request open and verified Feature Management rendered with its own data before the count response arrived. Entry issued one count request and zero overview requests. Collapsing the group and toggling the workspace menu issued zero additional count requests.
