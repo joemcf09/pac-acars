@@ -620,12 +620,8 @@ function renderBoardCampaigns() {
 }
 
 function cargoAwardArt(a) {
-  if (a.custom_patch) return `<img src="${esc(a.custom_patch)}" alt="${esc(a.title)} patch"
-    data-achievement-fallback="/media/achievement/campaign/${encodeURIComponent(a.id)}/generated"
-    class="cargo-patch-img">`;
-  if (a.patch) return `<img src="${esc(a.patch)}" alt="${esc(a.title)} patch" style="width:120px;height:120px;object-fit:contain">`;
-  const colors=['#173c52','#7d202b','#285342','#493b66'];const color=colors[Math.abs(Number(a.id)||0)%colors.length];
-  return `<svg viewBox="0 0 120 120" role="img" aria-label="${esc(a.title)} contributor patch"><circle cx="60" cy="60" r="55" fill="${color}" stroke="#d9ba6e" stroke-width="5"/><circle cx="60" cy="60" r="48" fill="none" stroke="#d9ba6e" stroke-dasharray="2 3"/><text x="60" y="33" text-anchor="middle" fill="white" font-size="17" font-weight="800">PAC</text><path d="M60 44l8 15 28 5-28 7-8 15-8-15-28-7 28-5z" fill="#d9ba6e"/><text x="60" y="101" text-anchor="middle" fill="white" font-size="10">${esc(a.year)} · ${Number(a.id)||0}</text></svg>`;
+  return achievementImage(a.artwork || `/media/achievement/campaign/${encodeURIComponent(a.id)}/current`,
+    a.title + " patch", "cargo-patch-img");
 }
 function campaignPatchShelf(flair) {
   const awards=flair?.campaign_awards || [];if(!awards.length)return '';
@@ -1877,8 +1873,7 @@ function reliefBrief(m) {
       <p>Please fly it with respect. If you want to help for real, see the links below. Pagani Air Cargo is a flight simulation community; no real cargo is carried.</p></div>
     <span class="relief-label">HUMANITARIAN RELIEF · ${esc(m.id)}</span>
     <h3>${esc(m.title)}</h3>
-    ${r.draft ? `<img class="cargo-patch-img relief-artwork" src="/media/achievement/relief/${encodeURIComponent(r.draft)}/current"
-      alt="" loading="lazy">` : ""}
+    ${r.draft ? achievementImage(`/media/achievement/relief/${encodeURIComponent(r.draft)}/current`, "", "cargo-patch-img relief-artwork") : ""}
     <p>${esc(m.briefing)}</p>
     <div class="relief-facts"><div><small>Event</small><b>${esc(r.type)}</b></div><div><small>Alert level</small><b>${esc(r.alert)} (GDACS)</b></div>
       <div><small>Began</small><b>${esc(day(r.start))}</b></div><div><small>Area</small><b>${esc(r.country || "–")}</b></div></div>

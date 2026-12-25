@@ -120,6 +120,9 @@ try:
         open_staff_page(page, "site")
         site_form = page.locator("#siteForm")
         expect(site_form).to_be_visible()
+        # The PRA Pass settings load after the group connection panel finishes.
+        # Measure navigation changes once the page's own settings have loaded.
+        expect(page.locator("#ppUrl")).to_be_visible()
         site_form.locator("#site_tagline").fill("Unsaved synthetic headline")
         pending = []
         page.on("request", lambda request: pending.append(request.url) if "/api/" in request.url else None)

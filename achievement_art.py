@@ -5,9 +5,10 @@ from hashlib import sha256
 from html import escape
 from io import BytesIO
 import json
+from pathlib import Path
 import re
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from flask import Blueprint, Response, abort, jsonify, redirect, request, session
 
@@ -36,7 +37,7 @@ class Subject:
     legacy: str = ""
 
 
-def subject(con, kind, key):
+def subject(con, kind, key, *, public=False):
     shared = SHARED_BADGES.get(key)
     if shared and shared[0] == kind:
         return Subject(shared[1], True)
@@ -56,25 +57,32 @@ def subject(con, kind, key):
     if kind == "tour":
         row = con.execute("""SELECT p.current_revision, r.terms FROM operational_programme p
             JOIN operational_programme_revision r ON p.id=r.programme_id
-            WHERE p.kind='tour' AND p.id=? ORDER BY r.revision DESC LIMIT 1""", (key,)).fetchone()
+            WHERE p.kind='tour' AND p.id=? AND (NOT ? OR r.revision=p.current_revision)
+            ORDER BY r.revision DESC LIMIT 1""", (key, public)).fetchone()
         if row:
             return Subject(json.loads(row["terms"]).get("name") or "Tour", row["current_revision"] is not None)
     return None
 
 
-def overrides(con, kind, keys):
+def stored_assets(con, kind, keys):
     keys = tuple(dict.fromkeys(map(str, keys)))
     if not keys:
         return {}
     marks = ",".join("?" for _ in keys)
-    return dict(con.execute(f"SELECT subject,asset FROM achievement_artwork WHERE kind=? AND subject IN ({marks})",
-                            (kind, *keys)))
+    return {row["subject"]: (row["asset"], json.loads(row["hashes"])) for row in con.execute(
+        f"""SELECT a.subject, a.asset, s.hashes FROM achievement_artwork a
+            JOIN shop_asset s ON s.id=a.asset WHERE a.kind=? AND a.subject IN ({marks})""", (kind, *keys))}
 
 
 def public_url(kind, key, asset):
     if shop_art.valid_id(asset):
-        return f"/media/achievement/{kind}/{key}/{asset}"
+        return image_url(kind, key, version=asset)
     return None
+
+
+def image_url(kind, key, *, staff=False, version="current"):
+    base = ACTIVITIES[kind][0] if staff else f"/media/achievement/{kind}"
+    return f"{base}/{quote(str(key), safe='')}/{version}"
 
 
 def render_generated(kind, key, item):
@@ -98,9 +106,7 @@ def legacy_target(value):
 
 
 def asset_for(con, kind, key):
-    row = con.execute("""SELECT a.asset, s.hashes FROM achievement_artwork a
-                         JOIN shop_asset s ON a.asset=s.id WHERE a.kind=? AND a.subject=?""", (kind, key)).fetchone()
-    return (row["asset"], json.loads(row["hashes"])) if row else (None, {})
+    return stored_assets(con, kind, (key,)).get(key, (None, {}))
 
 
 def verified_variant(root, asset, hashes, variant):
@@ -114,10 +120,33 @@ def verified_variant(root, asset, hashes, variant):
     return payload if sha256(payload).hexdigest() == hashes.get(variant) else None
 
 
+@dataclass(frozen=True)
+class Artwork:
+    source: str
+    image: bytes | None = None
+    legacy: str | None = None
+
+
+def resolve(root, static_root, legacy, stored=None):
+    """Resolve the display derivative first. Downloads use the same effective source."""
+    if stored:
+        payload = verified_variant(root, *stored, "medium")
+        if payload:
+            return Artwork("Custom", image=payload)
+    legacy = legacy_target(legacy or "")
+    if legacy and legacy.startswith("/static/"):
+        local = (static_root / legacy.removeprefix("/static/")).resolve()
+        if not local.is_relative_to(static_root) or not local.is_file():
+            legacy = None
+    # Remote legacy references are loaded by the browser, which can fall back to the generated image.
+    return Artwork("Existing artwork", legacy=legacy) if legacy else Artwork("Generated")
+
+
 def register(app, db, root):
     from flask import send_file
 
     bp = Blueprint("achievement_art", __name__)
+    static_root = Path(app.static_folder).resolve()
 
     def authorized(con, kind, write=False):
         pilot = auth.session_pilot(con)
@@ -128,14 +157,17 @@ def register(app, db, root):
         return pilot, bool(manage or (not write and company.is_observer(con, pilot["id"])))
 
     def card(con, kind, key, item, can_manage):
-        asset, hashes = asset_for(con, kind, key)
-        base = ACTIVITIES[kind][0] + "/" + key
-        generated = base + "/generated"
-        custom = base + "/custom?v=" + asset if verified_variant(root, asset, hashes, "medium") else None
+        stored = asset_for(con, kind, key)
+        asset = stored[0]
+        effective = resolve(root, static_root, item.legacy, stored)
+        generated = image_url(kind, key, staff=True, version="generated")
+        current = image_url(kind, key, staff=True)
+        custom = image_url(kind, key, staff=True, version="custom") + "?v=" + asset if effective.image else None
         return {"title": item.title, "generated": generated, "custom": custom,
-                "current": custom or base + "/current", "revision": asset, "can_manage": can_manage,
+                "current": current + "?v=" + (asset if effective.image else "original"),
+                "revision": asset, "can_manage": can_manage, "published": item.published,
                 "confirmation": session.get("hoppie_csrf_scope") if can_manage else None,
-                "source": "Custom" if custom else "Existing artwork" if legacy_target(item.legacy) else "Generated"}
+                "source": effective.source}
 
     def staff_art(key, kind):
         if not KEY.fullmatch(key):
@@ -163,7 +195,7 @@ def register(app, db, root):
         if (set(form) != {"action", "revision"} or
                 action not in ("upload", "restore") or (expected and not shop_art.valid_id(expected)) or
                 set(files) != ({"image"} if action == "upload" else set())):
-            return jsonify(error="Select an image upload or restore the generated artwork."), 400
+            return jsonify(error="Select an image upload or restore the original artwork."), 400
         try:
             normalized = shop_art.normalize(files["image"].stream, "artwork") if action == "upload" else None
             with closing(db()) as con, con:
@@ -196,17 +228,17 @@ def register(app, db, root):
 
     def deliver(con, item, kind, key, version):
         attachment = request.args.get("download") == "1"
-        asset, hashes = asset_for(con, kind, key)
-        if version == "custom" or version == "current" or version == asset:
-            variant = "master" if attachment else "medium"
-            payload = verified_variant(root, asset, hashes, variant)
-            if payload:
+        if version != "generated":
+            stored = asset_for(con, kind, key)
+            if version not in ("custom", "current", stored[0]):
+                abort(404)
+            effective = resolve(root, static_root, "" if version == "custom" else item.legacy, stored)
+            if effective.image:
+                payload = (verified_variant(root, *stored, "master") if attachment else None) or effective.image
                 return send_file(BytesIO(payload), mimetype="image/webp", as_attachment=attachment,
                                  download_name="pac-artwork.webp", max_age=None)
-            if legacy_target(item.legacy) and version != "custom":
-                return redirect(item.legacy)
-        if version not in ("custom", "current", "generated", asset):
-            abort(404)
+            if effective.legacy:
+                return redirect(effective.legacy)
         response = Response(render_generated(kind, key, item), mimetype="image/svg+xml")
         response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         if attachment:
@@ -230,7 +262,7 @@ def register(app, db, root):
         if kind not in ACTIVITIES or not KEY.fullmatch(key):
             abort(404)
         with closing(db()) as con:
-            item = subject(con, kind, key)
+            item = subject(con, kind, key, public=True)
             if not item or not item.published:
                 abort(404)
             return deliver(con, item, kind, key, version)
