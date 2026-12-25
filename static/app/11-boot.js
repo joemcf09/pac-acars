@@ -107,6 +107,7 @@ async function refreshStaffAuthorization() {
     const changed = !pilot || old?.staff !== pilot.staff || old?.staff_observer !== pilot.staff_observer ||
       old?.staff_ceo !== pilot.staff_ceo ||
       (old?.staff_grants || []).join() !== (pilot.staff_grants || []).join();
+    if (changed && view === "staff") renderStaffBadges();
     if (changed && ["staff", "creative", "fleetmgr", "commercial", "operations", "liverylib", "academy", "hoppie", "downloads"].includes(view) &&
         location.hash === "#" + route) {
       S.staff = null;
@@ -121,6 +122,7 @@ async function refreshStaffAuthorization() {
       const activeHash = location.hash;
       const available = await staffAcmiAvailable();
       if (S.authPilot !== pilot || location.hash !== activeHash) return;
+      if (view === "staff") refreshStaffNotifications();
       if (view === "staff" && available !== S.staffAcmiAvailable) {
         S.staffAcmiAvailable = available;
         if ($("#staffBody")) {

@@ -542,6 +542,10 @@ def prepare_database(con, *, legacy_checkpoint=None):
         staff_flight_ops.migrate(con)
         import ops_exception_desk
         ops_exception_desk.migrate(con)
+        import ceo
+        import transfers
+        ceo.migrate(con)
+        transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
         acmi.migrate(con)
@@ -8168,6 +8172,9 @@ import group_flight  # noqa: E402  (the weekly group flight)
 group_flight.register(app, globals())
 import problem_reports
 problem_reports.register(app, globals())
+
+import staff_notifications
+staff_notifications.register(app, db, settings, lambda: DB_PATH)
 
 
 import manual_pireps

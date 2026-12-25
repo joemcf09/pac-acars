@@ -25,13 +25,23 @@ def clean_png(raw):
     if pos!=len(raw) or seen.count(b'IHDR')!=1 or b'IDAT' not in seen or seen[-1]!=b'IEND':raise ValueError('Invalid screenshot.')
     return raw[:8]+b''.join(parts) # Strip ancillary metadata.
 
+def _database_path(db_path):
+    return Path(db_path).parent / "problem_reports.sqlite3"
+
+
+def unresolved_count(db_path):
+    with closing(sqlite3.connect(_database_path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        return con.execute("SELECT COUNT(*) FROM reports WHERE status IN ('New','Investigating')").fetchone()[0]
+
+
 def register(app,context):
-    path=Path(context['DB_PATH']).parent/'problem_reports.sqlite3'
+    path=_database_path(context['DB_PATH'])
     def db():
         c=sqlite3.connect(path,timeout=10);c.row_factory=sqlite3.Row;return c
     with closing(db()) as c,c:
         c.execute('''CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,pilot TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,status TEXT NOT NULL,description TEXT NOT NULL,expected TEXT NOT NULL,page TEXT NOT NULL,version TEXT NOT NULL,browser TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',screenshot BLOB,token TEXT NOT NULL,UNIQUE(pilot,token))''')
         c.execute('CREATE INDEX IF NOT EXISTS report_pilot_time ON reports(pilot,created)')
+        c.execute("CREATE INDEX IF NOT EXISTS report_status ON reports(status)")
     def reply(data,status=200):
         r=jsonify(data);r.status_code=status;r.headers['Cache-Control']='private, no-store';return r
     def user(staff=False):

@@ -110,6 +110,7 @@ async function staffAcmiSettings(host = $("#staffBody"), {enabled, onChange} = {
       await loadStaff("acmiSettings", false);
       $("#acmiSettingsReview")?.focus({preventScroll: true});
     }
+    refreshStaffNotifications(true);
   }
 
   form.onsubmit = async event => {
@@ -158,6 +159,9 @@ async function staffAcmi() {
   const load = () => api(acmiEndpoint + query(filters));
   const post = (path, body) => api(acmiEndpoint + path, {
     method: "POST", headers: {"Content-Type": "application/json", "X-ACMI-CSRF": data.csrf}, body
+  }).then(result => {
+    if (path.startsWith("/contracts/") && body.action !== "validate") refreshStaffNotifications(true);
+    return result;
   }).catch(async err => {
     if (err.status === 403 && active()) {
       try { await refresh(); } catch { /* Show the original denial. */ }

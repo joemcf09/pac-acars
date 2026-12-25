@@ -55,10 +55,46 @@ def _save_prefs(con, pid, prefs):
     con.execute("UPDATE pilots SET prefs=? WHERE id=?", (json.dumps(prefs), pid))
 
 
+LAST_FLIGHT = """SELECT MAX(filed_at) FROM pireps WHERE pilot_id={pilot}
+    AND COALESCE(demo,0)=0 AND COALESCE(review_status,'') != 'Rejected'"""
+
+
 def _last_flight(con, pid):
-    r = con.execute("""SELECT MAX(filed_at) FROM pireps WHERE pilot_id=? AND COALESCE(demo,0)=0
-                       AND COALESCE(review_status,'') != 'Rejected'""", (pid,)).fetchone()
+    r = con.execute(LAST_FLIGHT.format(pilot="?"), (pid,)).fetchone()
     return r[0] if r and r[0] else None
+
+
+def _leave_end(leave, last, now):
+    if leave:
+        if last and last > leave["from"]:
+            return last
+        if now >= leave["until"]:
+            return leave["until"]
+    return None
+
+
+def _due(joined, last, leave, history, days):
+    base = leave["until"] if leave else max(last or 0, joined or 0, max((h[1] for h in history), default=0))
+    return base + days * DAY
+
+
+def overdue_count(con, st, now):
+    days = policy(st)["days"]
+    cutoff = now - days * DAY
+    count = 0
+    # Check only pilots old enough to be overdue. The per-pilot index finds their latest flight.
+    for row in con.execute(f"""SELECT p.joined,p.prefs,({LAST_FLIGHT.format(pilot='p.id')}) AS last
+        FROM pilots p WHERE COALESCE(p.status,'Active') NOT IN ('Removed','Suspended')
+          AND COALESCE(p.joined,0)<?""", (cutoff,)):
+        prefs = _prefs(row)
+        leave, last = prefs.get("leave"), row["last"]
+        history = prefs.get("leave_history") or []
+        end = _leave_end(leave, last, now)
+        if end is not None:
+            history = history[-11:] + [[leave["from"], end]]
+            leave = None
+        count += not leave and _due(row["joined"], last, leave, history, days) < now
+    return count
 
 
 def state(pid, con=None, now=None, st=None, *, apply_changes=True):
@@ -76,8 +112,8 @@ def state(pid, con=None, now=None, st=None, *, apply_changes=True):
         leave = prefs.get("leave")
         status = row["status"] or "Active"
         # a leave ends when its date passes or when the pilot files a flight after it started
-        if leave and (now >= leave["until"] or (last and last > leave["from"])):
-            end = min(now, leave["until"]) if not (last and last > leave["from"]) else last
+        end = _leave_end(leave, last, now)
+        if end is not None:
             prefs.setdefault("leave_history", []).append([leave["from"], end, leave.get("reason", "")])
             prefs["leave_history"] = prefs["leave_history"][-12:]
             prefs.pop("leave", None)
@@ -93,9 +129,7 @@ def state(pid, con=None, now=None, st=None, *, apply_changes=True):
                 con.execute("UPDATE pilots SET status='Active' WHERE id=?", (pid,))     # back flying: active again
             status = "Active"
         hist = prefs.get("leave_history") or []
-        last_leave_end = max((h[1] for h in hist), default=0)
-        base = max(last or 0, row["joined"] or 0, last_leave_end)
-        due = (leave["until"] if leave else base) + pol["days"] * DAY
+        due = _due(row["joined"], last, leave, hist, pol["days"])
         days_left = int((due - now) // DAY)
         used = sum(max(0, min(h[1], now) - max(h[0], now - 365 * DAY)) for h in hist if h[1] > now - 365 * DAY) / DAY
         if leave:

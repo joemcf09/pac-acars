@@ -257,9 +257,9 @@ def gatekeeper():
         return None
     if method == "POST" and path in PUBLIC_POST:
         return None
-    # Finance checks the active web session and current grants inside its own
+    # These readers check the active web session and current grants inside their own
     # read-only snapshot. Do not resolve bearer keys or prepare the database here.
-    if request.blueprint in ("staff_finance", "staff_earnings"):
+    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications"):
         return None
     p = current()
     if not p:

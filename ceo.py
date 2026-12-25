@@ -28,6 +28,7 @@ def migrate(con):
     con.execute("CREATE TABLE IF NOT EXISTS account_adjust (id INTEGER PRIMARY KEY AUTOINCREMENT, shipper TEXT, delta INTEGER, until REAL, reason TEXT, time REAL)")
     con.execute("""CREATE TABLE IF NOT EXISTS complaints (id INTEGER PRIMARY KEY AUTOINCREMENT, shipper TEXT, awb TEXT, kind TEXT, station TEXT,
         created REAL, status TEXT DEFAULT 'open', response TEXT, answered_by TEXT, answered REAL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS complaints_open ON complaints(id) WHERE status='open'")
     con.execute("CREATE TABLE IF NOT EXISTS awards (month TEXT PRIMARY KEY, pilot_id TEXT, data TEXT, posted REAL)")
     con.execute("CREATE TABLE IF NOT EXISTS ceo_letters (month TEXT PRIMARY KEY, body TEXT, posted REAL, by_pilot TEXT)")
     if "discord_at" not in {r[1] for r in con.execute("PRAGMA table_info(ceo_letters)")}:
@@ -513,15 +514,18 @@ def register(app, g):
             migrate(con)
             if (r := deny(con, "complaints")):
                 return r
+            queue_changed = False
             if auth.is_staff() or "company.complaints.manage" in company.grants_of(con, pid()):
-                fix_false_late(con)
-                scan_complaints(con)
+                corrected = fix_false_late(con)
+                added = scan_complaints(con)
+                queue_changed = bool(corrected or added)
             import accounts
             acc = accounts.compute(con)
             rows = [dict(r) for r in con.execute("SELECT * FROM complaints ORDER BY status='answered', created DESC LIMIT 40")]
             for c in rows:
                 c["standing"] = acc.get(c["shipper"])
-            return jsonify({"complaints": rows, "responses": [{"key": k, "label": v[0], "delta": v[1], "cost": v[2]} for k, v in RESPONSES.items()]})
+            return jsonify({"complaints": rows, "queue_changed": queue_changed,
+                            "responses": [{"key": k, "label": v[0], "delta": v[1], "cost": v[2]} for k, v in RESPONSES.items()]})
 
     @app.post("/api/staff/complaints/<int:cid>")
     def complaint_answer(cid):
