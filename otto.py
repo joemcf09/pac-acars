@@ -380,6 +380,26 @@ def planned_arrival(detail, out):
     return scheduled if scheduled is not None else out + detail["report"]["block_min"] * 60
 
 
+def shipment_projection(booking, estimate):
+    """Show the commercial calculation from the same quote shown for the flight."""
+    quoted = {row["shipment_id"]: row for row in (estimate.get("cargo_revenue") or {}).get("shipments", [])}
+    plan = booking.get("cargo_commercial") or {}
+    flight_contract = set()
+    if plan.get("tariff") is None and estimate.get("non_shipment_revenue", 0) > 0:
+        flight_contract = {line["id"] for line in plan.get("lines", [])
+                           if cargo_revenue.contract_excluded_lbs(line) < line["weight_lbs"]}
+    shipments = []
+    for shipment in booking["dispatch"]["shipments"]:
+        line = {key: shipment.get(key) for key in ("awb", "shipment_id", "contents", "weight_lbs", "destination")}
+        sid = line["shipment_id"]
+        if sid in flight_contract:
+            line["sector_revenue"] = dict(amount_cents=None, reason="flight_contract")
+        elif sid in quoted:
+            line["sector_revenue"] = {key: quoted[sid][key] for key in ("amount_cents", "reason")}
+        shipments.append(line)
+    return shipments
+
+
 def projection(detail):
     booking = detail["booking"]
     estimate = detail["estimates"]
@@ -407,8 +427,7 @@ def projection(detail):
                 origin=detail["report"]["dep"], destination=detail["report"]["arr"],
                 block_min=detail["report"]["block_min"], room_lbs=detail["room_lbs"], fuel=detail["fuel"],
                 revenue=estimate["revenue"], cost=estimate["total_cost"], profit=estimate["profit"],
-                shipments=[{key: s.get(key) for key in ("awb", "shipment_id", "contents", "weight_lbs", "destination")}
-                           for s in booking["dispatch"]["shipments"]])
+                shipments=shipment_projection(booking, estimate))
 
 
 def commit(con, body, actor, context, now):

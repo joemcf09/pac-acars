@@ -10,8 +10,8 @@ function ottoDeadline(deadline, now, stamp) {
 }
 const ottoLoad = mode => mode === "positioning" ? "Empty positioning" : "Commercial cargo";
 const ottoPounds = n => n == null ? "—" : fmt(Math.round(n)) + " lb";
-const ottoMoney = n => n == null ? "—" : new Intl.NumberFormat("en-US", {
-  style: "currency", currency: "USD", maximumFractionDigits: 0
+const ottoMoney = (n, digits = 0) => n == null ? "—" : new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: digits
 }).format(n);
 const ottoPost = (url, token, body) => api(url, {
   method: "POST", headers: {"Content-Type": "application/json", "X-Otto-Confirmation": token}, body
@@ -97,6 +97,36 @@ function wireOttoTable(host, filters, reload) {
   if (size) size.onchange = () => { filters.size = size.value; filters.page = 1; reload(); };
 }
 
+const ottoRevenueReasons = {
+  sector_revenue: "Eligible shipment revenue for this sector.",
+  prepaid_recovery: "Prepaid recovery. An earlier charge covers this freight.",
+  recognized_legacy: "Earlier flight records indicate revenue was already recognized.",
+  sector_covered: "This sector’s share was already accounted for.",
+  external_unresolved: "PAC’s share of the partner charge is unverified.",
+  externally_settled: "The shipment was settled externally.",
+  sector_contract: "An earlier cost-plus contract covered carriage. No separate tariff charge is recorded.",
+  flight_contract: "Included in the flight-level cost-plus quote. There is no separate AWB estimate.",
+  unresolved: "The shipment’s remaining charge is unverified. Check Commercial accounting in Cargo Inventory.",
+  no_forward_progress: "This sector makes no qualifying progress toward the shipment’s final destination.",
+  no_qualifying_movement: "There is no qualifying movement for this shipment.",
+  no_carried_quantity: "There is no eligible carried quantity for this sector.",
+  zero_sector_charge: "The eligible charge for this sector rounds to zero."
+};
+
+function ottoShipmentRevenue(shipments) {
+  if (!shipments?.length) return "";
+  return `<h4>Revenue by AWB</h4>
+    <div class="staff-table-scroll"><table class="staff-table otto-table" aria-label="Estimated revenue by AWB">
+      <thead><tr><th scope="col">AWB</th><th scope="col">Cargo</th><th scope="col" class="r">Sector estimate</th><th scope="col">Accounting</th></tr></thead>
+      <tbody>${shipments.map(({awb, contents, sector_revenue: revenue}) => {
+        const reason = revenue ? ottoRevenueReasons[revenue.reason] || ottoRevenueReasons.unresolved
+          : "No per-AWB estimate was saved with this release.";
+        const amount = revenue?.amount_cents == null ? "—" : ottoMoney(revenue.amount_cents / 100, 2);
+        return `<tr><th scope="row" class="mono">${trackAwb(awb)}</th><td>${esc(contents || "Cargo")}</td>
+          <td class="r">${esc(amount)}</td><td>${esc(reason)}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+}
+
 function ottoReview(r, showTimes = true) {
   const stamp = aviation.stamp;
   const planning = r.planning_method === "simbrief" ? "SimBrief OFP" : "PAC Estimated Flight Plan";
@@ -123,6 +153,7 @@ function ottoReview(r, showTimes = true) {
       ["Total estimated expenses", ottoMoney(r.cost)], [r.profit < 0 ? "Estimated loss" : "Estimated contribution", ottoMoney(r.profit)]])}
     ${r.profit < 0 ? '<p class="notice">Estimated expenses exceed revenue.</p>' : ""}
     ${r.zero_reason ? `<p class="muted">${esc(r.zero_reason)}</p>` : ""}
+    ${ottoShipmentRevenue(r.shipments)}
   </div>`;
 }
 

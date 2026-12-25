@@ -184,8 +184,10 @@ def test_operating_parity_and_handoffs():
         final = stock(A, 1, now=now, origin="KCLT", destination="KMIA", aircraft="B738F")[0]
         returned = stock(A, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")[0]
         auto("PAC1022", fixture)
-        auto("PAC1103", (back[0], *fixture[1:]), expect_positive=False)
-        auto("PAC1022", (returned[0], *fixture[1:]), expect_positive=False)
+        _, _, backward = auto("PAC1103", (back[0], *fixture[1:]), expect_positive=False)
+        _, _, repeat = auto("PAC1022", (returned[0], *fixture[1:]), expect_positive=False)
+        assert backward["shipments"][0]["sector_revenue"] == {"amount_cents": 0, "reason": "no_forward_progress"}
+        assert repeat["shipments"][0]["sector_revenue"] == {"amount_cents": 0, "reason": "sector_covered"}
         auto(onward_route, (final[0], *fixture[1:]))
         with closing(A.db()) as con:
             audit = cargo_revenue.diagnostic(con, fixture[1])
@@ -210,6 +212,12 @@ def test_operating_parity_and_handoffs():
                            json=dict(dispatch_body("PAC1022", unconfirmed), action="preview"))
     assert rejected.status_code == 409 and "confirmed local Interline custody" in rejected.json["error"]
     operation, row, preview = auto("PAC1022", native, ids=[x[1] for x in (native, prepaid, recognized, approved, external)])
+    by_awb = {item["awb"]: item["sector_revenue"] for item in preview["shipments"]}
+    assert by_awb[native[2]]["amount_cents"] > 0
+    assert by_awb[approved[2]] == {"amount_cents": 12_345, "reason": "sector_revenue"}
+    for fixture, reason in ((prepaid, "prepaid_recovery"), (recognized, "recognized_legacy"),
+                            (external, "external_unresolved")):
+        assert by_awb[fixture[2]] == {"amount_cents": 0, "reason": reason}
     with closing(A.db()) as con:
         audit = cargo_revenue.diagnostic(con, native[1])
         assert (audit["station"], audit["status"], audit["remaining_cents"]) == ("KRDU", "DELIVERED", 0)
