@@ -445,16 +445,19 @@ def save_sector(con, detail, flight_id, request_key, actor, now, earliest=None, 
         out = max(out, earliest)
     arrive = planned_arrival(detail, out)
     booking["requested_at"] = out if earliest is not None else now
-    if booking["cargo_transfer_ids"]:
-        cargo_network.register_booking(con, booking, None, owner_key="OTTO:" + flight_id, now=now)
+    cargo_network.register_booking(con, booking, None, owner_key="OTTO:" + flight_id, now=now)
     # Keep old databases compatible. Unscheduled sources use a reserved prefix and
     # an explicit positioning release, with no legacy route or SOC sector to claim.
     network = "legacy" if schedule["network"] == positioning.MODE else schedule["network"]
+    source_id = schedule["id"]
+    if booking["mission"].get("soc_basic"):
+        # A reusable Basic service groups distinct occurrences under its stable prefix.
+        source_id = f"{source_id}:{flight_id}"
     con.execute("""INSERT INTO otto_flights(id,actor,request_key,network,source_id,flight_number,asset_id,
         registration,aircraft,dep,arr,committed_at,out_at,in_at,block_min,flight_min,distance_nm,payload_lbs,
         fuel_used_lbs,status,next_at,detail,loading_mode,planning_method,issue)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Committed',?,?,?,?,?)""",
-        (flight_id, actor, request_key, network, schedule["id"], booking["flight_number"], booking["asset_id"],
+        (flight_id, actor, request_key, network, source_id, booking["flight_number"], booking["asset_id"],
          booking["airframe"], booking["aircraft"], report["dep"], report["arr"], now, out, arrive,
          report["block_min"], report["flight_min"], detail["distance_nm"], report["payload_lbs"],
          report["fuel_used_lbs"], out if not issue else None, encode(detail), detail["loading_mode"],
