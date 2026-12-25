@@ -70,8 +70,9 @@ PAY_SQL = quoted(TREASURY_PAY)
 MEMO_SQL = quoted(MONTHLY_MEMOS)
 LEDGER_SQL = quoted(OPERATING_LEDGER)
 CAPITAL_SQL = quoted(INVESTING)
-MISSION_SQL = quoted(("Challenge", "Express", "Heavy lift", "Humanitarian", "Medical", "Premium", "Relief", "Rotation",
-                      "Special cargo", "Sports & events", "Urgent"))
+MISSION_CATEGORIES = ("Challenge", "Express", "Heavy lift", "Humanitarian", "Medical", "Premium", "Relief", "Rotation",
+                      "Special cargo", "Sports & events", "Urgent")
+MISSION_SQL = quoted(MISSION_CATEGORIES)
 CARGO_CATEGORY_SQL = MISSION_SQL + "," + quoted(("Scheduled", "Charter", "Tour"))
 
 OPS = """SELECT 'human' source,id,filed_at ts,asset_id,airframe registration,aircraft,dep,arr,category,

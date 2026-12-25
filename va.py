@@ -3906,9 +3906,6 @@ def enforce_overdue():
             monthly_report.tick(con, C["settings"](), C.get("secret") or "", now)
             import engagement
             engagement.tick(con, C["settings"](), C.get("secret") or "", now)
-            import cargo_programs
-            cargo_programs.migrate(con)
-            cargo_programs.auto_launch(con, now)
         for t, b in pending:
             _news(t, b)
     except Exception as e:

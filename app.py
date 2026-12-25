@@ -7919,7 +7919,9 @@ if __name__ == "__main__":
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
     threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
-                                                                    lambda: otto.advance(db, app.logger)), daemon=True).start()
+                                                                    lambda: otto.advance(db, app.logger)),
+                     kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger)},
+                     daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once

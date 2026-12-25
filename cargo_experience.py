@@ -1,13 +1,14 @@
 """Editorial shipment features and read-only recognition/receipts.
 
-Cargo credit is always derived from cargo_programs.QUALIFY. No wallet writes.
+Campaign recognition and receipts share the current and closed campaign credit sources.
 """
 from contextlib import closing
 import json
 import sqlite3
 import time
 from flask import jsonify, request
-from cargo_programs import QUALIFY, campaign_input
+from cargo_programs import QUALIFY, campaign_badge, campaign_input
+from campaign_progress import credit_query, wrapup
 
 
 def migrate(con):
@@ -22,14 +23,8 @@ def awards(con, pid):
     from achievement_art import image_url, public_url, stored_assets
     result=[]
     for c in con.execute("SELECT * FROM cargo_campaigns WHERE state IN ('published','archived') ORDER BY starts DESC,id DESC").fetchall():
-        dest=json.loads(c['destinations']); marks=','.join('?' for _ in dest)
-        end=min(c['ends'],c['archived_at']) if c['archived_at'] else c['ends']
-        row=con.execute(f'''SELECT COALESCE(SUM(payload_lbs),0) total,
-            COALESCE(SUM(CASE WHEN pilot_id=? THEN payload_lbs ELSE 0 END),0) personal
-            FROM pireps WHERE {QUALIFY} AND filed_at>=? AND filed_at<? AND arr IN ({marks})''',
-            (pid,c['starts'],end,*dest)).fetchone()
-        base=(c['baseline_lbs'] if 'baseline_lbs' in c.keys() else 0) or 0
-        if row['total']+base>=c['target_lbs'] and row['personal']>0:
+        dest = json.loads(c['destinations'])
+        if campaign_badge(con, c, pid, wrapup(con, c['id'])):
             # Deliberately public fields only; other pilots' totals and wallet are private.
             result.append(dict(id=c['id'],title=c['title'],year=time.strftime('%Y',time.gmtime(c['starts'])),destinations=dest,patch=c['patch'] if 'patch' in c.keys() else None))
     assets = stored_assets(con, "campaign", (award["id"] for award in result))
@@ -46,11 +41,13 @@ def receipt(con, rid, pid, staff=False):
     p=dict(row)
     qualifies=con.execute(f'SELECT 1 FROM pireps WHERE id=? AND {QUALIFY}',(rid,)).fetchone() is not None
     contributions=[]
-    if qualifies:
+    if qualifies or con.execute("SELECT 1 FROM cargo_campaign_deliveries WHERE id=? LIMIT 1", (rid,)).fetchone():
         for c in con.execute("SELECT * FROM cargo_campaigns WHERE state IN ('published','archived') ORDER BY starts DESC,id DESC").fetchall():
-            end=min(c['ends'],c['archived_at']) if c['archived_at'] else c['ends']
-            if c['starts']<=p['filed_at']<end and p['arr'] in json.loads(c['destinations']):
-                contributions.append(dict(id=c['id'],title=c['title'],cargo_lbs=p['payload_lbs']))
+            saved = wrapup(con, c['id'])
+            sql, args = credit_query(c, frozen=bool(saved and saved['summary']))
+            credited = con.execute(f'SELECT payload_lbs FROM ({sql}) WHERE id=?', (*args, rid)).fetchone()
+            if credited:
+                contributions.append(dict(id=c['id'],title=c['title'],cargo_lbs=credited['payload_lbs']))
     postings=[dict(r) for r in con.execute('SELECT kind,amount,description FROM wallet WHERE pilot_id=? AND pirep_id=? ORDER BY time,id',(p['pilot_id'],rid))]
     if qualifies:reason='Accepted qualifying cargo delivery.'
     elif p.get('review_status')=='Pending':reason='Awaiting staff review. No campaign cargo is credited yet.'

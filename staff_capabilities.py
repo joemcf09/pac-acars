@@ -204,8 +204,10 @@ POST hoppie/send
 POST hoppie/review
 """),
     capability("cargo.campaigns.manage", "Cargo campaigns", "Cargo", "Manage",
-               "View and manage campaigns. Loading the management view also advances ended campaigns.", "operations", """
+               "View campaign analytics and manage campaigns.", "operations", """
 GET cargo-campaigns
+GET cargo-campaigns/history
+GET cargo-campaigns/<int:cid>/analytics
 POST cargo-campaigns
 POST cargo-campaigns/<int:cid>
 GET cargo-campaign-art/<key>
