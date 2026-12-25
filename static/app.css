@@ -2804,3 +2804,30 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .cargo-card-top > svg { width: 72px; flex: none; }
 .relief-artwork { display: block; margin: 8px 0; object-fit: contain; }
 .pilot-awards li:has(.earned-artwork) { display: flex; align-items: center; gap: 10px; }
+
+.otto-workspace, .otto-policy { max-width: 100%; }
+.otto-policy input[type="number"] { max-width: 12rem; }
+.otto-workspace [hidden], .otto-policy [hidden] { display: none !important; }
+.otto-workspace [data-feedback]:empty, .otto-release [role="status"]:empty { display: none; }
+.otto-tabs { margin: 0 0 12px; }
+.otto-tabs button[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -3px var(--red); background: var(--bg); }
+.otto-workspace .table-wrap { overflow-x: auto; }
+.otto-table { min-width: 45rem; }
+.otto-table th button.btn { text-transform: inherit; padding: 3px 5px; }
+.otto-table td small { display: block; margin-top: 3px; color: var(--muted); }
+.otto-table input[type="checkbox"], .otto-check input { margin: 0; flex: none; width: auto; }
+.otto-check, .staff-filters label.otto-check { display: inline-flex; align-items: center; flex-direction: row; gap: 8px; white-space: normal; }
+.otto-options { display: flex; flex-wrap: wrap; gap: 10px; }
+.otto-workspace .otto-options label { flex: 0 1 auto; }
+.otto-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 10px 16px; margin: 10px 0; }
+.otto-facts > div { min-width: 0; }
+.otto-facts dt { color: var(--muted); font-size: .87rem; }
+.otto-facts dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.otto-release select { display: block; max-width: 100%; }
+.otto-payload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.otto-table progress, .otto-payload progress { width: 7rem; max-width: 100%; }
+.otto-review, .otto-action { padding: 12px 0; margin: 8px 0; border-block-start: 1px solid var(--line); }
+.otto-dialog { color: var(--ink); background: var(--card); border: 1px solid var(--line);
+  width: min(50rem, calc(100% - 24px)); max-height: 90dvh; overflow: auto; padding: clamp(12px, 3vw, 24px); }
+.otto-dialog :is(h3, h4, p, li) { overflow-wrap: anywhere; }
+.otto-dialog h3, .otto-release h3 { margin: 0; }

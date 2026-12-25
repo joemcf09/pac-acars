@@ -5863,6 +5863,8 @@ def live_map():
         return jsonify({"error": "Please sign in.", "signin": True}), 401
     booking_keys = member and request.args.get("dispatch") == "1" and occ_flight_context.browser_access(db)
     result = {"flights": live_flights(member, booking_keys=booking_keys), "time": time.time()}
+    with closing(db()) as con:
+        result["automated"] = otto.live_descriptors(con, AIRPORTS, member)
     if booking_keys:
         result["dispatch_access"] = True
     response = jsonify(result)

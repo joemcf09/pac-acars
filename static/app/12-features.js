@@ -1126,15 +1126,19 @@ function pacParkedInit() {
   if (document.getElementById('parkedControls')) return;
   const root=document.getElementById('liveRoot'), live=S.live;
   live.parkedLayer=L.layerGroup().addTo(live.base.map);live.airportCache={};
-  const el=document.createElement('section');el.id='parkedControls';el.innerHTML=`<div class="row"><label><input id="pmFlying" type="checkbox" checked> Live flights</label><label><input id="pmParked" type="checkbox" checked> Parked fleet</label><label>Aircraft <select id="pmType"><option value="">All types</option>${Object.keys(S.fleet||{}).filter(k=>!S.fleet[k].retired).map(k=>`<option value="${esc(k)}">${esc(S.fleet[k].name||k)}</option>`).join('')}</select></label><label><input id="pmQualified" type="checkbox"> My qualifications</label><label><input id="pmAvailable" type="checkbox"> Available only</label><button class="btn ghost small" id="pmFit">Fit parked fleet</button></div><p class="muted" id="pmStatus" role="status">Loading parked fleet…</p><p class="muted">Numbered circles show aircraft at their recorded airport, not a specific parking stand. Aircraft reporting to ACARS appear as plane symbols.</p><div id="pmStations"></div>`;
+  const el=document.createElement('section');el.id='parkedControls';el.innerHTML=`<div class="row"><label><input id="pmFlying" type="checkbox" checked> Live flights</label><label><input id="pmAutomated" type="checkbox" checked> Automated flights</label><label><input id="pmParked" type="checkbox" checked> Parked fleet</label><label>Aircraft <select id="pmType"><option value="">All types</option>${Object.keys(S.fleet||{}).filter(k=>!S.fleet[k].retired).map(k=>`<option value="${esc(k)}">${esc(S.fleet[k].name||k)}</option>`).join('')}</select></label><label><input id="pmQualified" type="checkbox"> My qualifications</label><label><input id="pmAvailable" type="checkbox"> Available only</label><button class="btn ghost small" id="pmFit">Fit parked fleet</button></div><p class="muted" id="pmStatus" role="status">Loading parked fleet…</p><p class="muted">Numbered circles show aircraft at their recorded airport, not a specific parking stand. Human flights use red aircraft markers. Otto flights use charcoal aircraft markers.</p><div id="pmStations"></div>`;
   root.querySelector('.live-wrap').before(el);
   for(const id of ['pmType','pmQualified','pmAvailable','pmParked'])document.getElementById(id).onchange=()=>pacParkedRender();
-  document.getElementById('pmFlying').onchange=e=>{if(e.target.checked)live.layer.addTo(live.base.map);else live.base.map.removeLayer(live.layer);document.getElementById('liveList').hidden=!e.target.checked;globeSync();};
+  document.getElementById('pmFlying').onchange=renderLiveFlights;
+  const automated=document.getElementById('pmAutomated');
+  automated.checked=localStorage.getItem('pac.live.automated')!=='off';
+  automated.onchange=()=>{localStorage.setItem('pac.live.automated',automated.checked?'on':'off');renderLiveFlights();};
   document.getElementById('pmFit').onclick=()=>liveFit(live.parkedPoints||[]);
 }
 async function pacParkedRefresh(force=false) {
   const live=S.live, current=currentView("live");
-  if(!live || !current() || live.parkedBusy===viewVisit)return;
+  if(!live || !current())return;
+  if(live.parkedBusy===viewVisit){if(force)live.parkedRefreshPending=true;return;}
   pacParkedInit();
   if(!force && live.parkedAt && Date.now()-live.parkedAt<30000){pacParkedRender();return;}
   const visit=viewVisit;live.parkedBusy=visit;
@@ -1143,9 +1147,12 @@ async function pacParkedRefresh(force=false) {
     live.parkedFrames=frames;S.airframes=frames;
     const codes=[...new Set(frames.map(a=>a.location).filter(Boolean))];
     for(let i=0;i<codes.length&&current();i+=3){await Promise.all(codes.slice(i,i+3).map(async code=>{if(live.airportCache[code])return;try{const a=await api('/api/stations/'+encodeURIComponent(code));if(current()&&Number.isFinite(a.lat)&&Number.isFinite(a.lon))live.airportCache[code]=a;}catch(e){/* listed below with coordinates unavailable */}}));}
-    if(current()){live.parkedAt=Date.now();live.parkedError='';pacParkedRender();}
+    if(current()){if(!live.parkedRefreshPending)live.recentOtto=[];live.parkedAt=Date.now();live.parkedError='';pacParkedRender();}
   }catch(e){if(current()){live.parkedError='Fleet refresh failed. Displayed positions may be out of date.';pacParkedRender();}}
-  finally{if(live.parkedBusy===visit)live.parkedBusy=null;}
+  finally{if(live.parkedBusy===visit){
+    live.parkedBusy=null;
+    if(live.parkedRefreshPending){live.parkedRefreshPending=false;pacParkedRefresh(true);}
+  }}
 }
 function pacParkedGroups(frames,flights,type,qualified,available) {
   const active=new Set((flights||[]).map(f=>f.reg).filter(Boolean));const groups={};
@@ -1156,7 +1163,7 @@ function pacParkedRender() {
   const live=S.live;if(!live?.parkedLayer)return;
   const visible=document.getElementById('pmParked').checked;
   live.parkedLayer.clearLayers();live.parkedPoints=[];
-  const groups=pacParkedGroups(live.parkedFrames,live.flights,document.getElementById('pmType').value,document.getElementById('pmQualified').checked,document.getElementById('pmAvailable').checked);
+  const groups=pacParkedGroups(live.parkedFrames,[...(live.humanFlights||[]),...(live.automated||[]),...(live.recentOtto||[])],document.getElementById('pmType').value,document.getElementById('pmQualified').checked,document.getElementById('pmAvailable').checked);
   live.parkedGroups=groups;const codes=Object.keys(groups).sort();let missing=0;
   const list=document.getElementById('pmStations');list.hidden=!visible;
   list.innerHTML=visible?codes.map(code=>`<button class="btn ghost small" data-parked-station="${esc(code)}">${esc(code)} · ${groups[code].length}</button>`).join(''):'';
@@ -1342,15 +1349,29 @@ function gfCountdown(t) {
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return d ? `in ${d}d ${h}h` : h ? `in ${h}h ${m}m` : `in ${m} min`;
 }
+function greatCirclePoint(a, b, progress) {
+  if (progress <= 0) return [a.lat, a.lon];
+  if (progress >= 1) return [b.lat, b.lon];
+  const r = Math.PI / 180;
+  const vector = ({lat, lon}) => [Math.cos(lat*r)*Math.cos(lon*r), Math.cos(lat*r)*Math.sin(lon*r), Math.sin(lat*r)];
+  const start = vector(a), end = vector(b);
+  const dot = start.reduce((sum, value, i) => sum + value*end[i], 0);
+  let tangent = end.map((value, i) => value - dot*start[i]);
+  let length = Math.hypot(...tangent);
+  const angle = Math.atan2(length, dot);
+  if (length < 1e-12) {
+    if (dot > 0) return [a.lat, a.lon];
+    const axis = Math.abs(start[2]) < .9 ? [0, 0, 1] : [0, 1, 0];
+    const projection = start.reduce((sum, value, i) => sum + value*axis[i], 0);
+    tangent = axis.map((value, i) => value - projection*start[i]);
+    length = Math.hypot(...tangent);
+  }
+  const [x,y,z] = start.map((value, i) => value*Math.cos(angle*progress) +
+    tangent[i]/length*Math.sin(angle*progress));
+  return [Math.atan2(z, Math.hypot(x, y))/r, Math.atan2(y,x)/r];
+}
 function gfArc(a, b, n = 64) {
-  const r = Math.PI / 180, [la1, lo1, la2, lo2] = [a.lat * r, a.lon * r, b.lat * r, b.lon * r];
-  const d = 2 * Math.asin(Math.sqrt(Math.sin((la2 - la1) / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin((lo2 - lo1) / 2) ** 2));
-  if (!d) return [[a.lat, a.lon], [b.lat, b.lon]];
-  return Array.from({ length: n + 1 }, (_, i) => {
-    const f = i / n, A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
-    const x = A * Math.cos(la1) * Math.cos(lo1) + B * Math.cos(la2) * Math.cos(lo2), y = A * Math.cos(la1) * Math.sin(lo1) + B * Math.cos(la2) * Math.sin(lo2), z = A * Math.sin(la1) + B * Math.sin(la2);
-    return [Math.atan2(z, Math.hypot(x, y)) / r, Math.atan2(y, x) / r];
-  });
+  return Array.from({length:n+1}, (_, i) => greatCirclePoint(a, b, i/n));
 }
 async function loadGroupFlight() {
   const root = $("#groupFlightRoot"), current = currentView("groupflight");
@@ -1603,9 +1624,9 @@ async function setLiveView(v) {
   }
 }
 function globePlaneEl(f, sel) {
-  const col = f.on_ground ? "#9aa1ab" : "#d4111e", el = document.createElement("button");
-  el.type = "button"; el.className = "globe-plane" + (sel ? " sel" : ""); el.title = `${f.flight} · ${f.aircraft} · ${f.dep || ""} → ${f.arr || ""}`;
-  el.setAttribute("aria-label", `${f.flight}, ${f.dep || ""} to ${f.arr || ""}`);
+  const col = livePlaneColor(f), el = document.createElement("button");
+  el.type = "button"; el.className = "globe-plane" + (sel ? " sel" : ""); el.title = `${f.automated ? "Otto · " : ""}${f.flight} · ${f.aircraft} · ${f.dep || ""} → ${f.arr || ""}`;
+  el.setAttribute("aria-label", `${f.automated ? "Otto, " : ""}${f.flight}, ${f.dep || ""} to ${f.arr || ""}`);
   el.innerHTML = `<svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 2l2.4 9.6 10.6 6v2.6l-10.6-3.2-.8 7.4 3.6 2.6V29L16 27.6 10.8 29v-2l3.6-2.6-.8-7.4-10.6 3.2v-2.6l10.6-6z" fill="${col}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
   return el;
 }
@@ -1621,8 +1642,8 @@ function globeSync() {
   if (!g?.ready || live.view !== "globe") return;
   const map = g.map;
   g.markers.forEach(m => m.remove()); g.markers = [];
-  const showFlights = $("#pmFlying")?.checked !== false, showParked = $("#pmParked")?.checked !== false;
-  const flights = showFlights ? live.flights || [] : [];
+  const showParked = $("#pmParked")?.checked !== false;
+  const flights = live.flights || [];
   const selected = live.occ;
   map.getSource("tracks")?.setData({ type: "FeatureCollection", features: flights
     .filter(f => f.track?.length > 1 && (selected?.key !== liveFlightKey(f) || selected.options.actual))

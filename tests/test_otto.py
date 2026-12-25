@@ -32,7 +32,7 @@ def test_otto_commercial_lifecycle():
         totals = json_ok(client.get("/api/va/home"))["totals"]
         return tuple(totals[key] for key in public_metrics)
     baseline = public_totals()
-    assert json_ok(client.get("/api/staff/otto"))["config"] == dict(enabled=0, maximum=10, revision=0)
+    assert json_ok(client.get("/api/staff/otto"))["config"] == dict(enabled=0, maximum=10, revision=0, allow_expedite=0)
     assert A.app.test_client().get("/api/staff/otto").status_code in (401, 403)
     fleet = stock(A, 24, now=now)
     mixed = stock(A, 1, now=now, destination="KCVG")[0]
@@ -162,6 +162,9 @@ assert result == (20, 0), result
         switch(client, "soc")
         with closing(A.db()) as con:
             sector = con.execute("SELECT id FROM soc_sector WHERE service=? AND dep=?", (draft["id"], out_at)).fetchone()[0]
+        advertised = json_ok(client.get(f"/api/staff/otto/schedules?flight=SOC1720&dep=PANC&arr=KCVG&type=B763F&date={future}"))
+        assert advertised["network"] == "soc" and advertised["total"] == 1
+        assert advertised["schedules"][0]["id"] == sector and advertised["schedules"][0]["out"] == out_at
         body = dispatch_body(sector, onward, network="soc")
         second, _, soc_reviewed = submit(client, nonce, body)
         assert client.post(endpoint, json=dict(body, action="preview"), headers=header).status_code == 409

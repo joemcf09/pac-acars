@@ -108,13 +108,13 @@ def reachable(routes, destination, final):
     return (True, True) if nearby(destination, final) else (False, False)
 
 
-def transfer_options(con, origin, destination, routes, pilot_id=None, now=None):
+def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False):
     """Freight waiting at `origin` that a flight to `destination` can carry. Freight another pilot has claimed
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
     now = now or time.time()
     rows = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until
+        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status
         FROM cargo_shipments
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
           AND (claimed_by IS NULL OR claimed_until < ? OR claimed_by=?)
@@ -133,6 +133,12 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None):
             item["data"] = json.loads(item["data"])
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"Persistent cargo {item['awb']} has invalid shipment data.") from exc
+        if release_fields:
+            item["customer_deadline"] = customer_deadline(
+                con, item["id"], item["booking_key"].startswith("ORDER:"), item["data"])
+        else:
+            item.pop("booking_key")
+            item.pop("security_status")
         available.append(item)
     return available
 
@@ -521,7 +527,7 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
                    f"pirep:{pirep_id}", time.time(), pilot_id=pilot_id, pirep_id=pirep_id)
 
 
-def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pilot_id=None, pirep_id=None):
+def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pilot_id=None, pirep_id=None, service_at=None):
     """Move the exact cargo owned by a committed flight, inside the caller's write transaction."""
     dispatch = booking.get("dispatch") or {}
     actual_station = str(pirep.get("arr") or "").upper()
@@ -540,7 +546,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         # a shipment is late against its own promised delivery time; without one, the flight's on-time result decides
         deadline = customer_deadline(con, shipment_id, row["booking_key"].startswith("ORDER:"),
                                      shipment_data(row["data"]))
-        late = (now > deadline) if deadline else flight_status == "Delivered late"
+        late = ((now if service_at is None else service_at) > deadline) if deadline else flight_status == "Delivered late"
         if flight_status in ("Delivered", "Delivered late"):
             if actual_station == row["destination"]:
                 status = "DELIVERED_LATE" if late else "DELIVERED"

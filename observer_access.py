@@ -177,6 +177,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/otto-policy'),
     ('POST', '/api/staff/otto/dispatch'),
     ('POST', '/api/staff/otto/<flight_id>/recovery'),
+    ('POST', '/api/staff/otto/<flight_id>/expedite'),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
     ('POST', '/api/staff/acmi/contracts/<key>/aircraft'),

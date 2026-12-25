@@ -36,7 +36,7 @@ def run():
     client = app.app.test_client()
     assert client.post("/api/auth/setup", json={"password": "Synthetic-Otto-Benchmark-23"}).status_code == 200
     assert client.post("/api/settings", json={"cargo_orders_enabled": False}).status_code == 200
-    now = time.time()
+    now = int(time.time())
     frames = stock(app, 21, now=now)
     path = "/api/staff/otto"
     routes = {"bootstrap": "/api/bootstrap", "staff_otto": path, "acars_reporting": "/api/acars/app/hello",
@@ -57,6 +57,7 @@ def run():
     request = lambda: client.post(path + "/dispatch", json=dict(previews, action="preview"),
                                   headers={"X-Otto-Confirmation": confirmation})
     preview_before = sample(request)
+    schedule_lookup = sample(lambda: client.get(path + "/schedules?ready=1&freight=1"))
     for frame in frames[:20]:
         submit(client, confirmation, dispatch_body("PAC7001", frame, departure=departure))
     active = endpoints()
@@ -74,16 +75,25 @@ def run():
         return con
 
     started = time.perf_counter()
+    launched = otto.advance(traced, app.app.logger, lambda: test_out)
+    assert launched == (20, 0), launched
+    departure_ms = (time.perf_counter() - started) * 1000
+    map_response = client.get("/api/live")
+    assert len(map_response.get_json()["automated"]) == 20
+    map_ms = sample(lambda: client.get("/api/live"))
+    started = time.perf_counter()
     results = [otto.advance(traced, app.app.logger, lambda: test_out + 86400) for _ in range(3)]
     duration = (time.perf_counter() - started) * 1000
-    assert sum(count for count, _ in results) == 60 and sum(failed for _, failed in results) == 0, results
+    assert sum(count for count, _ in results) == 40 and sum(failed for _, failed in results) == 0, results
     with closing(app.db()) as con:
         assert con.execute("SELECT COUNT(*) FROM otto_flights WHERE status='Completed'").fetchone()[0] == 20
     print(json.dumps({"median_http_ms": {"disabled": before, "20_committed": active},
                       "median_cargo_review_ms": {"no_releases": preview_before, "20_committed": preview_after},
-                      "median_idle_worker_ms": idle, "catch_up_ms": round(duration, 2),
+                      "median_idle_worker_ms": idle, "catch_up_ms": round(duration + departure_ms, 2),
+                      "median_20_enroute_map_ms": map_ms, "20_enroute_map_bytes": len(map_response.data),
+                      "median_filtered_schedule_ms": schedule_lookup,
                       "worker_statement_trace_including_triggers": dict(writes),
-                      "successful_transitions": sum(count for count, _ in results)}, indent=2))
+                      "successful_transitions": launched[0] + sum(count for count, _ in results)}, indent=2))
 
 
 if __name__ == "__main__":

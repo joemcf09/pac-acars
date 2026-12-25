@@ -1,31 +1,59 @@
 const OTTO_API = "/api/staff/otto";
+const ottoTabs = {active: "Active Operations", dispatch: "Dispatch Flight", history: "Flight History"};
+const ottoNetwork = network => network === "soc" ? "Dated SOC" : "Legacy scheduled";
+const ottoLoad = mode => mode === "positioning" ? "Empty positioning" : "Commercial cargo";
+const ottoPounds = n => n == null ? "—" : fmt(Math.round(n)) + " lb";
+const ottoMoney = n => n == null ? "—" : new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", maximumFractionDigits: 0
+}).format(n);
+const ottoPost = (url, token, body) => api(url, {
+  method: "POST", headers: {"Content-Type": "application/json", "X-Otto-Confirmation": token}, body
+});
+const ottoDefinition = fields => `<dl class="otto-facts">${fields.map(([label, value]) =>
+  `<div><dt>${esc(label)}</dt><dd>${esc(value ?? "—")}</dd></div>`).join("")}</dl>`;
+const ottoCostNames = {
+  fuel: "Fuel", maintenance: "Maintenance", crew: "Crew", landing: "Landing", handling: "Handling",
+  navigation: "Navigation", lease: "Lease", ownership: "Ownership"
+};
 
 async function renderOttoPolicy(host) {
   const endpoint = "/api/staff/otto-policy";
   try {
-    const policy = await api(endpoint);
+    let policy = await api(endpoint);
     if (!host.isConnected) return;
-    host.innerHTML = `<form class="panel"><p>Disabling Otto stops new releases. Committed flights continue to settlement.</p>
-      <label class="field"><input type="checkbox" name="enabled" ${policy.enabled ? "checked" : ""}> Enable Otto dispatch</label>
-      <label class="field">Maximum committed flights <input name="maximum" type="number" min="1" max="100" value="${policy.maximum}" required></label>
+    host.innerHTML = `<form class="panel staff-panel staff-form otto-policy">
+      <div class="staff-page-bar"><span class="tag" data-state></span><a href="#staff/otto">Open Otto workspace</a></div>
+      <p class="muted">Disabling dispatch stops new releases. Committed flights continue through settlement.</p>
+      <label class="otto-check"><input type="checkbox" name="enabled"> Enable Otto dispatch</label>
+      <label class="field">Maximum committed flights <input name="maximum" type="number" min="1" max="100" required></label>
+      <label class="otto-check"><input type="checkbox" name="allow_expedite"> Allow expedited Otto arrivals</label>
       <label class="field">Reason <input name="reason" maxlength="240" required></label>
-      <button class="btn">Save Otto policy</button><p role="status"></p></form>`;
+      <label class="otto-check"><input type="checkbox" name="confirmed" required> Confirm these policy changes</label>
+      <div class="staff-actions"><button class="btn">Save Otto policy</button><p role="status"></p></div></form>`;
     const form = host.querySelector("form");
+    const update = () => {
+      form.querySelector("[data-state]").textContent = policy.enabled ? "Dispatch enabled" : "Dispatch disabled";
+      form.elements.enabled.checked = !!policy.enabled;
+      form.elements.maximum.value = policy.maximum;
+      form.elements.allow_expedite.checked = !!policy.allow_expedite;
+      form.elements.confirmed.checked = false;
+      form.elements.reason.value = "";
+    };
+    update();
     form.onsubmit = async event => {
       event.preventDefault();
-      const button = event.submitter;
+      const button = event.submitter, status = form.querySelector("[role=status]");
       button.disabled = true;
       try {
-        const changed = await api(endpoint, {
-          method: "POST", headers: {"Content-Type": "application/json", "X-Otto-Confirmation": policy.confirmation},
-          body: {enabled: form.elements.enabled.checked, maximum: Number(form.elements.maximum.value),
-                 revision: policy.revision, reason: form.elements.reason.value, confirmed: true}
+        policy = await ottoPost(endpoint, policy.confirmation, {
+          enabled: form.elements.enabled.checked, maximum: Number(form.elements.maximum.value),
+          allow_expedite: form.elements.allow_expedite.checked, revision: policy.revision,
+          reason: form.elements.reason.value, confirmed: form.elements.confirmed.checked
         });
-        policy.revision = changed.revision;
-        form.elements.reason.value = "";
-        form.querySelector("[role=status]").textContent = "Otto policy saved.";
+        update();
+        status.textContent = "Otto policy saved.";
       } catch (error) {
-        form.querySelector("[role=status]").textContent = error.message;
+        status.textContent = error.message;
       } finally {
         button.disabled = false;
       }
@@ -35,166 +63,460 @@ async function renderOttoPolicy(host) {
   }
 }
 
-async function staffOtto(filters = {}) {
+function ottoPages(data) {
+  const pages = Math.max(1, Math.ceil(data.total / data.size));
+  return `<div class="staff-table-pages">
+    <button type="button" class="btn ghost small" data-page="${data.page-1}" ${data.page <= 1 ? "disabled" : ""}>Previous</button>
+    <span>Page ${data.page} of ${pages} · ${fmt(data.total)} results</span>
+    <button type="button" class="btn ghost small" data-page="${data.page+1}" ${data.page >= pages ? "disabled" : ""}>Next</button>
+    <label>Results per page <select data-size>${[25,50,100].map(size =>
+      `<option ${size === data.size ? "selected" : ""}>${size}</option>`).join("")}</select></label></div>`;
+}
+
+function ottoHeader(key, title, filters) {
+  const chosen = filters.sort === key;
+  return `<th scope="col" ${chosen ? `aria-sort="${filters.dir === "desc" ? "descending" : "ascending"}"` : ""}>
+    <button class="btn ghost small" type="button" data-sort="${key}">${title}</button></th>`;
+}
+
+function wireOttoTable(host, filters, reload) {
+  host.querySelectorAll("[data-page]").forEach(b => b.onclick = () => { filters.page = b.dataset.page; reload(); });
+  host.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => {
+    filters.dir = filters.sort === b.dataset.sort && filters.dir !== "desc" ? "desc" : "asc";
+    filters.sort = b.dataset.sort;
+    filters.page = 1;
+    reload();
+  });
+  const size = host.querySelector("[data-size]");
+  if (size) size.onchange = () => { filters.size = size.value; filters.page = 1; reload(); };
+}
+
+function ottoReview(r, showTimes = true) {
+  const stamp = aviation.stamp;
+  return `<div class="otto-review">
+    ${ottoDefinition([["Flight", `${r.flight_number} · ${r.origin} → ${r.destination}`],
+      ["Schedule network", ottoNetwork(r.schedule.network)], ["Aircraft", `${r.registration} · ${r.aircraft}`],
+      ["Load", ottoLoad(r.loading_mode)], ["Modeled block", aviation.block(r.block_min)],
+      ...(showTimes ? [["Planned departure", stamp(r.planned_out)], ["Estimated arrival", stamp(r.planned_in)]] : [])])}
+    <h4>Payload and fuel plan</h4>
+    ${ottoDefinition([["Selected payload", `${ottoPounds(r.payload_lbs)} selected`],
+      ["Maximum payload", ottoPounds(r.room_lbs)], ["Payload utilization", r.room_lbs ? Math.round(100*r.payload_lbs/r.room_lbs) + "%" : "—"],
+      ...(r.available_volume_m3 ? [["Volume utilization", Math.round(100*r.volume_m3/r.available_volume_m3) + "%"]] : []),
+      ["Fuel onboard", ottoPounds(r.onboard_fuel_lbs)], ["Estimated uplift", ottoPounds(r.uplift_lbs)],
+      ["Planned block fuel", ottoPounds(r.fuel.block)], ["Modeled fuel consumption", ottoPounds(r.fuel_used_lbs)]])}
+    <h4>Financial estimate</h4>
+    ${ottoDefinition([["Calculation", r.pricing], ["Estimated freight revenue", ottoMoney(r.revenue)],
+      ...Object.entries(r.costs || {}).map(([key, value]) => [ottoCostNames[key] || key.replaceAll("_", " "), ottoMoney(value)]),
+      ["Total estimated expenses", ottoMoney(r.cost)], [r.profit < 0 ? "Estimated loss" : "Estimated contribution", ottoMoney(r.profit)]])}
+    ${r.profit < 0 ? '<p class="notice">Estimated expenses exceed revenue.</p>' : ""}
+    ${r.zero_reason ? `<p class="muted">${esc(r.zero_reason)}</p>` : ""}
+  </div>`;
+}
+
+async function staffOtto() {
   const root = $("#staffBody");
   const active = () => root.isConnected && !$("#view-staff").hidden && S.staffTab === "otto";
-  const utc = value => value == null ? "—" : aviation.stamp(value) + " UTC";
-  root.innerHTML = '<p role="status">Loading Otto flights…</p>';
-  let data;
-  try { data = await api(OTTO_API + "?" + new URLSearchParams(filters)); }
-  catch (error) { if (active()) root.textContent = error.message; return; }
-  if (!active()) return;
-  const post = (url, body) => api(url, {method: "POST", headers: {"Content-Type": "application/json", "X-Otto-Confirmation": data.confirmation}, body});
-  const eta = f => f.arrived_at || f.status === "Cancelled" ? "" :
-    " · " + Math.max(0, Math.ceil((f.in_at - data.now) / 60)) + " min to arrival";
-  const dollars = n => n == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD", maximumFractionDigits:0}).format(n);
-  const network = data.network === "soc" ? "Dated SOC" : "Legacy scheduled";
-  root.innerHTML = `<section class="panel"><div class="staff-page-bar"><h2>Otto Cargo Flights</h2>
-    <button class="btn ghost small" data-refresh>Refresh</button></div>
-    <p>${esc(network)} · ${data.count} of ${data.config.maximum} committed · Dispatch ${data.config.enabled ? "enabled" : "disabled"}</p>
-    <p role="status" data-feedback></p>
-    ${data.can_dispatch && data.config.enabled ? `<form data-search class="row">
-      <label class="field">Flight or airport <input name="query" maxlength="40"></label>
-      <button class="btn">Find scheduled flights</button></form><div data-work></div>` : ""}
-    <form class="row" data-filters>
-      <label class="field">Status <select name="status">
-        <option value="">All statuses</option>
-        ${["Committed", "Enroute", "Settling", "Completed", "Cancelled"].map(status =>
-          `<option ${filters.status === status ? "selected" : ""}>${status}</option>`).join("")}
-      </select></label>
-      <label class="field">Origin <input name="dep" maxlength="4" value="${esc(filters.dep || "")}"></label>
-      <label class="field">Destination <input name="arr" maxlength="4" value="${esc(filters.arr || "")}"></label>
-      <label class="field">Tail or type <input name="aircraft" maxlength="24" value="${esc(filters.aircraft || "")}"></label>
-      <button class="btn ghost">Filter flights</button>
-    </form>
-    <div class="table-wrap"><table class="staff-table"><thead><tr><th>Flight</th><th>Aircraft and load</th>
-    <th>Departure / Arrival</th><th>Status</th><th>Revenue / Expense</th><th>Staff</th></tr></thead>
-    <tbody>${data.flights.map((f, i) => `<tr><td>${esc(f.flight_number)} · ${esc(f.dep)} → ${esc(f.arr)}
-      <small>${f.network === "soc" ? "SOC" : "Legacy"} · ${esc(f.source_id)}</small></td>
-      <td>${esc(f.registration)} · ${esc(f.aircraft)} · ${f.payload_lbs.toLocaleString()} lb</td>
-      <td>${utc(f.departed_at ?? f.out_at)} / ${utc(f.arrived_at ?? f.in_at)}</td>
-      <td>${esc(f.status)}${eta(f)}${f.issue ? ` <small>${esc(f.issue)}</small>` : ""}
-      ${data.can_dispatch && f.status === "Committed" && data.now < f.out_at ? `<button class="btn ghost small" data-flight="${i}" data-action="cancel">Cancel</button>` : ""}
-      ${data.can_dispatch && f.issue ? `<button class="btn ghost small" data-flight="${i}" data-action="retry">Retry</button>` : ""}</td>
-      <td>${dollars(f.revenue)} / ${dollars(f.cost)}</td><td>${esc(f.actor)} <button class="btn ghost small" data-details="${i}">Details</button></td></tr>`).join("") ||
-    '<tr><td colspan="6">No Otto flights have been released.</td></tr>'}</tbody></table></div>
-    <dialog data-recovery></dialog></section>`;
-
-  const feedback = root.querySelector("[data-feedback]");
-  root.querySelector("[data-refresh]").onclick = () => staffOtto(filters);
-  root.querySelector("[data-filters]").onsubmit = event => {
-    event.preventDefault();
-    staffOtto(Object.fromEntries(new FormData(event.currentTarget)));
+  const state = S.ottoWorkspace = {
+    tab: "active", active: {sort: "committed_at", dir: "desc"}, dispatch: {sort: "flight", dir: "asc"},
+    history: {sort: "committed_at", dir: "desc"}
   };
-  root.querySelectorAll("[data-details]").forEach(button => {
-    button.onclick = async () => {
-      const flight = data.flights[Number(button.dataset.details)];
-      try {
-        const record = await api(OTTO_API + "/" + encodeURIComponent(flight.id));
-        if (!active()) return;
-        const dialog = root.querySelector("[data-recovery]");
-        const release = record.release;
-        dialog.innerHTML = `<h3>${esc(flight.flight_number)} · ${esc(flight.status)}</h3>
-          <p>Release ${esc(record.id)} · estimated revenue ${dollars(release.revenue)} · expense ${dollars(release.cost)}</p>
-          <ul>${release.shipments.map(item => `<li>${esc(item.awb)} · ${esc(item.contents)} · ${item.weight_lbs.toLocaleString()} lb</li>`).join("")}</ul>
-          <ul>${record.events.map(item => `<li>${utc(item.occurred_at)} · ${esc(item.event)}${item.actor ? " · " + esc(item.actor) : ""}</li>`).join("")}</ul>
-          <button type="button" class="btn ghost">Close</button>`;
-        dialog.querySelector("button").onclick = () => dialog.close();
-        dialog.showModal();
-      } catch (error) { if (active()) feedback.textContent = error.message; }
-    };
-  });
-  root.querySelectorAll("[data-action]").forEach(button => {
-    button.onclick = () => {
-      const dialog = root.querySelector("[data-recovery]");
-      const action = button.dataset.action;
-      const flight = data.flights[Number(button.dataset.flight)];
-      dialog.innerHTML = `<form><h3>${action === "cancel" ? "Cancel Otto release" : "Retry Otto transition"}</h3>
-        <p>${esc(flight.flight_number)} · ${esc(flight.registration)}</p>
-        <label class="field">Reason <input name="reason" maxlength="240" required></label>
-        <p role="status"></p>
-        <button class="btn">Confirm</button> <button class="btn ghost" type="button" data-close>Close</button></form>`;
-      dialog.querySelector("[data-close]").onclick = () => dialog.close();
-      dialog.querySelector("form").onsubmit = async event => {
-        event.preventDefault();
-        event.submitter.disabled = true;
-        try {
-          await post(OTTO_API + "/" + encodeURIComponent(flight.id) + "/recovery",
-                     {action, reason: event.currentTarget.elements.reason.value});
-          dialog.close();
-          if (active()) staffOtto(filters);
-        } catch (error) { dialog.querySelector("[role=status]").textContent = error.message; }
-        finally { event.submitter.disabled = false; }
-      };
-      dialog.showModal();
-    };
-  });
-  const search = root.querySelector("[data-search]");
-  if (!search) return;
-  const work = root.querySelector("[data-work]");
-  let session = 0;
-  async function find() {
-    const run = ++session;
-    feedback.textContent = "";
-    try {
-      const results = await api(OTTO_API + "/schedules?" + new URLSearchParams({q: search.elements.query.value}));
-      if (!active() || run !== session) return;
-      work.innerHTML = results.schedules.length ? `<ul>${results.schedules.map((f, i) => `<li>
-        ${esc(f.flight)} · ${esc(f.dep)} → ${esc(f.arr)} ${f.out ? "· " + utc(f.out) : ""}
-        <button class="btn ghost small" data-source="${i}">Dispatch with Otto</button></li>`).join("")}</ul>`
-        : '<p>No eligible departures match that search.</p>';
-      work.querySelectorAll("[data-source]").forEach(button => {
-        button.onclick = () => details(results.schedules[Number(button.dataset.source)], results.network);
-      });
-    } catch (error) { if (active() && run === session) feedback.textContent = error.message; }
+  root.innerHTML = `<section class="panel staff-panel otto-workspace">
+    <div class="staff-page-bar"><p data-policy class="muted">Loading Otto flights…</p>
+      <button type="button" class="btn ghost small" data-refresh>Refresh</button></div>
+    <nav class="staff-actions otto-tabs" aria-label="Otto operations">${Object.entries(ottoTabs).map(([key, label]) =>
+      `<button type="button" class="btn ghost" data-tab="${key}">${label}</button>`).join("")}</nav>
+    <p role="status" data-feedback></p><div data-work></div>
+    <dialog class="otto-dialog" data-details-dialog aria-labelledby="ottoDialogTitle"></dialog>
+  </section>`;
+  const work = root.querySelector("[data-work]"), feedback = root.querySelector("[data-feedback]");
+  const policy = root.querySelector("[data-policy]"), dialog = root.querySelector("dialog");
+  let version = 0, data, clockOffset = 0, lastUpdated = 0, operationTable;
+  const now = () => Date.now()/1000 + clockOffset;
+  const stamp = aviation.stamp;
+  const buttonList = [...root.querySelectorAll("[data-tab]")];
+  const post = (url, body) => ottoPost(url, data.confirmation, body);
+  const viewError = error => { if (active()) feedback.textContent = error.message; };
+
+  async function config(tab) {
+    const result = await api(OTTO_API + "?" + new URLSearchParams({...state[tab], tab}));
+    return result;
   }
-  async function details(source, selectedNetwork) {
-    const run = ++session;
-    const spec = {network: selectedNetwork, source_id: source.id};
+
+  function showPolicy() {
+    policy.textContent = `${ottoNetwork(data.network)} · Dispatch ${data.config.enabled ? "enabled" : "disabled"} · ${data.count} of ${data.config.maximum} committed`;
+  }
+
+  function tick() {
+    if (state.tab !== "active" || !operationTable?.isConnected) return;
+    for (const node of operationTable.querySelectorAll("[data-progress]")) {
+      const f = data.flights[Number(node.dataset.progress)];
+      const left = f.in_at-now();
+      let label = "Awaiting departure", progress = 0;
+      if (f.issue) label = "Recovery required";
+      else if (f.status === "Settling" || f.expedited_at || left <= 0) {
+        label = "Pending settlement";
+        progress = 100;
+      } else if (f.status === "Enroute") {
+        label = aviation.block(Math.ceil(left/60)) + " remaining";
+        progress = Math.max(0, Math.min(100, 100*(now()-f.departed_at)/(f.in_at-f.departed_at)));
+      }
+      node.querySelector("progress").value = progress;
+      node.querySelector("small").textContent = label;
+    }
+    const status = work.querySelector("[data-updated]");
+    status.textContent = (Date.now() - lastUpdated > 45000 ? "Status may be stale · " : "") +
+      "Updated " + stamp(lastUpdated/1000+clockOffset);
+  }
+
+  function showOperations() {
+    const filters = state[state.tab], isActive = state.tab === "active";
+    if (!work.querySelector("[data-operational-table]")) {
+      const label = (key, title, max) => `<label>${title}<input name="${key}" maxlength="${max}" value="${esc(filters[key] || "")}"></label>`;
+      work.innerHTML = `<div data-summary></div><form data-filters class="staff-filters">
+        <label>Status<select name="status"><option value="">All statuses</option>
+          ${(isActive ? ["Committed","Enroute","Settling","Recovery"] : ["Completed","Cancelled"]).map(status =>
+            `<option ${filters.status === status ? "selected" : ""}>${status}</option>`).join("")}</select></label>
+        ${label("flight_number", "Flight number", 24)}${label("dep","Origin ICAO",4)}${label("arr","Destination ICAO",4)}
+        ${label("aircraft","Tail or type",24)}
+        <button class="btn ghost">Filter flights</button></form>
+        ${isActive ? '<p class="muted" data-updated></p>' : ""}
+        <div data-operational-table></div>`;
+      work.querySelector("form").onsubmit = event => {
+        event.preventDefault();
+        Object.assign(filters, Object.fromEntries(new FormData(event.currentTarget)), {page: 1});
+        refresh();
+      };
+    }
+    if (isActive) work.querySelector("[data-summary]").innerHTML = ottoDefinition([
+      ["Commitments", `${data.count} / ${data.config.maximum}`], ["Awaiting departure", data.summary.Committed || 0],
+      ["Enroute", data.summary.Enroute || 0], ["Pending settlement", data.summary.Settling || 0],
+      ["Recovery required", data.summary.Recovery || 0]]);
+    operationTable = work.querySelector("[data-operational-table]");
+    operationTable.innerHTML = `<div class="table-wrap"><table class="staff-table otto-table"><thead><tr>
+      ${ottoHeader("flight_number","Flight",filters)}${ottoHeader("registration","Aircraft and load",filters)}
+      ${ottoHeader("out_at","Departure",filters)}${ottoHeader("in_at","Arrival",filters)}${ottoHeader("status","Status",filters)}
+      <th>${isActive ? "Progress" : "Settled revenue / expense"}</th><th>Dispatched by</th><th>Release</th></tr></thead><tbody>
+      ${data.flights.map((f, i) => `<tr><td><b>${esc(f.flight_number)}</b> · ${esc(f.dep)} → ${esc(f.arr)}
+        <small>${ottoNetwork(f.network)}</small></td>
+        <td>${esc(f.registration)} · ${esc(f.aircraft)}<small>${f.loading_mode === "positioning" ? ottoLoad(f.loading_mode) : ottoPounds(f.payload_lbs)}</small></td>
+        <td>${stamp(f.departed_at ?? f.out_at)}</td><td>${stamp(f.arrived_at ?? f.in_at)}
+          ${f.expedited_at ? `<small>Planned ${stamp(f.in_at)}</small>` : ""}<small>${aviation.block(f.block_min)} modeled</small></td>
+        <td>${esc(f.status)}${f.expedited_at ? '<small>Expedited arrival</small>' : ""}${f.issue ? `<small>${esc(f.issue)}</small>` : ""}</td>
+        <td>${isActive ? `<div data-progress="${i}"><progress max="100" value="0" aria-label="Flight progress"></progress><small></small></div>` :
+          `${ottoMoney(f.revenue)} / ${ottoMoney(f.cost)}`}</td>
+        <td>${esc(f.actor)}</td><td><button class="btn ghost small" type="button" data-record="${i}">Details</button></td></tr>`).join("") ||
+      `<tr><td colspan="8">No ${isActive ? "active" : "historical"} Otto flights match these filters.</td></tr>`}
+      </tbody></table></div>${ottoPages(data)}`;
+    operationTable.querySelectorAll("[data-record]").forEach(button => button.onclick = () =>
+      showRecord(data.flights[Number(button.dataset.record)]));
+    wireOttoTable(operationTable, filters, refresh);
+    tick();
+  }
+
+  async function showRecord(flight) {
+    const selectedVersion = version;
     try {
-      const choices = await api(OTTO_API + "/options?" + new URLSearchParams(spec));
-      if (!active() || run !== session) return;
-      work.innerHTML = `<form data-dispatch class="panel"><h3>${esc(choices.flight)} · ${esc(source.dep)} → ${esc(source.arr)}</h3>
-        ${choices.scheduled_out ? `<p>Published departure ${utc(choices.scheduled_out)} · arrival ${utc(choices.scheduled_in)}</p>`
-          : '<label class="field">Future departure UTC (leave empty for immediate) <input name="departure" type="datetime-local"></label>'}
-        <label class="field">Aircraft <select name="registration" required>${choices.aircraft.map(f =>
-          `<option value="${esc(f.reg)}">${esc(f.reg)} · ${esc(f.type)}${f.fuel == null ? "" : " · " + Math.round(f.fuel) + " lb fuel"}</option>`).join("")}</select></label>
-        <fieldset><legend>Cargo Transfer</legend>${choices.cargo.map(item => `<label class="field">
-          <input type="checkbox" name="cargo" value="${esc(item.id)}">
-          ${esc(item.awb)} · ${esc(item.commodity)} · ${item.gross_weight_lbs.toLocaleString()} lb · ${esc(item.destination)}
-          ${item.truck ? " · Road onward" : ""}</label>`).join("") || "<p>No eligible freight at this station.</p>"}</fieldset>
-        <button class="btn" ${!choices.aircraft.length || !choices.cargo.length ? "disabled" : ""}>Review release</button>
-        <div data-review></div></form>`;
-      const form = work.querySelector("form");
-      const review = form.querySelector("[data-review]");
-      form.onchange = () => { review.replaceChildren(); ++session; };
+      const url = OTTO_API + "/" + encodeURIComponent(flight.id);
+      const record = await api(url);
+      if (!active() || selectedVersion !== version) return;
+      const r = record.release, t = record.timing;
+      const actions = [
+        ...(data.can_dispatch && record.status === "Committed" && now() < t.out_at ? [["cancel", "Cancel release"]] : []),
+        ...(data.can_dispatch && t.issue ? [["retry", "Retry settlement"]] : []),
+        ...(record.can_expedite ? [["expedite", "Expedite Arrival"]] : [])
+      ];
+      dialog.innerHTML = `<div class="staff-page-bar"><h3 id="ottoDialogTitle">${esc(r.flight_number)} · ${esc(r.origin)} → ${esc(r.destination)}</h3>
+        <button type="button" class="btn ghost small" data-close>Close</button></div>
+        <p>${esc(record.status)}${t.expedited_at ? " · Expedited arrival" : ""}</p>
+        ${ottoDefinition([["Dispatched by", t.actor], ["Planned departure", stamp(t.out_at)], ["Actual departure", stamp(t.departed_at)],
+          ["Planned arrival", stamp(t.in_at)], ["Actual arrival", stamp(t.arrived_at)], ["Settlement completed", stamp(t.completed_at)],
+          ...(t.expedited_at ? [["Expedited arrival requested", stamp(t.expedited_at)], ["Authorized by", t.expedited_by],
+            ["Reason for expediting", t.expedite_reason]] : [])])}
+        ${t.issue ? `<p class="notice">${esc(t.issue)}</p>` : ""}
+        ${actions.length ? `<div class="staff-actions">${actions.map(([value,label]) =>
+          `<button type="button" class="btn ghost small" data-flight-action="${value}">${label}</button>`).join("")}</div>` : ""}
+        <form class="staff-form otto-action" data-action-form hidden></form>
+        ${ottoReview(r, false)}
+        <h4>Cargo manifest</h4>${r.shipments.length ? `<ul>${r.shipments.map(item =>
+          `<li>${esc(item.awb)} · ${esc(item.contents)} · ${ottoPounds(item.weight_lbs)}</li>`).join("")}</ul>` : "<p>Empty positioning</p>"}
+        <h4>Settlement</h4>${record.settlement ? ottoDefinition([
+          ["Final revenue", ottoMoney(record.settlement.revenue)], ["Final expenses", ottoMoney(record.settlement.total_cost)],
+          ["Final contribution", ottoMoney(record.settlement.profit)], ["Fuel method", record.settlement.fuel_settlement?.method]
+        ]) : `<p>${record.status === "Cancelled" ? "Release cancelled." : "Settlement pending."}</p>`}
+        <h4>Operational events</h4><ol>${record.events.map(item => `<li>${stamp(item.occurred_at)} · ${esc(item.event.replaceAll("_"," "))}
+          ${item.actor ? " · " + esc(item.actor) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
+        <details><summary>Release identifiers</summary><p>${esc(record.id)} · ${esc(r.schedule.id)}</p></details>`;
+      dialog.querySelector("[data-close]").onclick = () => dialog.close();
+      dialog.querySelectorAll("[data-flight-action]").forEach(button => button.onclick = () => {
+        const action = button.dataset.flightAction, form = dialog.querySelector("[data-action-form]");
+        form.hidden = false;
+        form.innerHTML = `<h4>${esc(button.textContent)}</h4>
+          ${action === "expedite" ? '<p>Finish at the planned destination using the modeled fuel, duration and costs.</p>' : ""}
+          <label class="field">Audit reason <input name="reason" maxlength="240" required></label>
+          <label class="otto-check"><input type="checkbox" name="confirm" required> Confirm ${esc(button.textContent.toLowerCase())}</label>
+          <div class="staff-actions"><button class="btn">Confirm action</button><button type="button" class="btn ghost" data-back>Back</button></div>
+          <p role="status"></p>`;
+        form.querySelector("[data-back]").onclick = () => { form.hidden = true; button.focus(); };
+        form.onsubmit = async event => {
+          event.preventDefault();
+          event.submitter.disabled = true;
+          try {
+            await post(url + (action === "expedite" ? "/expedite" : "/recovery"),
+              {action, reason: form.elements.reason.value, confirmed: form.elements.confirm.checked});
+            dialog.close();
+            await refresh();
+            if (active()) feedback.textContent = action === "expedite" ? "Expedited arrival queued for settlement." : "Otto release updated.";
+          } catch (error) {
+            form.querySelector("[role=status]").textContent = error.message;
+          } finally { event.submitter.disabled = false; }
+        };
+        form.elements.reason.focus();
+      });
+      dialog.showModal();
+    } catch (error) { viewError(error); }
+  }
+
+  async function searchRoutes() {
+    const filters = state.dispatch;
+    const attempt = ++version;
+    try {
+      const results = await api(OTTO_API + "/schedules?" + new URLSearchParams(filters));
+      if (!active() || attempt !== version) return;
+      const area = work.querySelector("[data-routes]");
+      area.innerHTML = `<div class="table-wrap"><table class="staff-table otto-table"><thead><tr>
+        ${ottoHeader("flight","Flight",filters)}${ottoHeader("dep","Origin",filters)}${ottoHeader("arr","Destination",filters)}
+        ${ottoHeader("out","Departure",filters)}<th>Block</th>${ottoHeader("aircraft_count","Ready aircraft",filters)}
+        ${ottoHeader("freight_lbs","Eligible freight",filters)}<th>Dispatch</th></tr></thead><tbody>
+        ${results.schedules.map((r,i) => `<tr><td>${esc(r.flight)}</td><td>${esc(r.dep)}</td><td>${esc(r.arr)}</td>
+          <td>${r.out ? stamp(r.out) : "Reusable route"}</td><td>${aviation.block(r.block_min)}</td><td>${r.aircraft_count}</td>
+          <td>${ottoPounds(r.freight_lbs)}</td><td><button type="button" class="btn ghost small" data-route="${i}">Dispatch with Otto</button></td></tr>`).join("") ||
+          '<tr><td colspan="8">No eligible scheduled flights match these filters.</td></tr>'}
+        </tbody></table></div>${ottoPages(results)}`;
+      area.querySelectorAll("[data-route]").forEach(button => button.onclick = () =>
+        prepareRoute(results.schedules[Number(button.dataset.route)], results.network));
+      wireOttoTable(area, filters, searchRoutes);
+    } catch (error) { if (attempt === version) viewError(error); }
+  }
+
+  function showSearch() {
+    if (!data.can_dispatch || !data.config.enabled) {
+      work.innerHTML = '<p>Otto dispatch is unavailable for this session or disabled in Feature Management.</p>';
+      return;
+    }
+    const filters = state.dispatch;
+    const text = (key,label,max) => `<label>${label}<input name="${key}" maxlength="${max}" value="${esc(filters[key] || "")}"></label>`;
+    work.innerHTML = `<form class="staff-filters">
+      ${text("q","Flight or airport",40)}${text("flight","Flight number",24)}${text("dep","Origin ICAO",4)}
+      ${text("arr","Destination ICAO",4)}${text("type","Aircraft type",12)}
+      ${data.network === "soc" ? `<label>Departure date (UTC)<input type="date" name="date" value="${esc(filters.date || "")}"></label>` : ""}
+      <div class="otto-options">
+        <label class="otto-check"><input type="checkbox" name="ready" value="1" ${filters.ready ? "checked" : ""}> Ready aircraft at origin</label>
+        <label class="otto-check"><input type="checkbox" name="freight" value="1" ${filters.freight ? "checked" : ""}> Eligible transfer freight</label></div>
+      <button class="btn">Find scheduled flights</button><button type="button" class="btn ghost" data-clear>Clear Filters</button></form>
+      <div data-routes></div>`;
+    const search = work.querySelector("form");
+    search.onsubmit = event => {
+      event.preventDefault();
+      Object.assign(filters, {ready: "", freight: ""}, Object.fromEntries(new FormData(search)), {page: 1});
+      feedback.textContent = "";
+      searchRoutes();
+    };
+    search.querySelector("[data-clear]").onclick = () => {
+      state.dispatch = {sort: "flight", dir: "asc", size: filters.size || 25};
+      showSearch();
+    };
+    searchRoutes();
+  }
+
+  async function prepareRoute(source, network) {
+    const attempt = ++version;
+    const spec = {network, source_id: source.id};
+    const optionURL = filter => OTTO_API + "/options?" + new URLSearchParams({...spec, ...filter});
+    try {
+      const choices = await api(optionURL());
+      if (!active() || attempt !== version) return;
+      work.innerHTML = `<form class="staff-form otto-release">
+        <div class="staff-page-bar"><h3>${esc(choices.flight)} · ${esc(source.dep)} → ${esc(source.arr)}</h3>
+          <button type="button" class="btn ghost" data-back>Back to scheduled flights</button></div>
+        ${choices.scheduled_out ? `<p>Published departure ${stamp(choices.scheduled_out)} · Arrival ${stamp(choices.scheduled_in)}</p>`
+          : `<div class="staff-actions"><label class="field">Departure
+              <select name="departure_mode"><option value="now">Depart now</option><option value="later">Schedule departure</option></select></label>
+              <label class="field" hidden>Scheduled departure (UTC)<input name="departure" type="datetime-local"></label></div>`}
+        <label class="field">Aircraft <select name="registration" required>
+          <option value="">${choices.aircraft.length ? "Choose an aircraft" : "No eligible aircraft at origin"}</option>
+          ${choices.aircraft.map(f => `<option value="${esc(f.reg)}">${esc(f.reg)} · ${esc(f.type)}</option>`).join("")}</select></label>
+        <div data-plan></div>
+        <label class="field">Loading mode <select name="loading_mode"><option value="commercial">Commercial cargo</option>
+          <option value="positioning">Empty positioning</option></select></label>
+        <div data-positioning hidden><p>Empty positioning earns no freight revenue and incurs normal operating expenses.</p>
+          <label class="otto-check"><input type="checkbox" name="confirm_empty"> Confirm empty positioning with zero cargo</label></div>
+        <div data-cargo><div class="staff-page-bar"><h4>Cargo Transfer</h4>
+          <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB, description or destination"></label></div>
+          <div class="staff-table-scroll"><table class="staff-table otto-table"><thead><tr>
+            <th scope="col"><input type="checkbox" data-bulk aria-label="Select visible AWBs"></th><th>AWB</th><th>Cargo</th>
+            <th>Weight</th><th>Pieces</th><th>Final destination</th><th>Onward movement</th><th>Deadline</th></tr></thead><tbody>
+            ${choices.cargo.map((item,i) => `<tr data-cargo-row="${i}"><td><input type="checkbox" name="cargo" value="${esc(item.id)}"
+                aria-label="Select AWB ${esc(item.awb)}"></td><td>${esc(item.awb)}</td><td>${esc(item.commodity)}</td>
+              <td>${ottoPounds(item.gross_weight_lbs)}</td><td>${esc(item.pieces ?? "—")}</td><td>${esc(item.destination)}</td>
+              <td>${item.truck ? "Ground transfer" : item.destination === source.arr ? "Final delivery" : "Onward air transfer"}</td>
+              <td>${stamp(item.customer_deadline)}</td></tr>`).join("") ||
+              '<tr><td colspan="8">No eligible freight at this station.</td></tr>'}</tbody></table></div>
+          <div data-payload class="otto-payload"></div></div>
+        <p role="status" data-prepare-status></p>
+        <div class="staff-actions"><button class="btn" data-preview disabled>Review release</button></div><div data-review></div></form>`;
+      const form = work.querySelector("form"), review = form.querySelector("[data-review]");
+      const prepareStatus = form.querySelector("[data-prepare-status]"), preview = form.querySelector("[data-preview]");
+      const cargo = form.querySelector("[data-cargo]"), inputs = [...cargo.querySelectorAll("[name=cargo]")];
+      const cargoRows = [...cargo.querySelectorAll("[data-cargo-row]")], bulk = cargo.querySelector("[data-bulk]");
+      let edit = 0, planRequest = 0, plan = null, committing = false;
+      const invalidate = () => { edit++; review.replaceChildren(); };
+      const sum = (items, key) => items.reduce((total, item) => total + (Number(item[key]) || 0), 0);
+      function selection() {
+        const selected = choices.cargo.filter((_, i) => inputs[i].checked);
+        const pounds = sum(selected, "gross_weight_lbs"), cubic = sum(selected, "volume_m3");
+        const knownVolume = selected.every(item => item.volume_m3 != null);
+        const percent = plan?.room_lbs ? Math.round(100*pounds/plan.room_lbs) : 0;
+        const volume = plan?.volume_m3 && knownVolume ? Math.round(100*cubic/plan.volume_m3) + "%" : "—";
+        const tooHeavy = !!plan && pounds > plan.room_lbs;
+        const tooLarge = !!plan?.volume_m3 && knownVolume && cubic > plan.volume_m3+.01;
+        const positioning = form.elements.loading_mode.value === "positioning";
+        const visible = inputs.filter((_, i) => !cargoRows[i].hidden);
+        bulk.disabled = !visible.length;
+        bulk.checked = visible.length > 0 && visible.every(input => input.checked);
+        bulk.indeterminate = !bulk.checked && visible.some(input => input.checked);
+        cargo.querySelector("[data-payload]").innerHTML = `<progress max="100" value="${Math.min(100,percent)}" aria-label="Payload utilization"></progress>
+          <span>${selected.length} AWBs · ${ottoPounds(pounds)} selected · ${ottoPounds(plan?.room_lbs)} maximum
+          ${plan ? ` · ${ottoPounds(plan.room_lbs-pounds)} remaining · ${percent}% payload` : ""}
+          ${plan?.volume_m3 ? " · " + volume + " volume" : ""}</span>`;
+        const tooMany = selected.length > 100;
+        const overLimit = tooHeavy || tooLarge || tooMany;
+        if (overLimit) prepareStatus.textContent = tooMany ? "Select at most 100 AWBs." :
+          tooHeavy ? "Selected freight exceeds the payload limit." : "Selected freight exceeds the volume limit.";
+        else if (prepareStatus.dataset.capacity === "1") prepareStatus.textContent = "";
+        prepareStatus.dataset.capacity = overLimit ? "1" : "0";
+        preview.disabled = !plan || committing || (positioning ? !form.elements.confirm_empty.checked :
+          !selected.length || overLimit);
+      }
+      async function planTail() {
+        const requested = ++planRequest, registration = form.elements.registration.value;
+        plan = null;
+        const target = form.querySelector("[data-plan]");
+        target.textContent = registration ? "Calculating aircraft limits…" : "";
+        prepareStatus.textContent = "";
+        selection();
+        if (!registration) return;
+        try {
+          const result = await api(optionURL({registration}));
+          if (!form.isConnected || requested !== planRequest) return;
+          plan = result;
+          const frame = choices.aircraft.find(f => f.reg === registration);
+          target.innerHTML = ottoDefinition([["Current station", plan.location], ["Serviceability", "Available"],
+            ["Fuel onboard", ottoPounds(frame.fuel)], ["Maximum allowable payload", ottoPounds(plan.room_lbs)],
+            ["Trip fuel", ottoPounds(plan.fuel.trip)], ["Planned block fuel including reserves", ottoPounds(plan.fuel.block)],
+            ["Estimated uplift", ottoPounds(plan.uplift_lbs)], ["Estimated block", aviation.block(plan.block_min)]]);
+        } catch (error) {
+          if (requested === planRequest) {
+            target.textContent = "";
+            prepareStatus.textContent = error.message + " Choose another aircraft or refresh the route.";
+          }
+        }
+        selection();
+      }
+      form.querySelector("[data-back]").onclick = showSearch;
+      form.onchange = event => {
+        invalidate();
+        const field = event.target;
+        if (field.name === "registration") planTail();
+        if (field.name === "departure_mode") {
+          const scheduled = field.value === "later";
+          form.elements.departure.closest("label").hidden = !scheduled;
+          form.elements.departure.required = scheduled;
+        }
+        if (field.name === "loading_mode") {
+          const empty = field.value === "positioning";
+          cargo.hidden = empty;
+          form.querySelector("[data-positioning]").hidden = !empty;
+          form.elements.confirm_empty.checked = false;
+          if (empty) inputs.forEach(input => { input.checked = false; });
+        }
+        if (field === bulk) inputs.forEach((input,i) => { if (!cargoRows[i].hidden) input.checked = bulk.checked; });
+        selection();
+      };
+      cargo.querySelector("[data-cargo-filter]").oninput = event => {
+        const filter = event.target.value.trim().toUpperCase();
+        cargoRows.forEach((row,i) => {
+          const item = choices.cargo[i];
+          row.hidden = !`${item.awb} ${item.commodity} ${item.destination}`.toUpperCase().includes(filter);
+        });
+        selection();
+      };
+      selection();
       form.onsubmit = async event => {
         event.preventDefault();
-        const attempt = ++session;
-        const formData = new FormData(form);
-        const departure = formData.get("departure");
-        const input = {...spec, departure: departure ? departure + "Z" : null,
-                       registration: formData.get("registration"), cargo_ids: formData.getAll("cargo")};
+        const submission = ++edit, departure = form.elements.departure_mode?.value === "later" ? form.elements.departure.value : "";
+        const input = {...spec, departure: departure ? departure + "Z" : null, registration: form.elements.registration.value,
+          cargo_ids: inputs.filter(node => node.checked).map(node => node.value), loading_mode: form.elements.loading_mode.value,
+          confirm_empty: form.elements.confirm_empty.checked};
+        prepareStatus.textContent = "";
+        preview.disabled = true;
         try {
           const result = await post(OTTO_API + "/dispatch", {...input, action:"preview"});
-          if (!active() || attempt !== session) return;
-          review.innerHTML = `<p>${result.payload_lbs.toLocaleString()} lb selected of ${result.room_lbs.toLocaleString()} lb permitted ·
-            ${result.block_min} min · ${result.fuel.block.toLocaleString()} lb block fuel</p>
-            <p>Estimated revenue ${dollars(result.revenue)} · expense ${dollars(result.cost)} · contribution ${dollars(result.profit)}</p>
+          if (!active() || !form.isConnected || edit !== submission) return;
+          review.innerHTML = `<h3>Review release</h3>${ottoReview(result)}
             <button class="btn" type="button">Confirm Otto dispatch</button><p role="status"></p>`;
-          const requestKey = browserUUID();
-          const confirm = review.querySelector("button");
+          const requestKey = browserUUID(), confirm = review.querySelector("button");
           confirm.onclick = async () => {
-            confirm.disabled = true;
+            committing = confirm.disabled = true;
+            preview.disabled = true;
             try {
               await post(OTTO_API + "/dispatch", {...input, action:"commit", review:result.review, request_key:requestKey});
-              if (active() && attempt === session) staffOtto(filters);
-            } catch (error) { if (confirm.isConnected) review.querySelector("[role=status]").textContent = error.message; }
-            finally { confirm.disabled = false; }
+              if (active()) await selectTab("active");
+            } catch (error) {
+              if (confirm.isConnected) review.querySelector("[role=status]").textContent = error.message;
+            } finally { committing = confirm.disabled = false; selection(); }
           };
-        } catch (error) { if (active() && attempt === session) review.textContent = error.message; }
+          review.scrollIntoView({block:"nearest"});
+        } catch (error) {
+          if (form.isConnected && edit === submission) prepareStatus.textContent = error.message;
+        } finally { if (form.isConnected) selection(); }
       };
-    } catch (error) { if (active() && run === session) feedback.textContent = error.message; }
+    } catch (error) { if (attempt === version) viewError(error); }
   }
-  search.onsubmit = event => { event.preventDefault(); find(); };
+
+  async function refresh() {
+    if (!active()) return;
+    const tab = state.tab;
+    const attempt = ++version;
+    try {
+      const response = await config(tab);
+      if (!active() || attempt !== version) return;
+      data = response;
+      lastUpdated = Date.now();
+      clockOffset = data.now - lastUpdated/1000;
+      feedback.textContent = "";
+      showPolicy();
+      if (tab === "dispatch") showSearch();
+      else showOperations();
+    } catch (error) { if (attempt === version) viewError(error); }
+  }
+
+  async function selectTab(tab) {
+    state.tab = tab;
+    buttonList.forEach(button => button.setAttribute("aria-pressed", String(tab === button.dataset.tab)));
+    work.replaceChildren();
+    if (dialog.open) dialog.close();
+    return refresh();
+  }
+  root.querySelector("[data-refresh]").onclick = refresh;
+  buttonList.forEach(button => button.onclick = () => selectTab(button.dataset.tab));
+  let lastPoll = Date.now();
+  const timer = setInterval(() => {
+    if (!active()) { clearInterval(timer); return; }
+    tick();
+    if (state.tab === "active" && !document.hidden && !dialog.open && Date.now()-lastPoll >= 20000) {
+      lastPoll = Date.now();
+      refresh();
+    }
+  }, 1000);
+  await selectTab("active");
 }

@@ -211,7 +211,7 @@ function openOccFlightMap(flight) {
 }
 
 function liveFlightKey(flight) {
-  return hccBooking(flight) || flight.pilot_id || flight.flight;
+  return flight.automated ? "otto:" + flight.id : hccBooking(flight) || flight.pilot_id || flight.flight;
 }
 
 function clearOccLiveSelection() {
@@ -230,6 +230,7 @@ function selectLiveFlight(flight, { toggle = false, poll = true } = {}) {
   const deselect = toggle && live.sel === key;
   clearOccLiveSelection();
   live.sel = deselect ? null : key;
+  if (flight.automated) { renderLiveFlights(); return; }
   if (!deselect && hasCap("hoppie_comms") && hccBooking(flight)) {
     const panel = $("#occLiveDetails"), controller = new AbortController();
     const selected = live.occ = { key, controller, options: { planned: true, actual: true, labels: true }, focus: true };

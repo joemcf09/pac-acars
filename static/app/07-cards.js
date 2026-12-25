@@ -53,9 +53,10 @@ function showPayNotice(p) {
 
 /* ================= Live map =================
    Everyone flying for PAC right now, from what their PAC ACARS reports every few seconds. */
+function livePlaneColor(f) { return f.automated ? "#252b33" : f.on_ground ? "#9aa1ab" : "#d4111e"; }
 function planeIcon(f, sel) {
-  const col = f.on_ground ? "#9aa1ab" : "#d4111e";
-  return L.divIcon({ className: "live-plane" + (sel ? " sel" : ""), iconSize: [30, 30], iconAnchor: [15, 15],
+  const col = livePlaneColor(f);
+  return L.divIcon({ className: "live-plane" + (f.automated ? " otto-plane" : "") + (sel ? " sel" : ""), iconSize: [30, 30], iconAnchor: [15, 15],
     html: `<svg viewBox="0 0 32 32" width="30" height="30" style="transform:rotate(${f.hdg || 0}deg)"><path d="M16 2l2.4 9.6 10.6 6v2.6l-10.6-3.2-.8 7.4 3.6 2.6V29L16 27.6 10.8 29v-2l3.6-2.6-.8-7.4-10.6 3.2v-2.6l10.6-6z" fill="${col}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>` });
 }
 function openLive() {
@@ -63,7 +64,7 @@ function openLive() {
   if (!S.live) {
     root.innerHTML = `<div class="profile-bar"><h1>Live map</h1><span class="muted" id="liveCount">Looking for PAC flights…</span></div>
       <div class="live-wrap"><div id="liveMap" class="live-map"></div><aside class="live-list"><section id="occLiveDetails" hidden></section><div id="liveList"></div></aside></div>
-      <p class="muted" style="font-size:13px;margin-top:8px">Positions come from PAC ACARS and update every 10 seconds. A flight leaves the map when it's on block, or if PAC ACARS stops reporting for two minutes.</p>`;
+      <p class="muted" style="font-size:13px;margin-top:8px">Human positions come from PAC ACARS. Otto positions are estimates between airports based on elapsed time. Both refresh every 10 seconds.</p>`;
     const base = makeBaseMap($("#liveMap"), { theme: document.documentElement.dataset.theme === "light" ? "light" : "dark", style: S.settings?.map_style });
     base.map.setView([39.05, -84.66], 3);
     S.live = { base, markers: {}, layer: L.layerGroup().addTo(base.map), sel: null, fitted: false, view: "flat" };
@@ -112,21 +113,54 @@ async function pollLive() {
     return;
   }
   if (!active()) return;
-  const map = L_.base.map, flights = d.flights;
   if (L_.occ && !d.dispatch_access) {
     clearOccLiveSelection();
     L_.sel = null;
   }
-  L_.flights = flights;
-  pacParkedRefresh();
-  $("#liveCount").textContent = flights.length ? `${flights.length} PAC flight${flights.length === 1 ? "" : "s"} in the air or on the move` : "Nobody's flying for PAC right now.";
+  const oldOtto = L_.automated || [];
+  L_.automated = d.automated || [];
+  L_.humanFlights = d.flights;
+  L_.clockOffset = d.time - Date.now()/1000;
+  const activeIds = new Set(L_.automated.map(f => f.id));
+  const ended = oldOtto.filter(f => !activeIds.has(f.id));
+  L_.recentOtto = [...(L_.recentOtto || []), ...ended];
+  renderLiveFlights();
+  pacParkedRender();
+  pacParkedRefresh(ended.length > 0);
+}
+function ottoMapFlight(f, now) {
+  const pending = f.status === "Settling" || f.expedited || now >= f.in_at;
+  const progress = pending ? 1 : Math.max(0, Math.min(1, (now-f.out_at)/Math.max(1, f.in_at-f.out_at)));
+  const point = ([lat, lon]) => ({lat, lon});
+  const a = point(f.origin), b = point(f.destination);
+  const [lat, lon] = greatCirclePoint(a, b, progress);
+  const [nextLat, nextLon] = greatCirclePoint(a, b, Math.min(1, progress+.001));
+  const rad = Math.PI/180, delta = (nextLon-lon)*rad;
+  const hdg = Math.atan2(Math.sin(delta)*Math.cos(nextLat*rad),
+    Math.cos(lat*rad)*Math.sin(nextLat*rad)-Math.sin(lat*rad)*Math.cos(nextLat*rad)*Math.cos(delta))/rad;
+  return {...f, automated:true, lat, lon, hdg, progress, on_ground:pending,
+    remaining:Math.max(0, Math.ceil((f.in_at-now)/60)), phase_label:pending ? "Otto · Arrival pending" : "Otto · Enroute"};
+}
+function ottoMapDetails(f) {
+  return `<div>${f.loading_mode === "positioning" ? "Empty positioning" : "Commercial cargo"}${f.payload_lbs ? " · " + fmt(f.payload_lbs) + " lb" : ""}</div>
+    <div>Departure ${aviation.stamp(f.out_at)} · Planned arrival ${aviation.stamp(f.in_at)}</div>
+    <div>${f.on_ground ? "Arrival pending" : aviation.block(f.remaining) + " remaining"} · ${Math.round(100*f.progress)}% estimated progress</div>`;
+}
+function renderLiveFlights() {
+  const L_ = S.live;
+  if (!L_?.humanFlights) return;
+  const human = $("#pmFlying")?.checked === false ? [] : L_.humanFlights;
+  const automated = $("#pmAutomated")?.checked === false ? [] :
+    L_.automated.map(f => ottoMapFlight(f, Date.now()/1000+(L_.clockOffset || 0)));
+  const flights = L_.flights = [...human, ...automated], map = L_.base.map;
+  $("#liveCount").textContent = `${L_.humanFlights.length} human flights · ${L_.automated.length} Otto flights`;
   L_.layer.clearLayers(); L_.markers = {};
   flights.forEach(f => {
     const key = liveFlightKey(f), sel = L_.sel === key, occ = sel && L_.occ;
     if (!occ && f.track?.length > 1) L.polyline(liveTrack(f), { color: "#d4111e", weight: sel ? 3 : 2, opacity: sel ? .9 : .55 }).addTo(L_.layer);
     if (sel && !occ && f.arr_pos) L.polyline(unwrap([[f.lat, f.lon], f.arr_pos]), { color: "#d4111e", weight: 1.5, dashArray: "5 6", opacity: .7 }).addTo(L_.layer);
     const mk = L.marker([f.lat, f.lon], { icon: planeIcon(f, sel), zIndexOffset: sel ? 1000 : 0 }).addTo(L_.layer);
-    mk.bindTooltip(`<b>${esc(f.flight)}</b> ${esc(f.aircraft)}<br>${esc(f.dep || "")} → ${esc(f.arr || "")}`, { direction: "top", offset: [0, -12] });
+    mk.bindTooltip(`<b>${esc(f.flight)}</b> ${esc(f.aircraft)}<br>${esc(f.dep || "")} → ${esc(f.arr || "")}${f.automated ? "<br>" + esc(f.phase_label) : ""}`, { direction: "top", offset: [0, -12] });
     mk.on("click", () => selectLiveFlight(f, { toggle: true }));
     L_.markers[key] = mk;
   });
@@ -142,9 +176,9 @@ async function pollLive() {
       <div class="live-top"><b>${esc(f.flight)}</b><span class="tag ${f.on_ground ? "grey" : ""}">${esc(f.phase_label || "")}</span></div>
       <div>${esc(f.dep || "")} → ${esc(f.arr || "")} · ${esc(f.aircraft)}${f.reg ? ` · ${esc(f.reg)}` : ""}</div>
       ${f.pilot ? `<div class="muted">${esc(f.pilot)}</div>` : ""}
-      ${L_.sel === liveFlightKey(f) ? `<div class="live-detail">${f.mission ? `<div>${esc(f.mission)}</div>` : ""}${f.cargo ? `<div class="muted">${esc(f.cargo)}</div>` : ""}
-        <div class="live-nums"><span><small>Altitude</small>${f.on_ground ? "Ground" : fl(f.alt_ft)}</span><span><small>Ground speed</small>${fmt(f.gs)} kt</span><span><small>To go</small>${f.dtg_nm != null ? fmt(f.dtg_nm) + " nm" : "–"}</span></div></div>` : ""}
-    </button>`).join("") : `<p class="muted" style="padding:16px">When a pilot starts a flight in PAC ACARS, it appears here.</p>`;
+      ${L_.sel === liveFlightKey(f) ? `<div class="live-detail">${f.automated ? ottoMapDetails(f) : `${f.mission ? `<div>${esc(f.mission)}</div>` : ""}${f.cargo ? `<div class="muted">${esc(f.cargo)}</div>` : ""}
+        <div class="live-nums"><span><small>Altitude</small>${f.on_ground ? "Ground" : fl(f.alt_ft)}</span><span><small>Ground speed</small>${fmt(f.gs)} kt</span><span><small>To go</small>${f.dtg_nm != null ? fmt(f.dtg_nm) + " nm" : "–"}</span></div>`}</div>` : ""}
+    </button>`).join("") : `<p class="muted" style="padding:16px">${L_.humanFlights.length || L_.automated.length ? "Active flights are hidden by the map filters." : "No human or automated flights are active."}</p>`;
   document.querySelectorAll("[data-live]").forEach(b => b.onclick = () => {
     const f = flights.find(row => liveFlightKey(row) === b.dataset.live);
     if (f) selectLiveFlight(f, { toggle: true });

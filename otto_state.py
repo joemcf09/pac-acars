@@ -31,7 +31,19 @@ def migrate(con):
         id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
         maximum INTEGER NOT NULL CHECK(maximum BETWEEN 1 AND 100), revision INTEGER NOT NULL
     )""")
-    con.execute("INSERT OR IGNORE INTO otto_policy VALUES (1,0,10,0)")
+    con.execute("INSERT OR IGNORE INTO otto_policy(id,enabled,maximum,revision) VALUES (1,0,10,0)")
+    existing = {column[1] for column in con.execute("PRAGMA table_info(otto_flights)")}
+    for name, definition in (
+        ("loading_mode", "TEXT NOT NULL DEFAULT 'commercial' CHECK(loading_mode IN ('commercial','positioning'))"),
+        ("expedited_at", "REAL"), ("expedited_by", "TEXT"), ("expedite_reason", "TEXT"),
+    ):
+        if name not in existing:
+            con.execute(f"ALTER TABLE otto_flights ADD COLUMN {name} {definition}")
+    con.execute("""CREATE TABLE IF NOT EXISTS otto_expedite_policy (
+        id INTEGER PRIMARY KEY CHECK(id=1), allowed INTEGER NOT NULL CHECK(allowed IN (0,1))
+    )""")
+    con.execute("INSERT OR IGNORE INTO otto_expedite_policy VALUES (1,0)")
+
     con.execute("""CREATE TABLE IF NOT EXISTS otto_audit (
         id INTEGER PRIMARY KEY, flight_id TEXT REFERENCES otto_flights(id), actor TEXT, event TEXT NOT NULL,
         occurred_at REAL NOT NULL, processed_at REAL NOT NULL, detail TEXT NOT NULL

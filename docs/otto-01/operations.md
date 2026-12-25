@@ -6,11 +6,32 @@ Otto simulates scheduled cargo legs that Staff explicitly release. It runs on th
 
 1. In **Staff → Feature Management → Otto cargo flights**, a Site Administrator enables dispatch and chooses the maximum number of committed flights. The default is 10. The control accepts 1–100. A deployment's operating limit should be chosen after reviewing its staging load.
 2. Grant **Inspect Otto flights** and **Dispatch and recover Otto flights** to the appropriate Staff role. Staff Observers can inspect status and history. Each change requires a signed-in browser, and release, recovery and policy changes use server-side authorization.
-3. In **Staff → Operations → Otto Cargo Flights**, search by flight number or airport. Select the departure, an eligible aircraft already at the origin, and freight from Cargo Transfer. Preview the load, estimated block fuel, timing, capacity, expenses and revenue. Confirm the exact preview to commit.
+3. In **Staff → Flight Operations → Otto Cargo Flights**, open **Dispatch Flight**. Search by flight number, airport or aircraft type, with filters for ready aircraft, transfer freight and UTC date for SOC. Results cover the current schedule network and default to 25 per page. Choose a departure, aircraft and loading mode. Review the planned fuel, timing, capacity and itemized financial estimate, then confirm the release. **Back to scheduled flights** preserves your search.
 4. Legacy dispatch accepts immediate or a future UTC departure. It creates an operation ID linked to the reusable route; another pilot can use the route with other eligible resources under normal booking rules. SOC dispatch holds the exact published sector and revision. It uses published timing and existing booking and expiration checks. Otto leaves the selected airline booking mode under the existing SOC control.
-5. Refresh the Staff list to inspect phases, ETA, the freight manifest and audit events. To make the next leg, wait for the first to settle, then select a new eligible departure and release it separately. Both direct and onward cargo use the original AWB. Check current fleet location, serviceability and restrictions again on every leg.
+5. **Active Operations** opens by default. It shows current commitments, progress and recovery issues and refreshes every 20 seconds while open. Countdown advances locally. Open **Details** for planned and actual timing, the manifest, expenses and audit events. **Flight History** paginates completed and cancelled releases. A release needing recovery remains in Active Operations with its assets held. Wait for the first sector to settle before releasing the next one. Both sectors use the original AWB.
 
 An airline in legacy mode can use eligible routes such as VHHH–PANC. SOC offers follow ordinary published availability and the existing Mainline and Feeder eligibility rules. For staging, verify VHHH–PANC–KCVG under the available mode and use an eligible Mainline or Feeder equivalent for SOC. Existing PAC Heavy types do not become eligible for SOC by enabling Otto. Interline-specific custody, managed ACMI departures, and routes requiring an airspace acknowledgement stay in their respective human workflows. A tail must have modeled fuel capacity and enough available payload at planned fuel. Time and fuel come from the PAC fleet planning model and published SOC block where applicable. The airborne estimate subtracts the same 25-minute taxi allowance used by PAC's planning model.
+
+## Loading modes
+
+- **Commercial cargo** requires one or more existing eligible AWBs. The manifest shows final delivery, onward air transfer and eligible ground transfer. The release checks both planned weight and usable volume under the configured rules.
+- **Empty positioning** requires an explicit choice and confirmation. It earns zero commercial revenue and incurs the configured operating expenses. Otto moves the aircraft through the ordinary arrival process and records fuel consumption, cycles and maintenance utilization.
+
+PAC1173 is a published KLAX–MMMY route in the checked-in legacy catalog, and PAC1118 connects KONT to KRFD. The shared Cargo Transfer rules therefore allow MMMY-bound freight to fly KCVG–KLAX and KRFD-bound freight to fly KCVG–KONT when the AWB is otherwise eligible. An onward leg is released separately. The examples exercise existing shared routing rules.
+
+## Expedite Arrival
+
+A Site Administrator can enable **Allow expedited Otto arrivals** in Feature Management. It starts disabled and is independent of new dispatch enablement. The person expediting also needs the separate **Expedite Otto arrivals** capability assigned through Roles & Permissions. Dispatch permission alone is insufficient.
+
+Open **Details** for an eligible enroute flight, choose **Expedite Arrival**, enter an audit reason and confirm. The action queues Otto's standard arrival transaction at the original destination. The due worker retries settling failures with the aircraft, AWBs and published departure still held. A second request for the same arrival is rejected.
+
+The release keeps its original planned UTC departure and arrival, actual departure, and modeled block time. History separately records the expedited arrival request, responsible staff member and reason, effective arrival and successful settlement time. Normal modeled fuel, labor, maintenance and commercial economics apply. Cargo custody moves at the effective arrival, and service deadline classification uses the original planned arrival. Expediting confers no human activity credit.
+
+## Live Map
+
+The **Automated flights** switch defaults on and saves its setting independently of live ACARS and parked fleet visibility. Charcoal aircraft and explicit Otto labels identify automated legs in the flat and globe views. The counts distinguish human and Otto flights.
+
+The browser estimates location from authoritative airport coordinates and departure and arrival times using great-circle interpolation. The shared Live Map refresh drives all markers. Estimated locations are neither ACARS observations nor approved routes. Future departures remain off the airborne layer. An overdue or expedited leg stays at its destination with **Arrival pending** until settlement succeeds. The airborne marker then disappears and the parked fleet refresh follows the settled aircraft record. The public payload respects the existing Live Map toggle and carries no tail registration, cargo weight, AWBs, operator identities or finances.
 
 ## Recovery and disablement
 
@@ -18,7 +39,7 @@ A preview reserves nothing. Successful confirmation takes the aircraft, AWBs and
 
 Before planned departure, an authorized dispatcher can cancel with a reason. Cancellation atomically returns the freight using Cargo Transfer and frees the tail and dated-sector claim. If a flight reaches due departure before the worker processes it, cancellation closes at the due time. Continued execution catches up after a restart or a booking-mode change using the original simulated UTC timestamps. The worker writes processing times separately.
 
-An arrival failure leaves its phase and claims in place. The shared worker retries with increasing delay, up to six attempts. Inspect the recorded issue and address the underlying problem through the applicable Staff workflow. An authorized dispatcher can request a retry with a reason. In-flight releases do not offer cancellation or a forced completion control. Allow the worker to reconcile committed releases before rolling back application code. Preserve all Otto tables and history in the logbook backup. Use a database restore only under the site's existing backup and recovery procedure.
+An arrival failure leaves its phase and claims in place. The shared worker retries with increasing delay, up to six attempts. Inspect the recorded issue and address the underlying problem through the applicable Staff workflow. An authorized dispatcher can request a retry with a reason. For rollback, first disable both dispatch and expediting and drain or reconcile pending releases on the upgraded version. Back up the logbook and retain the additive schema and operation history. The previous application does not understand queued expedited arrivals or display their classification, so use a compatible forward fix if any expedited flight remains active. Follow the site’s backup and recovery procedure for a database restore.
 
 ## Accounting and safety boundary
 
@@ -33,6 +54,8 @@ Only one completed operation is counted for each release. The arrival transactio
 - In staging, use a signed-in Staff dispatcher to release an existing cargo load in legacy mode with SOC disabled, and repeat an equivalent case against an eligible dated SOC departure. Compare outcomes against the same human accounting inputs.
 - Verify distinct ownership with a competing human booking, a held shipment, two releases targeting the same SOC sector, and separately eligible flights on the same legacy route. Change booking mode with a committed Otto flight and verify recovery.
 - Move a freight order onward through PANC, preserving the AWB and holding it for the next leg. Reconcile attributable company operating results, fuel, maintenance and fleet location. Check human-facing metrics and compensation.
+- After upgrading the staging copy, inspect the existing PAC1001 release in Active Operations or History and compare the tail, AWBs and any settlement with its pre-upgrade record.
+- Enable expediting separately and grant it to an administrator. Expedite one commercial and one empty flight, inspect the distinct history timestamps and confirm the aircraft and cargo changes in the settled records. Try the same operation as a dispatch-only user and with expediting disabled.
 - Run a representative 20-flight staging cohort with overlap, simultaneous arrivals and settlement retries before authorizing an operating limit. Perform production activation separately after review.
 
 The automated and browser checks use isolated SQLite files and deterministic due times. They do not certify the production deployment or establish authoritative aircraft performance.
@@ -41,16 +64,4 @@ The automated and browser checks use isolated SQLite files and deterministic due
 
 Run `python tools/run_tests.py test_otto` for the isolated lifecycle and real-browser cases. The lifecycle test releases 20 simultaneous legacy flights, injects a fault after a freight delivery write, verifies rollback, and races two workers on the retry. It also moves a retained AWB on an exact SOC sector after booking-mode changes, checks human accounting parity, and tests cancellation and ownership protection.
 
-Run `python tools/benchmark_otto.py` for representative endpoint and catch-up measurements. One local run compared the warmed median of 12 calls per endpoint, using the same isolated database and fixtures, with Otto disabled and with 20 committed releases:
-
-| Endpoint or operation | Disabled or idle | 20 commitments |
-| --- | ---: | ---: |
-| Bootstrap | 70.69 ms | 40.55 ms |
-| Staff Otto history | 24.48 ms | 23.68 ms |
-| ACARS app hello | 125.32 ms | 64.58 ms |
-| Communications Center | 20.35 ms | 11.25 ms |
-| Live Map | 30.67 ms | 20.97 ms |
-| Human load sheet | 514.69 ms | 437.87 ms |
-| Cargo review with Otto enabled | 59.71 ms | 58.12 ms |
-
-The idle worker check took 10.48 ms median. Catch-up processed 60 transitions for the 20 one-AWB flights in 738.89 ms over three bounded batches, with no recorded failures. The SQLite trace counted 180 UPDATE and 80 INSERT callbacks, including trigger callbacks. The 15-second shared scheduler tick reads the due index while idle. Progress and ETA are calculated from stored times without telemetry writes. The timings reflect a single local run, including ordinary runtime and cache noise. Use representative owner staging traffic to measure contention and select an operational cap.
+Run `python tools/benchmark_otto.py` for a synthetic cohort of 20 flights. In one local run, the Live Map endpoint took a median of 25.20 ms while idle and 30.86 ms with 20 enroute flights. The enroute response was 6,355 bytes. A full-network search filtered by ready aircraft and eligible freight took a median of 86.96 ms. The worker processed 60 transitions in about 710 ms across bounded batches, with no failures. These timings include the normal endpoint overhead on this test host. The browser test displays 20 automated aircraft on both the flat map and globe, calculates an International Date Line crossing, and checks independent visibility and the aircraft's transition to parked after expedited settlement.

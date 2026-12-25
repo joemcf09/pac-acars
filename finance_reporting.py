@@ -84,7 +84,8 @@ OPS = """SELECT 'human' source,id,filed_at ts,asset_id,airframe registration,air
           COALESCE(operation_id,id) {system_detail}
         FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
         UNION ALL
-        SELECT 'otto',id,completed_at,asset_id,registration,aircraft,dep,arr,'Scheduled',
+        SELECT 'otto',id,completed_at,asset_id,registration,aircraft,dep,arr,
+          CASE WHEN loading_mode='positioning' THEN 'Otto positioning' ELSE 'Scheduled' END,
           CASE WHEN network='soc' THEN 'SOC:' || source_id ELSE source_id END,
           block_min,distance_nm,fuel_used_lbs,payload_lbs,revenue,cost,revenue-cost,status,id {otto_detail}
         FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end"""
@@ -165,7 +166,7 @@ def parameters(period, **extra):
 def ops_cte(detail=False):
     return OPS.format(human_detail=",detail" if detail else "", system_detail=",detail" if detail else "",
                       otto_detail=",json_object('economics',json(settlement),'soc',"
-                                  "json_extract(detail,'$.booking.mission.soc'))" if detail else "")
+                                  "json_extract(detail,'$.booking.mission.soc'),'expedited_at',expedited_at)" if detail else "")
 
 
 def flight_summary(con, period):
@@ -294,12 +295,15 @@ def detail_cte():
             CASE WHEN json_valid(detail) THEN json_extract(detail,'$.economics.fuel_settlement.method') END fuel_method,
             CASE WHEN json_valid(detail) THEN json_extract(detail,'$.economics.fuel_settlement.policy_enabled') END fuel_policy,
             CASE WHEN json_valid(detail) THEN json_extract(detail,'$.training') END training,
-            CASE WHEN json_valid(detail) THEN json_extract(detail,'$.soc.service') END soc_service
+            CASE WHEN json_valid(detail) THEN json_extract(detail,'$.soc.service') END soc_service,
+            CASE WHEN source='otto' AND json_valid(detail) THEN json_extract(detail,'$.expedited_at') END expedited_at
         FROM ops {{filter}}
     ), classified AS (
         SELECT *, CASE
             WHEN source='system' THEN 'Automatic ferry'
-            WHEN source='otto' THEN 'Otto cargo'
+            WHEN source='otto' THEN
+                (CASE WHEN category='Otto positioning' THEN 'Otto positioning' ELSE 'Otto cargo' END) ||
+                (CASE WHEN expedited_at IS NOT NULL THEN ' (expedited)' ELSE '' END)
             WHEN category='Ferry' THEN 'Human ferry'
             WHEN category='Contract' THEN 'Partner crew placement'
             WHEN category='Scheduled' OR mission_id LIKE 'SOC:%' THEN 'Scheduled'
@@ -641,7 +645,9 @@ TRANSACTIONS = f"""
  SELECT completed_at,'system',id,'automatic_ferry','flight',-cost,revenue,cost
  FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
  UNION ALL
- SELECT completed_at,'otto',id,'otto_cargo','flight',revenue-cost,revenue,cost
+ SELECT completed_at,'otto',id,
+    (CASE WHEN loading_mode='positioning' THEN 'otto_positioning' ELSE 'otto_cargo' END) ||
+    (CASE WHEN expedited_at IS NOT NULL THEN '_expedited' ELSE '' END),'flight',revenue-cost,revenue,cost
  FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
  UNION ALL
  SELECT time,'wallet',CAST(id AS TEXT),kind,CASE WHEN kind IN ({PAY_SQL}) THEN 'payroll' ELSE 'memo' END,

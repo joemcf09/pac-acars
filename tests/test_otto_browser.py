@@ -13,7 +13,7 @@ from uuid import UUID
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from otto_fixtures import stock
+from otto_fixtures import dispatch_body, stock, submit
 
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORD = "Synthetic-Otto-Workspace-2026"
@@ -26,10 +26,11 @@ if len(sys.argv) == 1:
 sys.path.insert(0, str(ROOT))
 
 import app as A
+import otto
 
 
 def exercise(browser, origin, *, secure, frame, freight, prior_count):
-    context = browser.new_context(base_url=origin)
+    context = browser.new_context(base_url=origin, ignore_https_errors=secure)
     try:
         context.add_init_script("localStorage.setItem('pac-consent','1')")
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
@@ -48,20 +49,33 @@ def exercise(browser, origin, *, secure, frame, freight, prior_count):
             page.get_by_label("Enable Otto dispatch").check()
             page.get_by_label("Maximum committed flights").fill("20")
             page.locator("#staffFeatureOtto").get_by_label("Reason").fill("Synthetic browser verification")
+            page.get_by_label("Allow expedited Otto arrivals").check()
+            page.get_by_label("Confirm these policy changes").check()
             page.get_by_role("button", name="Save Otto policy").click()
             expect(page.get_by_text("Otto policy saved.")).to_be_visible()
             page.goto("/#staff/otto")
+        expect(page.get_by_role("button", name="Active Operations")).to_have_attribute("aria-pressed", "true")
+        page.get_by_role("button", name="Dispatch Flight").click()
+        if secure:
+            page.set_viewport_size({"width": 390, "height": 850})
+            navigation = page.locator(".staff-menu-toggle")
+            expect(navigation).to_be_visible()
+            navigation.click()
+            expect(page.locator("#staffNav")).to_be_visible()
+            assert navigation.bounding_box()["y"] + navigation.bounding_box()["height"] <= page.locator("#staffNav").bounding_box()["y"]
+            navigation.click()
         page.get_by_label("Flight or airport").fill("PAC1001")
         page.get_by_role("button", name="Find scheduled flights").click()
-        page.get_by_role("button", name="Dispatch with Otto").click()
+        page.get_by_role("row").filter(has_text="PAC1001").get_by_role("button", name="Dispatch with Otto").click()
         page.locator("select[name=registration]").select_option(frame, timeout=10000)
+        expect(page.get_by_text("Maximum allowable payload")).to_be_visible()
         for _, _, awb in freight:
             page.get_by_role("checkbox", name=awb, exact=False).check()
         with page.expect_response(lambda response: response.url.endswith(DISPATCH)) as reviewed:
             page.get_by_role("button", name="Review release").click()
         assert reviewed.value.ok, reviewed.value.text()
         assert reviewed.value.json()["payload_lbs"] == 20400
-        expect(page.get_by_text("20,400 lb selected", exact=False)).to_be_visible()
+        expect(page.locator("[data-review]").get_by_text("20,400 lb selected", exact=True)).to_be_visible()
         with page.expect_response(lambda response: response.url.endswith(DISPATCH)) as committed:
             page.get_by_role("button", name="Confirm Otto dispatch").click()
         response = committed.value
@@ -94,9 +108,74 @@ def exercise(browser, origin, *, secure, frame, freight, prior_count):
             cargo = con.execute("SELECT id FROM cargo_shipments WHERE reserved_booking_key=?",
                                 ("OTTO:" + flight["id"],)).fetchall()
             assert {row[0] for row in cargo} == {row[1] for row in freight}
+        if secure:
+            verify_map_and_expedite(page, frame)
         return key
     finally:
         context.close()
+
+
+def verify_map_and_expedite(page, frame):
+    nonce = staff.get("/api/staff/otto").json["confirmation"]
+    for reserve in stock(A, 18, now=time.time()):
+        submit(staff, nonce, dispatch_body("PAC7001", reserve))
+    assert otto.advance(A.db, A.app.logger) == (20, 0)
+    page.set_viewport_size({"width": 1280, "height": 960})
+    page.goto("/#live")
+    expect(page.locator("#liveCount")).to_have_text("0 human flights · 20 Otto flights")
+    expect(page.get_by_label("Automated flights")).to_be_checked()
+    expect(page.locator(".live-plane.otto-plane")).to_have_count(20)
+    assert page.locator(".otto-plane path").first.get_attribute("fill") == "#252b33"
+    assert page.locator(".otto-plane path").first.get_attribute("stroke") == "#fff"
+    page.locator("[data-live]").filter(has_text=frame).click()
+    expect(page.get_by_text("estimated progress", exact=False)).to_be_visible()
+    expect(page.get_by_text("Ground speed", exact=True)).to_have_count(0)
+    assert page.evaluate("""() => {
+      const f = S.live.automated[0];
+      const first = ottoMapFlight(f, f.out_at), mid = ottoMapFlight(f, (f.out_at+f.in_at)/2);
+      const late = ottoMapFlight(f, f.in_at+1000);
+      const dateline = greatCirclePoint({lat:65,lon:175}, {lat:65,lon:-175}, .5);
+      const close = greatCirclePoint({lat:65,lon:175}, {lat:65.0001,lon:175.0001}, .5);
+      const start = performance.now();
+      for (let j=0;j<100;j++) for (let i=0;i<20;i++) ottoMapFlight(f, (f.out_at+f.in_at)/2);
+      const testMs = performance.now()-start;
+      return first.lon !== mid.lon && late.lon === f.destination[1] && late.progress === 1 &&
+        Math.abs(Math.abs(dateline[1])-180) < .01 && dateline[0] > 65 &&
+        close[0] > 65 && close[0] < 65.0001 && testMs < 500;
+    }""")
+    assert page.evaluate("frame => !Object.values(S.live.parkedGroups || {}).flat().some(r => r.reg === frame)", frame)
+    page.get_by_label("Live flights").uncheck()
+    expect(page.locator(".otto-plane")).to_have_count(20)
+    page.get_by_role("button", name="Globe", exact=True).click()
+    expect(page.locator(".globe-plane").filter(has=page.locator("path[fill='#252b33']"))).to_have_count(20, timeout=15000)
+    page.get_by_label("Automated flights").uncheck()
+    expect(page.locator(".globe-plane")).to_have_count(0)
+    page.reload()
+    expect(page.get_by_label("Automated flights")).not_to_be_checked()
+    page.get_by_label("Automated flights").check()
+    page.get_by_role("button", name="Flat map", exact=True).click()
+
+    with closing(A.db()) as con, con:
+        con.execute("""INSERT INTO staff_role_definitions VALUES
+            ('otto_test_admin','Otto Test Admin','','','',0,0,0,'active',1,0,0,0)""")
+        con.execute("INSERT INTO staff_role_permissions VALUES (?,?)", ("otto_test_admin", otto.EXPEDITE))
+        con.execute("INSERT INTO roles VALUES ('PAC0001','otto_test_admin','Test',0)")
+    page.goto("/#staff/otto")
+    page.get_by_role("row").filter(has_text=frame).get_by_role("button", name="Details").click()
+    page.get_by_role("button", name="Expedite Arrival", exact=True).click()
+    page.get_by_label("Audit reason").fill("Synthetic browser arrival")
+    page.get_by_label("Confirm expedite arrival").check()
+    page.get_by_role("button", name="Confirm action").click()
+    expect(page.get_by_text("Expedited arrival queued for settlement.")).to_be_visible()
+    assert otto.advance(A.db, A.app.logger) == (2, 0)
+    page.get_by_role("button", name="Flight History").click()
+    page.get_by_role("row").filter(has_text=frame).get_by_role("button", name="Details").click()
+    expect(page.get_by_text("Synthetic browser arrival", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Close", exact=True).click()
+    page.goto("/#live")
+    expect(page.locator("#liveCount")).to_have_text("0 human flights · 19 Otto flights")
+    expect(page.locator(".otto-plane")).to_have_count(19)
+    page.wait_for_function("""frame => (S.live.parkedGroups?.KLAX || []).some(r => r.reg === frame)""", arg=frame)
 
 
 staff = A.app.test_client()
@@ -104,17 +183,26 @@ assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code ==
 freight = stock(A, 4, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F", weight_lbs=10200)
 with closing(A.db()) as con, con:
     assert con.execute("UPDATE airframes SET location='KCVG',status='Available' WHERE reg='N764PC' AND type='B763F'").rowcount == 1
-server = make_server("127.0.0.1", 0, A.app, threaded=True)
-Thread(target=server.serve_forever, daemon=True).start()
-try:
-    with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--host-resolver-rules=MAP pac-staging.test 127.0.0.1", "--no-proxy-server"])
-        first = exercise(browser, f"http://pac-staging.test:{server.server_port}",
-                         secure=False, frame="N764PC", freight=freight[:2], prior_count=0)
-        second = exercise(browser, f"http://127.0.0.1:{server.server_port}",
-                          secure=True, frame=freight[2][0], freight=freight[2:], prior_count=1)
-        assert first != second
-        browser.close()
-finally:
-    server.shutdown()
-print("Otto review, dispatch and replay passed on ordinary HTTP and a secure browser origin")
+with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
+    cert, key = Path(directory) / "cert.pem", Path(directory) / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=pac-staging.test", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True)
+    http = make_server("127.0.0.1", 0, A.app, threaded=True)
+    https = make_server("127.0.0.1", 0, A.app, threaded=True, ssl_context=(str(cert), str(key)))
+    for server in (http, https):
+        Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--host-resolver-rules=MAP pac-staging.test 127.0.0.1",
+                                             "--no-proxy-server", "--enable-unsafe-swiftshader"])
+            first = exercise(browser, f"http://pac-staging.test:{http.server_port}",
+                             secure=False, frame="N764PC", freight=freight[:2], prior_count=0)
+            second = exercise(browser, f"https://pac-staging.test:{https.server_port}",
+                              secure=True, frame=freight[2][0], freight=freight[2:], prior_count=1)
+            assert first != second
+            browser.close()
+    finally:
+        for server in (http, https):
+            server.shutdown()
+print("Otto review, dispatch and replay on HTTP and HTTPS; map and expedited arrival on HTTPS")
