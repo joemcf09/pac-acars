@@ -33,6 +33,18 @@ def test_operating_parity_and_handoffs():
     headers = {"X-Otto-Confirmation": nonce}
     now = int(time.time())
     runways = analysis.runways(A.DATA)
+    stamp = datetime.now(timezone.utc).date()
+    campaign = json_ok(client.post("/api/staff/cargo-campaigns", json={
+        "title":"Onward pilot deliveries", "start_date":stamp.isoformat(),
+        "end_date":(stamp+timedelta(days=2)).isoformat(), "target_lbs":1,
+        "destinations":["KCVG"], "rules":{"origins":["PANC"],"aircraft":["B77F"],
+            "operations":["Scheduled"],"revenue_only":True,"min_cargo_lbs":1,"min_distance_nm":100},
+    }),201)["id"]
+    campaign_url = f"/api/staff/cargo-campaigns/{campaign}"
+    json_ok(client.post(campaign_url,json={"action":"publish"}))
+
+    def campaign_deliveries():
+        return json_ok(client.get(campaign_url+"/analytics"))["summary"]["flights"]
 
     def human(route, frame, ids, model=None):
         with closing(A.db()) as con, con:
@@ -103,6 +115,7 @@ def test_operating_parity_and_handoffs():
             return operation, dict(row), preview
 
     balances = []
+    deliveries = 0
     for first_human, second_human in ((True,True), (False,False), (True,False), (False,True)):
         head = stock(A, 1, now=now, destination="KCVG")[0]
         second_tail = stock(A, 1, now=now, origin="PANC", destination="KCVG")[0]
@@ -115,6 +128,10 @@ def test_operating_parity_and_handoffs():
             terms = entry["terms"]
         second = human("PAC7008", onward[0], [onward[1]]) if second_human else auto(
             "PAC7008", onward, expedited=not first_human, fail=not first_human)
+        deliveries += int(second_human)
+        assert campaign_deliveries() == deliveries, {
+            key: second[1].get(key) for key in ("filed_at","dep","arr","payload_lbs","distance_nm","aircraft","category","revenue")
+        }
         with closing(A.db()) as con:
             entry = cargo_revenue.diagnostic(con, head[1])
             assert (entry["status"], entry["station"], entry["awb"]) == ("DELIVERED", "KCVG", head[2])

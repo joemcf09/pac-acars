@@ -159,6 +159,13 @@ assert result == (20, 0), result
     json_ok(client.post(URL+"/publish", json=dict(change, token=preview["token"]), headers=headers))
     out_at = day + 12 * 3600
     assert A.schedules.maintain_timetable(A.db, lambda: out_at - 60)
+    campaign = json_ok(client.post("/api/staff/cargo-campaigns", json={
+        "title":"Human scheduled onward lift", "start_date":future.isoformat(), "end_date":(future + timedelta(days=1)).isoformat(),
+        "target_lbs":1, "destinations":["KCVG"], "rules":{"origins":["PANC"], "aircraft":["B763F"],
+            "operations":["Scheduled"], "min_cargo_lbs":1, "min_distance_nm":100}
+    }),201)["id"]
+    campaign_url = f"/api/staff/cargo-campaigns/{campaign}"
+    json_ok(client.post(campaign_url,json={"action":"publish"}))
     with patch.object(otto.time, "time", return_value=out_at - 60):
         switch(client, "soc")
         with closing(A.db()) as con:
@@ -171,6 +178,13 @@ assert result == (20, 0), result
         assert client.post(endpoint, json=dict(body, action="preview"), headers=header).status_code == 409
         switch(client, "legacy")
     assert otto.advance(A.db, A.app.logger, lambda: out_at + 86400) == (3, 0)
+    assert otto.advance(A.db, A.app.logger, lambda: out_at + 86400) == (0, 0)
+    campaign_client = A.app.test_client()
+    with campaign_client.session_transaction() as session:
+        session["pid"] = "PAC0001"
+    stats = json_ok(campaign_client.get(campaign_url+"/analytics"))
+    assert stats["summary"]["flights"] == stats["summary"]["cargo_lbs"] == stats["summary"]["eligible_count"] == 0
+    assert not stats["contributors"] and not stats["aircraft"]
     with closing(A.db()) as con:
         row = con.execute("SELECT * FROM otto_flights WHERE id=?", (second,)).fetchone()
         assert row["source_id"] == sector and row["network"] == "soc" and row["revenue"] == soc_reviewed["revenue"]
@@ -181,6 +195,29 @@ assert result == (20, 0), result
         assert row["cost"] == legacy_comparator["cost"]
         assert company_profit(con) == con.execute("SELECT SUM(revenue-cost) FROM otto_flights").fetchone()[0]
         assert schedule_operations.find(con, sector, out_at-10, schedule_operations.policy({})) is None
+
+    # A fresh native AWB on the next published sector recognizes revenue.
+    # The previous sector still verifies the prepaid onward settlement.
+    fresh = stock(A, 1, now=now, origin="PANC", destination="KCVG", aircraft="B763F")[0]
+    next_out = out_at + 86400
+    assert A.schedules.maintain_timetable(A.db, lambda: next_out - 60)
+    with patch.object(otto.time, "time", return_value=next_out - 60):
+        releasing_staff = A.app.test_client()
+        json_ok(releasing_staff.post("/api/auth/login", json={"pilot_id":"PAC0001", "password":PASSWORD}))
+        switch(releasing_staff, "soc")
+        nonce = policy(releasing_staff, True, 20)
+        with closing(A.db()) as con:
+            next_sector = con.execute("SELECT id FROM soc_sector WHERE service=? AND dep=?",
+                                      (draft["id"],next_out)).fetchone()[0]
+        fresh_flight, _, commercial = submit(releasing_staff,nonce,dispatch_body(next_sector,fresh,network="soc"))
+    assert commercial["revenue"] > 0
+    assert otto.advance(A.db, A.app.logger, lambda: next_out + 86400) == (3, 0)
+    assert otto.advance(A.db, A.app.logger, lambda: next_out + 86400) == (0, 0)
+    with closing(A.db()) as con:
+        assert tuple(con.execute("SELECT status,revenue,actor FROM otto_flights WHERE id=?",
+                                 (fresh_flight,)).fetchone()) == ("Completed",commercial["revenue"],"PAC0001")
+        assert con.execute("SELECT status FROM cargo_shipments WHERE id=?", (fresh[1],)).fetchone()[0] == "DELIVERED"
+    assert json_ok(campaign_client.get(campaign_url+"/analytics"))["summary"]["flights"] == 0
 
 
 def company_profit(con):

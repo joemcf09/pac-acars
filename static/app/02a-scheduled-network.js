@@ -107,10 +107,15 @@ function datedSearchParams(board, state) {
     qualified:S.boardQualifiedOnly ? "1" : "", available:S.boardAvailableOnly ? "1" : "", ready:S.boardReadyOnly ? "1" : ""};
   const campaign = S.boardCampaignId && boardActiveCampaigns().find(c => String(c.id) === String(S.boardCampaignId));
   const shipments = S.shipmentDestinations || [];
-  const destinations = campaign ? (campaign.destinations || []).filter(code => !shipments.length || shipments.includes(code)) : shipments;
+  const restrictedDestinations = campaign?.destinations || [];
+  const destinations = restrictedDestinations.length ? restrictedDestinations.filter(code => !shipments.length || shipments.includes(code)) : shipments;
   if (destinations.length) args.destinations = destinations.join(",");
   if (shipments.length || campaign) args.cargo_required = "1";
-  if (campaign && !destinations.length) args.length = "none";
+  if ((restrictedDestinations.length && !destinations.length)
+      || (campaign?.rules?.operations?.length && !campaign.rules.operations.some(op => op === 'Scheduled' || op === 'ACMI'))) args.length = "none";
+  const origins = campaign?.rules?.origins || [];
+  if (origins.length === 1 && !args.station) args.station = origins[0];
+  if (args.station && origins.length && !origins.includes(args.station)) args.length = "none";
   for (const [key,value] of Object.entries(args)) if (value) params.set(key,value);
   return params;
 }

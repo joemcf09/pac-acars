@@ -177,18 +177,22 @@ try:
         capture(home_art.locator("xpath=.."), "pilot-home-campaign")
         capture(earned_art.locator("xpath=.."), "earned-campaign-patch")
 
-        legacy.get_by_text("Reward and starting total", exact=True).click()
-        form = legacy.locator("form[data-extras]")
+        assert session.request.post(f"/api/staff/cargo-campaigns/{legacy_id}",
+                                    data={"action": "extras", "reward_cash": 250, "baseline_lbs": 500}).status == 409
+        expect(legacy.get_by_text("Edit draft", exact=True)).to_have_count(0)
+        draft.get_by_text("Edit draft", exact=True).click()
+        form = draft.locator("form[data-campaign-form]")
         expect(form.locator("[data-artwork-source]")).to_have_text("Custom")
-        expect(form.get_by_label("Patch image link")).to_have_count(0)
-        form.get_by_label("Cash reward per contributor ($)").fill("250")
-        form.get_by_label("Pounds already delivered", exact=False).fill("500")
-        form.get_by_role("button", name="Save", exact=True).click()
-        expect(page.locator("#toast")).to_have_text("Saved.")
-        color(legacy.locator(".cargo-card-top img"), RED)
+        form.get_by_label("Base bonus per eligible pilot ($)").fill("250")
+        form.get_by_label("Starting cargo balance (lb)").fill("500")
+        form.get_by_role("button", name="Save changes", exact=True).click()
+        expect(draft).to_contain_text("500 lb starting balance")
+        color(draft.locator(".cargo-card-top img"), GREEN)
         with closing(A.db()) as con:
             row = con.execute("SELECT patch,reward_cash,baseline_lbs FROM cargo_campaigns WHERE id=?", (legacy_id,)).fetchone()
-            assert tuple(row) == (ORIGINAL, 250, 500)
+            assert tuple(row) == (ORIGINAL, 0, 0)
+            row = con.execute("SELECT reward_cash,baseline_lbs FROM cargo_campaigns WHERE id=?", (draft_id,)).fetchone()
+            assert tuple(row) == (250, 500)
 
         pilot = sign_in(browser, "PAC0002")
         pilot_home = tab(pilot, "home")

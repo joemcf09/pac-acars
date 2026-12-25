@@ -2842,3 +2842,31 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .live-plane.otto-plane.sel svg, .globe-plane.otto-plane.sel svg {
   filter: drop-shadow(0 0 4px rgba(0,0,0,.75));
 }
+
+/* Cargo campaign configuration and on-demand reports */
+.campaign-staff-grid{grid-template-columns:minmax(0,1fr)}
+.campaign-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-block:12px}
+.campaign-actions label,.campaign-actions input,.campaign-actions .cargo-badge{max-width:100%;white-space:normal}
+.campaign-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-block:16px}
+.campaign-facts div{border:1px solid var(--line);padding:9px 12px;min-width:0}
+.campaign-facts dd{font-weight:700;margin:4px 0 0;overflow-wrap:anywhere}
+.campaign-objectives{list-style:none;padding:0;display:grid;gap:10px}
+.campaign-objectives li{border-top:1px solid var(--line);padding-top:8px}
+.campaign-objectives progress{display:block;margin:6px 0;height:8px}
+.cargo-form fieldset{border:1px solid var(--line);margin:0;min-width:0;padding:12px;display:grid;gap:12px}
+.cargo-form legend{font-weight:700;padding-inline:4px}
+.cargo-form .campaign-choices{margin-block:10px}
+.campaign-choices>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:8px}
+.cargo-form :is(.campaign-choices label,.campaign-check){display:flex;align-items:center;gap:8px}
+.cargo-form input[type=checkbox]{width:auto;flex:none}
+.campaign-repeat{display:grid;align-items:end;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));border-top:1px solid var(--line);padding-block:10px}
+.campaign-wide{grid-column:1/-1}
+.cargo-form fieldset>.btn,.campaign-repeat>.btn{justify-self:start}
+.campaign-report{margin-top:14px;min-width:0;overflow-wrap:anywhere}
+.campaign-report canvas{display:block;width:min(100%,720px);height:auto}
+.campaign-table{overflow:auto;max-width:100%;margin:8px 0 16px}
+.campaign-table table{width:100%;border-collapse:collapse;text-align:left}
+.campaign-table th,.campaign-table td{padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.campaign-table td small{display:block}
+.campaign-report h4{margin-top:18px}
+@media(max-width:600px){.cargo-campaign,.cargo-create{padding:12px}.campaign-actions>.btn{white-space:normal}}

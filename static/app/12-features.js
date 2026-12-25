@@ -552,7 +552,12 @@ function boardActiveCampaigns() {
 }
 function boardCampaignMatches(m) {
   if (!(Number(m.payload_lbs)>0) || m.ferry || m.type_checkride || m.id===S.checkrideId || ['Checkride','Type checkride','Ferry'].includes(m.category) || m.job_kind==='ferry' || m.origin?.icao===m.destination?.icao) return [];
-  return boardActiveCampaigns().filter(c=>(c.destinations || []).includes(m.destination?.icao));
+  return boardActiveCampaigns().filter(c => {
+    const rules = c.rules || {};
+    return (!c.destinations?.length || c.destinations.includes(m.destination?.icao))
+      && (!rules.origins?.length || rules.origins.includes(m.origin?.icao))
+      && (!rules.aircraft_codes?.length || (m.aircraft || []).some(type => rules.aircraft_codes.includes(type)));
+  });
 }
 function boardCampaignLabels(m) {
   return boardCampaignMatches(m).map(c=>`<span class="tag mb-campaign-tag" title="Potential contribution. File within the campaign dates; the cargo report must qualify and be accepted.">Campaign · ${esc(c.title)}</span>`).join('');
@@ -606,7 +611,7 @@ function renderBoardCampaigns() {
   if(!list.length){el.innerHTML=S.boardCampaignId?'<p class="mb-note">The selected campaign is no longer active. <button type="button" class="btn ghost small" onclick="resetMissionFilters()">Browse all flights</button></p>':'';return;}
   const campaign=list.find(c=>String(c.id)===String(S.boardCampaignId || S.boardFeaturedCampaign)) || list[0];
   const pct=Math.min(100,Math.max(0,Number(campaign.pct)||0));
-  el.innerHTML=`<div class="mb-campaign-heading"><div><span class="kicker">Fly toward a shared goal</span>${list.length>1?`<label class="mb-note">Active campaign <select id="boardCampaignChoice">${list.map(c=>`<option value="${Number(c.id)}" ${c.id===campaign.id?'selected':''}>${esc(c.title)}</option>`).join('')}</select></label>`:`<h2>${esc(campaign.title)}</h2>`}<p>${(campaign.destinations || []).map(esc).join(' · ')} · ${fmt(campaign.cargo_lbs)} / ${fmt(campaign.target_lbs)} lb delivered · ${pct}%</p></div><div class="row"><button type="button" class="btn small" id="findCampaignFlights">Find campaign flights →</button><button type="button" class="btn ghost small" id="viewCampaignProgress">View progress</button></div></div>
+  el.innerHTML=`<div class="mb-campaign-heading"><div><span class="kicker">Fly toward a shared goal</span>${list.length>1?`<label class="mb-note">Active campaign <select id="boardCampaignChoice">${list.map(c=>`<option value="${Number(c.id)}" ${c.id===campaign.id?'selected':''}>${esc(c.title)}</option>`).join('')}</select></label>`:`<h2>${esc(campaign.title)}</h2>`}<p>${campaign.destinations?.length ? campaign.destinations.map(esc).join(' · ') : 'All destinations'} · ${fmt(campaign.cargo_lbs)} / ${fmt(campaign.target_lbs)} lb delivered · ${pct}%</p></div><div class="row"><button type="button" class="btn small" id="findCampaignFlights">Find campaign flights →</button><button type="button" class="btn ghost small" id="viewCampaignProgress">View progress</button></div></div>
     <progress max="100" value="${pct}" aria-label="${esc(campaign.title)} progress" title="Cargo arrivals at these destinations may contribute. File during the campaign dates; credit follows an accepted, qualifying report.">${pct}%</progress>
     ${campaignAircraftNote(campaign)}
     ${S.boardCampaignId?`<p class="mb-note">Cargo arrivals at these destinations may contribute. <b>Campaign filter active: ${esc(list.find(c=>String(c.id)===String(S.boardCampaignId))?.title || 'previous campaign')}.</b> <button type="button" class="btn ghost small" id="clearCampaignFilter">Clear campaign filter</button></p>`:''}`;

@@ -193,7 +193,7 @@ active = command(cargo_staff, archive_path, original, "upload", image("plum")).j
 current_url = "/media/achievement/campaign/4/current"
 assert pilot.get(current_url).mimetype == "image/webp"
 assert cargo_staff.post("/api/staff/cargo-campaigns/4", json={
-    "action": "extras", "patch": "", "reward_cash": 44, "baseline_lbs": 12}).status_code == 200
+    "action": "extras", "patch": "", "reward_cash": 44, "baseline_lbs": 12}).status_code == 409
 assert pilot.get(current_url).data == cargo_staff.get(active["current"]).data
 missing = A.DATA / shop_art.DIRECTORY / shop_art.filename(active["revision"], "medium")
 missing.unlink()
