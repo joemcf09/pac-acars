@@ -2870,3 +2870,23 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .campaign-table td small{display:block}
 .campaign-report h4{margin-top:18px}
 @media(max-width:600px){.cargo-campaign,.cargo-create{padding:12px}.campaign-actions>.btn{white-space:normal}}
+.otto-airport { position: relative; }
+.otto-airport-options {
+  position: absolute;
+  z-index: 8;
+  top: 100%;
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(25rem, 80vw);
+  max-height: 16rem;
+  overflow-y: auto;
+  border: 1px solid var(--line, #75808f);
+  border-radius: .35rem;
+  background: var(--panel, #252b33);
+  color: var(--text, #e6eaf0);
+  box-shadow: 0 .4rem 1rem #0004;
+}
+.otto-airport-options [role="option"] { padding: .45rem .65rem; cursor: pointer; }
+.otto-airport-options [role="option"]:hover,
+.otto-airport-options [aria-selected="true"] { background: var(--accent, #384b63); color: var(--accent-ink, #fff); }

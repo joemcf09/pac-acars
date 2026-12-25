@@ -177,7 +177,7 @@ const flapQueue = new Set();
 let flapRunning = false;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function fbTone(st) {
-  if (st.startsWith("OTTO · ")) return "otto";
+  if (st.startsWith("OTTO · ") || st.startsWith("OTTO — POSITIONING · ")) return "otto";
   if (/ARRIVED|AT GATE|LANDED/.test(st)) return "green";
   if (/EN ROUTE|CLIMB|DESCEND|APPROACH|DEPART|TAXI|PUSH|BOARD/.test(st)) return "amber";
   if (/INCIDENT|DIVERT|GO AROUND|LATE/.test(st)) return "red";

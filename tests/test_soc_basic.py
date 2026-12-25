@@ -100,7 +100,8 @@ def exercise(app):
         rules=dict(origins=["KCVG"], aircraft=["B733F"], operations=["Scheduled"], min_cargo_lbs=1))), 201)["id"]
     campaign_url += f"/{campaign}"
     json_ok(staff.post(campaign_url, json={"action": "publish"}))
-    human_freight, otto_freight = stock(app, 2, now=time.time(), origin="KCVG", destination="KCLT", aircraft="B733F")
+    human_freight, otto_freight, onward_freight = stock(
+        app, 3, now=time.time(), origin="KCVG", destination="KCLT", aircraft="B733F")
     body = dict(mission_id=mission["id"], soc_revision=1, aircraft="B733F", airframe=frames[0])
     preflight = json_ok(first.get(url + "/basic/" + mission["id"]))
     assert preflight["soc_basic"]["rev"] == 1
@@ -137,7 +138,13 @@ def exercise(app):
     assert public_otto["time"] == out.strftime("%H%M")
     assert not public_otto["tail"] and not public_otto["pilot"] and not public_otto["remark"]
     assert all(value not in json.dumps(public_otto) for value in (*otto_freight, flight))
+    repeat = dispatch_body(mission["id"], onward_freight,
+                           departure=(out + timedelta(minutes=1)).isoformat(), network="soc")
+    second_flight, _, _ = submit(staff, confirmation, repeat)
     with closing(app.db()) as con:
+        occurrences = {row["id"]: row["source_id"] for row in con.execute(
+            "SELECT id, source_id FROM otto_flights WHERE status='Committed'")}
+        assert occurrences == {key: f"{mission['id']}:{key}" for key in (flight, second_flight)}
         assert con.execute("SELECT COUNT(*) FROM soc_sector WHERE service=?", (draft["id"],)).fetchone()[0] == 0
     assert switch(staff, "legacy")["mode"] == "legacy"
     assert not json_ok(first.get(url))["flights"]
@@ -145,9 +152,10 @@ def exercise(app):
     assert public_otto in public_board()["departures"]
     assert app.otto.advance(app.db, app.app.logger, lambda: now + 86400)[1] == 0
     with closing(app.db()) as con:
-        stored = con.execute("SELECT status,detail FROM otto_flights WHERE id=?", (flight,)).fetchone()
-        assert stored["status"] == "Completed", dict(stored)
-        assert json.loads(stored["detail"])["booking"]["mission"]["soc_basic"] == mission["soc_basic"]
+        for key in (flight, second_flight):
+            stored = con.execute("SELECT status,detail FROM otto_flights WHERE id=?", (key,)).fetchone()
+            assert stored["status"] == "Completed", dict(stored)
+            assert json.loads(stored["detail"])["booking"]["mission"]["soc_basic"] == mission["soc_basic"]
     assert any(row["flight"] == "SOC412" and row["status"] == "OTTO · ARRIVED" for row in public_board()["arrivals"])
     stats = json_ok(staff.get(campaign_url + "/analytics"))
     assert stats["summary"]["flights"] == stats["summary"]["cargo_lbs"] == 0

@@ -81,9 +81,12 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         expect(page.get_by_label("Eligible transfer freight")).to_be_checked()
         page.get_by_label("Origin airport").fill("kcvg")
         expect(page.get_by_label("Origin airport")).to_have_value("KCVG")
-        expect(page.locator('#otto-arr-choices option[value="KLAX"]')).to_have_count(1)
-        expect(page.locator('#otto-arr-choices option[value="KCVG"]')).to_have_count(0)
-        page.get_by_label("Destination airport").fill("KLAX")
+        destination = page.get_by_label("Destination airport")
+        destination.fill("lax")
+        expect(page.get_by_role("option", name=re.compile(r"^KLAX —"))).to_be_visible()
+        destination.press("ArrowDown")
+        destination.press("Enter")
+        expect(destination).to_have_value("KLAX")
         page.get_by_label("Aircraft type").fill("B763F")
         page.get_by_label("Flight number").fill("PAC1001")
         page.get_by_role("button", name="Find scheduled flights").click()
@@ -302,6 +305,69 @@ def verify_home_board(browser, origin, *, empty=False):
         expect(arrivals.get_by_text("No flights to display right now.")).to_have_count(0)
 
 
+def verify_positioning_workspace(browser, origin, pilot):
+    policy(staff, True, 20)
+    with closing(A.db()) as con, con:
+        con.execute("INSERT INTO airframes(reg,type,location,status) VALUES ('OT-POS-MD11','MD11F','YBBN','Available')")
+    with browser.new_context(base_url=origin) as context:
+        context.add_init_script("localStorage.setItem('pac-consent','1')")
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+        page = context.new_page()
+        sign_in(page, pilot)
+        page.goto("/#staff/otto")
+        page.get_by_role("button", name="Dispatch Flight").click()
+        expect(page.get_by_label("Dispatch mode")).to_have_value("scheduled")
+        page.get_by_label("Dispatch mode").select_option("positioning")
+        page.get_by_label("Aircraft", exact=True).select_option("OT-POS-MD11")
+        expect(page.get_by_text("YBBN", exact=True)).to_be_visible()
+        destination = page.get_by_label("Destination airport")
+        for query in ("YBBN", "ybbn", "BNE", "Brisbane", "Brisbane Airport", "YBB"):
+            destination.fill(query)
+            expect(page.get_by_role("option", name=re.compile(r"^YBBN — .*\(BNE\)$"))).to_be_visible()
+        destination.press("ArrowDown")
+        destination.press("Enter")
+        expect(destination).to_have_value("YBBN")
+        destination.fill("not-an-airport")
+        page.get_by_role("button", name="Plan positioning route").click()
+        expect(destination).to_have_js_property("validationMessage",
+                                                "Enter a valid airport code or choose an airport from the results.")
+        destination.fill("vhhh")
+        expect(destination).to_have_value("VHHH")
+        page.get_by_role("button", name="Plan positioning route").click()
+        expect(page.get_by_role("heading", name="Positioning itinerary · YBBN → VHHH")).to_be_visible()
+        page.get_by_label("Confirm empty positioning with zero cargo").check()
+        page.get_by_role("button", name="Review release").click()
+        expect(page.get_by_text("Estimated total operating expenses", exact=False)).to_be_visible()
+        page.get_by_role("button", name="Confirm Otto dispatch").click()
+        row = page.get_by_role("row").filter(has_text="OT-POS-MD11")
+        expect(row.get_by_text("OTTO — POSITIONING")).to_be_visible()
+        origin_filter = page.get_by_label("Origin airport")
+        origin_filter.fill("Brisbane Airport")
+        expect(page.get_by_role("option", name=re.compile(r"^YBBN —"))).to_be_visible()
+        origin_filter.press("ArrowDown")
+        origin_filter.press("Enter")
+        page.get_by_role("button", name="Filter flights").click()
+        expect(row).to_be_visible()
+        row.get_by_role("button", name="Details").click()
+        expect(page.get_by_text("Positioning sector 1 of 2")).to_be_visible()
+        page.get_by_role("button", name="Close", exact=True).click()
+        page.get_by_role("button", name="Flight History").click()
+        history = page.get_by_label("Destination airport")
+        history.fill("BNE")
+        expect(page.get_by_role("option", name=re.compile(r"^YBBN —"))).to_be_visible()
+        history.press("Enter")
+        expect(history).to_have_value("YBBN")
+
+        assert otto.advance(A.db, A.app.logger) == (1, 0)
+        page.goto("/#home")
+        expect(page.locator("#fbArr").get_by_text("OTTO — POSITIONING · ENROUTE", exact=True)).to_be_visible()
+        page.goto("/#live")
+        expect(page.locator("#liveList").get_by_text("OTTO — POSITIONING · Enroute", exact=True)).to_be_visible()
+        expect(page.locator(".live-plane.otto-plane")).to_have_count(1)
+        page.get_by_role("button", name="Globe", exact=True).click()
+        expect(page.locator('.globe-plane[aria-label^="Otto positioning"]')).to_have_count(1)
+
+
 staff = A.app.test_client()
 assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 accounts = otto_accounts(A, PASSWORD)
@@ -322,8 +388,9 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
         Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(args=["--host-resolver-rules=MAP pac-staging.test 127.0.0.1",
-                                             "--no-proxy-server", "--enable-unsafe-swiftshader"])
+            chromium_args = ["--host-resolver-rules=MAP pac-staging.test 127.0.0.1",
+                             "--no-proxy-server", "--enable-unsafe-swiftshader"]
+            browser = p.chromium.launch(args=chromium_args)
             insecure_origin = f"http://pac-staging.test:{http.server_port}"
             verify_home_board(browser, insecure_origin, empty=True)
             first = exercise(browser, insecure_origin, secure=False, pilot=accounts["site_observer"],
@@ -335,6 +402,10 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
                               freight=freight[2:], prior_count=1)
             assert first != second
             verify_home_board(browser, insecure_origin)
+            browser.close()
+            # Start fresh after the prior contexts have exercised WebGL and the home board clock.
+            browser = p.chromium.launch(args=chromium_args)
+            verify_positioning_workspace(browser, insecure_origin, accounts["site_observer"])
             browser.close()
     finally:
         for server in (http, https):

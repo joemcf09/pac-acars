@@ -90,9 +90,9 @@ def submit(client, confirmation, body, *, commit=True):
     return response.get_json()["id"], release, reviewed
 
 
-def simbrief_document(app, route, registration, aircraft, payload, now, departure=None, points=None):
+def simbrief_document(app, route, registration, aircraft, payload, now, departure=None, points=None, *, mission=None):
     """Synthetic, internally consistent OFP; no external request or human profile is needed."""
-    mission = app.ROUTES[route]
+    mission = mission if mission is not None else app.ROUTES[route]
     dep, arr = mission["origin"], mission["destination"]
     if points is None:
         points = [[(dep["lat"] + arr["lat"])/2 + 1, (dep["lon"] + arr["lon"])/2]]

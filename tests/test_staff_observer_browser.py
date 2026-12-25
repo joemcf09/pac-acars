@@ -164,18 +164,22 @@ def check_airframe_controls(page):
     expect(count).to_have_text(f"Showing {shown} of {total} airframes")
 
     target = table.locator("tr[data-reg='NQAT2']")
-    target.get_by_label("Location", exact=True).fill("KJFK")
+    location = target.get_by_label("Location", exact=True)
+    location.fill("kjfk")
     sort("reg").click()
     search.fill("nqat10")
     expect(target).to_have_count(0)
     search.fill("nqat")
-    expect(target.get_by_label("Location", exact=True)).to_have_value("KJFK")
+    expect(location).to_have_value("kjfk")
     assert not requests, requests
     page.remove_listener("request", record)
     with page.expect_response(lambda response: response.url.endswith("/api/staff/airframes") and
                               response.request.method == "POST") as saved:
         target.get_by_role("button", name="Save", exact=True).click()
     assert saved.value.ok
+    # The save response precedes a fresh table render. Wait for the normalized
+    # location from the server before interacting with the replacement controls.
+    expect(location).to_have_value("KJFK")
     expect(count).to_have_text(f"Showing 4 of {total} airframes")
     expect(sort("reg").locator("..")).to_have_attribute("aria-sort", "ascending")
     expect(search).to_have_value("nqat")
