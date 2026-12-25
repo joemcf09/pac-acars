@@ -745,7 +745,8 @@ def publication(con, commands, action, effective, now, fleet, context):
                   for row in chain.from_iterable([*current.values(), revisions.values()])}
     conversions = {service for service, rev in revisions.items() if current.get(service)
                    and cal.model(current[service][0]["terms"]) != cal.model(rev["terms"])}
-    retained = [r for r in previous if r["service"] in conversions and
+    basic_successors = {service for service, revision in revisions.items() if cal.model(revision["terms"]) == "basic"}
+    retained = [r for r in previous if r["service"] in basic_successors and
                 ((r["service"], r["service_day"]) in booked or r["dep"] <= now)]
     retained_ids = {r["id"] for r in retained}
     counts, mutations, sample, protection = _changes(

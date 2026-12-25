@@ -266,8 +266,17 @@ def movement_evidence(record):
                  and 0 < clock[key] < 10**10), None)
 
 
+def current_advanced_clause():
+    """A retained dated row can outlive the revision which offered it."""
+    return """EXISTS (SELECT 1 FROM soc_revision current
+        WHERE current.service=s.service AND current.state='published'
+        AND COALESCE(json_extract(current.terms,'$.scheduling_model'),'advanced')='advanced'
+        AND current.rev=(SELECT MAX(p.rev) FROM soc_revision p
+                         WHERE p.service=s.service AND p.effective<=s.service_day))"""
+
+
 def available_clause():
-    return f"""s.state='planned'
+    return f"""s.state='planned' AND {current_advanced_clause()}
         AND NOT EXISTS (SELECT 1 FROM {LEDGER} c WHERE c.id=s.id)
         AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE source_id=s.id AND {SOC_HELD})
         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE {BOOKED_SECTOR}=s.id)

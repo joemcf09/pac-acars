@@ -86,10 +86,10 @@ def migration(con, context, fleet, now):
     active_basics = {row["service"]: row["terms"]["legs"][0]["route"] for row in active(con, day)
                      if any(code in fleet and not fleet[code].get("retired") for code in row["release"]["eligible"][0])}
     upcoming_links = defaultdict(set)
-    for row in con.execute("""SELECT DISTINCT s.service,
+    for row in con.execute(f"""SELECT DISTINCT s.service,
             json_extract(r.terms,'$.legs[' || (s.leg-1) || '].route') AS route
             FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev
-            WHERE s.state='planned' AND s.dep>? AND s.dep<=?
+            WHERE s.state='planned' AND s.dep>? AND s.dep<=? AND {dated.current_advanced_clause()}
             AND COALESCE(json_extract(r.terms,'$.contract_id'),'')=''
             AND NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id)""",
             (now, now + cal.HORIZON_DAYS * cal.DAY_SECONDS)):

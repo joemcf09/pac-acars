@@ -7102,8 +7102,9 @@ def ops_board():
     with db() as con:
         soc_active = dated.mode(con)["mode"] == "soc"
         if soc_active:
-            for r in con.execute("""SELECT namespace,number,origin,destination,types,dep FROM soc_sector
-                                    WHERE state='planned' AND dep>? ORDER BY dep,id LIMIT 8""", (today.timestamp(),)):
+            for r in con.execute(f"""SELECT namespace,number,origin,destination,types,dep FROM soc_sector s
+                                    WHERE state='planned' AND dep>? AND {dated.current_advanced_clause()}
+                                    ORDER BY dep,id LIMIT 8""", (today.timestamp(),)):
                 types = json.loads(r["types"])
                 featured.append({"time": zt(r["dep"]), "flight": f"{r['namespace']}{r['number']}",
                                  "from": r["origin"], "to": r["destination"], "type": FLEET.get(types[0], {}).get("icao", "") if types else "",

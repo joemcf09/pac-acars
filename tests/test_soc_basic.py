@@ -134,12 +134,27 @@ def exercise(app):
     assert report["soc_basic"] == mission["soc_basic"] and report["flight_number"] == "SOC412"
     json_ok(second.delete("/api/booking", json=dict(requested_at=other["requested_at"])))
 
+    dated_booking = None
     for revision, document in ((2, advanced), (3, terms)):
         detail = json_ok(staff.get(URL + "/service/" + draft["id"]))
         edited = write("/edits", dict(selection=[dict(id=draft["id"], version=detail["version"])],
                                     terms=document))["schedules"][0]
         result, preview = publish(edited)
         assert result["revisions"][draft["id"]] == revision and preview["conversions"] == [draft["id"]]
+        if dated_booking is None:
+            switch(staff, "soc", source=())
+            offer = json_ok(first.get(url + "?scheduling_model=advanced&number=SOC412"))["flights"][0]
+            dated_booking = json_ok(first.post("/api/booking", json=dict(
+                mission_id=offer["id"], soc_revision=offer["soc"]["rev"], aircraft="B733F", airframe=frames[1])))
+        else:
+            slot = dated_booking["mission"]["soc"]
+            assert slot["id"] in {row["id"] for row in preview["retained"]}, preview
+            assert json_ok(first.get("/api/acars/app/hello"))["booking"]["mission"]["soc"] == slot
+            json_ok(first.delete("/api/booking", json=dict(requested_at=dated_booking["requested_at"])))
+            assert first.get(url + "/sector/" + slot["id"]).status_code == 404
+            with closing(app.db()) as con:
+                assert con.execute("SELECT rev FROM soc_sector WHERE id=?", (slot["id"],)).fetchone()[0] == slot["rev"]
+                assert app.dated.automatic_dispatch_candidate(con, slot["id"], time.time(), app.dated.policy()) is None
     detail = json_ok(staff.get(URL + "/service/" + draft["id"]))
     publish(dict(id=draft["id"], version=detail["version"]), "retire")
     assert json_ok(staff.get(URL + "/service/" + draft["id"]))["revisions"][0]["state"] == "retired"
