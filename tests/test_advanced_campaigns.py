@@ -187,10 +187,13 @@ def test_rules_and_settlement():
         assert len([a for a in cargo_experience.awards(con,'PAC0007') if a['id']==cid]) == 1
         assert all(a['id']!=cid for a in cargo_experience.awards(con,'PAC0008'))
         con.execute("UPDATE pireps SET review_status='Rejected' WHERE id=?",(original,))
-        assert any(c['id']==cid for c in cargo_experience.receipt(con,original,'PAC0006')['campaigns'])
+        receipt = cargo_experience.receipt(con,original,'PAC0006')
+        assert any(c['id']==cid for c in receipt['campaigns'])
+        assert any(a['id']==cid for a in receipt['awards'])
     assert view()['cargo_lbs'] == 200000
     past = json_ok(observer.get(URL+'/history'))['campaigns']
-    assert next(c for c in past if c['id']==cid)['bonuses'] == 3300.50
+    final = next(c for c in past if c['id']==cid)
+    assert (final['flown_lbs'],final['baseline_lbs'],final['cargo_lbs'],final['bonuses']) == (190000,10000,200000,3300.50)
 
 
 def test_existing_legacy_records_survive_migration():

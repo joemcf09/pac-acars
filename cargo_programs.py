@@ -113,31 +113,34 @@ def _summary(con, campaign, closed):
         return json.loads(closed['summary'])
     if closed:
         cargo = closed['cargo_lbs']
-        return dict(cargo_lbs=cargo, flown_lbs=None, flights=closed['flights'], pilots=closed['pilots'],
+        baseline = campaign['baseline_lbs'] or 0
+        paid = closed['paid']
+        return dict(cargo_lbs=cargo, flown_lbs=None if cargo is None else cargo - baseline,
+                    flights=closed['flights'], pilots=closed['pilots'],
                     pct=None if cargo is None else min(100, round(cargo / campaign['target_lbs'] * 100, 1)),
                     goal_met=None if closed['goal_met'] is None else bool(closed['goal_met']),
-                    tiers=[], airports=[], top=[], next_lbs=None, eligible_count=None)
+                    tiers=[], airports=[], top=[], next_lbs=None, eligible_count=None,
+                    liability=dict(earned=round(paid * (campaign['reward_cash'] or 0),2) if paid is not None else None))
     source = progress.credit_query(campaign)
     return progress.progress(con, campaign, source, progress.contributors(con, source))
 
 
 def campaign_badge(con, campaign, pid, closed):
-    if closed and closed['summary']:
-        if not closed['goal_met']:
-            return False
-        source = progress.credit_query(campaign, frozen=True)
-    else:
-        # Legacy patches were derived from the logbook, including on old
-        # archives without saved participant details. Keep that behavior.
-        source = progress.credit_query(campaign)
-        if progress.config(campaign):
-            return False  # enhanced recognition is awarded with closure
-        sql, args = source
-        total = con.execute(f'SELECT COALESCE(SUM(payload_lbs),0) FROM ({sql})', args).fetchone()[0]
-        if total + (campaign['baseline_lbs'] or 0) < campaign['target_lbs']:
-            return False
+    frozen = bool(closed and closed['summary'])
+    rules = progress.config(campaign)
+    if (frozen and not closed['goal_met']) or (rules and not frozen):
+        return False
+    source = progress.credit_query(campaign, frozen=frozen)
     own = progress.personal(con, source, pid)
-    return progress.participant(progress.config(campaign), own['flights'], own['cargo_lbs'])
+    if not progress.participant(rules, own['flights'], own['cargo_lbs']):
+        return False
+    if frozen:
+        return True
+    # Legacy patches were derived from the logbook, including on old
+    # archives without saved participant details. Keep that behavior.
+    sql, args = source
+    total = con.execute(f'SELECT COALESCE(SUM(payload_lbs),0) FROM ({sql})', args).fetchone()[0]
+    return total + (campaign['baseline_lbs'] or 0) >= campaign['target_lbs']
 
 
 def campaigns(con, pid, staff=False, *, artwork_roots=None):
@@ -159,12 +162,15 @@ def campaigns(con, pid, staff=False, *, artwork_roots=None):
         if not staff:
             for key in ('liability', 'eligible_count'):
                 c.pop(key, None)
-            source = progress.credit_query(row, frozen=bool(closed and closed['summary']))
+            frozen = bool(closed and closed['summary'])
+            source = progress.credit_query(row, frozen=frozen)
             own = progress.personal(con, source, pid)
             eligible = progress.participant(rules, own['flights'], own['cargo_lbs'])
-            c.update(personal_lbs=own['cargo_lbs'], personal_flights=own['flights'], personal_eligible=eligible,
-                     contributor_badge=(eligible and c['goal_met'] if not rules and not closed
-                                        else campaign_badge(con, row, pid, closed)))
+            badge = bool(eligible and c['goal_met'] and (frozen or not rules))
+            if eligible and closed and not frozen:
+                badge = campaign_badge(con, row, pid, closed)
+            c.update(personal_lbs=own['cargo_lbs'], personal_flights=own['flights'],
+                     personal_eligible=eligible, contributor_badge=badge)
         c['state_detail'] = progress.objective_status(progress.phase(c, now), c)
         c['phase'] = progress.phase(c, now)
         c['settled'] = bool(closed)
@@ -219,7 +225,7 @@ def analytics(con, c, sort, reverse, page, size=25):
 
 
 def history(con, page, size=25):
-    rows = con.execute("""SELECT c.id,c.title,c.starts,c.ends,c.archived_at,c.target_lbs,
+    rows = con.execute("""SELECT c.id,c.title,c.starts,c.ends,c.archived_at,c.target_lbs,COALESCE(c.baseline_lbs,0) baseline_lbs,
         w.cargo_lbs,w.flights,w.pilots,w.summary,w.paid,c.reward_cash FROM cargo_campaigns c
         LEFT JOIN cargo_campaign_wrapups w ON w.campaign_id=c.id
         WHERE c.state='archived' OR (c.state='published' AND c.ends<=?)
@@ -232,6 +238,8 @@ def history(con, page, size=25):
         r['days'] = max(0, (end - r['starts']) / 86400)
         r['pct'] = None if r['cargo_lbs'] is None else round(r['cargo_lbs'] / r['target_lbs'] * 100, 1)
         saved = json.loads(r.pop('summary') or '{}')
+        flown = None if r['cargo_lbs'] is None else r['cargo_lbs'] - r['baseline_lbs']
+        r['flown_lbs'] = saved.get('flown_lbs',flown)
         paid, reward = r.pop('paid'), r.pop('reward_cash') or 0
         r['bonuses'] = saved.get('liability', {}).get('earned', round(paid * reward, 2) if paid is not None else None)
         result.append(r)

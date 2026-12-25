@@ -32,3 +32,7 @@ Take a normal PAC backup before deployment and verify on a staging copy. If the 
 ### Owner staging acceptance
 
 Use a staging copy with active, archived, and scheduled draft campaigns and their artwork. Check the stored legacy totals, rewards and public artwork, then create and schedule an advanced draft. Verify the cycle from a qualifying human delivery and an excluded Otto delivery to airport objectives, participation thresholds, cumulative bonuses and a repeated close. Confirm that an Observer can inspect the report, that pilot views reflect their own qualification, and that an ordinary production-equivalent server run publishes and settles from maintenance without anyone opening a campaign page.
+
+## Local performance comparison
+
+A synthetic SQLite test used 40,000 PIREPs over 90 days from 240 pilots, eight open campaigns and 32 campaigns with recorded wrap-ups. Campaign windows were 30 days. Median Flask test-client latency over nine warm requests on the development host was 13.72 s before and 5.40 s after for the pilot list, and 13.14 s before and 1.38 s after for the Staff list. On-demand analytics for one open campaign took 840 ms and the first historical comparison page took 54 ms. Other test jobs were running during this stress comparison, so these are relative local observations. The new Staff list reads stored wrap-up totals for recorded archives, and the closed analytics endpoints aggregate narrow snapshot rows without unpacking logbook telemetry.

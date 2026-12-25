@@ -413,11 +413,11 @@ async function fillCampaignHistory(panel, current, page = 1) {
   try {
     const data = await api(`/api/staff/cargo-campaigns/history?page=${page}`);
     if (!current() || !panel.isConnected) return;
-    body.innerHTML = campaignTable(['Campaign', 'UTC dates', 'Duration', 'Base (lb)', 'Credited (lb)', 'Cargo target',
+    body.innerHTML = campaignTable(['Campaign', 'UTC dates', 'Duration', 'Base (lb)', 'Flown (lb)', 'Starting (lb)', 'Credited (lb)', 'Cargo target',
       'Deliveries', 'Contributors', 'Bonuses'], data.campaigns.map(c => [
         `<button type="button" class="btn ghost small" data-campaign-read data-history-id="${c.id}">${esc(c.title)}</button>`,
         `${cargoDate(c.starts)} – ${cargoDate(c.ends - 1)}`, `${Number(c.days.toFixed(2))} days`,fmt(c.target_lbs),
-        campaignAmount(c.cargo_lbs),campaignAmount(c.pct, '%'),campaignAmount(c.flights),campaignAmount(c.pilots),campaignMoney(c.bonuses)
+        campaignAmount(c.flown_lbs),fmt(c.baseline_lbs),campaignAmount(c.cargo_lbs),campaignAmount(c.pct, '%'),campaignAmount(c.flights),campaignAmount(c.pilots),campaignMoney(c.bonuses)
       ]), 'Historical campaign comparison') + campaignPager(page, data.more);
     body.querySelectorAll('[data-page]').forEach(button => button.onclick = () => fillCampaignHistory(panel, current, Number(button.dataset.page)));
     body.querySelectorAll('[data-history-id]').forEach(button => button.onclick = () => {

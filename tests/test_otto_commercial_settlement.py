@@ -37,8 +37,8 @@ def test_operating_parity_and_handoffs():
     campaign = json_ok(client.post("/api/staff/cargo-campaigns", json={
         "title":"Onward pilot deliveries", "start_date":stamp.isoformat(),
         "end_date":(stamp+timedelta(days=2)).isoformat(), "target_lbs":1,
-        "destinations":["KCVG"], "rules":{"origins":["PANC"],"aircraft":["B763F"],
-            "operations":["Scheduled"],"revenue_only":True,"min_cargo_lbs":1},
+        "destinations":["KCVG"], "rules":{"origins":["PANC"],"aircraft":["B77F"],
+            "operations":["Scheduled"],"revenue_only":True,"min_cargo_lbs":1,"min_distance_nm":100},
     }),201)["id"]
     campaign_url = f"/api/staff/cargo-campaigns/{campaign}"
     json_ok(client.post(campaign_url,json={"action":"publish"}))

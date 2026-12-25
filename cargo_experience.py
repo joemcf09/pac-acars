@@ -50,13 +50,14 @@ def receipt(con, rid, pid, staff=False):
                 contributions.append(dict(id=c['id'],title=c['title'],cargo_lbs=credited['payload_lbs']))
     postings=[dict(r) for r in con.execute('SELECT kind,amount,description FROM wallet WHERE pilot_id=? AND pirep_id=? ORDER BY time,id',(p['pilot_id'],rid))]
     if qualifies:reason='Accepted qualifying cargo delivery.'
+    elif contributions:reason='This delivery retains credit in a closed campaign.'
     elif p.get('review_status')=='Pending':reason='Awaiting staff review. No campaign cargo is credited yet.'
     else:reason='This report does not qualify for campaign cargo credit (review, flight type, payload, demo or destination rules).'
     return dict(id=rid,flight_number=p.get('flight_number'),dep=p.get('dep'),arr=p.get('arr'),filed_at=p.get('filed_at'),
                 review_status=p.get('review_status'),status=p.get('status'),qualifies=qualifies,reason=reason,
                 reported_cargo_lbs=p.get('payload_lbs') or 0,credited_cargo_lbs=p['payload_lbs'] if qualifies else 0,
                 campaigns=contributions,postings=postings,posted_total=round(sum(r['amount'] for r in postings),2),
-                awards=awards(con,p['pilot_id']) if qualifies else [])
+                awards=awards(con,p['pilot_id']) if qualifies or contributions else [])
 
 
 def register(app,context):
