@@ -10,6 +10,14 @@ The CEO and an active Site Administrator can save these settings, set the dated 
 - **Advanced** uses the existing operating pattern, seasonal validity, airport-local or UTC timing, exceptions, occurrences and planned rotations. The service IDs, revisions and published sector IDs survive upgrade. Older valid version 1 CSV files describe Advanced schedules. New CSVs may mix both models.
 - **Conversions** use the same editor, draft and publication preview. Enter the successor's operational terms and choose its effective date. Basic-to-Advanced requires an explicit operating pattern. Finish active Basic bookings and Otto commitments before publishing that change. Advanced-to-Basic retains committed and historical sectors and withdraws eligible future uncommitted occurrences. Retained dated records stay available to their committed operations and history. They cannot reopen for another release while the service is Basic. Resolve active planned rotations first. Managed ACMI Fixed Timetable services remain in the controlled commercial workflow.
 
+### Aircraft assignment
+
+Choose **Flexible** to list preferred types and permit operationally eligible substitutions. The aircraft selector shows preferred types first. **Restricted** permits only designated types within the selected divisions. Ordinary Basic and Advanced drafts and Basic legacy migrations default to Flexible. PAC Mainline and PAC Heavy share an eligibility group. Other division limits and mandatory route equipment still apply.
+
+Existing Advanced releases with no aircraft assignment policy retain their previous restrictions. Review equipment, contract terms and active rotations before publishing a change to Flexible. Existing releases, held bookings and committed Otto operations keep their selected aircraft. A policy change is an explicit revision. The schedule CSV includes `aircraft_assignment` with `flexible` or `restricted`.
+
+Both human and Otto bookings check the actual type and registration against route performance, availability, location, airworthiness, equipment and ACMI protections. Human qualifications and the existing load and cargo checks still apply. Publication validates the designated equipment against the route, keeps documented mandatory restrictions and flags performance problems for Staff review.
+
 ### Renumber a service
 
 Create a revision of the existing service and edit the flight number or Advanced weekday numbers. Preview publication with the effective UTC date and the explicit reason for the change. The preview identifies the number change and retained departures. The new number must satisfy current allocation, collision and ACMI rules. A grandfathered legacy service can keep its original number in a routine revision.

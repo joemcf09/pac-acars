@@ -14,6 +14,10 @@ from test_soc_operations import PASSWORD, change_policy, setup, switch
 
 
 def exercise(app, url, staff):
+    from otto_fixtures import stock
+    import time
+
+    alternative, = stock(app, 1, now=time.time(), origin="KCVG", destination="KCLT", aircraft="MD11F")
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         ctx = browser.new_context(base_url=url, viewport={"width": 1366, "height": 950})
@@ -28,6 +32,7 @@ def exercise(app, url, staff):
         page.get_by_role("button", name="New schedule", exact=True).click()
         editor = page.get_by_role("region", name="New Basic service")
         expect(editor.get_by_label("Scheduling model")).to_have_value("basic")
+        expect(editor.get_by_label("Aircraft assignment")).to_have_value("flexible")
         expect(editor.get_by_text("Operating pattern")).to_have_count(0)
         editor.get_by_label("Service name").fill("Flexible Chromium Cargo")
         editor.get_by_label("Flight number").fill("901")
@@ -49,6 +54,13 @@ def exercise(app, url, staff):
         expect(card).to_contain_text("Basic · Flexible departure")
         card.click()
         expect(page.get_by_text("Basic · Flexible departure", exact=True).last).to_be_visible()
+        types = page.get_by_role("radiogroup", name="Aircraft", exact=True)
+        expect(types.get_by_role("radio").first).to_have_attribute("value", "B733F")
+        types.locator('[value="MD11F"]').check()
+        tail = page.get_by_role("radiogroup", name="Airframe", exact=True).locator(f'[value="{alternative[0]}"]')
+        expect(tail).to_be_enabled()
+        tail.check()
+        expect(tail).to_be_checked()
         assert not errors, errors
         browser.close()
     print("ok Chromium Basic authoring, publication and pilot planner")

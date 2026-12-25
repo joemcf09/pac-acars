@@ -37,7 +37,7 @@ function bookTypes(m) {
         : her.length ? `Heritage: flown on a ${her.map(t => S.fleet[t].icao || t).join(" or ")} tail${r.partial ? `, carries ${fmt(r.cap)} lb` : ""}` : r.partial ? `Partial load: carries ${fmt(r.cap)} lb` : "";
       return `<label class="bk-type ${S.aircraft === a ? "on" : ""} ${lock || r.tooFar ? "dim" : ""}" title="${esc(note)}">
         <input type="radio" name="ac" value="${a}" ${S.aircraft === a ? "checked" : ""} ${lock ? "disabled" : ""}>
-        <b>${esc(f.icao || a)}${m.aircraft.includes(a) ? " ★" : ""}${her.length ? ` <span class="bk-tag blue">heritage</span>` : ""}</b><small>${r.range ? `${fmt(r.range)} nm` : ""}${f.sim === "MSFS" ? " · MSFS" : f.sim === "X-Plane" ? " · X-Plane" : ""}</small>
+        <b>${esc(f.icao || a)}${(m.preferred_aircraft || m.aircraft).includes(a) ? " ★" : ""}${her.length ? ` <span class="bk-tag blue">heritage</span>` : ""}</b><small>${r.range ? `${fmt(r.range)} nm` : ""}${f.sim === "MSFS" ? " · MSFS" : f.sim === "X-Plane" ? " · X-Plane" : ""}</small>
         ${note ? `<em>${esc(note)}</em>` : ""}</label>`;
     }).join("")}</div>
     ${(() => { const r = bookReach(m, S.aircraft); return r.tooFar ? `<div class="notice" style="margin-bottom:10px">The ${esc(S.fleet[S.aircraft]?.name || S.aircraft)} reaches about ${fmt(r.range)} nm and ${esc(m.destination.icao)} is ${fmt(r.dist)} nm away. Plan a fuel stop in SimBrief or pick a longer-range type.</div>` : ""; })()}

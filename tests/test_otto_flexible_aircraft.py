@@ -63,7 +63,7 @@ def test_flexible_scheduled_assignment():
         con.execute("UPDATE airframes SET hours_since_check=0 WHERE reg=?", (alternate[0],))
     with patch.object(acmi_fleet, "committed", return_value=True):
         blocked = json_ok(choices("PAC1001"))
-        assert not blocked["aircraft"] and "ACMI" in blocked["aircraft_issue"]
+        assert not blocked["aircraft"] and acmi_fleet.RESTRICTED in blocked["aircraft_issue"]
 
     legacy = dispatch_body("PAC1001", alternate)
     request, reviewed = submit(staff, nonce, legacy, commit=False)
@@ -111,17 +111,40 @@ def test_flexible_scheduled_assignment():
     sized = dict(leg, departure="12:00", block=180, types=["B763F"], divisions=["PAC Mainline"])
     advanced = publish(dict(name="Flexible dated fixture", namespace="SOC", basis="utc", start=tomorrow.isoformat(),
                             validity="indefinite", numbers={str(i): 1702 for i in range(7)}, legs=[sized]))
-    restricted = publish(dict(name="Feeder restriction", namespace="SOC", basis="utc", start=tomorrow.isoformat(),
-                              validity="indefinite", numbers={str(i): 1703 for i in range(7)},
-                              legs=[dict(sized, types=["B733F"], divisions=["PAC Feeder"])]))
+    strict_terms = dict(name="Designated equipment", namespace="SOC", basis="utc", start=tomorrow.isoformat(),
+                        validity="indefinite", numbers={str(i): 1703 for i in range(7)},
+                        aircraft_assignment="restricted", legs=[sized])
+    restricted = publish(strict_terms)
+    preserved = publish(dict(strict_terms, name="Pre-existing strict revision", numbers={str(i): 1704 for i in range(7)}))
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE soc_revision SET terms=json_remove(terms,'$.aircraft_assignment') WHERE service=?", (preserved,))
+    assert json_ok(staff.get(URL+"/service/"+basic))["revisions"][0]["terms"]["aircraft_assignment"] == "flexible"
+    assert json_ok(staff.get(URL+"/service/"+advanced))["revisions"][0]["terms"]["aircraft_assignment"] == "flexible"
     switch(staff, "soc", source=())
     basic_id = "BSC-" + basic
     sector_tail, basic_tail = stock(A, 2, now=now, origin="KCVG", destination="KCLT", aircraft="MD11F")
     mainline = stock(A, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B763F")[0]
     assert dict(reg=mainline[0], type="B763F", scheduled_type=False) in json_ok(choices("BSC-" + heavy_basic, "soc"))["aircraft"]
-    human_basic = human.post("/api/booking", json=dict(mission_id=basic_id, soc_revision=1,
-                                                      aircraft="MD11F", airframe=basic_tail[0]))
-    assert human_basic.status_code == 400, human_basic.get_json()
+    basic_request = dict(mission_id=basic_id, soc_revision=1, aircraft="MD11F", airframe=basic_tail[0])
+    rules = A.settings()
+    json_ok(staff.post("/api/settings", json={"require_type_ratings": True}))
+    assert "type rating" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
+    json_ok(staff.post("/api/settings", json={"require_type_ratings": rules["require_type_ratings"]}))
+    with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], retired=True)):
+        assert "retired" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
+    with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], range_nm=10)):
+        assert "range" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
+    with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], min_rwy_ft=50000)):
+        assert "runway" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
+    with patch.object(acmi_fleet, "committed", return_value=True):
+        denied = human.post("/api/booking", json=basic_request)
+        assert denied.status_code in (400, 409) and acmi_fleet.RESTRICTED in denied.json["error"]
+    human_basic = json_ok(human.post("/api/booking", json=basic_request))
+    assert human_basic["aircraft"] == "MD11F" and human_basic["airframe"] == basic_tail[0]
+    assert human_basic["mission"]["aircraft"][0] == "B733F"
+    assert json_ok(human.get("/api/acars/app/hello"))["booking"]["aircraft"] == "MD11F"
+    assert choices(basic_id, "soc", registration=basic_tail[0]).status_code == 409
+    json_ok(human.delete("/api/booking", json={"requested_at": human_basic["requested_at"]}))
     assert dict(reg=basic_tail[0], type="MD11F", scheduled_type=False) in json_ok(choices(basic_id, "soc"))["aircraft"]
     basic_flight, _, basic_review = submit(staff, nonce, dispatch_body(basic_id, basic_tail, network="soc"))
     assert otto.advance(A.db, A.app.logger, lambda: now + 120) == (1, 0)
@@ -133,16 +156,30 @@ def test_flexible_scheduled_assignment():
     out = datetime.combine(tomorrow, datetime.min.time(), timezone.utc).timestamp() + 43200
     assert A.schedules.maintain_timetable(A.db, lambda: out - 3600)
     with closing(A.db()) as con:
-        sector_id, published_in = con.execute("SELECT id,arr FROM soc_sector WHERE service=? AND dep=?", (advanced, out)).fetchone()
+        sector_id, published_in, published_types = con.execute(
+            "SELECT id,arr,types FROM soc_sector WHERE service=? AND dep=?", (advanced, out)).fetchone()
         regional_id = con.execute("SELECT id FROM soc_sector WHERE service=? AND dep=?", (restricted, out)).fetchone()[0]
+        old_id = con.execute("SELECT id FROM soc_sector WHERE service=? AND dep=?", (preserved, out)).fetchone()[0]
     with patch.object(otto.time, "time", return_value=out - 600):
         releasing = A.app.test_client()
         json_ok(releasing.post("/api/auth/login", json=dict(pilot_id="PAC0001", password=PASSWORD)))
         header = {"X-Otto-Confirmation": json_ok(releasing.get(API))["confirmation"]}
-        assert "divisions" in json_ok(choices(regional_id, "soc", releasing, registration=sector_tail[0]), 409)["error"]
-        denied = releasing.post("/api/booking", json=dict(mission_id="SOC:" + sector_id, soc_revision=1,
-                                                         aircraft="MD11F", airframe=sector_tail[0]))
-        assert denied.status_code == 400, denied.get_json()
+        assert "equipment" in json_ok(choices(regional_id, "soc", releasing, registration=sector_tail[0]), 409)["error"]
+        pilot = A.app.test_client()
+        json_ok(pilot.post("/api/auth/login", json=dict(pilot_id="PAC0002", password=PASSWORD)))
+        booking_body = dict(mission_id="SOC:" + regional_id, soc_revision=1, aircraft="MD11F", airframe=sector_tail[0])
+        assert "equipment" in json_ok(pilot.post("/api/booking", json=booking_body), 400)["error"]
+        assert "equipment" in json_ok(pilot.post("/api/booking", json=dict(booking_body, mission_id="SOC:" + old_id)),
+                                      400)["error"]
+        available = json_ok(pilot.get("/api/scheduled-network", query_string={
+            "date": tomorrow.isoformat(), "aircraft": "MD11F", "sort": "suggested"}))
+        assert "SOC:" + sector_id in {row["id"] for row in available["flights"]}
+        assert "SOC:" + regional_id not in {row["id"] for row in available["flights"]}
+        assert "SOC:" + old_id not in {row["id"] for row in available["flights"]}
+        human_dated = json_ok(pilot.post("/api/booking", json=dict(booking_body, mission_id="SOC:" + sector_id)))
+        assert human_dated["aircraft"] == "MD11F" and human_dated["airframe"] == sector_tail[0]
+        assert human_dated["mission"]["soc"]["arr"] == published_in
+        json_ok(pilot.delete("/api/booking", json={"requested_at": human_dated["requested_at"]}))
         sector = dispatch_body(sector_id, sector_tail, network="soc")
         _, estimated = submit(releasing, header["X-Otto-Confirmation"], sector, commit=False)
         assert estimated["planned_in"] == out + estimated["block_min"] * 60 < published_in
@@ -164,7 +201,8 @@ def test_flexible_scheduled_assignment():
     assert adv_review["aircraft"] == "MD11F" and adv_review["planned_in"] == out + ofp["times"]["est_block"]
     assert otto.advance(A.db, A.app.logger, lambda: published_in + 10) == (3, 0)
     with closing(A.db()) as con:
-        assert con.execute("SELECT types,arr FROM soc_sector WHERE id=?", (sector_id,)).fetchone()[:] == ('["B763F"]', published_in)
+        assert json.loads(published_types)[0] == "B763F" and "MD11F" in json.loads(published_types)
+        assert con.execute("SELECT types,arr FROM soc_sector WHERE id=?", (sector_id,)).fetchone()[:] == (published_types, published_in)
         assert con.execute("SELECT COUNT(*) FROM pireps").fetchone()[0] == 0
         assert con.execute("SELECT COUNT(*) FROM wallet WHERE kind IN ('base_pay','profit_share')").fetchone()[0] == 0
         for flight, review, frame, airport in ((legacy_id, reviewed, alternate, "KLAX"),

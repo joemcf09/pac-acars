@@ -16,7 +16,9 @@ LEGACY_FIELDS = ("cargo", "payload_lbs", "cargo_density", "briefing", "region", 
 
 
 def active(con, day, service=None):
-    sql = """SELECT r.* FROM soc_revision r WHERE r.effective<=?
+    sql = """SELECT r.*, EXISTS (SELECT 1 FROM soc_legacy_migration m WHERE m.service=r.service
+        AND m.number_source=1 AND m.source=json_extract(r.terms,'$.legs[0].route')) AS legacy_migrated
+        FROM soc_revision r WHERE r.effective<=?
         AND r.rev=(SELECT MAX(p.rev) FROM soc_revision p
                    WHERE p.service=r.service AND p.effective<=?)
         AND r.state='published' AND json_extract(r.terms,'$.scheduling_model')='basic'
@@ -59,12 +61,11 @@ def find(con, identity, now):
     return next(active(con, schedules.today(now).isoformat(), identity[len(PREFIX):]), None)
 
 
-def validate_booking(con, snapshot, code, fleet, now):
+def validate_booking(con, snapshot, now):
     row = find(con, PREFIX + snapshot["service"], now)
     if not row or row["rev"] != snapshot["rev"]:
         raise ValueError("This Basic service changed or closed. Reopen it on the Schedule Network.")
-    if code not in row["release"]["eligible"][0] or code not in fleet or fleet[code].get("retired"):
-        raise ValueError("The aircraft is no longer eligible for this Basic service.")
+    return row
 
 
 def source_terms(key, route, context, fleet, *, corrected_types=None):

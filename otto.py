@@ -18,12 +18,12 @@ import cargo_network
 import cargo_revenue
 import company
 import economics
-import otto_aircraft
 import otto_planning
 import otto_positioning as positioning
 from otto_state import ACTIVE
 import schedule_basic
 import schedule_operations as dated
+import scheduled_aircraft
 import schedules
 from staff_capabilities import OTTO_DISPATCH, OTTO_EXPEDITE, OTTO_POLICY_PATH, OTTO_VIEW
 import staff_roles
@@ -106,14 +106,11 @@ def source(con, body, context, now, rules):
 
 
 def basic_dispatch_mission(row, context, fleet):
-    mission = context["basic_mission"](row, fleet, allow_undesignated=True)
-    return otto_aircraft.with_equipment_rules(mission, row["terms"]["legs"][0], context["ROUTES"]) if mission else None
+    return context["basic_mission"](row, fleet, resolve_equipment=False)
 
 
 def advanced_dispatch_mission(row, context, fleet):
-    mission = context["dated_mission"](row, fleet, demand_context=None, allow_undesignated=True)
-    return otto_aircraft.with_equipment_rules(mission, json.loads(row["leg_terms"]), context["ROUTES"],
-                                               advanced=True) if mission else None
+    return context["dated_mission"](row, fleet, demand_context=None, resolve_equipment=False)
 
 
 def aircraft(con, mission, registration, context, rules, now):
@@ -121,8 +118,10 @@ def aircraft(con, mission, registration, context, rules, now):
     if (not frame or not frame["asset_id"] or frame["location"] != mission["origin"]["icao"]
             or frame["status"] != "Available"):
         raise ValueError("Choose an available company aircraft at the departure airport.")
-    problem = (otto_aircraft.commitment_problem(con, frame, now) or
-               otto_aircraft.operating_problem(dict(frame), mission, context, rules, otto_aircraft.estimator(context)))
+    fleet = context["schedule_fleet"]()
+    estimate = scheduled_aircraft.estimator(context, fleet)
+    problem = (scheduled_aircraft.commitment_problem(con, frame, now) or
+               scheduled_aircraft.operating_problem(dict(frame), mission, context, rules, estimate, fleet=fleet))
     if problem:
         raise ValueError(problem)
     return frame
@@ -672,7 +671,8 @@ def page_args(args):
 
 def schedule_row(mission, flight, *, source_id=None, **timing):
     return dict(id=source_id or mission["id"], flight=flight, dep=mission["origin"]["icao"], arr=mission["destination"]["icao"],
-                types=mission["aircraft"], block_min=mission.get("target_block_min"), mission=mission, **timing)
+                types=mission.get("preferred_aircraft", mission["aircraft"]), block_min=mission.get("target_block_min"),
+                mission=mission, **timing)
 
 
 def schedules_for(con, context, network, args, now):
@@ -710,12 +710,13 @@ def schedules_for(con, context, network, args, now):
                     types={code: profile.get("name", "") for code, profile in fleet.items() if not profile.get("retired")})
 
     search = {key: args.get(key, "").strip().upper()[:40] for key in ("q", "flight", "dep", "arr", "type")}
-    estimate = otto_aircraft.estimator(context)
+    estimate = scheduled_aircraft.estimator(context, fleet)
     date = args.get("date", "")
     rows = [r for r in rows if search["q"] in f"{r['flight']} {r['dep']} {r['arr']}"
             and search["flight"] in r["flight"] and (not search["dep"] or r["dep"] == search["dep"])
             and (not search["arr"] or r["arr"] == search["arr"])
-            and (not search["type"] or not otto_aircraft.type_problem(r["mission"], search["type"], context, estimate))
+            and (not search["type"] or not scheduled_aircraft.type_problem(
+                r["mission"], search["type"], context, estimate, fleet=fleet))
             and (not date or network == "legacy" or r.get("scheduling_model") == "basic" or datetime.fromtimestamp(r["out"], timezone.utc).date().isoformat() == date)]
     page, size = page_args(args)
     sort = args.get("sort", "flight")
@@ -725,27 +726,27 @@ def schedules_for(con, context, network, args, now):
     freight = args.get("freight") == "1"
     all_availability = ready or freight or sort in ("aircraft_count", "freight_lbs")
     if all_availability:
-        add_availability(con, context, rows, now, search["type"], estimate)
+        add_availability(con, context, rows, now, search["type"], estimate, fleet)
         rows = [r for r in rows if (not ready or r["aircraft_count"]) and (not freight or r["freight_lbs"])]
     rows.sort(key=lambda r: (r.get(sort, 0), r["id"]), reverse=args.get("dir") == "desc")
     total = len(rows)
     page = min(page, max(1, math.ceil(total / size)))
     rows = rows[(page - 1) * size:page * size]
     if not all_availability:
-        add_availability(con, context, rows, now, search["type"], estimate)
+        add_availability(con, context, rows, now, search["type"], estimate, fleet)
     for row in rows:
         row.pop("mission")
     return dict(schedules=rows, page=page, size=size, total=total)
 
 
-def add_availability(con, context, rows, now, code_filter, estimate):
+def add_availability(con, context, rows, now, code_filter, estimate, fleet):
     if not rows:
         return
     origins = encode(sorted({r["dep"] for r in rows}))
     frames = {}
     for row in con.execute("""SELECT * FROM airframes WHERE status='Available' AND asset_id IS NOT NULL
            AND location IN (SELECT value FROM json_each(?))""", (origins,)):
-        if not otto_aircraft.commitment_problem(con, row, now):
+        if not scheduled_aircraft.commitment_problem(con, row, now):
             frames.setdefault(row["location"], []).append(dict(row))
     freight = {}
     for row in con.execute("""SELECT current_station,destination,SUM(gross_weight_lbs) weight
@@ -766,7 +767,7 @@ def add_availability(con, context, rows, now, code_filter, estimate):
     rules = context["settings"]()
     for row in rows:
         row["aircraft_count"] = sum((not code_filter or frame["type"] == code_filter) and
-            not otto_aircraft.operating_problem(frame, row["mission"], context, rules, estimate)
+            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet)
             for frame in frames.get(row["dep"], ()))
         weight = 0
         for final, pounds in freight.get(row["dep"], ()):
@@ -959,15 +960,17 @@ def register(app, context, clock=None):
                                    volume_m3=volume_m3)
                 frames, rejected = [], []
                 origin = mission["origin"]["icao"]
-                estimate = otto_aircraft.estimator(context)
+                fleet = context["schedule_fleet"]()
+                estimate = scheduled_aircraft.estimator(context, fleet)
                 for row in con.execute("""SELECT * FROM airframes WHERE location=? AND status='Available'
                                            AND asset_id IS NOT NULL ORDER BY reg""", (origin,)):
-                    problem = (otto_aircraft.commitment_problem(con, row, now) or
-                               otto_aircraft.operating_problem(dict(row), mission, context, rules, estimate))
+                    problem = (scheduled_aircraft.commitment_problem(con, row, now) or
+                               scheduled_aircraft.operating_problem(dict(row), mission, context, rules, estimate, fleet=fleet))
                     if problem:
                         rejected.append(f"{row['reg']}: {problem}")
                     else:
-                        frames.append(dict(reg=row["reg"], type=row["type"], scheduled_type=row["type"] in mission["aircraft"]))
+                        frames.append(dict(reg=row["reg"], type=row["type"],
+                                           scheduled_type=row["type"] in mission.get("preferred_aircraft", mission["aircraft"])))
                 frames.sort(key=lambda frame: (not frame["scheduled_type"], frame["reg"]))
                 aircraft_issue = None
                 if not frames:

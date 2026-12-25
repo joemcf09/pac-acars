@@ -43,7 +43,8 @@ def setup(app, **rules):
 def publish(staff, day, *, aircraft="B733F", numbers=None):
     headers = {"X-Schedule-CSRF":json_ok(staff.get(URL+"/workspace"))["csrf"]}
     terms = dict(name="Through cargo", namespace="SOC", basis="utc", start=day.isoformat(),
-                 end=None, validity="indefinite", customer="Test Cargo", numbers=numbers or {str(i):1702 for i in range(7)},
+                 end=None, validity="indefinite", customer="Test Cargo", aircraft_assignment="restricted",
+                 numbers=numbers or {str(i):1702 for i in range(7)},
                  legs=[dict(origin="KCVG",destination="KCLT",departure="12:00",block=90,types=[aircraft],route="PAC1022"),
                        dict(origin="KCLT",destination="KCVG",departure="15:00",block=90,types=[aircraft])])
     draft = json_ok(staff.post(URL+"/drafts",json=dict(terms=terms),headers=headers),201)
