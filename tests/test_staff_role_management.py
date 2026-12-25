@@ -245,7 +245,10 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in otto_dispatch | otto_config | otto_expedite)
     assert all(company.capability_for(rule, method) == "operations.otto.view" for method, rule in otto_reads)
     assert all(company.capability_for(rule, method) == "operations.otto.dispatch" for method, rule in otto_dispatch)
-    assert all(company.capability_for(rule, method) is None for method, rule in otto_expedite)
+    expedite_grant = staff_capabilities.OTTO_EXPEDITE
+    assert all(company.capability_for(rule, method) == expedite_grant for method, rule in otto_expedite)
+    assert staff_capabilities.CATALOGUE[expedite_grant].prerequisites == (staff_capabilities.OTTO_VIEW,)
+    assert all(expedite_grant not in grants for grants in staff_capabilities.DEFAULT_GRANTS_V1.values())
     assert all(company.capability_for(rule, method) is None for method, rule in otto_config)
     staff_routes -= otto_routes
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
@@ -256,7 +259,9 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     observer_reads = {rule: observer_access.classification(method, rule)
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
-    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == set(scope_by_route) | schedule_routes | acmi_routes | finance_routes | scoped_art_routes | otto_reads | otto_dispatch
+    reviewed_staff_routes = (set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
+                             scoped_art_routes | otto_reads | otto_dispatch | otto_expedite)
+    assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == reviewed_staff_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
     for roles in cases:
