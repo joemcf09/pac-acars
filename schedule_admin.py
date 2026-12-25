@@ -547,23 +547,41 @@ def register(app, db, context):
             return jsonify(previous)
         return jsonify(store.commit_publication(con, plan, actor, clock(), reason, command, context))
 
+    def retired_aircraft_remediation(con, body, actor, now, command):
+        require(con, IMPORT, EDIT, PUBLISH)
+        preview = body["action"] == "preview_remediation"
+        if not preview and (previous := store.replay(con, actor, command)):
+            return jsonify(previous)
+        reason = cal.text(body.get("reason", ""), 300, "Remediation reason", required=True)
+        report, changes = schedule_basic.retirement_remediation(con, context, fleet(), now)
+        claim = [store.signature([report, changes]), reason]
+        if preview:
+            return jsonify(**report, token=seal("legacy-retirement", claim) if changes else None)
+        if body.get("confirmed") is not True or unseal(body.get("token"), "legacy-retirement") != claim:
+            raise cal.Conflict("Review and explicitly confirm the current aircraft remediation preview.")
+        result = schedule_basic.apply_retirement_remediation(con, changes, actor, now, reason)
+        return jsonify(store.receipt(con, actor, command, result))
+
     @bp.post("/legacy-migration")
     def legacy_migration():
         body = g.schedule_body
         action = body.get("action")
-        if action not in ("preview", "apply", "repair", "confirm_mapping", "validate_publication", "publish_all"):
+        if action not in ("preview", "apply", "repair", "confirm_mapping", "validate_publication", "publish_all",
+                          "preview_remediation", "remediate"):
             raise ValueError("Choose a supported legacy migration action.")
         actor, now = auth.current_id(), clock()
-        aircraft = fleet()
         with closing(connect()) as con, con:
-            read_first = action in ("preview", "validate_publication", "publish_all")
+            read_first = action in ("preview", "validate_publication", "publish_all", "preview_remediation")
             con.execute("BEGIN" if read_first else "BEGIN IMMEDIATE")
+            command = store.signature(["legacy_basic", body])
+            if action in ("preview_remediation", "remediate"):
+                return retired_aircraft_remediation(con, body, actor, now, command)
             require(con, IMPORT, CREATE)
             if action in ("confirm_mapping", "validate_publication", "publish_all"):
                 require(con, PUBLISH)
-            command = store.signature(["legacy_basic", body])
             if action not in ("preview", "validate_publication") and (previous := store.replay(con, actor, command)):
                 return jsonify(previous)
+            aircraft = fleet()
             report, drafts = schedule_basic.migration(con, context, aircraft, now)
             if action in ("validate_publication", "publish_all"):
                 return legacy_publication(con, body, report, aircraft, actor, now, command)

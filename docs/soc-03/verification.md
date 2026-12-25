@@ -43,6 +43,12 @@ Review an approved simulator fleet performance reference or an eligible aircraft
 
 The renumbering tests cover immediate Basic and future-effective Advanced revisions. They exercised old dispatch and flight numbers through ACARS and PIREP filing, old Otto commitments through settlement, conflicting reuse of a held number, and completed-operation reporting by stable service ID. Restore retained the original migration ledger, source numbers and existing Advanced sectors.
 
+## SOC-03B retired aircraft
+
+With B722F and B733F marked retired in an isolated copy of the fleet configuration, the complete catalogue of 1,078 routes produced 734 eligible routes with retirement notices, 1,068 published Basic services, and the same ten unresolved range failures above. All 734 exclusions appear in the route-level audit, and the new Basic terms match the eligible aircraft in their published releases. With the representative PAC1022 Advanced link used in the SOC-03A fixture, 733 affected Basic routes are published and that route remains covered by Advanced.
+
+The remediation regression exercises a previously migrated and renumbered service, an unrelated service, an open draft, and a route with no active eligible aircraft. It checks that confirmation and replay preserve prior revisions, route mappings, bookings, Otto flights, ACMI commitments, PIREPs, financial records, and the source catalogue. Separate tests distinguish an all-retired assignment from genuine runway, range, and missing-reference failures.
+
 ## Catalogue findings
 
 The local preview read 1,078 routes and prepared 1,068 Basic drafts. An identical command replay returned the original result. The published and discarded draft cases retain their migration history. Ten routes had no eligible active listed type under the current range or runway settings.

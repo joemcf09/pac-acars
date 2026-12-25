@@ -506,8 +506,9 @@ async function staffSchedules(host = $("#staffBody")) {
           [r.rev, esc(aviation.date(r.effective)), esc(flightDays(r.terms)), esc(r.state), esc(utc(r.at)), esc(r.actor || ""), esc(r.reason || "")]))}` : ""}
         ${item.cancellations?.length ? `<h3>Cancelled departures</h3>${table(["Flight","Sector","Scheduled departure","Cancelled","Reason"],
           item.cancellations.map(r => [esc(r.flight),esc(route(r)),esc(utc(r.dep)),esc(utc(r.cancelled_at)),esc(cancellationReason(r.reason))]))}` : ""}
-        ${item.history.length ? `<h3>Audit</h3>${table(["Action", "Staff", "Time", "Dated changes"], item.history.map(r =>
-          [esc(r.action), esc(r.actor), esc(utc(r.at)), r.affected]))}` : ""}`;
+        ${item.history.length ? `<h3>Audit</h3>${table(["Action", "Staff", "Time", "Dated changes", "Retired types excluded"], item.history.map(r =>
+          [esc(r.action === "legacy_retirement_remediation" ? "Retired aircraft remediation" : r.action),
+            esc(r.actor), esc(utc(r.at)), r.affected, esc((r.excluded_retired_aircraft || []).join(", "))]))}` : ""}`;
     const selection = [{id: item.id, version: item.version}];
     clickAction(body, "edit", () => editor(item));
     for (const mode of ["copy", "reverse", "season"]) clickAction(body, mode, () => copyItem(item, mode));
@@ -849,6 +850,11 @@ async function staffSchedules(host = $("#staffBody")) {
           ${field("Publication reason","reason","text","","required maxlength=300")}
           <button class="btn ghost">Validate migration drafts</button>
           </form><div data-migration-validation></div>` : ""}
+        ${can("edit") && can("publish") ? `<details><summary>Retired aircraft remediation</summary>
+          <form data-retirement-remediation class="soc-fields">
+            ${field("Remediation reason","reason","text","","required maxlength=300")}
+            <button class="btn ghost">Preview retired aircraft remediation</button>
+          </form><div data-retirement-review></div></details>` : ""}
         ${can("publish") ? `<details><summary>Confirm a published mapping</summary><form data-legacy-confirm class="soc-fields">
           ${field("Legacy route","route","text","","required maxlength=24")}
           ${field("SOC service ID","service","text","","required maxlength=32")}
@@ -877,6 +883,27 @@ async function staffSchedules(host = $("#staffBody")) {
           });
         });
       }
+      const remediation = body.querySelector("[data-retirement-remediation]");
+      if (remediation) {
+        const review = body.querySelector("[data-retirement-review]");
+        remediation.oninput = () => review.replaceChildren();
+        submit(remediation, async ({reason}) => {
+          const result = await write("/legacy-migration", {action:"preview_remediation", reason});
+          if (!review.isConnected || rowData(remediation).reason !== reason) return;
+          review.innerHTML = `<p>${result.ready} services ready for an aircraft-only revision on ${esc(result.effective)} UTC.
+            ${result.blocked} require review.</p>
+            ${table(["Legacy route","Current number","Retired types","Remaining eligibility","Review"], result.rows.map(r =>
+              [esc(r.route),esc(r.number),esc(r.excluded_retired_aircraft.join(", ")),esc(r.eligible.join(", ")),esc(r.detail)]))}
+            ${result.token ? btn("apply-remediation", `Confirm ${result.ready} aircraft-only revisions`, "primary") : ""}`;
+          clickAction(review, "apply-remediation", async () => {
+            const saved = await write("/legacy-migration", {action:"remediate", token:result.token, reason, confirmed:true});
+            await render();
+            if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent =
+              `${Object.keys(saved.revisions).length} aircraft-only revisions published.`;
+            await view("schedules");
+          });
+        });
+      }
       const confirmation = body.querySelector("[data-legacy-confirm]");
       if (confirmation) submit(confirmation, async fields => {
         await write("/legacy-migration",{action:"confirm_mapping",token:report.token,...fields});
@@ -888,10 +915,10 @@ async function staffSchedules(host = $("#staffBody")) {
           const cell = String(value ?? "");
           return '"' + (/^[=+@-]/.test(cell) ? "'" : "") + cell.replaceAll('"','""') + '"';
         };
-        const columns = ["Route","From","To","Assigned aircraft","Publication eligible","Status","Covered","Grandfathered","Detail","Alternatives","Service","Warnings"];
+        const columns = ["Route","From","To","Assigned aircraft","Publication eligible","Status","Covered","Grandfathered","Detail","Alternatives","Service","Warnings","Retired aircraft excluded","Issue category"];
         const rows = report.rows.map(r=>[r.route,r.origin,r.destination,r.aircraft.join(" "),(r.eligible || []).join(" "),labels[r.status],r.covered,
           r.grandfathered || false,r.detail,(r.alternatives || []).join(" "),r.service || r.services.join(" "),
-          (r.warnings || []).join(" ")]);
+          (r.warnings || []).join(" "),(r.excluded_retired_aircraft || []).join(" "),r.issue_kind]);
         const csv = [columns,...rows].map(row=>row.map(quote).join(",")).join("\r\n");
         const url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
         const link = document.createElement("a");
@@ -913,9 +940,10 @@ async function staffSchedules(host = $("#staffBody")) {
         const last = Math.max(1,Math.ceil(matching.length/pageSize));
         page = Math.min(page,last);
         const rows = matching.slice((page-1)*pageSize,page*pageSize);
-        rowsHost.innerHTML = table(["Route","Airports","Assigned types","Status","Detail","Eligible alternatives"], rows.map((r,i)=>[
+        rowsHost.innerHTML = table(["Route","Airports","Assigned types","Status","Detail","Retired types excluded","Eligible alternatives"], rows.map((r,i)=>[
           esc(r.route),esc(`${r.origin} → ${r.destination}`),esc(r.aircraft.join(", ")),esc(labels[r.status]),
           esc([r.detail || r.service || r.services.join(", "),...(r.warnings || [])].filter(Boolean).join(" ")),
+          esc((r.excluded_retired_aircraft || []).join(", ")),
           esc((r.alternatives || []).join(", ")) + (r.status === "invalid" && !r.service && r.alternatives?.length
             ? ` <button class="btn ghost small" type="button" data-repair-row="${i}">Review aircraft correction</button>` : "")
         ])) + `<div class="row"><span>${matching.length} routes · Page ${page} of ${last}</span>

@@ -32,4 +32,10 @@ Migration records the original number with the exact legacy source fingerprint a
 
 To roll back new offers, enter a reason and select **Restore legacy booking** in Feature Management. Published SOC revisions, reserved tails and cargo, approved plans and committed operations remain available to operational and history APIs. SOC-only services may be unavailable for new requests while the legacy catalogue is authoritative.
 
+### Retired aircraft in legacy migration
+
+The migration report and CSV list retired aircraft separately from warnings and performance or reference failures. Publication saves the eligible aircraft in the Basic service and records the retired types excluded from that route in the Staff audit. Routes whose assignments are all retired remain blocked until Staff choose a verified eligible replacement. The legacy JSON retains its original assignments.
+
+For previously published Basic services, open **Legacy migration → Retired aircraft remediation**. Enter a reason, preview the affected services, and confirm the aircraft-only revisions. The preview uses recorded migration provenance and preserves the flight number, including any earlier renumbering. Remediation uses aircraft previously approved for that service and eligible under the current fleet references. A service with no eligible aircraft, an unresolved source link, an open draft, or a pending future-effective revision requires review. Confirmation appends a revision under the same service ID and number. Existing revisions, bookings, releases, commitments, and historical flight and financial records are preserved. A repeat preview shows the outstanding work.
+
 See the [dependency assessment](legacy-dependency-assessment.md) and [SOC-04 plan](soc-04-retirement-plan.md) for the end of the compatibility period.

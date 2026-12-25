@@ -796,22 +796,33 @@ def publication(con, commands, action, effective, now, fleet, context, *, legacy
                     errors.append(dict(message=problem, service=service))
             if not terms["numbers"] or not basic and any(not leg["departure"] for leg in terms["legs"]):
                 raise ValueError(f"{terms['name']}: Enter departure times and operating-day flight numbers before publication.")
-            eligible, warnings_for_service = cal.suitable_types(terms, context["airports"], fleet, context["distance"], context["routes"])
+            legacy = legacy_number_authority(con, terms, service, context, latest=latest["terms"] if latest else {})
+            if legacy_batch and not legacy:
+                raise ValueError(f"{terms['name']}: Review its legacy identity before bulk publication.")
+            excluded_retired = []
+            if legacy and not latest:
+                from schedule_basic import migration_eligibility, retired_assignments, with_aircraft
+                leg = terms["legs"][0]
+                source = context["routes"][leg["route"]]
+                excluded_retired = retired_assignments(source["aircraft"] + leg["types"], fleet)
+                eligible, warnings_for_service = migration_eligibility(terms, context, fleet)
+                terms = with_aircraft(terms, eligible[0])
+            else:
+                eligible, warnings_for_service = cal.suitable_types(terms, context["airports"], fleet, context["distance"], context["routes"])
             warnings.extend(f"{terms['name']}: {item}" for item in warnings_for_service)
             snapshots = {code: zones[code] for leg in terms["legs"] for code in (leg["origin"], leg["destination"]) if code in zones}
             for code in sorted({leg["destination"] for leg in terms["legs"]} - snapshots.keys()) if not basic else ():
                 warnings.append(f"{code}: Airport-local arrival needs an IANA time zone. UTC is available.")
-            legacy = legacy_number_authority(con, terms, service, context, latest=latest["terms"] if latest else {})
             for n in sorted(set(terms["numbers"].values())):
                 problem = number_problem(terms, n, blocks, occupied, legacy=legacy, other_pac=other_pac)
                 if problem:
                     errors.append(dict(message=f"{terms['namespace']}{n} {problem}", service=service))
-            if legacy_batch and not legacy:
-                raise ValueError(f"{terms['name']}: Review its legacy identity before bulk publication.")
             expanded, problems = cal.calendar(terms, snapshots, eligible, first=begin)
             errors.extend(dict(problem, service=service) for problem in problems)
             # The immutable release assigns no dates before its effective cutover.
             release = dict(zones=snapshots, eligible=eligible, calendar=signature(expanded))
+            if excluded_retired:
+                release["excluded_retired_aircraft"] = excluded_retired
             if legacy and any(number_problem(terms, n, blocks, occupied) for n in terms["numbers"].values()):
                 release["legacy_number"] = dict(source=terms["legs"][0]["route"],
                                                 fingerprint=signature(context["routes"][terms["legs"][0]["route"]]))
@@ -913,11 +924,26 @@ def stage_publication(plan, reason):
     plan["prepared_sectors"] = _sector_values(plan["mutations"])
     plan["prepared_revisions"] = {service: (encode(r["terms"]), encode(r["release"]))
                                   for service, r in plan["revisions"].items()}
-    plan["prepared_audit"] = {service: encode(dict(
-        revision=r["rev"], effective=plan["effective"], reason=reason, impacts=impacts[service],
-        warnings=[] if plan["legacy_batch"] else plan["warnings"], model_conversion=service in plan["conversions"],
-        flight_number_change=plan["renumbered"].get(service)))
-        for service, r in plan["revisions"].items()}
+    plan["prepared_audit"] = {}
+    for service, revision in plan["revisions"].items():
+        detail = dict(revision=revision["rev"], effective=plan["effective"], reason=reason, impacts=impacts[service],
+                      warnings=[] if plan["legacy_batch"] else plan["warnings"], model_conversion=service in plan["conversions"],
+                      flight_number_change=plan["renumbered"].get(service))
+        if revision["rev"] == 1 and revision["release"].get("excluded_retired_aircraft"):
+            detail.update(source=revision["terms"]["legs"][0]["route"],
+                          excluded_retired_aircraft=revision["release"]["excluded_retired_aircraft"],
+                          eligible_aircraft=revision["release"]["eligible"][0])
+        plan["prepared_audit"][service] = encode(detail)
+
+
+def insert_revision(con, revision, actor, now, reason, documents):
+    service, rev, terms = revision["service"], revision["rev"], revision["terms"]
+    con.execute("INSERT INTO soc_revision VALUES(?,?,?,?,?,?,?,?,?,?)", (
+        service, rev, revision["effective"], revision["end_day"], revision["state"], *documents, actor, now, reason))
+    if revision["state"] == "published":
+        check_model_policy(con, terms, service)
+        con.executemany("INSERT INTO soc_revision_number VALUES(?,?,?,?)",
+                        [(terms["namespace"], number, service, rev) for number in sorted(set(terms["numbers"].values()))])
 
 
 def commit_publication(con, plan, actor, now, reason, command, context):
@@ -951,15 +977,7 @@ def commit_publication(con, plan, actor, now, reason, command, context):
     for service, version in plan["selected"].items():
         draft(con, service, version["version"])
     for service, revision in plan["revisions"].items():
-        terms = revision["terms"]
-        con.execute("INSERT INTO soc_revision VALUES(?,?,?,?,?,?,?,?,?,?)", (
-            service, revision["rev"], revision["effective"], revision["end_day"], revision["state"],
-            *plan["prepared_revisions"][service], actor, now, reason))
-        if revision["state"] == "published":
-            check_model_policy(con, terms, service)
-            con.executemany("INSERT INTO soc_revision_number VALUES(?,?,?,?)",
-                            [(terms["namespace"], number, service, revision["rev"])
-                             for number in sorted(set(terms["numbers"].values()))])
+        insert_revision(con, revision, actor, now, reason, plan["prepared_revisions"][service])
         con.execute("""UPDATE soc_service SET draft=CASE WHEN ?='publish' THEN NULL ELSE draft END,
                       version=version+1,updated_by=?,updated_at=? WHERE id=?""", (plan["action"], actor, now, service))
     _apply_sectors(con, plan["mutations"], plan["prepared_sectors"])
@@ -1192,6 +1210,7 @@ def service_detail(con, service, include_draft):
                         json_extract(detail,'$.effective') AS effective,
                         json_extract(detail,'$.reason') AS reason,
                         json_extract(detail,'$.flight_number_change') AS flight_number_change,
+                        json_extract(detail,'$.excluded_retired_aircraft') AS excluded_retired_aircraft,
                         COALESCE(json_array_length(detail,'$.impacts'),0) AS affected
                         FROM soc_audit WHERE service=? ORDER BY id DESC LIMIT ?""", (service, HISTORY_LIMIT))]
     operations = []
@@ -1211,6 +1230,8 @@ def service_detail(con, service, include_draft):
         for event in events:
             if event["flight_number_change"]:
                 event["flight_number_change"] = json.loads(event["flight_number_change"])
+            if event["excluded_retired_aircraft"]:
+                event["excluded_retired_aircraft"] = json.loads(event["excluded_retired_aircraft"])
     return dict(id=service, version=row["version"] if include_draft else None, draft=draft_terms,
                 revisions=revisions, history=events, operations=operations, cancellations=[dict(r) for r in con.execute("""
                     SELECT id,flight,dep,arr,origin,destination,rev,leg,cancelled_at,reason,source FROM soc_cancellation

@@ -80,6 +80,24 @@ def source_terms(key, route, context, fleet, *, corrected_types=None):
         context["airports"], context["routes"], fleet, context["divisions"])
 
 
+def retired_assignments(types, fleet):
+    return sorted({code for code in types if fleet.get(code, {}).get("retired")})
+
+
+def with_aircraft(terms, types):
+    return dict(terms, legs=[dict(terms["legs"][0], types=types)])
+
+
+def migration_eligibility(terms, context, fleet):
+    types = terms["legs"][0]["types"]
+    if missing := set(types) - fleet.keys():
+        raise ValueError(f"Missing aircraft references: {', '.join(sorted(missing))}.")
+    active_types = [code for code in types if not fleet.get(code, {}).get("retired")]
+    # An empty explicit list would let the calculator consider unassigned types.
+    candidates = with_aircraft(terms, active_types) if active_types and active_types != types else terms
+    return cal.suitable_types(candidates, context["airports"], fleet, context["distance"], context["routes"])
+
+
 def eligibility_diagnostic(route, context, fleet):
     airports = context["airports"]
     origin, destination = (airports.get(route.get(key, {}).get("icao")) for key in ("origin", "destination"))
@@ -95,9 +113,9 @@ def eligibility_diagnostic(route, context, fleet):
         if not ac:
             failures[code] = ["aircraft type is missing from the fleet"]
             continue
-        reasons = []
         if ac.get("retired"):
-            reasons.append("aircraft type is retired")
+            continue
+        reasons = []
         if not ac.get("range_nm"):
             reasons.append("range is missing from the aircraft reference")
         elif nm > ac["range_nm"]:
@@ -113,6 +131,9 @@ def eligibility_diagnostic(route, context, fleet):
         else:
             alternatives.append(code)
     assigned = {code: failures[code] for code in route["aircraft"] if code in failures}
+    if route["aircraft"] and not set(route["aircraft"]) - set(retired_assignments(route["aircraft"], fleet)):
+        return dict(issue_kind="retired_aircraft", detail="All assigned aircraft types are retired. Choose an eligible replacement.",
+                    alternatives=alternatives)
     missing = any("missing" in reason for reasons in assigned.values() for reason in reasons)
     return dict(issue_kind="missing_reference" if missing else "operational_restriction",
                 detail="; ".join(f"{code}: {', '.join(reasons)}" for code, reasons in assigned.items()),
@@ -183,6 +204,9 @@ def migration(con, context, fleet, now, *, corrections=None):
                 active_revision = schedules._active(revisions[service], day)
                 row.update(status="linked_" + model, covered=True,
                            grandfathered=bool(active_revision and active_revision["release"].get("legacy_number")))
+                if model == "basic":
+                    row["excluded_retired_aircraft"] = sorted({code for revision in revisions[service]
+                        for code in revision["release"].get("excluded_retired_aircraft", [])})
                 continue
             detail = "The mapped service is inactive, retired or discarded. Review the mapping before cutover."
             if service not in saved or service in revisions or not prior["number_source"]:
@@ -203,14 +227,16 @@ def migration(con, context, fleet, now, *, corrections=None):
             continue
         else:
             service = key
+            row["excluded_retired_aircraft"] = retired_assignments(row["aircraft"], fleet)
             try:
                 terms = source_terms(key, route, context, fleet, corrected_types=corrections.get(key))
             except (KeyError, TypeError, ValueError) as exc:
                 row.update(status="invalid", detail=str(exc), issue_kind="missing_reference")
                 continue
+        row["excluded_retired_aircraft"] = retired_assignments(row["aircraft"] + terms["legs"][0]["types"], fleet)
         try:
-            eligible, warnings = cal.suitable_types(terms, context["airports"], fleet, context["distance"], routes)
-        except ValueError as exc:
+            eligible, warnings = migration_eligibility(terms, context, fleet)
+        except (KeyError, ValueError) as exc:
             diagnostic = eligibility_diagnostic(dict(route, aircraft=terms["legs"][0]["types"]), context, fleet)
             diagnostic["detail"] = diagnostic["detail"] or str(exc)
             row.update(status="invalid", **diagnostic)
@@ -253,6 +279,82 @@ def prepare(con, drafts, actor, now):
         result.append(saved)
     schedules.audit(con, None, actor, now, "legacy_basic_migration", dict(count=len(result)))
     return result
+
+
+def retirement_remediation(con, context, fleet, now):
+    """Plan aircraft-only revisions for services created by legacy migration."""
+    provenance = defaultdict(set)
+    versions = {}
+    for row in con.execute("""SELECT m.source,s.id,s.version,s.draft IS NOT NULL AS has_draft
+        FROM soc_legacy_migration m JOIN soc_service s ON s.id=m.service
+        WHERE m.number_source=1 ORDER BY s.id"""):
+        provenance[row["id"]].add(row["source"])
+        versions[row["id"]] = (row["version"], row["has_draft"])
+    day = schedules.today(now).isoformat()
+    rows, changes = [], []
+    for service, revisions in schedules._revisions(con, provenance).items():
+        previous = schedules._active(revisions, day)
+        candidates = ([previous] if previous else []) + [r for r in revisions if r["effective"] > day]
+        for candidate in candidates:
+            terms, release = candidate["terms"], candidate["release"]
+            if (candidate["state"] != "published" or cal.model(terms) != "basic"
+                    or candidate["end_day"] and candidate["end_day"] < day):
+                continue
+            leg = terms["legs"][0]
+            authorized = release["eligible"][0]
+            excluded = retired_assignments(leg["types"] + authorized, fleet)
+            if excluded:
+                break
+        else:
+            continue
+        source = leg["route"]
+        version, has_draft = versions[service]
+        row = dict(service=service, route=source, number=f"{terms['namespace']}{terms['numbers']['basic']}",
+                   revision=candidate["rev"], excluded_retired_aircraft=excluded, eligible=[], detail="")
+        rows.append(row)
+        legacy = context["routes"].get(source)
+        if (provenance[service] != {source} or not dated.ordinary_route(legacy) or terms.get("contract_id")
+                or any(leg[end] != legacy[end]["icao"] for end in ("origin", "destination"))):
+            row.update(detail="Review the service's legacy mapping.")
+            continue
+        if has_draft or candidate is not revisions[0] or candidate is not previous:
+            row.update(detail="Resolve the open draft or future-effective revision before remediation.")
+            continue
+        # Keep the published assignment boundary even if the current fleet has expanded.
+        active_types = [code for code in authorized if code not in excluded]
+        if not active_types:
+            row.update(detail="No previously approved active aircraft type remains.")
+            continue
+        try:
+            eligible, _ = migration_eligibility(with_aircraft(terms, active_types), context, fleet)
+        except (KeyError, ValueError) as exc:
+            diagnostic = eligibility_diagnostic(dict(legacy, aircraft=active_types), context, fleet)
+            row.update(detail=diagnostic["detail"] or str(exc))
+            continue
+        row["eligible"] = eligible[0]
+        history = sorted(set(excluded) | set(release.get("excluded_retired_aircraft", [])))
+        revision = dict(candidate, rev=candidate["rev"] + 1, effective=day, terms=with_aircraft(terms, eligible[0]),
+                        release=dict(release, eligible=eligible, excluded_retired_aircraft=history))
+        changes.append((row, version, revision))
+    return dict(effective=day, rows=rows, ready=len(changes), blocked=len(rows) - len(changes)), changes
+
+
+def apply_retirement_remediation(con, changes, actor, now, reason):
+    revisions = {}
+    for row, version, revision in changes:
+        service = row["service"]
+        # The plan is rebuilt under the caller's write transaction.
+        schedules.insert_revision(con, revision, actor, now, reason,
+                                  (schedules.encode(revision["terms"]), schedules.encode(revision["release"])))
+        con.execute("UPDATE soc_service SET version=?,updated_at=?,updated_by=? WHERE id=?",
+                    (version + 1, now, actor, service))
+        schedules.audit(con, service, actor, now, "legacy_retirement_remediation",
+                        dict(row, previous_revision=row["revision"], revision=revision["rev"],
+                             effective=revision["effective"], reason=reason))
+        revisions[service] = revision["rev"]
+    if revisions:
+        schedules.changed(con)
+    return dict(revisions=revisions)
 
 
 def confirm_mapping(con, context, now, actor, key, service, reason):

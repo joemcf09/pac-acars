@@ -4,6 +4,7 @@ from threading import Thread
 import os
 import shutil
 import tempfile
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
@@ -64,6 +65,19 @@ def exercise(app, url):
         publish.click()
         expect(panel.get_by_text("1068 Basic services published.")).to_be_visible()
         expect(panel.get_by_text("10 without published SOC coverage", exact=False)).to_be_visible()
+        with patch.dict(app.FLEET, {code: dict(app.FLEET[code], retired=True) for code in ("B722F", "B733F")}):
+            panel.get_by_text("Retired aircraft remediation", exact=True).click()
+            panel.get_by_label("Remediation reason").fill("Synthetic fleet retirement")
+            panel.get_by_role("button", name="Preview retired aircraft remediation").click()
+            confirm = panel.get_by_role("button", name="Confirm 734 aircraft-only revisions")
+            expect(confirm).to_be_visible()
+            confirm.click()
+            expect(panel.get_by_text("734 aircraft-only revisions published.")).to_be_visible()
+            with page.expect_download() as audited:
+                panel.get_by_role("button", name="Export migration CSV").click()
+            csv = Path(audited.value.path()).read_text()
+            assert "Retired aircraft excluded" in csv.splitlines()[0]
+            assert '"B722F B733F"' in next(line for line in csv.splitlines() if line.startswith('"PAC1021",'))
         browser.close()
     print("ok Site Administrator plus Observer policy, migration filtering, complete CSV and confirmed bulk publication")
 
