@@ -5356,6 +5356,7 @@ def plan_loadsheet():
                                       "commodity": item["commodity"], "pieces": item["pieces"],
                                       "gross_weight_lbs": item["gross_weight_lbs"],
                                       "recovery_for": (item.get("data") or {}).get("recovery_for"),
+                                      "recovery_prepaid_lbs": (item.get("data") or {}).get("recovery_prepaid_lbs"),
                                       "truck_nm": round(_airport_nm(m["destination"]["icao"], item["destination"]) or 0) if item.get("truck") else None,
                                       "claimed_by_me": item.get("claimed_by_me"),
                                       "notes": [{"text": n["text"], "pilot": n.get("pilot_name") or n["pilot_id"], "station": n["station"]}
