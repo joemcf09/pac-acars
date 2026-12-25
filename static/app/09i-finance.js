@@ -373,8 +373,14 @@ function staffFinance() {
               fields = detail.transaction;
             }
             if (!active() || !dialog.open || revision !== requestNumber) return;
-            drill.innerHTML = financeTable("", Object.entries(fields).map(([key, value]) =>
+            const {cargo_allocation: cargo, ...summary} = fields;
+            drill.innerHTML = financeTable("", Object.entries(summary).map(([key, value]) =>
               ({metric: financeMeaning(key), value: financeDisplay(key, value)})), ["metric", "value"], "", {region: "Transaction or group details", rowHead: true});
+            if (cargo?.items?.length) {
+              const entries = cargo.items.map(item => ({awb: item.awb, cargo_revenue: item.amount_cents / 100}));
+              drill.insertAdjacentHTML("beforeend", financeTable("AWB allocations included in this flight", entries,
+                ["awb", "cargo_revenue"]));
+            }
             if (!row.key || !data.comparison_period || !["fleet", "network"].includes(report)) return;
             const group = query.get("group");
             const identity = group === "route" ? {origin: row.dep, destination: row.arr} : {[group]: row.key};

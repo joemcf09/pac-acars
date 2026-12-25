@@ -1,9 +1,9 @@
 """Campaign end to end (Holiday Rush style): create, extras, publish, upcoming, credit, patch badge, close, pay once, news."""
 import os, sys, tempfile, time
-from datetime import datetime, timedelta, timezone
 os.environ.setdefault("PAC_DATA_DIR", tempfile.mkdtemp())
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import app as A
+from datetime import datetime, timedelta, timezone
 from werkzeug.security import generate_password_hash
 import cargo_programs as cp
 
@@ -19,7 +19,8 @@ with pilot.session_transaction() as s: s["pid"] = "PAC0006"
 
 today = datetime.now(timezone.utc).date()
 r = staff.post("/api/staff/cargo-campaigns", json={"title": "Holiday Rush", "description": "Peak parcels", "target_lbs": 150000,
-               "destinations": ["KCVG", "KMIA"], "start_date": (today - timedelta(days=7)).isoformat(), "end_date": (today + timedelta(days=1)).isoformat()})
+               "destinations": ["KCVG", "KMIA"], "start_date": (today - timedelta(days=2)).isoformat(),
+               "end_date": (today + timedelta(days=2)).isoformat()})
 assert r.status_code == 201, r.get_json(); cid = r.get_json()["id"]
 assert staff.post(f"/api/staff/cargo-campaigns/{cid}", json={"action": "extras", "patch": "/static/patches/holiday.png", "reward_cash": 2500}).status_code == 200
 assert pilot.get("/api/pilot/cargo-campaigns").get_json()["campaigns"] == [] , "drafts stay hidden"

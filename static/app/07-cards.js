@@ -551,6 +551,11 @@ function econBox(e, title = "PAC's flight economics", note = "", settled = false
       <div><span>${esc(title)}</span><b style="font-size:15px">${e.yield_per_kg != null ? `$${e.yield_per_kg}/kg` : ""}</b></div>
       <div><span>Revenue</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
       <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
+    ${e.cargo_revenue ? `<div class="econ-lines" data-cargo-revenue><span>${settled && !e.cargo_provisional ? "Settled" : "Estimated"} AWB revenue for this sector <b>${money(e.cargo_revenue.revenue_cents / 100, true)}</b></span>
+      ${e.non_shipment_revenue ? `<span>Flight contract <b>${money(e.non_shipment_revenue, true)}</b></span>` : ""}
+      ${e.prepaid_weight_lbs ? `<span>Prepaid recovery <b>${fmt(e.prepaid_weight_lbs)} lb</b></span>` : ""}
+      ${e.cargo_revenue.exceptions?.external_unresolved || e.cargo_revenue.exceptions?.unresolved ? "<span>Freight awaiting commercial reconciliation</span>" : ""}
+      ${e.cargo_estimate_difference ? `<span>AWB change at settlement <b>${money(e.cargo_estimate_difference, true)}</b></span>` : ""}</div>` : ""}
     ${e.fuel_pricing ? `<div class="econ-lines"><span>${settled ? "Settled" : "Estimated"} fuel · ${esc(fuelLabel(e.fuel_pricing))}</span></div>` : ""}
     ${e.fuel_settlement?.method === "weighted_average" ? `<div class="econ-lines"><span>Weighted average acquisition cost · $${Number(e.fuel_settlement.blended_usd_per_lb).toFixed(4)}/lb</span><b>${money(e.fuel_settlement.recognized_expense_usd, true)}</b></div>` : ""}
     <div class="econ-lines">${Object.entries(e.costs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${esc(COST_NAMES[k] || k)} <b>${money(v, true)}</b></span>`).join("")}</div>

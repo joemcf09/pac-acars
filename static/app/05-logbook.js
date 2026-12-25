@@ -743,6 +743,57 @@ function bindCargoNotes(root, id) {
   });
   box.onclick = ev => ev.stopPropagation();
 }
+const CARGO_COMMERCIAL_STATUS = {
+  unpaid: "Unpaid", unpaid_legacy_onward: "Prior tariff movement without recognition",
+  recognized: "Recognized", recognized_legacy: "Recognized under legacy terms",
+  partially_recognized: "Partially recognized", prepaid_recovery: "Prepaid recovery",
+  external_unresolved: "Partner terms need review", externally_settled: "Settled externally",
+  unresolved: "Unresolved", approved_charge: "Verified PAC charge", sector_contract: "Flight contract",
+};
+
+async function openCargoCommercial(box, shipment) {
+  const endpoint = `/api/staff/cargo-commercial/${encodeURIComponent(shipment.id)}`;
+  box.innerHTML = '<p role="status">Loading commercial accounting…</p>';
+  function show(result) {
+    const label = CARGO_COMMERCIAL_STATUS[result.disposition] || result.disposition;
+    const editable = !result.terms && !result.review && ["AT_STATION", "HELD_AT_STATION"].includes(result.status);
+    const options = ["unpaid", "recognized_legacy", "partially_recognized", "prepaid_recovery",
+      "externally_settled", "approved_charge", "unresolved"];
+    box.innerHTML = `<h4>Commercial accounting</h4><p>${esc(label)}${result.terms && result.remaining_cents != null
+      ? ` · ${money(result.recognized_cents / 100, true)} recognized · ${money(result.remaining_cents / 100, true)} remaining` : ""}</p>
+      ${result.review ? `<p class="muted">${esc(result.review.reference)}</p>` : ""}
+      ${editable ? `<form class="cgo-note-form">
+        <label>Verified disposition <select name="disposition" required><option value="">Choose…</option>
+          ${options.map(value => `<option value="${value}">${CARGO_COMMERCIAL_STATUS[value]}</option>`).join("")}</select></label>
+        <label data-commercial-charge hidden>Verified remaining charge (USD) <input name="charge" type="number" min="0" step="0.01" disabled></label>
+        <label>Commercial evidence reference <input name="reference" required minlength="5" maxlength="500"></label>
+        <button class="btn small" type="submit">Record decision</button><p role="status"></p>
+      </form>` : ""}`;
+    const form = box.querySelector("form");
+    if (!form) return;
+    form.disposition.onchange = () => {
+      const required = ["approved_charge", "partially_recognized"].includes(form.disposition.value);
+      form.charge.disabled = !required;
+      form.charge.required = required;
+      form.querySelector("[data-commercial-charge]").hidden = !required;
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        show(await api(endpoint, {method: "POST", body: {disposition: form.disposition.value,
+          reference: form.reference.value, eligible_cents: form.charge.disabled ? null : Math.round(form.charge.valueAsNumber * 100)}}));
+      } catch (error) {
+        form.querySelector('[role="status"]').textContent = error.message;
+        submit.disabled = false;
+      }
+    };
+  }
+  try { show(await api(endpoint)); }
+  catch (error) { box.textContent = error.message; }
+}
+
 async function toggleCargoHistory(tr) {
   const open = tr.nextElementSibling?.classList.contains("cgo-hist");
   if (open) { tr.nextElementSibling.remove(); tr.setAttribute("aria-expanded", "false"); return; }
@@ -759,7 +810,7 @@ async function toggleCargoHistory(tr) {
         ${e.pilot_id ? `<small class="muted">${esc(e.pilot_name || "")} ${esc(e.pilot_id)}</small>` : ""}
         ${e.pirep_id ? `<button type="button" class="linkish" data-pirep="${e.pirep_id}">PIREP</button>` : ""}</span></li>`).join("") || "<li class='muted'>No movements yet.</li>"}</ol>
       <dl class="cgo-facts"><dt>Tracking</dt><dd>${trackAwb(shipment.awb)}</dd><dt>Shipper</dt><dd>${esc(shipment.shipper)}</dd><dt>Consignee</dt><dd>${esc(shipment.consignee)}</dd>
-        ${d.recovery_for ? `<dt>Split load</dt><dd>Left after ${esc(d.recovery_for)} · already paid on the original charter <button type="button" class="linkish" data-pirep="${Number(d.recovery_pirep_id) || 0}">Original PIREP</button></dd>` : ""}
+        ${d.recovery_for ? `<dt>Split load</dt><dd>Left after ${esc(d.recovery_for)} · ${d.recovery_prepaid_lbs ? "prepaid on the original charter" : "original shipment terms"} <button type="button" class="linkish" data-pirep="${Number(d.recovery_pirep_id) || 0}">Original PIREP</button></dd>` : ""}
         ${d.recovery_awbs?.length ? `<dt>Follow-up freight</dt><dd>${d.recovery_awbs.map(trackAwb).join(" · ")}</dd>` : ""}
         ${d.agent ? `<dt>Forwarder</dt><dd>${esc(d.agent)}</dd>` : ""}<dt>Handling</dt><dd>${esc((shipment.handling || []).join(" · ") || (d.shc || []).join(" ") || "General")}</dd>
         ${a.chg_kg ? `<dt>Chargeable</dt><dd>${cf1(a.chg_kg)} kg</dd>` : ""}${a.temp ? `<dt>Temperature</dt><dd>${esc(a.temp)}</dd>` : ""}
@@ -767,7 +818,13 @@ async function toggleCargoHistory(tr) {
       <div class="cgo-claim">${claim.mine ? `<b>Held for you</b> until ${cargoInventoryDate(claim.until)}. Book a flight from ${esc(shipment.current_station)} and tick it under Transfer cargo. <button type="button" class="btn small ghost" data-unclaim="${esc(shipment.id)}">Release it</button>`
         : claim.held ? `<span class="muted">Held by ${esc(claim.by)} until ${cargoInventoryDate(claim.until)}.</span>`
         : claim.can ? `<button type="button" class="btn small" data-claim="${esc(shipment.id)}">Hold for my next flight (24 h)</button> <small class="muted">Or in Discord: <code>/claim ${esc(shipment.awb)}</code></small>` : ""}</div>
-      <div class="cgo-notes" data-notes-for="${esc(shipment.id)}">${cargoNotesHTML(notes, can_note)}</div>`;
+      <div class="cgo-notes" data-notes-for="${esc(shipment.id)}">${cargoNotesHTML(notes, can_note)}</div>
+      ${S.me?.staff ? '<div data-commercial-box><button type="button" class="linkish">Commercial accounting</button></div>' : ""}`;
+    const commercial = row.querySelector("[data-commercial-box]");
+    if (commercial) {
+      commercial.onclick = event => event.stopPropagation();
+      commercial.querySelector("button").onclick = () => openCargoCommercial(commercial, shipment);
+    }
     row.querySelectorAll("[data-claim],[data-unclaim]").forEach(b => b.onclick = async ev => {
       ev.stopPropagation();
       try { await api(`/api/cargo/shipments/${encodeURIComponent(b.dataset.claim || b.dataset.unclaim)}/claim`, { method: b.dataset.claim ? "POST" : "DELETE" }); toast(b.dataset.claim ? "Held for your next flight for 24 hours." : "Released."); tr.nextElementSibling?.remove(); toggleCargoHistory(tr); }

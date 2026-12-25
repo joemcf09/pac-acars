@@ -166,6 +166,8 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                     ("POST", "/api/staff/hoppie/preview")}
     scope_by_route.update(dict.fromkeys(comms_routes, "hoppie_comms"))
     known_routes = {tuple(r) for r in baseline["routes"]} | comms_routes | {
+        ("GET", "/api/staff/cargo-commercial/<shipment_id>"),
+        ("POST", "/api/staff/cargo-commercial/<shipment_id>"),
         ("POST", "/api/staff/holiday-logos"),
         ("DELETE", "/api/staff/holiday-logos/<logo_id>"),
     }

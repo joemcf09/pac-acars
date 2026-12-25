@@ -57,6 +57,8 @@ def migrate(con):
     con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_shipments_station ON cargo_shipments(current_station, status)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_movements_shipment ON cargo_movements(shipment_id, event_time)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_movements_time ON cargo_movements(event_time)")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_movement_pirep_arrival
+                  ON cargo_movements(pirep_id) WHERE event_type='FLIGHT_ARRIVAL'""")
     columns = {row["name"] for row in con.execute("PRAGMA table_info(cargo_shipments)")}
     if "reserved_booking_key" not in columns:
         con.execute("ALTER TABLE cargo_shipments ADD COLUMN reserved_booking_key TEXT")
@@ -595,10 +597,14 @@ def _save_recovery(con, booking, key, pirep_id, pilot_id, shipment, units, sourc
                    recovery=True, recovery_for=booking["flight_number"], recovery_pirep_id=pirep_id,
                    recovery_source_awbs=source_awbs, recovery_prepaid_lbs=int(shipment["weight_lbs"]),
                    recovery_source_ref=source_ref, destination={**(shipment.get("destination") or {}), "icao": destination})
+    commercial = ((booking.get("cargo_commercial") or {}).get("splits") or {}).get(shipment.get("cargo_source_awb"))
+    if commercial:
+        payload.pop("recovery_prepaid_lbs")
+        payload["commercial_root_id"] = commercial["root_id"]
     doc = payload.setdefault("awb_doc", {})
     doc["track"] = [e for e in doc.get("track") or [] if e.get("code") in ("BKD", "RCS")]
     doc["freight"], doc["others"], doc["total"] = 0, [], 0
-    doc["terms"] = "PREPAID ON ORIGINAL CHARTER"
+    doc["terms"] = "ORIGINAL SHIPMENT TERMS" if commercial else "PREPAID ON ORIGINAL CHARTER"
     con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination,
         current_station, status, shipper, consignee, commodity, pieces, gross_weight_lbs,
         chargeable_weight_kg, priority, handling, security_status, data, created_at, updated_at)
@@ -612,8 +618,12 @@ def _save_recovery(con, booking, key, pirep_id, pilot_id, shipment, units, sourc
         to_station, pilot_id, flight_number, pirep_id, status, details)
         VALUES (?,?,'SPLIT_LOAD_WAITING',?,NULL,?,?,?,?,'AT_STATION',?)""",
         (sid, f"recovery:{key}:{source_ref}", now, origin, pilot_id, booking["flight_number"], pirep_id,
-         json.dumps({"source_awbs": source_awbs, "prepaid": True, "source_ref": source_ref,
+         json.dumps({"source_awbs": source_awbs, "prepaid": not bool(commercial), "source_ref": source_ref,
                      "pieces": payload["pieces"], "weight_lbs": payload["weight_lbs"]})))
+    if commercial:
+        import cargo_revenue
+
+        cargo_revenue.remember(con, {**commercial, "shipment_id": sid})
     return new_awb
 
 
