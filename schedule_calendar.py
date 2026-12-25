@@ -161,28 +161,12 @@ def record(data, label):
     return data
 
 
-def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
-    """Normalize an editable document. Membership is checked again on publication."""
-    data = record(data, "schedule")
-    start = local_date(data.get("start"), "First service date")
-    mode = data.get("validity") or ("once" if data.get("start") == data.get("end") else "seasonal")
-    if mode not in ("indefinite", "seasonal", "once"):
-        raise ValueError("Choose Indefinite, Seasonal or One-time validity.")
-    end = (None if mode == "indefinite" else start if mode == "once" else
-           local_date(data.get("end"), "Last service date"))
-    if end and not 0 <= (end - start).days < MAX_SEASON:
-        raise ValueError(f"Choose a date range of at most {MAX_SEASON} inclusive days.")
-    basis = data.get("basis")
-    if basis not in ("local", "utc"):
-        raise ValueError("Choose airport-local or UTC departure entry.")
-    numbers = {}
-    for weekday, number in record(data.get("numbers"), "weekday numbers").items():
-        weekday = bounded(weekday, 0, 6, "Weekday")
-        numbers[str(weekday)] = bounded(number, 1, 999999, f"{WEEKDAYS[weekday]} flight number")
-    if not numbers and not incomplete:
-        raise ValueError("Enter a flight number for at least one operating day.")
-    if mode == "once" and numbers and set(numbers) != {str(start.weekday())}:
-        raise ValueError("Enter one flight number for the one-time service date.")
+def model(terms):
+    # Immutable releases created before SOC-03 all describe dated services.
+    return terms.get("scheduling_model", "advanced")
+
+
+def definition_legs(data, airports, routes, fleet, divisions, *, incomplete):
     legs = []
     for ordinal, leg in enumerate(entries(data.get("legs"), 1, MAX_LEGS, "Sectors"), 1):
         leg = record(leg, f"sector {ordinal}")
@@ -212,6 +196,75 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
                          block=bounded(leg.get("block"), 1, 1440, "Block minutes"),
                          turn=bounded(leg.get("turn", 0), 0, 1440, "Minimum ground minutes"),
                          types=sorted(types), divisions=sorted(groups)))
+    return legs
+
+
+def basic_definition(data, airports, routes, fleet, divisions, *, incomplete):
+    start = local_date(data["start"], "First service date") if data.get("start") else None
+    end = local_date(data["end"], "Last service date") if data.get("end") else None
+    if start and end and end < start:
+        raise ValueError("Last service date precedes the first service date.")
+    if data.get("contract_id"):
+        raise ValueError("ACMI contract operations use the existing controlled preparation workflow.")
+    if data.get("exceptions"):
+        raise ValueError("Basic services cannot have departure exceptions.")
+    leg = record(entries(data.get("legs"), 1, 1, "Basic sectors")[0], "sector")
+    if leg.get("departure") or any(leg.get(key) not in (0, "0", "", None) for key in ("offset", "turn")):
+        raise ValueError("Basic services cannot have timetable times, offsets or turnaround.")
+    numbers = record(data.get("numbers", {}), "flight number")
+    if set(numbers) - {"basic"}:
+        raise ValueError("Enter one Basic flight number.")
+    number = numbers.get("basic")
+    if not number and not incomplete:
+        raise ValueError("Enter the Basic flight number.")
+    common = dict(scheduling_model="basic", start=start.isoformat() if start else "",
+                  end=end.isoformat() if end else None, suspensions=[], exceptions=[],
+                  name=text(data.get("name"), 90, "Service name", required=True),
+                  namespace=namespace(data.get("namespace")),
+                  customer=text(data.get("customer", ""), 45, "Customer"),
+                  numbers={"basic": bounded(number, 1, 999999, "Flight number")} if number else {},
+                  category=text(data.get("category", "Mainline"), 48, "Service category", required=True),
+                  group=text(data.get("group", ""), 60, "Schedule group"),
+                  notes=text(data.get("notes", ""), 500, "Staff notes"),
+                  legs=definition_legs(data, airports, routes, fleet, divisions, incomplete=True))
+    if data.get("customer_ref"):
+        common["customer_ref"] = text(data["customer_ref"], 160, "Customer reference", True)
+    for period in entries(data.get("suspensions", []), 0, 25, "Suspensions"):
+        datespan = record(period, "suspension")
+        left, right = (local_date(datespan.get(key), "Suspension date") for key in ("start", "end"))
+        if left > right or start and left < start or end and right > end:
+            raise ValueError("Suspension dates must fall within the service validity.")
+        common["suspensions"].append(dict(start=left.isoformat(), end=right.isoformat()))
+    return common
+
+
+def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
+    """Normalize an editable document. Membership is checked again on publication."""
+    data = record(data, "schedule")
+    if model(data) == "basic":
+        return basic_definition(data, airports, routes, fleet, divisions, incomplete=incomplete)
+    if model(data) != "advanced":
+        raise ValueError("Choose Basic or Advanced scheduling.")
+    start = local_date(data.get("start"), "First service date")
+    mode = data.get("validity") or ("once" if data.get("start") == data.get("end") else "seasonal")
+    if mode not in ("indefinite", "seasonal", "once"):
+        raise ValueError("Choose Indefinite, Seasonal or One-time validity.")
+    end = (None if mode == "indefinite" else start if mode == "once" else
+           local_date(data.get("end"), "Last service date"))
+    if end and not 0 <= (end - start).days < MAX_SEASON:
+        raise ValueError(f"Choose a date range of at most {MAX_SEASON} inclusive days.")
+    basis = data.get("basis")
+    if basis not in ("local", "utc"):
+        raise ValueError("Choose airport-local or UTC departure entry.")
+    numbers = {}
+    for weekday, number in record(data.get("numbers"), "weekday numbers").items():
+        weekday = bounded(weekday, 0, 6, "Weekday")
+        numbers[str(weekday)] = bounded(number, 1, 999999, f"{WEEKDAYS[weekday]} flight number")
+    if not numbers and not incomplete:
+        raise ValueError("Enter a flight number for at least one operating day.")
+    if mode == "once" and numbers and set(numbers) != {str(start.weekday())}:
+        raise ValueError("Enter one flight number for the one-time service date.")
+    legs = definition_legs(data, airports, routes, fleet, divisions, incomplete=incomplete)
 
     exceptions = {}
     for item in entries(data.get("exceptions", []), 0, MAX_SEASON, "Date exceptions"):
@@ -261,7 +314,7 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
                 exceptions=list(exceptions.values()), suspensions=suspensions, **commercial)
 
 
-def suitable_types(terms, airports, fleet, distance):
+def suitable_types(terms, airports, fleet, distance, routes=None):
     warnings = []
     eligible = []
     for ordinal, leg in enumerate(terms["legs"], 1):
@@ -271,9 +324,12 @@ def suitable_types(terms, airports, fleet, distance):
         requested = [code for code, cfg in fleet.items() if
                      (not leg["types"] or code in leg["types"]) and
                      (not leg["divisions"] or cfg.get("division") in leg["divisions"])]
+        legacy = (routes or {}).get(leg["route"], {}) if model(terms) == "basic" else {}
+        gravel_types = set(legacy["aircraft"]) if legacy.get("gravel_kit") else set()
         fits = [code for code in requested if
                 not fleet[code].get("retired") and fleet[code].get("range_nm", 0) >= nm and
-                all(not runway or runway >= fleet[code].get("min_rwy_ft", 0) for runway in runways)]
+                (code in gravel_types or not gravel_types and
+                 all(not runway or runway >= fleet[code].get("min_rwy_ft", 0) for runway in runways))]
         if not fits:
             raise ValueError(f"Sector {ordinal} has no eligible active type for the route, range and runway.")
         fits.sort()
@@ -294,7 +350,7 @@ def check_projection_size(definitions, first):
     count = sum(
         len(terms["legs"]) * sum(str(day.weekday()) in terms["numbers"]
                                  for day in dates(max(first, local_date(terms["start"])), last_date(terms, first)))
-        for terms in definitions
+        for terms in definitions if model(terms) == "advanced"
     )
     if count > MAX_PROJECTION:
         raise ValueError(f"Preview at most {MAX_PROJECTION:,} dated sectors at once.")
@@ -302,6 +358,8 @@ def check_projection_size(definitions, first):
 
 def calendar(terms, zones, eligible, *, first=None, last=None):
     """Expand one season with frozen clock mappings. Errors retain date and sector."""
+    if model(terms) == "basic":
+        return [], []
     exceptions = {row["date"]: row for row in terms["exceptions"]}
     errors, sectors = [], []
     first = max(first or date.min, local_date(terms["start"]))

@@ -204,7 +204,7 @@ def protected_day(con, service, day):
 
 
 def remember(con, pid, booking):
-    sector = booking["mission"].get("soc")
+    sector = booking["mission"].get("soc") or booking["mission"].get("soc_basic")
     if sector:
         con.execute("""UPDATE manual_pirep_booking_snapshots SET soc=?
                        WHERE pilot_id=? AND booking_key=?""",
@@ -266,8 +266,17 @@ def movement_evidence(record):
                  and 0 < clock[key] < 10**10), None)
 
 
+def current_advanced_clause():
+    """A retained dated row can outlive the revision which offered it."""
+    return """EXISTS (SELECT 1 FROM soc_revision current
+        WHERE current.service=s.service AND current.state='published'
+        AND COALESCE(json_extract(current.terms,'$.scheduling_model'),'advanced')='advanced'
+        AND current.rev=(SELECT MAX(p.rev) FROM soc_revision p
+                         WHERE p.service=s.service AND p.effective<=s.service_day))"""
+
+
 def available_clause():
-    return f"""s.state='planned'
+    return f"""s.state='planned' AND {current_advanced_clause()}
         AND NOT EXISTS (SELECT 1 FROM {LEDGER} c WHERE c.id=s.id)
         AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE source_id=s.id AND {SOC_HELD})
         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE {BOOKED_SECTOR}=s.id)
@@ -315,6 +324,11 @@ def discovery_dates(args, now):
             raise ValueError("Choose an ordered UTC date range within the published timetable horizon.")
         return start, end
     return None
+
+
+def discovery_destinations(args):
+    value = cal.text(args.get("destinations", ""), 1000, "Destinations")
+    return [cal.text(code, 4, "Destination").upper() for code in value.split(",")] if value else []
 
 
 def browse(con, args, now, types, *, at_departure=False, ready_origin=None, fleet=None, qualified=(),
@@ -390,10 +404,9 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None, flee
             OR {legacy_route} IN (SELECT value FROM json_each(?))
             OR ({legacy_route}='' AND instr('general cargo',?)) OR instr('scheduled',?))""")
         values.extend((q,q,q,q,airports,airports,json.dumps(sorted(search_routes)),q,q))
-    if destinations := args.get("destinations"):
-        codes = [cal.text(code,4,"Destination").upper() for code in cal.text(destinations,1000,"Destinations").split(",")]
+    if destinations := discovery_destinations(args):
         filters.append("s.destination IN (SELECT value FROM json_each(?))")
-        values.append(json.dumps(codes))
+        values.append(json.dumps(destinations))
     matching_types = "t.value IN (SELECT value FROM json_each(?))"
     values.append(json.dumps(sorted(types)))
     active_division = """(COALESCE(json_array_length(r.terms,'$.legs[' || (s.leg-1) || '].divisions'),0)=0 OR
@@ -467,6 +480,14 @@ def flight_order(value):
     return re.sub(r"[0-9]+", lambda match: match[0].zfill(12), value.upper())
 
 
+def automatic_dispatch_candidate(con, identity, now, config):
+    """Return a current, ordinary Advanced departure for a future dispatch policy."""
+    if mode(con)["mode"] != "soc" or not isinstance(identity, str):
+        return None
+    row = find(con, identity, now, config)
+    return row if row and not row["contract_id"] else None
+
+
 def snapshot(row, leg, baseline):
     result = {key: row[key] for key in ("id", "service", "rev", "leg", "leg_count", "service_day", "dep", "arr",
                                        "dep_local", "arr_local", "customer", "customer_ref", "contract_id")}
@@ -477,11 +498,11 @@ def snapshot(row, leg, baseline):
 
 
 def require_mode(con, mission, route):
-    sector = mission.get("soc")
+    sector = mission.get("soc") or mission.get("soc_basic")
     active = mode(con)["mode"]
     if sector:
         if active != "soc":
-            raise ValueError("Dated scheduled booking is unavailable in legacy mode.")
+            raise ValueError("SOC scheduled booking is unavailable in legacy mode.")
         return
     if ordinary_route(route) and not any(mission.get(k) for k in ("tour", "rotation", "charter", "trip", "urgent", "job", "live")):
         if active != "legacy":

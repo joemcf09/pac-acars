@@ -180,8 +180,8 @@ def clock_details(zones, body):
 
 def draft_check(con, terms, service, context, aircraft, now, *, brief=False):
     zones, blocks = store.zone_map(con), store.policies(con, contract=terms.get("contract_id"))
-    eligible, warnings = cal.suitable_types(terms, context["airports"], aircraft, context["distance"])
-    first = max(cal.local_date(terms["start"]), store.today(now))
+    eligible, warnings = cal.suitable_types(terms, context["airports"], aircraft, context["distance"], context["routes"])
+    first = max(cal.local_date(terms["start"]), store.today(now)) if terms["start"] else store.today(now)
     last = first + timedelta(days=7) if brief else None
     rows, errors = cal.calendar(terms, zones, eligible, first=first, last=last)
     if not brief:

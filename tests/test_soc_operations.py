@@ -54,11 +54,17 @@ def publish(staff, day, *, aircraft="B733F", numbers=None):
     return draft["id"], headers
 
 
-def switch(staff, mode, status=200):
+def switch(staff, mode, status=200, *, source=None):
+    if source is not None:
+        import app
+        # These scenarios test dated operations with a small source catalogue
+        # whose actual migration and coverage are tested separately.
+        with patch.object(app, "ROUTES", {key: app.ROUTES[key] for key in source}):
+            return switch(staff, mode, status)
     endpoint = "/api/staff/scheduled-mode"
     response = json_ok(staff.get(endpoint))
     headers = {"X-Schedule-Mode-Confirmation":response["confirmation"] or ""}
-    return json_ok(staff.post(endpoint,json=dict(mode=mode,confirmed=True,expected=response["mode"],
+    return json_ok(staff.post(endpoint,json=dict(mode=mode,confirmed=True,reason="Isolated acceptance",expected=response["mode"],
                                                  expected_at=response["changed_at"]),headers=headers),status)
 
 
@@ -81,8 +87,18 @@ def exercise(app, data, clock):
     departure = datetime.combine(day, datetime.min.time(), timezone.utc).timestamp()+12*3600
     clock.time.return_value = departure-20*3600
     assert json_ok(first.get("/api/bootstrap"))["scheduled_mode"] == "legacy"
+    with closing(app.db()) as con:
+        previous_sectors = [tuple(r) for r in con.execute("SELECT * FROM soc_sector WHERE service=? ORDER BY id", (service,))]
+    migration_endpoint = URL + "/legacy-migration"
+    migration = json_ok(staff.post(migration_endpoint, headers=headers, json={"action": "preview"}))
+    (linked,) = [row for row in migration["rows"] if row["route"] == "PAC1022"]
+    assert linked["status"] == "linked_advanced" and linked["covered"] and linked["services"] == [service]
+    json_ok(staff.post(migration_endpoint, headers=headers, json={"action": "apply", "token": migration["token"]}))
+    with closing(app.db()) as con:
+        assert not con.execute("SELECT 1 FROM soc_legacy_migration WHERE source='PAC1022'").fetchone()
+        assert [tuple(r) for r in con.execute("SELECT * FROM soc_sector WHERE service=? ORDER BY id", (service,))] == previous_sectors
     legacy = json_ok(staff.post("/api/booking",json=dict(mission_id="PAC1022",aircraft="B733F",airframe=frames[0])))
-    assert switch(staff,"soc")["mode"] == "soc"
+    assert switch(staff,"soc", source=("PAC1022",))["mode"] == "soc"
     assert json_ok(staff.get("/api/dispatch"))["flight"] == legacy["flight_number"]
     assert not json_ok(first.get(f"/api/scheduled-network?date={day.isoformat()}&origin=KCVG"))["flights"]
     json_ok(staff.delete("/api/booking",json=dict(requested_at=legacy["requested_at"])))
@@ -152,7 +168,7 @@ def exercise(app, data, clock):
     assert json_ok(winner.get("/api/acars/app/checkpoint"))["record"]["phase"] == "CRUISE"
 
     assert app.schedules.maintain_timetable(app.db,clock.time)
-    switch(staff,"soc")
+    switch(staff,"soc", source=("PAC1022",))
     from flightgen import fly
     from tracker import FlightRecorder
     pilot = "PAC0002" if winner is first else "PAC0003"
@@ -161,12 +177,21 @@ def exercise(app, data, clock):
     for sample in fly("KCVG",runways["KCVG"][0][0],"KCLT",runways["KCLT"][0][0],t0=sector["dep"]-10*3600):
         recorder.update(sample)
     app.SESSIONS[pilot]["recorder"] = FlightRecorder.from_export(booking,recorder.export())
+    campaigns = "/api/staff/cargo-campaigns"
+    campaign = json_ok(staff.post(campaigns, json=dict(
+        title="Human through lift", start_date=day.isoformat(), end_date=(day + timedelta(days=2)).isoformat(),
+        target_lbs=1, destinations=["KCLT"],
+        rules=dict(origins=["KCVG"], aircraft=["B733F"], operations=["Scheduled"], min_cargo_lbs=1))),201)["id"]
+    json_ok(staff.post(f"{campaigns}/{campaign}", json={"action":"publish"}))
     report = json_ok(winner.post("/api/pirep",json={}))
     assert report["soc"]["id"] == key and report["flight_number"] == "SOC1702"
     assert winner.post("/api/pirep",json={}).status_code >= 400
     if report["review_status"] == "Pending":
         assert json_ok(winner.get(f"{network}/continuation/{report['id']}"))["flight"] is None
         json_ok(staff.post(f"/api/staff/reviews/{report['id']}",json=dict(action="accept",note="Verified synthetic flight")))
+    stats = json_ok(staff.get(f"{campaigns}/{campaign}/analytics"))
+    assert stats["summary"]["flights"] == 1 and stats["summary"]["cargo_lbs"] == report["payload_lbs"] > 0
+    assert [row["id"] for row in stats["contributors"]] == [pilot]
     onward = json_ok(winner.get(f"{network}/continuation/{report['id']}"))["flight"]
     assert onward and onward["soc"]["id"] == f"{service}:{date}:2"
     assert json_ok(loser.get(f"{network}/continuation/{report['id']}"))["flight"] is None

@@ -13,7 +13,8 @@ async function staffSchedules(host = $("#staffBody")) {
   const route = row => row.origin + " → " + row.destination;
   const cancellationReason = reason => ({NO_PILOT_ASSIGNED:"No pilot assigned",BOOKING_EXPIRED:"Booking expired"})[reason] || reason;
   const validity = terms => terms.validity || (!terms.end ? "indefinite" : terms.start === terms.end ? "once" : "seasonal");
-  const dateLabel = terms => validity(terms) === "once" ? aviation.date(terms.start)
+  const dateLabel = terms => !terms.start ? (terms.end ? "Through " + aviation.date(terms.end) : "Indefinite")
+    : validity(terms) === "once" ? aviation.date(terms.start)
     : aviation.date(terms.start) + (terms.end ? " – " + aviation.date(terms.end) : " onward");
   const weekdayOf = day => (new Date(day + "T00:00:00Z").getUTCDay() + 6) % 7;
   let workspace = {};
@@ -34,7 +35,8 @@ async function staffSchedules(host = $("#staffBody")) {
     const minutes = parts ? Number(parts[1]) * 60 + Number(parts[2]) : 0;
     return minutes >= 1 && minutes <= 1440 ? minutes : "";
   };
-  const statusName = row => row.state === "draft" && row.terms.legs.some(leg => !leg.departure) ? "Timing needed"
+  const basic = terms => terms.scheduling_model === "basic";
+  const statusName = row => row.state === "draft" && !basic(row.terms) && row.terms.legs.some(leg => !leg.departure) ? "Timing needed"
     : row.state === "draft" && !Object.keys(row.terms.numbers).length ? "Number needed"
       : row.state === "draft" ? "Ready for review" : row.state;
   const queries = (path, filters) => root + path + "?" + new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
@@ -148,15 +150,24 @@ async function staffSchedules(host = $("#staffBody")) {
     const pageRows = applicable(data.services);
     panel.innerHTML = `<div class="row soc-toolbar">
       ${can("create") ? btn("new", "New schedule", "primary") + btn("pair", "New outbound and return") + btn("convert", "From existing routes") : ""}
+      ${can("create") && can("import") ? btn("legacy-basic", "Legacy migration") : ""}
       </div>
       <form class="soc-search" data-soc-search>
         <div class="soc-fields soc-quick">
           ${field("Search", "q", "search", q.q, 'placeholder="Service, flight, route or airport"')}
+          ${select("Scheduling model", "scheduling_model", [["", "All services"], ["basic", "Basic"], ["advanced", "Advanced"]], q.scheduling_model)}
           ${select("Status", "state", [["", "All statuses"], ["published", "Published"], ["retired", "Retired"], ...(can("view") ? [["draft", "Draft"]] : [])], q.state)}
           <button type="submit" class="btn ghost">Apply filters</button>
         </div>
         <details ${q.airport || q.weekday || q.date || q.route || q.type || q.division || q.expiry ? "open" : ""}><summary>More filters</summary>
         <div class="soc-fields">
+          ${field("Flight number", "flight", "search", q.flight)}
+          ${field("From ICAO", "origin", "search", q.origin)}
+          ${field("To ICAO", "destination", "search", q.destination)}
+          ${field("Service category", "category", "search", q.category)}
+          ${field("Schedule group", "group", "search", q.group)}
+          ${can("view") ? field("Customer reference", "customer_ref", "search", q.customer_ref) : ""}
+          ${hasRoleGrant("company.acmi.view") ? field("Contract reference", "contract_id", "search", q.contract_id) : ""}
           ${field("Airport ICAO", "airport", "search", q.airport, 'maxlength="4"')}
           ${field("Existing route ID", "route", "search", q.route)}
           ${field("Service date", "date", "date", q.date)}
@@ -181,7 +192,7 @@ async function staffSchedules(host = $("#staffBody")) {
         "Sectors", header("number", "Flight numbers"), header("start", "Season"), header("status", "Status"), "Actions"
       ], data.services.map((row, index) => [
         `${selectable && row.version !== null ? `<input type="checkbox" data-select-service="${row.id}" aria-label="Select ${esc(row.terms.name)}" ${selected.has(row.id) ? "checked" : ""}>` : ""}
-          <strong>${esc(row.terms.name)}</strong>`,
+          <strong>${esc(row.terms.name)}</strong><small>${basic(row.terms) ? "BASIC" : "ADVANCED"}</small>`,
         `${esc(row.terms.legs.map(route).join(" · "))}${row.terms.legs.length > 1 ? `<small>${row.terms.legs.length} sectors</small>` : ""}`,
         esc(flightDays(row.terms)),
         esc(dateLabel(row.terms)),
@@ -252,6 +263,7 @@ async function staffSchedules(host = $("#staffBody")) {
       if (current()) (action === "edit" ? editor : inspect)(item);
     }));
     clickAction(panel, "new", () => editor(null));
+    clickAction(panel, "legacy-basic", legacyMigration);
     clickAction(panel, "pair", pairEditor);
     clickAction(panel, "convert", convertEditor);
     clickAction(panel, "clear-selection", () => { selected.clear(); refreshSelection(); });
@@ -269,6 +281,7 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   function flightDays(terms) {
+    if (basic(terms)) return terms.numbers.basic ? terms.namespace + terms.numbers.basic : "Unnumbered";
     const groups = new Map();
     for (const [day, value] of Object.entries(terms.numbers)) {
       if (!groups.has(value)) groups.set(value, []);
@@ -690,7 +703,7 @@ async function staffSchedules(host = $("#staffBody")) {
     };
   }
 
-  function commercialFields(terms = {}) {
+  function commercialFields(terms = {}, contracts = true) {
     return `<details class="soc-advanced" ${terms.customer || terms.contract_id ? "open" : ""}>
       <summary>Commercial association</summary><div class="soc-fields">
         ${field("Find registered customer", "customerSearch", "search", "", 'placeholder="Name or customer code"')}
@@ -698,8 +711,10 @@ async function staffSchedules(host = $("#staffBody")) {
           ...(terms.customer_ref ? [[terms.customer_ref, terms.customer || terms.customer_ref]] : [])],
           terms.customer_ref || "")}
         ${field("Ordinary planning label", "customer_label", "text", terms.customer, 'maxlength="45"')}
-        ${field("Contract ID (optional)", "contract_id", "text", terms.contract_id, 'maxlength="100"')}
-        <small class="muted">An ordinary planning label is free text. Select a registered customer before linking one of its contracts.</small>
+        ${contracts ? field("Contract ID (optional)", "contract_id", "text", terms.contract_id, 'maxlength="100"') :
+          '<input type="hidden" name="contract_id">'}
+        <small class="muted">${contracts ? "Select a registered customer before linking one of its contracts." :
+          "The customer label is for planning. Contract flying uses ACMI preparation."}</small>
       </div></details>`;
   }
 
@@ -810,8 +825,165 @@ async function staffSchedules(host = $("#staffBody")) {
             customer: "", numbers: {}, _days:[0,1,2,3,4,5,6], legs: [blankLeg()], exceptions: [], suspensions: []};
   }
 
-  function editor(item) {
-    const doc = structuredClone(item?.draft || item?.revisions[0]?.terms || blankService());
+  async function legacyMigration() {
+    const dlg = dialog("Legacy route migration");
+    const body = dlg.querySelector(".soc-dialog-body");
+    const render = async () => {
+      const report = await write("/legacy-migration", {action:"preview"});
+      if (!dlg.isConnected) return;
+      const labels = {new:"Ready to prepare", migrated:"Previously migrated", modified:"Source changed",
+        linked_advanced:"Linked Advanced", linked_basic:"Linked Basic", linked_draft_or_historical:"Draft or historical link",
+        ambiguous:"Ambiguous", conflict:"Number conflict", invalid:"Invalid reference", out_of_scope:"Other operating category"};
+      body.innerHTML = `<p>${report.total} source records · ${report.uncovered} routes still require active SOC coverage.</p>
+        ${table(["Status","Routes"],Object.entries(report.counts).map(([key,n])=>[esc(labels[key]),n]))}
+        <div class="row">${btn("report","Export migration report")}
+        ${report.counts.new ? btn("prepare","Prepare Basic drafts","primary") : ""}</div>
+        <div data-migration-results role="status"></div>
+        ${can("publish") ? `<details><summary>Confirm a published mapping</summary><form data-legacy-confirm class="soc-fields">
+          ${field("Legacy route","route","text","","required maxlength=24")}
+          ${field("SOC service ID","service","text","","required maxlength=32")}
+          ${field("Reason","reason","text","","required maxlength=300")}
+          <button class="btn ghost">Confirm mapping</button></form></details>` : ""}
+        <details><summary>Routes requiring review</summary>${table(["Route","Status","Detail"],
+          report.rows.filter(r=>!r.covered && !["new","out_of_scope"].includes(r.status))
+            .map(r=>[esc(r.route),esc(labels[r.status]),esc(r.detail || (r.services || []).join(", "))]))}</details>`;
+      const confirmation = body.querySelector("[data-legacy-confirm]");
+      if (confirmation) submit(confirmation, async fields => {
+        await write("/legacy-migration",{action:"confirm_mapping",token:report.token,...fields});
+        await render();
+        if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent = "Mapping confirmed.";
+      });
+      clickAction(body,"report",() => {
+        const url = URL.createObjectURL(new Blob([JSON.stringify(report.rows,null,2)],{type:"application/json"}));
+        const link = document.createElement("a");
+        link.href=url; link.download="pac-legacy-migration-report.json"; link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      });
+      clickAction(body,"prepare",async () => {
+        const result = await write("/legacy-migration", {action:"apply",token:report.token});
+        await render();
+        if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent =
+          `${result.count} Basic drafts prepared. Review and publish them from the service catalogue.`;
+        await view("schedules");
+      });
+    };
+    await render();
+  }
+
+  function basicEditor(item, source) {
+    const doc = structuredClone(source || blankService()), leg = doc.legs[0];
+    const dlg = dialog(item ? "Basic service editor" : "New Basic service");
+    const body = dlg.querySelector(".soc-dialog-body"), frozen = !!item?.revisions.length;
+    const conversion = Boolean(frozen && !basic(item.revisions[0].terms));
+    const periods = basic(doc) ? [...doc.suspensions] : [];
+    body.innerHTML = `<form class="soc-service-editor">
+      <div class="soc-fields">
+      ${select("Scheduling model", "editor_model", [["basic","Basic"],["advanced","Advanced"]], "basic")}
+      ${field("Service name","name","text",doc.name,'required maxlength="90"')}
+      ${field("Operating namespace","namespace","text",doc.namespace,'required maxlength="8"')}
+      ${field("Flight number","flight_number","number",doc.numbers.basic || "",'min="1" max="999999"')}
+      ${airportControl("Departure airport","origin",leg.origin,frozen)}
+      ${airportControl("Arrival airport","destination",leg.destination,frozen)}
+      ${field("Estimated block","block","text",leg.block ? length(leg.block) : "",'required placeholder="HH:MM"')}
+      ${field("Service category","category","text",doc.category || "Mainline",'required maxlength="48"')}
+      ${field("Effective from","start","date",basic(doc) ? doc.start : "")}
+      ${field("Effective until","end","date",basic(doc) ? doc.end : "")}
+      ${field("Schedule group","group","text",doc.group,'maxlength="60"')}
+      ${field("Staff notes","notes","text",doc.notes,'maxlength="500"')}
+      </div><details ${leg.route ? "open" : ""}><summary>Legacy association</summary>
+        ${field("Legacy route ID","legacy_route","text",leg.route,'maxlength="24"')}</details>
+      <fieldset data-basic-aircraft><legend>Eligible aircraft</legend>${aircraftChoices(leg)}</fieldset>
+      ${conversion ? "<p>Publishing this revision converts the service. Review dated departures and retained commitments before confirming.</p>" : ""}
+      ${commercialFields(doc, false)}
+      <details><summary>Temporary suspension</summary><div data-basic-periods></div>${btn("add-period","Add suspension")}</details>
+      <div class="row">${btn("estimate","Estimate block")}${btn("suggest","Generate flight number")}
+      ${btn("validate-editor","Validate draft")}<button class="btn primary">Save draft</button>
+      ${can("create") ? btn("reverse-basic","Generate return service") : ""}
+      ${can("publish") ? btn("preview-editor","Preview publication") : ""}</div>
+      <p role="status" data-basic-feedback></p></form><div data-soc-inline-publish></div>`;
+    const form = body.querySelector("form"), feedback = body.querySelector("[data-basic-feedback]");
+    const modelChoice = form.elements.editor_model;
+    const advanced = modelChoice.querySelector('[value="advanced"]');
+    advanced.disabled = !workspace.allow_new_advanced && (!item?.revisions[0] || basic(item.revisions[0].terms));
+    modelChoice.onchange = () => { dlg.close(); editor(item, "advanced"); };
+    const inline = body.querySelector("[data-soc-inline-publish]");
+    form.addEventListener("input",()=>inline.replaceChildren());
+    for (const key of ["origin","destination"]) wireAirport(form.elements[key],()=>{});
+    wireAircraft(form.querySelector("[data-basic-aircraft]"));
+    wireCustomer(form);
+    const periodBox = form.querySelector("[data-basic-periods]");
+    function renderPeriods() {
+      periodBox.innerHTML = periods.map((period,index)=>`<div class="soc-fields" data-period="${index}">
+        ${field("Suspension from","suspend_from","date",period.start,"required")}
+        ${field("Suspension through","suspend_through","date",period.end,"required")}
+        ${btn("remove-period","Remove suspension")}</div>`).join("");
+      for (const row of periodBox.querySelectorAll("[data-period]")) {
+        const index = Number(row.dataset.period);
+        row.oninput = () => { periods[index] = {start:row.querySelector('[name="suspend_from"]').value,
+                                               end:row.querySelector('[name="suspend_through"]').value}; };
+        clickAction(row,"remove-period",()=>{periods.splice(index,1);renderPeriods();inline.replaceChildren();});
+      }
+    }
+    clickAction(form,"add-period",()=>{periods.push({start:"",end:""});renderPeriods();inline.replaceChildren();});
+    renderPeriods();
+    function terms() {
+      const {name,namespace,flight_number,origin,destination,category,start,end,group,notes,block,legacy_route} = rowData(form);
+      const minutes = blockMinutes(block);
+      if (!minutes) throw new Error("Enter estimated block in HH:MM.");
+      return {scheduling_model:"basic",name,namespace,start,end,category,group,notes,
+        ...commercialTerms(rowData(form)), contract_id:doc.contract_id || "",
+        numbers:flight_number ? {basic:flight_number} : {}, exceptions:[], suspensions:periods,
+        legs:[{origin,destination,route:legacy_route,
+          block:minutes,types:checked(form,"types"),divisions:checked(form,"divisions")}]};
+    }
+    async function save() {
+      const doc = terms();
+      const result = await write(item ? "/edits" : "/drafts", item ? {terms:doc,selection:commandRows([item])} : {terms:doc});
+      item = await api(root + "/service/" + (result.id || item.id));
+      feedback.textContent = "Draft saved.";
+      await view("schedules");
+      return doc;
+    }
+    submit(form,save);
+    clickAction(form,"reverse-basic",async()=>{
+      await save();
+      const saved = await write("/copy",{mode:"reverse",selection:commandRows([item])});
+      if (dlg.isConnected) {
+        dlg.close();
+        editor(await api(root + "/service/" + saved.id));
+      }
+    });
+    clickAction(form,"estimate", async () => {
+      const f = form.elements;
+      const result = await api(queries("/catalogue",{kind:"estimate",origin:f.origin.value,destination:f.destination.value,
+        types:checked(form,"types")[0] || "",divisions:checked(form,"divisions")[0] || ""}));
+      if (!result.estimate) throw new Error("Choose eligible aircraft and both airports.");
+      f.block.value = length(result.estimate.minutes);
+    });
+    clickAction(form,"suggest",async()=>{
+      const result = await write("/editor-number",{terms:terms(),service:item?.id || ""});
+      form.elements.flight_number.value = result.number;
+    });
+    clickAction(form,"validate-editor",async()=>{
+      const result = await write("/editor-check",{terms:terms(),service:item?.id || ""});
+      feedback.textContent = [...result.errors.map(r=>r.message),...result.warnings].join(" · ") || "Draft validated.";
+    });
+    clickAction(form,"preview-editor",async()=>{
+      const doc = await save();
+      if (dlg.isConnected) publication(commandRows([item]),"publish",doc.start || date,inline);
+    });
+  }
+
+  function editor(item, override) {
+    const source = item?.draft || item?.revisions[0]?.terms;
+    const model = override || source?.scheduling_model || (source ? "advanced" : workspace.default_scheduling_model);
+    if (model === "basic") return basicEditor(item, source);
+    const doc = structuredClone(source && !basic(source) ? source : blankService());
+    if (source && basic(source)) {
+      Object.assign(doc, {name:source.name, namespace:source.namespace, customer:source.customer,
+                          customer_ref:source.customer_ref, start:source.start || date, _days:[],
+                          legs:source.legs.map(leg => ({...blankLeg(), ...leg}))});
+    }
     const frozen = !!item?.revisions.length;
     const dlg = dialog(item ? "Schedule editor" : "New schedule");
     const body = dlg.querySelector(".soc-dialog-body");
@@ -875,6 +1047,8 @@ async function staffSchedules(host = $("#staffBody")) {
           <span class="muted" data-soc-save-state>${item?.draft ? "Draft saved" : "Unsaved changes"}</span>
         </div>
         <div class="soc-fields">
+          ${!source?.contract_id && (!source || source.legs.length === 1) ?
+            select("Scheduling model", "editor_model", [["basic","Basic"],["advanced","Advanced"]], "advanced") : ""}
           ${field("Service name", "name", "text", doc.name, 'required maxlength="90"')}
           ${field("Operating namespace", "namespace", "text", doc.namespace, 'required maxlength="8"')}
           ${validityFields(doc)}
@@ -923,6 +1097,10 @@ async function staffSchedules(host = $("#staffBody")) {
         <div data-soc-editor-check aria-live="polite"></div>
         </form><div data-soc-inline-publish></div>`;
       const form = body.querySelector("form");
+      if (form.elements.editor_model) form.elements.editor_model.onchange = () => {
+        dlg.close();
+        editor(item, "basic");
+      };
       wireValidity(form);
       wireCustomer(form);
       refreshBlocks(form);
@@ -1470,6 +1648,9 @@ async function staffSchedules(host = $("#staffBody")) {
     const changeCount=changes.add+changes.revise+changes.withdraw+changes.reinstate;
     target.innerHTML = `<p role="status">${result.total} projected sectors · ${changes.add} additions · ${changes.revise} revisions ·
       ${changes.withdraw} withdrawals · ${changes.reinstate} reinstatements · ${changes.protected} protected changes.</p>
+      ${result.basic_services?.length ? table(["Basic service","Availability","Status"],result.basic_services.map(row=>[
+        esc(row.name),esc(dateLabel(row)),esc(row.state)])) : ""}
+      ${result.retained?.length ? `<h3>Protected departures retained</h3>${sectorTable(result.retained)}` : ""}
       ${result.errors.length ? "<h3>Blocking issues</h3>" : ""}${groupIssues(result.errors, "error")}
       ${result.warnings.length ? "<h3>Advisories</h3>" : ""}${groupIssues(result.warnings, "notice")}
       ${result.sample.length ? `<h3>Changes within timetable coverage</h3>${result.sample.length<changeCount
@@ -1492,7 +1673,7 @@ async function staffSchedules(host = $("#staffBody")) {
     const dlg = inline?.closest(".soc-workpanel") || dialog({publish: "Publication preview", retire: "Withdrawal preview", restore: "Reinstatement preview"}[action]);
     const body = inline || dlg.querySelector(".soc-dialog-body");
     body.innerHTML = `<h3>Publication review</h3><form class="soc-fields">
-      ${field("Effective service date", "effective", "date", start < date ? date : start, "required")}
+      ${field("Effective service date", "effective", "date", !start || start < date ? date : start, "required")}
       ${field("Reason", "reason", "text", "", action === "publish" ? 'maxlength="300"' : 'required maxlength="300"')}
       <button class="btn ghost" type="submit">Preview changes</button></form>
       <div data-soc-preview aria-live="polite"></div>`;
@@ -1504,8 +1685,9 @@ async function staffSchedules(host = $("#staffBody")) {
       const result = await write(action === "retire" ? "/withdrawal-preview" : "/publication-preview", cmd);
       if (!dlg.isConnected || !active() || JSON.stringify(fields) !== JSON.stringify(rowData(form))) return;
       previewResult(preview,result);
+      if (result.conversions?.length) preview.insertAdjacentHTML("afterbegin", "<p>Scheduling model conversion · review protected and withdrawn operations.</p>");
       if (result.token) preview.insertAdjacentHTML("beforeend",btn("commit",
-        action === "retire" ? "Withdraw future service" : action === "restore" ? "Reinstate service" : "Publish timetable", "primary"));
+        action === "retire" ? "Withdraw future service" : action === "restore" ? "Reinstate service" : result.total ? "Publish timetable" : "Publish service", "primary"));
       if (action === "publish" && result.earliest && result.earliest !== fields.effective) {
         preview.insertAdjacentHTML("afterbegin", `<p>First eligible future service date: ${esc(result.earliest)} ${btn("use-effective","Use date")}</p>`);
         clickAction(preview,"use-effective",()=>{form.elements.effective.value=result.earliest;form.requestSubmit();});

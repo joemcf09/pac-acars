@@ -11,10 +11,11 @@ LEGACY_FIELDS = ("schema", "service_key", "name", "namespace", "customer", "basi
           "weekday_numbers", "sector", "origin", "destination", "legacy_route", "departure",
           "day_offset", "block_minutes", "min_ground", "types", "divisions", "exceptions", "suspensions")
 CONTRACT_FIELDS = (*LEGACY_FIELDS, "contract_id")
-FIELDS = (*CONTRACT_FIELDS, "validity", "customer_ref")
-_TEXT = ("service_key", "name", "customer", "contract_id", "customer_ref")
-_TERMS = ("name", "namespace", "customer", "contract_id", "basis", "start", "end", "validity", "customer_ref")
-_SERVICE = (*_TERMS, "weekday_numbers", "exceptions", "suspensions")
+ADVANCED_FIELDS = (*CONTRACT_FIELDS, "validity", "customer_ref")
+FIELDS = (*ADVANCED_FIELDS, "scheduling_model", "flight_number", "category", "group", "notes")
+_TEXT = ("service_key", "name", "customer", "contract_id", "customer_ref", "category", "group", "notes")
+_TERMS = ("name", "namespace", "customer", "contract_id", "basis", "start", "end", "validity", "customer_ref", "scheduling_model", "category", "group", "notes")
+_SERVICE = (*_TERMS, "weekday_numbers", "exceptions", "suspensions", "flight_number")
 MAX_BYTES = 256_000
 
 
@@ -58,7 +59,7 @@ def parse(source, validate):
     reader = csv.DictReader(StringIO(source.removeprefix("\ufeff"), newline=""), strict=True)
     groups, errors = {}, []
     try:
-        if tuple(reader.fieldnames or ()) not in (LEGACY_FIELDS, CONTRACT_FIELDS, FIELDS):
+        if tuple(reader.fieldnames or ()) not in (LEGACY_FIELDS, CONTRACT_FIELDS, ADVANCED_FIELDS, FIELDS):
             raise ValueError("Use the version 1 CSV template and retain its column order.")
         for index, row in enumerate(reader, 2):
             if index > cal.MAX_CSV + 1:
@@ -68,6 +69,8 @@ def parse(source, validate):
                 continue
             row.update({field: _unescape(row.get(field, "")) for field in _TEXT})
             row.setdefault("validity", "")
+            row.setdefault("scheduling_model", "advanced")
+            row.setdefault("flight_number", "")
             key = row["service_key"]
             try:
                 cal.text(key, 50, "Service key", required=True)
@@ -93,8 +96,8 @@ def parse(source, validate):
         terms["legs"] = []
         for line, _, row in ordered:
             terms["legs"].append(dict(origin=row["origin"], destination=row["destination"], route=row["legacy_route"],
-                                      departure=row["departure"], offset=row["day_offset"], block=row["block_minutes"],
-                                      turn=row["min_ground"], types=list(filter(None, row["types"].split("|"))),
+                                      departure=row["departure"], offset=row["day_offset"] or 0, block=row["block_minutes"],
+                                      turn=row["min_ground"] or 0, types=list(filter(None, row["types"].split("|"))),
                                       divisions=list(filter(None, row["divisions"].split("|")))))
         for field, read in (("weekday_numbers", _numbers), ("exceptions", lambda s: _json(s, "Exceptions")),
                             ("suspensions", lambda s: _json(s, "Suspensions"))):
@@ -105,6 +108,12 @@ def parse(source, validate):
         if not {"numbers", "exceptions", "suspensions"} <= terms.keys():
             continue
         try:
+            if terms["scheduling_model"] == "basic":
+                if terms["numbers"]:
+                    raise ValueError("Basic rows use flight_number and leave weekday_numbers blank.")
+                terms["numbers"] = {"basic": first["flight_number"]} if first["flight_number"] else {}
+            elif terms["scheduling_model"] != "advanced" or first["flight_number"]:
+                raise ValueError("Use an explicit scheduling_model and weekday_numbers for Advanced rows.")
             result.append(dict(key=key, row=index, terms=validate(
                 terms, incomplete="validity" in reader.fieldnames and bool(first["validity"]))))
         except ValueError as exc:
@@ -127,9 +136,11 @@ def write(schedules):
     writer = csv.DictWriter(output, fieldnames=FIELDS)
     writer.writeheader()
     for key, terms in schedules:
-        numbers = "|".join(f"{cal.WEEKDAYS[int(k)]}={value}" for k, value in sorted(terms["numbers"].items()))
+        numbers = ("|".join(f"{cal.WEEKDAYS[int(k)]}={value}" for k, value in sorted(terms["numbers"].items()))
+                   if cal.model(terms) == "advanced" else "")
         shared = dict(schema=1, service_key=_cell(key), weekday_numbers=numbers,
-                      **{k: _cell(terms.get(k, "")) for k in _TERMS if k != "validity"},
+                      **{k: _cell(terms.get(k, "")) for k in _TERMS if k not in ("validity", "scheduling_model")},
+                      scheduling_model=cal.model(terms), flight_number=terms["numbers"].get("basic", ""),
                       validity=cal.validity(terms),
                       exceptions=json.dumps(terms["exceptions"], ensure_ascii=False),
                       suspensions=json.dumps(terms["suspensions"], ensure_ascii=False))

@@ -167,7 +167,7 @@ assert result == (20, 0), result
     campaign_url = f"/api/staff/cargo-campaigns/{campaign}"
     json_ok(client.post(campaign_url,json={"action":"publish"}))
     with patch.object(otto.time, "time", return_value=out_at - 60):
-        switch(client, "soc")
+        switch(client, "soc", source=("PAC7008",))
         with closing(A.db()) as con:
             sector = con.execute("SELECT id FROM soc_sector WHERE service=? AND dep=?", (draft["id"], out_at)).fetchone()[0]
         advertised = json_ok(client.get(f"/api/staff/otto/schedules?flight=SOC1720&dep=PANC&arr=KCVG&type=B763F&date={future}"))
@@ -204,7 +204,7 @@ assert result == (20, 0), result
     with patch.object(otto.time, "time", return_value=next_out - 60):
         releasing_staff = A.app.test_client()
         json_ok(releasing_staff.post("/api/auth/login", json={"pilot_id":"PAC0001", "password":PASSWORD}))
-        switch(releasing_staff, "soc")
+        switch(releasing_staff, "soc", source=("PAC7008",))
         nonce = policy(releasing_staff, True, 20)
         with closing(A.db()) as con:
             next_sector = con.execute("SELECT id FROM soc_sector WHERE service=? AND dep=?",

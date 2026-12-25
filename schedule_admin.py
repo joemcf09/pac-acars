@@ -15,6 +15,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 import acmi
 import auth
 import company
+import schedule_basic
 import schedule_calendar as cal
 import schedule_csv
 import schedule_planning as planning
@@ -145,7 +146,13 @@ def register(app, db, context):
         with closing(connect()) as con, con:
             con.execute("BEGIN")
             loader = store.recurring if request.args.get("mode") == "recurring" else store.summary_query
-            return jsonify(loader(con, request.args, detailed(con), clock()))
+            filters = dict(request.args)
+            if filters.get("customer_ref") or filters.get("contract_id"):
+                require(con)
+                full, grants = permissions(con)
+                if filters.get("contract_id") and not full and ACMI_VIEW not in grants:
+                    raise cal.Denied("ACMI inspection permission is required for contract filters.")
+            return jsonify(loader(con, filters, detailed(con), clock()))
 
     @bp.get("/service/<service>")
     def service_detail(service):
@@ -164,7 +171,7 @@ def register(app, db, context):
         active = fleet()
         with closing(connect()) as con:
             require(con)
-            return jsonify(csrf=seal("csrf", None) if scope()[1] else None,
+            return jsonify(**store.model_policy(con), csrf=seal("csrf", None) if scope()[1] else None,
                            zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False), epoch=store.generation(con)[0],
                            aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
                            divisions=sorted(context["divisions"]))
@@ -192,12 +199,13 @@ def register(app, db, context):
         def move(value):
             return (cal.local_date(value) + timedelta(days=delta)).isoformat()
 
-        terms["start"] = move(terms["start"])
+        if terms["start"]:
+            terms["start"] = move(terms["start"])
         if terms["end"]:
             terms["end"] = move(terms["end"])
         terms["exceptions"] = [dict(item, date=move(item["date"])) for item in terms["exceptions"]]
         terms["suspensions"] = [dict(start=move(row["start"]), end=move(row["end"])) for row in terms["suspensions"]]
-        if delta % 7:
+        if delta % 7 and cal.model(terms) == "advanced":
             terms["numbers"] = {str((int(k) + delta) % 7): number for k, number in terms["numbers"].items()}
 
     def source_terms(con, row):
@@ -220,7 +228,10 @@ def register(app, db, context):
         with closing(connect()) as con:
             terms = source_terms(con, choosing)
             if mode == "season":
-                if body.get("start"):
+                if cal.model(terms) == "basic":
+                    first, last = [cal.local_date(body.get(k)) for k in ("start", "end")]
+                    terms.update(start=first.isoformat(), end=last.isoformat(), suspensions=[])
+                elif body.get("start"):
                     first, last = [cal.local_date(body.get(k)) for k in ("start", "end")]
                     days = (first - cal.local_date(terms["start"])).days
                     original_numbers = terms["numbers"]
@@ -239,10 +250,12 @@ def register(app, db, context):
                 reversed_legs = []
                 for timing, leg in zip(original, reversed(original)):
                     origin, destination = leg["destination"], leg["origin"]
-                    route = context["directions"].get((origin, destination), "")
+                    route = "" if cal.model(terms) == "basic" else context["directions"].get((origin, destination), "")
                     reversed_legs.append(dict(leg, origin=origin, destination=destination, route=route,
                                               departure=timing["departure"], offset=timing["offset"], turn=timing["turn"]))
                 terms.update(legs=reversed_legs, exceptions=[])
+            if mode == "reverse" and cal.model(terms) == "basic":
+                terms["numbers"] = {}
             terms["name"] = cal.text(body.get("name", f"{terms['name'][:76]} ({mode})"), 90, "Service name", True)
             terms = validate(terms, fleet(), incomplete=True)
             with con:
@@ -303,7 +316,7 @@ def register(app, db, context):
 
     def public_plan(plan):
         return {key: plan[key] for key in (
-            "effective", "covered", "counts", "sample", "total", "projected", "errors", "warnings", "earliest")}
+            "effective", "covered", "counts", "sample", "total", "projected", "errors", "warnings", "earliest", "conversions", "retained", "basic_services")}
 
     @bp.post("/validate")
     def validate_schedule():
@@ -349,7 +362,7 @@ def register(app, db, context):
             con.execute("BEGIN IMMEDIATE")
             require(con, grant)
             previous = store.replay(con, auth.current_id(), command)
-            return jsonify(previous or store.commit_publication(con, plan, auth.current_id(), clock(), reason, command))
+            return jsonify(previous or store.commit_publication(con, plan, auth.current_id(), clock(), reason, command, context))
 
     @bp.post("/publish")
     def publish_schedule():
@@ -371,10 +384,10 @@ def register(app, db, context):
     def numbers():
         body = g.schedule_body
         choosing, = selection(body, 1)
-        weekday = cal.bounded(body.get("weekday"), 0, 6, "Operating weekday")
         with closing(connect()) as con, con:
             con.execute("BEGIN")
             terms = source_terms(con, choosing)
+            weekday = 0 if cal.model(terms) == "basic" else cal.bounded(body.get("weekday"), 0, 6, "Operating weekday")
             return jsonify(store.suggest_number(con, terms, choosing["id"], weekday, body.get("parity", "any"), context))
 
     @bp.get("/catalogue")
@@ -422,12 +435,14 @@ def register(app, db, context):
     @bp.post("/editor-number")
     def editor_number():
         body = g.schedule_body
-        weekday = cal.bounded(body.get("weekday"), 0, 6, "Operating weekday")
+        document = cal.record(body.get("terms"), "schedule")
+        basic = cal.model(document) == "basic"
+        weekday = 0 if basic else cal.bounded(body.get("weekday"), 0, 6, "Operating weekday")
         days = [cal.bounded(day,0,6,"Operating weekday") for day in cal.entries(
             body.get("weekdays", [weekday]),1,7,"Operating days")]
-        terms = validate({**cal.record(body.get("terms"), "schedule"), "numbers": {str(day): 1 for day in days}}, fleet(),
+        terms = validate({**document, "numbers": {"basic": 1} if basic else {str(day): 1 for day in days}}, fleet(),
                          incomplete=True)
-        if any(not leg["departure"] for leg in terms["legs"]):
+        if not basic and any(not leg["departure"] for leg in terms["legs"]):
             raise ValueError("Set the departure time to check number conflicts.")
         with closing(connect()) as con, con:
             con.execute("BEGIN")
@@ -504,6 +519,37 @@ def register(app, db, context):
             if command:
                 store.receipt(con, actor, command, result)
             return jsonify(result), 201
+
+    @bp.post("/legacy-migration")
+    def legacy_migration():
+        body = g.schedule_body
+        action = body.get("action")
+        if action not in ("preview", "apply", "confirm_mapping"):
+            raise ValueError("Choose preview, prepare drafts or confirm a mapping.")
+        actor, now = auth.current_id(), clock()
+        aircraft = fleet()
+        with closing(connect()) as con, con:
+            con.execute("BEGIN" if action == "preview" else "BEGIN IMMEDIATE")
+            require(con, IMPORT, CREATE)
+            if action == "confirm_mapping":
+                require(con, PUBLISH)
+            command = store.signature(["legacy_basic", body])
+            if action != "preview" and (previous := store.replay(con, actor, command)):
+                return jsonify(previous)
+            report, drafts = schedule_basic.migration(con, context, aircraft, now)
+            fingerprint = store.signature([report, drafts, store.generation(con), store.draft_generation(con)])
+            if action == "preview":
+                return jsonify(**report, token=seal("legacy-basic", fingerprint))
+            if unseal(body.get("token"), "legacy-basic") != fingerprint:
+                raise cal.Conflict("The source catalogue or SOC changed. Preview the migration again.")
+            if action == "confirm_mapping":
+                key = cal.text(body.get("route"), 24, "Legacy route", required=True)
+                service = cal.text(body.get("service"), 32, "SOC service", required=True)
+                reason = cal.text(body.get("reason"), 300, "Mapping decision", required=True)
+                schedule_basic.confirm_mapping(con, context, now, actor, key, service, reason)
+                return jsonify(store.receipt(con, actor, command, dict(route=key, service=service)))
+            prepared = schedule_basic.prepare(con, drafts, actor, now)
+            return jsonify(store.receipt(con, actor, command, dict(drafts=prepared, count=len(prepared))))
 
     @bp.post("/convert")
     def convert_routes():
@@ -663,9 +709,9 @@ def register(app, db, context):
                 return csv_response(schedule_csv.write_timetable(result["sectors"]), "pac-timetable.csv")
             full_filter = request.args.get("scope") == "filtered"
             filters = dict(request.args, page=1) if full_filter else request.args
-            result = store.summary_query(con, filters, True, clock())
+            result = store.summary_query(con, filters, True, clock(), page_size=2500 if full_filter else 25)
             if full_filter and result["more"]:
-                raise ValueError("The filter matches more than 25 schedules. Refine the filter or export by page.")
+                raise ValueError("The filter matches more than 2,500 schedules. Refine the filter or export by page.")
         return csv_response(schedule_csv.write((row["id"], row["terms"]) for row in result["services"]), "pac-schedules.csv")
 
     def import_preview(con, parsed, errors, source, aircraft):
@@ -684,8 +730,8 @@ def register(app, db, context):
         for row in new:
             terms = row["terms"]
             try:
-                eligible, _ = cal.suitable_types(terms, context["airports"], aircraft, context["distance"])
-                complete = bool(terms["numbers"]) and all(leg["departure"] for leg in terms["legs"])
+                eligible, _ = cal.suitable_types(terms, context["airports"], aircraft, context["distance"], context["routes"])
+                complete = bool(terms["numbers"]) and (cal.model(terms) == "basic" or all(leg["departure"] for leg in terms["legs"]))
                 compiled, problems = cal.calendar(terms, zones, eligible, first=today) if complete else ([], [])
                 projected.extend(dict(sector, service="csv:" + row["key"]) for sector in compiled)
                 if problems:
@@ -704,7 +750,7 @@ def register(app, db, context):
         rows = [{**{k: entry[k] for k in ("key","row","status","existing")},
                  "name": entry["terms"]["name"], "origin": entry["terms"]["legs"][0]["origin"],
                  "destination": entry["terms"]["legs"][-1]["destination"],
-                 "unresolved": (["Departure time"] if any(not leg["departure"] for leg in entry["terms"]["legs"]) else [])
+                 "unresolved": (["Departure time"] if cal.model(entry["terms"]) == "advanced" and any(not leg["departure"] for leg in entry["terms"]["legs"]) else [])
                                + (["Flight number"] if not entry["terms"]["numbers"] else []),
                  "season": [entry["terms"]["start"], entry["terms"]["end"]]} for entry in entries]
         rows.extend(dict(row=i, status=status) for i, status in by_row.items() if not any(r["row"] == i for r in rows))

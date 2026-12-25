@@ -1,5 +1,5 @@
 /* Dated discovery shares booking references with the existing planner. */
-function scheduledNumber(m) { return m.soc?.number || m.id; }
+function scheduledNumber(m) { return m.soc?.number || m.soc_basic?.number || m.id; }
 function departureStatus(window) {
   if (!window) return "";
   return {early:"Available early", available:"Available to fly now", overdue:"Overdue · still available",
@@ -15,6 +15,7 @@ function bookedDepartureDetails(sector, window) {
     <div>Booking expires if unstarted ${esc(aviation.stamp(window.expires))}</div></div>`;
 }
 function scheduledTimes(m, compact = false) {
+  if (m.soc_basic) return '<span class="soc-card-times">Basic · Flexible departure</span>';
   if (!m.soc) return "";
   const s = m.soc, operatingDate = aviation.day(s.dep);
   const departureLocal = aviation.storedLocal(s.dep_local)?.day || operatingDate;
@@ -95,6 +96,7 @@ function accountDiscoveryRanks() {
 }
 function datedSearchParams(board, state) {
   const params = new URLSearchParams(board === "all" ? {operational:"1"} : state.query);
+  if (board === "network") params.set("scheduling_model", state.query.scheduling_model ?? S.defaultSchedulingModel ?? "");
   if (board === "network" && state.preset !== "custom") params.set("range", state.preset);
   const by = flightBoardSort();
   params.set("sort", by === "default" ? "suggested" : by);
@@ -177,6 +179,8 @@ function datedNetworkControls(state) {
         <label class="field">Start date (UTC) <input type="date" name="start"></label>
         <label class="field">End date (UTC) <input type="date" name="end"></label>
       </div>
+      <label class="field">Scheduling model <select name="scheduling_model"><option value="">All</option>
+        <option value="basic">Basic</option><option value="advanced">Advanced</option></select></label>
       <label class="field">From <input name="origin" maxlength="4" placeholder="ICAO"></label>
       <label class="field">To <input name="destination" maxlength="4" placeholder="ICAO"></label>
       <label class="field">Flight number <input name="number" maxlength="12"></label>
@@ -217,6 +221,7 @@ function datedNetworkControls(state) {
       renderMissions();
     };
   }
+  form.elements.scheduling_model.value = state.query.scheduling_model ?? S.defaultSchedulingModel ?? "";
   form.onsubmit = e => {
     e.preventDefault();
     if (state.preset === "custom" && end.value < start.value) {
@@ -271,6 +276,7 @@ function orderedFlights(list, by) {
 }
 
 async function getDatedOffer(id) {
+  if (id.startsWith("BSC-")) return api("/api/scheduled-network/basic/" + encodeURIComponent(id));
   return api("/api/scheduled-network/sector/" + encodeURIComponent(id.slice(4)));
 }
 async function openDatedPlanner(id) {
@@ -295,7 +301,7 @@ async function offerDatedContinuation(report, target) {
 
 async function renderScheduledMode(root) {
   if (!root) return;
-  const names = {legacy:"Legacy routes", soc:"Dated SOC timetable"};
+  const names = {legacy:"Legacy routes", soc:"SOC service catalogue"};
   const endpoint = "/api/staff/scheduled-mode";
   function render(data) {
     if (!root.isConnected) return;
@@ -304,8 +310,22 @@ async function renderScheduledMode(root) {
       ${data.changed_at ? " · " + esc(aviation.stamp(data.changed_at)) : ""}
       · coverage through ${esc(data.coverage ? aviation.date(data.coverage) : "pending")}</p>
       ${data.drafts ? `<p class="muted">${fmt(data.drafts)} unpublished drafts. Review any intended departures before activation.</p>` : ""}
+      <p>${fmt(data.basic_services)} active Basic services · ${fmt(data.advanced_services)} published Advanced services ·
+        ${fmt(data.legacy_uncovered)} legacy routes without SOC coverage · ${fmt(data.active_bookings)} held bookings ·
+        ${fmt(data.active_otto)} Otto commitments · ${fmt(data.approved_acmi)} approved ACMI plans</p>
+      ${data.can_change ? `<label>Catalogue change reason <input data-soc-mode-reason maxlength="300"
+        value="${target === "soc" ? "Validated SOC catalogue coverage" : "Restore legacy catalogue for new bookings and releases"}"></label>` : ""}
       ${data.blockers.map(text => `<p class="notice">${esc(text)}</p>`).join("")}
-      ${data.can_change ? `<button data-soc-mode type="button" class="btn ghost" ${target==="soc" && data.blockers.length ? "disabled" : ""}>${target==="soc" ? "Activate dated booking" : "Restore legacy booking"}</button>` : ""}
+      ${data.can_change ? `<button data-soc-mode type="button" class="btn ghost" ${target==="soc" && (data.blockers.length || data.legacy_uncovered) ? "disabled" : ""}>${target==="soc" ? "Activate SOC booking" : "Restore legacy booking"}</button>` : ""}
+      <h2>Scheduling models</h2>
+      <form data-model-policy><fieldset ${data.can_change ? "" : "disabled"}>
+        <label>Default scheduling model <select name="default_scheduling_model">
+          <option value="basic" ${data.default_scheduling_model === "basic" ? "selected" : ""}>Basic</option>
+          <option value="advanced" ${data.default_scheduling_model === "advanced" ? "selected" : ""}>Advanced</option>
+        </select></label>
+        <label><input type="checkbox" name="allow_new_advanced" ${data.allow_new_advanced ? "checked" : ""}> Allow new Advanced services</label>
+        ${data.can_change ? '<button class="btn">Save scheduling models</button>' : ""}
+      </fieldset></form>
       <h2>Scheduled Operations Policy</h2>
       <p>Advance booking opens a reservation and flight planning. The departure allowances govern when tracking can start. All departure times use UTC.</p>
       <form data-soc-policy>
@@ -351,16 +371,25 @@ async function renderScheduledMode(root) {
       savePolicy({policy});
     };
     form.querySelector("[data-soc-policy-reset]").onclick = () => savePolicy({restore_policy_defaults:true});
+    root.querySelector("[data-model-policy]").onsubmit = async event => {
+      event.preventDefault();
+      const fields = event.currentTarget.elements;
+      await savePolicy({default_scheduling_model:fields.default_scheduling_model.value,
+                        allow_new_advanced:fields.allow_new_advanced.checked});
+      await refreshCore();
+    };
     const button = root.querySelector("[data-soc-mode]");
     button.onclick = async () => {
+      const reason = root.querySelector("[data-soc-mode-reason]").value.trim();
+      if (!reason) { toast("Enter the reason for changing the active catalogue."); return; }
       const text = target === "soc"
-        ? "Activate dated booking? Legacy scheduled routes will stop accepting new bookings."
-        : "Restore legacy booking? New scheduled bookings will use legacy routes.";
+        ? "Activate SOC booking? New scheduled bookings and Otto releases will use the SOC catalogue."
+        : "Restore legacy booking? New scheduled bookings and Otto releases will use legacy routes.";
       if (!confirm(text + " Current bookings can finish.")) return;
       button.disabled = true;
       try {
         const updated = await api(endpoint, {method:"POST", headers,
-          body:{mode:target, expected:data.mode, expected_at:data.changed_at, confirmed:true}});
+          body:{mode:target, expected:data.mode, expected_at:data.changed_at, confirmed:true, reason}});
         await refreshCore();
         render(updated);
         toast("Scheduled flight booking mode saved.");

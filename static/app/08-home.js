@@ -8,6 +8,8 @@ function applyCore(d) {
   if (d.partners) S.partners = d.partners;
   if (d.hubs) S.hubs = d.hubs;
   if (d.routes) S.routes = d.routes;
+  S.scheduledConnectivity = d.scheduled_connectivity;
+  S.defaultSchedulingModel = d.default_scheduling_model;
   if (d.scheduled_mode && S.scheduledMode !== d.scheduled_mode) {
     S.scheduledMode = d.scheduled_mode;
     resetDatedFilters();
@@ -316,7 +318,7 @@ async function renderHome(h, st, current) {
   const hubs = [["KCVG", "Cincinnati", "Main hub"], ["LIMC", "Milan Malpensa", "European gateway"], ["KMIA", "Miami", "Latin America gateway"],
     ["OMDW", "Dubai World Central", "Middle East & Africa"], ["VHHH", "Hong Kong", "Asia gateway"], ["PANC", "Anchorage", "Transpacific tech stop"],
     ...Object.entries(S.hubs || {}).filter(([k]) => !["KCVG", "LIMC", "KMIA", "OMDW", "VHHH", "PANC"].includes(k)).map(([k, v]) => [k, v, "PAC hub"])];
-  const routeCount = ic => S.routes.filter(r => r.origin.icao === ic || r.destination.icao === ic).length;
+  const routeCount = ic => (S.scheduledConnectivity ?? S.routes).filter(r => r.origin.icao === ic || r.destination.icao === ic).length;
   const [news, shots] = await Promise.all([loadNews(), api("/api/gallery?limit=8").catch(() => [])]);
   if (!current()) return;
   closeHomeMap();
@@ -479,7 +481,7 @@ async function renderHome(h, st, current) {
     map.setView([30, 5], 2); map.scrollWheelZoom.disable();
     observeMapSize(map); resizeMapSoon(map, 60, current);
     const count = {};
-    S.routes.forEach(r => {
+    (S.scheduledConnectivity ?? S.routes).forEach(r => {
       L.polyline(gcPath(r.origin, r.destination), { color: "#C80000", weight: 1, opacity: .3, interactive: false }).addTo(S.homeMap);
       [r.origin, r.destination].forEach(a => count[a.icao] = { a, n: (count[a.icao]?.n || 0) + 1 });
     });

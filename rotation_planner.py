@@ -123,9 +123,12 @@ def completed_legs(plan, reports):
 
 def register(app, context):
     import schedule_operations as dated
+    import schedule_basic
+    import schedules
 
     def route_graph(aircraft):
-        routes = context['ROUTES']
+        legacy = context['ROUTES']
+        routes = list(legacy.values())
         with closing(connection()) as con:
             if dated.mode(con)["mode"] == "soc":
                 now, config = time.time(), dated.policy(context["settings"]())
@@ -135,8 +138,11 @@ def register(app, context):
                       NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id) AND
                       EXISTS (SELECT 1 FROM json_each(s.types) WHERE value=?)""",
                     (now, config.booking_limit(now), aircraft))}
-                routes = {key: row for key,row in routes.items() if key in linked}
-        return route_edges(routes.values(), context['FLEET'], aircraft)
+                routes = [row for key, row in legacy.items() if key in linked]
+                for row in schedule_basic.active(con, schedules.today(now).isoformat()):
+                    if mission := context["basic_mission"](row, context["FLEET"]):
+                        routes.append(mission)
+        return route_edges(routes, context['FLEET'], aircraft)
 
     def connection():
         c = sqlite3.connect(context['DB_PATH'], timeout=2)
@@ -177,7 +183,7 @@ def register(app, context):
                 saved = json.loads(row['data']) if row else None
                 if saved:
                     reports = con.execute("""SELECT mission_id,dep,arr,aircraft,
-                        CASE WHEN json_valid(detail) THEN json_extract(detail,'$.soc.legacy_route') END AS legacy_route FROM pireps
+                        CASE WHEN json_valid(detail) THEN COALESCE(json_extract(detail,'$.soc.legacy_route'),json_extract(detail,'$.soc_basic.legacy_route')) END AS legacy_route FROM pireps
                         WHERE pilot_id=? AND id>? AND demo=0 AND review_status='Accepted'
                         AND status!='Failed' ORDER BY id""", (pid, row['after_pirep'])).fetchall()
                     saved['completed'] = completed_legs(saved, reports)

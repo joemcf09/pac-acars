@@ -285,6 +285,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/roles/catalogue'),
     ('POST', '/api/staff/roster/<pid>'),
     ('POST', '/api/staff/schedules/convert'),
+    ('POST', '/api/staff/schedules/legacy-migration'),
     ('POST', '/api/staff/schedules/copy'),
     ('POST', '/api/staff/schedules/discard'),
     ('POST', '/api/staff/schedules/drafts'),

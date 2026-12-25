@@ -271,7 +271,7 @@ def verify_dated_isolation(owner, pilot, movement):
     clock = Mock(wraps=time)
     clock.time.return_value = stamp(tomorrow) - 8 * 3600
     with patch.object(A, "time", clock):
-        switch(owner, "soc")
+        switch(owner, "soc", source=("PAC1022",))
         flights = expect(pilot.get("/api/scheduled-network"))["flights"]
         assert flights and all(r["soc"]["number"] == "SOC1702" for r in flights)
         expect(pilot.post("/api/booking",json={"mission_id":"SOC:"+movement["id"],"aircraft":"A306F"}),400)

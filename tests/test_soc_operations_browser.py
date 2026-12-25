@@ -61,7 +61,7 @@ def exercise(app, url):
     clock.time.return_value = operational.timestamp()
     assert app.schedules.maintain_timetable(app.db,clock.time)
     screenshots = os.environ.get("PAC_SOC02_UX_SCREENSHOTS")
-    with patch.object(app,"time",clock), sync_playwright() as pw:
+    with patch.object(app,"time",clock), patch.object(app, "ROUTES", {"PAC1022": app.ROUTES["PAC1022"]}), sync_playwright() as pw:
         browser = pw.chromium.launch()
         ctx = browser.new_context(base_url=url,viewport={"width":1366,"height":950},timezone_id="Pacific/Honolulu")
         ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
@@ -98,7 +98,7 @@ def exercise(app, url):
         expect(advance).to_have_value("24")
         policy.evaluate("form => form.previousElementSibling.previousElementSibling.scrollIntoView({block:'start'})")
         picture("departure-policy")
-        activate = page.get_by_role("button",name="Activate dated booking")
+        activate = page.get_by_role("button",name="Activate SOC booking")
         expect(activate).to_be_enabled()
         page.once("dialog",lambda dialog: dialog.accept())
         activate.click()

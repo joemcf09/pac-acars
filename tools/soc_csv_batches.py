@@ -22,7 +22,7 @@ def encoded(fields, rows):
 def batches(source):
     reader = csv.reader(source, strict=True)
     fields = tuple(next(reader, ()))
-    if fields not in (template.LEGACY_FIELDS, template.CONTRACT_FIELDS, template.FIELDS):
+    if fields not in (template.LEGACY_FIELDS, template.CONTRACT_FIELDS, template.ADVANCED_FIELDS, template.FIELDS):
         raise ValueError("Use a version 1 SOC export with its original header.")
     groups = defaultdict(list)
     for line, row in enumerate(reader, 2):

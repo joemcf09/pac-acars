@@ -106,7 +106,7 @@ def test_public_otto_home_board():
     soc_out = int(datetime.combine(day, datetime.min.time(), timezone.utc).timestamp()) + 12 * 3600
     with patch.object(A.time, "time", return_value=soc_out - 60):
         assert A.schedules.maintain_timetable(A.db, lambda: soc_out - 60)
-        switch(staff, "soc")
+        switch(staff, "soc", source=("PAC1022",))
         advertised = sum(row["flight"] == "SOC1702" and row["from"] == "KCVG"
                          for row in board(soc_out - 30)["departures"])
         assert advertised > 1
