@@ -22,11 +22,11 @@ import economics
 import otto_planning
 from otto_state import ACTIVE
 import schedule_operations as dated
+from staff_capabilities import OTTO_DISPATCH, OTTO_EXPEDITE, OTTO_POLICY_PATH, OTTO_VIEW
+import staff_roles
 import va
 import volume
 
-VIEW = "operations.otto.view"
-DISPATCH = "operations.otto.dispatch"
 BATCH = 24
 MAX_ATTEMPTS = 6
 
@@ -634,29 +634,28 @@ def register(app, context, clock=None):
     db = context["db"]
     clock = clock or (lambda: time.time())
 
-    def access(con, *, write=False, administrator=False, expediting=False, quiet=False):
+    def access(con, permission=OTTO_VIEW):
         pilot = auth.session_pilot(con)
         actor = pilot["id"] if pilot else None
-        observer = actor is not None and company.is_observer(con, actor)
-        staff = bool(pilot and pilot["staff"])
-        grants = company.grants_of(con, actor) if actor else ()
-        dispatcher = not observer and (staff or DISPATCH in grants)
-        can_admin = staff and not observer
-        allowed = (can_admin if expediting or administrator
-                   else dispatcher if write else staff or observer or VIEW in grants or DISPATCH in grants)
-        if write:
-            nonce = session.get("hoppie_csrf_scope")
-            allowed = allowed and nonce and request.headers.get("X-Otto-Confirmation") == nonce
-        if not allowed or not auth.same_origin_browser_request(app):
-            if not quiet:
-                app.logger.warning("Otto authorization denied for %s (%s)", actor or "anonymous", request.method)
-            return None, False
-        return actor, dispatcher
+        grants = set()
+        if pilot:
+            if pilot["staff"] or staff_roles.has_ceo(con, actor):
+                grants = {OTTO_VIEW, OTTO_DISPATCH, OTTO_EXPEDITE, OTTO_POLICY_PATH}
+            else:
+                grants = set(company.grants_of(con, actor))
+                if company.is_observer(con, actor):
+                    grants.add(OTTO_VIEW)
+        nonce = session.get("hoppie_csrf_scope")
+        confirmed = request.method != "POST" or (nonce and request.headers.get("X-Otto-Confirmation") == nonce)
+        if permission not in grants or not confirmed or not auth.same_origin_browser_request(app):
+            app.logger.warning("Otto authorization denied for %s (%s)", actor or "anonymous", request.method)
+            return None, set()
+        return actor, grants
 
     @app.get("/api/staff/otto")
     def staff_otto():
         with closing(db()) as con:
-            actor, dispatcher = access(con)
+            actor, grants = access(con)
             if actor is None:
                 return jsonify(error="Use an authorized Staff browser session."), 403
             network = dated.mode(con)["mode"]
@@ -700,13 +699,14 @@ def register(app, context, clock=None):
                     rows += con.execute(listing + f" AND NOT ({ACTIVE})" + order, (*values, 100-len(rows), 0)).fetchall()
                 total = len(rows)
             return jsonify(network=network, config=config, count=count, summary=summary, page=page, size=size,
-                           total=total, flights=[dict(row) for row in rows], can_dispatch=dispatcher, now=clock(),
-                           confirmation=auth.ensure_website_csrf_scope() if dispatcher else None)
+                           total=total, flights=[dict(row) for row in rows], can_dispatch=OTTO_DISPATCH in grants, now=clock(),
+                           confirmation=auth.ensure_website_csrf_scope()
+                           if grants & {OTTO_DISPATCH, OTTO_EXPEDITE} else None)
 
     @app.get("/api/staff/otto/<flight_id>")
     def staff_otto_record(flight_id):
         with closing(db()) as con:
-            actor, _ = access(con)
+            actor, grants = access(con)
             if not actor:
                 return jsonify(error="Use an authorized Staff browser session."), 403
             row = con.execute("SELECT * FROM otto_flights WHERE id=?", (flight_id,)).fetchone()
@@ -716,17 +716,16 @@ def register(app, context, clock=None):
                 WHERE flight_id=? ORDER BY id DESC LIMIT 50""", (flight_id,)).fetchall()
             timing = {key: row[key] for key in ("committed_at","out_at","in_at","departed_at","arrived_at",
                        "completed_at","expedited_at","expedited_by","expedite_reason","block_min","actor","issue")}
-            admin, _ = access(con, administrator=True, quiet=True)
             return jsonify(id=flight_id, status=row["status"], release=projection(json.loads(row["detail"])),
-                           timing=timing, can_expedite=bool(admin and may_expedite(row, clock())),
+                           timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=json.loads(row["settlement"]) if row["settlement"] else None)
 
     @app.get("/api/staff/otto/schedules")
     def staff_otto_schedules():
         with closing(db()) as con:
-            actor, dispatcher = access(con)
-            if not actor or not dispatcher:
+            actor, _ = access(con, OTTO_DISPATCH)
+            if not actor:
                 return jsonify(error="Otto dispatch permission is required."), 403
             if not policy(con)["enabled"]:
                 return jsonify(error="Otto is disabled in Feature Management."), 409
@@ -736,8 +735,8 @@ def register(app, context, clock=None):
     @app.get("/api/staff/otto/options")
     def staff_otto_options():
         with closing(db()) as con:
-            actor, dispatcher = access(con)
-            if not actor or not dispatcher:
+            actor, _ = access(con, OTTO_DISPATCH)
+            if not actor:
                 return jsonify(error="Otto dispatch permission is required."), 403
             if not policy(con)["enabled"]:
                 return jsonify(error="Otto is disabled in Feature Management."), 409
@@ -798,7 +797,7 @@ def register(app, context, clock=None):
         actor = None
         try:
             with closing(db()) as con:
-                actor, _ = access(con, write=True)
+                actor, _ = access(con, OTTO_DISPATCH)
                 if actor is None:
                     return jsonify(error="Otto dispatch permission and confirmation are required."), 403
                 if not policy(con)["enabled"]:
@@ -854,7 +853,7 @@ def register(app, context, clock=None):
             with closing(db()) as con, con:
                 changing = body["action"] == "commit"
                 con.execute("BEGIN IMMEDIATE" if changing else "BEGIN")
-                actor, _ = access(con, write=True)
+                actor, _ = access(con, OTTO_DISPATCH)
                 if actor is None:
                     return jsonify(error="Otto dispatch permission and confirmation are required."), 403
                 now = clock()
@@ -878,7 +877,7 @@ def register(app, context, clock=None):
         try:
             with closing(db()) as con, con:
                 con.execute("BEGIN IMMEDIATE")
-                actor, _ = access(con, write=True)
+                actor, _ = access(con, OTTO_DISPATCH)
                 if actor is None:
                     return jsonify(error="Otto recovery permission and confirmation are required."), 403
                 row = con.execute("SELECT * FROM otto_flights WHERE id=?", (flight_id,)).fetchone()
@@ -894,9 +893,9 @@ def register(app, context, clock=None):
         try:
             with closing(db()) as con, con:
                 con.execute("BEGIN IMMEDIATE")
-                actor, _ = access(con, write=True, expediting=True)
+                actor, _ = access(con, OTTO_EXPEDITE)
                 if actor is None:
-                    return jsonify(error="Site Administrator authorization and confirmation are required."), 403
+                    return jsonify(error="Otto expedited arrival permission and confirmation are required."), 403
                 body = request.get_json(silent=True)
                 if not isinstance(body, dict):
                     raise ValueError("Confirm the expedited arrival and give a reason.")
@@ -908,13 +907,13 @@ def register(app, context, clock=None):
         except ValueError as exc:
             return jsonify(error=str(exc)), 409
 
-    @app.route("/api/staff/otto-policy", methods=["GET", "POST"])
+    @app.route(OTTO_POLICY_PATH, methods=["GET", "POST"])
     def staff_otto_policy():
         changing = request.method == "POST"
         try:
             with closing(db()) as con, con:
                 con.execute("BEGIN IMMEDIATE" if changing else "BEGIN")
-                actor, _ = access(con, write=changing, administrator=True)
+                actor, _ = access(con, OTTO_POLICY_PATH)
                 if actor is None:
                     return jsonify(error="An authorized administrator must manage Otto policy."), 403
                 current = policy(con)

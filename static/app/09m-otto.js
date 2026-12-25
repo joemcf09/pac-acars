@@ -136,7 +136,7 @@ async function staffOtto() {
     <div class="staff-page-bar"><p data-policy class="muted">Loading Otto flights…</p>
       <button type="button" class="btn ghost small" data-refresh>Refresh</button></div>
     <nav class="staff-actions otto-tabs" aria-label="Otto operations">${Object.entries(ottoTabs).map(([key, label]) =>
-      `<button type="button" class="btn ghost" data-tab="${key}">${label}</button>`).join("")}</nav>
+      `<button type="button" class="btn ghost" data-tab="${key}" ${key === "dispatch" ? "hidden" : ""}>${label}</button>`).join("")}</nav>
     <p role="status" data-feedback></p><div data-work></div>
     <dialog class="otto-dialog" data-details-dialog aria-labelledby="ottoDialogTitle"></dialog>
   </section>`;
@@ -146,6 +146,7 @@ async function staffOtto() {
   const now = () => Date.now()/1000 + clockOffset;
   const stamp = aviation.stamp;
   const buttonList = [...root.querySelectorAll("[data-tab]")];
+  const dispatchTab = root.querySelector('[data-tab="dispatch"]');
   const post = (url, body) => ottoPost(url, data.confirmation, body);
   const viewError = error => { if (active()) feedback.textContent = error.message; };
 
@@ -638,6 +639,8 @@ async function staffOtto() {
       const response = await api(OTTO_API + "?" + new URLSearchParams({...state[tab], tab}));
       if (!active() || attempt !== version) return;
       data = response;
+      dispatchTab.hidden = !data.can_dispatch;
+      if (tab === "dispatch" && !data.can_dispatch) return selectTab("active");
       lastUpdated = Date.now();
       clockOffset = data.now - lastUpdated/1000;
       feedback.textContent = "";

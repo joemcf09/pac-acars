@@ -140,49 +140,115 @@ def test_otto_ofp_release_and_map():
 
 def test_otto_administration_and_delegation():
     import app as A
-    import auth
-    import company
     import otto
+    from otto_fixtures import otto_accounts
 
-    admin = A.app.test_client()
-    if admin.post("/api/auth/login", json={"pilot_id":"PAC0001","password":PASSWORD}).status_code != 200:
-        json_ok(admin.post("/api/auth/setup", json={"password":PASSWORD}))
-    policy(admin, True, 20)
+    founder = A.app.test_client()
+    if founder.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}).status_code != 200:
+        json_ok(founder.post("/api/auth/setup", json={"password": PASSWORD}))
+    policy(founder, True, 20)
+    accounts = otto_accounts(A, PASSWORD)
+    settings = "/api/staff/otto-policy"
+    operations = "/api/staff/otto"
+    options = operations + "/options?network=legacy&source_id=PAC1001"
+    reason = "Synthetic authorization check"
+    confirmed = {"confirmed": True, "reason": reason}
+    origin = {"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"}
+
+    # Exercise the reported overlap independently of the CEO-only and delegated grants.
+    for name, can_admin, can_dispatch, can_expedite in (
+        ("site_observer", True, True, True),
+        ("site", True, True, True),
+        ("ceo", True, True, True),
+        ("dispatcher", False, True, False),
+        ("observer_dispatcher", False, True, False),
+        ("expeditor", False, False, True),
+        ("observer", False, False, False),
+        ("pilot", False, False, False),
+    ):
+        client = A.app.test_client()
+        json_ok(client.post("/api/auth/login", json={"pilot_id": accounts[name], "password": PASSWORD}))
+        with client.session_transaction() as session:
+            token = session["hoppie_csrf_scope"]
+        headers = origin | {"X-Otto-Confirmation": token}
+        fixture = stock(A, 1, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F")[0]
+        body = dispatch_body("PAC1001", fixture)
+        flight, _, _ = submit(founder, json_ok(founder.get(operations))["confirmation"], body)
+        with closing(A.db()) as con:
+            now = con.execute("SELECT out_at FROM otto_flights WHERE id=?", (flight,)).fetchone()[0]
+        otto.advance(A.db, A.app.logger, clock=lambda: now)
+        endpoint = f"{operations}/{flight}"
+
+        current = json_ok(client.get(settings, headers=origin), 200 if can_admin else 403)
+        if can_admin:
+            assert current["confirmation"] == token and "allow_expedite" not in current
+        browsable = name != "pilot"
+        listing = json_ok(client.get(operations, headers=origin), 200 if browsable else 403)
+        record = json_ok(client.get(endpoint, headers=origin), 200 if browsable else 403)
+        if browsable:
+            assert listing["can_dispatch"] is can_dispatch, name
+            assert listing["confirmation"] == (token if can_dispatch or can_expedite else None), name
+            assert record["can_expedite"] is can_expedite, name
+        for path in (options, operations + "/schedules"):
+            json_ok(client.get(path, headers=origin), 200 if can_dispatch else 403)
+
+        update = dict(confirmed, enabled=True, maximum=19 if current.get("maximum") == 20 else 20,
+                      revision=current.get("revision"))
+        saved = json_ok(client.post(settings, json=update, headers=headers), 200 if can_admin else 403)
+        if can_admin:
+            assert saved["enabled"] and saved["maximum"] == update["maximum"]
+        if can_dispatch:
+            spare = stock(A, 1, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F")[0]
+            departure = datetime.fromtimestamp(time.time() + 1800, timezone.utc).isoformat()
+            ready = dispatch_body("PAC1001", spare, departure=departure)
+            generated = json_ok(client.post(PLAN, json=dict(ready, action="generate"), headers=headers))
+            assert generated["params"]["reg"] == spare[0]
+            future, _, _ = submit(client, token, ready)
+            json_ok(client.post(f"{operations}/{future}/recovery", json=dict(confirmed, action="cancel"),
+                                headers=headers))
+            assert json_ok(client.get(f"{operations}/{future}"))["status"] == "Cancelled"
+        else:
+            json_ok(client.post(PLAN, json=dict(body, action="generate"), headers=headers), 403)
+            for action in ("preview", "commit"):
+                json_ok(client.post(DISPATCH, json=dict(body, action=action), headers=headers), 403)
+            json_ok(client.post(endpoint + "/recovery", json=dict(confirmed, action="retry"), headers=headers), 403)
+
+        expedited = endpoint + "/expedite"
+        if can_expedite:
+            assert client.post(expedited, json=confirmed, headers=origin).status_code == 403
+            cross_origin = headers | {"Origin": "https://elsewhere.test", "Sec-Fetch-Site": "cross-site"}
+            assert client.post(expedited, json=confirmed, headers=cross_origin).status_code == 403
+            assert client.get(endpoint, headers=cross_origin).status_code == 403
+        json_ok(client.post(expedited, json=confirmed, headers=headers), 202 if can_expedite else 403)
+        if can_admin:
+            assert client.post(settings, json=update, headers=origin).status_code == 403
+            assert client.post(settings, json=update, headers=headers | {"Origin": "https://elsewhere.test"}).status_code == 403
+        if name == "ceo":
+            assert client.get("/api/staff/features").status_code == 403
+            assert client.get("/api/staff/backup/download").status_code == 403
+        with closing(A.db()) as con:
+            actual = con.execute("SELECT expedited_by FROM otto_flights WHERE id=?", (flight,)).fetchone()[0]
+            assert actual == (accounts[name] if can_expedite else None)
+            if can_admin:
+                event = con.execute("SELECT actor FROM otto_audit WHERE event='policy' ORDER BY id DESC").fetchone()[0]
+                assert event == accounts[name]
+
+
+def test_otto_requires_a_current_website_session():
+    import hashlib
+    import app as A
+
+    client = A.app.test_client()
+    if client.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}).status_code != 200:
+        json_ok(client.post("/api/auth/setup", json={"password": PASSWORD}))
+    endpoint = "/api/staff/otto-policy"
+    assert client.get(endpoint).status_code == 200
+    with client.session_transaction() as session:
+        session["pilot_subject"] = "outdated-subject"
+    assert client.get(endpoint).status_code == 401
+
+    bearer = "synthetic-acars-key"
     with closing(A.db()) as con, con:
-        con.execute("""INSERT INTO staff_role_definitions VALUES
-            ('otto_dispatch_test','Dispatch test','','','',0,0,0,'active',1,0,0,0)""")
-        for grant in ("operations.otto.view","operations.otto.dispatch"):
-            con.execute("INSERT INTO staff_role_permissions VALUES ('otto_dispatch_test',?)", (grant,))
-        for pid, bits in (("PAC0201",1),("PAC0202",0),("PAC0203",0)):
-            con.execute("INSERT INTO pilots(id,name,status,staff) VALUES (?,?,'Active',?)", (pid,pid,bits))
-        con.execute("INSERT INTO roles VALUES ('PAC0202','otto_dispatch_test','Test',0)")
-        company.assign(con, "PAC0203", "staff_observer")
-    for pid in ("PAC0201","PAC0202","PAC0203"):
-        auth._set_password(pid, PASSWORD)
-
-    def as_pilot(pid):
-        session = A.app.test_client()
-        json_ok(session.post("/api/auth/login", json={"pilot_id":pid,"password":PASSWORD}))
-        return session
-
-    site, dispatcher, observer = [as_pilot(pid) for pid in ("PAC0201","PAC0202","PAC0203")]
-    for browser, can_dispatch in [(site,True),(dispatcher,True),(observer,False)]:
-        assert json_ok(browser.get("/api/staff/otto"))["can_dispatch"] is can_dispatch
-    assert "allow_expedite" not in json_ok(site.get("/api/staff/otto-policy"))
-    assert dispatcher.get("/api/staff/otto-policy").status_code == 403
-    assert observer.get("/api/staff/otto/options").status_code == 403
-    for caller in (dispatcher, observer):
-        assert caller.post("/api/staff/otto/invalid/expedite", json={}).status_code == 403
-    with closing(A.db()) as con:
-        assert not company.grants_of(con, "PAC0201")
-    token = json_ok(site.get("/api/staff/otto"))["confirmation"]
-    assert site.post("/api/staff/otto/invalid/expedite", headers={"X-Otto-Confirmation":token},
-                     json={"confirmed":True,"reason":"Synthetic authorization"}).status_code == 404
-
-    fixture = stock(A, 1, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F")[0]
-    flight, _, _ = submit(site, token, dispatch_body("PAC1001", fixture))
-    assert otto.advance(A.db, A.app.logger) == (1,0)
-    endpoint = f"/api/staff/otto/{flight}/expedite"
-    json_ok(site.post(endpoint, headers={"X-Otto-Confirmation":token},
-                      json={"confirmed":True,"reason":"Synthetic Site Administrator arrival"}), 202)
-    assert otto.advance(A.db, A.app.logger) == (2,0)
+        con.execute("""INSERT INTO api_keys(key_hash,pilot_id,label,created,last_used)
+                       VALUES (?,'PAC0001','Synthetic ACARS',0,0)""", (hashlib.sha256(bearer.encode()).hexdigest(),))
+    assert A.app.test_client().get(endpoint, headers={"Authorization": "Bearer " + bearer}).status_code == 403

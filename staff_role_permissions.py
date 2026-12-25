@@ -6,7 +6,7 @@ Columns represent one role in isolation, or the staff flag without a role.
 """
 import company
 import observer_access as observer
-from staff_capabilities import CATALOGUE
+from staff_capabilities import CATALOGUE, otto_operation
 
 # Group first path segments by the actual Staff navigation and scoped desks.
 # A route that does not match a group is surfaced in Other rather than omitted.
@@ -28,6 +28,7 @@ GROUPS = (
         ("Transfer hours, activity and engagement", "transfers activity engagement weekly-recap vatsim-flights.csv", "Observer cannot approve transfers or send nudges."),
     )),
     ("Operations", (
+        ("Otto Cargo Flights", "otto", "Dispatch and expedited arrival can be delegated separately."),
         ("Flight support and releases", "flight-ops booking", "Intervention and forced booking release require Site Administrator."),
         ("Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Site Administrator. Sending depends on enabled service and station policy."),
         ("Exception desk", "ops-exceptions", "Operations may record decisions, not approve PIREPs or directly confirm cargo movement."),
@@ -50,6 +51,7 @@ GROUPS = (
     )),
     ("Settings", (
         ("Site, rules and branding", "site conflict-zones network-logo", "Observer sees public site fields and rules, not protected settings."),
+        ("Otto policy", "otto-policy", "CEO and Site Administrator can manage the Otto switch and commitment limit."),
         ("Operational feature settings", "features", "Site Administrators can manage eligible settings from a website session. Controlled workflows retain their own authority."),
         ("Fuel economy", "fuel", "Observer can inspect saved prices and the inventory settlement setting. Policy edits, previews, market refreshes and changes to inventory settlement require Site Administrator. Market prices depend on provider configuration."),
         ("Shop and aircraft naming rights", "shop", "Observer gets catalogue/history without write tokens; management, artwork and name removal require Site Administrator."),
@@ -88,7 +90,7 @@ def _access(routes, role, grants):
             check = "ceo_admin"
         cap = company.capability_for(rule, method)
         scoped = cap in grants and set(CATALOGUE[cap].prerequisites) <= grants
-        if head == "finance" and role == "ceo" and not check:
+        if role == "ceo" and ((head == "finance" and not check) or otto_operation(rule, method)):
             grant = True
         elif role == "staff_observer":
             grant = observer.observer_read_allowed(rule, method)
