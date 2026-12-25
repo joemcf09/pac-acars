@@ -101,7 +101,7 @@ function financeOptions(name, choices, current) {
 
 function financeFilters(report, selection) {
   const options = (key, items) => financeOptions(key, items, selection[key]);
-  const source = [["", "All sources"], ["human", "Human flights"], ["system", "Automatic ferry"]];
+  const source = [["", "All sources"], ["human", "Human flights"], ["system", "Automatic ferry"], ["otto", "Otto cargo"]];
   const input = (name, placeholder) => `<label>${esc(financeMeaning(name))}<input name="${name}" maxlength="80"
     placeholder="${esc(placeholder)}" value="${esc(selection[name] || "")}"></label>`;
   if (report === "fleet" || report === "network") {

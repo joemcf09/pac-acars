@@ -184,6 +184,15 @@ def freight_terms(mission, code, fleet, settings, distance_nm, *, wet_lease=Fals
     return terms
 
 
+def booking_freight_terms(mission, code, fleet, settings, distance_nm, *, wet_lease=False):
+    """Freeze the configured tariff or existing flight quote at dispatch."""
+    terms = freight_terms(mission, code, fleet, settings, distance_nm, wet_lease=wet_lease)
+    if "freight_rate" not in terms and not (mission.get("contract") or mission.get("training")
+                                            or mission["category"] == "Ferry"):
+        terms["legacy_quote"] = _legacy_contract(mission, fleet, settings, distance_nm)
+    return terms
+
+
 def _active_shipments(booking):
     booking = booking or {}
     released = set(booking.get("cargo_released_ids") or [])

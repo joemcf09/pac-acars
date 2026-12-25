@@ -11,6 +11,7 @@ COLUMNS = {
     "fuel_value_usd": "REAL",
     "fuel_updated_at": "REAL",
     "fuel_observation_pirep_id": "INTEGER",
+    "fuel_observation_otto_id": "TEXT",
     "fuel_inventory_note": "TEXT",
     "fuel_continuity": "INTEGER NOT NULL DEFAULT 0",
 }
@@ -75,7 +76,7 @@ def _store(con, asset_id, at, quantity, value, pirep_id, note, *, trusted=False)
     con.execute("SAVEPOINT aircraft_fuel")
     try:
         con.execute("""UPDATE airframes SET fuel_onboard_lbs=?, fuel_value_usd=?, fuel_updated_at=?,
-                    fuel_observation_pirep_id=?, fuel_inventory_note=?, fuel_continuity=? WHERE asset_id=?
+                    fuel_observation_pirep_id=?, fuel_observation_otto_id=NULL, fuel_inventory_note=?, fuel_continuity=? WHERE asset_id=?
                     AND (fuel_updated_at IS NULL OR fuel_updated_at<=?)""",
                     (quantity, value, at, pirep_id, note, int(trusted and pirep_id is not None), asset_id, at))
     except Exception:
@@ -131,6 +132,28 @@ def observe(con, row, p, rec, pirep_id, now, destination, ceiling):
         invalidate(con, asset, now, "Inventory reconciliation failed", pirep_id)
 
 
+def observe_otto(con, row, report, observation, flight_id, processed, destination):
+    """Store a modeled observation in the same atomic arrival as its completed operation."""
+    if dict(row).get("ownership") not in (None, "", "owned"):
+        return
+    departure, arrival = observation.fuel["out"], observation.fuel["in"]
+    at = observation.oooi["in"]
+    if (not 0 <= arrival <= departure or not 0 < at <= processed or report["arr"] != destination
+            or row["fuel_updated_at"] is not None and row["fuel_updated_at"] > at):
+        raise ValueError("The modeled arrival fuel conflicts with a newer or invalid fuel observation.")
+    economy = report["economics"]
+    settlement = economy.get("fuel_settlement") or {}
+    value = settlement.get("resulting_value_usd")
+    if value is None:
+        continuous = row["fuel_continuity"] and row["location"] == report["dep"]
+        previous = row["fuel_onboard_lbs"] if continuous else None
+        value, _ = reconcile(previous, row["fuel_value_usd"], departure, arrival,
+                             economy["fuel_pricing"]["price"])
+    con.execute("""UPDATE airframes SET fuel_onboard_lbs=?,fuel_value_usd=?,fuel_updated_at=?,
+        fuel_observation_pirep_id=NULL,fuel_observation_otto_id=?,fuel_inventory_note=?,fuel_continuity=1
+        WHERE asset_id=?""", (arrival, value, at, flight_id, "Modeled Otto arrival fuel", row["asset_id"]))
+
+
 def retained_inventory(con, row, airport, capacity, before):
     """Trust only an observation from a completed movement of this exact asset."""
     if row is None or not row["asset_id"] or dict(row).get("ownership") not in (None, "", "owned"):
@@ -142,10 +165,19 @@ def retained_inventory(con, row, airport, capacity, before):
     if not row["fuel_continuity"] or not _quantity(row["fuel_updated_at"], before):
         return None, "No continuous prior fuel observation"
     fob = _quantity(row["fuel_onboard_lbs"], capacity)
-    if fob is None or not con.execute("""
-        SELECT 1 FROM pireps p JOIN pirep_effects e ON e.pirep_id=p.id
-        WHERE p.id=? AND p.asset_id=? AND p.demo=0
-        """, (row["fuel_observation_pirep_id"], row["asset_id"])).fetchone():
+    if fob is None:
+        return None, "Prior observation is invalid or has no filed movement"
+    prior = row["fuel_observation_pirep_id"]
+    automated = row["fuel_observation_otto_id"]
+    if prior is not None:
+        applied = con.execute("""SELECT 1 FROM pireps p JOIN pirep_effects e ON e.pirep_id=p.id
+            WHERE p.id=? AND p.asset_id=? AND p.demo=0""", (prior, row["asset_id"])).fetchone()
+    elif automated is not None:
+        applied = con.execute("""SELECT 1 FROM otto_flights WHERE id=? AND asset_id=? AND status='Completed'""",
+                              (automated, row["asset_id"])).fetchone()
+    else:
+        applied = None
+    if not applied:
         return None, "Prior observation is invalid or has no filed movement"
     return fob, None
 

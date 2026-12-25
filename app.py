@@ -73,6 +73,7 @@ import fuel_pricing
 import fuel_admin
 import holiday_logos
 import system_flights
+import otto
 import ferry_routes
 import technical_stops
 import hoppie
@@ -2961,9 +2962,7 @@ def create_booking():
     booking["operating_terms"] = economics.operating_terms(FLEET[ac], (frame or {}).get("ownership"))
     quote_rules = economic_rules(rules)
     try:
-        booking.update(economics.freight_terms(m, ac, FLEET, quote_rules, dist, wet_lease=wet_lease))
-        if "freight_rate" not in booking and not (m.get("contract") or m.get("training") or m["category"] == "Ferry"):
-            booking["legacy_quote"] = economics._legacy_contract(m, FLEET, quote_rules, dist)
+        booking.update(economics.booking_freight_terms(m, ac, FLEET, quote_rules, dist, wet_lease=wet_lease))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     if zone:
@@ -5181,7 +5180,7 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None):
+def transfer_room(m, code, ofp=None, *, pilot_id=None):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
@@ -5191,7 +5190,7 @@ def transfer_room(m, code, ofp=None):
         return 0
     mtow = ac.get("mtow_lbs") or 150000
     mzfw, mlw = dispatch.LIMITS.get(code, (round(mtow * .75, -2), round(mtow * .8, -2)))
-    learned = learned_dow(code)
+    learned = learned_dow(code, pilot_id)
     dow = round(learned["dow"], -2) if learned else round(mzfw - max_pl, -2)
     import people
     riders = people.total(people.aboard(m)) * people.STANDARD_LBS
@@ -5235,13 +5234,14 @@ def offload_ids(body):
     return [str(x)[:24] for x in raw[:60] if isinstance(x, str) and x.isprintable()] if isinstance(raw, list) else []
 
 
-def build_dispatch_with_transfers(booking, selected, *, preliminary=False):
+def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
     booking["cargo_transfer_weight_lbs"] = sum(float(item.get("gross_weight_lbs") or 0) for item in selected)
     booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
     if selected:
-        booking["cargo_room_lbs"] = transfer_room(booking["mission"], booking["aircraft"], booking.get("ofp"))
-    manifest = dispatch.generate(booking, FLEET, dispatch_pilot())
+        booking["cargo_room_lbs"] = (transfer_room(booking["mission"], booking["aircraft"], booking.get("ofp"))
+                                     if room_lbs is None else room_lbs)
+    manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
     shipments.route_through(manifest, ROUTES.values(), booking.get("manifest_seed") or booking["flight_number"])
     dispatch.attach_transfers(manifest, selected, booking)
     dispatch.offload(manifest, booking.get("offload_units") or [])
@@ -5878,15 +5878,27 @@ def live_map():
     member = bool(auth.current())
     if not member and not settings().get("live_map_public"):
         return jsonify({"error": "Please sign in.", "signin": True}), 401
+    if "otto_plans" in request.args:
+        ids = request.args["otto_plans"].split(",")
+        if len(ids) > 100 or any(not re.fullmatch(r"[a-f0-9]{32}", flight_id) for flight_id in ids):
+            return jsonify(error="Request up to 100 active Otto flight identifiers."), 400
+        with closing(db()) as con:
+            response = jsonify(otto.live_plans(con, ids))
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
     booking_keys = member and request.args.get("dispatch") == "1" and occ_flight_context.browser_access(db)
     result = {"flights": live_flights(member, booking_keys=booking_keys), "time": time.time()}
+    with closing(db()) as con:
+        result["automated"] = otto.live_descriptors(con, AIRPORTS, member)
     if booking_keys:
         result["dispatch_access"] = True
     response = jsonify(result)
-    if booking_keys:
+    if member:
         response.cache_control.private = True
         response.cache_control.no_store = True
     return response
+
 
 
 def readopt_remote(st, expected=None):
@@ -7820,6 +7832,7 @@ speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp, principal=auth.current)
 import pilot_dashboard
 pilot_dashboard.register(app, globals())
 import staff_features
+otto.register(app, globals())
 staff_features.register(app, db, lambda: settings(strict=True),
                         lambda s: save_json(SETTINGS_PATH, s), DEFAULT_SETTINGS)
 import operations_health
@@ -7905,7 +7918,8 @@ if __name__ == "__main__":
     restore_flight_state()
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
-    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings), daemon=True).start()
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
+                                                                    lambda: otto.advance(db, app.logger)), daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once

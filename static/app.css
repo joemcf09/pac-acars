@@ -2687,9 +2687,9 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .staff-menu-toggle { grid-area: toggle; position: sticky; top: var(--staff-sticky-top); z-index: 5;
   justify-self: start; min-height: var(--staff-nav-button-height); background: var(--card); }
 .staff-menu-toggle[aria-expanded="true"] span { transform: rotate(180deg); }
-.staff-sidebar { grid-area: sidebar; position: sticky; top: calc(var(--staff-sticky-top) + var(--staff-nav-button-height) + 8px);
+.staff-sidebar { grid-area: sidebar; position: sticky; top: calc(var(--staff-sticky-top) + var(--staff-sidebar-offset, var(--staff-nav-button-height)) + 8px);
   z-index: 4; min-width: 0; display: block; height: auto;
-  max-height: calc(100dvh - var(--staff-sticky-top) - var(--staff-nav-button-height) - 20px);
+  max-height: calc(100dvh - var(--staff-sticky-top) - var(--staff-sidebar-offset, var(--staff-nav-button-height)) - 20px);
   overflow: auto; margin: 0;
   scrollbar-width: thin; overscroll-behavior: contain; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
 .staff-workspace[data-compact="true"] { grid-template: "toolbar" auto "content" 1fr / minmax(0, 1fr); }
@@ -2742,7 +2742,7 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
   padding: 13px 0; border-bottom: 1px solid var(--line); }
 .staff-feature > div:first-child { flex: 1 1 300px; }
 .staff-feature p { margin: 4px 0; }
-.staff-feature-workflow { margin-top: 14px; }
+.staff-feature-workflow, .staff-otto-feature { margin-top: 14px; }
 .staff-feature-group summary { cursor: pointer; font-weight: 700; }
 .staff-feature-feedback:empty { display: none; }
 .staff-feature-dialog { width: min(460px, calc(100% - 28px)); padding: 20px; max-height: 90dvh;
@@ -2804,3 +2804,41 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .cargo-card-top > svg { width: 72px; flex: none; }
 .relief-artwork { display: block; margin: 8px 0; object-fit: contain; }
 .pilot-awards li:has(.earned-artwork) { display: flex; align-items: center; gap: 10px; }
+
+.otto-workspace, .otto-policy { max-width: 100%; }
+.otto-policy input[type="number"] { max-width: 12rem; }
+.otto-workspace [hidden], .otto-policy [hidden] { display: none !important; }
+.otto-workspace [data-feedback]:empty, .otto-release [role="status"]:empty { display: none; }
+.otto-tabs { margin: 0 0 12px; }
+.otto-tabs button[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -3px var(--red); background: var(--bg); }
+.otto-workspace .table-wrap { overflow-x: auto; }
+.otto-table { min-width: 45rem; }
+.otto-table th button.btn { text-transform: inherit; padding: 3px 5px; }
+.otto-table td small { display: block; margin-top: 3px; color: var(--muted); }
+.otto-table input[type="checkbox"], .otto-check input { margin: 0; flex: none; width: auto; }
+.otto-check, .staff-filters label.otto-check { display: inline-flex; align-items: center; flex-direction: row; gap: 8px; white-space: normal; }
+.otto-options { display: flex; flex-wrap: wrap; gap: 10px; }
+.otto-workspace .otto-options label { flex: 0 1 auto; }
+.otto-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 10px 16px; margin: 10px 0; }
+.otto-facts > div { min-width: 0; }
+.otto-facts dt { color: var(--muted); font-size: .87rem; }
+.otto-facts dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.otto-release select { display: block; max-width: 100%; }
+.otto-payload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.otto-table progress, .otto-payload progress { width: 7rem; max-width: 100%; }
+.otto-review, .otto-action { padding: 12px 0; margin: 8px 0; border-block-start: 1px solid var(--line); }
+.otto-dialog { color: var(--ink); background: var(--card); border: 1px solid var(--line);
+  width: min(50rem, calc(100% - 24px)); max-height: 90dvh; overflow: auto; padding: clamp(12px, 3vw, 24px); }
+.otto-dialog :is(h3, h4, p, li) { overflow-wrap: anywhere; }
+.otto-dialog h3, .otto-release h3 { margin: 0; }
+
+.otto-table .otto-sort { border: 0; background: transparent; padding: 0; color: inherit;
+  cursor: pointer; font: inherit; text-transform: inherit; text-align: start; }
+.otto-table .otto-sort span { margin-inline-start: 4px; }
+.otto-table small.otto-overdue { color: var(--red); font-weight: 700; }
+.otto-table small.otto-due { color: var(--ink); background: var(--bg); font-weight: 700; }
+.otto-plan-section { padding-block: 12px; border-block-start: 1px solid var(--line); }
+.otto-plan-section .staff-actions { margin-block: 8px; }
+.live-plane.otto-plane.sel svg, .globe-plane.otto-plane.sel svg {
+  filter: drop-shadow(0 0 4px rgba(0,0,0,.75));
+}

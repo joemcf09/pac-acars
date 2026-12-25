@@ -34,7 +34,7 @@ SAFE_READ = _rules("""
 /api/staff/hoppie/audit /api/staff/hoppie/stations /api/staff/lanes
 /api/staff/maintenance/<int:iid>/context
 /api/staff/market /api/staff/market/positioning /api/staff/network-dashboard
-/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions
+/api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id>
 /api/staff/partner-photos /api/staff/pilot-support/<pid>
 /api/staff/pilots/<pid>/footprint /api/staff/problem-reports
 /api/staff/relief /api/staff/roles /api/staff/shop/artwork/<asset>/<variant>
@@ -68,6 +68,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id>
 /api/staff/acmi/settings
+/api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
@@ -175,6 +176,11 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/programme-art/<key>'),
     ('POST', '/api/staff/cargo-commercial/<shipment_id>'),
     ('POST', '/api/staff/features'),
+    ('POST', '/api/staff/otto-policy'),
+    ('POST', '/api/staff/otto/dispatch'),
+    ('POST', '/api/staff/otto/plan'),
+    ('POST', '/api/staff/otto/<flight_id>/recovery'),
+    ('POST', '/api/staff/otto/<flight_id>/expedite'),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),
     ('POST', '/api/staff/acmi/contracts/<key>/aircraft'),

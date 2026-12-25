@@ -38,7 +38,9 @@ async function staffFeatureManagement() {
             ${f.page && (f.mode === "direct" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
         ${group === "Flight Operations" ? `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
-          <div id="staffFeatureSchedule"></div></details>` : ""}
+          <div id="staffFeatureSchedule"></div></details>
+          <details class="staff-otto-feature"><summary>Otto cargo flights</summary>
+            <div id="staffFeatureOtto"></div></details>` : ""}
         ${group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
         ${group === "Finance" ? `<p><a href="#staff/fuel">Fuel pricing and inventory settlement</a></p>` : ""}
       </section>`).join("")}
@@ -59,6 +61,13 @@ async function staffFeatureManagement() {
       if (workflow.open && !workflow.dataset.loaded) {
         workflow.dataset.loaded = "true";
         renderScheduledMode(workflow.querySelector("#staffFeatureSchedule"));
+      }
+    });
+    const otto = root.querySelector("#staffFeatureOtto");
+    otto.parentElement.addEventListener("toggle", () => {
+      if (otto.parentElement.open && !otto.dataset.loaded) {
+        otto.dataset.loaded = "true";
+        renderOttoPolicy(otto);
       }
     });
     root.querySelectorAll("[data-feature-change]").forEach(button => {

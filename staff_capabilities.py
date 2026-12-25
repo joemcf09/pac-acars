@@ -121,6 +121,16 @@ DELETE events/<eid>
 GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
+    capability("operations.otto.view", "Inspect Otto flights", "Operations", "View",
+               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>"),
+    capability("operations.otto.dispatch", "Dispatch and recover Otto flights", "Operations", "Manage",
+               "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
+GET otto/schedules
+GET otto/options
+POST otto/dispatch
+POST otto/plan
+POST otto/<flight_id>/recovery
+""", ("operations.otto.view",)),
     capability(SCHEDULE_VIEW, "View the Scheduled Operations Center", "Operations", "View",
                "Inspect schedule drafts, released services, rotations and timetable history.", "operations", """
 GET schedules
