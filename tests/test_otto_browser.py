@@ -1,5 +1,6 @@
 """Staff Otto release on both ordinary staging HTTP and a secure browser origin."""
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import shutil
@@ -13,7 +14,7 @@ from uuid import UUID
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from otto_fixtures import dispatch_body, stock, submit
+from otto_fixtures import dispatch_body, simbrief_document, stock, submit
 
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORD = "Synthetic-Otto-Workspace-2026"
@@ -49,7 +50,7 @@ def exercise(browser, origin, *, secure, frame, freight, prior_count):
             page.get_by_label("Enable Otto dispatch").check()
             page.get_by_label("Maximum committed flights").fill("20")
             page.locator("#staffFeatureOtto").get_by_label("Reason").fill("Synthetic browser verification")
-            page.get_by_label("Allow expedited Otto arrivals").check()
+            expect(page.get_by_label("Allow expedited Otto arrivals")).to_have_count(0)
             page.get_by_label("Confirm these policy changes").check()
             page.get_by_role("button", name="Save Otto policy").click()
             expect(page.get_by_text("Otto policy saved.")).to_be_visible()
@@ -64,17 +65,39 @@ def exercise(browser, origin, *, secure, frame, freight, prior_count):
             expect(page.locator("#staffNav")).to_be_visible()
             assert navigation.bounding_box()["y"] + navigation.bounding_box()["height"] <= page.locator("#staffNav").bounding_box()["y"]
             navigation.click()
-        page.get_by_label("Flight or airport").fill("PAC1001")
+        expect(page.get_by_label("Ready aircraft at origin")).to_be_checked()
+        expect(page.get_by_label("Eligible transfer freight")).to_be_checked()
+        page.get_by_label("Origin airport").fill("kcvg")
+        expect(page.get_by_label("Origin airport")).to_have_value("KCVG")
+        expect(page.locator('#otto-arr-choices option[value="KLAX"]')).to_have_count(1)
+        expect(page.locator('#otto-arr-choices option[value="KCVG"]')).to_have_count(0)
+        page.get_by_label("Destination airport").fill("KLAX")
+        page.get_by_label("Aircraft type").fill("B763F")
+        page.get_by_label("Flight number").fill("PAC1001")
         page.get_by_role("button", name="Find scheduled flights").click()
         page.get_by_role("row").filter(has_text="PAC1001").get_by_role("button", name="Dispatch with Otto").click()
+        if secure:
+            page.get_by_role("button", name="Back to scheduled flights").click()
+            expect(page.get_by_label("Origin airport")).to_have_value("KCVG")
+            page.get_by_role("row").filter(has_text="PAC1001").get_by_role("button", name="Dispatch with Otto").click()
         page.locator("select[name=registration]").select_option(frame, timeout=10000)
         expect(page.get_by_text("Maximum allowable payload")).to_be_visible()
+        if not secure:
+            expect(page.get_by_text("overdue", exact=False).first).to_be_visible()
+        expect(page.get_by_text("Due in", exact=False).first).to_be_visible()
         for _, _, awb in freight:
             page.get_by_role("checkbox", name=awb, exact=False).check()
+        if secure:
+            page.get_by_label("Planning method").select_option("simbrief")
+            doc = simbrief_document(A, "PAC1001", frame, "B763F", 20400, int(time.time()))
+            page.get_by_label("SimBrief JSON or XML").fill(json.dumps(doc))
+            page.get_by_role("button", name="Validate imported OFP").click()
+            expect(page.get_by_text("Validation passed", exact=False)).to_be_visible()
         with page.expect_response(lambda response: response.url.endswith(DISPATCH)) as reviewed:
             page.get_by_role("button", name="Review release").click()
         assert reviewed.value.ok, reviewed.value.text()
         assert reviewed.value.json()["payload_lbs"] == 20400
+        assert reviewed.value.json()["planning_method"] == ("simbrief" if secure else "estimated")
         expect(page.locator("[data-review]").get_by_text("20,400 lb selected", exact=True)).to_be_visible()
         with page.expect_response(lambda response: response.url.endswith(DISPATCH)) as committed:
             page.get_by_role("button", name="Confirm Otto dispatch").click()
@@ -118,7 +141,13 @@ def exercise(browser, origin, *, secure, frame, freight, prior_count):
 def verify_map_and_expedite(page, frame):
     nonce = staff.get("/api/staff/otto").json["confirmation"]
     for reserve in stock(A, 18, now=time.time()):
-        submit(staff, nonce, dispatch_body("PAC7001", reserve))
+        body = dispatch_body("PAC7001", reserve)
+        doc = simbrief_document(A, "PAC7001", reserve[0], "B77F", 4000, int(time.time()),
+                                points=[[33,142],[42.5,164],[48,179],[54,-165]])
+        accepted = staff.post("/api/staff/otto/plan", headers={"X-Otto-Confirmation":nonce},
+                              json=dict(body, action="import", raw=json.dumps(doc)))
+        assert accepted.status_code == 200, accepted.get_json()
+        submit(staff, nonce, dict(body, planning_method="simbrief", plan_token=accepted.json["plan_token"]))
     assert otto.advance(A.db, A.app.logger) == (20, 0)
     page.set_viewport_size({"width": 1280, "height": 960})
     page.goto("/#live")
@@ -129,23 +158,35 @@ def verify_map_and_expedite(page, frame):
     assert page.locator(".otto-plane path").first.get_attribute("stroke") == "#fff"
     page.locator("[data-live]").filter(has_text=frame).click()
     expect(page.get_by_text("estimated progress", exact=False)).to_be_visible()
+    expect(page.locator(".occ-planned").first).to_be_visible()
+    assert page.evaluate("""frame => {
+      const f = S.live.automated.find(row => row.reg === frame);
+      const plan = S.live.ottoPlans[f.id], fix = plan.points[1];
+      const taxi = ottoMapFlight(f, f.out_at+plan.taxi_out/2, plan);
+      const waypoint = ottoMapFlight(f, f.out_at+plan.taxi_out+fix[3], plan);
+      const noTimes = {...plan, points:plan.points.map(p => [p[0],p[1],p[2],null,p[4]])};
+      const fallback = ottoMapFlight(f, f.out_at+plan.taxi_out+plan.airborne_seconds/2, noTimes);
+      return taxi.lon === f.origin[1] && Math.abs(waypoint.lon-fix[1]) < .00001 &&
+        fallback.lon !== taxi.lon && Number.isFinite(fallback.hdg);
+    }""", frame)
     expect(page.get_by_text("Ground speed", exact=True)).to_have_count(0)
     assert page.evaluate("""() => {
-      const f = S.live.automated[0];
+      const f = S.live.automated.find(item => item.planning_method === "estimated");
       const first = ottoMapFlight(f, f.out_at), mid = ottoMapFlight(f, (f.out_at+f.in_at)/2);
       const late = ottoMapFlight(f, f.in_at+1000);
       const dateline = greatCirclePoint({lat:65,lon:175}, {lat:65,lon:-175}, .5);
       const close = greatCirclePoint({lat:65,lon:175}, {lat:65.0001,lon:175.0001}, .5);
       const start = performance.now();
-      for (let j=0;j<100;j++) for (let i=0;i<20;i++) ottoMapFlight(f, (f.out_at+f.in_at)/2);
+      for (let j=0;j<100;j++) for (const flight of S.live.automated)
+        ottoMapFlight(flight, (flight.out_at+flight.in_at)/2, S.live.ottoPlans[flight.id]);
       const testMs = performance.now()-start;
       return first.lon !== mid.lon && late.lon === f.destination[1] && late.progress === 1 &&
         Math.abs(Math.abs(dateline[1])-180) < .01 && dateline[0] > 65 &&
-        close[0] > 65 && close[0] < 65.0001 && testMs < 500;
+        close[0] > 65 && close[0] < 65.0001 && Object.keys(S.live.ottoPlans).length === 19 && testMs < 750;
     }""")
     assert page.evaluate("frame => !Object.values(S.live.parkedGroups || {}).flat().some(r => r.reg === frame)", frame)
     page.get_by_label("Live flights").uncheck()
-    expect(page.locator(".otto-plane")).to_have_count(20)
+    expect(page.locator(".live-plane.otto-plane")).to_have_count(20)
     page.get_by_role("button", name="Globe", exact=True).click()
     expect(page.locator(".globe-plane").filter(has=page.locator("path[fill='#252b33']"))).to_have_count(20, timeout=15000)
     page.get_by_label("Automated flights").uncheck()
@@ -155,11 +196,6 @@ def verify_map_and_expedite(page, frame):
     page.get_by_label("Automated flights").check()
     page.get_by_role("button", name="Flat map", exact=True).click()
 
-    with closing(A.db()) as con, con:
-        con.execute("""INSERT INTO staff_role_definitions VALUES
-            ('otto_test_admin','Otto Test Admin','','','',0,0,0,'active',1,0,0,0)""")
-        con.execute("INSERT INTO staff_role_permissions VALUES (?,?)", ("otto_test_admin", otto.EXPEDITE))
-        con.execute("INSERT INTO roles VALUES ('PAC0001','otto_test_admin','Test',0)")
     page.goto("/#staff/otto")
     page.get_by_role("row").filter(has_text=frame).get_by_role("button", name="Details").click()
     page.get_by_role("button", name="Expedite Arrival", exact=True).click()
@@ -174,7 +210,7 @@ def verify_map_and_expedite(page, frame):
     page.get_by_role("button", name="Close", exact=True).click()
     page.goto("/#live")
     expect(page.locator("#liveCount")).to_have_text("0 human flights · 19 Otto flights")
-    expect(page.locator(".otto-plane")).to_have_count(19)
+    expect(page.locator(".live-plane.otto-plane")).to_have_count(19)
     page.wait_for_function("""frame => (S.live.parkedGroups?.KLAX || []).some(r => r.reg === frame)""", arg=frame)
 
 
@@ -182,6 +218,9 @@ staff = A.app.test_client()
 assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 freight = stock(A, 4, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F", weight_lbs=10200)
 with closing(A.db()) as con, con:
+    for item, deadline in zip(freight, (time.time()-3600, time.time()+3600, time.time()+3600, time.time()+172800)):
+        con.execute("UPDATE cargo_movements SET details=? WHERE shipment_id=?",
+                    (json.dumps({"deadline":deadline}), item[1]))
     assert con.execute("UPDATE airframes SET location='KCVG',status='Available' WHERE reg='N764PC' AND type='B763F'").rowcount == 1
 with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
     cert, key = Path(directory) / "cert.pem", Path(directory) / "key.pem"

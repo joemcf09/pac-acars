@@ -128,11 +128,9 @@ POST ops-exceptions/<case_key>/decision
 GET otto/schedules
 GET otto/options
 POST otto/dispatch
+POST otto/plan
 POST otto/<flight_id>/recovery
 """, ("operations.otto.view",)),
-    capability("operations.otto.expedite", "Expedite Otto arrivals", "Operations", "Authorize",
-               "Explicit Site Administrator grant for early arrival through ordinary Otto settlement.", "otto",
-               "POST otto/<flight_id>/expedite", ("operations.otto.view",)),
     capability(SCHEDULE_VIEW, "View the Scheduled Operations Center", "Operations", "View",
                "Inspect schedule drafts, released services, rotations and timetable history.", "operations", """
 GET schedules

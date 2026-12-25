@@ -1128,7 +1128,7 @@ function pacParkedInit() {
   document.getElementById('pmFlying').onchange=renderLiveFlights;
   const automated=document.getElementById('pmAutomated');
   automated.checked=localStorage.getItem('pac.live.automated')!=='off';
-  automated.onchange=()=>{localStorage.setItem('pac.live.automated',automated.checked?'on':'off');renderLiveFlights();};
+  automated.onchange=()=>{localStorage.setItem('pac.live.automated',automated.checked?'on':'off');renderLiveFlights();if(automated.checked)pollLive();};
   document.getElementById('pmFit').onclick=()=>liveFit(live.parkedPoints||[]);
 }
 async function pacParkedRefresh(force=false) {
@@ -1621,7 +1621,7 @@ async function setLiveView(v) {
 }
 function globePlaneEl(f, sel) {
   const col = livePlaneColor(f), el = document.createElement("button");
-  el.type = "button"; el.className = "globe-plane" + (sel ? " sel" : ""); el.title = `${f.automated ? "Otto · " : ""}${f.flight} · ${f.aircraft} · ${f.dep || ""} → ${f.arr || ""}`;
+  el.type = "button"; el.className = "globe-plane" + (f.automated ? " otto-plane" : "") + (sel ? " sel" : ""); el.title = `${f.automated ? "Otto · " : ""}${f.flight} · ${f.aircraft} · ${f.dep || ""} → ${f.arr || ""}`;
   el.setAttribute("aria-label", `${f.automated ? "Otto, " : ""}${f.flight}, ${f.dep || ""} to ${f.arr || ""}`);
   el.innerHTML = `<svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 2l2.4 9.6 10.6 6v2.6l-10.6-3.2-.8 7.4 3.6 2.6V29L16 27.6 10.8 29v-2l3.6-2.6-.8-7.4-10.6 3.2v-2.6l10.6-6z" fill="${col}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
   return el;
@@ -1646,7 +1646,7 @@ function globeSync() {
     .map(f => ({ type: "Feature", properties: { sel: live.sel === liveFlightKey(f) },
     geometry: { type: "LineString", coordinates: unwrapLon(f.track.map(([la, lo]) => [lo, la])) } })) });
   const s = !selected && flights.find(f => liveFlightKey(f) === live.sel && f.arr_pos);
-  syncOccGlobe(map, g, selected);
+  syncOccGlobe(map, g, selected || live.ottoRoute);
   map.getSource("toarr")?.setData({ type: "FeatureCollection", features: s ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: unwrapLon(gfArc({ lat: s.lat, lon: s.lon }, { lat: s.arr_pos[0], lon: s.arr_pos[1] }, 48).map(([la, lo]) => [lo, la])) } }] : [] });
   if (showParked) Object.entries(live.parkedGroups || {}).forEach(([code, frames]) => {
     const a = live.airportCache?.[code]; if (!a) return;

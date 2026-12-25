@@ -213,6 +213,8 @@ function renderStaffBadges(host, overview) {
   }
 }
 
+let staffNavHeight;
+
 function renderStaffWorkspace(host, entries, selected, focus) {
   staffObserverWatch?.disconnect();
   closeStaffHoppie();
@@ -257,6 +259,11 @@ function renderStaffWorkspace(host, entries, selected, focus) {
   const layout = host.firstElementChild;
   const toggle = layout.querySelector(".staff-menu-toggle");
   syncStaffNavigation(layout);
+  staffNavHeight?.disconnect();
+  staffNavHeight = new ResizeObserver(() => {
+    layout.style.setProperty("--staff-sidebar-offset", Math.ceil(toggle.getBoundingClientRect().height) + "px");
+  });
+  staffNavHeight.observe(toggle);
   toggle.onclick = () => {
     const open = toggle.getAttribute("aria-expanded") !== "true";
     if (!staffMobileNavigation.matches) {

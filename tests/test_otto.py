@@ -32,7 +32,7 @@ def test_otto_commercial_lifecycle():
         totals = json_ok(client.get("/api/va/home"))["totals"]
         return tuple(totals[key] for key in public_metrics)
     baseline = public_totals()
-    assert json_ok(client.get("/api/staff/otto"))["config"] == dict(enabled=0, maximum=10, revision=0, allow_expedite=0)
+    assert json_ok(client.get("/api/staff/otto"))["config"] == dict(enabled=0, maximum=10, revision=0)
     assert A.app.test_client().get("/api/staff/otto").status_code in (401, 403)
     fleet = stock(A, 24, now=now)
     mixed = stock(A, 1, now=now, destination="KCVG")[0]

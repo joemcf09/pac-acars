@@ -67,7 +67,7 @@ function openLive() {
       <p class="muted" style="font-size:13px;margin-top:8px">Human positions come from PAC ACARS. Otto positions are estimates between airports based on elapsed time. Both refresh every 10 seconds.</p>`;
     const base = makeBaseMap($("#liveMap"), { theme: document.documentElement.dataset.theme === "light" ? "light" : "dark", style: S.settings?.map_style });
     base.map.setView([39.05, -84.66], 3);
-    S.live = { base, markers: {}, layer: L.layerGroup().addTo(base.map), sel: null, fitted: false, view: "flat" };
+    S.live = { base, markers: {}, layer: L.layerGroup().addTo(base.map), sel: null, fitted: false, view: "flat", ottoPlans: {} };
     liveViewSwitch();
   }
   const current = currentView("live");
@@ -95,6 +95,8 @@ function closeLive() {
   S.liveTimer = null;
   if (S.live?.occ) S.live.sel = null;
   clearOccLiveSelection();
+  S.live?.ottoRoute?.layer.close();
+  if (S.live) S.live.ottoRoute = null;
 }
 let liveRequest = 0;
 async function pollLive() {
@@ -122,27 +124,64 @@ async function pollLive() {
   L_.humanFlights = d.flights;
   L_.clockOffset = d.time - Date.now()/1000;
   const activeIds = new Set(L_.automated.map(f => f.id));
+  Object.keys(L_.ottoPlans).filter(id => !activeIds.has(id)).forEach(id => delete L_.ottoPlans[id]);
+  const needed = L_.automated.filter(f => f.planning_method === "simbrief" && !L_.ottoPlans[f.id]).map(f => f.id);
+  if (needed.length && $("#pmAutomated")?.checked !== false) {
+    api("/api/live?" + new URLSearchParams({otto_plans: needed.join(",")})).then(plans => {
+      if (!active()) return;
+      Object.assign(L_.ottoPlans, plans);
+      renderLiveFlights();
+    }).catch(() => {
+      if (active()) $("#liveCount").textContent += " · Some plan routes are temporarily unavailable";
+    });
+  }
   const ended = oldOtto.filter(f => !activeIds.has(f.id));
   L_.recentOtto = [...(L_.recentOtto || []), ...ended];
   renderLiveFlights();
   pacParkedRender();
   pacParkedRefresh(ended.length > 0);
 }
-function ottoMapFlight(f, now) {
+function ottoSegment(plan, elapsed) {
+  const points = plan.points;
+  const air = Math.max(0, Math.min(plan.airborne_seconds, elapsed - plan.taxi_out));
+  const timed = points[0][3] != null, index = timed ? 3 : 4;
+  const progress = timed ? air : air / plan.airborne_seconds * points.at(-1)[4];
+  const end = Math.max(1, points.findIndex(point => point[index] >= progress));
+  const a = points[end-1], b = points[end];
+  const fraction = Math.max(0, Math.min(1, (progress - a[index]) / Math.max(b[index]-a[index], 1e-9)));
+  return [a, b, fraction];
+}
+function ottoMapFlight(f, now, plan) {
   const pending = f.status === "Settling" || f.expedited || now >= f.in_at;
   const progress = pending ? 1 : Math.max(0, Math.min(1, (now-f.out_at)/Math.max(1, f.in_at-f.out_at)));
+  if (!plan && !pending && f.planning_method === "simbrief") return null;
+  const [from, to, part] = plan && !pending ? ottoSegment(plan, now-f.out_at) : [f.origin, f.destination, progress];
   const point = ([lat, lon]) => ({lat, lon});
-  const a = point(f.origin), b = point(f.destination);
-  const [lat, lon] = greatCirclePoint(a, b, progress);
-  const [nextLat, nextLon] = greatCirclePoint(a, b, Math.min(1, progress+.001));
-  const rad = Math.PI/180, delta = (nextLon-lon)*rad;
+  const a = point(from), b = point(to);
+  const [lat, lon] = greatCirclePoint(a, b, part);
+  const [firstLat, firstLon] = greatCirclePoint(a, b, Math.min(part,.999));
+  const [nextLat, nextLon] = greatCirclePoint(a, b, Math.min(1, part+.001));
+  const rad = Math.PI/180, delta = (nextLon-firstLon)*rad;
   const hdg = Math.atan2(Math.sin(delta)*Math.cos(nextLat*rad),
-    Math.cos(lat*rad)*Math.sin(nextLat*rad)-Math.sin(lat*rad)*Math.cos(nextLat*rad)*Math.cos(delta))/rad;
-  return {...f, automated:true, lat, lon, hdg, progress, on_ground:pending,
+    Math.cos(firstLat*rad)*Math.sin(nextLat*rad)-Math.sin(firstLat*rad)*Math.cos(nextLat*rad)*Math.cos(delta))/rad;
+  return {...f, automated:true, lat, lon, hdg, progress, on_ground:pending, plan,
     remaining:Math.max(0, Math.ceil((f.in_at-now)/60)), phase_label:pending ? "Otto · Arrival pending" : "Otto · Enroute"};
 }
+function syncOttoLiveRoute(flights) {
+  const live = S.live;
+  const f = flights.find(item => item.plan && liveFlightKey(item) === live.sel);
+  if (f?.id === live.ottoRoute?.id) return;
+  live.ottoRoute?.layer.close();
+  live.ottoRoute = null;
+  if (!f) return;
+  const data = {planned: f.plan.points, route:"DCT", actual: [],
+    departure:{icao:f.dep, position:f.origin}, destination:{icao:f.arr, position:f.destination}};
+  const options = {planned:true, actual:false, labels:true};
+  live.ottoRoute = {id:f.id, key:liveFlightKey(f), data, options, near:f.lon,
+    layer:mountOccRoute(live.base.map, data, options, f.lon)};
+}
 function ottoMapDetails(f) {
-  return `<div>${f.loading_mode === "positioning" ? "Empty positioning" : "Commercial cargo"}${f.payload_lbs ? " · " + fmt(f.payload_lbs) + " lb" : ""}</div>
+  return `<div>${f.plan ? "SimBrief · " : ""}${f.loading_mode === "positioning" ? "Empty positioning" : "Commercial cargo"}${f.payload_lbs ? " · " + fmt(f.payload_lbs) + " lb" : ""}</div>
     <div>Departure ${aviation.stamp(f.out_at)} · Planned arrival ${aviation.stamp(f.in_at)}</div>
     <div>${f.on_ground ? "Arrival pending" : aviation.block(f.remaining) + " remaining"} · ${Math.round(100*f.progress)}% estimated progress</div>`;
 }
@@ -151,7 +190,7 @@ function renderLiveFlights() {
   if (!L_?.humanFlights) return;
   const human = $("#pmFlying")?.checked === false ? [] : L_.humanFlights;
   const automated = $("#pmAutomated")?.checked === false ? [] :
-    L_.automated.map(f => ottoMapFlight(f, Date.now()/1000+(L_.clockOffset || 0)));
+    L_.automated.map(f => ottoMapFlight(f, Date.now()/1000+(L_.clockOffset || 0), L_.ottoPlans[f.id])).filter(Boolean);
   const flights = L_.flights = [...human, ...automated], map = L_.base.map;
   const humanCount = L_.humanFlights.length, ottoCount = L_.automated.length;
   const activeCount = humanCount + ottoCount;
@@ -188,6 +227,7 @@ function renderLiveFlights() {
     if (f) selectLiveFlight(f, { toggle: true });
   });
   syncOccLiveSelection(flights);
+  syncOttoLiveRoute(flights);
   globeSync();
 }
 

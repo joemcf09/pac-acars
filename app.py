@@ -5861,6 +5861,15 @@ def live_map():
     member = bool(auth.current())
     if not member and not settings().get("live_map_public"):
         return jsonify({"error": "Please sign in.", "signin": True}), 401
+    if "otto_plans" in request.args:
+        ids = request.args["otto_plans"].split(",")
+        if len(ids) > 100 or any(not re.fullmatch(r"[a-f0-9]{32}", flight_id) for flight_id in ids):
+            return jsonify(error="Request up to 100 active Otto flight identifiers."), 400
+        with closing(db()) as con:
+            response = jsonify(otto.live_plans(con, ids))
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
     booking_keys = member and request.args.get("dispatch") == "1" and occ_flight_context.browser_access(db)
     result = {"flights": live_flights(member, booking_keys=booking_keys), "time": time.time()}
     with closing(db()) as con:
@@ -5872,6 +5881,7 @@ def live_map():
         response.cache_control.private = True
         response.cache_control.no_store = True
     return response
+
 
 
 def readopt_remote(st, expected=None):

@@ -2687,9 +2687,9 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .staff-menu-toggle { grid-area: toggle; position: sticky; top: var(--staff-sticky-top); z-index: 5;
   justify-self: start; min-height: var(--staff-nav-button-height); background: var(--card); }
 .staff-menu-toggle[aria-expanded="true"] span { transform: rotate(180deg); }
-.staff-sidebar { grid-area: sidebar; position: sticky; top: calc(var(--staff-sticky-top) + var(--staff-nav-button-height) + 8px);
+.staff-sidebar { grid-area: sidebar; position: sticky; top: calc(var(--staff-sticky-top) + var(--staff-sidebar-offset, var(--staff-nav-button-height)) + 8px);
   z-index: 4; min-width: 0; display: block; height: auto;
-  max-height: calc(100dvh - var(--staff-sticky-top) - var(--staff-nav-button-height) - 20px);
+  max-height: calc(100dvh - var(--staff-sticky-top) - var(--staff-sidebar-offset, var(--staff-nav-button-height)) - 20px);
   overflow: auto; margin: 0;
   scrollbar-width: thin; overscroll-behavior: contain; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
 .staff-workspace[data-compact="true"] { grid-template: "toolbar" auto "content" 1fr / minmax(0, 1fr); }
@@ -2831,3 +2831,14 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
   width: min(50rem, calc(100% - 24px)); max-height: 90dvh; overflow: auto; padding: clamp(12px, 3vw, 24px); }
 .otto-dialog :is(h3, h4, p, li) { overflow-wrap: anywhere; }
 .otto-dialog h3, .otto-release h3 { margin: 0; }
+
+.otto-table .otto-sort { border: 0; background: transparent; padding: 0; color: inherit;
+  cursor: pointer; font: inherit; text-transform: inherit; text-align: start; }
+.otto-table .otto-sort span { margin-inline-start: 4px; }
+.otto-table small.otto-overdue { color: var(--red); font-weight: 700; }
+.otto-table small.otto-due { color: var(--ink); background: var(--bg); font-weight: 700; }
+.otto-plan-section { padding-block: 12px; border-block-start: 1px solid var(--line); }
+.otto-plan-section .staff-actions { margin-block: 8px; }
+.live-plane.otto-plane.sel svg, .globe-plane.otto-plane.sel svg {
+  filter: drop-shadow(0 0 4px rgba(0,0,0,.75));
+}

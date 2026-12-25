@@ -18,15 +18,14 @@ import auth
 import cargo_network
 import company
 import economics
+import otto_planning
 from otto_state import ACTIVE
 import schedule_operations as dated
-import staff_roles
 import va
 import volume
 
 VIEW = "operations.otto.view"
 DISPATCH = "operations.otto.dispatch"
-EXPEDITE = "operations.otto.expedite"
 BATCH = 24
 MAX_ATTEMPTS = 6
 
@@ -36,8 +35,7 @@ def encode(value):
 
 
 def policy(con):
-    return dict(con.execute("""SELECT p.enabled,p.maximum,p.revision,e.allowed allow_expedite
-        FROM otto_policy p JOIN otto_expedite_policy e USING(id) WHERE p.id=1""").fetchone())
+    return dict(con.execute("SELECT enabled,maximum,revision FROM otto_policy WHERE id=1").fetchone())
 
 
 def audit(con, flight_id, actor, event, occurred, processed, detail=None):
@@ -119,37 +117,37 @@ def options(con, mission, context, now):
                                           context["ROUTES"].values(), now=now, release_fields=True)
 
 
-def flight_plan(con, frame, mission, network, context, rules, now):
+def flight_plan(con, frame, mission, network, context, rules, now, ofp=None):
     code = frame["type"]
     profile = context["FLEET"][code]
+    if ofp:
+        otto_planning.check_weights(ofp, code, profile, ofp["payload_lbs"])
     fitted = context["fit_mission"](mission, code, rules=rules, wet_lease=frame["ownership"] == "wet_lease")
-    plan = context["plan_estimate"](fitted, code)
+    plan = (dict(fuel=ofp["fuel"], distance=ofp["distance_nm"]) if ofp else context["plan_estimate"](fitted, code))
     if profile.get("range_nm") and plan["distance"] > profile["range_nm"]:
         raise ValueError("This route exceeds the fleet planning range for the selected aircraft.")
     fuel = plan["fuel"]
     capacity = profile.get("usable_fuel_lbs")
     if type(capacity) not in (int, float) or not 0 < fuel["block"] <= capacity:
         raise ValueError("Verified fuel capacity is missing or the planned block fuel exceeds it.")
-    block = fitted.get("target_block_min") if network == "soc" else fuel["est_block_min"]
-    if not block or block <= 25:
+    block = fuel["est_block_min"] if ofp or network == "legacy" else fitted.get("target_block_min")
+    if not block or (not ofp and block <= 25):
         raise ValueError("The scheduled block time cannot accommodate the PAC taxi and airborne estimate.")
     fuel_inputs = dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"], trip_fuel_lbs=fuel["trip"])
     empty = dict(fitted, payload_lbs=0)
     empty.pop("volume_cap", None)
     room = context["transfer_room"](empty, code, fuel_inputs, pilot_id="")
-    fob, _ = aircraft_fuel.retained_inventory(con, frame, fitted["origin"]["icao"], capacity, now)
+    fob, reason = aircraft_fuel.retained_inventory(con, frame, fitted["origin"]["icao"], capacity, now)
     if fob is not None and fob > fuel["block"]:
         raise ValueError("Existing fuel exceeds planned ramp fuel. Resolve the fuel load before releasing.")
-    return profile, fitted, plan, block, room, fob
+    return profile, fitted, plan, block, room, fob, reason
 
 
-def prepare(con, body, context, now):
+def release_inputs(con, body, context, now):
     rules = context["settings"]()
     network, source_id, mission, planned, scheduled_in, number = source(con, body, context, now, rules)
     reg = bounded_text(body.get("registration"), "aircraft registration", 24).upper()
     frame = aircraft(con, mission, reg, context, rules, now)
-    code = frame["type"]
-    fleet = context["FLEET"]
     mode = body.get("loading_mode", "commercial")
     if mode not in ("commercial", "positioning"):
         raise ValueError("Choose commercial cargo or empty positioning.")
@@ -171,26 +169,62 @@ def prepare(con, body, context, now):
             raise ValueError(f"AWB {item['awb']} requires an interline custody workflow.")
         if stored["security_status"] and stored["security_status"] not in ("SPX", "SCO", "SHR"):
             raise ValueError(f"AWB {item['awb']} needs a supported cargo security status.")
-        versions.append((item["id"], stored["updated_at"], stored["handling"], item["gross_weight_lbs"]))
-    if context["flight_zone"](mission):
-        raise ValueError("This flight needs an airspace review through the human dispatch workflow.")
-
-    frame_profile, mission, plan, block_min, room, fob = flight_plan(
-        con, frame, mission, network, context, rules, now)
-    fuel, distance = plan["fuel"], plan["distance"]
-    ownership = frame["ownership"]
-    wet_lease = ownership == "wet_lease"
-    flight_min = block_min - 25
+        versions.append([item["id"], stored["updated_at"], stored["handling"], item["gross_weight_lbs"]])
     payload = sum(item["gross_weight_lbs"] for item in selected)
     if not math.isfinite(payload) or (mode == "commercial" and payload <= 0):
         raise ValueError("The selected cargo has an invalid payload.")
+    schedule = dict(network=network, id=source_id, out=planned, in_at=scheduled_in)
+    return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=selected,
+                           versions=versions, payload=payload, mode=mode, schedule=schedule, number=number)
+
+
+def plan_inputs(release, actor):
+    return dict(schedule=release.schedule, aircraft=release.frame["asset_id"],
+                registration=release.frame["reg"], cargo=release.versions, actor=actor,
+                loading_mode=release.mode, flight_number=release.number)
+
+
+def assess_plan(context, release, ofp, actor):
+    route = {"route_points": ofp["points"]} if ofp else None
+    assessment = context["flight_zone"](release.mission, route)
+    if not assessment:
+        return None, None
+    if assessment["level"] == "restricted":
+        raise otto_planning.AirspaceError(assessment)
+    assessment = dict(assessment)
+    assessment["text"] = "Caution area (" + ", ".join(zone["name"] for zone in assessment["zones"]) + ")."
+    confirmation = sha256(encode([assessment, plan_inputs(release, actor), ofp]).encode()).hexdigest()
+    return assessment, confirmation
+
+
+def prepare(con, body, context, now, actor):
+    release = release_inputs(con, body, context, now)
+    rules, mission, frame = release.rules, release.mission, release.frame
+    network, source_id = release.schedule["network"], release.schedule["id"]
+    reg, code = frame["reg"], frame["type"]
+    mode, selected, payload = release.mode, release.selected, release.payload
+    method = body.get("planning_method", "estimated")
+    if method not in ("estimated", "simbrief"):
+        raise ValueError("Choose PAC estimated planning or a validated SimBrief OFP.")
+    ofp = otto_planning.bound_plan(body.get("plan_token"), plan_inputs(release, actor)) if method == "simbrief" else None
+    if ofp:
+        otto_planning.check_timing(ofp["generated"], ofp["scheduled_departure"], release.schedule["out"], now)
+    assessment, caution = assess_plan(context, release, ofp, actor)
+    if caution and body.get("zone_ack") != caution:
+        raise otto_planning.AirspaceError(assessment, caution)
+    frame_profile, mission, plan, block_min, room, fob, fuel_reason = flight_plan(
+        con, frame, mission, network, context, rules, now, ofp)
+    fuel, distance = plan["fuel"], plan["distance"]
+    ownership = frame["ownership"]
+    wet_lease = ownership == "wet_lease"
+    flight_min = ofp["airborne_seconds"]/60 if ofp else block_min - 25
     if payload > room:
         raise ValueError(f"Selected freight exceeds the {room:,} lb payload limit with planned fuel.")
     capacity = frame_profile["usable_fuel_lbs"]
     empty_mission = dict(mission, payload_lbs=0)
     empty_mission.pop("volume_cap", None)
     booking = dict(mission=empty_mission, aircraft=code, airframe=reg, asset_id=frame["asset_id"],
-                   flight_number=number, requested_at=now, ofp=None,
+                   flight_number=release.number, requested_at=now, ofp=None,
                    manifest_seed=f"OTTO:{network}:{source_id}:{reg}:{','.join(x['id'] for x in selected)}")
     booking["dispatch"] = context["build_dispatch_with_transfers"](
         booking, selected, room_lbs=room, captain={"name": "Otto", "rank": "System operator"})
@@ -207,19 +241,21 @@ def prepare(con, body, context, now):
     booking["mission"] = dict(mission, category="Ferry", payload_lbs=0) if mode == "positioning" else mission
     booking["operating_terms"] = economics.operating_terms(frame_profile, ownership)
     quote_rules = context["economic_rules"](rules)
-    booking.update(economics.booking_freight_terms(booking["mission"], code, fleet, quote_rules, distance, wet_lease=wet_lease))
+    booking.update(economics.booking_freight_terms(booking["mission"], code, context["FLEET"], quote_rules, distance, wet_lease=wet_lease))
     burn = round(fuel["trip"] + fuel["taxi"])
     report = dict(dep=mission["origin"]["icao"], arr=mission["destination"]["icao"], status="Delivered",
                   block_min=block_min, flight_min=flight_min, fuel_used_lbs=burn, payload_lbs=payload)
-    estimate = economics.flight_economics(report, booking, fleet, quote_rules, distance)
+    estimate = economics.flight_economics(report, booking, context["FLEET"], quote_rules, distance)
     # The financial calculation and model inputs are retained with the release. The fuel inventory
     # settlement reuses its human-flight service at arrival with the modeled OUT/IN observation.
     inventory = rules.get(aircraft_fuel.ACCOUNTING_SETTING) is True
     detail = dict(booking=booking, report=report, estimates=estimate, fuel=fuel, inventory=inventory,
                   loading_mode=mode, volume_m3=occupied, available_volume_m3=usable if occupied is not None else None,
-                  onboard_fuel_lbs=frame["fuel_onboard_lbs"], uplift_lbs=fuel["block"]-fob if fob is not None else None,
-                  capacity=capacity, schedule={"network": network, "id": source_id, "out": planned, "in": scheduled_in},
-                  distance_nm=distance, room_lbs=room, cargo=versions, asset_update=frame["updated"],
+                  onboard_fuel_lbs=fob, fuel_reason=fuel_reason, uplift_lbs=fuel["block"]-fob if fob is not None else None,
+                  capacity=capacity, schedule={"network": network, "id": source_id,
+                                               "out": release.schedule["out"], "in": release.schedule["in_at"]},
+                  ofp=ofp, zone_ack={"assessment": assessment, "by": actor} if caution else None,
+                  distance_nm=distance, room_lbs=room, cargo=release.versions, asset_update=frame["updated"],
                   fuel_update=frame["fuel_updated_at"])
     # Ignore uncommitted preview timestamps while binding review to planning and source versions.
     review = {**detail, "booking": {key: value for key, value in booking.items()
@@ -227,6 +263,14 @@ def prepare(con, body, context, now):
     review["positions"] = manifest["positions"]
     detail["review"] = sha256(encode(review).encode()).hexdigest()
     return detail
+
+
+def planned_arrival(detail, out):
+    ofp = detail.get("ofp")
+    if ofp:
+        return out + ofp["block_seconds"]
+    scheduled = detail["schedule"]["in"]
+    return scheduled if scheduled is not None else out + detail["report"]["block_min"] * 60
 
 
 def projection(detail):
@@ -239,8 +283,13 @@ def projection(detail):
                    "The configured flight calculation returned zero revenue.") if not estimate["revenue"] else None
     schedule = detail["schedule"]
     out = schedule["out"] if schedule["out"] is not None else booking["requested_at"]
-    arrive = schedule["in"] if schedule["in"] is not None else out + detail["report"]["block_min"]*60
+    ofp = detail.get("ofp")
+    arrive = planned_arrival(detail, out)
     return dict(review=detail["review"], schedule=schedule, planned_out=out, planned_in=arrive,
+                planning_method=ofp["method"] if ofp else "estimated",
+                plan={key: ofp[key] for key in ("identity", "generated", "route", "provenance")} if ofp else None,
+                distance_nm=detail["distance_nm"], flight_min=detail["report"]["flight_min"],
+                fuel_reason=detail.get("fuel_reason"), zone_ack=detail.get("zone_ack"),
                 payload_lbs=detail["report"]["payload_lbs"],
                 loading_mode=mode, registration=booking["airframe"], pricing=pricing, zero_reason=zero_reason,
                 costs=estimate["costs"], fuel_used_lbs=detail["report"]["fuel_used_lbs"],
@@ -268,23 +317,25 @@ def commit(con, body, actor, context, now):
     count = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE}").fetchone()[0]
     if count >= config["maximum"]:
         raise ValueError("The configured Otto commitment limit has been reached.")
-    detail = prepare(con, body, context, now)
+    detail = prepare(con, body, context, now, actor)
     if detail["review"] != body.get("review"):
         raise ValueError("The dispatch changed. Refresh and review the current release.")
     booking, report, schedule = detail["booking"], detail["report"], detail["schedule"]
     flight_id = uuid4().hex
     out = schedule["out"] if schedule["out"] is not None else now
-    arrive = schedule["in"] if schedule["in"] is not None else out + report["block_min"] * 60
+    arrive = planned_arrival(detail, out)
     if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], report["dep"]):
         raise ValueError("The aircraft was reserved by another operation.")
     cargo_network.register_booking(con, booking, None, owner_key="OTTO:" + flight_id, now=now)
     con.execute("""INSERT INTO otto_flights(id,actor,request_key,network,source_id,flight_number,asset_id,
         registration,aircraft,dep,arr,committed_at,out_at,in_at,block_min,flight_min,distance_nm,payload_lbs,
-        fuel_used_lbs,status,next_at,detail,loading_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Committed',?,?,?)""",
+        fuel_used_lbs,status,next_at,detail,loading_mode,planning_method) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Committed',?,?,?,?)""",
         (flight_id, actor, requested, schedule["network"], schedule["id"], booking["flight_number"], booking["asset_id"],
          booking["airframe"], booking["aircraft"], report["dep"], report["arr"], now, out, arrive, report["block_min"],
-         report["flight_min"], detail["distance_nm"], report["payload_lbs"], report["fuel_used_lbs"], out, encode(detail), detail["loading_mode"]))
+         report["flight_min"], detail["distance_nm"], report["payload_lbs"], report["fuel_used_lbs"], out, encode(detail), detail["loading_mode"], "simbrief" if detail["ofp"] else "estimated"))
     audit(con, flight_id, actor, "committed", now, now, {"limit": config["maximum"]})
+    if detail["zone_ack"]:
+        audit(con, flight_id, actor, "airspace_acknowledged", now, now, detail["zone_ack"])
     return flight_id
 
 
@@ -378,8 +429,8 @@ def advance(db, logger, clock=time.time, limit=BATCH):
     return processed, failures
 
 
-def may_expedite(row, config, now):
-    return bool(config["allow_expedite"] and row["status"] == "Enroute" and
+def may_expedite(row, now):
+    return bool(row["status"] == "Enroute" and
                 row["expedited_at"] is None and row["departed_at"] is not None and
                 row["departed_at"] < now < row["in_at"] and not row["issue"])
 
@@ -389,7 +440,7 @@ def expedite(con, row, actor, body, now):
     if body.get("confirmed") is not True:
         raise ValueError("Explicitly confirm expedited arrival.")
     reason = bounded_text(body.get("reason"), "reason", 240)
-    if not may_expedite(row, policy(con), now):
+    if not may_expedite(row, now):
         raise ValueError("This flight is not eligible for expedited arrival.")
     con.execute("""UPDATE otto_flights SET expedited_at=?,expedited_by=?,expedite_reason=?,next_at=?
                    WHERE id=?""", (now, actor, reason, now, row["id"]))
@@ -438,6 +489,18 @@ def schedules_for(con, context, network, args, now):
             ORDER BY s.dep,s.id""", (dated.PREFIX, now, rules.booking_limit(now)))
         rows = [dict(id=r["id"], flight=f"{r['namespace']}{r['number']}", dep=r["origin"], arr=r["destination"],
                      out=r["dep"], scheduled_in=r["arr"], types=list(dated.active_types(r, fleet))) for r in departures]
+
+    if args.get("catalog") == "1":
+        destinations = {}
+        for row in rows:
+            if row["types"]:
+                destinations.setdefault(row["dep"], set()).add(row["arr"])
+        codes = sorted(set(destinations) | {dest for values in destinations.values() for dest in values})
+        airports = context["AIRPORTS"]
+        return dict(destinations={dep: sorted(values) for dep, values in destinations.items()},
+                    airports={code: airports.get(code, {}).get("name") or airports.get(code, {}).get("city") or ""
+                              for code in codes},
+                    types={code: profile.get("name", "") for code, profile in fleet.items() if not profile.get("retired")})
 
     search = {key: args.get(key, "").strip().upper()[:40] for key in ("q", "flight", "dep", "arr", "type")}
     date = args.get("date", "")
@@ -516,39 +579,54 @@ def add_availability(con, context, rows, now, code_filter):
 def live_descriptors(con, airports, member):
     out = []
     for row in con.execute(f"""SELECT id,flight_number,registration,aircraft,dep,arr,departed_at,in_at,
-                 status,expedited_at,payload_lbs,loading_mode FROM otto_flights
+                 status,expedited_at,payload_lbs,loading_mode,planning_method FROM otto_flights
                  WHERE {ACTIVE} AND status IN ('Enroute','Settling') ORDER BY id"""):
         origin, destination = airports.get(row["dep"]), airports.get(row["arr"])
         if origin and destination:
             item = dict(id=row["id"], flight=row["flight_number"], aircraft=row["aircraft"],
                         dep=row["dep"], arr=row["arr"], out_at=row["departed_at"], in_at=row["in_at"],
                         origin=[origin["lat"], origin["lon"]], destination=[destination["lat"], destination["lon"]],
-                        status=row["status"], expedited=bool(row["expedited_at"]), loading_mode=row["loading_mode"])
+                        status=row["status"], expedited=bool(row["expedited_at"]), loading_mode=row["loading_mode"],
+                        planning_method=row["planning_method"])
             if member:
                 item.update(reg=row["registration"], payload_lbs=row["payload_lbs"])
             out.append(item)
     return out
 
 
+def live_plans(con, ids):
+    if not ids:
+        return {}
+    active = con.execute(f"""SELECT id,json_extract(detail,'$.ofp') geometry FROM otto_flights
+        WHERE {ACTIVE} AND status IN ('Enroute','Settling') AND planning_method='simbrief'
+        AND id IN (SELECT value FROM json_each(?))""", (encode(ids),))
+    plans = {}
+    for row in active:
+        plan = json.loads(row["geometry"])
+        plans[row["id"]] = {key: plan[key] for key in ("points", "taxi_out", "airborne_seconds")}
+    return plans
+
+
 def register(app, context, clock=None):
     db = context["db"]
     clock = clock or (lambda: time.time())
 
-    def access(con, *, write=False, administrator=False, expediting=False):
+    def access(con, *, write=False, administrator=False, expediting=False, quiet=False):
         pilot = auth.session_pilot(con)
         actor = pilot["id"] if pilot else None
         observer = actor is not None and company.is_observer(con, actor)
         staff = bool(pilot and pilot["staff"])
         grants = company.grants_of(con, actor) if actor else ()
         dispatcher = not observer and (staff or DISPATCH in grants)
-        can_admin = not observer and bool(staff or (actor and staff_roles.can_administer(con, actor)))
-        allowed = (can_admin and EXPEDITE in grants if expediting else can_admin if administrator
-                   else dispatcher if write else staff or observer or VIEW in grants)
+        can_admin = staff and not observer
+        allowed = (can_admin if expediting or administrator
+                   else dispatcher if write else staff or observer or VIEW in grants or DISPATCH in grants)
         if write:
             nonce = session.get("hoppie_csrf_scope")
             allowed = allowed and nonce and request.headers.get("X-Otto-Confirmation") == nonce
         if not allowed or not auth.same_origin_browser_request(app):
-            app.logger.warning("Otto authorization denied for %s (%s)", actor or "anonymous", request.method)
+            if not quiet:
+                app.logger.warning("Otto authorization denied for %s (%s)", actor or "anonymous", request.method)
             return None, False
         return actor, dispatcher
 
@@ -615,10 +693,9 @@ def register(app, context, clock=None):
                 WHERE flight_id=? ORDER BY id DESC LIMIT 50""", (flight_id,)).fetchall()
             timing = {key: row[key] for key in ("committed_at","out_at","in_at","departed_at","arrived_at",
                        "completed_at","expedited_at","expedited_by","expedite_reason","block_min","actor","issue")}
-            grants = company.grants_of(con, actor)
-            admin = (auth.session_pilot(con)["staff"] or staff_roles.can_administer(con, actor)) and not company.is_observer(con, actor)
+            admin, _ = access(con, administrator=True, quiet=True)
             return jsonify(id=flight_id, status=row["status"], release=projection(json.loads(row["detail"])),
-                           timing=timing, can_expedite=bool(admin and EXPEDITE in grants and may_expedite(row, policy(con), clock())),
+                           timing=timing, can_expedite=bool(admin and may_expedite(row, clock())),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=json.loads(row["settlement"]) if row["settlement"] else None)
 
@@ -645,24 +722,32 @@ def register(app, context, clock=None):
             try:
                 rules = context["settings"]()
                 network, _, mission, out, arrive, flight = source(con, request.args, context, now, rules)
-                if context["flight_zone"](mission):
-                    raise ValueError("This flight needs an airspace review through the human dispatch workflow.")
+                zone = context["flight_zone"](mission)
+                if zone and zone["level"] == "caution":
+                    zone = dict(zone, text="Caution area (" + ", ".join(item["name"] for item in zone["zones"]) + ").")
                 registration = request.args.get("registration")
                 if registration:
                     frame = aircraft(con, mission, registration, context, rules, now)
-                    profile, _, plan, block, room, fob = flight_plan(con, frame, mission, network, context, rules, now)
-                    return jsonify(block_min=block, room_lbs=room, fuel=plan["fuel"], location=frame["location"],
+                    profile = context["FLEET"][frame["type"]]
+                    volume_m3 = volume.effective_capacity_m3(profile) if volume.enabled(rules) else None
+                    try:
+                        _, _, plan, block, room, fob, reason = flight_plan(con, frame, mission, network, context, rules, now)
+                    except ValueError as exc:
+                        return jsonify(estimated_error=str(exc), room_lbs=profile["max_payload_lbs"], max_payload_lbs=profile["max_payload_lbs"],
+                                       volume_m3=volume_m3, location=frame["location"], zone=zone)
+                    return jsonify(block_min=block, room_lbs=room, max_payload_lbs=profile["max_payload_lbs"],
+                                   fuel=plan["fuel"], location=frame["location"],
+                                   onboard_fuel_lbs=fob, fuel_reason=reason, zone=zone,
                                    uplift_lbs=plan["fuel"]["block"] - fob if fob is not None else None,
-                                   volume_m3=volume.effective_capacity_m3(profile) if volume.enabled(rules) else None)
+                                   volume_m3=volume_m3)
                 frames = []
                 for row in con.execute("SELECT reg FROM airframes WHERE location=? AND status='Available' ORDER BY reg",
                                        (mission["origin"]["icao"],)):
                     try:
                         frame = aircraft(con, mission, row["reg"], context, rules, now)
-                        flight_plan(con, frame, mission, network, context, rules, now)
                     except ValueError:
                         continue
-                    frames.append(dict(reg=frame["reg"], type=frame["type"], fuel=frame["fuel_onboard_lbs"]))
+                    frames.append(dict(reg=frame["reg"], type=frame["type"]))
                 freight = options(con, mission, context, now)
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
@@ -676,7 +761,68 @@ def register(app, context, clock=None):
                                                        "truck", "pieces", "customer_deadline")}
                 shipment["volume_m3"] = (item["data"].get("awb_doc") or {}).get("vol_m3")
                 eligible.append(shipment)
-            return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames, cargo=eligible)
+            return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames, cargo=eligible,
+                           zone=zone, now=now)
+
+    def zone_error(exc, actor):
+        app.logger.info("Otto airspace review for %s: %s", actor,
+                        ",".join(zone["id"] for zone in exc.assessment["zones"]))
+        return jsonify(error=str(exc), zone=exc.assessment, zone_confirmation=exc.confirmation), 409
+
+    @app.post("/api/staff/otto/plan")
+    def staff_otto_plan():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or body.get("action") not in ("generate", "import"):
+            return jsonify(error="Choose to generate or import a SimBrief OFP."), 400
+        actor = None
+        try:
+            with closing(db()) as con:
+                actor, _ = access(con, write=True)
+                if actor is None:
+                    return jsonify(error="Otto dispatch permission and confirmation are required."), 403
+                if not policy(con)["enabled"]:
+                    raise ValueError("Otto is disabled in Feature Management.")
+                now = clock()
+                release = release_inputs(con, body, context, now)
+            frame = release.frame
+            profile = context["FLEET"][frame["type"]]
+            depart = release.schedule["out"]
+            if body["action"] == "generate":
+                params = otto_planning.generation_params(
+                    context, profile, release.number, frame, release.mission, release.payload, depart or now, actor)
+                if not context["simbrief_api_key"]():
+                    return jsonify(params=params, signed=False)
+                # SimBrief's existing plan ID uses the timestamp and sector/type. Allocate
+                # distinct timestamps for simultaneous Otto plans, including across workers.
+                with closing(db()) as con, con:
+                    con.execute("BEGIN IMMEDIATE")
+                    if not policy(con)["enabled"]:
+                        raise ValueError("Otto is disabled in Feature Management.")
+                    previous = con.execute("SELECT timestamp FROM otto_simbrief_clock WHERE id=1").fetchone()[0]
+                    timestamp = max(int(now), previous+1)
+                    if timestamp > now+60:
+                        raise ValueError("Many SimBrief plans are being prepared. Try again shortly.")
+                    con.execute("UPDATE otto_simbrief_clock SET timestamp=? WHERE id=1", (timestamp,))
+                params["static_id"] = "PAC_OTTO_" + uuid4().hex
+                return jsonify(params=params, signed=True, timestamp=timestamp)
+            document, provenance = otto_planning.load_document(context, body, actor)
+            plan = otto_planning.normalize(
+                document, provenance, release.mission, frame, profile, release.payload, depart, now, context, release.number)
+            assess_plan(context, release, plan, actor)
+            with closing(db()) as con:
+                _, _, _, _, room, fob, _ = flight_plan(
+                    con, frame, release.mission, release.schedule["network"], context, release.rules, now, plan)
+            if release.payload > room:
+                raise ValueError(f"The OFP fuel load leaves only {room:,} lb of allowable payload.")
+            token = otto_planning.seal().dumps(dict(inputs=plan_inputs(release, actor), plan=plan))
+            return jsonify(plan_token=token, plan=dict(identity=plan["identity"], route=plan["route"],
+                           distance_nm=plan["distance_nm"], block_min=plan["block_seconds"]/60,
+                           airborne_min=plan["airborne_seconds"]/60, room_lbs=room, fuel=plan["fuel"],
+                           onboard_fuel_lbs=fob, uplift_lbs=plan["fuel"]["block"]-fob if fob is not None else None))
+        except otto_planning.AirspaceError as exc:
+            return zone_error(exc, actor)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
 
     @app.post("/api/staff/otto/dispatch")
     def staff_otto_dispatch():
@@ -695,7 +841,9 @@ def register(app, context, clock=None):
                     return jsonify(id=commit(con, body, actor, context, now))
                 if not policy(con)["enabled"]:
                     raise ValueError("Otto is disabled in Feature Management.")
-                return jsonify(projection(prepare(con, body, context, now)))
+                return jsonify(projection(prepare(con, body, context, now, actor)))
+        except otto_planning.AirspaceError as exc:
+            return zone_error(exc, actor)
         except ValueError as exc:
             return jsonify(error=str(exc)), 409
         except sqlite3.IntegrityError:
@@ -727,7 +875,7 @@ def register(app, context, clock=None):
                 con.execute("BEGIN IMMEDIATE")
                 actor, _ = access(con, write=True, expediting=True)
                 if actor is None:
-                    return jsonify(error="Explicit Otto expedite authorization and confirmation are required."), 403
+                    return jsonify(error="Site Administrator authorization and confirmation are required."), 403
                 body = request.get_json(silent=True)
                 if not isinstance(body, dict):
                     raise ValueError("Confirm the expedited arrival and give a reason.")
@@ -758,14 +906,10 @@ def register(app, context, clock=None):
                     if body.get("revision") != current["revision"]:
                         raise ValueError("Otto policy changed. Reload and review the current policy.")
                     reason = bounded_text(body.get("reason"), "reason", 240)
-                    allowed = body.get("allow_expedite", bool(current["allow_expedite"]))
-                    if type(allowed) is not bool:
-                        raise ValueError("Choose whether expedited arrivals are allowed.")
-                    requested = (body["enabled"], body["maximum"], allowed)
-                    if requested != (current["enabled"], current["maximum"], current["allow_expedite"]):
+                    requested = (body["enabled"], body["maximum"])
+                    if requested != (current["enabled"], current["maximum"]):
                         con.execute("UPDATE otto_policy SET enabled=?,maximum=?,revision=revision+1 WHERE id=1",
-                                    requested[:2])
-                        con.execute("UPDATE otto_expedite_policy SET allowed=? WHERE id=1", (allowed,))
+                                    requested)
                         now = clock()
                         audit(con, None, actor, "policy", now, now,
                               {"previous": current, "current": policy(con), "reason": reason})

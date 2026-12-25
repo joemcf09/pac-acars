@@ -60,3 +60,35 @@ def submit(client, confirmation, body, *, commit=True):
     response = client.post(endpoint, json=release, headers=headers)
     assert response.status_code == 200, response.get_json()
     return response.get_json()["id"], release, reviewed
+
+
+def simbrief_document(app, route, registration, aircraft, payload, now, departure=None, points=None):
+    """Synthetic, internally consistent OFP; no external request or human profile is needed."""
+    mission = app.ROUTES[route]
+    dep, arr = mission["origin"], mission["destination"]
+    if points is None:
+        points = [[(dep["lat"] + arr["lat"])/2 + 1, (dep["lon"] + arr["lon"])/2]]
+    line = [[dep["lat"], dep["lon"]], *points, [arr["lat"], arr["lon"]]]
+    distance = round(sum(app.gc_distance_nm(*a, *b) for a, b in zip(line, line[1:])))
+    profile = app.FLEET[aircraft]
+    original = app.plan_estimate(mission, aircraft)["fuel"]
+    trip, taxi = original["trip"], original["taxi"]
+    reserve = 5000
+    block = trip + taxi + reserve + 5000
+    zfw = round(profile["mtow_lbs"]*.54 + payload)
+    tow = zfw + block - taxi
+    airborne = round(distance/profile["cruise_ktas"] * 3600)
+    return {
+        "params": {"units":"lbs", "request_id":"synthetic-"+registration, "time_generated":now},
+        "general": {"icao_airline":app.filing_icao(), "flight_number":route.lstrip("PAC"),
+                    "route_distance":distance, "route":"DCT " + " ".join(f"FIX{i}" for i in range(len(points)))},
+        "aircraft": {"icaocode":profile["simbrief_type"], "reg":registration},
+        "origin": {"icao_code":dep["icao"], "pos_lat":dep["lat"], "pos_long":dep["lon"]},
+        "destination": {"icao_code":arr["icao"], "pos_lat":arr["lat"], "pos_long":arr["lon"]},
+        "times": {"sched_out":departure or now, "est_block":airborne+1200, "est_time_enroute":airborne,
+                  "taxi_out":900, "taxi_in":300},
+        "fuel": {"plan_ramp":block, "enroute_burn":trip, "taxi":taxi, "reserve":reserve},
+        "weights": {"payload":payload, "cargo":payload, "est_zfw":zfw, "est_tow":tow, "est_ldw":tow-trip},
+        "navlog": {"fix":[{"pos_lat":lat,"pos_long":lon,"ident":f"FIX{i}","time_total":round(airborne*(i+1)/(len(points)+1))}
+                         for i,(lat,lon) in enumerate(points)]}
+    }

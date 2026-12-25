@@ -19,8 +19,8 @@ def verify_upgrade(app, flight_id):
         snapshot.row_factory = sqlite3.Row
         source.backup(snapshot)
         snapshot.execute("DROP VIEW flight_operations")
-        snapshot.execute("DROP TABLE otto_expedite_policy")
-        for field in ("loading_mode", "expedited_at", "expedited_by", "expedite_reason"):
+        snapshot.execute("DROP TABLE IF EXISTS otto_expedite_policy")
+        for field in ("loading_mode", "planning_method", "expedited_at", "expedited_by", "expedite_reason"):
             snapshot.execute(f"ALTER TABLE otto_flights DROP COLUMN {field}")
         snapshot.execute("""UPDATE otto_flights SET detail=json_remove(detail,'$.loading_mode','$.volume_m3',
             '$.available_volume_m3','$.onboard_fuel_lbs','$.uplift_lbs')""")
@@ -32,7 +32,7 @@ def verify_upgrade(app, flight_id):
         assert {key: upgraded[key] for key in original} == original
         assert upgraded["loading_mode"] == "commercial" and upgraded["status"] == "Enroute"
         assert otto.projection(json.loads(upgraded["detail"]))["loading_mode"] == "commercial"
-        assert otto.policy(snapshot)["allow_expedite"] == 0
+        assert "allow_expedite" not in otto.policy(snapshot) and upgraded["planning_method"] == "estimated"
 
 
 def test_expedited_cargo_and_positioning():
@@ -92,20 +92,14 @@ def test_expedited_cargo_and_positioning():
         return client.post(f"/api/staff/otto/{flight_id}/expedite", headers={"X-Otto-Confirmation": token},
                            json=dict({"reason": "Staging time compression", "confirmed": True}, **fields))
 
-    with patch.object(otto.time, "time", return_value=now+660):
-        assert finish(cargo_id).status_code == 403  # Administrator and dispatcher, without the separate grant.
     with closing(A.db()) as con, con:
-        con.execute("""INSERT INTO staff_role_definitions VALUES
-            ('otto_test_admin','Otto Test Admin','','','',0,0,0,'active',1,0,0,0)""")
-        con.execute("INSERT INTO staff_role_permissions VALUES (?,?)", ("otto_test_admin", otto.EXPEDITE))
-        con.execute("INSERT INTO roles VALUES ('PAC0001','otto_test_admin','Test',0)")
+        con.execute("CREATE TABLE otto_expedite_policy (id INTEGER PRIMARY KEY, allowed INTEGER NOT NULL)")
+        con.execute("INSERT INTO otto_expedite_policy VALUES (1,0)")
     with patch.object(otto.time, "time", return_value=now+660):
-        assert finish(cargo_id).status_code == 409  # Explicit grant, default-disabled setting.
-        assert not json_ok(client.get(f"/api/staff/otto/{cargo_id}"))["can_expedite"]
         current = json_ok(client.get("/api/staff/otto-policy"))
         json_ok(client.post("/api/staff/otto-policy", headers=header, json=dict(
-            enabled=False, maximum=20, confirmed=True, reason="Exercise independent expedite switch",
-            allow_expedite=True, revision=current["revision"])))
+            enabled=False, maximum=20, confirmed=True, reason="Exercise recovery with master disabled",
+            revision=current["revision"])))
         assert json_ok(client.get(f"/api/staff/otto/{cargo_id}"))["can_expedite"]
         assert finish(cargo_id, token="invalid").status_code == 403
         assert finish(cargo_id, confirmed=False).status_code == 409

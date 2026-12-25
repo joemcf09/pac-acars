@@ -35,14 +35,15 @@ def migrate(con):
     existing = {column[1] for column in con.execute("PRAGMA table_info(otto_flights)")}
     for name, definition in (
         ("loading_mode", "TEXT NOT NULL DEFAULT 'commercial' CHECK(loading_mode IN ('commercial','positioning'))"),
+        ("planning_method", "TEXT NOT NULL DEFAULT 'estimated' CHECK(planning_method IN ('estimated','simbrief'))"),
         ("expedited_at", "REAL"), ("expedited_by", "TEXT"), ("expedite_reason", "TEXT"),
     ):
         if name not in existing:
             con.execute(f"ALTER TABLE otto_flights ADD COLUMN {name} {definition}")
-    con.execute("""CREATE TABLE IF NOT EXISTS otto_expedite_policy (
-        id INTEGER PRIMARY KEY CHECK(id=1), allowed INTEGER NOT NULL CHECK(allowed IN (0,1))
+    con.execute("""CREATE TABLE IF NOT EXISTS otto_simbrief_clock (
+        id INTEGER PRIMARY KEY CHECK(id=1), timestamp INTEGER NOT NULL
     )""")
-    con.execute("INSERT OR IGNORE INTO otto_expedite_policy VALUES (1,0)")
+    con.execute("INSERT OR IGNORE INTO otto_simbrief_clock VALUES (1,0)")
 
     con.execute("""CREATE TABLE IF NOT EXISTS otto_audit (
         id INTEGER PRIMARY KEY, flight_id TEXT REFERENCES otto_flights(id), actor TEXT, event TEXT NOT NULL,
