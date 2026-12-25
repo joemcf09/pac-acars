@@ -96,8 +96,13 @@ def test_flexible_scheduled_assignment():
     tomorrow = day + timedelta(days=1)
     change = {"X-Schedule-CSRF": json_ok(staff.get(URL + "/workspace"))["csrf"]}
 
-    def publish(terms):
+    def publish(terms, *, previous_format=False):
         draft = json_ok(staff.post(URL + "/drafts", headers=change, json={"terms": terms}), 201)
+        if previous_format:
+            # Stage an old-format draft before publication, leaving revision history immutable.
+            with closing(A.db()) as con, con:
+                con.execute("UPDATE soc_service SET draft=json_remove(draft,'$.aircraft_assignment') WHERE id=?",
+                            (draft["id"],))
         request = dict(selection=[draft], effective=terms.get("start", day.isoformat()))
         preview = json_ok(staff.post(URL + "/publication-preview", headers=change, json=request))
         json_ok(staff.post(URL + "/publish", headers=change, json=dict(request, token=preview["token"])))
@@ -115,9 +120,8 @@ def test_flexible_scheduled_assignment():
                         validity="indefinite", numbers={str(i): 1703 for i in range(7)},
                         aircraft_assignment="restricted", legs=[sized])
     restricted = publish(strict_terms)
-    preserved = publish(dict(strict_terms, name="Pre-existing strict revision", numbers={str(i): 1704 for i in range(7)}))
-    with closing(A.db()) as con, con:
-        con.execute("UPDATE soc_revision SET terms=json_remove(terms,'$.aircraft_assignment') WHERE service=?", (preserved,))
+    preserved = publish(dict(strict_terms, name="Pre-existing strict revision", numbers={str(i): 1704 for i in range(7)}),
+                        previous_format=True)
     assert json_ok(staff.get(URL+"/service/"+basic))["revisions"][0]["terms"]["aircraft_assignment"] == "flexible"
     assert json_ok(staff.get(URL+"/service/"+advanced))["revisions"][0]["terms"]["aircraft_assignment"] == "flexible"
     switch(staff, "soc", source=())
