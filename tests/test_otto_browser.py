@@ -391,8 +391,9 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
         Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(args=["--host-resolver-rules=MAP pac-staging.test 127.0.0.1",
-                                             "--no-proxy-server", "--enable-unsafe-swiftshader"])
+            chromium_args = ["--host-resolver-rules=MAP pac-staging.test 127.0.0.1",
+                             "--no-proxy-server", "--enable-unsafe-swiftshader"]
+            browser = p.chromium.launch(args=chromium_args)
             insecure_origin = f"http://pac-staging.test:{http.server_port}"
             verify_home_board(browser, insecure_origin, empty=True)
             first = exercise(browser, insecure_origin, secure=False, pilot=accounts["site_observer"],
@@ -404,6 +405,9 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
                               freight=freight[2:], prior_count=1)
             assert first != second
             verify_home_board(browser, insecure_origin)
+            browser.close()
+            # Start fresh after the prior contexts have exercised WebGL and the home board clock.
+            browser = p.chromium.launch(args=chromium_args)
             verify_positioning_workspace(browser, insecure_origin, accounts["site_observer"])
             browser.close()
     finally:
