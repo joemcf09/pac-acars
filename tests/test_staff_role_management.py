@@ -195,7 +195,12 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert art_routes <= staff_routes
     assert all(observer_access.observer_read_allowed(rule, method) == (method == "GET") for method, rule in art_routes)
     assert all(company.capability_for(rule, method) is None for method, rule in programme_art_routes)
-    staff_routes -= art_routes
+    campaign_reports = {("GET", "/api/staff/cargo-campaigns/history"),
+                        ("GET", "/api/staff/cargo-campaigns/<int:cid>/analytics")}
+    assert campaign_reports <= staff_routes
+    assert all(observer_access.observer_read_allowed(rule, method) for method, rule in campaign_reports)
+    assert all(company.capability_for(rule, method) == "cargo.campaigns.manage" for method, rule in campaign_reports)
+    staff_routes -= art_routes | campaign_reports
     schedule_routes = {pair for pair in staff_routes if pair[1] == "/api/staff/schedules"
                        or pair[1].startswith("/api/staff/schedules/")}
     mode_routes = {("GET", "/api/staff/scheduled-mode"), ("POST", "/api/staff/scheduled-mode")}

@@ -159,6 +159,13 @@ assert result == (20, 0), result
     json_ok(client.post(URL+"/publish", json=dict(change, token=preview["token"]), headers=headers))
     out_at = day + 12 * 3600
     assert A.schedules.maintain_timetable(A.db, lambda: out_at - 60)
+    campaign = json_ok(client.post("/api/staff/cargo-campaigns", json={
+        "title":"Human scheduled onward lift", "start_date":future.isoformat(), "end_date":future.isoformat(),
+        "target_lbs":1, "destinations":["KCVG"], "rules":{"origins":["PANC"], "aircraft":["B763F"],
+            "operations":["Scheduled"], "min_cargo_lbs":1, "min_distance_nm":100}
+    }),201)["id"]
+    campaign_url = f"/api/staff/cargo-campaigns/{campaign}"
+    json_ok(client.post(campaign_url,json={"action":"publish"}))
     with patch.object(otto.time, "time", return_value=out_at - 60):
         switch(client, "soc")
         with closing(A.db()) as con:
@@ -171,6 +178,13 @@ assert result == (20, 0), result
         assert client.post(endpoint, json=dict(body, action="preview"), headers=header).status_code == 409
         switch(client, "legacy")
     assert otto.advance(A.db, A.app.logger, lambda: out_at + 86400) == (3, 0)
+    assert otto.advance(A.db, A.app.logger, lambda: out_at + 86400) == (0, 0)
+    campaign_client = A.app.test_client()
+    with campaign_client.session_transaction() as session:
+        session["pid"] = "PAC0001"
+    stats = json_ok(campaign_client.get(campaign_url+"/analytics"))
+    assert stats["summary"]["flights"] == stats["summary"]["cargo_lbs"] == stats["summary"]["eligible_count"] == 0
+    assert not stats["contributors"] and not stats["aircraft"]
     with closing(A.db()) as con:
         row = con.execute("SELECT * FROM otto_flights WHERE id=?", (second,)).fetchone()
         assert row["source_id"] == sector and row["network"] == "soc" and row["revenue"] == soc_reviewed["revenue"]

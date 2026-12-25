@@ -185,7 +185,8 @@ function campaignForm(catalog, c = {}) {
   return `<form class="cargo-form" data-campaign-form="${c.id || ''}">
     <fieldset><legend>General</legend>
       <label>Campaign title<input name="title" required minlength="3" maxlength="80" value="${esc(c.title || '')}"></label>
-      <label>Description<textarea name="description" maxlength="1000" rows="3">${esc(c.description || '')}</textarea></label>
+      <div><label for="campaign-description-${c.id || 'new'}">Description</label>
+        <textarea id="campaign-description-${c.id || 'new'}" name="description" maxlength="1000" rows="3">${esc(c.description || '')}</textarea></div>
       <div class="cargo-form-row">
         <label>Start date (UTC)<input name="start_date" type="date" required value="${c.starts ? campaignDateInput(c.starts) : today}"></label>
         <label>Last day (UTC, inclusive)<input name="end_date" type="date" required value="${c.ends ? campaignDateInput(c.ends - 1) : today}"></label>

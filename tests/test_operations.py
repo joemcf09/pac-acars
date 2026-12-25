@@ -48,7 +48,11 @@ check("top contributors ranked by pounds", [t["name"] for t in d["top"]][:2] == 
 check("patch and reward shown", d["patch"].endswith("island-supply.png") and d["reward_cash"] == 5000)
 with A.db() as con:
     con.execute("UPDATE cargo_campaigns SET ends=? WHERE id=?", (now - 1, cid))
-c.get("/api/pilot/cargo-campaigns"); c.get("/api/pilot/cargo-campaigns")
+c.get("/api/pilot/cargo-campaigns"); c.get("/api/staff/cargo-campaigns")
+with A.db() as con:
+    check("campaign reads do not pay rewards", con.execute("SELECT COUNT(*) FROM wallet WHERE kind='campaign'").fetchone()[0] == 0)
+check("campaign maintenance succeeds", CP.maintain(A.db, A.va.add_tx, A.app.logger))
+check("campaign maintenance retry succeeds", CP.maintain(A.db, A.va.add_tx, A.app.logger))
 with A.db() as con:
     pay = con.execute("SELECT pilot_id, amount FROM wallet WHERE kind='campaign' ORDER BY pilot_id").fetchall()
     news = con.execute("SELECT title, body FROM news WHERE title LIKE 'Operation Island Supply%'").fetchall()
