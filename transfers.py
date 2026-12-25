@@ -47,6 +47,7 @@ def init(ctx):
             submitted REAL, status TEXT DEFAULT 'Pending', sources TEXT, comment TEXT, credited REAL, note TEXT,
             reviewed_at REAL, reviewed_by TEXT, previous_hours REAL)""")
         con.execute("CREATE INDEX IF NOT EXISTS transfer_req_pilot ON transfer_requests(pilot_id, submitted)")
+        con.execute("CREATE INDEX IF NOT EXISTS transfer_req_pending ON transfer_requests(id) WHERE status='Pending'")
 
 
 def _dir():

@@ -234,6 +234,7 @@ def migrate(con):
         con.execute("UPDATE pilots SET rank_override='Senior Captain' WHERE staff=1 AND id=?", (C["settings"]().get("pilot_id") or "PAC0001",))
     con.execute("""CREATE TABLE IF NOT EXISTS applications (id INTEGER PRIMARY KEY AUTOINCREMENT, submitted REAL, name TEXT, email TEXT,
         country TEXT, discord TEXT, simulator TEXT, experience TEXT, hub TEXT, motivation TEXT, status TEXT, note TEXT, pilot_id TEXT)""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_applications_pending ON applications(id) WHERE status='Pending'")
     if "source" not in {r[1] for r in con.execute("PRAGMA table_info(applications)")}:
         con.execute("ALTER TABLE applications ADD COLUMN source TEXT")   # where the applicant heard about PAC
     con.execute("""CREATE TABLE IF NOT EXISTS airframes (reg TEXT PRIMARY KEY, type TEXT, location TEXT, status TEXT,
@@ -3856,11 +3857,17 @@ def create_item(con, reg, ata, description, severity="deferred", category="C", s
     return cur.lastrowid
 
 
+OPEN_MAINTENANCE = "FROM maint WHERE status='open' AND asset_id=(SELECT a.asset_id FROM airframes a WHERE a.reg=maint.reg)"
+
+
+def open_item_count(con):
+    return con.execute("SELECT COUNT(*) " + OPEN_MAINTENANCE).fetchone()[0]
+
+
 def open_items(reg=None, con=None):
     own = con is None
     con = con or C["db"]()
-    q = ("SELECT * FROM maint WHERE status='open' AND asset_id=(SELECT a.asset_id FROM airframes a WHERE a.reg=maint.reg)"
-         + (" AND reg=?" if reg else "") + " ORDER BY severity DESC, time")
+    q = "SELECT * " + OPEN_MAINTENANCE + (" AND reg=?" if reg else "") + " ORDER BY severity DESC, time"
     rows = [dict(r) for r in con.execute(q, (reg,) if reg else ())]
     if own:
         con.close()

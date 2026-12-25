@@ -30,6 +30,11 @@ CONTRACTS = """SELECT c.*, d.proposal, COALESCE(json_extract(d.proposal,'$.custo
 DRAFT_ACTIONS = ("create", "edit", "duplicate", "validate")
 
 
+def delegated_mutations(grants):
+    return tuple(cap for cap in ACMI_MUTATIONS
+                 if cap in grants and set(CATALOGUE[cap].prerequisites) <= grants)
+
+
 class Denied(ValueError):
     pass
 
@@ -518,9 +523,7 @@ def register(app, db, settings, context):
             return pilot, ACMI_MUTATIONS, policy
         grants = set(company.grants_of(con, pilot["id"]))
         if ACMI_VIEW in grants:
-            allowed = tuple(cap for cap in ACMI_MUTATIONS
-                            if cap in grants and set(CATALOGUE[cap].prerequisites) <= grants)
-            return pilot, allowed, policy
+            return pilot, delegated_mutations(grants), policy
         if company.is_observer(con, pilot["id"]):
             return pilot, (), policy
         raise Denied("Your Staff account does not have the ACMI inspection permission.")

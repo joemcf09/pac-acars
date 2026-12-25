@@ -37,17 +37,18 @@ assert pilot.get('/api/staff/ops-exceptions').status_code == 403
 
 sid = 'a' * 32
 with A.db() as con:
-    con.execute("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,
+    con.executemany("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,
         current_station,status,shipper,consignee,commodity,pieces,gross_weight_lbs,priority,handling,
         data,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (sid, '901-10000123', 'old-booking', '901-10000123', 'KORD', 'KMIA', 'KCVG',
+        [(shipment, awb, 'old-booking', awb, 'KORD', 'KMIA', 'KCVG',
          'HELD_AT_STATION', 'Shipper', 'Consignee', 'Medical kits', 10, 1200, 'Priority', '[]',
-         json.dumps({'deadline': now + 3600}), now - 1000, now))
-    con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,
+         json.dumps({'deadline': now + 3600}), now - 1000, now)
+         for shipment, awb in ((sid, '901-10000123'), ('b' * 32, '901-10000124'))])
+    con.executemany("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,
         from_station,to_station,pilot_id,flight_number,pirep_id,status,details)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-        (sid, 'test-divert', 'FLIGHT_ARRIVAL', now - 60, 'KORD', 'KCVG',
-         'PAC0014', 'PAC9635', 999, 'HELD_AT_STATION', '{}'))
+        [(shipment, 'test-divert-' + shipment, 'FLIGHT_ARRIVAL', now - 60, 'KORD', 'KCVG',
+          'PAC0014', 'PAC9635', 999, 'HELD_AT_STATION', '{}') for shipment in (sid, 'b' * 32)])
     aog.init(con)
     con.execute("""INSERT INTO aog_cases (reg,type,station,kind,title,kit,item_ids,cause_flight,
         opened,status,mission_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
@@ -55,6 +56,10 @@ with A.db() as con:
          'PAC9635', now, 'awaiting_parts', 'PAC8801'))
 
 desk = founder.get('/api/staff/ops-exceptions').get_json()
+def exception_count():
+    return founder.get('/api/staff/notifications').get_json()['counts']['exceptions']['count']
+
+assert exception_count() == 2  # One diversion across two held shipments, and one AOG instruction.
 diversion = next(c for c in desk['cases'] if c['kind'] == 'diversion')
 aog_case = next(c for c in desk['cases'] if c['kind'] == 'aog')
 assert diversion['shipments'][0]['awb'] == '901-10000123'
@@ -65,6 +70,7 @@ assert pilot.post(url, json=hold).status_code == 403
 assert founder.post(url, json={**hold, 'note': 'short'}).status_code == 400
 first = founder.post(url, json=hold)
 assert first.status_code == 200 and first.get_json()['sent'] == 1
+assert exception_count() == 1
 assert founder.post(url, json=hold).get_json()['duplicate']
 with A.db() as con:
     assert con.execute("SELECT status,current_station FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[:] == ('HELD_AT_STATION', 'KCVG')
@@ -85,10 +91,11 @@ recovery = founder.post(f"/api/staff/ops-exceptions/{aog_case['key']}/decision",
     'choice': 'recovery', 'target_pilot': 'PAC0015',
     'note': 'Take the inspection kit to the grounded aircraft.'})
 assert recovery.status_code == 200
+assert exception_count() == 0
 with A.db() as con:
     assert 'PAC8801' in con.execute("SELECT body FROM messages WHERE recipient='PAC0015' ORDER BY id DESC").fetchone()[0]
     con.execute("UPDATE aog_cases SET status='repairing' WHERE id=?", (int(aog_case['key'].split(':')[1]),))
-    con.execute("UPDATE cargo_shipments SET status='AT_STATION' WHERE id=?", (sid,))
+    con.execute("UPDATE cargo_shipments SET status='AT_STATION' WHERE id IN (?,?)", (sid, 'b' * 32))
 assert founder.post(url, json=hold).status_code == 409
 assert founder.post(f"/api/staff/ops-exceptions/{aog_case['key']}/decision", json={
     'choice': 'recovery', 'target_pilot': 'PAC0015',

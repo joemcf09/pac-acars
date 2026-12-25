@@ -152,6 +152,7 @@ async function loadStaff(requested = staffPageRoute(location.hash.slice(1)), ref
       entries.find(p => p.id === "reviews") ||
       entries.find(p => !hasGeneralStaff() && p.id === "acmi") || entries.find(p => !p.target);
     renderStaffWorkspace(host, entries, selected, focus);
+    if (refresh || staffNotificationSnapshot?.identity !== staffNotificationIdentity()) refreshStaffNotifications(refresh);
     if (!selected) return;
     if (selected.overview && hasGeneralStaff()) {
       const body = $("#staffBody");
@@ -165,7 +166,6 @@ async function loadStaff(requested = staffPageRoute(location.hash.slice(1)), ref
       }
       if (!active() || S.me?.id !== id) return;
       S.staff = overview;
-      renderStaffBadges(host, overview);
     }
     await selected.render();
     if (!active()) return;
@@ -191,27 +191,72 @@ async function switchStaffTab(next, focus = true) {
   loadStaff(next, false, focus);
 }
 
-function renderStaffBadges(host, overview) {
-  const counts = {
-    reviews: overview.reviews.filter(row => row.review_status === "Pending").length,
-    applications: overview.applications.filter(row => row.status === "Pending").length,
-    transfers: overview.transfer_pending,
-    activity: overview.activity_overdue,
-    engagement: overview.engagement_pending,
-    mx: overview.airframes.reduce((count, frame) => count + (frame.open_items || []).length, 0),
-    airframes: overview.airframes.filter(frame =>
-      ["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged"].includes(frame.status)).length
-  };
-  for (const [id, count] of Object.entries(counts)) {
-    const link = host.querySelector(`#staffNav [data-st="${id}"]`);
-    if (!link) continue;
-    link.querySelector(".staff-nav-count")?.remove();
-    if (!count) continue;
-    const badge = document.createElement("span");
-    badge.className = "staff-nav-count";
-    badge.textContent = count;
-    link.append(badge);
+let staffNotificationSnapshot;
+let staffNotificationRequest;
+
+function staffNotificationIdentity() {
+  const p = S.me;
+  return p && JSON.stringify([p.id, p.staff, p.staff_observer, p.staff_ceo, p.staff_grants]);
+}
+
+async function refreshStaffNotifications(afterChange = false) {
+  const identity = staffNotificationIdentity();
+  if (!identity || $("#view-staff").hidden) return;
+  if (staffNotificationRequest?.identity === identity) {
+    staffNotificationRequest.again ||= afterChange;
+    return;
   }
+  const request = {identity, again: false};
+  staffNotificationRequest = request;
+  const active = () => staffNotificationRequest === request && staffNotificationIdentity() === identity && !$("#view-staff").hidden;
+  try {
+    const {counts} = await api("/api/staff/notifications");
+    if (active() && !request.again) staffNotificationSnapshot = {identity, counts};
+  } catch (_) {
+    if (active()) staffNotificationSnapshot = undefined;
+  } finally {
+    if (active()) renderStaffBadges();
+    if (staffNotificationRequest === request) {
+      staffNotificationRequest = undefined;
+      if (request.again && staffNotificationIdentity() === identity) refreshStaffNotifications();
+    }
+  }
+}
+
+function staffBadgeMarkup(key) {
+  return `<span class="staff-nav-count" aria-hidden="true" hidden></span><span id="staff-count-${key}" hidden></span>`;
+}
+
+function renderStaffBadges() {
+  const layout = $("#staffRoot .staff-workspace");
+  if (!layout) return;
+  const counts = staffNotificationSnapshot?.identity === staffNotificationIdentity() ? staffNotificationSnapshot?.counts || {} : {};
+  const showCount = (control, count, description) => {
+    const badge = control.querySelector(":scope > .staff-nav-count");
+    const detail = badge.nextElementSibling;
+    badge.hidden = !count;
+    badge.textContent = count > 99 ? "99+" : String(count);
+    if (count) {
+      detail.textContent = badge.title = `${description} · ${count.toLocaleString()}`;
+      control.setAttribute("aria-describedby", detail.id);
+    } else {
+      detail.textContent = badge.title = "";
+      control.removeAttribute("aria-describedby");
+    }
+  };
+  let total = 0;
+  for (const group of layout.querySelectorAll(".staff-nav-group")) {
+    let subtotal = 0;
+    for (const link of group.querySelectorAll("[data-st]")) {
+      const entry = counts[link.dataset.st];
+      const count = entry?.count || 0;
+      showCount(link, count, entry?.description || "");
+      subtotal += count;
+    }
+    showCount(group.querySelector("[data-staff-group]"), subtotal, "outstanding actions");
+    total += subtotal;
+  }
+  showCount(layout.querySelector(".staff-menu-toggle"), total, "outstanding actions");
 }
 
 let staffNavHeight;
@@ -237,16 +282,18 @@ function renderStaffWorkspace(host, entries, selected, focus) {
     const expanded = staffGroupsOpen.has(id);
     return `<section class="staff-nav-group ${selected?.group === id ? "current" : ""}">
       <h2><button type="button" data-sg="${esc(label)}" data-staff-group="${id}" aria-controls="staff-group-${id}"
-        aria-expanded="${expanded}">${esc(label)} <span aria-hidden="true">⌄</span></button></h2>
+        aria-expanded="${expanded}"><span class="staff-nav-label">${esc(label)}</span>
+        ${staffBadgeMarkup("group-" + id)}<span class="staff-nav-chevron" aria-hidden="true">⌄</span></button></h2>
       <ul id="staff-group-${id}" ${expanded ? "" : "hidden"}>${pages.map(p => `<li>
         <a href="${p.target ? "#" + p.target : staffLocation(p.id)}" data-st="${p.id}"
-          ${p.id === selected?.id ? 'aria-current="page"' : ""}>${esc(p.label)}</a></li>`).join("")}</ul>
+          ${p.id === selected?.id ? 'aria-current="page"' : ""}><span class="staff-nav-label">${esc(p.label)}</span>
+          ${staffBadgeMarkup(p.id)}</a></li>`).join("")}</ul>
     </section>`;
   }).join("");
   host.innerHTML = `<div class="staff-workspace" data-desktop-compact="${staffPreference("compact") === "true"}">
     <div class="staff-toolbar">
       <button class="btn ghost small staff-menu-toggle" type="button" aria-controls="staffNav">Staff navigation
-        <span aria-hidden="true">⌄</span></button>
+        ${staffBadgeMarkup("workspace")}<span class="staff-nav-chevron" aria-hidden="true">⌄</span></button>
       <nav id="staffNav" class="staff-sidebar" aria-label="Staff workspace">${groups}</nav>
       ${selected ? `<nav class="staff-breadcrumb" aria-label="Breadcrumb">
       <ol><li><a href="#staff">Staff</a></li><li>${esc(STAFF_GROUPS[selected.group])}</li>
@@ -287,7 +334,7 @@ function renderStaffWorkspace(host, entries, selected, focus) {
       staffPreference("groups", [...staffGroupsOpen].join(","));
     };
   });
-  if (S.staff) renderStaffBadges(host, S.staff);
+  renderStaffBadges();
   if (observer) {
     staffObserverWatch = new MutationObserver(staffObserverControls);
     staffObserverWatch.observe($("#staffBody"), {childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"]});

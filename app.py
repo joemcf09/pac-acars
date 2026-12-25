@@ -8070,6 +8070,8 @@ investor_relations.register(app, lambda: DB_PATH, DATA / "investor_relations", s
 import academy_content
 academy_content.register(app, globals())
 import ceo
+with closing(db()) as con, con:
+    ceo.migrate(con)
 ceo.register(app, globals())
 import growth
 growth.register(app, globals())
@@ -8098,6 +8100,9 @@ import group_flight  # noqa: E402  (the weekly group flight)
 group_flight.register(app, globals())
 import problem_reports
 problem_reports.register(app, globals())
+
+import staff_notifications
+staff_notifications.register(app, db, settings, lambda: DB_PATH)
 
 
 import manual_pireps

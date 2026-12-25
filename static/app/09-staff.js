@@ -341,6 +341,7 @@ async function staffOpsExceptions(root) {
     try {
       const result = await api(`/api/staff/ops-exceptions/${encodeURIComponent(key)}/decision`, { method: 'POST',
         body: { choice, target_pilot, target_flight, note: values.get('note') } });
+      refreshStaffNotifications(true);
       toast(result.sent ? 'OCC decision recorded and dispatch instruction sent.' : 'OCC decision recorded. No pilot is linked to this case.'); staffOpsExceptions(host);
     } catch (err) { toast(err.message); button.disabled = false; }
     };
@@ -591,12 +592,12 @@ async function staffActivity() {
       <td>${p.leave ? `Until ${day(p.leave.until)}${p.leave.reason ? `<br><small class="muted">${esc(p.leave.reason)}</small>` : ""}` : "–"}</td></tr>`).join("")}
     </tbody></table></div>`;
   $("#actOn").onchange = async e => {
-    try { await api("/api/settings", { method: "POST", body: { activity_rule_on: e.target.checked } }); S.settings.activity_rule_on = e.target.checked; toast(e.target.checked ? "Activity rule switched on." : "Activity rule switched off."); staffActivity(); }
+    try { await api("/api/settings", { method: "POST", body: { activity_rule_on: e.target.checked } }); S.settings.activity_rule_on = e.target.checked; refreshStaffNotifications(true); toast(e.target.checked ? "Activity rule switched on." : "Activity rule switched off."); staffActivity(); }
     catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
   };
   $("#actPolicy").onsubmit = async e => {
     e.preventDefault(); const f = e.target;
-    try { await api("/api/settings", { method: "POST", body: { activity_days: +f.days.value, activity_remind_days: +f.remind.value, leave_max_days: +f.leave.value, activity_auto_inactive: f.auto.checked } }); toast("Activity policy saved."); staffActivity(); }
+    try { await api("/api/settings", { method: "POST", body: { activity_days: +f.days.value, activity_remind_days: +f.remind.value, leave_max_days: +f.leave.value, activity_auto_inactive: f.auto.checked } }); refreshStaffNotifications(true); toast("Activity policy saved."); staffActivity(); }
     catch (err) { toast(err.message); }
   };
 }

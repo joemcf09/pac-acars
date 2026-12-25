@@ -489,6 +489,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
       const form = event.currentTarget;
       const button = form.querySelector("button"); button.disabled = true;
       try { await write("/review", { source: item.journal, ref: item.ref, note: form.elements.note.value });
+        refreshStaffNotifications(true);
         if (valid()) { dialog.close(); load(true); } }
       catch (error) { if (valid()) { el("hccResult").textContent = error.message; button.disabled = false; } }
     };

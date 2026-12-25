@@ -33,6 +33,8 @@ MANUAL_DAY_LIMIT = 250
 def migrate(con):
     """Extend the reliability journals in the caller's migration transaction."""
     communications.migrate(con)
+    con.execute("""CREATE INDEX IF NOT EXISTS native_comms_inbox ON native_communications(status,id)
+        WHERE direction='in'""")
     have = {r[1] for r in con.execute("PRAGMA table_info(hoppie_inbox)")}
     if "station" not in have:
         con.execute("ALTER TABLE hoppie_inbox ADD COLUMN station TEXT NOT NULL DEFAULT 'PACLD'")
@@ -47,6 +49,7 @@ def migrate(con):
     con.executemany("INSERT OR IGNORE INTO hoppie_station_policy(station,enabled) VALUES (?,?)",
                     [(station, int(station == "PACLD")) for station in STATIONS])
     con.execute("CREATE INDEX IF NOT EXISTS hoppie_inbox_station_status ON hoppie_inbox(station,status,id)")
+    con.execute("CREATE INDEX IF NOT EXISTS hoppie_inbox_review ON hoppie_inbox(id) WHERE status='review'")
     con.execute("""CREATE TABLE IF NOT EXISTS hoppie_outbound (
         id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, station TEXT NOT NULL, recipient TEXT NOT NULL,
         kind TEXT NOT NULL, body TEXT, created_at REAL NOT NULL, attempt_at REAL, updated_at REAL NOT NULL,
@@ -86,6 +89,18 @@ def enabled(con, station):
 def unresolved_outbound_count(con, station):
     return con.execute("""SELECT COUNT(*) FROM hoppie_outbound t WHERE t.station=? AND t.status='unconfirmed'
         AND NOT EXISTS(SELECT 1 FROM hoppie_review r WHERE r.source='outbox' AND r.ref=t.id)""", (station,)).fetchone()[0]
+
+
+def inbound_awaiting_review(con, *, native_access):
+    count = con.execute("""SELECT COUNT(*) FROM hoppie_inbox t WHERE t.status='review'
+        AND NOT EXISTS (SELECT 1 FROM hoppie_review r WHERE r.source='inbox' AND r.ref=CAST(t.id AS TEXT))""").fetchone()[0]
+    if native_access:
+        count += con.execute("""SELECT COUNT(*) FROM native_communications t WHERE t.direction='in'
+            AND t.status IN ('review','processed','available')
+            AND NOT EXISTS (SELECT 1 FROM hoppie_outbound o WHERE o.id=t.id)
+            AND NOT EXISTS (SELECT 1 FROM hoppie_oooi o WHERE o.uplink_id=t.id AND o.status!='printer')
+            AND NOT EXISTS (SELECT 1 FROM hoppie_review r WHERE r.source='native' AND r.ref=t.id)""").fetchone()[0]
+    return count
 
 
 def prune(con, now):
