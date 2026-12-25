@@ -9,7 +9,6 @@ function applyCore(d) {
   if (d.hubs) S.hubs = d.hubs;
   if (d.routes) S.routes = d.routes;
   S.scheduledConnectivity = d.scheduled_connectivity;
-  S.defaultSchedulingModel = d.default_scheduling_model;
   if (d.scheduled_mode && S.scheduledMode !== d.scheduled_mode) {
     S.scheduledMode = d.scheduled_mode;
     resetDatedFilters();

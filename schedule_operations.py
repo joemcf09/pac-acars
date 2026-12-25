@@ -271,6 +271,9 @@ def current_advanced_clause():
     return """EXISTS (SELECT 1 FROM soc_revision current
         WHERE current.service=s.service AND current.state='published'
         AND COALESCE(json_extract(current.terms,'$.scheduling_model'),'advanced')='advanced'
+        AND json_extract(current.terms,'$.namespace')=s.namespace
+        AND json_extract(current.terms,'$.numbers."' ||
+            ((CAST(strftime('%w',s.service_day) AS INTEGER)+6)%7) || '"')=s.number
         AND current.rev=(SELECT MAX(p.rev) FROM soc_revision p
                          WHERE p.service=s.service AND p.effective<=s.service_day))"""
 

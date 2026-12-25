@@ -96,7 +96,7 @@ function accountDiscoveryRanks() {
 }
 function datedSearchParams(board, state) {
   const params = new URLSearchParams(board === "all" ? {operational:"1"} : state.query);
-  if (board === "network") params.set("scheduling_model", state.query.scheduling_model ?? S.defaultSchedulingModel ?? "");
+  if (board === "network") params.set("scheduling_model", state.query.scheduling_model ?? "");
   if (board === "network" && state.preset !== "custom") params.set("range", state.preset);
   const by = flightBoardSort();
   params.set("sort", by === "default" ? "suggested" : by);
@@ -221,7 +221,7 @@ function datedNetworkControls(state) {
       renderMissions();
     };
   }
-  form.elements.scheduling_model.value = state.query.scheduling_model ?? S.defaultSchedulingModel ?? "";
+  form.elements.scheduling_model.value = state.query.scheduling_model ?? "";
   form.onsubmit = e => {
     e.preventDefault();
     if (state.preset === "custom" && end.value < start.value) {
@@ -331,7 +331,7 @@ async function renderScheduledMode(root) {
       <form data-soc-policy>
         <fieldset class="soc-departure-policy" ${data.can_change ? "" : "disabled"}>
           <label class="field">Advance booking window (hours) <input type="number" name="advance_hours" min="1" max="${data.policy_limits.advance}" required value="${data.policy.advance_hours}"></label>
-          ${data.environment_advance == null ? "" : `<p class="muted">Environment fallback ${data.environment_advance} hours. A CEO-saved booking window takes precedence.</p>`}
+          ${data.environment_advance == null ? "" : `<p class="muted">Environment fallback ${data.environment_advance} hours. An administrator-saved booking window takes precedence.</p>`}
           <label class="field">Early departure allowance (hours) <input type="number" name="early_hours" min="0" max="${data.policy_limits.departure}" required value="${data.policy.early_hours ?? data.policy_defaults.early_hours}"></label>
           <label><input type="checkbox" name="unrestricted" ${data.policy.early_hours == null ? "checked" : ""}> Unrestricted early departure</label>
           <label class="field">Late departure allowance (hours) <input type="number" name="late_hours" min="0" max="${data.policy_limits.departure}" required value="${data.policy.late_hours}"></label>
@@ -354,7 +354,7 @@ async function renderScheduledMode(root) {
       fieldset.disabled = true;
       try {
         const updated = await api(endpoint,{method:"POST",headers,body});
-        resetDatedFilters();
+        if (!Object.hasOwn(body,"default_scheduling_model")) resetDatedFilters();
         render(updated);
         root.querySelector("[data-soc-policy-status]").textContent = "Scheduling policy saved.";
       } catch (e) {

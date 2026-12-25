@@ -185,9 +185,11 @@ def draft_check(con, terms, service, context, aircraft, now, *, brief=False):
     last = first + timedelta(days=7) if brief else None
     rows, errors = cal.calendar(terms, zones, eligible, first=first, last=last)
     if not brief:
-        occupied = store.occupied_pac(con, context)
+        other_pac = store.other_pac_numbers(con, context)
+        occupied = set(context["routes"]) | other_pac
+        legacy = store.legacy_number_authority(con, terms, service, context)
         for n in sorted(set(terms["numbers"].values())):
-            if problem := store.number_problem(terms, n, blocks, occupied):
+            if problem := store.number_problem(terms, n, blocks, occupied, legacy=legacy, other_pac=other_pac):
                 errors.append(dict(message=f"{terms['namespace']}{n} {problem}"))
         proposed = [dict(row, service="csv:proposal") for row in rows]
         errors.extend(store.import_conflicts(con, [dict(key="proposal", row=1, terms=terms)], proposed,

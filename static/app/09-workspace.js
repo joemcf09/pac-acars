@@ -62,7 +62,7 @@ function staffWorkspaceEntries() {
     general("flightops", "operations", "Flight Support", staffFlightOps, true),
     general("networkdashboard", "operations", "Network Dashboard", staffNetworkDashboard),
     general("schedules", "operations", "Scheduled Operations Center", staffSchedules, false,
-      () => hasGeneralStaff() || hasRoleGrant("schedules.flights.view")),
+      () => hasGeneralStaff() || S.me?.staff_ceo || hasRoleGrant("schedules.flights.view")),
     general("hoppie", "operations", "Communications Center", staffHoppieCenter, false,
       () => hasGeneralStaff() || hasCap("hoppie_comms")),
     general("exceptions", "operations", "Exceptions", staffOpsExceptions, false, hasGrant("operations.exceptions.manage")),

@@ -19,7 +19,7 @@ import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 HISTORY_LIMIT = 100
 PREVIEW_LIMIT = 100
 MAX_ROTATION_WARNINGS = 90 * cal.MAX_LEGS
@@ -51,7 +51,15 @@ def migrate(con):
     con.execute("""CREATE TABLE IF NOT EXISTS soc_model_policy(id INTEGER PRIMARY KEY CHECK(id=1),
                     default_model TEXT NOT NULL, allow_advanced INTEGER NOT NULL)""")
     con.execute("INSERT OR IGNORE INTO soc_model_policy VALUES(1,'advanced',1)")
-    con.execute("INSERT INTO soc_schema VALUES(4)")
+    con.execute("INSERT OR IGNORE INTO soc_schema VALUES(4)")
+    if "number_source" not in {r[1] for r in con.execute("PRAGMA table_info(soc_legacy_migration)")}:
+        con.execute("ALTER TABLE soc_legacy_migration ADD COLUMN number_source INTEGER NOT NULL DEFAULT 0")
+        # Earlier mapping confirmations only linked existing publications. They
+        # did not establish a migration-origin number exception.
+        con.execute("""UPDATE soc_legacy_migration AS m SET number_source=1 WHERE NOT EXISTS (
+            SELECT 1 FROM soc_audit a WHERE a.service=m.service AND a.action='legacy_mapping_confirmed'
+            AND a.at=m.at AND json_extract(a.detail,'$.source')=m.source)""")
+    con.execute("INSERT INTO soc_schema VALUES(5)")
 
 
 def _migrate_v3(con):
@@ -311,16 +319,22 @@ def zone_map(con, *, overrides_only=False):
     return staff if overrides_only else {**cal.catalogue_zones(), **staff}
 
 
-def number_problem(terms, number, blocks, occupied):
+def number_problem(terms, number, blocks, occupied, *, legacy=False, other_pac=()):
     prefix, customer = terms["namespace"], terms["customer"].casefold()
     if prefix == "PAC":
         linked = any(leg["route"] == f"PAC{number}" for leg in terms["legs"])
+        if legacy and f"PAC{number}" in other_pac:
+            return "is also used by a distinct PAC mission or programme."
         if f"PAC{number}" in occupied and not linked:
             return "is reserved by an existing PAC route, mission or programme."
         if (6000 <= number < 9000 or any(number in block for block in EXCLUSIVE_DYNAMIC_NUMBERS)) and not linked:
             return "is in an existing dynamic PAC allocation range."
     namespace_blocks = [b for b in blocks if b["namespace"] == prefix]
     containing = [b for b in namespace_blocks if b["first"] <= number <= b["last"]]
+    if any(b["reserved"] and b["id"] is None for b in containing):
+        return "is reserved by an ACMI allocation."
+    if legacy:
+        return None
     if any(b["reserved"] for b in containing):
         return "is in a reserved number block."
     allowed = [b for b in namespace_blocks if not b["reserved"]]
@@ -334,10 +348,35 @@ def number_problem(terms, number, blocks, occupied):
     return None
 
 
+def other_pac_numbers(con, context):
+    return set(context["missions"]) | {r[0] for r in con.execute("SELECT mission_id FROM operational_programme_leg")}
+
+
 def occupied_pac(con, context):
-    return set(context["routes"]) | set(context["missions"]) | {
-        r[0] for r in con.execute("SELECT mission_id FROM operational_programme_leg")
-    }
+    return set(context["routes"]) | other_pac_numbers(con, context)
+
+
+def legacy_number_authority(con, terms, service, context, *, latest=None):
+    """Only a migrated Basic service retaining its verified number has this exception."""
+    if not service or cal.model(terms) != "basic" or not terms["numbers"] or terms.get("contract_id"):
+        return False
+    leg = terms["legs"][0]
+    key = leg["route"]
+    if key != f"{terms['namespace']}{terms['numbers'].get('basic')}":
+        return False
+    source = context["routes"].get(key)
+    if (not dated.ordinary_route(source)
+            or any(leg[end] != source[end]["icao"] for end in ("origin", "destination"))):
+        return False
+    if latest is None:
+        row = con.execute("SELECT terms FROM soc_revision WHERE service=? ORDER BY rev DESC LIMIT 1", (service,)).fetchone()
+        latest = json.loads(row[0]) if row else {}
+    if latest and (cal.model(latest) != "basic" or latest["namespace"] != terms["namespace"]
+                   or latest["numbers"] != terms["numbers"]):
+        return False
+    return con.execute("""SELECT 1 FROM soc_legacy_migration
+        WHERE source=? AND service=? AND fingerprint=? AND number_source=1""",
+        (key, service, signature(source))).fetchone() is not None
 
 
 def _revisions(con, ids=None):
@@ -608,38 +647,81 @@ def conversion_problem(con, service, terms):
     return None
 
 
-def basic_number_holds(con, revision):
+def operational_number_claims(con):
+    """Read active bookings and releases once and index normalized flight numbers."""
+    claims = defaultdict(list)
+    records = (
+        con.execute("""SELECT json_extract(data,'$.flight_number') AS flight, data, 'human' AS kind,
+                              '' AS source_id, NULL AS out_at
+                       FROM bookings WHERE json_valid(data)"""),
+        con.execute("""SELECT flight_number AS flight, json_extract(detail,'$.booking') AS data,
+                              network AS kind, source_id, out_at
+                       FROM otto_flights WHERE status IN ('Committed','Enroute','Settling')"""),
+    )
+    for rows in records:
+        for row in rows:
+            if not row["data"]:
+                continue
+            mission = json.loads(row["data"]).get("mission", {})
+            scheduled = mission.get("soc_basic") or mission.get("soc") or {}
+            legacy = (row["source_id"] if row["kind"] == "legacy" else mission.get("id")
+                      if row["kind"] == "human" and not scheduled and dated.ordinary_route(mission) else None)
+            for number in acmi_numbers._flight_parts(row["flight"]):
+                claims[number].append(dict(service=scheduled.get("service"), legacy=legacy,
+                                           flight=row["flight"], kind=row["kind"],
+                                           dep=scheduled.get("dep") or row["out_at"], arr=scheduled.get("arr"),
+                                           origin=(mission.get("origin") or {}).get("icao"),
+                                           local_day=(scheduled.get("dep_local") or "")[:10]))
+    return claims
+
+
+def active_number_conflict(con, revision, claims=None, *, sectors=()):
     terms = revision["terms"]
-    number = f"{terms['namespace']}{terms['numbers']['basic']}"
-    source = terms["legs"][0]["route"]
-    service = revision["service"]
-    for row in con.execute("""SELECT flight_number, json_extract(data,'$.mission.id') AS mission_id,
-                             json_extract(data,'$.mission.soc_basic.service') AS basic,
-                             json_extract(data,'$.mission.soc.service') AS dated
-                             FROM (SELECT json_extract(data,'$.flight_number') AS flight_number, data FROM bookings
-                                   WHERE json_valid(data))
-                             WHERE flight_number=?""", (number,)):
-        if service not in (row["basic"], row["dated"]) and row["mission_id"] != source:
-            return f"{number} is held by an active booking for another service."
-    for row in con.execute("""SELECT network,source_id,
-                             json_extract(detail,'$.booking.mission.soc_basic.service') AS basic,
-                             json_extract(detail,'$.booking.mission.soc.service') AS dated
-                             FROM otto_flights WHERE flight_number=? AND status IN ('Committed','Enroute','Settling')""",
-                           (number,)):
-        if service not in (row["basic"], row["dated"]) and (row["network"], row["source_id"]) != ("legacy", source):
-            return f"{number} is held by an active Otto release for another service."
+    source = terms["legs"][0]["route"] or None
+    basic = cal.model(terms) == "basic"
+    if claims is None:
+        claims = operational_number_claims(con)
+    for number in set(terms["numbers"].values()):
+        key = terms["namespace"], number
+        for hold in claims.get(key, ()):
+            if hold["service"] == revision["service"] or source and hold["legacy"] == source:
+                continue
+            if not basic and hold["dep"] and hold["arr"]:
+                # Existing Advanced reuse is valid where its operating windows and
+                # same-origin civil dates remain compatible.
+                if not any(r["number"] == number and (
+                    r["dep"] < hold["arr"] and r["arr"] > hold["dep"]
+                    or r["origin"] == hold["origin"] and
+                    (r["dep_local"] or datetime.fromtimestamp(r["dep"], cal.UTC).isoformat())[:10] ==
+                    (hold["local_day"] or datetime.fromtimestamp(hold["dep"], cal.UTC).isoformat()[:10])
+                ) for r in sectors):
+                    continue
+            operation = "an active booking" if hold["kind"] == "human" else "an active Otto release"
+            return f"{key[0]}{key[1]} is held by {operation} for another service."
     return None
 
 
-def publication(con, commands, action, effective, now, fleet, context):
+def flight_number_change(previous, successor):
+    """Report real number changes independently of the service model and pattern."""
+    old, new = previous["numbers"], successor["numbers"]
+    moved = (cal.model(previous) == cal.model(successor) == "advanced"
+             and any(old[key] != new[key] for key in old.keys() & new.keys()))
+    if previous["namespace"] != successor["namespace"] or set(old.values()) != set(new.values()) or moved:
+        return dict(previous=dict(namespace=previous["namespace"], numbers=old),
+                    new=dict(namespace=successor["namespace"], numbers=new))
+    return None
+
+
+def publication(con, commands, action, effective, now, fleet, context, *, legacy_batch=False):
     """Validate a bounded change against a single timetable snapshot."""
     if action not in ("publish", "retire", "restore"):
         raise ValueError("Choose publish, retire or restore.")
     begin = cal.local_date(effective, "Effective date")
     if begin < today(now) - cal.DAY:
         raise ValueError("Choose a current or future service date.")
-    if not isinstance(commands, list) or not 1 <= len(commands) <= cal.MAX_BATCH:
-        raise ValueError(f"Select 1–{cal.MAX_BATCH} schedules.")
+    limit = max(cal.MAX_BATCH, len(context["routes"])) if legacy_batch else cal.MAX_BATCH
+    if not isinstance(commands, list) or not 1 <= len(commands) <= limit:
+        raise ValueError(f"Select 1–{limit} schedules.")
     ids = {row["id"] for row in commands}
     if len(ids) != len(commands):
         raise ValueError("A schedule was selected twice.")
@@ -649,9 +731,13 @@ def publication(con, commands, action, effective, now, fleet, context):
     covered = min(covered, target) if covered else target
     zones = zone_map(con)
     blocks = policies(con)
-    occupied = occupied_pac(con, context)
+    other_pac = other_pac_numbers(con, context)
+    occupied = set(context["routes"]) | other_pac
     selected = {row["id"]: dict(draft(con, row["id"], row["version"])) for row in commands}
     current = _revisions(con, ids)
+    if legacy_batch and (action != "publish" or any(current.values()) or not ids <= {r[0] for r in con.execute(
+            "SELECT service FROM soc_legacy_migration WHERE number_source=1")}):
+        raise ValueError("Bulk publication is limited to unpublished migration drafts.")
     proposed_terms = [json.loads(row["draft"]) if action == "publish" and row["draft"]
                       else current[key][0]["terms"] if current.get(key) else None for key, row in selected.items()]
     if action != "retire":
@@ -675,7 +761,7 @@ def publication(con, commands, action, effective, now, fleet, context):
     revisions, errors, warnings = {}, [], []
     cache = {}
     left = begin - timedelta(days=cal.MAX_OFFSET + 4)
-    projected = []
+    projected, renumbered, number_only = [], {}, set()
     for service, terms in zip(selected, proposed_terms):
         past = current.get(service, [])
         latest = past[0] if past else None
@@ -694,6 +780,13 @@ def publication(con, commands, action, effective, now, fleet, context):
         revision = (latest["rev"] if latest else 0) + 1
         if action != "retire":
             basic = cal.model(terms) == "basic"
+            if legacy_batch and not basic:
+                raise ValueError("Bulk migration publication requires Basic drafts.")
+            if latest and (change := flight_number_change(latest["terms"], terms)):
+                renumbered[service] = change
+                prior_terms = dict(latest["terms"], scheduling_model=cal.model(latest["terms"]))
+                if dict(prior_terms, numbers=terms["numbers"], namespace=terms["namespace"]) == terms:
+                    number_only.add(service)
             if latest and cal.model(latest["terms"]) != cal.model(terms):
                 if begin < today(now):
                     raise ValueError("Choose a current or future conversion effective date.")
@@ -708,14 +801,20 @@ def publication(con, commands, action, effective, now, fleet, context):
             snapshots = {code: zones[code] for leg in terms["legs"] for code in (leg["origin"], leg["destination"]) if code in zones}
             for code in sorted({leg["destination"] for leg in terms["legs"]} - snapshots.keys()) if not basic else ():
                 warnings.append(f"{code}: Airport-local arrival needs an IANA time zone. UTC is available.")
+            legacy = legacy_number_authority(con, terms, service, context, latest=latest["terms"] if latest else {})
             for n in sorted(set(terms["numbers"].values())):
-                problem = number_problem(terms, n, blocks, occupied)
+                problem = number_problem(terms, n, blocks, occupied, legacy=legacy, other_pac=other_pac)
                 if problem:
                     errors.append(dict(message=f"{terms['namespace']}{n} {problem}", service=service))
+            if legacy_batch and not legacy:
+                raise ValueError(f"{terms['name']}: Review its legacy identity before bulk publication.")
             expanded, problems = cal.calendar(terms, snapshots, eligible, first=begin)
             errors.extend(dict(problem, service=service) for problem in problems)
             # The immutable release assigns no dates before its effective cutover.
             release = dict(zones=snapshots, eligible=eligible, calendar=signature(expanded))
+            if legacy and any(number_problem(terms, n, blocks, occupied) for n in terms["numbers"].values()):
+                release["legacy_number"] = dict(source=terms["legs"][0]["route"],
+                                                fingerprint=signature(context["routes"][terms["legs"][0]["route"]]))
             if basic and terms["legs"][0]["route"]:
                 from schedule_basic import LEGACY_FIELDS
                 source = context["routes"][terms["legs"][0]["route"]]
@@ -725,9 +824,19 @@ def publication(con, commands, action, effective, now, fleet, context):
         revisions[service] = dict(service=service, rev=revision, effective=effective, end_day=terms["end"] or "",
                                   state="retired" if action == "retire" else "published", terms=terms, release=release)
 
+    basic_successors = {service for service, revision in revisions.items() if cal.model(revision["terms"]) == "basic"}
+    started = {(r["service"], r["service_day"]) for r in previous if r["dep"] <= now}
+    retained_days = {key for key in booked | started if key[0] in basic_successors | number_only}
+    retained = [r for r in previous if (r["service"], r["service_day"]) in retained_days]
+    retained_ids = {r["id"] for r in retained}
+    projected = [r for r in projected if (r["service"], r["service_day"]) not in retained_days]
+    claims = operational_number_claims(con)
+    projected_by_service = defaultdict(list)
+    for row in projected:
+        projected_by_service[row["service"]].append(row)
     for service, revision in revisions.items():
-        if revision["state"] == "published" and cal.model(revision["terms"]) == "basic":
-            if problem := basic_number_holds(con, revision):
+        if revision["state"] == "published":
+            if problem := active_number_conflict(con, revision, claims, sectors=projected_by_service[service]):
                 errors.append(dict(message=problem, service=service))
     con.commit()
     if len(projected) > cal.MAX_PROJECTION:
@@ -745,10 +854,6 @@ def publication(con, commands, action, effective, now, fleet, context):
                   for row in chain.from_iterable([*current.values(), revisions.values()])}
     conversions = {service for service, rev in revisions.items() if current.get(service)
                    and cal.model(current[service][0]["terms"]) != cal.model(rev["terms"])}
-    basic_successors = {service for service, revision in revisions.items() if cal.model(revision["terms"]) == "basic"}
-    retained = [r for r in previous if r["service"] in basic_successors and
-                ((r["service"], r["service_day"]) in booked or r["dep"] <= now)]
-    retained_ids = {r["id"] for r in retained}
     counts, mutations, sample, protection = _changes(
         [r for r in previous if r["id"] not in retained_ids], projected, covered, now, commercial, booked)
     counts["protected"] += len(retained)
@@ -768,7 +873,8 @@ def publication(con, commands, action, effective, now, fleet, context):
                 revisions=revisions, mutations=mutations, counts=counts, sample=sample, errors=errors[:PREVIEW_LIMIT],
                 warnings=list(dict.fromkeys(warnings))[:PREVIEW_LIMIT], earliest=earliest, conversions=sorted(conversions),
                 projected=projection[:PREVIEW_LIMIT], total=len(projected),
-                retained=retained[:PREVIEW_LIMIT],
+                retained=retained[:PREVIEW_LIMIT], renumbered=renumbered,
+                number_sectors=projected_by_service, legacy_batch=legacy_batch,
                 basic_services=[dict(id=r["service"], name=r["terms"]["name"], state=r["state"],
                                      start=r["terms"]["start"], end=r["terms"]["end"])
                                 for r in revisions.values() if cal.model(r["terms"]) == "basic"],
@@ -809,7 +915,8 @@ def stage_publication(plan, reason):
                                   for service, r in plan["revisions"].items()}
     plan["prepared_audit"] = {service: encode(dict(
         revision=r["rev"], effective=plan["effective"], reason=reason, impacts=impacts[service],
-        warnings=plan["warnings"], model_conversion=service in plan["conversions"]))
+        warnings=[] if plan["legacy_batch"] else plan["warnings"], model_conversion=service in plan["conversions"],
+        flight_number_change=plan["renumbered"].get(service)))
         for service, r in plan["revisions"].items()}
 
 
@@ -817,21 +924,26 @@ def commit_publication(con, plan, actor, now, reason, command, context):
     """The caller opens a short write transaction and rechecks authorization."""
     if plan["errors"]:
         raise cal.Conflict("Resolve the publication errors before applying the preview.")
+    if plan["renumbered"] and not reason:
+        raise ValueError("Enter the reason for changing the published flight number.")
     _recheck(con, plan, now)
     if any(r["state"] == "published" and acmi.managed_reference(con, r["terms"].get("contract_id"))
            for r in plan["revisions"].values()):
         raise cal.Conflict("Managed ACMI contracts require operational integration before SOC publication.")
-    occupied, blocks = occupied_pac(con, context), policies(con)
+    other_pac, blocks = other_pac_numbers(con, context), policies(con)
+    occupied = set(context["routes"]) | other_pac
+    claims = operational_number_claims(con)
     for service, revision in plan["revisions"].items():
         terms = revision["terms"]
         if revision["state"] == "published":
+            legacy = legacy_number_authority(con, terms, service, context)
             for number in set(terms["numbers"].values()):
-                if problem := number_problem(terms, number, blocks, occupied):
+                if problem := number_problem(terms, number, blocks, occupied, legacy=legacy, other_pac=other_pac):
                     raise cal.Conflict(f"{terms['namespace']}{number} {problem}")
         if service in plan["conversions"] and (problem := conversion_problem(con, service, revision["terms"])):
             raise cal.Conflict(problem)
-        if revision["state"] == "published" and cal.model(revision["terms"]) == "basic":
-            if problem := basic_number_holds(con, revision):
+        if revision["state"] == "published":
+            if problem := active_number_conflict(con, revision, claims, sectors=plan["number_sectors"][service]):
                 raise cal.Conflict(problem)
     affected = {(row["service"],row["service_day"]) for _,row in plan["mutations"]}
     if any(dated.protected_day(con, service, day) for service,day in affected):
@@ -1079,10 +1191,28 @@ def service_detail(con, service, include_draft):
         events = [dict(r) for r in con.execute("""SELECT id,actor,at,action,
                         json_extract(detail,'$.effective') AS effective,
                         json_extract(detail,'$.reason') AS reason,
+                        json_extract(detail,'$.flight_number_change') AS flight_number_change,
                         COALESCE(json_array_length(detail,'$.impacts'),0) AS affected
                         FROM soc_audit WHERE service=? ORDER BY id DESC LIMIT ?""", (service, HISTORY_LIMIT))]
+    operations = []
+    if include_draft:
+        # The stored mission/sector key remains stable through renumbering.
+        # Bound Advanced and Otto lookups by their service prefixes.
+        basic = "BSC-" + service
+        dated_id = dated.PREFIX + service
+        operations = [dict(r) for r in con.execute("""SELECT 'human' AS source, flight_number, COUNT(*) AS flights
+                        FROM pireps WHERE demo=0 AND review_status='Accepted'
+                        AND (mission_id=? OR (mission_id>=? AND mission_id<?)) GROUP BY flight_number
+            UNION ALL SELECT 'otto', flight_number, COUNT(*) FROM otto_flights
+                        WHERE network='soc' AND status!='Cancelled' AND status='Completed'
+                        AND ((source_id>=? AND source_id<?) OR (source_id>=? AND source_id<?))
+                        GROUP BY flight_number ORDER BY source, flight_number""",
+                    (basic, dated_id + ":", dated_id + ";", basic + ":", basic + ";", service + ":", service + ";"))]
+        for event in events:
+            if event["flight_number_change"]:
+                event["flight_number_change"] = json.loads(event["flight_number_change"])
     return dict(id=service, version=row["version"] if include_draft else None, draft=draft_terms,
-                revisions=revisions, history=events, cancellations=[dict(r) for r in con.execute("""
+                revisions=revisions, history=events, operations=operations, cancellations=[dict(r) for r in con.execute("""
                     SELECT id,flight,dep,arr,origin,destination,rev,leg,cancelled_at,reason,source FROM soc_cancellation
                     WHERE service=? ORDER BY dep DESC,id LIMIT ?""", (service,HISTORY_LIMIT))])
 

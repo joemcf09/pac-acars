@@ -1630,9 +1630,11 @@ def scheduled_readiness(con, now):
     upcoming = any(row["dep"] > now and dated.active_types(row, fleet) for row in rows)
     blockers = []
     active_basic = list(schedule_basic.active(con, schedules.today(now).isoformat()))
-    if healthy["message"] and not active_basic:
+    bookable_basic = any(set(mission["aircraft"]) & set(eligible) for row in active_basic
+                         if (mission := schedule_basic.mission(row, fleet, AIRPORTS, gc_distance_nm)))
+    if healthy["message"] and not bookable_basic:
         blockers.append(healthy["message"])
-    if not upcoming and not any(schedule_basic.mission(r, fleet, AIRPORTS, gc_distance_nm) for r in active_basic):
+    if not upcoming and not bookable_basic:
         blockers.append(f"Publish an eligible Mainline or Feeder departure within the next {config.advance_hours} hours.")
     drafts = con.execute("SELECT COUNT(*) FROM soc_service WHERE draft IS NOT NULL").fetchone()[0]
     context = {"routes": ROUTES, "missions": MISSIONS, "airports": AIRPORTS, "divisions": {d["name"] for d in DIVISIONS},
@@ -1653,15 +1655,20 @@ def scheduled_readiness(con, now):
 @app.route("/api/staff/scheduled-mode", methods=["GET", "POST"])
 def staff_scheduled_mode():
     import auth
-    import staff_roles
     from flask import session as flask_session
-    pid = auth.current_id()
-    if flask_session.get("pid") != pid:
-        return jsonify(error="Use a signed-in Staff session."), 403
     with db() as con:
         con.execute("BEGIN IMMEDIATE" if request.method == "POST" else "BEGIN")
+        pilot = auth.session_pilot(con)
+        if pilot is None:
+            return jsonify(error="Use a signed-in Staff session."), 403
+        pid = pilot["id"]
         current = dated.mode(con)
-        can_change = staff_roles.can_administer(con, pid)
+        can_change = auth.scheduling_administrator(con, pilot)
+        if (request.method == "POST" and (not can_change or
+                request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site") or
+                not auth.same_origin(app, session_token=True) or not flask_session.get("hoppie_csrf_scope") or
+                request.headers.get("X-Schedule-Mode-Confirmation") != flask_session["hoppie_csrf_scope"])):
+            return jsonify(error="Only an authorized CEO or Site Administrator can change scheduled operations settings."), 403
         now = time.time()
         readiness = scheduled_readiness(con, now)
         def result():
@@ -1670,13 +1677,9 @@ def staff_scheduled_mode():
                 policy=dated.asdict(dated.policy(rules)), policy_defaults=dated.asdict(dated.DEFAULT_POLICY),
                 policy_overrides=rules[dated.POLICY_SETTING], environment_advance=dated.environment_advance(),
                 policy_limits={"advance":dated.MAX_BOOKING_HOURS,"departure":dated.MAX_DEPARTURE_HOURS},
-                confirmation=flask_session.get("hoppie_csrf_scope") if can_change else None)
+                confirmation=auth.ensure_website_csrf_scope() if can_change and auth.same_origin_browser_request(app) else None)
         if request.method == "GET":
             return result()
-        if (not can_change or request.headers.get("Sec-Fetch-Site") == "cross-site"
-                or not flask_session.get("hoppie_csrf_scope")
-                or request.headers.get("X-Schedule-Mode-Confirmation") != flask_session["hoppie_csrf_scope"]):
-            return jsonify(error="Only an authorized CEO can change scheduled operations settings."), 403
         body = request.get_json(silent=True)
         if isinstance(body, dict) and "default_scheduling_model" in body:
             default = body["default_scheduling_model"]
