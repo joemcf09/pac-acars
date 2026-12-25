@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 
-def stock(app, count, *, now, origin="VHHH", destination="PANC", aircraft="B77F"):
+def stock(app, count, *, now, origin="VHHH", destination="PANC", aircraft="B77F", weight_lbs=4000):
     with app.db() as con:
         result = []
         for _ in range(count):
@@ -13,17 +13,17 @@ def stock(app, count, *, now, origin="VHHH", destination="PANC", aircraft="B77F"
             registration = "OT-" + sid[:8].upper()
             shipment = {
                 "awb": awb, "shipment_id": sid, "contents": "Synthetic station freight", "parts": [],
-                "weight_lbs": 4000, "pieces": 20, "shc": ["GEN"], "handling": ["GEN"], "service": "GENERAL",
+                "weight_lbs": weight_lbs, "pieces": 20, "shc": ["GEN"], "handling": ["GEN"], "service": "GENERAL",
                 "shipper": {"name": "Synthetic Sender"}, "consignee": {"name": "Synthetic Recipient"},
                 "origin": {"icao": origin}, "destination": {"icao": destination},
-                "unit_details": [{"weight_lbs": 4000, "pieces": 20, "contents": "Synthetic freight", "shc": ["GEN"]}],
-                "deadline": now + 14 * 86400, "order": True, "awb_doc": {"vol_m3": 9, "chg_kg": 1814},
+                "unit_details": [{"weight_lbs": weight_lbs, "pieces": 20, "contents": "Synthetic freight", "shc": ["GEN"]}],
+                "deadline": now + 14 * 86400, "order": True, "awb_doc": {"vol_m3": 9, "chg_kg": round(weight_lbs / 2.20462)},
             }
             con.execute("""INSERT INTO cargo_shipments(id,awb,booking_key,source_awb,origin,destination,current_station,
                 status,shipper,consignee,commodity,pieces,gross_weight_lbs,handling,security_status,data,created_at,updated_at)
                 VALUES(?,?,?,?,?,?,?,'AT_STATION','Synthetic Sender','Synthetic Recipient','Synthetic station freight',
-                       20,4000,'["GEN"]','SCO',?,?,?)""",
-                (sid, awb, "ORDER:" + sid, awb, origin, destination, origin, json.dumps(shipment), now, now))
+                       20,?,'["GEN"]','SCO',?,?,?)""",
+                (sid, awb, "ORDER:" + sid, awb, origin, destination, origin, weight_lbs, json.dumps(shipment), now, now))
             con.execute("""INSERT INTO cargo_movements(shipment_id,event_key,event_type,event_time,to_station,status,details)
                 VALUES(?,?,'ORDER_RECEIVED',?,?,'AT_STATION',?)""",
                 (sid, "order:" + sid, now, origin, json.dumps({"deadline": shipment["deadline"]})))

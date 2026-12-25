@@ -182,7 +182,7 @@ async function staffOtto(filters = {}) {
             ${result.block_min} min · ${result.fuel.block.toLocaleString()} lb block fuel</p>
             <p>Estimated revenue ${dollars(result.revenue)} · expense ${dollars(result.cost)} · contribution ${dollars(result.profit)}</p>
             <button class="btn" type="button">Confirm Otto dispatch</button><p role="status"></p>`;
-          const requestKey = crypto.randomUUID();
+          const requestKey = browserUUID();
           const confirm = review.querySelector("button");
           confirm.onclick = async () => {
             confirm.disabled = true;
