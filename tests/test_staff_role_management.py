@@ -265,7 +265,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
     reviewed_staff_routes = (set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
-                             scoped_art_routes | otto_reads | otto_dispatch | otto_expedite)
+                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite)
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == reviewed_staff_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
