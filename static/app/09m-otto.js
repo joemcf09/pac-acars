@@ -438,7 +438,8 @@ async function staffOtto() {
               <label class="field" hidden>Scheduled departure (UTC)<input name="departure" type="datetime-local"></label></div>`}
         <label class="field">Aircraft <select name="registration" required>
           <option value="">${choices.aircraft.length ? "Choose an aircraft" : "No eligible aircraft at origin"}</option>
-          ${choices.aircraft.map(f => `<option value="${esc(f.reg)}">${esc(f.reg)} · ${esc(f.type)}</option>`).join("")}</select></label>
+          ${choices.aircraft.map(f => `<option value="${esc(f.reg)}">${esc(f.reg)} · ${esc(f.type)}${f.scheduled_type ? " · Scheduled type" : ""}</option>`).join("")}</select></label>
+        ${choices.aircraft_issue ? `<p class="notice">${esc(choices.aircraft_issue)}</p>` : ""}
         <div data-plan></div>
         <label class="field">Loading mode <select name="loading_mode"><option value="commercial">Commercial cargo</option>
           <option value="positioning">Empty positioning</option></select></label>
@@ -542,7 +543,8 @@ async function staffOtto() {
         selection();
         if (!registration) return;
         try {
-          const result = await api(optionURL({registration}));
+          const departure = releaseInput().departure;
+          const result = await api(optionURL(departure ? {registration, departure} : {registration}));
           if (!form.isConnected || requested !== planRequest) return;
           plan = result;
           target.innerHTML = ottoDefinition([["Current station", plan.location], ["Serviceability", "Available"],
@@ -550,7 +552,8 @@ async function staffOtto() {
             ["Maximum allowable payload", ottoPounds(plan.room_lbs)],
             ["Trip fuel", ottoPounds(plan.fuel?.trip)], ["Planned block fuel including reserves", ottoPounds(plan.fuel?.block)],
             ["Estimated uplift", plan.uplift_lbs == null ? "Unavailable" : ottoPounds(plan.uplift_lbs)],
-            ["Estimated block", aviation.block(plan.block_min)]]);
+            ["Estimated block", aviation.block(plan.block_min)],
+            ["Estimated arrival (UTC)", plan.estimated_in ? stamp(plan.estimated_in) : null]]);
           if (plan.estimated_error && method() === "estimated") setZone({text:plan.estimated_error});
         } catch (error) {
           if (requested === planRequest) {
@@ -578,6 +581,7 @@ async function staffOtto() {
           form.elements.departure.closest("label").hidden = !scheduled;
           form.elements.departure.required = scheduled;
         }
+        if (["departure", "departure_mode"].includes(field.name)) planTail();
         if (field.name === "loading_mode") {
           const empty = field.value === "positioning";
           cargo.hidden = empty;

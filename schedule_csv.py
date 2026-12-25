@@ -12,9 +12,11 @@ LEGACY_FIELDS = ("schema", "service_key", "name", "namespace", "customer", "basi
           "day_offset", "block_minutes", "min_ground", "types", "divisions", "exceptions", "suspensions")
 CONTRACT_FIELDS = (*LEGACY_FIELDS, "contract_id")
 ADVANCED_FIELDS = (*CONTRACT_FIELDS, "validity", "customer_ref")
-FIELDS = (*ADVANCED_FIELDS, "scheduling_model", "flight_number", "category", "group", "notes")
+BASIC_FIELDS = (*ADVANCED_FIELDS, "scheduling_model", "flight_number", "category", "group", "notes")
+FIELDS = (*BASIC_FIELDS, "aircraft_assignment")
 _TEXT = ("service_key", "name", "customer", "contract_id", "customer_ref", "category", "group", "notes")
-_TERMS = ("name", "namespace", "customer", "contract_id", "basis", "start", "end", "validity", "customer_ref", "scheduling_model", "category", "group", "notes")
+_TERMS = ("name", "namespace", "customer", "contract_id", "basis", "start", "end", "validity", "customer_ref",
+          "scheduling_model", "category", "group", "notes", "aircraft_assignment")
 _SERVICE = (*_TERMS, "weekday_numbers", "exceptions", "suspensions", "flight_number")
 MAX_BYTES = 256_000
 
@@ -59,7 +61,7 @@ def parse(source, validate):
     reader = csv.DictReader(StringIO(source.removeprefix("\ufeff"), newline=""), strict=True)
     groups, errors = {}, []
     try:
-        if tuple(reader.fieldnames or ()) not in (LEGACY_FIELDS, CONTRACT_FIELDS, ADVANCED_FIELDS, FIELDS):
+        if tuple(reader.fieldnames or ()) not in (LEGACY_FIELDS, CONTRACT_FIELDS, ADVANCED_FIELDS, BASIC_FIELDS, FIELDS):
             raise ValueError("Use the version 1 CSV template and retain its column order.")
         for index, row in enumerate(reader, 2):
             if index > cal.MAX_CSV + 1:
@@ -71,6 +73,7 @@ def parse(source, validate):
             row.setdefault("validity", "")
             row.setdefault("scheduling_model", "advanced")
             row.setdefault("flight_number", "")
+            row.setdefault("aircraft_assignment", "")
             key = row["service_key"]
             try:
                 cal.text(key, 50, "Service key", required=True)

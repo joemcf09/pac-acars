@@ -18,6 +18,7 @@ API = "/api/staff/otto"
 
 def test_positioning_outside_the_scheduled_network():
     import app as A
+    import acmi_fleet
     import otto
     import va
 
@@ -60,7 +61,7 @@ def test_positioning_outside_the_scheduled_network():
     json_ok(observer.post("/api/auth/login", json={"pilot_id": accounts["observer"], "password": PASSWORD}))
     assert observer.post(API + "/plan", headers=headers, json={"action": "route", "network": "positioning"}).status_code == 403
     assert "maintenance" in plan("POS-MX", "YSSY", status=409)["error"].lower()
-    with patch.object(otto.acmi_fleet, "committed", return_value=True):
+    with patch.object(acmi_fleet, "committed", return_value=True):
         assert "protected assignment" in plan("POS-MD11", "VHHH", status=409)["error"]
     assert plan("POS-MD11", "not-an-airport", status=409)["error"]
     assert "runway" in plan("POS-MD11", "YBAS", status=409)["error"]

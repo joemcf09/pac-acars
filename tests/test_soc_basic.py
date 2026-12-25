@@ -46,6 +46,9 @@ def exercise(app):
     assert report["counts"].get("new", 0) == 0, report["counts"]
     disposable = next(r for r in migration["drafts"]
                       if r["id"] == next(row["service"] for row in report["rows"] if row["route"] == "PAC1001"))
+    migrated = json_ok(staff.get(URL + "/service/" + disposable["id"]))["draft"]
+    assert migrated["aircraft_assignment"] == "flexible"
+    assert set(migrated["legs"][0]["types"]) == set(app.ROUTES["PAC1001"]["aircraft"])
     write("/discard", {"selection": [disposable], "confirmed": True})
     assert write("/legacy-migration", dict(action="preview"))["counts"].get("new", 0) == 0
 
@@ -55,6 +58,7 @@ def exercise(app):
     draft = write("/drafts", {"terms": terms}, 201)
     detail = json_ok(staff.get(URL + "/service/" + draft["id"]))
     normalized = detail["draft"]
+    assert normalized["aircraft_assignment"] == "flexible"
     assert normalized["start"] == "" and normalized["end"] is None and not normalized["legs"][0]["departure"]
     csv_file = schedule_csv.write([(draft["id"], normalized)])
     csv_preview = write("/import", dict(action="preview", csv=csv_file))
