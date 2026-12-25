@@ -56,6 +56,23 @@ def run(data):
             assert any(row["shipment_id"] == sid and row["amount_cents"] > 0 for row in results)
             expect(page.locator("#cargo-finance-test [data-cargo-revenue]")).to_contain_text(
                 "Estimated AWB revenue for this sector")
+            awaitable = """async id => {
+                const box = document.createElement("section");
+                box.id = "commercial-review-test";
+                document.body.prepend(box);
+                await openCargoCommercial(box, {id});
+            }"""
+            page.evaluate(awaitable, sid)
+            review = page.locator("#commercial-review-test")
+            expect(review.get_by_text("Unpaid", exact=True).first).to_be_visible()
+            review.get_by_label("Verified disposition").select_option("approved_charge")
+            review.get_by_label("Verified remaining charge (USD)").fill("268.95")
+            review.get_by_label("Commercial evidence reference").fill("Synthetic commercial record 018")
+            review.get_by_role("button", name="Record decision").click()
+            expect(review.get_by_text("Verified PAC charge", exact=True)).to_be_visible()
+            assert session.request.get(f"/api/staff/cargo-commercial/{sid}").json()["review"]["eligible_cents"] == 26_895
+            assert browser.new_context(base_url=url).request.get(
+                f"/api/staff/cargo-commercial/{sid}").status in (401, 403)
             browser.close()
     finally:
         server.shutdown()

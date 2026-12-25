@@ -66,6 +66,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/partner-photos/<key>/<ac>/browse
 /api/staff/partner-photos/preview /api/staff/roster.csv /api/staff/features
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
+/api/staff/cargo-commercial/<shipment_id>
 /api/staff/acmi/settings
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
@@ -172,6 +173,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/cargo-campaign-art/<key>'),
     ('POST', '/api/staff/relief-art/<key>'),
     ('POST', '/api/staff/programme-art/<key>'),
+    ('POST', '/api/staff/cargo-commercial/<shipment_id>'),
     ('POST', '/api/staff/features'),
     ('POST', '/api/staff/acmi/customers'),
     ('POST', '/api/staff/acmi/drafts'),

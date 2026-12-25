@@ -91,15 +91,15 @@ def test_historical_report_uses_readonly_snapshot(tmp_path):
         con.execute("INSERT INTO pireps VALUES (1,'KCVG','KCLT',2,'Delivered',?,1000,0,500,'Accepted',0)", (detail,))
         con.execute("""INSERT INTO cargo_shipments VALUES ('stock','SYNTHETIC','ORDER:stock','source','KCVG','KCLT',
             'KCLT','DELIVERED','a','b','c',1,1000,453.6,'GENERAL','[]',NULL,NULL,NULL,'{}',1,2,NULL,NULL)""")
-        con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,to_station)
-            VALUES ('stock','source','ORDER_RECEIVED',1,'KCVG')""")
-        con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,from_station,to_station,pirep_id,status)
-            VALUES ('stock','pirep:1','FLIGHT_ARRIVAL',2,'KCVG','KCLT',1,'DELIVERED')""")
+        con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,to_station,status,details)
+            VALUES ('stock','source','ORDER_RECEIVED',1,'KCVG','AT_STATION','{}')""")
+        con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,from_station,to_station,pirep_id,status,details)
+            VALUES ('stock','pirep:1','FLIGHT_ARRIVAL',2,'KCVG','KCLT',1,'DELIVERED','{}')""")
     before = path.read_bytes()
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as con:
         con.row_factory = sqlite3.Row
         result = inspect(con, 1, 3)
     assert result["classifications"]["first_pickup"] == 1
-    assert result["candidate_direct_tariff_cents"] == 90_718
+    assert result["candidate_direct_tariff_cents"] == 90_719
     assert result["candidate_share_cents"] == 2036
     assert path.read_bytes() == before

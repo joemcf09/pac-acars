@@ -17,8 +17,6 @@ SCALE = 1_000_000
 
 def migrate(con):
     # execute() preserves the caller's migration transaction.
-    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_movement_pirep_arrival
-                  ON cargo_movements(pirep_id) WHERE event_type='FLIGHT_ARRIVAL'""")
     con.execute("""CREATE TABLE IF NOT EXISTS cargo_commercial_terms (
         shipment_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, model TEXT NOT NULL,
         origin TEXT NOT NULL, destination TEXT NOT NULL, basis_nm REAL NOT NULL,
@@ -384,7 +382,7 @@ def void(con, operation, reason):
 def record_review(con, sid, disposition, cents, reference, reviewer):
     allowed = {"unpaid", "recognized_legacy", "partially_recognized", "prepaid_recovery",
                "externally_settled", "approved_charge", "unresolved"}
-    if disposition not in allowed or not isinstance(reference, str) or not 5 <= len(reference.strip()) <= 500:
+    if not isinstance(disposition, str) or disposition not in allowed or not isinstance(reference, str) or not 5 <= len(reference.strip()) <= 500:
         raise ValueError("Choose a disposition and provide its commercial evidence reference.")
     charge = disposition in ("approved_charge", "partially_recognized")
     if (charge and (type(cents) is not int or not 0 <= cents <= 10_000_000_000)) or (not charge and cents is not None):
@@ -482,13 +480,16 @@ def diagnostic(con, sid):
     terms = con.execute("SELECT * FROM cargo_commercial_terms WHERE shipment_id=?", (sid,)).fetchone()
     effects = [dict(r) for r in con.execute("""SELECT operation,amount_cents,lower_bound,upper_bound,
         recorded_at,voided_at,void_reason FROM cargo_commercial_effects WHERE shipment_id=? ORDER BY id""", (sid,))]
-    recognized = sum(r["amount_cents"] for r in effects if r["voided_at"] is None)
+    active = [r for r in effects if r["voided_at"] is None]
+    recognized = sum(r["amount_cents"] for r in active)
+    covered = sum(round(terms["maximum_cents"] * r["upper_bound"] / SCALE)
+                  - round(terms["maximum_cents"] * r["lower_bound"] / SCALE) for r in active) if terms else 0
     if terms:
         if terms["model"] == "sector_contract":
             disposition = "sector_contract"
-        elif not recognized:
+        elif not covered:
             disposition = "unpaid"
-        elif recognized < terms["maximum_cents"]:
+        elif covered < terms["maximum_cents"]:
             disposition = "partially_recognized"
         else:
             disposition = "recognized"
@@ -497,8 +498,8 @@ def diagnostic(con, sid):
     return dict(shipment_id=sid, awb=row["awb"], status=row["status"], station=row["current_station"],
                 disposition=disposition,
                 terms=dict(terms) if terms else None, review=dict(review) if review else None,
-                effects=effects, recognized_cents=recognized,
-                remaining_cents=terms["maximum_cents"] - recognized if terms and terms["model"] != "sector_contract" else None)
+                effects=effects, recognized_cents=recognized, service_credit_cents=covered - recognized,
+                remaining_cents=terms["maximum_cents"] - covered if terms and terms["model"] != "sector_contract" else None)
 
 
 def settle_completion(con, operation, arrival_key, booking, report, economy, distance):

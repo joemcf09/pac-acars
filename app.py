@@ -6991,7 +6991,12 @@ def cargo_commercial_review(shipment_id):
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
         evidence = cargo_revenue.diagnostic(con, shipment_id)
-    return jsonify(evidence) if evidence else (jsonify(error="Shipment unavailable."), 404)
+    if not evidence:
+        return jsonify(error="Shipment unavailable."), 404
+    response = jsonify(evidence)
+    response.cache_control.private = True
+    response.cache_control.no_store = True
+    return response
 
 
 @app.get("/api/cargo/stations")
