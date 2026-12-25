@@ -1,0 +1,220 @@
+"""Staff-selected empty positioning planned with PAC's bounded ferry search."""
+from functools import lru_cache
+import math
+from uuid import uuid4
+
+from flask import current_app
+from itsdangerous import BadData, URLSafeTimedSerializer
+
+import acmi_fleet
+import conflict_zones
+import economics
+import ferry_routes
+import fuel_pricing
+import heavy_check
+import system_flights
+import technical_stops
+import va
+
+MODE = "positioning"
+PREFIX = "positioning:"
+TURN_SECONDS = 3600
+
+
+def serializer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt="otto-positioning-itinerary-v1")
+
+
+def frame_for(con, registration, context, now, *, held=False):
+    from shop import _reposition_mission
+
+    reg = str(registration or "").strip().upper()
+    frame = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+    if not frame or not frame["asset_id"] or frame["status"] not in ({"Available", "Booked"} if held else {"Available"}):
+        raise ValueError("Choose an available company aircraft.")
+    frame = dict(frame)
+    profile = context["FLEET"].get(frame["type"])
+    if not profile or profile.get("retired") or frame["ownership"] == "wet_lease":
+        raise ValueError("This aircraft is ineligible for company positioning.")
+    if acmi_fleet.committed(con, frame["asset_id"]) or (not held and va.airframe_has_booking(con, reg)):
+        raise ValueError("The aircraft has a protected assignment or competing commitment.")
+    if (_reposition_mission(con, frame, now)
+        or va.blocking_airframe_writeup(con, frame["asset_id"], now)
+        or (frame["hours_since_check"] or 0) >= va.A_CHECK_HOURS
+        or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS
+        or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone()):
+        raise ValueError("The aircraft has a protected assignment or maintenance restriction.")
+    for field in ("range_nm", "min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs"):
+        value = profile.get(field)
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise ValueError("The fleet type lacks verified positioning performance or fuel data.")
+    return frame, profile
+
+
+def airport(context, code, profile):
+    raw = context["AIRPORTS"].get(str(code or "").strip().upper())
+    station = context["airport_obj"](raw["icao"]) if raw else None
+    if not station or not all(type(station.get(key)) in (int, float) and math.isfinite(station[key]) for key in ("lat", "lon")):
+        raise ValueError("Choose a known airport with valid coordinates.")
+    if (station.get("rwy_ft") or 0) < profile["min_rwy_ft"]:
+        raise ValueError(f"{station['icao']} has no known runway long enough for this aircraft.")
+    return station
+
+
+def mission(origin, destination, code, identity):
+    return dict(id=identity, title="Otto aircraft positioning", category="Ferry",
+                origin=origin, destination=destination, aircraft=[code], payload_lbs=0, cargo="Empty positioning")
+
+
+def check_maintenance(frame, destination, block, context):
+    problem = heavy_check.dispatch_problem(frame, {"destination": destination, "target_block_min": block},
+                                           context["FLEET"], context["airport_obj"], context["gc_distance_nm"])
+    if problem:
+        raise ValueError(problem)
+
+
+def plan_route(con, body, context, now, actor, departure):
+    frame, profile = frame_for(con, body.get("registration"), context, now)
+    rules = context["settings"]()
+    origin = airport(context, frame["location"], profile)
+    destination = airport(context, body.get("destination"), profile)
+    if origin["icao"] == destination["icao"]:
+        raise ValueError("The aircraft is already at the destination.")
+    if any(conflict_zones.restricted_airport(a["icao"], rules) for a in (origin, destination)):
+        raise ValueError("A restricted airspace policy blocks one of these airports.")
+    if context["AIRPORTS"][origin["icao"]].get("fuel_available") is False:
+        raise ValueError("The departure airport has no available refueling service.")
+
+    code = frame["type"]
+    limit = profile["range_nm"] / economics.PLANNED_ROUTE_FACTOR
+    pricing = fuel_pricing.context(rules, context["AIRPORTS"], context["db"])
+    stop_policy = rules["technical_stop_policy"]
+    max_legs = rules.get("auto_ferry_max_legs", ferry_routes.DEFAULT_LEGS)
+
+    def distance(a, b):
+        return context["gc_distance_nm"](a["lat"], a["lon"], b["lat"], b["lon"])
+
+    @lru_cache(maxsize=None)
+    def price(icao):
+        return pricing.at(icao)
+
+    def candidate(a, b):
+        nm = distance(a, b)
+        if nm > limit:
+            return None
+        alternate = context["scheduled_alternate_nm"](b["icao"], b["lat"], b["lon"], profile["min_rwy_ft"])
+        fuel = context["planning_fuel"](profile, nm, alternate)
+        if fuel["block"] > profile["usable_fuel_lbs"] or fuel["est_block_min"] <= 25:
+            return None
+        estimate = system_flights.estimate_reposition(code, profile, nm, rules, fuel=price(a["icao"]),
+                                                       ownership=frame["ownership"])
+        estimate.update(block_min=fuel["est_block_min"], flight_min=fuel["est_block_min"] - 25)
+        return dict(origin=a["icao"], destination=b["icao"], estimate=estimate)
+
+    def screen(a, b):
+        zone = conflict_zones.assess(a, b, None, rules, context["RESOURCE_DATA"], stop_at_restriction=True)
+        if zone and zone["level"] == "restricted":
+            return None
+        return zone["zones"] if zone else []
+
+    def project(state, target, leg):
+        try:
+            check_maintenance(state, target, leg["estimate"]["block_min"], context)
+        except ValueError:
+            return None
+        return {**state, **va.movement_projection(state, target["icao"], leg["estimate"]["flight_min"], now)}
+
+    direct = candidate(origin, destination)
+    if direct and project(frame, destination, direct) is not None and (
+        body.get("planning_method") == "simbrief" or screen(origin, destination) is not None
+    ):
+        legs = [direct]
+    else:
+        feasible = (a for a in context["AIRPORTS"].values() if (a.get("rwy_ft") or 0) >= profile["min_rwy_ft"]
+                    and a.get("fuel_available") is not False and not conflict_zones.restricted_airport(a["icao"], rules))
+
+        @lru_cache(maxsize=None)
+        def minimum_cost(nm):
+            return system_flights.estimate_reposition(code, profile, nm, rules, fuel={"price": pricing.minimum()},
+                                                       ownership=frame["ownership"])["cost"]
+
+        if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
+            raise ValueError("Positioning route planning is busy. Try again in a moment.")
+        try:
+            legs = ferry_routes.find(origin, destination, feasible, limit, max_legs, distance, candidate, project,
+                                     frame, minimum_cost, screen if conflict_zones.enabled(rules) else None,
+                                     policy=stop_policy)
+        except ferry_routes.SearchLimit as exc:
+            raise ValueError("No eligible itinerary was found within PAC's ferry search limits.") from exc
+        finally:
+            ferry_routes.SEARCH_SLOTS.release()
+        if not legs:
+            raise ValueError("No eligible positioning itinerary fits the range, fuel, airspace and maintenance limits.")
+
+    stops = [leg["destination"] for leg in legs[:-1]]
+    root = uuid4().hex
+    start = departure if departure is not None else now
+    sectors = []
+    for index, leg in enumerate(legs):
+        block = leg["estimate"]["block_min"]
+        sectors.append(dict(origin=leg["origin"], destination=leg["destination"],
+                            flight_number=f"OF-{root[:12].upper()}-{index + 1}",
+                            filing_number=str(9000 + (int(root[:8], 16) + index) % 1000),
+                            planned_out=start, planned_in=start + block * 60, block_min=block))
+        start += block * 60 + TURN_SECONDS
+    route = dict(id=root, actor=actor, asset_id=frame["asset_id"], registration=frame["reg"], aircraft=code,
+                 origin=origin["icao"], destination=destination["icao"], departure=departure, sectors=sectors,
+                 stop_policy=technical_stops.snapshot(stop_policy, stops, context["AIRPORTS"]))
+    return dict(route=route, token=serializer().dumps(route))
+
+
+def route_for(con, token, actor, context, now):
+    try:
+        if not isinstance(token, str) or len(token) > 12_000:
+            raise ValueError()
+        route = serializer().loads(token, max_age=7200)
+        if route["actor"] != actor:
+            raise ValueError()
+    except (BadData, KeyError, ValueError) as exc:
+        raise ValueError("The positioning itinerary expired or belongs to another session. Plan it again.") from exc
+    frame, profile = frame_for(con, route["registration"], context, now)
+    if (route["asset_id"], route["origin"], route["aircraft"]) != (frame["asset_id"], frame["location"], frame["type"]):
+        raise ValueError("The aircraft identity, location or type changed. Plan the itinerary again.")
+    if route["departure"] is not None and route["departure"] < now:
+        raise ValueError("Choose a future UTC departure and plan the itinerary again.")
+    rules = context["settings"]()
+    stops = [sector["destination"] for sector in route["sectors"][:-1]]
+    if (len(route["sectors"]) > rules.get("auto_ferry_max_legs", ferry_routes.DEFAULT_LEGS)
+        or technical_stops.snapshot(rules["technical_stop_policy"], stops, context["AIRPORTS"]) != route["stop_policy"]
+        or any(context["AIRPORTS"][code].get("fuel_available") is False for code in [route["origin"], *stops])):
+        raise ValueError("The stop policy or fuel availability changed. Plan the itinerary again.")
+    return route, frame, profile, rules
+
+
+def airport_refs(records):
+    return [{key: row.get(key) for key in ("icao", "iata", "name", "city")} for row in records]
+
+
+def airport_search(airports, query):
+    query = query.strip().upper()[:80]
+    if len(query) < 2:
+        return []
+    ranked = []
+    words = query.split()
+    for a in airports.values():
+        iata = (a.get("iata") or "").upper()
+        if query == a["icao"]:
+            rank = 0
+        elif query == iata:
+            rank = 1
+        elif query in a["icao"] or query in iata:
+            rank = 2
+        elif all(term in f"{a.get('name') or ''} {a.get('city') or ''}".upper() for term in words):
+            rank = 3
+        else:
+            continue
+        name = (a.get("name") or "").upper()
+        city = (a.get("city") or "").upper()
+        order = 0 if query in (name, city) else 1 if name.startswith(words[0]) else 2
+        ranked.append((rank, order, a["icao"], a))
+    return airport_refs(row for _, _, _, row in sorted(ranked)[:15])

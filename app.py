@@ -7034,6 +7034,7 @@ def ops_board():
     import datetime as _dt
     import hashlib as _hl
     from otto_state import ACTIVE as OTTO_ACTIVE, SOC_HELD
+    from otto_positioning import PREFIX as POSITIONING_PREFIX
 
     now = time.time()
     today = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
@@ -7079,16 +7080,17 @@ def ops_board():
         arr.append(row)
 
     def otto_row(row, at, status):
-        # Use the public Otto fields only. Tail, crew and operational details stay private.
+        # The positioning label belongs in the status column, which stays visible on narrow screens.
+        label = "OTTO — POSITIONING" if row["source_id"].startswith(POSITIONING_PREFIX) else "OTTO"
         return {"time": zt(at), "flight": row["flight_number"], "from": row["dep"], "to": row["arr"],
                 "type": FLEET.get(row["aircraft"], {}).get("icao", ""), "tail": "", "pilot": "",
-                "status": f"OTTO · {status}", "remark": ""}
+                "status": f"{label} · {status}", "remark": ""}
 
     recent, featured = [], []
     with closing(db()) as con, con:
         con.execute("BEGIN")
         active = con.execute(f"""SELECT id, committed_at, flight_number, dep, arr, aircraft, status,
-                                       out_at, in_at, arrived_at FROM otto_flights WHERE {OTTO_ACTIVE}
+                                       out_at, in_at, arrived_at, source_id FROM otto_flights WHERE {OTTO_ACTIVE}
                                   AND (status!='Committed' OR out_at>?)""", (now,))
         for row in sorted(active, key=lambda row: (row["committed_at"], row["id"])):
             if row["status"] == "Committed":
@@ -7114,7 +7116,7 @@ def ops_board():
                 "pilot": who(r["pilot_id"]), "status": stat,
                 "remark": f"{int(round(r['landing_rate']))}FPM {r['grade']}" if r["landing_rate"] is not None else r["grade"],
             }))
-        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at
+        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at, source_id
                                   FROM otto_flights WHERE status='Completed'
                                   ORDER BY completed_at DESC,id DESC LIMIT ?""", (arrival_limit,)):
             recent.append((row["completed_at"], otto_row(row, row["arrived_at"] or row["completed_at"], "ARRIVED")))
@@ -7880,7 +7882,7 @@ def programme_database_identity():
 va.init({"programme_database_identity": programme_database_identity, "programme_fleet": programme_fleet,
          "db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "scheduled_connectivity": scheduled_connectivity, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
          "founder_name": founder_name,
-         "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
+         "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "flight_zone": flight_zone, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
 app.register_blueprint(va.bp)
 import group  # noqa: E402  (Pagani Aviation Group hub feed and PRA division)

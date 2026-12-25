@@ -1626,8 +1626,8 @@ async function setLiveView(v) {
 }
 function globePlaneEl(f, sel) {
   const col = livePlaneColor(f), el = document.createElement("button");
-  el.type = "button"; el.className = "globe-plane" + (f.automated ? " otto-plane" : "") + (sel ? " sel" : ""); el.title = `${f.automated ? "Otto · " : ""}${f.flight} · ${f.aircraft} · ${f.dep || ""} → ${f.arr || ""}`;
-  el.setAttribute("aria-label", `${f.automated ? "Otto, " : ""}${f.flight}, ${f.dep || ""} to ${f.arr || ""}`);
+  el.type = "button"; el.className = "globe-plane" + (f.automated ? " otto-plane" : "") + (sel ? " sel" : ""); el.title = `${f.positioning ? "OTTO — POSITIONING · " : f.automated ? "Otto · " : ""}${f.flight} · ${f.aircraft} · ${f.dep || ""} → ${f.arr || ""}`;
+  el.setAttribute("aria-label", `${f.positioning ? "Otto positioning, " : f.automated ? "Otto, " : ""}${f.flight}, ${f.dep || ""} to ${f.arr || ""}`);
   el.innerHTML = `<svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 2l2.4 9.6 10.6 6v2.6l-10.6-3.2-.8 7.4 3.6 2.6V29L16 27.6 10.8 29v-2l3.6-2.6-.8-7.4-10.6 3.2v-2.6l10.6-6z" fill="${col}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
   return el;
 }
