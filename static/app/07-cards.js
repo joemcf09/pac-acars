@@ -153,7 +153,11 @@ function renderLiveFlights() {
   const automated = $("#pmAutomated")?.checked === false ? [] :
     L_.automated.map(f => ottoMapFlight(f, Date.now()/1000+(L_.clockOffset || 0)));
   const flights = L_.flights = [...human, ...automated], map = L_.base.map;
-  $("#liveCount").textContent = `${L_.humanFlights.length} human flights · ${L_.automated.length} Otto flights`;
+  const humanCount = L_.humanFlights.length, ottoCount = L_.automated.length;
+  const activeCount = humanCount + ottoCount;
+  $("#liveCount").textContent = activeCount ?
+    `${humanCount} human flight${humanCount === 1 ? "" : "s"} · ${ottoCount} Otto flight${ottoCount === 1 ? "" : "s"}` :
+    "Nobody's flying for PAC right now.";
   L_.layer.clearLayers(); L_.markers = {};
   flights.forEach(f => {
     const key = liveFlightKey(f), sel = L_.sel === key, occ = sel && L_.occ;
@@ -178,7 +182,7 @@ function renderLiveFlights() {
       ${f.pilot ? `<div class="muted">${esc(f.pilot)}</div>` : ""}
       ${L_.sel === liveFlightKey(f) ? `<div class="live-detail">${f.automated ? ottoMapDetails(f) : `${f.mission ? `<div>${esc(f.mission)}</div>` : ""}${f.cargo ? `<div class="muted">${esc(f.cargo)}</div>` : ""}
         <div class="live-nums"><span><small>Altitude</small>${f.on_ground ? "Ground" : fl(f.alt_ft)}</span><span><small>Ground speed</small>${fmt(f.gs)} kt</span><span><small>To go</small>${f.dtg_nm != null ? fmt(f.dtg_nm) + " nm" : "–"}</span></div>`}</div>` : ""}
-    </button>`).join("") : `<p class="muted" style="padding:16px">${L_.humanFlights.length || L_.automated.length ? "Active flights are hidden by the map filters." : "No human or automated flights are active."}</p>`;
+    </button>`).join("") : `<p class="muted" style="padding:16px">${activeCount ? "Active flights are hidden by the map filters." : "No human or automated flights are active."}</p>`;
   document.querySelectorAll("[data-live]").forEach(b => b.onclick = () => {
     const f = flights.find(row => liveFlightKey(row) === b.dataset.live);
     if (f) selectLiveFlight(f, { toggle: true });
