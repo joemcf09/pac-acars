@@ -16,7 +16,8 @@ from uuid import UUID
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from otto_fixtures import dispatch_body, otto_accounts, policy, simbrief_document, stock, submit
+from otto_fixtures import bring_home_offer, dispatch_body, otto_accounts, policy, simbrief_document, stock, submit
+from test_ferry_bring_home import insert_job
 
 ROOT = Path(__file__).resolve().parents[1]
 expect.set_options(timeout=15000)
@@ -309,6 +310,8 @@ def verify_positioning_workspace(browser, origin, pilot):
     policy(staff, True, 20)
     with closing(A.db()) as con, con:
         con.execute("INSERT INTO airframes(reg,type,location,status) VALUES ('OT-POS-MD11','MD11F','YBBN','Available')")
+        offer = bring_home_offer(A, con, "OT-POS-MD11")
+        insert_job(A.va, con, offer)
     with browser.new_context(base_url=origin) as context:
         context.add_init_script("localStorage.setItem('pac-consent','1')")
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
@@ -338,9 +341,12 @@ def verify_positioning_workspace(browser, origin, pilot):
         page.get_by_label("Confirm empty positioning with zero cargo").check()
         page.get_by_role("button", name="Review release").click()
         expect(page.get_by_text("Estimated total operating expenses", exact=False)).to_be_visible()
-        page.get_by_role("button", name="Confirm Otto dispatch").click()
+        expect(page.get_by_text(f"Confirming this release will withdraw unclaimed ferry {offer['id']}", exact=False)).to_be_visible()
+        assert A.va.job_by_id(offer["id"]) == (offer, "open")
+        page.get_by_role("button", name="Confirm Otto dispatch and withdraw ferry").click()
         row = page.get_by_role("row").filter(has_text="OT-POS-MD11")
         expect(row.get_by_text("OTTO — POSITIONING")).to_be_visible()
+        assert A.va.job_by_id(offer["id"]) == (offer, "expired")
         origin_filter = page.get_by_label("Origin airport")
         origin_filter.fill("Brisbane Airport")
         expect(page.get_by_role("option", name=re.compile(r"^YBBN —"))).to_be_visible()

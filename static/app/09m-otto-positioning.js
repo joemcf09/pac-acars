@@ -282,6 +282,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished) {
     try {
       const reviewed = await post(OTTO_API + "/dispatch", {...packet, action:"preview"});
       if (!active()) return;
+      const offer = reviewed.positioning.ferry_offer;
       review.innerHTML = `<h3>Review positioning release</h3>
         ${ottoDefinition([["Registration", reviewed.registration], ["Aircraft type", reviewed.aircraft],
           ["Current station", reviewed.origin], ["Serviceability", "Available"],
@@ -289,13 +290,15 @@ function renderPositioningPlan(host, planned, method, post, active, finished) {
           ["Fuel onboard", reviewed.onboard_fuel_lbs == null ? reviewed.fuel_reason : ottoPounds(reviewed.onboard_fuel_lbs)],
           ["First-sector block fuel including reserves", ottoPounds(reviewed.fuel.block)]])}
         ${ottoItinerary(reviewed.positioning)}
-        <button type="button" class="btn" data-dispatch-positioning>Confirm Otto dispatch</button><p role="status"></p>`;
+        ${offer ? `<p class="notice">Confirming this release will withdraw unclaimed ferry ${esc(offer.id)} · ${esc(offer.from)} → ${esc(offer.to)}. A pilot can still book it before you confirm.</p>` : ""}
+        <button type="button" class="btn" data-dispatch-positioning>${offer ? "Confirm Otto dispatch and withdraw ferry" : "Confirm Otto dispatch"}</button><p role="status"></p>`;
       const confirm = review.querySelector("button"), key = browserUUID();
       confirm.onclick = async () => {
         if (!empty.checked) return;
         confirm.disabled = true;
         try {
-          await post(OTTO_API + "/dispatch", {...packet, action:"commit", review:reviewed.review, request_key:key});
+          await post(OTTO_API + "/dispatch", {...packet, action:"commit", review:reviewed.review, request_key:key,
+            withdraw_mission:offer?.id});
           if (active()) await finished();
         } catch (error) {
           if (confirm.isConnected) review.querySelector("[role=status]").textContent = error.message;
