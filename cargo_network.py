@@ -94,11 +94,16 @@ def set_context(near=None, routes=None):
     _ctx.update(near=near, routes=routes)
 
 
+def station_distance(a, b):
+    """Use the app's airport coordinates for cargo routing and settlement."""
+    return _ctx["near"](a, b) if _ctx["near"] else None
+
+
 def nearby(a, b):
     """Two different airports close enough for the last leg to go by road (road feeder service)."""
-    if not a or not b or a == b or not _ctx["near"]:
+    if not a or not b or a == b:
         return False
-    d = _ctx["near"](a, b)
+    d = station_distance(a, b)
     return d is not None and d <= NEAR_NM
 
 

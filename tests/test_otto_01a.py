@@ -72,7 +72,7 @@ def test_expedited_cargo_and_positioning():
         resp = client.post("/api/staff/otto/dispatch", json=dict(body, action="preview"), headers=header)
         assert resp.status_code == 409, resp.get_json()
     _, tariff = submit(client, nonce, dispatch_body("PAC7001", delivery, departure=departure), commit=False)
-    assert tariff["pricing"] == "Tariff" and tariff["revenue"] == 0 and tariff["zero_reason"]
+    assert tariff["pricing"] == "Tariff" and tariff["revenue"] > 0 and tariff["cargo_revenue"]["revenue_cents"] > 0
     json_ok(client.post("/api/settings", json={"volumetric_loading": False}))
     jobs = {label: submit(client, nonce, body) for label, body in (
         ("cargo", dispatch_body("PAC7001", delivery, departure=departure)),

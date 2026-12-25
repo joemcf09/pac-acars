@@ -672,14 +672,17 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
         row = con.execute(f"{with_sql} SELECT {projection} FROM tx WHERE source=:drill_source AND id=:drill_id",
                           dict(args, drill_source=detail[0], drill_id=detail[1])).fetchone()
         transaction = dict(row) if row else None
-        if transaction and detail[0] == "human":
-            raw = con.execute("SELECT detail FROM pireps WHERE id=?", (detail[1],)).fetchone()
-            if raw:
-                from cargo_network import shipment_data
+        if transaction and detail[0] in ("human", "otto"):
+            from cargo_network import shipment_data
 
-                commercial = (shipment_data(raw[0]).get("economics") or {}).get("cargo_revenue")
-                if commercial:
-                    transaction["cargo_allocation"] = commercial
+            if detail[0] == "human":
+                raw = con.execute("SELECT detail FROM pireps WHERE id=?", (detail[1],)).fetchone()
+                economy = (shipment_data(raw[0]).get("economics") or {}) if raw else {}
+            else:
+                raw = con.execute("SELECT settlement FROM otto_flights WHERE id=?", (detail[1],)).fetchone()
+                economy = shipment_data(raw[0]) if raw else {}
+            if commercial := economy.get("cargo_revenue"):
+                transaction["cargo_allocation"] = commercial
         return {"transaction": transaction}
     totals = con.execute(f"""{with_sql} SELECT COUNT(*) transactions,COUNT(amount) covered,
         SUM(amount) total,SUM(CASE WHEN class!='memo' THEN amount END) treasury_total,

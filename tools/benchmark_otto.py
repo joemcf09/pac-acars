@@ -28,14 +28,14 @@ def sample(call, repeats=12):
     return median(measurements)
 
 
-def run(with_ofp=False):
+def run(with_ofp=False, tariff=False):
     import app
     import otto
     from otto_fixtures import dispatch_body, policy, simbrief_document, stock, submit
 
     client = app.app.test_client()
     assert client.post("/api/auth/setup", json={"password": "Synthetic-Otto-Benchmark-23"}).status_code == 200
-    assert client.post("/api/settings", json={"cargo_orders_enabled": False}).status_code == 200
+    assert client.post("/api/settings", json={"cargo_orders_enabled": False, "volumetric_loading": tariff}).status_code == 200
     now = int(time.time())
     frames = stock(app, 21, now=now)
     path = "/api/staff/otto"
@@ -106,6 +106,8 @@ def run(with_ofp=False):
     assert sum(count for count, _ in results) == 40 and sum(failed for _, failed in results) == 0, results
     with closing(app.db()) as con:
         assert con.execute("SELECT COUNT(*) FROM otto_flights WHERE status='Completed'").fetchone()[0] == 20
+        if tariff:
+            assert con.execute("SELECT COUNT(*) FROM cargo_commercial_effects").fetchone()[0] == 20
     print(json.dumps({"median_http_ms": {"disabled": before, "20_committed": active},
                       "median_cargo_review_ms": {"no_releases": preview_before, "20_committed": preview_after},
                       "median_idle_worker_ms": idle, "catch_up_ms": round(duration + departure_ms, 2),
@@ -119,4 +121,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="pac-otto-benchmark-") as directory:
         os.environ["PAC_DATA_DIR"] = directory
         shutil.copyfile(ROOT / "data/runways.json", Path(directory) / "runways.json")
-        run("--ofp" in sys.argv[1:])
+        run("--ofp" in sys.argv[1:], "--tariff" in sys.argv[1:])

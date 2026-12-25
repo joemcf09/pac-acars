@@ -16,6 +16,7 @@ import acmi_fleet
 import aircraft_fuel
 import auth
 import cargo_network
+import cargo_revenue
 import company
 import economics
 import otto_planning
@@ -143,6 +144,15 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None):
     return profile, fitted, plan, block, room, fob, reason
 
 
+def cargo_problem(con, stored, item):
+    external = stored["booking_key"].startswith("INTERLINE:") or item["data"].get("interline")
+    if external and not cargo_network.local_bridge_custody(con, item["id"]):
+        return f"AWB {item['awb']} needs confirmed local Interline custody."
+    if stored["security_status"] and stored["security_status"] not in ("SPX", "SCO", "SHR"):
+        return f"AWB {item['awb']} needs a supported cargo security status."
+    return None
+
+
 def release_inputs(con, body, context, now):
     rules = context["settings"]()
     network, source_id, mission, planned, scheduled_in, number = source(con, body, context, now, rules)
@@ -165,10 +175,9 @@ def release_inputs(con, body, context, now):
     for item in selected:
         stored = con.execute("SELECT booking_key,updated_at,handling,security_status FROM cargo_shipments WHERE id=?",
                              (item["id"],)).fetchone()
-        if stored["booking_key"].startswith("INTERLINE:") or item["data"].get("interline"):
-            raise ValueError(f"AWB {item['awb']} requires an interline custody workflow.")
-        if stored["security_status"] and stored["security_status"] not in ("SPX", "SCO", "SHR"):
-            raise ValueError(f"AWB {item['awb']} needs a supported cargo security status.")
+        problem = cargo_problem(con, stored, item)
+        if problem:
+            raise ValueError(problem)
         versions.append([item["id"], stored["updated_at"], stored["handling"], item["gross_weight_lbs"]])
     payload = sum(item["gross_weight_lbs"] for item in selected)
     if not math.isfinite(payload) or (mode == "commercial" and payload <= 0):
@@ -241,7 +250,12 @@ def prepare(con, body, context, now, actor):
     booking["mission"] = dict(mission, category="Ferry", payload_lbs=0) if mode == "positioning" else mission
     booking["operating_terms"] = economics.operating_terms(frame_profile, ownership)
     quote_rules = context["economic_rules"](rules)
-    booking.update(economics.booking_freight_terms(booking["mission"], code, context["FLEET"], quote_rules, distance, wet_lease=wet_lease))
+    lane_distance = cargo_network.station_distance(mission["origin"]["icao"], mission["destination"]["icao"])
+    booking.update(economics.booking_freight_terms(
+        booking["mission"], code, context["FLEET"], quote_rules, lane_distance, wet_lease=wet_lease))
+    if mode == "commercial":
+        booking["cargo_accounting_version"] = cargo_revenue.VERSION
+        context["prepare_cargo_commercial"](con, booking)
     burn = round(fuel["trip"] + fuel["taxi"])
     report = dict(dep=mission["origin"]["icao"], arr=mission["destination"]["icao"], status="Delivered",
                   block_min=block_min, flight_min=flight_min, fuel_used_lbs=burn, payload_lbs=payload)
@@ -279,7 +293,7 @@ def projection(detail):
     mode = detail.get("loading_mode", "commercial")
     pricing = "Positioning" if mode == "positioning" else "Tariff" if "freight_rate" in booking else "Cost-plus"
     zero_reason = ("Empty positioning earns no freight revenue." if mode == "positioning" else
-                   "The configured tariff assigns zero revenue to this transfer manifest." if pricing == "Tariff" else
+                   "No eligible shipment revenue is attributable to this sector." if pricing == "Tariff" else
                    "The configured flight calculation returned zero revenue.") if not estimate["revenue"] else None
     schedule = detail["schedule"]
     out = schedule["out"] if schedule["out"] is not None else booking["requested_at"]
@@ -292,7 +306,7 @@ def projection(detail):
                 fuel_reason=detail.get("fuel_reason"), zone_ack=detail.get("zone_ack"),
                 payload_lbs=detail["report"]["payload_lbs"],
                 loading_mode=mode, registration=booking["airframe"], pricing=pricing, zero_reason=zero_reason,
-                costs=estimate["costs"], fuel_used_lbs=detail["report"]["fuel_used_lbs"],
+                cargo_revenue=estimate.get("cargo_revenue"), costs=estimate["costs"], fuel_used_lbs=detail["report"]["fuel_used_lbs"],
                 onboard_fuel_lbs=detail.get("onboard_fuel_lbs"), uplift_lbs=detail.get("uplift_lbs"),
                 volume_m3=detail.get("volume_m3"), available_volume_m3=detail.get("available_volume_m3"),
                 aircraft=booking["aircraft"], flight_number=booking["flight_number"],
@@ -376,8 +390,12 @@ def transition(con, row, now):
     actual = economics.with_inventory_fuel(report["economics"], value) if value else report["economics"]
     report["economics"] = actual
     shipment_key = "OTTO:" + flight_id
+    arrival_key = shipment_key + ":arrival"
     cargo_network.record_arrival(con, booking, booking["dispatch"]["shipments"], report,
-                                 shipment_key, shipment_key + ":arrival", arrival, service_at=row["in_at"])
+                                 shipment_key, arrival_key, arrival, service_at=row["in_at"])
+    actual = cargo_revenue.settle_completion(con, shipment_key, arrival_key, booking, report, actual,
+                                              cargo_network.station_distance)
+    report["economics"] = actual
     arrival_status = "Maintenance" if va.blocking_airframe_writeup(con, frame["asset_id"], now) else "Available"
     va.apply_airframe_movement(con, frame, row["arr"], row["flight_min"], row["flight_number"], arrival,
                                arrival_status=arrival_status, system_flight_id=flight_id, otto_fuel=(report, rec, now))
@@ -549,9 +567,14 @@ def add_availability(con, context, rows, now, code_filter):
     for row in con.execute("""SELECT current_station,destination,SUM(gross_weight_lbs) weight
            FROM cargo_shipments WHERE current_station IN (SELECT value FROM json_each(?))
            AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
-           AND (claimed_by IS NULL OR claimed_until < ?) AND booking_key NOT LIKE 'INTERLINE:%'
+           AND (claimed_by IS NULL OR claimed_until < ?)
            AND COALESCE(security_status,'') IN ('','SPX','SCO','SHR')
-           AND CASE WHEN json_valid(data) THEN NOT COALESCE(json_extract(data,'$.interline'),0) ELSE 0 END
+           AND CASE WHEN json_valid(data) THEN
+               CASE WHEN booking_key LIKE 'INTERLINE:%' OR COALESCE(json_extract(data,'$.interline'),0)
+                    THEN id IN (SELECT shipment_id FROM bridge_inbound GROUP BY shipment_id
+                                HAVING COUNT(*)=1 AND MAX(status)='taken')
+                    ELSE 1 END
+               ELSE 0 END
            GROUP BY current_station,destination""", (origins, now)):
         freight.setdefault(row["current_station"], []).append((row["destination"], row["weight"]))
     routes = list(context["ROUTES"].values())
@@ -749,18 +772,16 @@ def register(app, context, clock=None):
                         continue
                     frames.append(dict(reg=frame["reg"], type=frame["type"]))
                 freight = options(con, mission, context, now)
+                eligible = []
+                for item in freight:
+                    if cargo_problem(con, item, item):
+                        continue
+                    shipment = {key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
+                                                           "truck", "pieces", "customer_deadline")}
+                    shipment["volume_m3"] = (item["data"].get("awb_doc") or {}).get("vol_m3")
+                    eligible.append(shipment)
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
-            eligible = []
-            for item in freight:
-                if item["booking_key"].startswith("INTERLINE:") or item["data"].get("interline"):
-                    continue
-                if item["security_status"] and item["security_status"] not in ("SPX", "SCO", "SHR"):
-                    continue
-                shipment = {key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
-                                                       "truck", "pieces", "customer_deadline")}
-                shipment["volume_m3"] = (item["data"].get("awb_doc") or {}).get("vol_m3")
-                eligible.append(shipment)
             return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames, cargo=eligible,
                            zone=zone, now=now)
 
