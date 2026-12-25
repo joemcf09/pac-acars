@@ -49,9 +49,8 @@ def estimator(context, fleet=None):
                                    for key in ("lat", "lon")) for airport in (origin, destination)):
             raise ValueError("The route requires two airports with valid coordinates in the PAC catalogue.")
         nm = context["gc_distance_nm"](origin["lat"], origin["lon"], destination["lat"], destination["lon"])
-        alternate = context["scheduled_alternate_nm"](arr, destination["lat"], destination["lon"], profile.get("min_rwy_ft") or 6000)
-        fuel = context["planning_fuel"](profile, nm, alternate)
-        return origin, destination, nm, fuel
+        # Eligibility uses nominal block time, taxi and final reserve. Release planning chooses the alternate.
+        return origin, destination, nm, context["planning_fuel"](profile, nm, 0)
 
     return estimate
 

@@ -207,6 +207,7 @@ def exercise(app, folder):
 
         alt = dict(example(name="Alternate type", namespace="TYPES", number=64), basis="utc",
                    start="2027-01-05", end="2027-01-05", numbers={"1": 64},
+                   aircraft_assignment="restricted",
                    legs=[dict(origin="KORD", destination="KCVG", departure="06:00", block=75, types=["B733F"])])
         other = post(planner, "/drafts", {"terms": alt}, 201)
         alt_cmd = dict(payload, selection=[other], effective="2027-01-05")
@@ -274,8 +275,11 @@ def exercise(app, folder):
         assert old_sectors == new_sectors
         exact = schedule_csv.write([(first["id"], detail["revisions"][0]["terms"])])
         assert post(planner, "/import", dict(action="preview", csv=exact))["rows"][0]["status"] == "identical_published"
-        commercial_csv = schedule_csv.write([("acmi-import", dict(valid, namespace="ACMITEST", customer="Example Cargo",
-                                                                contract_id="acmi-test-001"))])
+        commercial = dict(valid, namespace="ACMITEST", customer="Example Cargo", contract_id="acmi-test-001")
+        unsafe_csv = schedule_csv.write([("acmi-import", commercial)])
+        unsafe_preview = post(planner, "/import", dict(action="preview", csv=unsafe_csv))
+        assert not unsafe_preview["token"] and "Restricted aircraft assignment" in unsafe_preview["errors"][0]["message"]
+        commercial_csv = schedule_csv.write([("acmi-import", dict(commercial, aircraft_assignment="restricted"))])
         commercial_preview = post(planner, "/import", dict(action="preview", csv=commercial_csv))
         imported = post(planner, "/import", dict(action="apply", csv=commercial_csv, token=commercial_preview["token"]))
         imported_id = imported["drafts"][0]["id"]
