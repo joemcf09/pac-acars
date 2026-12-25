@@ -1,0 +1,522 @@
+"""Commercial cargo evidence. Cash and profit still come from the operating flight.
+
+Callers hold the booking/flight write transaction when recording terms or
+settling an operation. Previewing a flight is read-only.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+import json
+import time
+
+import volume
+
+VERSION = 1
+SCALE = 1_000_000
+
+
+def migrate(con):
+    # execute() preserves the caller's migration transaction.
+    con.execute("""CREATE TABLE IF NOT EXISTS cargo_commercial_terms (
+        shipment_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, model TEXT NOT NULL,
+        origin TEXT NOT NULL, destination TEXT NOT NULL, basis_nm REAL NOT NULL,
+        rate REAL, chargeable_kg REAL NOT NULL, weight_lbs REAL NOT NULL,
+        maximum_cents INTEGER NOT NULL CHECK(maximum_cents>=0),
+        provenance TEXT NOT NULL, recorded_at REAL NOT NULL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_commercial_root ON cargo_commercial_terms(root_id)")
+    con.execute("""CREATE TABLE IF NOT EXISTS cargo_commercial_effects (
+        id INTEGER PRIMARY KEY, operation TEXT NOT NULL, shipment_id TEXT NOT NULL,
+        lower_bound INTEGER NOT NULL, upper_bound INTEGER NOT NULL,
+        amount_cents INTEGER NOT NULL CHECK(amount_cents>=0), recorded_at REAL NOT NULL,
+        voided_at REAL, void_reason TEXT,
+        CHECK(lower_bound>=0 AND upper_bound>lower_bound AND upper_bound<=1000000))""")
+    con.execute("""CREATE INDEX IF NOT EXISTS idx_cargo_commercial_coverage
+        ON cargo_commercial_effects(shipment_id, lower_bound) WHERE voided_at IS NULL""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_commercial_operation ON cargo_commercial_effects(operation)")
+    con.execute("""CREATE TABLE IF NOT EXISTS cargo_commercial_operations (
+        operation TEXT PRIMARY KEY, state TEXT NOT NULL, result TEXT NOT NULL)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS cargo_commercial_reviews (
+        shipment_id TEXT PRIMARY KEY, disposition TEXT NOT NULL,
+        eligible_cents INTEGER, reference TEXT NOT NULL, reviewer TEXT NOT NULL,
+        recorded_at REAL NOT NULL)""")
+
+
+def _quoted_ids(ids):
+    # A flight has a bounded manifest. Skip queries for unregistered generic stock.
+    if ids:
+        return ",".join("?" for _ in ids)
+    return "NULL"
+
+
+def _distance(distance, dep, arr):
+    if dep == arr:
+        return 0.0
+    return distance(dep, arr)
+
+
+def tariff_basis(distance_nm):
+    return 1.20 + 0.00057 * distance_nm + 0.00040 * max(0, distance_nm - 2500)
+
+
+def chargeable_kg(shipment, mission):
+    import shipments
+
+    kg = (shipment.get("weight_lbs") or 0) / volume.LB_PER_KG
+    cube = (shipment.get("awb_doc") or {}).get("vol_m3")
+    if not cube:
+        item = (mission.get("cargo_density") or {}).get("items", {}).get(shipment.get("contents")) or {}
+        cube = kg / (item.get("kg_m3") or shipments._goods(shipment.get("contents"))[3])
+    return volume.chargeable_kg(kg, cube)
+
+
+def _terms(sid, root, model, origin, final, basis, rate, kg, lbs, cents, provenance):
+    return dict(shipment_id=sid, root_id=root, model=model, origin=origin, destination=final,
+                basis_nm=basis, rate=rate, chargeable_kg=kg, weight_lbs=lbs,
+                maximum_cents=cents, provenance=provenance)
+
+
+def remember(con, terms):
+    if terms and terms["shipment_id"]:
+        con.execute("""INSERT OR IGNORE INTO cargo_commercial_terms
+            (shipment_id,root_id,model,origin,destination,basis_nm,rate,chargeable_kg,
+             weight_lbs,maximum_cents,provenance,recorded_at)
+            VALUES (:shipment_id,:root_id,:model,:origin,:destination,:basis_nm,:rate,:chargeable_kg,
+                    :weight_lbs,:maximum_cents,:provenance,:recorded_at)""",
+                    {**terms, "recorded_at": time.time()})
+
+
+def _coverage(con, ids):
+    bounds = defaultdict(list)
+    for row in con.execute(f"""SELECT shipment_id,lower_bound,upper_bound FROM cargo_commercial_effects
+        WHERE shipment_id IN ({_quoted_ids(ids)}) AND voided_at IS NULL ORDER BY lower_bound""", ids):
+        bounds[row[0]].append((row[1], row[2]))
+    return bounds
+
+
+def _uncovered(lower, upper, coverage):
+    if lower >= upper:
+        return
+    for lo, hi in coverage:
+        if hi <= lower:
+            continue
+        if lo >= upper:
+            break
+        if lo > lower:
+            yield lower, lo
+        lower = max(lower, hi)
+    if lower < upper:
+        yield lower, upper
+
+
+def _fraction(distance, station, terms):
+    if station == terms["origin"]:
+        return 0
+    if station == terms["destination"]:
+        return SCALE
+    remaining = _distance(distance, station, terms["destination"])
+    if remaining is None or not terms["basis_nm"]:
+        return None
+    return round(SCALE * max(0, 1 - remaining / terms["basis_nm"]))
+
+
+def _history(con, ids):
+    evidence = defaultdict(list)
+    for row in con.execute(f"""SELECT m.shipment_id,m.event_type,m.status,m.details,
+                p.review_status, p.demo,p.revenue,
+                CASE WHEN json_valid(p.detail) THEN json_extract(p.detail,'$.economics.freight_rate') END AS rate,
+                CASE WHEN json_valid(p.detail) THEN EXISTS(
+                    SELECT 1 FROM json_each(p.detail,'$.dispatch.shipments') s
+                    WHERE json_extract(s.value,'$.shipment_id')=m.shipment_id
+                      AND json_extract(s.value,'$.transfer')=1)
+                    AND json_extract(p.detail,'$.cargo_settlement') IS NULL END AS legacy_tariff_transfer
+            FROM cargo_movements m LEFT JOIN pireps p ON p.id=m.pirep_id
+            WHERE m.shipment_id IN ({_quoted_ids(ids)})
+              AND m.event_type IN ('ORDER_RECEIVED','FLIGHT_ARRIVAL','FLIGHT_NOT_CREDITED','FLIGHT_REJECTED',
+                                  'FLIGHT_REINSTATED')""", ids):
+        evidence[row["shipment_id"]].append(row)
+    return evidence
+
+
+def classification(row, shipment, history, review=None):
+    if review:
+        return review["disposition"]
+    key = row["booking_key"]
+    if key.startswith("RECOVERY:") or shipment.get("recovery_prepaid_lbs"):
+        return "prepaid_recovery"
+    if key.startswith("INTERLINE:") or shipment.get("interline"):
+        return "external_unresolved"
+    arrivals = [m for m in history if m["event_type"] == "FLIGHT_ARRIVAL"]
+    if key.startswith("ORDER:"):
+        issued = any(m["event_type"] == "ORDER_RECEIVED" for m in history)
+        if issued and not arrivals and row["current_station"] == row["origin"]:
+            return "unpaid"
+        if issued and arrivals and all(m["review_status"] == "Accepted" and not m["demo"]
+                                       and m["rate"] is not None and m["legacy_tariff_transfer"] for m in arrivals):
+            return "unpaid_legacy_onward"
+    elif any(m["review_status"] == "Accepted" and not m["demo"] and (m["revenue"] or 0) > 0
+             for m in arrivals):
+        # Retained booking-origin sale. No unsupported AWB dollar allocation.
+        return "recognized_legacy"
+    return "unresolved"
+
+
+def _eligibility(booking):
+    mission = booking["mission"]
+    return not (mission.get("contract") or mission.get("training") or mission.get("category") == "Ferry")
+
+
+def prepare(con, booking, distance, *, road_delivery=None):
+    """Build a frozen quote from authoritative custody and commercial history.
+
+    The shipment-specific price and progress inputs travel with a release. This
+    function may also be called with a provisional manifest before reservation.
+    """
+    if not _eligibility(booking):
+        return None
+    manifest, mission = booking.get("dispatch") or {}, booking["mission"]
+    released = set(booking.get("cargo_released_ids") or [])
+    active = [s for s in manifest.get("shipments", []) if s.get("shipment_id") not in released]
+    if not active and not manifest.get("offloaded_cargo"):
+        return None
+    dep, arr = (mission[key]["icao"] for key in ("origin", "destination"))
+    ids = tuple(s["shipment_id"] for s in active if s.get("shipment_id"))
+    marks = _quoted_ids(ids)
+    rows = {r["id"]: r for r in con.execute(f"""SELECT id,booking_key,origin,destination,current_station
+        FROM cargo_shipments WHERE id IN ({marks})""", ids)}
+    terms_by_id = {r["shipment_id"]: dict(r) for r in con.execute(
+        f"SELECT * FROM cargo_commercial_terms WHERE shipment_id IN ({marks})", ids)}
+    reviews = {r["shipment_id"]: r for r in con.execute(
+        f"SELECT * FROM cargo_commercial_reviews WHERE shipment_id IN ({marks})", ids)}
+    history = _history(con, ids)
+    coverage = _coverage(con, ids)
+    tariff = booking.get("freight_rate")
+    prior = {e["id"]: e for e in (booking.get("cargo_commercial") or {}).get("lines", []) if e["id"]}
+    offloaded = {s["cargo_source_awb"]: s for s in manifest.get("offloaded_cargo", [])} if tariff is not None else {}
+    splits = {}
+    lines = []
+    for shipment in active:
+        sid = shipment.get("shipment_id")
+        row = rows.get(sid)
+        old = prior.get(sid, {}).get("terms")
+        weight = shipment["weight_lbs"]
+        source = shipment.get("cargo_source_awb") or shipment["awb"]
+        final = (shipment.get("destination") or {}).get("icao") or arr
+        found = terms_by_id.get(sid)
+        kind = found["model"] if found else "generic"
+        terms = found
+        if shipment.get("transfer") and not found:
+            review = reviews.get(sid)
+            kind = classification(row, shipment, history[sid], review) if row else "unresolved"
+            if old and old["model"] == "tariff" and kind in ("unpaid", "unpaid_legacy_onward"):
+                terms = old
+            elif tariff is not None and kind in ("unpaid", "unpaid_legacy_onward"):
+                origin, final = row["origin"], row["destination"]
+                flown_nm = _distance(distance, dep, arr)
+                basis = _distance(distance, origin, final)
+                # Keep the existing service factor and price the commercial
+                # origin-to-final lane once. Avoid a second tariff on the next leg.
+                rate = round(tariff * tariff_basis(basis) / tariff_basis(flown_nm), 4) if basis and flown_nm else tariff
+                kg = chargeable_kg(shipment, mission)
+                terms = _terms(sid, sid, "tariff", origin, final, basis or 0, rate, kg, weight,
+                               round(kg * rate * 100), "native_order")
+            elif kind in ("approved_charge", "partially_recognized") and review and review["eligible_cents"] is not None:
+                origin = row["current_station"]
+                final = row["destination"]
+                terms = _terms(sid, sid, "agreed", origin, final, _distance(distance, origin, final) or 0,
+                               None, chargeable_kg(shipment, mission), weight, review["eligible_cents"],
+                               "staff_verified_remaining")
+        if not shipment.get("transfer") and tariff is not None and not found:
+            kg = chargeable_kg(shipment, mission)
+            root = sid or source
+            basis = _distance(distance, dep, final) or 0
+            terms = _terms(sid, root, "tariff", dep, final, basis, tariff, kg, weight,
+                           round(kg * tariff * 100), "booking_origin")
+            if leftover := offloaded.pop(source, None):
+                left_kg = chargeable_kg(leftover, mission)
+                # Round the original charge once. The last fragment inherits
+                # the rounding residual of the original obligation.
+                total = round((kg + left_kg) * tariff * 100)
+                splits[source] = _terms(None, root, "tariff", dep, final, basis, tariff, left_kg,
+                                        leftover["weight_lbs"], total - terms["maximum_cents"], "exact_offload")
+        line = dict(id=sid, awb=shipment["awb"], weight_lbs=weight, kind=kind, terms=terms, prepaid_lbs=shipment.get("recovery_prepaid_lbs") or 0)
+        if terms and terms["model"] in ("tariff", "agreed"):
+            line["lower"] = _fraction(distance, dep, terms)
+            line["upper"] = SCALE if arr == terms["destination"] or (
+                road_delivery and road_delivery(arr, terms["destination"])) else _fraction(distance, arr, terms)
+            line["coverage"] = coverage[sid]
+        lines.append(line)
+    for source, leftover in offloaded.items():
+        final = (leftover.get("destination") or {}).get("icao") or arr
+        kg = chargeable_kg(leftover, mission)
+        root = f"{booking.get('requested_at')}:{source}"
+        splits[source] = _terms(None, root, "tariff", dep, final, _distance(distance, dep, final) or 0,
+                                tariff, kg, leftover["weight_lbs"], round(kg * tariff * 100), "exact_offload")
+    return dict(version=VERSION, lines=lines, splits=splits, dep=dep, arr=arr, tariff=tariff)
+
+
+def actual(plan, movements, distance):
+    """Resolve the same quote against recorded arrival evidence."""
+    by_id = {m["shipment_id"]: m for m in movements}
+    lines = []
+    for original in plan["lines"]:
+        line = dict(original)
+        terms = line["terms"]
+        movement = by_id.get(line["id"])
+        if terms and terms["model"] in ("tariff", "agreed"):
+            line["lower"] = line["upper"] = None
+            if movement and movement["status"] != "EXCEPTION":
+                line["lower"] = _fraction(distance, movement["from_station"], terms)
+                line["upper"] = (SCALE if movement["status"] in ("DELIVERED", "DELIVERED_LATE")
+                                 else _fraction(distance, movement["to_station"], terms))
+        lines.append(line)
+    return {**plan, "lines": lines}
+
+
+def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
+    """Value of newly served intervals, after overlap and service credits."""
+    total_lbs = sum(line["weight_lbs"] for line in plan["lines"])
+    fraction = min(1, max(0, payload_lbs) / total_lbs) if total_lbs and payload_lbs is not None else 1
+    items, exceptions = [], defaultdict(int)
+    for line in plan["lines"]:
+        terms = line["terms"]
+        if not terms or terms["model"] == "sector_contract":
+            exceptions[line["kind"]] += 1
+            continue
+        lo, hi = line.get("lower"), line.get("upper")
+        if lo is None or hi is None or not multiplier:
+            exceptions["no_qualifying_movement"] += 1
+            continue
+        # ACARS provides the physical manifest. If only a lesser aggregate
+        # quantity is known, do not claim the unconfirmed portion of the lane.
+        hi = lo + round(max(0, hi - lo) * fraction)
+        coverage = line.get("coverage", ()) if current_coverage is None else current_coverage.get(line["id"], ())
+        cents = terms["maximum_cents"]
+        for start, end in _uncovered(lo, hi, coverage):
+            gross = round(cents * end / SCALE) - round(cents * start / SCALE)
+            items.append(dict(shipment_id=line["id"], awb=line["awb"], start=start, end=end,
+                              amount_cents=round(gross * multiplier), gross_cents=gross,
+                              chargeable_kg=terms["chargeable_kg"] * (end - start) / SCALE))
+    return dict(items=items, exceptions=dict(exceptions), revenue_cents=sum(i["amount_cents"] for i in items))
+
+
+def contract_exclusions(plan):
+    """Weights served under an existing tariff or documented outside the flight contract."""
+    return sum(
+        line["weight_lbs"] if (
+            (line["terms"] or {}).get("model") in ("tariff", "agreed")
+            or line["kind"] in ("external_unresolved", "externally_settled", "recognized_legacy")
+        ) else line["prepaid_lbs"]
+        for line in plan["lines"]
+    )
+
+
+def financial_adjustment(economy, projected, result):
+    """Substitute the actual AWB settlement without changing operating costs."""
+    old_revenue = economy["revenue"]
+    revenue = round(economy.get("non_shipment_revenue", old_revenue) + result["revenue_cents"] / 100)
+    profit = revenue - economy["total_cost"]
+    return {**economy, "revenue": revenue, "profit": profit,
+            "margin": round(profit / revenue * 100, 1) if revenue else None,
+            "yield_per_kg": round(revenue / economy["physical_payload_kg"], 2) if economy["physical_payload_kg"] else None,
+            "cargo_revenue": result, "cargo_estimate_difference": round((result["revenue_cents"] -
+                                                                          projected["revenue_cents"]) / 100, 2)}
+
+
+def outcome_multiplier(report, mission):
+    status = report.get("status")
+    if status == "Failed":
+        return 0
+    factor = 0.6 if status == "Diverted" else 1
+    if status == "Delivered late" and mission.get("priority") in ("Critical", "High"):
+        factor *= 0.85
+    if mission.get("urgent") and report.get("urgent_on_time") is False:
+        factor *= 0.5
+    return factor
+
+
+def settle(con, operation, plan, *, multiplier=1, payload_lbs=None):
+    """Post supporting detail once, inside the caller's operation transaction."""
+    if not con.in_transaction:
+        raise ValueError("Cargo settlement requires an open operation transaction.")
+    con.execute("INSERT OR IGNORE INTO cargo_commercial_operations VALUES (?,'preparing','{}')", (operation,))
+    previous = con.execute("SELECT state,result FROM cargo_commercial_operations WHERE operation=?",
+                           (operation,)).fetchone()
+    if previous and previous["state"] == "settled":
+        return json.loads(previous["result"])
+    for line in plan["lines"]:
+        terms = line["terms"]
+        if not terms and plan["tariff"] is None and multiplier and line["kind"] in ("generic", "unpaid", "unpaid_legacy_onward"):
+            sid = line["id"]
+            terms = _terms(sid, sid, "sector_contract", plan["dep"], plan["arr"], 0, None, 0,
+                           line["weight_lbs"], 0, "legacy_flight_price")
+        remember(con, terms)
+    ids = tuple(line["id"] for line in plan["lines"] if line["id"])
+    stored = {r["shipment_id"]: r for r in con.execute(
+        f"SELECT * FROM cargo_commercial_terms WHERE shipment_id IN ({_quoted_ids(ids)})", ids)}
+    for line in plan["lines"]:
+        terms = line["terms"]
+        if terms and terms["shipment_id"] and any(
+                stored[terms["shipment_id"]][key] != terms[key]
+                for key in ("root_id", "maximum_cents", "model", "origin", "destination", "basis_nm", "rate")):
+            raise ValueError("Frozen cargo terms changed. Refresh the operation's settlement inputs.")
+    result = project(plan, multiplier=multiplier, payload_lbs=payload_lbs, current_coverage=_coverage(con, ids))
+    if any(not item["shipment_id"] for item in result["items"]):
+        raise ValueError("Cargo settlement requires durable shipment identities.")
+    now = time.time()
+    con.executemany("""INSERT INTO cargo_commercial_effects
+        (operation,shipment_id,lower_bound,upper_bound,amount_cents,recorded_at) VALUES (?,?,?,?,?,?)""",
+        ((operation, item["shipment_id"], item["start"], item["end"], item["amount_cents"], now)
+         for item in result["items"] if item["shipment_id"]))
+    con.execute("""INSERT INTO cargo_commercial_operations VALUES (?,'settled',?)
+        ON CONFLICT(operation) DO UPDATE SET state=excluded.state,result=excluded.result""",
+                (operation, json.dumps(result)))
+    return result
+
+
+def void(con, operation, reason):
+    con.execute("""UPDATE cargo_commercial_effects SET voided_at=?,void_reason=?
+                   WHERE operation=? AND voided_at IS NULL""", (time.time(), reason, operation))
+    con.execute("UPDATE cargo_commercial_operations SET state='voided' WHERE operation=?", (operation,))
+
+
+def record_review(con, sid, disposition, cents, reference, reviewer):
+    allowed = {"unpaid", "recognized_legacy", "partially_recognized", "prepaid_recovery",
+               "externally_settled", "approved_charge", "unresolved"}
+    if not isinstance(disposition, str) or disposition not in allowed or not isinstance(reference, str) or not 5 <= len(reference.strip()) <= 500:
+        raise ValueError("Choose a disposition and provide its commercial evidence reference.")
+    charge = disposition in ("approved_charge", "partially_recognized")
+    if (charge and (type(cents) is not int or not 0 <= cents <= 10_000_000_000)) or (not charge and cents is not None):
+        raise ValueError("Supply verified remaining USD cents only for a charge or partial recognition.")
+    row = con.execute("SELECT status,reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()
+    if not row or row["reserved_booking_key"] or row["status"] not in ("AT_STATION", "HELD_AT_STATION"):
+        raise ValueError("Only unreserved warehouse freight can be reconciled here.")
+    if con.execute("SELECT 1 FROM cargo_commercial_terms WHERE shipment_id=?", (sid,)).fetchone():
+        raise ValueError("This AWB already has frozen commercial terms.")
+    if con.execute("SELECT 1 FROM cargo_commercial_reviews WHERE shipment_id=?", (sid,)).fetchone():
+        raise ValueError("This AWB already has a recorded reconciliation decision.")
+    con.execute("INSERT INTO cargo_commercial_reviews VALUES (?,?,?,?,?,?)",
+                (sid, disposition, cents, reference.strip(), reviewer, time.time()))
+
+
+def remember_filing(con, pirep_id, booking, report, distance):
+    plan = booking.get("cargo_commercial")
+    if not plan or report.get("demo"):
+        return None
+    movements = con.execute("""SELECT shipment_id,from_station,to_station,status FROM cargo_movements
+        WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'""", (pirep_id,)).fetchall()
+    for line in plan["lines"]:
+        remember(con, line["terms"])
+    return {
+        "plan": actual(plan, movements, distance), "economy": report["economics"],
+        "multiplier": outcome_multiplier(report, booking["mission"]), "payload_lbs": report["payload_lbs"],
+    }
+
+
+def settle_pirep(con, pirep_id, detail, accepted):
+    from va import add_tx, flight_pay
+
+    snapshot = detail.get("cargo_settlement")
+    if not snapshot:
+        return None
+    operation = f"PIREP:{pirep_id}"
+    economy = snapshot["economy"]
+    projected = economy["cargo_revenue"]
+    row = con.execute("SELECT pilot_id,block_min,flight_number FROM pireps WHERE id=?", (pirep_id,)).fetchone()
+    if accepted:
+        result = settle(con, operation, snapshot["plan"], multiplier=snapshot["multiplier"],
+                        payload_lbs=snapshot["payload_lbs"])
+        financial = financial_adjustment(economy, projected, result)
+    else:
+        void(con, operation, "PIREP rejected or pending")
+        result = {"items": [], "exceptions": projected["exceptions"], "revenue_cents": 0}
+        financial = financial_adjustment({**economy, "non_shipment_revenue": 0}, projected, result)
+    profit_share = flight_pay(row["block_min"], detail.get("pilot_rank"), financial["profit"])["profit_share"]
+    if isinstance(detail.get("pay"), dict):
+        pay = detail["pay"]
+        pay["total"] = round(pay["total"] - pay.get("profit_share", 0) + profit_share, 2)
+        pay["profit_share"] = profit_share
+    detail["economics"] = financial
+    con.execute("UPDATE pireps SET revenue=?,profit=?,detail=? WHERE id=?",
+                (financial["revenue"], financial["profit"], json.dumps(detail), pirep_id))
+    # The ordinary pay routine handles first payment and its durable retry.
+    # Staff re-review reconciles an already-paid profit share in this transaction.
+    wallet = con.execute("""SELECT COUNT(CASE WHEN kind='flight_pay' THEN 1 END) hours,
+            COALESCE(SUM(CASE WHEN kind='profit_share' THEN amount END),0) share
+            FROM wallet WHERE pirep_id=? AND kind IN ('flight_pay','profit_share')""", (pirep_id,)).fetchone()
+    if wallet["hours"]:
+        difference = round((profit_share if accepted else 0) - wallet["share"], 2)
+        if difference:
+            add_tx(row["pilot_id"], "profit_share", difference, f"{row['flight_number']}: cargo settlement review",
+                   pirep_id, con)
+    return financial
+
+
+def remove_pirep(con, pirep_id, reason):
+    previous = con.execute("SELECT 1 FROM cargo_commercial_operations WHERE operation=?",
+                           (f"PIREP:{pirep_id}",)).fetchone()
+    if previous:
+        from cargo_network import set_flight_outcome
+
+        set_flight_outcome(con, pirep_id, accepted=False, keep_cargo=False)
+        void(con, f"PIREP:{pirep_id}", reason)
+        row = con.execute("""SELECT p.pilot_id,p.flight_number,COALESCE(SUM(w.amount),0) share FROM pireps p
+            LEFT JOIN wallet w ON w.pirep_id=p.id AND w.kind='profit_share' WHERE p.id=? GROUP BY p.id""",
+                          (pirep_id,)).fetchone()
+        if row and row["share"]:
+            from va import add_tx
+
+            add_tx(row["pilot_id"], "profit_share", -row["share"], f"{row['flight_number']}: cargo settlement void",
+                   pirep_id, con)
+
+
+def diagnostic(con, sid):
+    row = con.execute("""SELECT id,awb,booking_key,origin,destination,current_station,status,data
+        FROM cargo_shipments WHERE id=?""", (sid,)).fetchone()
+    if not row:
+        return None
+    from cargo_network import shipment_data
+
+    review = con.execute("SELECT * FROM cargo_commercial_reviews WHERE shipment_id=?", (sid,)).fetchone()
+    terms = con.execute("SELECT * FROM cargo_commercial_terms WHERE shipment_id=?", (sid,)).fetchone()
+    effects = [dict(r) for r in con.execute("""SELECT operation,amount_cents,lower_bound,upper_bound,
+        recorded_at,voided_at,void_reason FROM cargo_commercial_effects WHERE shipment_id=? ORDER BY id""", (sid,))]
+    active = [r for r in effects if r["voided_at"] is None]
+    recognized = sum(r["amount_cents"] for r in active)
+    covered = sum(round(terms["maximum_cents"] * r["upper_bound"] / SCALE)
+                  - round(terms["maximum_cents"] * r["lower_bound"] / SCALE) for r in active) if terms else 0
+    if terms:
+        if terms["model"] == "sector_contract":
+            disposition = "sector_contract"
+        elif not covered:
+            disposition = "unpaid"
+        elif covered < terms["maximum_cents"]:
+            disposition = "partially_recognized"
+        else:
+            disposition = "recognized"
+    else:
+        disposition = classification(row, shipment_data(row["data"]), _history(con, (sid,))[sid], review)
+    return dict(shipment_id=sid, awb=row["awb"], status=row["status"], station=row["current_station"],
+                disposition=disposition,
+                terms=dict(terms) if terms else None, review=dict(review) if review else None,
+                effects=effects, recognized_cents=recognized, service_credit_cents=covered - recognized,
+                remaining_cents=terms["maximum_cents"] - covered if terms and terms["model"] != "sector_contract" else None)
+
+
+def settle_completion(con, operation, arrival_key, booking, report, economy, distance):
+    """Automated completion uses the same prices and claims as accepted PIREPs.
+
+    The caller must write its actual arrival events and commit its existing
+    operating flight record in this same transaction. Positioning has no plan.
+    """
+    plan = booking.get("cargo_commercial")
+    if not plan:
+        return economy
+    keys = tuple(f"{arrival_key}:{line['id']}" for line in plan["lines"])
+    movements = con.execute(f"""SELECT shipment_id,from_station,to_station,status FROM cargo_movements
+        WHERE event_key IN ({_quoted_ids(keys)}) AND event_type='FLIGHT_ARRIVAL'""", keys).fetchall()
+    if len(movements) != len(keys):
+        raise ValueError("Commercial completion requires the committed cargo arrival evidence.")
+    actual_plan = actual(plan, movements, distance)
+    result = settle(con, operation, actual_plan, multiplier=outcome_multiplier(report, booking["mission"]),
+                    payload_lbs=report["payload_lbs"])
+    return financial_adjustment(economy, economy["cargo_revenue"], result)

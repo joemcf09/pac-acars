@@ -44,6 +44,7 @@ import dispatch
 import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_network
+import cargo_revenue
 import acmi
 import acmi_fleet
 import acmi_numbers
@@ -540,6 +541,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import ops_exception_desk
         ops_exception_desk.migrate(con)
         cargo_network.migrate(con)
+        cargo_revenue.migrate(con)
         acmi.migrate(con)
         acmi_fleet.migrate(con)
         import schedules
@@ -829,6 +831,14 @@ def economic_rules(rules):
     return dict(rules, _fuel_pricing=fuel_pricing.context(rules, AIRPORTS, db))
 
 
+def prepare_cargo_commercial(con, booking):
+    if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
+        booking["cargo_commercial"] = cargo_revenue.prepare(
+            con, booking, _airport_nm, road_delivery=lambda dep, final: (
+                cargo_network.nearby(dep, final) and not cargo_network.has_route(ROUTES.values(), dep, final)))
+    return booking
+
+
 def build_pirep(booking, rec: FlightRecorder):
     m, ofp = booking["mission"], booking.get("ofp") or {}
     o, f = rec.oooi, rec.fuel
@@ -944,7 +954,7 @@ def build_pirep(booking, rec: FlightRecorder):
         "airframe": booking.get("airframe"),
         "flight_configuration": flight_configuration(rec),
     }
-    if booking.get("freight_rate") is not None:
+    if booking.get("freight_rate") is not None or booking.get("cargo_commercial"):
         # The release includes every physical pound, including transfers, and omits units left behind.
         p["payload_lbs"] = economics.manifested_payload_lbs(booking, p["payload_lbs"])
     try:   # 1.2 review cards: informational only, and they must never stop a PIREP
@@ -994,6 +1004,10 @@ def build_pirep(booking, rec: FlightRecorder):
     p = va.enrich_pirep(p, booking, rec)
     m_ = booking["mission"]
     dist = gc_distance_nm(m_["origin"]["lat"], m_["origin"]["lon"], m_["destination"]["lat"], m_["destination"]["lon"])
+
+    if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
+        with closing(db()) as con:
+            booking = prepare_cargo_commercial(con, dict(booking))
     p["economics"] = economics.flight_economics(p, booking_with_operating_terms(booking), FLEET, economic_rules(settings()), dist)
     m_ = booking["mission"]
     rank_ = va.career(va.current_pilot_id())["rank"]
@@ -2943,6 +2957,7 @@ def create_booking():
     if frame:
         booking["asset_id"] = frame["asset_id"]
     dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
+    booking["cargo_accounting_version"] = cargo_revenue.VERSION
     booking["operating_terms"] = economics.operating_terms(FLEET[ac], (frame or {}).get("ownership"))
     quote_rules = economic_rules(rules)
     try:
@@ -4112,6 +4127,7 @@ def persist_booking(con, booking, pid, *, new=False):
     if amended and booking_cargo_in_use(con, pid, previous):
         raise BookingConflict("An active flight's manifest cannot be changed.")
     listed = cargo_network.register_booking(con, booking, pid, amend=amended)
+    prepare_cargo_commercial(con, booking)
     if current:
         previous_shipments = prior_dispatch.get("shipments") or []
         omitted = {s["shipment_id"] for s in previous_shipments if s.get("shipment_id")} - set(listed)
@@ -5340,6 +5356,7 @@ def plan_loadsheet():
                                       "commodity": item["commodity"], "pieces": item["pieces"],
                                       "gross_weight_lbs": item["gross_weight_lbs"],
                                       "recovery_for": (item.get("data") or {}).get("recovery_for"),
+                                      "recovery_prepaid_lbs": (item.get("data") or {}).get("recovery_prepaid_lbs"),
                                       "truck_nm": round(_airport_nm(m["destination"]["icao"], item["destination"]) or 0) if item.get("truck") else None,
                                       "claimed_by_me": item.get("claimed_by_me"),
                                       "notes": [{"text": n["text"], "pilot": n.get("pilot_name") or n["pilot_id"], "station": n["station"]}
@@ -6389,6 +6406,12 @@ def file_pirep():
             asset_id = tail["asset_id"]
         existing = con.execute("SELECT detail FROM pireps WHERE pilot_id=? AND booking_key=?", (pid_, booking_key)).fetchone()
         if not existing:
+            prepare_cargo_commercial(con, booking)
+            if booking.get("cargo_commercial"):
+                dist = _airport_nm(p["dep"], p["planned_arr"])
+                p["economics"] = economics.flight_economics(
+                    p, booking_with_operating_terms(booking), FLEET, economic_rules(settings()), dist)
+                detail.update(economics=p["economics"], pay=p["pay"])
             enabled = settings().get(aircraft_fuel.ACCOUNTING_SETTING) is True
             capacity = FLEET.get(tail["type"], {}).get("usable_fuel_lbs") if tail else None
             try:
@@ -6440,6 +6463,18 @@ def file_pirep():
         if asset_id:
             con.execute("UPDATE pireps SET asset_id=? WHERE id=? AND asset_id IS NULL", (asset_id, pid))
         cargo_network.record_flight(con, booking, p, pid, pid_)
+        if inserted.rowcount:
+            snapshot = cargo_revenue.remember_filing(con, pid, booking, p, _airport_nm)
+            if snapshot:
+                detail["cargo_settlement"] = snapshot
+                detail["pay"] = p.get("pay")
+                if p["review_status"] == "Pending":
+                    p["economics"]["cargo_provisional"] = True
+                    detail["economics"] = p["economics"]
+                    con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(detail), pid))
+                else:
+                    p["economics"] = cargo_revenue.settle_pirep(con, pid, detail, p["review_status"] == "Accepted")
+                    p["pay"] = detail["pay"]
         cargo_network.create_volume_recovery(con, booking, p, pid, pid_, FLEET, recovery_pilot)
         board_events = []
         try:   # the Discord freight board: claimed and seasonal freight that this flight delivered
@@ -6717,12 +6752,16 @@ def estimate_mission(m, body):
         m = fit_mission(m, code, rules=rules, wet_lease=wet_lease)
         booking = economics.freight_terms(m, code, FLEET, rules, dist, wet_lease=wet_lease)
         booking["operating_terms"] = economics.operating_terms(FLEET[code], ownership)
-        if booking.get("freight_rate") is not None:
+        if not (m.get("contract") or m.get("training") or m.get("category") == "Ferry"):
             selected, _ = cargo_transfer_selection(body, m, code, ofp)
             booking.update(mission=m, aircraft=code, ofp=ofp, flight_number=site_flight_number(ofp, m["id"]),
                            requested_at=time.time(), offload_units=offload_ids(body),
+                           cargo_accounting_version=cargo_revenue.VERSION,
                            manifest_seed=flight_manifest_seed(m, code, body.get("manifest_seed")))
             booking["dispatch"] = shipments.enrich(build_dispatch_with_transfers(booking, selected, preliminary=True))
+    if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
+        with closing(db()) as con:
+            booking = prepare_cargo_commercial(con, dict(booking))
     return {**economics.estimate(m, code, FLEET, rules, dist, payload_lbs=ofp.get("payload_lbs"),
                                  block_min=ofp.get("est_block_min"), trip_fuel_lbs=ofp.get("trip_fuel_lbs"), booking=booking),
             "volume_cap": m.get("volume_cap")}
@@ -6931,6 +6970,34 @@ def logbook():
     car = va.career(pid)
     totals.update(career_hours=car["pac_hours"], career_flights=car["flights"])
     return jsonify({"pireps": rows, "totals": totals, "pilot": pid})
+
+
+@app.route("/api/staff/cargo-commercial/<shipment_id>", methods=["GET", "POST"])
+def cargo_commercial_review(shipment_id):
+    if not auth.is_staff():
+        return jsonify(error="Staff only."), 403
+    if not re.fullmatch(r"[0-9a-f]{32}", shipment_id):
+        return jsonify(error="Shipment unavailable."), 404
+    with closing(db()) as con, con:
+        if request.method == "POST":
+            if not auth.same_origin_browser_request(app) or not request.is_json:
+                return jsonify(error="Submit reconciliation from the signed-in PAC site."), 403
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict):
+                return jsonify(error="Supply a reconciliation decision."), 400
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                cargo_revenue.record_review(con, shipment_id, body.get("disposition"), body.get("eligible_cents"),
+                                            body.get("reference"), auth.current_id())
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 409
+        evidence = cargo_revenue.diagnostic(con, shipment_id)
+    if not evidence:
+        return jsonify(error="Shipment unavailable."), 404
+    response = jsonify(evidence)
+    response.cache_control.private = True
+    response.cache_control.no_store = True
+    return response
 
 
 @app.get("/api/cargo/stations")
@@ -7577,6 +7644,8 @@ def logbook_delete(pid):
     if not auth.is_staff():
         return jsonify({"error": "Only staff can delete a PIREP. Ask staff if this one is wrong."}), 403
     with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        cargo_revenue.remove_pirep(con, pid, "PIREP deleted by staff")
         con.execute("DELETE FROM pireps WHERE id=?", (pid,))
         aog.reconcile_incident(con, pid)
     return jsonify({"ok": True})

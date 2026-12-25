@@ -3461,17 +3461,28 @@ def staff_review(pid):
     action = b.get("action")
     if action not in ("accept", "reject"):
         return jsonify({"error": "Choose accept or reject."}), 400
+    import cargo_network
+    import cargo_revenue
+
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT detail FROM pireps WHERE id=?", (pid,)).fetchone()
+        if not row:
+            return jsonify({"error": "Flight report no longer exists."}), 404
+        detail = cargo_network.shipment_data(row["detail"])
+        accepted = action == "accept"
         con.execute("UPDATE pireps SET review_status=?, review_note=?, reviewed_at=? WHERE id=?",
-                    ("Accepted" if action == "accept" else "Rejected", C["clean_text"](b.get("note"), 500), time.time(), pid))
+                    ("Accepted" if accepted else "Rejected", C["clean_text"](b.get("note"), 500), time.time(), pid))
         import aog
         aog.reconcile_incident(con, pid)
-        try:
-            import cargo_network
-            cargo_network.set_flight_outcome(con, pid, accepted=(action == "accept"),
-                                             keep_cargo=bool(b.get("keep_cargo", True)))
-        except Exception as e:      # cargo bookkeeping must never block a review
-            print("cargo outcome:", e)
+        if detail.get("cargo_settlement"):
+            cargo_network.set_flight_outcome(con, pid, accepted=accepted, keep_cargo=bool(b.get("keep_cargo", True)))
+            cargo_revenue.settle_pirep(con, pid, detail, accepted)
+        else:
+            try:
+                cargo_network.set_flight_outcome(con, pid, accepted=accepted, keep_cargo=bool(b.get("keep_cargo", True)))
+            except Exception as e:
+                print("cargo outcome:", e)
     if action == "accept":
         with C["db"]() as con:
             record_accepted_type_pass(con, pid)
@@ -3760,6 +3771,11 @@ def staff_pilot_delete(pid):
             import aog
             report_ids = con.execute("""SELECT DISTINCT a.cause_pirep FROM aog_cases a
                                         JOIN pireps p ON p.id=a.cause_pirep WHERE p.pilot_id=?""", (pid,)).fetchall()
+            import cargo_revenue
+
+            reports = con.execute("SELECT id FROM pireps WHERE pilot_id=?", (pid,)).fetchall()
+            for report in reports:
+                cargo_revenue.remove_pirep(con, report["id"], "Pilot and PIREPs removed by staff")
             counts["pireps_deleted"] = con.execute("DELETE FROM pireps WHERE pilot_id=?", (pid,)).rowcount
             for report_id, in report_ids:
                 aog.reconcile_incident(con, report_id)

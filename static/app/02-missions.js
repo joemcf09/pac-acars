@@ -853,7 +853,7 @@ function planPayload(m, ac) {
 }
 function volNoteHtml(vc, m) {
   if (!vc) return "";
-  return `<div class="notice" style="margin-bottom:10px"><b>Volume limited.</b> This freight averages ${fmt(vc.density_kg_m3)} kg/m³, so the hold (${fmt(vc.volume_ft3)} ft³ usable) is full at ${fmt(vc.lbs)} lb of the ${fmt(vc.from_lbs)} lb consignment. You'll carry ${fmt(vc.lbs)} lb. After the flight is filed, the remaining ${fmt(vc.from_lbs - vc.lbs)} lb becomes waiting freight at ${esc(m?.origin?.icao || "the origin")} for another pilot to select. PAC charges the customer on chargeable weight; recovery freight is marked prepaid on its next flight.</div>`;
+  return `<div class="notice" style="margin-bottom:10px"><b>Volume limited.</b> This freight averages ${fmt(vc.density_kg_m3)} kg/m³, so the hold (${fmt(vc.volume_ft3)} ft³ usable) is full at ${fmt(vc.lbs)} lb of the ${fmt(vc.from_lbs)} lb consignment. You'll carry ${fmt(vc.lbs)} lb. After the flight is filed, the remaining ${fmt(vc.from_lbs - vc.lbs)} lb becomes waiting freight at ${esc(m?.origin?.icao || "the origin")} for another pilot to select. The cargo's recorded recovery terms apply on its next flight.</div>`;
 }
 function simbriefUrl(m, ac) {
   const fl = S.fleet[ac];
