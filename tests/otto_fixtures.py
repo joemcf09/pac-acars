@@ -1,7 +1,16 @@
 """Synthetic PAC Cargo Transfer stock for Otto acceptance and browser tests."""
 from copy import deepcopy
 import json
+from unittest.mock import patch
 from uuid import uuid4
+
+
+def bring_home_offer(app, con, registration):
+    import va
+
+    route = dict(origin=app.airport_obj("YSSY"), destination=app.airport_obj("YBBN"), aircraft=["MD11F"])
+    with patch.dict(va.C, scheduled_connectivity=lambda _con: [route]):
+        return next(job for job in va._bring_home_jobs(con, set()) if job["fixed_airframe"] == registration)
 
 
 def otto_accounts(app, password):

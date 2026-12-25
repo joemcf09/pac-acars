@@ -350,6 +350,8 @@ def prepare_positioning(con, body, context, now, actor):
         out = arrival + positioning.TURN_SECONDS
     summary = dict(id=route["id"], origin=route["origin"], destination=route["destination"],
                    sectors=sectors, cost=sum(s["cost"] for s in sectors), stops=route["stop_policy"]["stops"])
+    if route.get("ferry_offer"):
+        summary["ferry_offer"] = route["ferry_offer"]
     for index, detail in enumerate(details):
         detail["positioning"] = {**summary, "sequence": index + 1}
     first, *remaining = details
@@ -416,12 +418,18 @@ def commit(con, body, actor, context, now):
         raise ValueError("The dispatch changed. Refresh and review the current release.")
     booking = detail["booking"]
     itinerary = detail.get("positioning")
+    ferry_offer = itinerary.get("ferry_offer") if itinerary else None
+    if ferry_offer and body.get("withdraw_mission") != ferry_offer["id"]:
+        raise ValueError(f"Confirm withdrawal of ferry mission {ferry_offer['id']} to release this flight.")
     flight_id = itinerary["id"] if itinerary else uuid4().hex
     if itinerary and con.execute("SELECT 1 FROM otto_flights WHERE id=? OR flight_number=?",
                                  (flight_id, booking["flight_number"])).fetchone():
         raise ValueError("This positioning itinerary has already been released. Plan a new itinerary.")
     if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], detail["report"]["dep"]):
         raise ValueError("The aircraft was reserved by another operation.")
+    if ferry_offer and not con.execute("""UPDATE jobs SET status='expired'
+            WHERE id=? AND status='open' AND kind='ferry' AND pilot_id IS NULL""", (ferry_offer["id"],)).rowcount:
+        raise ValueError("The ferry offer is no longer open. Plan the itinerary again.")
     if itinerary and detail["schedule"]["out"] is None:
         # The reviewed modeling and digest stay fixed. An immediate itinerary's
         # clock starts at the actual release, including its onward turnaround.
@@ -433,6 +441,8 @@ def commit(con, body, actor, context, now):
             sector["schedule"]["out"] += delay
     save_sector(con, detail, flight_id, requested, actor, now)
     audit(con, flight_id, actor, "committed", now, now, {"limit": config["maximum"]})
+    if ferry_offer:
+        audit(con, flight_id, actor, "ferry_offer_withdrawn", now, now, ferry_offer)
     if detail["zone_ack"]:
         audit(con, flight_id, actor, "airspace_acknowledged", now, now, detail["zone_ack"])
     return flight_id
@@ -477,7 +487,7 @@ def transition(con, row, now):
     if row["status"] == "Committed":
         if row["source_id"].startswith(positioning.PREFIX):
             detail = json.loads(row["detail"])
-            frame, profile = positioning.frame_for(con, row["registration"], va.C, now, held=True)
+            frame, profile, _ = positioning.frame_for(con, row["registration"], va.C, now, held=True)
             positioning.airport(va.C, row["dep"], profile)
             target = positioning.airport(va.C, row["arr"], profile)
             positioning.check_maintenance(frame, target, row["block_min"], va.C)
@@ -916,7 +926,7 @@ def register(app, context, clock=None):
                 frames = []
                 for row in con.execute("SELECT reg FROM airframes WHERE status='Available' ORDER BY reg"):
                     try:
-                        frame, profile = positioning.frame_for(con, row["reg"], context, now)
+                        frame, profile, _ = positioning.frame_for(con, row["reg"], context, now)
                         positioning.airport(context, frame["location"], profile)
                     except ValueError:
                         continue
