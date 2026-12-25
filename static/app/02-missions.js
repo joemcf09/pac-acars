@@ -345,7 +345,7 @@ function renderMissions() {
     return matching.filter(({target_block_min: block}) =>
       Number.isFinite(block) && block > 0 && block >= minimum && block < maximum);
   };
-  const undated = byBoardFilters(list.filter(m => !datedState || !m.soc));
+  const undated = byBoardFilters(list.filter(m => !datedState || !(m.soc || m.soc_basic)));
   list = datedState ? [...undated, ...datedState.rows] : undated;
   if (S.board !== "charter") {
     const by = flightBoardSort(), bar = $("#sortBar");
@@ -571,7 +571,7 @@ function renderHeld() {
 async function selectMission(id, offerId) {
   const current = currentView("missions"), selection = S.missionSelection = (S.missionSelection || 0) + 1;
   let m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
-  if (String(id).startsWith("SOC:") && S.booking?.mission?.id !== id) {
+  if (/^(SOC:|BSC-)/.test(String(id)) && S.booking?.mission?.id !== id) {
     try { m = await getDatedOffer(id); }
     catch (e) { if (current() && S.missionSelection === selection) toast(e.message); return; }
     if (!current() || S.missionSelection !== selection) return;
@@ -586,7 +586,7 @@ async function selectMission(id, offerId) {
   }
   if (!m) return;
   let draft = readPlanningDraft();
-  if (S.booking?.mission?.id !== id && m.category === "Scheduled" && S.routes.some(route => route.id === id)
+  if (S.booking?.mission?.id !== id && m.category === "Scheduled" && (m.soc_basic || S.routes.some(route => route.id === id))
       && (offerId || m.scheduled_demand || S.settings.directional_cargo_demand || (draft?.missionId === id && draft.demandPlan))) {
     if (S.selected?.id === id && S.selected.demand_plan) return;
     try {

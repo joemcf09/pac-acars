@@ -60,7 +60,7 @@ def exercise(app):
             requested_at=booking["requested_at"],source="MSFS",**extra)),status)
 
     with patch.object(app,"time",clock):
-        switch(staff,"soc")
+        switch(staff,"soc", source=())
         future = json_ok(pilot.get(NETWORK+f"/sector/{second}"))
         assert future["booking_opens"] == departure
         assert "24 hours" in reserve(pilot,second,frames[0],400)["error"]

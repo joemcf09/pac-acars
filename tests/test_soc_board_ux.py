@@ -59,7 +59,7 @@ def exercise(app, published):
     clock = Mock(wraps=time)
     clock.time.return_value = (TODAY + timedelta(hours=2)).timestamp()
     with patch.object(app,"time",clock):
-        switch(staff,"soc")
+        switch(staff,"soc", source=())
 
         def browse(**opts):
             flights, cursor = [], None

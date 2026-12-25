@@ -1,6 +1,6 @@
 const OTTO_API = "/api/staff/otto";
 const ottoTabs = {active: "Active Operations", dispatch: "Dispatch Flight", history: "Flight History"};
-const ottoNetwork = network => network === "soc" ? "Dated SOC" : "Legacy scheduled";
+const ottoNetwork = network => network === "soc" ? "SOC services" : "Legacy scheduled";
 function ottoDeadline(deadline, now, stamp) {
   if (deadline == null) return '<span class="muted">No known deadline</span>';
   const hours = (deadline-now)/3600, duration = aviation.block(Math.ceil(Math.abs(hours)*60));

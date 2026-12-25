@@ -41,7 +41,7 @@ def remember_booking(con, pilot_id, booking):
             VALUES (?,?,?,?,?,?,?,?)''',
             (pilot_id, summary['booking_key'], summary['flight'], summary['dep'],
              summary['arr'], summary['aircraft'], summary['tail'], summary['booked_at']))
-        if booking['mission'].get('soc'):
+        if booking['mission'].get('soc') or booking['mission'].get('soc_basic'):
             import schedule_operations
             schedule_operations.remember(con, pilot_id, booking)
 
@@ -249,6 +249,17 @@ def register(app, va):
                 if con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid,key)).fetchone():
                     return jsonify(error="A report already exists for this dated flight."),409
                 detail["soc"] = sector
+                data.update(mission_id=mission["id"], mission_title=mission["title"],
+                            detail=json.dumps(detail), booking_key=key)
+            elif (basic := mission.get("soc_basic")) and match == (
+                    booking["flight_number"], mission["origin"]["icao"], mission["destination"]["icao"],
+                    booking["aircraft"], booking.get("airframe")):
+                if booking["requested_at"] > start:
+                    return jsonify(error="The recorded departure precedes this Basic booking."),409
+                key = str(booking["requested_at"])
+                if con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?", (pid,key)).fetchone():
+                    return jsonify(error="A report already exists for this Basic booking."),409
+                detail["soc_basic"] = basic
                 data.update(mission_id=mission["id"], mission_title=mission["title"],
                             detail=json.dumps(detail), booking_key=key)
             elif not (booking and not sector and match == (

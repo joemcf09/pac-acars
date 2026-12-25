@@ -402,7 +402,7 @@ def direct_booking(owner, customer):
     clock = Mock(wraps=time)
     clock.time.return_value = flight_time
     with patch.object(A, "time", clock):
-        switch(owner, "soc")
+        switch(owner, "soc", source=("PAC1022",))
         flights = expect(owner.get(f"/api/scheduled-network?date={tomorrow.isoformat()}&origin=KCVG"))["flights"]
         offer = flights[0]
         dated = dict(mission_id=offer["id"], aircraft="B733F", soc_revision=offer["soc"]["rev"])

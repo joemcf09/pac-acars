@@ -329,7 +329,7 @@ function boardSource(m) {
   if (m.rotation) return 'Rotation';
   if (m.tour) return 'Tour';
   if (m.job_kind) return 'Job board';
-  if (m.soc || (S.routes || []).some(r => r.id === m.id)) return 'Scheduled';
+  if (m.soc || m.soc_basic || (S.routes || []).some(r => r.id === m.id)) return 'Scheduled';
   return 'Mission';
 }
 function boardStatus(m) {

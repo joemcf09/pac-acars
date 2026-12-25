@@ -52,7 +52,7 @@ def exercise(app, saved):
     clock.time.return_value = CLOCK
     assert app.schedules.maintain_timetable(app.db,clock.time)
     with patch.object(app, "time", clock):
-        assert switch(staff,"soc")["mode"] == "soc"
+        assert switch(staff,"soc", source=())["mode"] == "soc"
         query = "?origin=KCVG&number=PAC103&date=2026-12-24"
         (flight,) = json_ok(staff.get(NETWORK))["flights"]
         assert json_ok(staff.get(NETWORK + query))["flights"] == [flight]

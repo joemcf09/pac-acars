@@ -204,7 +204,7 @@ def protected_day(con, service, day):
 
 
 def remember(con, pid, booking):
-    sector = booking["mission"].get("soc")
+    sector = booking["mission"].get("soc") or booking["mission"].get("soc_basic")
     if sector:
         con.execute("""UPDATE manual_pirep_booking_snapshots SET soc=?
                        WHERE pilot_id=? AND booking_key=?""",
@@ -467,6 +467,14 @@ def flight_order(value):
     return re.sub(r"[0-9]+", lambda match: match[0].zfill(12), value.upper())
 
 
+def automatic_dispatch_candidate(con, identity, now, config):
+    """Return a current, ordinary Advanced departure for a future dispatch policy."""
+    if mode(con)["mode"] != "soc" or not isinstance(identity, str):
+        return None
+    row = find(con, identity, now, config)
+    return row if row and not row["contract_id"] else None
+
+
 def snapshot(row, leg, baseline):
     result = {key: row[key] for key in ("id", "service", "rev", "leg", "leg_count", "service_day", "dep", "arr",
                                        "dep_local", "arr_local", "customer", "customer_ref", "contract_id")}
@@ -477,11 +485,11 @@ def snapshot(row, leg, baseline):
 
 
 def require_mode(con, mission, route):
-    sector = mission.get("soc")
+    sector = mission.get("soc") or mission.get("soc_basic")
     active = mode(con)["mode"]
     if sector:
         if active != "soc":
-            raise ValueError("Dated scheduled booking is unavailable in legacy mode.")
+            raise ValueError("SOC scheduled booking is unavailable in legacy mode.")
         return
     if ordinary_route(route) and not any(mission.get(k) for k in ("tour", "rotation", "charter", "trip", "urgent", "job", "live")):
         if active != "legacy":

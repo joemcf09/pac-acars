@@ -20,7 +20,7 @@ TAIL = "N738PC"
 def recovery_job(app, va, con):
     # Make KJFK the only scheduled B738F departure in this fixture.
     route = {"origin": app.airport_obj("KJFK"), "destination": app.airport_obj("KCVG"), "aircraft": ["B738F"]}
-    with patch.dict(va.C, ROUTES={"fixture": route}):
+    with patch.dict(va.C, scheduled_connectivity=lambda _con: [route]):
         return next(j for j in va._bring_home_jobs(con, set()) if j["fixed_airframe"] == TAIL)
 
 

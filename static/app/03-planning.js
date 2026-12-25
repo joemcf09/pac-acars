@@ -16,7 +16,7 @@ function savePlanningDraft() {
   const key = planningDraftKey(), m = S.selected;
   if (!key || !m || S.booking) return;
   const draft = { savedAt: Date.now(), missionId: m.id, origin: m.origin.icao, destination: m.destination.icao, payload: Number(m.payload_lbs || 0), category: m.category,
-    socRevision: m.soc?.rev, board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [], offloadUnits: S.offloadUnits?.[m.id] || [],
+    socRevision: (m.soc || m.soc_basic)?.rev, board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [], offloadUnits: S.offloadUnits?.[m.id] || [],
     tab: S.dTab || "book", briefReviewed: !!S.briefReviewed, demandPlan: m.demand_plan,
     seed: S.lsCache?.[lsKey(m)]?.seed ?? (S.planningSeedByMission?.[m.id]?.aircraft === S.aircraft ? S.planningSeedByMission[m.id].seed : null), seedAircraft: S.aircraft,
     charterSpec: m.charter ? { ...m.charter, customer_id: S.charterSpec?.customer_id || "", shipment_id: S.charterSpec?.shipment_id || "" } : null };
@@ -31,7 +31,7 @@ async function openScheduledOffer(m, draft, offerId) {
   return {...r.mission, demand_plan: r.demand_plan};
 }
 function applyPlanningDraft(m, draft, restoreBoard = false) {
-  if (!draft || draft.socRevision !== m.soc?.rev || draft.missionId !== m.id || draft.origin !== m.origin.icao || draft.destination !== m.destination.icao || draft.payload !== Number(m.payload_lbs || 0) || draft.category !== m.category || (m.demand_plan || draft.demandPlan) && m.demand_plan !== draft.demandPlan) return false;
+  if (!draft || draft.socRevision !== (m.soc || m.soc_basic)?.rev || draft.missionId !== m.id || draft.origin !== m.origin.icao || draft.destination !== m.destination.icao || draft.payload !== Number(m.payload_lbs || 0) || draft.category !== m.category || (m.demand_plan || draft.demandPlan) && m.demand_plan !== draft.demandPlan) return false;
   if (restoreBoard && draft.board !== "training" && document.querySelector(`[data-board="${CSS.escape(draft.board || "")}"]`)) S.board = draft.board;
   if (!m.charter && draft.aircraft && S.fleet[draft.aircraft] && fleetOrder(m).includes(draft.aircraft)) S.aircraft = draft.aircraft;
   S.airframe = null;
@@ -52,7 +52,7 @@ async function restorePlanningDraft(clearMissing = false) {
   const draft = readPlanningDraft();
   if (!draft) { S.planningDraftChecked = true; return; }
   let m = allFlights().find(x => x.id === draft.missionId);
-  if (draft.missionId.startsWith("SOC:")) {
+  if (/^(SOC:|BSC-)/.test(draft.missionId)) {
     try { m = await getDatedOffer(draft.missionId); }
     catch (_) { if (clearMissing) S.planningDraftChecked = true; return; }
   }
@@ -84,7 +84,7 @@ function dossierAcReady(m) {
   const ac = S.aircraft;
   if (!ac || (m.soc && m.qualified_aircraft
     ? !boardQualified(m, ac) : lockedByRank(m, ac) || needsRating(m, ac))) return false;
-  if (S.settings.enforce_airframes === false && !m.soc) return true;
+  if (S.settings.enforce_airframes === false && !m.soc && !m.soc_basic) return true;
   const a = (S.airframes || []).find(x => x.reg === S.airframe);
   return !!(a && tailTypes(ac).includes(a.type) && !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao);
 }
@@ -706,7 +706,7 @@ function defaultAirframe(m, ac) {
     ? null : m.fixed_airframe;
   const here = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type) && !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao);
   if (here.length) return here[0].reg;
-  if (S.settings.enforce_airframes === false && !m.soc) return (S.airframes || []).find(a => tailTypes(ac).includes(a.type) && !a.commercially_committed && a.status === "Available")?.reg || null;
+  if (S.settings.enforce_airframes === false && !m.soc && !m.soc_basic) return (S.airframes || []).find(a => tailTypes(ac).includes(a.type) && !a.commercially_committed && a.status === "Available")?.reg || null;
   return null;
 }
 function airframePicker(m, ac) {
@@ -719,7 +719,7 @@ function airframePicker(m, ac) {
   const list = (S.airframes || []).filter(a => tailTypes(ac).includes(a.type));
   const heritageNote = heritageFor(ac).length ? `<p class="muted" style="font-size:13px;margin:0 0 8px"><b>Heritage flight.</b> You fly the ${esc(S.fleet[ac].name)}, on a real ${esc(heritageFor(ac).map(t => S.fleet[t].name).join(" or "))} tail: it gets the hours, wear and new position. The load is planned for the ${esc(S.fleet[ac].icao || ac)}'s own limits.</p>` : "";
   if (!list.length) return `<div class="notice">There are no ${esc(tailTypes(ac).map(t => S.fleet[t].name).join(" or "))} airframes in the fleet. ${S.me?.staff ? 'Add one in Staff › Airframes.' : 'Ask Dispatch to make an aircraft available.'}</div>`;
-  const strict = !!m.soc || S.settings.enforce_airframes !== false, dep = m.origin.icao;
+  const strict = !!(m.soc || m.soc_basic) || S.settings.enforce_airframes !== false, dep = m.origin.icao;
   const away = a => a.lat == null ? 99999 : gcnm(a, m.origin);
   const sorted = [...list].sort((a, b) => (b.location === dep) - (a.location === dep) || (b.status === "Available") - (a.status === "Available") || away(a) - away(b));
   const rows = sorted.map(a => {
@@ -984,7 +984,7 @@ async function requestMission(ofp, zoneAck = false, capAck = false) {
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
       const ferryInstance = S.selected.job_kind === "ferry" && !S.selected.heavy_check && !S.selected.bring_home ? S.selected.ferry_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: S.selected.soc?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));

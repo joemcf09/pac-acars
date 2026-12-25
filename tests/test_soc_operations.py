@@ -54,11 +54,17 @@ def publish(staff, day, *, aircraft="B733F", numbers=None):
     return draft["id"], headers
 
 
-def switch(staff, mode, status=200):
+def switch(staff, mode, status=200, *, source=None):
+    if source is not None:
+        import app
+        # These scenarios test dated operations with a small source catalogue
+        # whose actual migration and coverage are tested separately.
+        with patch.object(app, "ROUTES", {key: app.ROUTES[key] for key in source}):
+            return switch(staff, mode, status)
     endpoint = "/api/staff/scheduled-mode"
     response = json_ok(staff.get(endpoint))
     headers = {"X-Schedule-Mode-Confirmation":response["confirmation"] or ""}
-    return json_ok(staff.post(endpoint,json=dict(mode=mode,confirmed=True,expected=response["mode"],
+    return json_ok(staff.post(endpoint,json=dict(mode=mode,confirmed=True,reason="Isolated acceptance",expected=response["mode"],
                                                  expected_at=response["changed_at"]),headers=headers),status)
 
 
@@ -82,7 +88,7 @@ def exercise(app, data, clock):
     clock.time.return_value = departure-20*3600
     assert json_ok(first.get("/api/bootstrap"))["scheduled_mode"] == "legacy"
     legacy = json_ok(staff.post("/api/booking",json=dict(mission_id="PAC1022",aircraft="B733F",airframe=frames[0])))
-    assert switch(staff,"soc")["mode"] == "soc"
+    assert switch(staff,"soc", source=("PAC1022",))["mode"] == "soc"
     assert json_ok(staff.get("/api/dispatch"))["flight"] == legacy["flight_number"]
     assert not json_ok(first.get(f"/api/scheduled-network?date={day.isoformat()}&origin=KCVG"))["flights"]
     json_ok(staff.delete("/api/booking",json=dict(requested_at=legacy["requested_at"])))
@@ -152,7 +158,7 @@ def exercise(app, data, clock):
     assert json_ok(winner.get("/api/acars/app/checkpoint"))["record"]["phase"] == "CRUISE"
 
     assert app.schedules.maintain_timetable(app.db,clock.time)
-    switch(staff,"soc")
+    switch(staff,"soc", source=("PAC1022",))
     from flightgen import fly
     from tracker import FlightRecorder
     pilot = "PAC0002" if winner is first else "PAC0003"

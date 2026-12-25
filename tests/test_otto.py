@@ -160,7 +160,7 @@ assert result == (20, 0), result
     out_at = day + 12 * 3600
     assert A.schedules.maintain_timetable(A.db, lambda: out_at - 60)
     with patch.object(otto.time, "time", return_value=out_at - 60):
-        switch(client, "soc")
+        switch(client, "soc", source=("PAC7008",))
         with closing(A.db()) as con:
             sector = con.execute("SELECT id FROM soc_sector WHERE service=? AND dep=?", (draft["id"], out_at)).fetchone()[0]
         advertised = json_ok(client.get(f"/api/staff/otto/schedules?flight=SOC1720&dep=PANC&arr=KCVG&type=B763F&date={future}"))

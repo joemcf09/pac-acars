@@ -658,8 +658,9 @@ def jumpseat_options(frm, to, pid=None):
     if a["icao"] == b["icao"]:
         raise ValueError(f"You're already at {b['icao']}.")
     dist = C["gc_distance_nm"](a["lat"], a["lon"], b["lat"], b["lon"])
-    stations = {r["origin"]["icao"] for r in C["ROUTES"].values()} | {r["destination"]["icao"] for r in C["ROUTES"].values()}
-    direct = any(r["origin"]["icao"] == a["icao"] and r["destination"]["icao"] == b["icao"] for r in C["ROUTES"].values())
+    routes = C["scheduled_connectivity"]()
+    stations = {r[key]["icao"] for r in routes for key in ("origin", "destination")}
+    direct = any(r["origin"]["icao"] == a["icao"] and r["destination"]["icao"] == b["icao"] for r in routes)
     opts = []
     if direct or (a["icao"] in stations and b["icao"] in stations):
         j = JUMPSEAT["pac"]
@@ -1045,7 +1046,7 @@ def stranded_airframes(con):
     does have flights for its type: [(frame, destination icao, nm)]."""
     F = C["FLEET"]
     departs = {}
-    for r in C["ROUTES"].values():
+    for r in C["scheduled_connectivity"](con):
         for t in r.get("aircraft") or []:
             departs.setdefault(t, set()).add(r["origin"]["icao"])
     leaving = set()
@@ -1336,7 +1337,7 @@ def urgent_fits(kind, a, now=None):
 
 def _stations():
     st = {}
-    for r in C["ROUTES"].values():
+    for r in C["scheduled_connectivity"]():
         for a in (r["origin"], r["destination"]):
             st[a["icao"]] = a
     return st
@@ -3366,9 +3367,10 @@ def va_home():
         recent = [dict(r) for r in con.execute(
             """SELECT p.flight_number, p.dep, p.arr, p.aircraft, p.landing_rate, p.filed_at, p.grade, r.name FROM pireps p
                LEFT JOIN pilots r ON r.id=p.pilot_id WHERE p.demo=0 AND p.review_status='Accepted' ORDER BY p.filed_at DESC LIMIT 6""")]
-    stations = {r["origin"]["icao"] for r in C["ROUTES"].values()} | {r["destination"]["icao"] for r in C["ROUTES"].values()}
+    routes = C["scheduled_connectivity"]()
+    stations = {r[key]["icao"] for r in routes for key in ("origin", "destination")}
     return jsonify({"site": site(), "totals": {**tot, "hours": round(tot["hours"], 1), "pilots": pilots,
-                                                 "routes": len(C["ROUTES"]), "stations": len(stations), "airframes": len(airframes())},
+                                                 "routes": len(routes), "stations": len(stations), "airframes": len(airframes())},
                     "network_logos": network_logos(),
                     "recent": recent, "events": active_events(), "featured": featured_routes(), "founder": C["load_profile"](C["settings"]().get("pilot_id") or "PAC0001")})
 
