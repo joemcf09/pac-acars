@@ -424,9 +424,12 @@ def page_args(args):
 def schedules_for(con, context, network, args, now):
     fleet = context["schedule_fleet"]()
     if network == "legacy":
+        human_holds = {row[0] for row in con.execute("""SELECT CASE WHEN json_valid(data) THEN
+            CASE WHEN json_extract(data,'$.mission.category')='Scheduled'
+                 THEN json_extract(data,'$.mission.id') END END FROM bookings""")}
         rows = [dict(id=r["id"], flight=r["id"], dep=r["origin"]["icao"], arr=r["destination"]["icao"],
-                     types=[code for code in r["aircraft"] if code in fleet])
-                for r in context["ROUTES"].values() if dated.ordinary_route(r)]
+                     types=[code for code in r["aircraft"] if code in fleet and not fleet[code].get("retired")])
+                for r in context["ROUTES"].values() if dated.ordinary_route(r) and r["id"] not in human_holds]
     else:
         rules = dated.policy(context["settings"]())
         departures = con.execute(dated.SELECT + f""" WHERE {dated.available_clause()}

@@ -116,7 +116,7 @@ function ottoReview(r, showTimes = true) {
 async function staffOtto() {
   const root = $("#staffBody");
   const active = () => root.isConnected && !$("#view-staff").hidden && S.staffTab === "otto";
-  const state = S.ottoWorkspace = {
+  const state = {
     tab: "active", active: {sort: "committed_at", dir: "desc"}, dispatch: {sort: "flight", dir: "asc"},
     history: {sort: "committed_at", dir: "desc"}
   };
@@ -136,11 +136,6 @@ async function staffOtto() {
   const buttonList = [...root.querySelectorAll("[data-tab]")];
   const post = (url, body) => ottoPost(url, data.confirmation, body);
   const viewError = error => { if (active()) feedback.textContent = error.message; };
-
-  async function config(tab) {
-    const result = await api(OTTO_API + "?" + new URLSearchParams({...state[tab], tab}));
-    return result;
-  }
 
   function showPolicy() {
     policy.textContent = `${ottoNetwork(data.network)} · Dispatch ${data.config.enabled ? "enabled" : "disabled"} · ${data.count} of ${data.config.maximum} committed`;
@@ -488,7 +483,7 @@ async function staffOtto() {
     const tab = state.tab;
     const attempt = ++version;
     try {
-      const response = await config(tab);
+      const response = await api(OTTO_API + "?" + new URLSearchParams({...state[tab], tab}));
       if (!active() || attempt !== version) return;
       data = response;
       lastUpdated = Date.now();

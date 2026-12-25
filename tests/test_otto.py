@@ -49,6 +49,7 @@ def test_otto_commercial_lifecycle():
     human = json_ok(client.post("/api/booking", json={"mission_id":"PAC7001", "aircraft":"B77F",
                                                       "airframe":fleet[0][0], "cargo_transfer_ids":[fleet[0][1]]}))
     assert client.post(endpoint, json=human_release, headers=header).status_code == 409
+    assert not json_ok(client.get("/api/staff/otto/schedules?flight=PAC7001"))["schedules"]
     json_ok(client.delete("/api/booking", json={"requested_at":human["requested_at"]}))
 
     # Two reviewed requests cannot take the same cargo. A pre-departure cancellation

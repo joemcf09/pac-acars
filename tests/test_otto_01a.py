@@ -114,7 +114,9 @@ def test_expedited_cargo_and_positioning():
             results = list(pool.map(lambda _: finish(cargo_id).status_code, range(2)))
         assert sorted(results) == [202, 409]
         assert finish(positioning_id).status_code == finish(transfer_id).status_code == 202
-        member_map = json_ok(client.get("/api/live"))["automated"]
+        member_response = client.get("/api/live")
+        assert member_response.cache_control.private and member_response.cache_control.no_store
+        member_map = json_ok(member_response)["automated"]
         assert len(member_map) == 4 and all("reg" in r and "pilot_id" not in r for r in member_map)
         assert A.app.test_client().get("/api/live").status_code == 401
         json_ok(client.post("/api/settings", json={"live_map_public": True}))

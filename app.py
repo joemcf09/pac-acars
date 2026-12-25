@@ -5868,7 +5868,7 @@ def live_map():
     if booking_keys:
         result["dispatch_access"] = True
     response = jsonify(result)
-    if booking_keys:
+    if member:
         response.cache_control.private = True
         response.cache_control.no_store = True
     return response
