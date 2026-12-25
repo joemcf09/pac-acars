@@ -54,7 +54,7 @@ Only one completed operation is counted for each release. The arrival transactio
 - In staging, use a signed-in Staff dispatcher to release an existing cargo load in legacy mode with SOC disabled, and repeat an equivalent case against an eligible dated SOC departure. Compare outcomes against the same human accounting inputs.
 - Verify distinct ownership with a competing human booking, a held shipment, two releases targeting the same SOC sector, and separately eligible flights on the same legacy route. Change booking mode with a committed Otto flight and verify recovery.
 - Move a freight order onward through PANC, preserving the AWB and holding it for the next leg. Reconcile attributable company operating results, fuel, maintenance and fleet location. Check human-facing metrics and compensation.
-- After upgrading the staging copy, inspect the existing PAC1001 release in Active Operations or History and compare the tail, AWBs and any settlement with its pre-upgrade record.
+- After upgrading a staging copy, inspect existing releases in Active Operations or History. Compare each tail, reserved AWB and settlement with its pre-upgrade record.
 - Enable expediting separately and grant it to an administrator. Expedite one commercial and one empty flight, inspect the distinct history timestamps and confirm the aircraft and cargo changes in the settled records. Try the same operation as a dispatch-only user and with expediting disabled.
 - Run a representative 20-flight staging cohort with overlap, simultaneous arrivals and settlement retries before authorizing an operating limit. Perform production activation separately after review.
 
