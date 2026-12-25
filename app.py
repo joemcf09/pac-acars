@@ -1334,8 +1334,8 @@ def scheduled_connectivity(con=None):
                                    schedules.today(time.time()).isoformat(), scheduled_fleet_revision())
 
 
-def basic_mission(row, fleet):
-    return schedule_basic.mission(row, fleet, AIRPORTS, gc_distance_nm)
+def basic_mission(row, fleet, *, allow_undesignated=False):
+    return schedule_basic.mission(row, fleet, AIRPORTS, gc_distance_nm, allow_undesignated=allow_undesignated)
 
 
 def basic_daily_offer(mission, demand):
@@ -1382,9 +1382,9 @@ def basic_network(con, now, fleet, types, location, ready, restricted, query, se
     return rows
 
 
-def dated_mission(row, fleet, *, demand_context=_DISCOVERY_DEMAND_UNSET):
+def dated_mission(row, fleet, *, demand_context=_DISCOVERY_DEMAND_UNSET, allow_undesignated=False):
     types = dated.active_types(row, fleet)
-    if not types:
+    if not types and not allow_undesignated:
         return None
     leg = json.loads(row["leg_terms"])
     source = ROUTES.get(leg["route"])
@@ -5348,7 +5348,7 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None, *, pilot_id=None):
+def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
@@ -5375,6 +5375,8 @@ def transfer_room(m, code, ofp=None, *, pilot_id=None):
         caps.append(int(m.get("payload_lbs") or 0))
     if block:
         caps += [mtow - dow - riders - (block - taxi), mlw - dow - riders - max(0, block - taxi - trip)]
+    if require_empty_fit and min(caps) < 0:
+        raise ValueError("The aircraft exceeds a weight limit with the planned fuel before cargo is loaded.")
     return max(0, int(min(caps) // 100 * 100))
 
 

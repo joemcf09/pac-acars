@@ -12,13 +12,13 @@ from uuid import uuid4
 
 from flask import jsonify, request, session
 
-import acmi_fleet
 import aircraft_fuel
 import auth
 import cargo_network
 import cargo_revenue
 import company
 import economics
+import otto_aircraft
 import otto_planning
 import otto_positioning as positioning
 from otto_state import ACTIVE
@@ -89,7 +89,7 @@ def source(con, body, context, now, rules):
     if source_id.startswith(schedule_basic.PREFIX):
         planned = legacy_time(body.get("departure"), now)
         row = schedule_basic.find(con, source_id, planned if planned is not None else now)
-        mission = context["basic_mission"](row, context["schedule_fleet"]()) if row else None
+        mission = basic_dispatch_mission(row, context, context["schedule_fleet"]()) if row else None
         current = schedule_basic.find(con, source_id, now)
         if not mission or not current or current["rev"] != row["rev"]:
             raise ValueError("Choose an active Basic service with a valid release date.")
@@ -99,28 +99,32 @@ def source(con, body, context, now, rules):
     row = dated.find(con, source_id, now, dated.policy(rules))
     if not row or row["contract_id"]:
         raise ValueError("Choose an eligible, unclaimed ordinary SOC departure.")
-    mission = context["dated_mission"](row, context["schedule_fleet"](), demand_context=None)
-    if not mission or not dated.active_types(row, context["schedule_fleet"]()):
-        raise ValueError("This published sector has no eligible aircraft types.")
+    mission = advanced_dispatch_mission(row, context, context["schedule_fleet"]())
+    if not mission:
+        raise ValueError("This published sector has an airport missing from the PAC catalogue.")
     return network, source_id, mission, row["dep"], row["arr"], mission["soc"]["number"]
 
 
+def basic_dispatch_mission(row, context, fleet):
+    mission = context["basic_mission"](row, fleet, allow_undesignated=True)
+    return otto_aircraft.with_equipment_rules(mission, row["terms"]["legs"][0], context["ROUTES"]) if mission else None
+
+
+def advanced_dispatch_mission(row, context, fleet):
+    mission = context["dated_mission"](row, fleet, demand_context=None, allow_undesignated=True)
+    return otto_aircraft.with_equipment_rules(mission, json.loads(row["leg_terms"]), context["ROUTES"],
+                                               advanced=True) if mission else None
+
+
 def aircraft(con, mission, registration, context, rules, now):
-    fleet = context["FLEET"]
     frame = con.execute("SELECT * FROM airframes WHERE reg=?", (registration,)).fetchone()
     if (not frame or not frame["asset_id"] or frame["location"] != mission["origin"]["icao"]
             or frame["status"] != "Available"):
         raise ValueError("Choose an available company aircraft at the departure airport.")
-    code = frame["type"]
-    if code not in mission["aircraft"] or code not in fleet or fleet[code].get("retired"):
-        raise ValueError("The aircraft type is ineligible for this scheduled service.")
-    problem = va.booking_airframe_problem(dict(frame), mission, code, registration, rules)
+    problem = (otto_aircraft.commitment_problem(con, frame, now) or
+               otto_aircraft.operating_problem(dict(frame), mission, context, rules, otto_aircraft.estimator(context)))
     if problem:
         raise ValueError(problem)
-    if (va.airframe_has_booking(con, registration)
-            or acmi_fleet.committed(con, frame["asset_id"])
-            or va.blocking_airframe_writeup(con, frame["asset_id"], now)):
-        raise ValueError("The aircraft has a protected assignment or maintenance restriction.")
     return frame
 
 
@@ -139,16 +143,23 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
     if profile.get("range_nm") and plan["distance"] > profile["range_nm"]:
         raise ValueError("This route exceeds the fleet planning range for the selected aircraft.")
     fuel = plan["fuel"]
+    if ofp and network != positioning.MODE and fuel["reserve"] <= 0:
+        raise ValueError("The OFP must include reserve fuel for the selected aircraft.")
     capacity = profile.get("usable_fuel_lbs")
     if type(capacity) not in (int, float) or not 0 < fuel["block"] <= capacity:
         raise ValueError("Verified fuel capacity is missing or the planned block fuel exceeds it.")
-    block = fuel["est_block_min"] if ofp or network in ("legacy", positioning.MODE) or fitted.get("soc_basic") else fitted.get("target_block_min")
+    block = fuel["est_block_min"]
     if not block or (not ofp and block <= 25):
-        raise ValueError("The scheduled block time cannot accommodate the PAC taxi and airborne estimate.")
+        raise ValueError("The planned block time cannot accommodate the PAC taxi and airborne estimate.")
+    if network != positioning.MODE:
+        problem = va.booking_airframe_problem(dict(frame), dict(fitted, target_block_min=block),
+                                              code, frame["reg"], rules)
+        if problem:
+            raise ValueError(problem)
     fuel_inputs = dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"], trip_fuel_lbs=fuel["trip"])
     empty = dict(fitted, payload_lbs=0)
     empty.pop("volume_cap", None)
-    room = context["transfer_room"](empty, code, fuel_inputs, pilot_id="")
+    room = context["transfer_room"](empty, code, fuel_inputs, pilot_id="", require_empty_fit=network != positioning.MODE)
     fob, reason = aircraft_fuel.retained_inventory(con, frame, fitted["origin"]["icao"], capacity, now)
     if projected_fuel is not None:
         fob, reason = projected_fuel, "Projected fuel remaining from the preceding sector"
@@ -202,7 +213,7 @@ def release_inputs(con, body, context, now):
 
 def plan_inputs(release, actor):
     return dict(schedule=release.schedule, aircraft=release.frame["asset_id"],
-                registration=release.frame["reg"], cargo=release.versions, actor=actor,
+                registration=release.frame["reg"], aircraft_type=release.frame["type"], cargo=release.versions, actor=actor,
                 loading_mode=release.mode, flight_number=release.number)
 
 
@@ -290,7 +301,8 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
                   loading_mode=mode, volume_m3=occupied, available_volume_m3=usable if occupied is not None else None,
                   onboard_fuel_lbs=fob, fuel_reason=fuel_reason, uplift_lbs=fuel["block"]-fob if fob is not None else None,
                   capacity=capacity, schedule={"network": network, "id": source_id,
-                                               "out": release.schedule["out"], "in": release.schedule["in_at"]},
+                                               "out": release.schedule["out"], "in": None,
+                                               "published_in": release.schedule["in_at"]},
                   ofp=ofp, zone_ack={"assessment": assessment, "by": actor} if caution else None,
                   distance_nm=distance, room_lbs=room, cargo=release.versions, asset_update=frame["updated"],
                   fuel_update=frame["fuel_updated_at"])
@@ -364,6 +376,7 @@ def planned_arrival(detail, out):
     ofp = detail.get("ofp")
     if ofp:
         return out + ofp["block_seconds"]
+    # Older releases may already have committed to their published arrival time.
     scheduled = detail["schedule"]["in"]
     return scheduled if scheduled is not None else out + detail["report"]["block_min"] * 60
 
@@ -440,7 +453,8 @@ def commit(con, body, actor, context, now):
         for sector in detail["remaining"]:
             sector["schedule"]["out"] += delay
     save_sector(con, detail, flight_id, requested, actor, now)
-    audit(con, flight_id, actor, "committed", now, now, {"limit": config["maximum"]})
+    audit(con, flight_id, actor, "committed", now, now,
+          dict(limit=config["maximum"], registration=booking["airframe"], aircraft=booking["aircraft"]))
     if ferry_offer:
         audit(con, flight_id, actor, "ferry_offer_withdrawn", now, now, ferry_offer)
     if detail["zone_ack"]:
@@ -656,36 +670,37 @@ def page_args(args):
     return max(1, args.get("page", 1, type=int)), size if size in (25, 50, 100) else 25
 
 
+def schedule_row(mission, flight, *, source_id=None, **timing):
+    return dict(id=source_id or mission["id"], flight=flight, dep=mission["origin"]["icao"], arr=mission["destination"]["icao"],
+                types=mission["aircraft"], block_min=mission.get("target_block_min"), mission=mission, **timing)
+
+
 def schedules_for(con, context, network, args, now):
     fleet = context["schedule_fleet"]()
     if network == "legacy":
         human_holds = {row[0] for row in con.execute("""SELECT CASE WHEN json_valid(data) THEN
             CASE WHEN json_extract(data,'$.mission.category')='Scheduled'
                  THEN json_extract(data,'$.mission.id') END END FROM bookings""")}
-        rows = [dict(id=r["id"], flight=r["id"], dep=r["origin"]["icao"], arr=r["destination"]["icao"],
-                     types=[code for code in r["aircraft"] if code in fleet and not fleet[code].get("retired")])
-                for r in context["ROUTES"].values() if dated.ordinary_route(r) and r["id"] not in human_holds]
+        rows = [schedule_row(mission, mission["id"]) for mission in context["ROUTES"].values()
+                if dated.ordinary_route(mission) and mission["id"] not in human_holds]
     else:
         rules = dated.policy(context["settings"]())
         departures = con.execute(dated.SELECT + f""" WHERE {dated.available_clause()}
             AND {dated.expiry_expression(rules)}>? AND s.dep<=?
             AND COALESCE(json_extract(r.terms,'$.contract_id'),'')=''
             ORDER BY s.dep,s.id""", (dated.PREFIX, now, rules.booking_limit(now)))
-        rows = [dict(id=r["id"], flight=f"{r['namespace']}{r['number']}", dep=r["origin"], arr=r["destination"],
-                     out=r["dep"], scheduled_in=r["arr"], types=list(dated.active_types(r, fleet))) for r in departures]
+        rows = [schedule_row(mission, mission["soc"]["number"], source_id=row["id"],
+                             out=row["dep"], scheduled_in=row["arr"])
+                for row in departures if (mission := advanced_dispatch_mission(row, context, fleet))]
         for row in schedule_basic.active(con, schedules.today(now).isoformat()):
-            mission = context["basic_mission"](row, fleet)
+            mission = basic_dispatch_mission(row, context, fleet)
             if mission:
-                rows.append(dict(id=mission["id"], flight=mission["soc_basic"]["number"],
-                                 dep=mission["origin"]["icao"], arr=mission["destination"]["icao"],
-                                 types=mission["aircraft"], block_min=mission["target_block_min"],
-                                 scheduling_model="basic"))
+                rows.append(schedule_row(mission, mission["soc_basic"]["number"], scheduling_model="basic"))
 
     if args.get("catalog") == "1":
         destinations = {}
         for row in rows:
-            if row["types"]:
-                destinations.setdefault(row["dep"], set()).add(row["arr"])
+            destinations.setdefault(row["dep"], set()).add(row["arr"])
         codes = sorted(set(destinations) | {dest for values in destinations.values() for dest in values})
         airports = context["AIRPORTS"]
         return dict(destinations={dep: sorted(values) for dep, values in destinations.items()},
@@ -695,10 +710,12 @@ def schedules_for(con, context, network, args, now):
                     types={code: profile.get("name", "") for code, profile in fleet.items() if not profile.get("retired")})
 
     search = {key: args.get(key, "").strip().upper()[:40] for key in ("q", "flight", "dep", "arr", "type")}
+    estimate = otto_aircraft.estimator(context)
     date = args.get("date", "")
-    rows = [r for r in rows if r["types"] and search["q"] in f"{r['flight']} {r['dep']} {r['arr']}"
+    rows = [r for r in rows if search["q"] in f"{r['flight']} {r['dep']} {r['arr']}"
             and search["flight"] in r["flight"] and (not search["dep"] or r["dep"] == search["dep"])
-            and (not search["arr"] or r["arr"] == search["arr"]) and (not search["type"] or search["type"] in r["types"])
+            and (not search["arr"] or r["arr"] == search["arr"])
+            and (not search["type"] or not otto_aircraft.type_problem(r["mission"], search["type"], context, estimate))
             and (not date or network == "legacy" or r.get("scheduling_model") == "basic" or datetime.fromtimestamp(r["out"], timezone.utc).date().isoformat() == date)]
     page, size = page_args(args)
     sort = args.get("sort", "flight")
@@ -708,36 +725,27 @@ def schedules_for(con, context, network, args, now):
     freight = args.get("freight") == "1"
     all_availability = ready or freight or sort in ("aircraft_count", "freight_lbs")
     if all_availability:
-        add_availability(con, context, rows, now, search["type"])
+        add_availability(con, context, rows, now, search["type"], estimate)
         rows = [r for r in rows if (not ready or r["aircraft_count"]) and (not freight or r["freight_lbs"])]
     rows.sort(key=lambda r: (r.get(sort, 0), r["id"]), reverse=args.get("dir") == "desc")
     total = len(rows)
     page = min(page, max(1, math.ceil(total / size)))
     rows = rows[(page - 1) * size:page * size]
     if not all_availability:
-        add_availability(con, context, rows, now, search["type"])
-    for r in rows:
-        if r.get("scheduling_model") == "basic":
-            continue
-        if network == "soc":
-            r["block_min"] = round((r["scheduled_in"] - r["out"]) / 60)
-        else:
-            mission = context["ROUTES"][r["id"]]
-            r["block_min"] = mission.get("target_block_min")
-            if not r["block_min"]:
-                r["block_min"] = context["plan_estimate"](mission, search["type"] or r["types"][0])["fuel"]["est_block_min"]
+        add_availability(con, context, rows, now, search["type"], estimate)
+    for row in rows:
+        row.pop("mission")
     return dict(schedules=rows, page=page, size=size, total=total)
 
 
-def add_availability(con, context, rows, now, code_filter):
+def add_availability(con, context, rows, now, code_filter, estimate):
     if not rows:
         return
     origins = encode(sorted({r["dep"] for r in rows}))
     frames = {}
     for row in con.execute("""SELECT * FROM airframes WHERE status='Available' AND asset_id IS NOT NULL
            AND location IN (SELECT value FROM json_each(?))""", (origins,)):
-        if (not va.airframe_has_booking(con, row["reg"]) and not acmi_fleet.committed(con, row["asset_id"])
-                and not va.blocking_airframe_writeup(con, row["asset_id"], now)):
+        if not otto_aircraft.commitment_problem(con, row, now):
             frames.setdefault(row["location"], []).append(dict(row))
     freight = {}
     for row in con.execute("""SELECT current_station,destination,SUM(gross_weight_lbs) weight
@@ -757,13 +765,8 @@ def add_availability(con, context, rows, now, code_filter):
     reach = {}
     rules = context["settings"]()
     for row in rows:
-        mission = context["ROUTES"].get(row["id"]) or {
-            "origin": context["AIRPORTS"].get(row["dep"], {"icao": row["dep"]}),
-            "destination": context["AIRPORTS"].get(row["arr"], {"icao": row["arr"]}),
-            "category": "Scheduled", "target_block_min": row["block_min"] if "block_min" in row else round((row["scheduled_in"]-row["out"])/60)}
-        row["aircraft_count"] = sum(frame["type"] in row["types"] and
-            (not code_filter or frame["type"] == code_filter) and
-            not va.booking_airframe_problem(frame, mission, frame["type"], frame["reg"], rules)
+        row["aircraft_count"] = sum((not code_filter or frame["type"] == code_filter) and
+            not otto_aircraft.operating_problem(frame, row["mission"], context, rules, estimate)
             for frame in frames.get(row["dep"], ()))
         weight = 0
         for final, pounds in freight.get(row["dep"], ()):
@@ -948,19 +951,28 @@ def register(app, context, clock=None):
                     except ValueError as exc:
                         return jsonify(estimated_error=str(exc), room_lbs=profile["max_payload_lbs"], max_payload_lbs=profile["max_payload_lbs"],
                                        volume_m3=volume_m3, location=frame["location"], zone=zone)
-                    return jsonify(block_min=block, room_lbs=room, max_payload_lbs=profile["max_payload_lbs"],
+                    return jsonify(block_min=block, estimated_in=(out if out is not None else now) + block * 60,
+                                   room_lbs=room, max_payload_lbs=profile["max_payload_lbs"],
                                    fuel=plan["fuel"], location=frame["location"],
                                    onboard_fuel_lbs=fob, fuel_reason=reason, zone=zone,
                                    uplift_lbs=plan["fuel"]["block"] - fob if fob is not None else None,
                                    volume_m3=volume_m3)
-                frames = []
-                for row in con.execute("SELECT reg FROM airframes WHERE location=? AND status='Available' ORDER BY reg",
-                                       (mission["origin"]["icao"],)):
-                    try:
-                        frame = aircraft(con, mission, row["reg"], context, rules, now)
-                    except ValueError:
-                        continue
-                    frames.append(dict(reg=frame["reg"], type=frame["type"]))
+                frames, rejected = [], []
+                origin = mission["origin"]["icao"]
+                estimate = otto_aircraft.estimator(context)
+                for row in con.execute("""SELECT * FROM airframes WHERE location=? AND status='Available'
+                                           AND asset_id IS NOT NULL ORDER BY reg""", (origin,)):
+                    problem = (otto_aircraft.commitment_problem(con, row, now) or
+                               otto_aircraft.operating_problem(dict(row), mission, context, rules, estimate))
+                    if problem:
+                        rejected.append(f"{row['reg']}: {problem}")
+                    else:
+                        frames.append(dict(reg=row["reg"], type=row["type"], scheduled_type=row["type"] in mission["aircraft"]))
+                frames.sort(key=lambda frame: (not frame["scheduled_type"], frame["reg"]))
+                aircraft_issue = None
+                if not frames:
+                    aircraft_issue = (f"No available aircraft at {origin} meets this route's requirements. " + " ".join(rejected[:3])
+                                      if rejected else f"No aircraft at {origin} is marked Available for dispatch.")
                 freight = options(con, mission, context, now)
                 eligible = []
                 for item in freight:
@@ -972,8 +984,8 @@ def register(app, context, clock=None):
                     eligible.append(shipment)
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
-            return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames, cargo=eligible,
-                           zone=zone, now=now)
+            return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames,
+                           aircraft_issue=aircraft_issue, cargo=eligible, zone=zone, now=now)
 
     def zone_error(exc, actor):
         app.logger.info("Otto airspace review for %s: %s", actor,

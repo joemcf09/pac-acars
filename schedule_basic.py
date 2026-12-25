@@ -32,11 +32,11 @@ def active(con, day, service=None):
             for row in con.execute(sql, params))
 
 
-def mission(row, fleet, airports, distance):
+def mission(row, fleet, airports, distance, *, allow_undesignated=False):
     doc, release = row["terms"], row["release"]
     leg = doc["legs"][0]
     types = [code for code in release["eligible"][0] if code in fleet and not fleet[code].get("retired")]
-    if not types:
+    if not types and not allow_undesignated:
         return None
     origin, destination = (airports.get(leg[key]) for key in ("origin", "destination"))
     if not origin or not destination:

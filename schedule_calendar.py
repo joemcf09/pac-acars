@@ -314,6 +314,10 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
                 exceptions=list(exceptions.values()), suspensions=suspensions, **commercial)
 
 
+def runways_fit(runways, profile):
+    return all(not runway or runway >= profile.get("min_rwy_ft", 0) for runway in runways)
+
+
 def suitable_types(terms, airports, fleet, distance, routes=None):
     warnings = []
     eligible = []
@@ -328,8 +332,7 @@ def suitable_types(terms, airports, fleet, distance, routes=None):
         gravel_types = set(legacy["aircraft"]) if legacy.get("gravel_kit") else set()
         fits = [code for code in requested if
                 not fleet[code].get("retired") and fleet[code].get("range_nm", 0) >= nm and
-                (code in gravel_types or not gravel_types and
-                 all(not runway or runway >= fleet[code].get("min_rwy_ft", 0) for runway in runways))]
+                (code in gravel_types or not gravel_types and runways_fit(runways, fleet[code]))]
         if not fits:
             raise ValueError(f"Sector {ordinal} has no eligible active type for the route, range and runway.")
         fits.sort()
