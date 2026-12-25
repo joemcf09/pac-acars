@@ -67,17 +67,82 @@ def validate_booking(con, snapshot, code, fleet, now):
         raise ValueError("The aircraft is no longer eligible for this Basic service.")
 
 
-def migration(con, context, fleet, now):
+def source_terms(key, route, context, fleet, *, corrected_types=None):
+    match = re.fullmatch(r"([A-Z]+)([1-9][0-9]*)", key)
+    if not match:
+        raise ValueError("Source number is not in the supported original format. Verify the operating namespace and number.")
+    return cal.definition(dict(
+        scheduling_model="basic", name=route["title"][:90], namespace=match[1],
+        category="Scheduled", numbers={"basic": int(match[2])}, legs=[dict(
+            origin=route["origin"]["icao"], destination=route["destination"]["icao"],
+            route=key, types=route["aircraft"] if corrected_types is None else corrected_types,
+            block=route["target_block_min"])]),
+        context["airports"], context["routes"], fleet, context["divisions"])
+
+
+def eligibility_diagnostic(route, context, fleet):
+    airports = context["airports"]
+    origin, destination = (airports.get(route.get(key, {}).get("icao")) for key in ("origin", "destination"))
+    if not origin or not destination:
+        return dict(issue_kind="missing_reference", detail="An endpoint is missing from the airport catalogue.",
+                    alternatives=[])
+    nm = context["distance"](origin["lat"], origin["lon"], destination["lat"], destination["lon"])
+    gravel = set(route["aircraft"]) if route.get("gravel_kit") else set()
+    failures = {}
+    alternatives = []
+    for code in sorted(fleet.keys() | set(route["aircraft"])):
+        ac = fleet.get(code)
+        if not ac:
+            failures[code] = ["aircraft type is missing from the fleet"]
+            continue
+        reasons = []
+        if ac.get("retired"):
+            reasons.append("aircraft type is retired")
+        if not ac.get("range_nm"):
+            reasons.append("range is missing from the aircraft reference")
+        elif nm > ac["range_nm"]:
+            reasons.append(f"route {nm:,.0f} NM exceeds the listed {ac['range_nm']:,.0f} NM range")
+        if gravel and code not in gravel:
+            reasons.append("source requires a listed gravel-kit type")
+        elif not gravel:
+            reasons.extend(f"{airport['icao']} runway {airport['rwy_ft']:,} ft is below the listed "
+                           f"{ac['min_rwy_ft']:,} ft minimum" for airport in (origin, destination)
+                           if airport.get("rwy_ft") and airport["rwy_ft"] < (ac.get("min_rwy_ft") or 0))
+        if reasons:
+            failures[code] = reasons
+        else:
+            alternatives.append(code)
+    assigned = {code: failures[code] for code in route["aircraft"] if code in failures}
+    missing = any("missing" in reason for reasons in assigned.values() for reason in reasons)
+    return dict(issue_kind="missing_reference" if missing else "operational_restriction",
+                detail="; ".join(f"{code}: {', '.join(reasons)}" for code, reasons in assigned.items()),
+                alternatives=alternatives)
+
+
+def migration(con, context, fleet, now, *, corrections=None):
     routes = context["routes"]
+    corrections = corrections or {}
     ledger = {r["source"]: dict(r) for r in con.execute("SELECT * FROM soc_legacy_migration")}
     links, revisions = defaultdict(set), schedules._revisions(con)
-    for service, document in con.execute("""SELECT id,draft FROM soc_service WHERE draft IS NOT NULL
-                                           UNION ALL SELECT service,terms FROM soc_revision"""):
-        for leg in json.loads(document)["legs"]:
+    saved = {}
+    draft_numbers = defaultdict(set)
+    for row in con.execute("SELECT id,version,draft FROM soc_service WHERE draft IS NOT NULL"):
+        terms = json.loads(row["draft"])
+        saved[row["id"]] = (row["version"], terms)
+        for number in set(terms["numbers"].values()):
+            draft_numbers[terms["namespace"], number].add(row["id"])
+        for leg in terms["legs"]:
             if leg["route"]:
-                links[leg["route"]].add(service)
-    occupied = schedules.occupied_pac(con, context)
+                links[leg["route"]].add(row["id"])
+    for service, definitions in revisions.items():
+        for revision in definitions:
+            for leg in revision["terms"]["legs"]:
+                if leg["route"]:
+                    links[leg["route"]].add(service)
+    other_pac = schedules.other_pac_numbers(con, context)
+    occupied = set(routes) | other_pac
     blocks = schedules.policies(con)
+    claims = schedules.operational_number_claims(con)
     by_number = defaultdict(set)
     for namespace, number, service in con.execute("SELECT DISTINCT namespace,number,service FROM soc_revision_number"):
         by_number[namespace, number].add(service)
@@ -96,53 +161,86 @@ def migration(con, context, fleet, now):
         if row["route"]:
             upcoming_links[row["route"]].add(row["service"])
     for key, route in routes.items():
-        row = dict(route=key, services=sorted(links[key]), covered=False)
+        row = dict(route=key, services=sorted(links[key]), covered=False,
+                   origin=route.get("origin", {}).get("icao", ""), destination=route.get("destination", {}).get("icao", ""),
+                   aircraft=route.get("aircraft", []))
         records.append(row)
         if not dated.ordinary_route(route):
             row.update(status="out_of_scope", detail="Retained under its existing operating category.")
             continue
         fingerprint = schedules.signature(route)
-        if prior := ledger.get(key):
-            unchanged = prior["fingerprint"] == fingerprint
-            row.update(status="migrated" if unchanged else "modified",
-                       service=prior["service"], covered=unchanged and (
-                           active_basics.get(prior["service"]) == key or prior["service"] in upcoming_links[key]))
-            continue
-        if links[key]:
-            active_basic = {service for service in links[key] if active_basics.get(service) == key}
-            active_advanced = links[key] & upcoming_links[key]
+        prior = ledger.get(key)
+        active_basic = {service for service in links[key] if active_basics.get(service) == key}
+        active_advanced = links[key] & upcoming_links[key]
+        if prior:
+            service = prior["service"]
+            row.update(service=service, provenance=prior["fingerprint"])
+            if prior["fingerprint"] != fingerprint:
+                row.update(status="modified", detail="Source data changed since migration. Review and confirm the active mapping.")
+                continue
+            if service in active_basic or service in active_advanced:
+                model = "basic" if service in active_basic else "advanced"
+                active_revision = schedules._active(revisions[service], day)
+                row.update(status="linked_" + model, covered=True,
+                           grandfathered=bool(active_revision and active_revision["release"].get("legacy_number")))
+                continue
+            detail = "The mapped service is inactive, retired or discarded. Review the mapping before cutover."
+            if service not in saved or service in revisions or not prior["number_source"]:
+                row.update(status="review", detail=detail)
+                continue
+            version, terms = saved[service]
+            permitted = schedules.legacy_number_authority(con, terms, service, context, latest={})
+            if not permitted:
+                row.update(status="draft", detail="The revised draft requires the ordinary SOC publication review.")
+                continue
+        elif links[key]:
             row.update(status="ambiguous" if len(links[key]) > 1 else
-                              "linked_advanced" if active_advanced else
-                              "linked_basic" if active_basic else "linked_draft_or_historical",
-                       covered=len(links[key]) == 1 and bool(active_basic or active_advanced))
+                              "linked_advanced" if active_advanced else "linked_basic" if active_basic else
+                              "draft" if links[key] & saved.keys() else "review",
+                       covered=len(links[key]) == 1 and bool(active_basic or active_advanced),
+                       detail="Multiple linked services. Confirm the intended published mapping." if len(links[key]) > 1
+                       else "" if active_basic or active_advanced else "An existing link needs publication or mapping review.")
             continue
-        match = re.fullmatch(r"([A-Z]+)([1-9][0-9]*)", key)
+        else:
+            service = key
+            try:
+                terms = source_terms(key, route, context, fleet, corrected_types=corrections.get(key))
+            except (KeyError, TypeError, ValueError) as exc:
+                row.update(status="invalid", detail=str(exc), issue_kind="missing_reference")
+                continue
         try:
-            if not match:
-                raise ValueError("The source identifier needs a valid flight-number mapping.")
-            prefix, number = match[1], int(match[2])
-            terms = cal.definition(dict(
-                scheduling_model="basic", name=route["title"][:90], namespace=prefix,
-                category="Scheduled", numbers={"basic": number}, legs=[dict(
-                    origin=route["origin"]["icao"], destination=route["destination"]["icao"],
-                    route=key, types=route["aircraft"], block=route["target_block_min"])]),
-                context["airports"], routes, fleet, context["divisions"])
-            cal.suitable_types(terms, context["airports"], fleet, context["distance"], context["routes"])
-        except (KeyError, TypeError, ValueError) as exc:
-            row.update(status="invalid", detail=str(exc))
+            eligible, warnings = cal.suitable_types(terms, context["airports"], fleet, context["distance"], routes)
+        except ValueError as exc:
+            diagnostic = eligibility_diagnostic(dict(route, aircraft=terms["legs"][0]["types"]), context, fleet)
+            diagnostic["detail"] = diagnostic["detail"] or str(exc)
+            row.update(status="invalid", **diagnostic)
             continue
-        problem = schedules.number_problem(terms, number, blocks, occupied)
-        candidates = {service: revisions[service] for service in by_number[prefix, number]}
-        collisions = schedules.open_number_conflicts([(key, terms, day)], candidates)
-        if problem or collisions:
-            row.update(status="conflict", detail=problem or collisions[0]["message"])
+        prefix, number = terms["namespace"], terms["numbers"]["basic"]
+        if not prior and (matching_drafts := draft_numbers[prefix, number]):
+            row.update(status="ambiguous", services=sorted(matching_drafts),
+                       detail="A draft already uses this number. Review the draft and explicitly resolve the link.")
             continue
-        row["status"] = "new"
-        drafts[key] = (terms, fingerprint)
+        policy_notice = schedules.number_problem(terms, number, blocks, occupied)
+        problem = schedules.number_problem(terms, number, blocks, occupied, legacy=True, other_pac=other_pac)
+        candidates = {s: revisions[s] for s in by_number[prefix, number]}
+        collisions = schedules.open_number_conflicts([(service, terms, day)], candidates)
+        hold = schedules.active_number_conflict(con, dict(service=service, terms=terms), claims)
+        if problem or collisions or hold:
+            row.update(status="conflict", detail=problem or hold or collisions[0]["message"])
+            continue
+        row.update(grandfathered=bool(policy_notice), eligible=eligible[0], warnings=warnings)
+        if prior:
+            row.update(status="draft", version=version, publishable=True,
+                       detail="Ready for publication." + (f" Existing number {policy_notice}" if policy_notice else ""))
+        else:
+            row.update(status="grandfathered" if policy_notice else "new",
+                       detail=f"Existing number {policy_notice} Migration can retain it." if policy_notice else "")
+            drafts[key] = (terms, fingerprint)
     counts = defaultdict(int)
     for row in records:
         counts[row["status"]] += 1
     return dict(total=len(records), counts=dict(counts), rows=records,
+                prepared=len(drafts), publishable=sum(bool(r.get("publishable")) for r in records),
                 uncovered=sum(not r["covered"] and r["status"] != "out_of_scope" for r in records)), drafts
 
 
@@ -150,8 +248,8 @@ def prepare(con, drafts, actor, now):
     result = []
     for key, (terms, fingerprint) in drafts.items():
         saved = schedules.save_draft(con, actor, now, terms)
-        con.execute("INSERT INTO soc_legacy_migration VALUES(?,?,?,?,?)",
-                    (key, fingerprint, saved["id"], actor, now))
+        con.execute("""INSERT INTO soc_legacy_migration(source,fingerprint,service,actor,at,number_source)
+                       VALUES(?,?,?,?,?,1)""", (key, fingerprint, saved["id"], actor, now))
         result.append(saved)
     schedules.audit(con, None, actor, now, "legacy_basic_migration", dict(count=len(result)))
     return result
@@ -172,9 +270,10 @@ def confirm_mapping(con, context, now, actor, key, service, reason):
     fingerprint = schedules.signature(route)
     if prior and (prior["service"], prior["fingerprint"]) == (service, fingerprint):
         return
-    con.execute("""INSERT INTO soc_legacy_migration VALUES(?,?,?,?,?)
-        ON CONFLICT(source) DO UPDATE SET fingerprint=excluded.fingerprint, service=excluded.service,
-        actor=excluded.actor, at=excluded.at""", (key, fingerprint, service, actor, now))
+    con.execute("""INSERT INTO soc_legacy_migration(source,fingerprint,service,actor,at,number_source)
+        VALUES(?,?,?,?,?,0) ON CONFLICT(source) DO UPDATE SET fingerprint=excluded.fingerprint, service=excluded.service,
+        actor=excluded.actor, at=excluded.at, number_source=CASE WHEN soc_legacy_migration.service=excluded.service
+        THEN soc_legacy_migration.number_source ELSE 0 END""", (key, fingerprint, service, actor, now))
     schedules.audit(con, service, actor, now, "legacy_mapping_confirmed",
                     dict(source=key, fingerprint=fingerprint, previous=dict(prior) if prior else None, reason=reason))
 

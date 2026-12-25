@@ -214,6 +214,12 @@ def is_staff():
     return bool(p and p.get("staff"))
 
 
+def scheduling_administrator(con, pilot):
+    """Scheduling policy is shared by active Site Administrators and the CEO."""
+    import staff_roles
+    return bool(active_pilot(pilot) and (pilot["staff"] or staff_roles.has_ceo(con, pilot["id"])))
+
+
 def may_staff_path(con, pilot, path, method):
     import company
     import observer_access
@@ -225,6 +231,8 @@ def may_staff_path(con, pilot, path, method):
     website_session = session.get("pid") == pid
     return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
             or (website_session and otto_operation(rule, method) and staff_roles.has_ceo(con, pid))
+            or (website_session and (rule in ("/api/staff/scheduled-mode", "/api/staff/schedules")
+                or rule.startswith("/api/staff/schedules/")) and scheduling_administrator(con, pilot))
             or (website_session and company.is_observer(con, pid)
                 and observer_access.observer_read_allowed(rule, method)))
 
@@ -266,7 +274,10 @@ def gatekeeper():
                 try:
                     with closing(C["db"]()) as con, con:
                         if may_staff_path(con, p, path, method):
-                            g.observer_access = company.is_observer(con, p["id"])
+                            rule = request.url_rule.rule if request.url_rule else path
+                            scheduling = rule in ("/api/staff/scheduled-mode", "/api/staff/schedules") or rule.startswith("/api/staff/schedules/")
+                            g.observer_access = company.is_observer(con, p["id"]) and not (
+                                scheduling and scheduling_administrator(con, p))
                             return None
                 except Exception:
                     pass

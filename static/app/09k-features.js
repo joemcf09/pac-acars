@@ -15,9 +15,21 @@ async function staffFeatureManagement() {
       }
     });
   };
+  const scheduleWorkflow = `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
+    <div id="staffFeatureSchedule"></div></details>`;
+  const wireScheduleWorkflow = () => {
+    const workflow = root.querySelector(".staff-feature-workflow");
+    workflow.addEventListener("toggle", () => {
+      if (workflow.open && !workflow.dataset.loaded) {
+        workflow.dataset.loaded = "true";
+        renderScheduledMode(workflow.querySelector("#staffFeatureSchedule"));
+      }
+    });
+  };
   if (!S.me?.staff && S.me?.staff_ceo) {
-    root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${ottoWorkflow}`;
+    root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${scheduleWorkflow}${ottoWorkflow}`;
     wireOttoWorkflow();
+    wireScheduleWorkflow();
     return;
   }
 
@@ -54,9 +66,7 @@ async function staffFeatureManagement() {
                   aria-label="${f.effective === true ? "Disable" : "Enable"} ${esc(f.label)}">${f.effective === true ? "Disable" : "Enable"}</button>` : ""}`}
             ${f.page && (f.mode === "direct" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
-        ${group === "Flight Operations" ? `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
-          <div id="staffFeatureSchedule"></div></details>
-          ${ottoWorkflow}` : ""}
+        ${group === "Flight Operations" ? scheduleWorkflow + ottoWorkflow : ""}
         ${group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
         ${group === "Finance" ? `<p><a href="#staff/fuel">Fuel pricing and inventory settlement</a></p>` : ""}
       </section>`).join("")}
@@ -72,13 +82,7 @@ async function staffFeatureManagement() {
       </details>
       <dialog class="staff-feature-dialog" aria-labelledby="staffFeatureDialogTitle"></dialog>
     </div>`;
-    const workflow = root.querySelector(".staff-feature-workflow");
-    workflow.addEventListener("toggle", () => {
-      if (workflow.open && !workflow.dataset.loaded) {
-        workflow.dataset.loaded = "true";
-        renderScheduledMode(workflow.querySelector("#staffFeatureSchedule"));
-      }
-    });
+    wireScheduleWorkflow();
     wireOttoWorkflow();
     root.querySelectorAll("[data-feature-change]").forEach(button => {
       button.onclick = () => confirmChange(data.features.find(f => f.id === button.dataset.featureChange));

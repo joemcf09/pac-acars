@@ -75,10 +75,10 @@ def register(app, db, context):
             raise cal.Denied("Schedule creation or editing permission is required.")
 
     def permissions(con):
-        current = con.execute("SELECT staff,status,password_hash FROM pilots WHERE id=?", (auth.current_id(),)).fetchone()
-        if current is None or not auth.active_pilot(dict(current)):
+        pilot = auth.session_pilot(con)
+        if pilot is None:
             raise cal.Denied("An active Staff account is required.")
-        return bool(current["staff"]), set(company.grants_of(con, auth.current_id()))
+        return auth.scheduling_administrator(con, pilot), set(company.grants_of(con, pilot["id"]))
 
     def require(con, *grants):
         full, current = permissions(con)
@@ -115,7 +115,8 @@ def register(app, db, context):
             require(con, matched)
         try:
             unseal(request.headers.get("X-Schedule-CSRF"), "csrf", age=3600)
-            if not scope()[1] or request.headers.get("Sec-Fetch-Site") == "cross-site":
+            if (not scope()[1] or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+                    or not auth.same_origin(app, session_token=True)):
                 raise cal.Conflict("Reload the scheduling workspace.")
         except cal.Conflict:
             raise cal.Denied("Reload the scheduling workspace or sign in again.") from None
@@ -171,6 +172,8 @@ def register(app, db, context):
         active = fleet()
         with closing(connect()) as con:
             require(con)
+            if auth.same_origin_browser_request(app):
+                auth.ensure_website_csrf_scope()
             return jsonify(**store.model_policy(con), csrf=seal("csrf", None) if scope()[1] else None,
                            zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False), epoch=store.generation(con)[0],
                            aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
@@ -312,11 +315,13 @@ def register(app, db, context):
         reason = cal.text(body.get("reason", ""), 300, "Publication reason", required=action in ("retire", "restore"))
         with closing(connect()) as con, con:
             plan = store.publication(con, selected, action, effective, clock(), fleet(), context)
+        if plan["renumbered"] and not reason:
+            plan["errors"].append(dict(message="Enter the reason for changing the published flight number."))
         return plan, reason
 
     def public_plan(plan):
         return {key: plan[key] for key in (
-            "effective", "covered", "counts", "sample", "total", "projected", "errors", "warnings", "earliest", "conversions", "retained", "basic_services")}
+            "effective", "covered", "counts", "sample", "total", "projected", "errors", "warnings", "earliest", "conversions", "retained", "basic_services", "renumbered")}
 
     @bp.post("/validate")
     def validate_schedule():
@@ -520,23 +525,48 @@ def register(app, db, context):
                 store.receipt(con, actor, command, result)
             return jsonify(result), 201
 
+    def legacy_publication(con, body, report, aircraft, actor, now, command):
+        action = body["action"]
+        reason = cal.text(body.get("reason", ""), 300, "Publication reason", required=True)
+        chosen = [dict(id=row["service"], version=row["version"]) for row in report["rows"] if row.get("publishable")]
+        if not chosen:
+            raise ValueError("There are no validated migration drafts to publish.")
+        con.commit()
+        plan = store.publication(con, chosen, "publish", store.today(now).isoformat(), now, aircraft, context,
+                                 legacy_batch=True)
+        claim = [plan["fingerprint"], reason]
+        if action == "validate_publication":
+            return jsonify(count=len(chosen), effective=plan["effective"], errors=plan["errors"],
+                           warnings=plan["warnings"], token=None if plan["errors"] else seal("legacy-publish", claim))
+        if body.get("confirmed") is not True or unseal(body.get("token"), "legacy-publish") != claim or plan["errors"]:
+            raise cal.Conflict("Review and explicitly confirm the current bulk publication preview.")
+        store.stage_publication(plan, reason)
+        con.execute("BEGIN IMMEDIATE")
+        require(con, IMPORT, CREATE, PUBLISH)
+        if previous := store.replay(con, actor, command):
+            return jsonify(previous)
+        return jsonify(store.commit_publication(con, plan, actor, clock(), reason, command, context))
+
     @bp.post("/legacy-migration")
     def legacy_migration():
         body = g.schedule_body
         action = body.get("action")
-        if action not in ("preview", "apply", "confirm_mapping"):
-            raise ValueError("Choose preview, prepare drafts or confirm a mapping.")
+        if action not in ("preview", "apply", "repair", "confirm_mapping", "validate_publication", "publish_all"):
+            raise ValueError("Choose a supported legacy migration action.")
         actor, now = auth.current_id(), clock()
         aircraft = fleet()
         with closing(connect()) as con, con:
-            con.execute("BEGIN" if action == "preview" else "BEGIN IMMEDIATE")
+            read_first = action in ("preview", "validate_publication", "publish_all")
+            con.execute("BEGIN" if read_first else "BEGIN IMMEDIATE")
             require(con, IMPORT, CREATE)
-            if action == "confirm_mapping":
+            if action in ("confirm_mapping", "validate_publication", "publish_all"):
                 require(con, PUBLISH)
             command = store.signature(["legacy_basic", body])
-            if action != "preview" and (previous := store.replay(con, actor, command)):
+            if action not in ("preview", "validate_publication") and (previous := store.replay(con, actor, command)):
                 return jsonify(previous)
             report, drafts = schedule_basic.migration(con, context, aircraft, now)
+            if action in ("validate_publication", "publish_all"):
+                return legacy_publication(con, body, report, aircraft, actor, now, command)
             fingerprint = store.signature([report, drafts, store.generation(con), store.draft_generation(con)])
             if action == "preview":
                 return jsonify(**report, token=seal("legacy-basic", fingerprint))
@@ -548,6 +578,20 @@ def register(app, db, context):
                 reason = cal.text(body.get("reason"), 300, "Mapping decision", required=True)
                 schedule_basic.confirm_mapping(con, context, now, actor, key, service, reason)
                 return jsonify(store.receipt(con, actor, command, dict(route=key, service=service)))
+            if action == "repair":
+                key = cal.text(body.get("route"), 24, "Legacy route", required=True)
+                row = next((r for r in report["rows"] if r["route"] == key and r["status"] == "invalid"), None)
+                if not row or row.get("service"):
+                    raise ValueError("Choose an invalid source record without a migration draft.")
+                types = cal.entries(body.get("aircraft"), 1, 25, "Aircraft types")
+                reason = cal.text(body.get("reason"), 300, "Aircraft correction reason", required=True)
+                corrected, ready = schedule_basic.migration(con, context, aircraft, now, corrections={key: types})
+                if key not in ready:
+                    issue = next(r for r in corrected["rows"] if r["route"] == key)
+                    raise ValueError(issue.get("detail") or "The selected aircraft do not resolve the source issue.")
+                drafts = {key: ready[key]}
+                store.audit(con, None, actor, now, "legacy_aircraft_correction",
+                            dict(source=key, previous=row["aircraft"], aircraft=types, reason=reason))
             prepared = schedule_basic.prepare(con, drafts, actor, now)
             return jsonify(store.receipt(con, actor, command, dict(drafts=prepared, count=len(prepared))))
 

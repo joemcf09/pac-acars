@@ -3,7 +3,7 @@ async function staffSchedules(host = $("#staffBody")) {
   const root = "/api/staff/schedules";
   const owningView = currentView(host.closest("#view-operations") ? "operations" : "staff");
   const active = () => host.isConnected && owningView();
-  const grants = key => hasRoleGrant("schedules." + key);
+  const grants = key => !!S.me?.staff_ceo || hasRoleGrant("schedules." + key);
   const can = action => grants("flights." + action);
   const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const date = aviation.day(Date.now()/1000);
@@ -500,8 +500,10 @@ async function staffSchedules(host = $("#staffBody")) {
           ${latest ? btn("show-in-timetable", "View in timetable") : ""}
         </div>
         <div data-soc-validation></div>
-        ${item.revisions.length ? `<h3>Revision history</h3>${table(["Revision", "Effective", "Status", "Published UTC", "Reason"], item.revisions.map(r =>
-          [r.rev, esc(aviation.date(r.effective)), esc(r.state), esc(utc(r.at)), esc(r.reason || "")]))}` : ""}
+        ${item.operations?.length ? `<h3>Completed service operations</h3>${table(["Source","Reported flight number","Flights"],item.operations.map(r =>
+          [r.source === "otto" ? "Otto" : "Pilot",esc(r.flight_number),r.flights]))}` : ""}
+        ${item.revisions.length ? `<h3>Revision history</h3>${table(["Revision", "Effective UTC", "Flight numbers", "Status", "Published UTC", "Staff", "Reason"], item.revisions.map(r =>
+          [r.rev, esc(aviation.date(r.effective)), esc(flightDays(r.terms)), esc(r.state), esc(utc(r.at)), esc(r.actor || ""), esc(r.reason || "")]))}` : ""}
         ${item.cancellations?.length ? `<h3>Cancelled departures</h3>${table(["Flight","Sector","Scheduled departure","Cancelled","Reason"],
           item.cancellations.map(r => [esc(r.flight),esc(route(r)),esc(utc(r.dep)),esc(utc(r.cancelled_at)),esc(cancellationReason(r.reason))]))}` : ""}
         ${item.history.length ? `<h3>Audit</h3>${table(["Action", "Staff", "Time", "Dated changes"], item.history.map(r =>
@@ -828,25 +830,53 @@ async function staffSchedules(host = $("#staffBody")) {
   async function legacyMigration() {
     const dlg = dialog("Legacy route migration");
     const body = dlg.querySelector(".soc-dialog-body");
-    const render = async () => {
+    const labels = {new:"Ready to migrate to Basic", grandfathered:"Ready with grandfathered number",
+      linked_advanced:"Covered by Advanced", linked_basic:"Covered by Basic", draft:"Draft awaiting publication",
+      modified:"Source changed", ambiguous:"Ambiguous existing mapping", conflict:"Genuine number conflict",
+      invalid:"Invalid reference or aircraft restriction", review:"Other review required", out_of_scope:"Other operating category"};
+    const pageSize = 50;
+    let status = "", search = "", page = 1;
+    async function render() {
       const report = await write("/legacy-migration", {action:"preview"});
       if (!dlg.isConnected) return;
-      const labels = {new:"Ready to prepare", migrated:"Previously migrated", modified:"Source changed",
-        linked_advanced:"Linked Advanced", linked_basic:"Linked Basic", linked_draft_or_historical:"Draft or historical link",
-        ambiguous:"Ambiguous", conflict:"Number conflict", invalid:"Invalid reference", out_of_scope:"Other operating category"};
-      body.innerHTML = `<p>${report.total} source records · ${report.uncovered} routes still require active SOC coverage.</p>
+      body.innerHTML = `<p>${report.total} source routes · ${report.uncovered} without published SOC coverage ·
+        ${report.publishable} migration drafts ready for publication</p>
         ${table(["Status","Routes"],Object.entries(report.counts).map(([key,n])=>[esc(labels[key]),n]))}
-        <div class="row">${btn("report","Export migration report")}
-        ${report.counts.new ? btn("prepare","Prepare Basic drafts","primary") : ""}</div>
-        <div data-migration-results role="status"></div>
+        <div class="row">${btn("report","Export migration CSV")}
+        ${report.prepared ? btn("prepare","Prepare Basic drafts","primary") : ""}</div>
+        <p data-migration-results role="status"></p>
+        ${can("publish") && report.publishable ? `<form data-migration-publish class="soc-fields">
+          ${field("Publication reason","reason","text","","required maxlength=300")}
+          <button class="btn ghost">Validate migration drafts</button>
+          </form><div data-migration-validation></div>` : ""}
         ${can("publish") ? `<details><summary>Confirm a published mapping</summary><form data-legacy-confirm class="soc-fields">
           ${field("Legacy route","route","text","","required maxlength=24")}
           ${field("SOC service ID","service","text","","required maxlength=32")}
           ${field("Reason","reason","text","","required maxlength=300")}
           <button class="btn ghost">Confirm mapping</button></form></details>` : ""}
-        <details><summary>Routes requiring review</summary>${table(["Route","Status","Detail"],
-          report.rows.filter(r=>!r.covered && !["new","out_of_scope"].includes(r.status))
-            .map(r=>[esc(r.route),esc(labels[r.status]),esc(r.detail || (r.services || []).join(", "))]))}</details>`;
+        <div class="soc-fields">
+          ${field("Search routes","migration_search","search",search)}
+          ${select("Migration status","migration_status",[["","All statuses"],...Object.entries(labels)],status)}
+        </div><div data-migration-rows></div><div data-migration-repair></div>`;
+      const validation = body.querySelector("[data-migration-validation]");
+      const publish = body.querySelector("[data-migration-publish]");
+      if (publish) {
+        publish.oninput = () => validation.replaceChildren();
+        submit(publish, async ({reason}) => {
+          const result = await write("/legacy-migration",{action:"validate_publication",reason});
+          if (!validation.isConnected || rowData(publish).reason !== reason) return;
+          validation.innerHTML = `<p>${result.count} drafts reviewed for ${esc(result.effective)} UTC.</p>
+            ${messages(result.warnings,"notice")}${messages(result.errors,"error")}
+            ${result.token ? btn("publish-approved",`Publish ${result.count} validated Basic services`,"primary") : ""}`;
+          clickAction(validation,"publish-approved",async () => {
+            const saved = await write("/legacy-migration",{action:"publish_all",token:result.token,reason,confirmed:true});
+            await render();
+            if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent =
+              `${Object.keys(saved.revisions).length} Basic services published.`;
+            await view("schedules");
+          });
+        });
+      }
       const confirmation = body.querySelector("[data-legacy-confirm]");
       if (confirmation) submit(confirmation, async fields => {
         await write("/legacy-migration",{action:"confirm_mapping",token:report.token,...fields});
@@ -854,19 +884,63 @@ async function staffSchedules(host = $("#staffBody")) {
         if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent = "Mapping confirmed.";
       });
       clickAction(body,"report",() => {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(report.rows,null,2)],{type:"application/json"}));
+        const quote = value => {
+          const cell = String(value ?? "");
+          return '"' + (/^[=+@-]/.test(cell) ? "'" : "") + cell.replaceAll('"','""') + '"';
+        };
+        const columns = ["Route","From","To","Assigned aircraft","Publication eligible","Status","Covered","Grandfathered","Detail","Alternatives","Service","Warnings"];
+        const rows = report.rows.map(r=>[r.route,r.origin,r.destination,r.aircraft.join(" "),(r.eligible || []).join(" "),labels[r.status],r.covered,
+          r.grandfathered || false,r.detail,(r.alternatives || []).join(" "),r.service || r.services.join(" "),
+          (r.warnings || []).join(" ")]);
+        const csv = [columns,...rows].map(row=>row.map(quote).join(",")).join("\r\n");
+        const url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
         const link = document.createElement("a");
-        link.href=url; link.download="pac-legacy-migration-report.json"; link.click();
+        link.href=url; link.download="pac-legacy-migration-report.csv"; link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);
       });
       clickAction(body,"prepare",async () => {
         const result = await write("/legacy-migration", {action:"apply",token:report.token});
         await render();
-        if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent =
-          `${result.count} Basic drafts prepared. Review and publish them from the service catalogue.`;
+        if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent = `${result.count} Basic drafts prepared.`;
         await view("schedules");
       });
-    };
+      const rowsHost = body.querySelector("[data-migration-rows]");
+      const repair = body.querySelector("[data-migration-repair]");
+      function drawRows() {
+        repair.replaceChildren();
+        const matching = report.rows.filter(r=>(!status || r.status === status) &&
+          [r.route,r.origin,r.destination,...r.aircraft].some(value=>value.toLowerCase().includes(search.toLowerCase())));
+        const last = Math.max(1,Math.ceil(matching.length/pageSize));
+        page = Math.min(page,last);
+        const rows = matching.slice((page-1)*pageSize,page*pageSize);
+        rowsHost.innerHTML = table(["Route","Airports","Assigned types","Status","Detail","Eligible alternatives"], rows.map((r,i)=>[
+          esc(r.route),esc(`${r.origin} → ${r.destination}`),esc(r.aircraft.join(", ")),esc(labels[r.status]),
+          esc([r.detail || r.service || r.services.join(", "),...(r.warnings || [])].filter(Boolean).join(" ")),
+          esc((r.alternatives || []).join(", ")) + (r.status === "invalid" && !r.service && r.alternatives?.length
+            ? ` <button class="btn ghost small" type="button" data-repair-row="${i}">Review aircraft correction</button>` : "")
+        ])) + `<div class="row"><span>${matching.length} routes · Page ${page} of ${last}</span>
+          ${page > 1 ? btn("prev","Previous") : ""}${page < last ? btn("next","Next") : ""}</div>`;
+        clickAction(rowsHost,"prev",()=>{page--;drawRows();});
+        clickAction(rowsHost,"next",()=>{page++;drawRows();});
+        for (const button of rowsHost.querySelectorAll("[data-repair-row]")) click(button,()=>{
+          const row = rows[Number(button.dataset.repairRow)];
+          repair.innerHTML = `<form class="soc-fields"><h3>Correct ${esc(row.route)} aircraft</h3>
+            ${select("Eligible aircraft","aircraft",row.alternatives.map(code=>[code,code]),row.alternatives[0])}
+            ${field("Correction reason","reason","text","","required maxlength=300")}
+            <button class="btn ghost">Prepare corrected Basic draft</button></form>`;
+          repair.querySelector("select").focus();
+          submit(repair.querySelector("form"),async fields => {
+            await write("/legacy-migration",{action:"repair",route:row.route,aircraft:[fields.aircraft],reason:fields.reason,token:report.token});
+            await render();
+            if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent = `${row.route} draft prepared with its original number.`;
+            await view("schedules");
+          });
+        });
+      }
+      body.querySelector('[name="migration_status"]').onchange = e => {status=e.target.value;page=1;drawRows();};
+      body.querySelector('[name="migration_search"]').oninput = e => {search=e.target.value;page=1;drawRows();};
+      drawRows();
+    }
     await render();
   }
 
@@ -1648,6 +1722,8 @@ async function staffSchedules(host = $("#staffBody")) {
     const changeCount=changes.add+changes.revise+changes.withdraw+changes.reinstate;
     target.innerHTML = `<p role="status">${result.total} projected sectors · ${changes.add} additions · ${changes.revise} revisions ·
       ${changes.withdraw} withdrawals · ${changes.reinstate} reinstatements · ${changes.protected} protected changes.</p>
+      ${Object.keys(result.renumbered || {}).length ? `<p>${Object.keys(result.renumbered).length} services will change flight number.
+        Booked and committed operations keep their original numbers.</p>` : ""}
       ${result.basic_services?.length ? table(["Basic service","Availability","Status"],result.basic_services.map(row=>[
         esc(row.name),esc(dateLabel(row)),esc(row.state)])) : ""}
       ${result.retained?.length ? `<h3>Protected departures retained</h3>${sectorTable(result.retained)}` : ""}
