@@ -6861,12 +6861,14 @@ EXCUSED_DELAYS = acars_core.EXCUSED_DELAYS
 
 @app.get("/api/va/board")
 def ops_board():
-    """Rows for the split-flap departures and arrivals boards: every pilot's flight, not just the viewer's.
-    Departures: flights booked or getting ready to leave (from every pilot's booking and what their PAC ACARS reports),
-    topped up with this month's featured routes. Arrivals: flights in the air or landing now, then the latest PIREPs."""
+    """Public board for booked, active and recently completed pilot and Otto flights."""
     import datetime as _dt
     import hashlib as _hl
+    from otto_state import ACTIVE as OTTO_ACTIVE, SOC_HELD
+
     now = time.time()
+    today = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
+    arrival_limit = 10
     zt = lambda t: _dt.datetime.fromtimestamp(t, _dt.timezone.utc).strftime("%H%M") if t else "----"
     with db() as con:
         names = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM pilots")}
@@ -6905,28 +6907,60 @@ def ops_board():
             if st.get("landing") and st["landing"].get("rate_fpm") is not None:
                 row["remark"] = f"{int(st['landing']['rate_fpm'])}FPM"
         arr.append(row)
-    with db() as con:
-        rows = [dict(r) for r in con.execute(
-            "SELECT flight_number, dep, arr, aircraft, airframe, landing_rate, grade, status, pilot_id, json_extract(detail, '$.oooi.in') AS block_in, filed_at "
-            "FROM pireps WHERE id IN (SELECT id FROM pireps WHERE demo=0 AND review_status!='Rejected' ORDER BY filed_at DESC LIMIT 10) "
-            "ORDER BY filed_at DESC")]
-    for r in rows:
-        stat = {"Delivered": "ARRIVED", "Delivered late": "ARR LATE", "Diverted": "DIVERTED", "Failed": "INCIDENT"}.get(r["status"], "ARRIVED")
-        arr.append({"time": zt(r["block_in"] or r["filed_at"]), "flight": r["flight_number"], "from": r["dep"], "to": r["arr"],
-                    "type": FLEET.get(r["aircraft"], {}).get("icao", ""), "tail": r["airframe"] or "", "pilot": who(r["pilot_id"]), "status": stat,
-                    "remark": f"{int(round(r['landing_rate']))}FPM {r['grade']}" if r["landing_rate"] is not None else r["grade"]})
-    # scheduled departures from this month's featured routes, at times that stay the same all day, to fill the board
-    today = _dt.datetime.now(_dt.timezone.utc)
-    featured = []
-    with db() as con:
+
+    def otto_row(row, at, status):
+        # Use the public Otto fields only. Tail, crew and operational details stay private.
+        return {"time": zt(at), "flight": row["flight_number"], "from": row["dep"], "to": row["arr"],
+                "type": FLEET.get(row["aircraft"], {}).get("icao", ""), "tail": "", "pilot": "",
+                "status": f"OTTO · {status}", "remark": ""}
+
+    recent, featured = [], []
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        active = con.execute(f"""SELECT id, committed_at, flight_number, dep, arr, aircraft, status,
+                                       out_at, in_at, arrived_at FROM otto_flights WHERE {OTTO_ACTIVE}
+                                  AND (status!='Committed' OR out_at>?)""", (now,))
+        for row in sorted(active, key=lambda row: (row["committed_at"], row["id"])):
+            if row["status"] == "Committed":
+                dep.append(otto_row(row, row["out_at"], "SCHEDULED") | {"_sort": row["out_at"] - now})
+            elif row["status"] == "Settling":
+                arr.append(otto_row(row, row["arrived_at"], "ARRIVAL PENDING"))
+            else:
+                arr.append(otto_row(row, row["in_at"], "ENROUTE"))
+
+        # Both sources compete for the same limited space after active flights.
+        for r in con.execute("""
+            SELECT flight_number, dep, arr, aircraft, airframe, landing_rate, grade, status, pilot_id,
+                   json_extract(detail, '$.oooi.in') AS block_in, filed_at
+            FROM pireps WHERE id IN (
+                SELECT id FROM pireps WHERE demo=0 AND review_status!='Rejected' ORDER BY filed_at DESC LIMIT ?
+            ) ORDER BY filed_at DESC
+        """, (arrival_limit,)):
+            stat = {"Delivered": "ARRIVED", "Delivered late": "ARR LATE", "Diverted": "DIVERTED",
+                    "Failed": "INCIDENT"}.get(r["status"], "ARRIVED")
+            recent.append((r["filed_at"], {
+                "time": zt(r["block_in"] or r["filed_at"]), "flight": r["flight_number"], "from": r["dep"],
+                "to": r["arr"], "type": FLEET.get(r["aircraft"], {}).get("icao", ""), "tail": r["airframe"] or "",
+                "pilot": who(r["pilot_id"]), "status": stat,
+                "remark": f"{int(round(r['landing_rate']))}FPM {r['grade']}" if r["landing_rate"] is not None else r["grade"],
+            }))
+        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at
+                                  FROM otto_flights WHERE status='Completed'
+                                  ORDER BY completed_at DESC,id DESC LIMIT ?""", (arrival_limit,)):
+            recent.append((row["completed_at"], otto_row(row, row["arrived_at"] or row["completed_at"], "ARRIVED")))
+
+        # Fill spare departure slots with published or featured services. A dated
+        # sector held by Otto already has its own row, even if flight numbers repeat.
         soc_active = dated.mode(con)["mode"] == "soc"
         if soc_active:
-            for r in con.execute("""SELECT namespace,number,origin,destination,types,dep FROM soc_sector
-                                    WHERE state='planned' AND dep>? ORDER BY dep,id LIMIT 8""", (today.timestamp(),)):
+            for r in con.execute(f"""SELECT namespace,number,origin,destination,types,dep FROM soc_sector s
+                                      WHERE s.state='planned' AND s.dep>?
+                                      AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE source_id=s.id AND {SOC_HELD})
+                                      ORDER BY s.dep,s.id LIMIT 8""", (now,)):
                 types = json.loads(r["types"])
                 featured.append({"time": zt(r["dep"]), "flight": f"{r['namespace']}{r['number']}",
                                  "from": r["origin"], "to": r["destination"], "type": FLEET.get(types[0], {}).get("icao", "") if types else "",
-                                 "tail": "", "pilot": "", "status": "SCHEDULED", "remark": "", "_sort": r["dep"]-today.timestamp()})
+                                 "tail": "", "pilot": "", "status": "SCHEDULED", "remark": "", "_sort": r["dep"] - now})
     for rid in (() if soc_active else va.featured_routes()):
         r = ROUTES.get(rid)
         if not r:
@@ -6941,7 +6975,9 @@ def ops_board():
     dep = (dep + featured)[:max(8, len(dep))]
     for x in dep:
         x.pop("_sort", None)
-    return jsonify({"departures": dep, "arrivals": arr[:max(10, len(arr) - len(rows))], "utc": today.strftime("%H%M")})
+    recent.sort(key=lambda item: item[0] if item[0] is not None else float("-inf"), reverse=True)
+    arr.extend(row for _, row in recent[:max(0, arrival_limit - len(arr))])
+    return jsonify({"departures": dep, "arrivals": arr, "utc": today.strftime("%H%M")})
 
 
 @app.get("/api/logbook")

@@ -176,6 +176,7 @@ const flapQueue = new Set();
 let flapRunning = false;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function fbTone(st) {
+  if (st.startsWith("OTTO · ")) return "otto";
   if (/ARRIVED|AT GATE|LANDED/.test(st)) return "green";
   if (/EN ROUTE|CLIMB|DESCEND|APPROACH|DEPART|TAXI|PUSH|BOARD/.test(st)) return "amber";
   if (/INCIDENT|DIVERT|GO AROUND|LATE/.test(st)) return "red";
@@ -358,7 +359,7 @@ async function renderHome(h, st, current) {
     <div class="board-scroll" tabindex="0" role="region" aria-label="Departures flight table"><table class="fb-table" id="fbDep"></table></div>
     <div class="fb-sep"></div>
     <div class="fb-head"><div class="fb-title"><i style="transform:rotate(90deg)">✈</i>ARRIVALS &amp; ACTIVE FLIGHTS</div></div>
-    <div class="board-scroll" tabindex="0" role="region" aria-label="Arrivals flight table"><table class="fb-table" id="fbArr"></table></div><div class="board-foot"><span>Every PAC pilot's booked and active flights, then the latest arrivals. OPEN rows are featured routes anyone can fly.</span><span id="boardFreshness" role="status">Waiting for flight data…</span></div>
+    <div class="board-scroll" tabindex="0" role="region" aria-label="Arrivals flight table"><table class="fb-table" id="fbArr"></table></div><div class="board-foot"><span>Pilot and Otto flights, followed by recent arrivals. OPEN rows are featured routes anyone can fly.</span><span id="boardFreshness" role="status">Waiting for flight data…</span></div>
   </div>
 
   <div id="homeCampaigns"></div>
