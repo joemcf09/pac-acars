@@ -69,15 +69,15 @@ function applyAuth() {
   const me = S.me, staff = !!me?.staff, observer = !!me?.staff_observer;
   document.body.classList.toggle("guest", !me);
   const caps = me?.staff_caps || [];
-  const finance = financeSections().length > 0;
+  const staffWorkspace = staff || observer || financeSections().length > 0 || hasOttoStaff();
   document.querySelectorAll("nav button[data-view]").forEach(b => {
     const v = b.dataset.view, cap = b.dataset.cap;
     // cap-gated items (a scoped role section) show for full admins or a holder of that capability
     const capHidden = cap ? !(staff || caps.includes(cap)) : false;
-    b.classList.toggle("auth-hidden", (!me && !PUBLIC_VIEWS.includes(v)) || (v === "staff" && !(staff || observer || finance)) || capHidden);
+    b.classList.toggle("auth-hidden", (!me && !PUBLIC_VIEWS.includes(v)) || (v === "staff" && !staffWorkspace) || capHidden);
   });
   const staffLink = $('nav button[data-view="staff"]');
-  staffLink.textContent = staff || observer || finance ? "Staff" : "ACMI Contracts";
+  staffLink.textContent = staffWorkspace ? "Staff" : "ACMI Contracts";
   compactMgmt();
   if (me && !staff && !observer && hasRoleGrant("company.acmi.view")) {
     checkStaffAcmiAvailability().then(available => {

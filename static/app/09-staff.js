@@ -225,7 +225,8 @@ function staffObserverCanEdit(tab) {
 function staffObserverControls() {
   if (!S.me?.staff_observer || S.me?.staff) return;
   const root = $("#staffBody");
-  if (!root || ["schedules", "acmi", "finance"].includes(S.staffTab)) return;
+  if (!root || ["schedules", "acmi", "finance", "otto"].includes(S.staffTab)
+      || (S.staffTab === "features" && S.me.staff_ceo)) return;
   // Naming rights are sold through the Shop, even when a Fleet Manager may
   // edit the rest of an airframe record.
   root.querySelectorAll("[data-af-unname]").forEach(el => {

@@ -4,6 +4,23 @@ async function staffFeatureManagement() {
   const endpoint = "/api/staff/features";
   root.innerHTML = '<p class="muted" role="status">Loading Feature Management…</p>';
   const active = () => root.isConnected && !$("#view-staff").hidden && S.staffTab === "features";
+  const ottoWorkflow = `<details class="staff-otto-feature"><summary>Otto cargo flights</summary>
+    <div id="staffFeatureOtto"></div></details>`;
+  const wireOttoWorkflow = () => {
+    const otto = root.querySelector("#staffFeatureOtto");
+    otto.parentElement.addEventListener("toggle", () => {
+      if (otto.parentElement.open && !otto.dataset.loaded) {
+        otto.dataset.loaded = "true";
+        renderOttoPolicy(otto);
+      }
+    });
+  };
+  if (!S.me?.staff && S.me?.staff_ceo) {
+    root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${ottoWorkflow}`;
+    wireOttoWorkflow();
+    return;
+  }
+
   let data;
   try { data = await api(endpoint); }
   catch (error) {
@@ -39,8 +56,7 @@ async function staffFeatureManagement() {
           </div></article>`).join("")}
         ${group === "Flight Operations" ? `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
           <div id="staffFeatureSchedule"></div></details>
-          <details class="staff-otto-feature"><summary>Otto cargo flights</summary>
-            <div id="staffFeatureOtto"></div></details>` : ""}
+          ${ottoWorkflow}` : ""}
         ${group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
         ${group === "Finance" ? `<p><a href="#staff/fuel">Fuel pricing and inventory settlement</a></p>` : ""}
       </section>`).join("")}
@@ -63,13 +79,7 @@ async function staffFeatureManagement() {
         renderScheduledMode(workflow.querySelector("#staffFeatureSchedule"));
       }
     });
-    const otto = root.querySelector("#staffFeatureOtto");
-    otto.parentElement.addEventListener("toggle", () => {
-      if (otto.parentElement.open && !otto.dataset.loaded) {
-        otto.dataset.loaded = "true";
-        renderOttoPolicy(otto);
-      }
-    });
+    wireOttoWorkflow();
     root.querySelectorAll("[data-feature-change]").forEach(button => {
       button.onclick = () => confirmChange(data.features.find(f => f.id === button.dataset.featureChange));
     });

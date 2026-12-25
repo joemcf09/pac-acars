@@ -4,6 +4,34 @@ import json
 from uuid import uuid4
 
 
+def otto_accounts(app, password):
+    import auth
+    import company
+
+    accounts = {name: f"PAC{index:04d}" for index, name in enumerate(
+        ("site_observer", "site", "ceo", "dispatcher", "observer_dispatcher",
+         "expeditor", "observer", "pilot"), start=201)}
+    with app.db() as con:
+        for role, grant in (("otto_dispatch_test", "operations.otto.dispatch"),
+                            ("otto_expedite_test", "operations.otto.expedite")):
+            con.execute("""INSERT INTO staff_role_definitions VALUES
+                (?,?,'','','',0,0,0,'active',1,0,0,0)""", (role, role))
+            con.executemany("INSERT INTO staff_role_permissions VALUES (?,?)",
+                            [(role, "operations.otto.view"), (role, grant)])
+        for name, pid in accounts.items():
+            con.execute("INSERT INTO pilots(id,name,status,staff) VALUES (?,?,'Active',?)",
+                        (pid, pid, int(name in {"site", "site_observer"})))
+        company.assign(con, accounts["ceo"], "ceo")
+        for name in ("site_observer", "observer", "observer_dispatcher"):
+            company.assign(con, accounts[name], "staff_observer")
+        for name in ("dispatcher", "observer_dispatcher"):
+            company.assign(con, accounts[name], "otto_dispatch_test")
+        company.assign(con, accounts["expeditor"], "otto_expedite_test")
+    for pid in accounts.values():
+        auth._set_password(pid, password)
+    return accounts
+
+
 def stock(app, count, *, now, origin="VHHH", destination="PANC", aircraft="B77F", weight_lbs=4000):
     with app.db() as con:
         result = []

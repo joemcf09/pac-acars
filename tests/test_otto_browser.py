@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -14,9 +15,10 @@ from uuid import UUID
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from otto_fixtures import dispatch_body, simbrief_document, stock, submit
+from otto_fixtures import dispatch_body, otto_accounts, simbrief_document, stock, submit
 
 ROOT = Path(__file__).resolve().parents[1]
+expect.set_options(timeout=15000)
 PASSWORD = "Synthetic-Otto-Workspace-2026"
 DISPATCH = "/api/staff/otto/dispatch"
 if len(sys.argv) == 1:
@@ -30,21 +32,30 @@ import app as A
 import otto
 
 
-def exercise(browser, origin, *, secure, frame, freight, prior_count):
+def sign_in(page, pilot):
+    page.goto("/up")
+    assert page.evaluate("""async ([pilot_id, password]) => (await fetch('/api/auth/login', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({pilot_id, password})
+    })).ok""", [pilot, PASSWORD])
+
+
+def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
     context = browser.new_context(base_url=origin, ignore_https_errors=secure)
     try:
         context.add_init_script("localStorage.setItem('pac-consent','1')")
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
         page = context.new_page()
-        page.goto("/up")
+        sign_in(page, pilot)
         assert page.evaluate("isSecureContext") is secure
         assert page.evaluate("typeof crypto.randomUUID") == ("function" if secure else "undefined")
         assert page.evaluate("typeof crypto.getRandomValues") == "function"
-        assert page.evaluate("""async password => (await fetch('/api/auth/login', {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({pilot_id: 'PAC0001', password})
-        })).ok""", PASSWORD)
-        page.goto("/#staff/features" if prior_count == 0 else "/#staff/otto")
+        page.goto("/#staff/features")
+        if secure:
+            expect(page.get_by_role("heading", name="Feature Management")).to_be_visible()
+            expect(page.get_by_text("Scheduled flight booking and policy")).to_have_count(0)
+        else:
+            expect(page.get_by_text("Scheduled flight booking and policy")).to_be_visible()
         if prior_count == 0:
             page.get_by_text("Otto cargo flights", exact=True).click()
             page.get_by_label("Enable Otto dispatch").check()
@@ -54,7 +65,10 @@ def exercise(browser, origin, *, secure, frame, freight, prior_count):
             page.get_by_label("Confirm these policy changes").check()
             page.get_by_role("button", name="Save Otto policy").click()
             expect(page.get_by_text("Otto policy saved.")).to_be_visible()
-            page.goto("/#staff/otto")
+        else:
+            page.get_by_text("Otto cargo flights", exact=True).click()
+            expect(page.get_by_role("button", name="Save Otto policy")).to_be_enabled()
+        page.goto("/#staff/otto")
         expect(page.get_by_role("button", name="Active Operations")).to_have_attribute("aria-pressed", "true")
         page.get_by_role("button", name="Dispatch Flight").click()
         if secure:
@@ -138,6 +152,42 @@ def exercise(browser, origin, *, secure, frame, freight, prior_count):
         context.close()
 
 
+def verify_role_visibility(browser, origin, accounts, frame):
+    for name, policy_visible, dispatch_visible, expedite_visible in (
+        ("site", True, True, True),
+        ("dispatcher", False, True, False),
+        ("observer_dispatcher", False, True, False),
+        ("expeditor", False, False, True),
+        ("observer", False, False, False),
+        ("pilot", False, False, False),
+    ):
+        with browser.new_context(base_url=origin) as context:
+            context.add_init_script("localStorage.setItem('pac-consent','1')")
+            context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+            page = context.new_page()
+            sign_in(page, accounts[name])
+            page.goto("/#staff/otto")
+            nav = page.locator('nav button[data-view="staff"]')
+            if name == "pilot":
+                expect(page.locator("#view-home")).to_be_visible()
+                expect(nav).to_have_class(re.compile(r"\bauth-hidden\b"))
+                expect(page.locator(".otto-workspace")).to_have_count(0)
+                continue
+            row = page.get_by_role("row").filter(has_text=frame)
+            expect(row).to_be_visible()
+            expect(nav).not_to_have_class(re.compile(r"\bauth-hidden\b"))
+            expect(page.locator('#staffNav [data-st="features"]')).to_have_count(int(policy_visible))
+            dispatch = page.get_by_role("button", name="Dispatch Flight")
+            if dispatch_visible:
+                expect(dispatch).to_be_enabled()
+                expect(dispatch).to_be_visible()
+            else:
+                expect(dispatch).to_be_hidden()
+            row.get_by_role("button", name="Details").click()
+            expect(page.get_by_role("button", name="Expedite Arrival")).to_have_count(int(expedite_visible))
+            expect(page.get_by_role("button", name="Close", exact=True)).to_be_enabled()
+
+
 def verify_map_and_expedite(page, frame):
     nonce = staff.get("/api/staff/otto").json["confirmation"]
     for reserve in stock(A, 18, now=time.time()):
@@ -148,7 +198,7 @@ def verify_map_and_expedite(page, frame):
                               json=dict(body, action="import", raw=json.dumps(doc)))
         assert accepted.status_code == 200, accepted.get_json()
         submit(staff, nonce, dict(body, planning_method="simbrief", plan_token=accepted.json["plan_token"]))
-    assert otto.advance(A.db, A.app.logger) == (20, 0)
+    assert otto.advance(A.db, A.app.logger) == (19, 0)
     page.set_viewport_size({"width": 1280, "height": 960})
     page.goto("/#live")
     expect(page.locator("#liveCount")).to_have_text("0 human flights · 20 Otto flights")
@@ -216,6 +266,7 @@ def verify_map_and_expedite(page, frame):
 
 staff = A.app.test_client()
 assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
+accounts = otto_accounts(A, PASSWORD)
 freight = stock(A, 4, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F", weight_lbs=10200)
 with closing(A.db()) as con, con:
     for item, deadline in zip(freight, (time.time()-3600, time.time()+3600, time.time()+3600, time.time()+172800)):
@@ -235,13 +286,17 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
         with sync_playwright() as p:
             browser = p.chromium.launch(args=["--host-resolver-rules=MAP pac-staging.test 127.0.0.1",
                                              "--no-proxy-server", "--enable-unsafe-swiftshader"])
-            first = exercise(browser, f"http://pac-staging.test:{http.server_port}",
-                             secure=False, frame="N764PC", freight=freight[:2], prior_count=0)
+            insecure_origin = f"http://pac-staging.test:{http.server_port}"
+            first = exercise(browser, insecure_origin, secure=False, pilot=accounts["site_observer"],
+                             frame="N764PC", freight=freight[:2], prior_count=0)
+            assert otto.advance(A.db, A.app.logger) == (1, 0)
+            verify_role_visibility(browser, insecure_origin, accounts, "N764PC")
             second = exercise(browser, f"https://pac-staging.test:{https.server_port}",
-                              secure=True, frame=freight[2][0], freight=freight[2:], prior_count=1)
+                              secure=True, pilot=accounts["ceo"], frame=freight[2][0],
+                              freight=freight[2:], prior_count=1)
             assert first != second
             browser.close()
     finally:
         for server in (http, https):
             server.shutdown()
-print("Otto review, dispatch and replay on HTTP and HTTPS; map and expedited arrival on HTTPS")
+print("Otto role visibility, HTTP and HTTPS dispatch and replay, map and expedited arrival")

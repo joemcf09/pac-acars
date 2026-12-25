@@ -10,8 +10,9 @@ const STAFF_GROUPS = {
 };
 
 function hasGeneralStaff() { return !!(S.me?.staff || S.me?.staff_observer); }
+function hasOttoStaff() { return !!S.me?.staff_ceo || hasRoleGrant("operations.otto.view"); }
 function hasStaffManagement() {
-  return hasGeneralStaff() || financeSections().length > 0 ||
+  return hasGeneralStaff() || hasOttoStaff() || financeSections().length > 0 ||
     (S.staffAcmiAvailable === true && hasRoleGrant("company.acmi.view")) ||
     ["liveries", "creative", "commercial", "fleet", "operations", "academy", "hoppie_comms"].some(hasCap);
 }
@@ -69,7 +70,7 @@ function staffWorkspaceEntries() {
     general("relief", "operations", "Relief Missions", staffRelief, false, hasGrant("cargo.relief.manage")),
     general("programmes", "operations", "Tours & Rotations", staffProgrammes),
     general("otto", "operations", "Otto Cargo Flights", staffOtto, false,
-      () => hasGeneralStaff() || hasRoleGrant("operations.otto.view")),
+      () => hasGeneralStaff() || hasOttoStaff()),
     general("autoferry", "operations", "Automated Operations", staffAutomatedOperations),
     link("operations", "operations", "Ops Desk", "operations", "operations", true),
     general("cargostock", "cargo", "Cargo Stock", staffCargoStock),
@@ -90,7 +91,7 @@ function staffWorkspaceEntries() {
     general("fuel", "finance", "Fuel Economy", staffFuel),
     general("shopadmin", "finance", "Shop Management", staffShop),
     general("site", "admin", "Site & Rules", staffSite, true),
-    general("features", "admin", "Feature Management", staffFeatureManagement, false, () => !!S.me?.staff),
+    general("features", "admin", "Feature Management", staffFeatureManagement, false, () => !!(S.me?.staff || S.me?.staff_ceo)),
     ...(staffAcmiSettingsAvailable()
       ? [general("acmiSettings", "admin", "ACMI Contract Administration", staffAcmiSettings, false, staffAcmiSettingsAvailable)]
       : []),

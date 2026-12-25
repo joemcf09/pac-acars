@@ -217,10 +217,16 @@ def is_staff():
 def may_staff_path(con, pilot, path, method):
     import company
     import observer_access
+    from staff_capabilities import otto_operation
+    import staff_roles
 
-    return (bool(pilot["staff"]) or company.may_path(con, pilot["id"], request.url_rule.rule if request.url_rule else path, method)
-            or (session.get("pid") == pilot["id"] and company.is_observer(con, pilot["id"])
-                and observer_access.observer_read_allowed(request.url_rule.rule if request.url_rule else "", method)))
+    pid = pilot["id"]
+    rule = request.url_rule.rule if request.url_rule else path
+    website_session = session.get("pid") == pid
+    return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
+            or (website_session and otto_operation(rule, method) and staff_roles.has_ceo(con, pid))
+            or (website_session and company.is_observer(con, pid)
+                and observer_access.observer_read_allowed(rule, method)))
 
 
 def gatekeeper():

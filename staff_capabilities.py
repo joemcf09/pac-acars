@@ -34,6 +34,10 @@ ACMI_NUMBERS = "company.acmi.numbers.manage"
 ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS, ACMI_AIRCRAFT,
                   ACMI_PREPARE, ACMI_APPROVE, ACMI_NUMBERS)
 SCHEDULE_VIEW = "schedules.flights.view"
+OTTO_VIEW = "operations.otto.view"
+OTTO_DISPATCH = "operations.otto.dispatch"
+OTTO_EXPEDITE = "operations.otto.expedite"
+OTTO_POLICY_PATH = "/api/staff/otto-policy"
 
 FINANCE_REPORTS = {
     "overview": "Executive overview", "statements": "Statements and financial position",
@@ -121,16 +125,19 @@ DELETE events/<eid>
 GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
-    capability("operations.otto.view", "Inspect Otto flights", "Operations", "View",
+    capability(OTTO_VIEW, "Inspect Otto flights", "Operations", "View",
                "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>"),
-    capability("operations.otto.dispatch", "Dispatch and recover Otto flights", "Operations", "Manage",
+    capability(OTTO_DISPATCH, "Dispatch and recover Otto flights", "Operations", "Manage",
                "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
 GET otto/schedules
 GET otto/options
 POST otto/dispatch
 POST otto/plan
 POST otto/<flight_id>/recovery
-""", ("operations.otto.view",)),
+""", (OTTO_VIEW,)),
+    capability(OTTO_EXPEDITE, "Expedite Otto arrivals", "Operations", "Manage",
+               "Request early arrival of an eligible enroute flight. Requires Otto inspection.", "otto",
+               "POST otto/<flight_id>/expedite", (OTTO_VIEW,)),
     capability(SCHEDULE_VIEW, "View the Scheduled Operations Center", "Operations", "View",
                "Inspect schedule drafts, released services, rotations and timetable history.", "operations", """
 GET schedules
@@ -282,6 +289,14 @@ DELETE academy/attachments/<int:attachment_id>
 
 OPERATIONS = {operation: key for key, cap in CATALOGUE.items() for operation in cap.operations}
 
+
+def otto_operation(rule, method):
+    """CEO's Otto authority is limited to the operational and policy routes."""
+    method = "GET" if method == "HEAD" else method
+    return (OPERATIONS.get((method, rule)) in (OTTO_VIEW, OTTO_DISPATCH, OTTO_EXPEDITE)
+            or (rule == OTTO_POLICY_PATH and method in ("GET", "POST")))
+
+
 # Migration v1 is explicit. Adding a capability to the catalogue must never seed it into a restored v1 database.
 DEFAULT_GRANTS_V1 = {
     "academy_director": ("academy.manage",),
@@ -303,6 +318,7 @@ RESTRICTED = (
     ("Pilots", "Site Administrator account authority", "Manage", "Requires CEO and Site Administrator on the same active account. Functional roles cannot set it."),
     ("Pilots", "PIREP approval and checkrides", "Approve", "Existing administrative checks apply. There is no scoped grant."),
     ("Operations", "Dispatch and flight intervention", "Execute", "Existing Site Administrator checks apply."),
+    ("Operations", "Otto policy", "Manage", "Requires CEO or Site Administrator."),
     ("Operations", "Staff Observer access", "View", "Protected role with an explicit read allowlist and sensitive data projections."),
     ("Settings", "Full backup export and restore", "Execute", "Requires CEO and Site Administrator on the same active account."),
     ("Settings", "ACARS software releases", "Manage", "Requires a CEO Site Administrator website session to publish, replace or remove a release."),
