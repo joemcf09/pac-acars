@@ -13,6 +13,7 @@ import json
 import time
 
 WINDOW_S = 90 * 86400
+SERVICE_WINDOW_S = 14 * 86400
 BASE = 70
 TIERS = ((85, "Preferred"), (70, "Good"), (50, "Under review"), (0, "At risk"))
 ORDER_WEIGHT = {"Preferred": 2.0, "Good": 1.0, "Under review": 0.7, "At risk": 0.4}
@@ -29,7 +30,8 @@ def compute(con, now=None, *, include_otto=False):
         FROM cargo_movements m JOIN pireps p ON p.id=m.pirep_id
         WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND COALESCE(p.demo,0)=0
           AND COALESCE(p.review_status,'') != 'Rejected'""", (now - WINDOW_S,)).fetchall()
-    if include_otto and con.execute("SELECT 1 FROM sqlite_master WHERE name='otto_flights'").fetchone():
+    has_otto = include_otto and con.execute("SELECT 1 FROM sqlite_master WHERE name='otto_flights'").fetchone()
+    if has_otto:
         rows += con.execute("""SELECT 'OTTO:' || o.id AS flight, m.from_station, m.to_station,
                 m.status, m.details, m.event_time
             FROM cargo_movements m JOIN otto_flights o ON o.id=substr(m.event_key,6,instr(substr(m.event_key,6),':')-1)
@@ -76,6 +78,21 @@ def compute(con, now=None, *, include_otto=False):
     for L in lanes.values():
         L["score"] = int(max(0, min(100, round(BASE + L.pop("points")))))
         L["tier"] = tier(L["score"])
+    if include_otto:
+        service = """SELECT dep,arr,filed_at AS arrived FROM pireps
+            WHERE demo=0 AND review_status='Accepted' AND category='Scheduled'
+              AND status IN ('Delivered','Delivered late') AND filed_at BETWEEN ? AND ?"""
+        start = now - SERVICE_WINDOW_S
+        params = [start, now]
+        if has_otto:
+            service += """ UNION ALL SELECT dep,arr,completed_at FROM otto_flights
+                WHERE status='Completed' AND loading_mode='commercial'
+                  AND completed_at BETWEEN ? AND ?"""
+            params.extend((start, now))
+        for row in con.execute(f"""SELECT dep,arr,COUNT(*) AS flights,MAX(arrived) AS last
+                FROM ({service}) WHERE dep!=arr GROUP BY dep,arr""", params):
+            lane = lanes.setdefault((row["dep"], row["arr"]), {"score": BASE, "flights": 0})
+            lane.update(service_flights=row["flights"], service_last=row["last"])
     return lanes
 
 

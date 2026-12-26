@@ -12,7 +12,7 @@ import shipments
 import warehouses
 
 # Simulation calibration, in pounds per day per unit of DC-02 score.
-LB_PER_SCORE_DAY = 8_000
+LB_PER_SCORE_DAY = 6_000
 CONNECTION_FACTOR = .30
 MAX_CONNECTING_MARKETS = 24
 ROAD_FACTOR = .18
@@ -175,14 +175,19 @@ def local_factor(origin, final):
 
 
 def service_factor(reputation, now):
-    if not reputation or not reputation.get("last"):
+    if not reputation:
         return IDLE_SERVICE
-    age = max(0, (now - reputation["last"]) / 86400)
-    recent = max(IDLE_SERVICE, 1 - max(0, age - 2) / 21)
-    # A single successful trip starts recovery. Repeated good lift restores it.
-    observed = min(1, .4 + reputation["flights"] * .1)
+    last = reputation.get("service_last") or reputation.get("last")
+    if not last:
+        return IDLE_SERVICE
+    age = max(0, (now - last) / 86400)
+    recent = max(IDLE_SERVICE, 1 - max(0, age - 2) / 12)
+    flights = reputation.get("service_flights", reputation["flights"])
+    # Completed empty service establishes a viable departure pattern. Cargo
+    # outcomes separately adjust customer confidence in that pattern.
+    observed = min(1.35, IDLE_SERVICE + flights * .2)
     quality = min(1.2, max(.55, reputation["score"] / 70))
-    return max(IDLE_SERVICE, min(1.2, recent * observed * quality))
+    return max(IDLE_SERVICE, min(1.35, recent * observed * quality))
 
 
 def pressure(station, pounds):

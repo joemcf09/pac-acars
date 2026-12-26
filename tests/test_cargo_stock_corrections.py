@@ -14,6 +14,7 @@ def test_cross_mode_stocking_and_rollover():
     import cargo_network
     import cargo_orders as orders
     import cargo_supply
+    import lanes
 
     owner = app.app.test_client()
     json_ok(owner.post("/api/auth/setup", json={"password": PASSWORD}))
@@ -90,6 +91,15 @@ def test_cross_mode_stocking_and_rollover():
         worker_clock[0] += 1
         again = stock_state()
         assert manual()["created"] == topup() == 0 and stock_state() == again
+
+    with closing(app.db()) as con, con:
+        con.execute("""INSERT INTO pireps(pilot_id,dep,arr,filed_at,category,status,payload_lbs,review_status,demo)
+            VALUES('PAC0001','KCVG','KCLT',?,'Scheduled','Delivered',0,'Accepted',0)""", (base-60,))
+        con.execute("""INSERT INTO pireps(pilot_id,dep,arr,filed_at,category,status,payload_lbs,review_status,demo)
+            VALUES('PAC0001','KCLT','KCVG',?,'Scheduled','Delivered',0,'Pending',0)""", (base-60,))
+        performance = lanes.compute(con, base, include_otto=True)
+        assert performance["KCVG", "KCLT"]["service_flights"] == 1
+        assert ("KCLT", "KCVG") not in performance
 
     when = worker_clock[0] + 1
     overdue = when - 2*86400
