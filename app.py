@@ -51,6 +51,7 @@ import acmi_numbers
 import acmi_operations
 import cargo_demand
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
+import cargo_supply
 import seasons  # noqa: E402  (real air cargo seasons)
 import cargo_care  # noqa: E402  (what sensitive freight felt on the flight)
 import lanes as lane_rep  # noqa: E402  (lane reputation)
@@ -7467,11 +7468,13 @@ def stock_cargo_orders(*, background=False, force=False):
                 if not cargo_orders.due(con, now, unified=True):
                     return {"created": 0, "withdrawn": 0}
                 routes = commercial_connectivity(con, now)
+                published = cargo_supply.published_frequencies(con, now) if dated.mode(con)["mode"] == "soc" else None
                 pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
+                published = None
             return cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                     payload_limit=stock_payload_limit if unified else None)
+                                     payload_limit=stock_payload_limit if unified else None, published=published)
     except Exception as e:      # stocking freight must never break a page
         app.logger.exception("cargo orders: %s", e)
         return None

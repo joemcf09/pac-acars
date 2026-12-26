@@ -2,6 +2,7 @@
 from datetime import date
 from pathlib import Path
 import json
+import sqlite3
 
 
 def test_commercial_markets_and_rate_controls():
@@ -11,6 +12,7 @@ def test_commercial_markets_and_rate_controls():
 
     data = Path(__file__).resolve().parents[1] / "data"
     routes = json.loads((data / "routes.json").read_text())
+    fleet = json.loads((data / "fleet.json").read_text())
     net = cargo_supply.network(routes)
     nov = cargo_markets.DemandModel(cargo_markets.NEUTRAL, date(2026, 11, 12))
     july = cargo_markets.DemandModel(cargo_markets.NEUTRAL, date(2026, 7, 12))
@@ -33,6 +35,13 @@ def test_commercial_markets_and_rate_controls():
     assert cargo_supply.score(july, market("KMIA", "EDDF")).weight > cargo_supply.score(july, feeder).weight
     assert cargo_supply.score(nov, market("SPJC", "KMIA")).seasons == ("berries",)
 
+    assert market("PANC", "KMIA").path == ("KMIA",)
+    recurring = frozenset({("PANC", "KCVG", None), ("KCVG", "KMIA", None)})
+    via_cincinnati = cargo_supply.network(routes, recurring=recurring)
+    recurring_market = market("PANC", "KMIA", graph=via_cincinnati)
+    assert recurring_market.path == ("KCVG", "KMIA")
+    assert cargo_supply.score(nov, recurring_market).weight == cargo_supply.score(nov, market("PANC", "KMIA")).weight
+
     no_sa = cargo_markets.DemandModel({**cargo_markets.NEUTRAL, "SA": 0}, nov.day)
     assert cargo_supply.score(no_sa, market("SPJC", "KMIA")).weight == 0
     assert cargo_supply.score(no_sa, market("KMIA", "EDDF")).weight > 0
@@ -49,11 +58,58 @@ def test_commercial_markets_and_rate_controls():
     assert sum(frequency * choice[2] for frequency, choice in zip(frequencies, budgets)) == 1_000
 
     now = 1800000000
-    _, idle = cargo_supply.tender_rate(nov, outbound, {}, {}, now, 1)
-    mature = {(dep, arr): {"last": now-3600, "flights": 8, "score": 78}
+    _, idle = cargo_supply.tender_rate(nov, outbound, {}, {}, now, 1, fleet, {})
+    mature = {(dep, arr): {"service_last": now-3600, "service_flights": 14, "score": 78}
               for dep, arr in zip(("VHHH", "PANC"), outbound.path)}
-    _, improved = cargo_supply.tender_rate(nov, outbound, mature, {}, now, 1)
-    _, congested = cargo_supply.tender_rate(nov, outbound, mature, {"PANC": (6, .84*warehouses.capacity("PANC"))}, now, 1)
-    assert 0 < congested < idle < improved
+    planned = {(dep, arr, None): 1 for dep, arr in mature}
+    _, planned_rate = cargo_supply.tender_rate(nov, outbound, {}, {}, now, 1, fleet, planned)
+    _, improved = cargo_supply.tender_rate(nov, outbound, mature, {}, now, 1, fleet, planned)
+    _, single_leg = cargo_supply.tender_rate(nov, outbound, {}, {}, now, 1, fleet, {("VHHH", "PANC", None): 1})
+    _, late = cargo_supply.tender_rate(nov, outbound, mature, {}, now+9*86400, 1, fleet, {})
+    _, congested = cargo_supply.tender_rate(nov, outbound, mature, {"PANC": (6, .84*warehouses.capacity("PANC"))},
+                                            now, 1, fleet, planned)
+    assert single_leg == idle and 0 < idle < planned_rate < improved
+    assert idle < late < improved and congested < planned_rate / 10
+    assert cargo_supply.service_frequency(next(iter(mature.values())), 1, now) == 1
+    assert cargo_supply.tender_rate(no_sa, market("SPJC", "KMIA"), {}, {}, now, 1, fleet,
+                                   {("SPJC", "KMIA", None): 3})[1] == 0
     assert cargo_supply.pressure("KCVG", 0) > cargo_supply.pressure("KCVG", .60 * warehouses.capacity("KCVG")) > 0
     assert cargo_supply.pressure("KCVG", .85 * warehouses.capacity("KCVG")) == 0
+
+
+def test_published_frequency_counts_unique_eligible_departures():
+    import cargo_supply
+    import schedules
+
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    schedules.migrate(con)
+    (now,) = con.execute("SELECT unixepoch('2026-11-09')").fetchone()
+
+    def departure(identity, time, *, customer=None, contract=None, superseded=False):
+        day = "2026-11-09"
+        terms = json.dumps(dict(namespace="CAL", numbers={"0": 57000}, customer_ref=customer, contract_id=contract))
+        con.execute("INSERT INTO soc_service VALUES(?,2,NULL,?,'CAL')", (identity, now))
+        con.execute("INSERT INTO soc_revision VALUES(?,1,?,'','published',?,'{}','CAL',?,'Fixture')",
+                    (identity, day, terms, now))
+        con.execute("""INSERT INTO soc_sector VALUES(?,?,?,1,1,'CAL',57000,'KCVG','KCLT',?,?,
+            NULL,NULL,'["B738F"]','planned')""", (identity, identity, day, time, time+3600))
+        if superseded:
+            con.execute("INSERT INTO soc_revision VALUES(?,2,?,'','retired',?,'{}','CAL',?,'Fixture')",
+                        (identity, day, terms, now))
+
+    departure("pooled", now+900)
+    departure("duplicate", now+900)
+    departure("customer", now+1000, customer="charter:dhl")
+    departure("protected", now+1100, contract="ACMI")
+    departure("superseded", now+1200, superseded=True)
+    departure("past", now-3600)
+    departure("outside-week", now+15*86400)
+    departure("cancelled", now+1300)
+    con.execute("""INSERT INTO soc_cancellation (id,service,service_day,leg,rev,flight,origin,destination,
+        dep,arr,cancelled_at,reason,source) SELECT id,service,service_day,leg,rev,'CAL57000',
+        origin,destination,dep,arr,dep-10,'fixture','fixture' FROM soc_sector WHERE id='cancelled'""")
+    assert cargo_supply.published_frequencies(con, now) == {
+        ("KCVG", "KCLT", None): 1/14, ("KCVG", "KCLT", "charter:dhl"): 1/14,
+    }
+    con.close()

@@ -2,22 +2,27 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
+import json
 import math
 
 import cargo_demand
-import json
 import cargo_network
+import schedule_operations
 from sim_sources import gc_distance_nm
 import shipments
 import warehouses
 
-# Simulation calibration, in pounds per day per unit of DC-02 score.
-LB_PER_SCORE_DAY = 6_000
-CONNECTION_FACTOR = .30
+# Incidental tenders remain available on commercial lanes with no dated or
+# recently completed service. Established lanes use the route's freight profile.
+LB_PER_SCORE_DAY = 1_200
+PROFILE_TENDER_SCALE = 1.15
+CONNECTION_FACTOR = .25
+RECURRING_CONNECTION_FACTOR = .60
 MAX_CONNECTING_MARKETS = 24
-ROAD_FACTOR = .18
+ROAD_FACTOR = .12
 MAX_DETOUR = 1.45
-IDLE_SERVICE = .30
+SERVICE_DAYS = 14
+DAY = 86_400
 # The DC-02 Anchorage weight includes transit and Alaska distribution. Discount
 # its local commercial endpoint only on markets outside Alaska.
 ANCHORAGE_LOCAL_FACTOR = .35
@@ -54,8 +59,9 @@ def _route_key(route):
 
 class Network:
     """One scheduled edge per sector and customer. Inspect at most one extra leg."""
-    def __init__(self, routes):
+    def __init__(self, routes, recurring):
         lookup = cargo_demand.load_policy()
+        self.recurring = recurring
         self.edges = defaultdict(dict)
         self.airports = {}
         regional = defaultdict(Counter)
@@ -129,7 +135,8 @@ class Network:
                 cost += onward["distance_nm"] if onward else self.distance(via, final)
                 if cost > self.distance(origin, final) * MAX_DETOUR:
                     return
-            order = (final != via, truck, cost, via, first["id"])
+            supported = (origin, via, ref) in self.recurring and (not onward or (via, final, None) in self.recurring)
+            order = (not supported, final != via, truck, cost, via, first["id"])
             previous = candidates.get((final, ref))
             if not previous or order < previous[0]:
                 candidates[final, ref] = (order, Market(final, first, onward, truck, ref,
@@ -152,14 +159,15 @@ class Network:
         return result
 
 
-@lru_cache(maxsize=2)
-def _network(fingerprint, reference_revision):
-    return Network(json.loads(fingerprint))
+@lru_cache(maxsize=6)
+def _network(fingerprint, reference_revision, recurring):
+    return Network(json.loads(fingerprint), recurring)
 
 
-def network(routes):
+def network(routes, *, recurring=frozenset()):
     policy = cargo_demand.load_policy()
-    return _network(json.dumps(routes, sort_keys=True, separators=(",", ":")), policy.revision if policy else None)
+    return _network(json.dumps(routes, sort_keys=True, separators=(",", ":")), policy.revision if policy else None,
+                    recurring)
 
 
 def score(model, market):
@@ -174,24 +182,44 @@ def local_factor(origin, final):
     return ANCHORAGE_LOCAL_FACTOR if other and not other.startswith("PA") else 1.0
 
 
-def service_factor(reputation, now):
-    if not reputation:
-        return IDLE_SERVICE
-    last = reputation.get("service_last") or reputation.get("last")
-    if not last:
-        return IDLE_SERVICE
-    age = max(0, (now - last) / 86400)
-    recent = max(IDLE_SERVICE, 1 - max(0, age - 2) / 12)
-    flights = reputation.get("service_flights", reputation["flights"])
-    # Completed empty service establishes a viable departure pattern. Cargo
-    # outcomes separately adjust customer confidence in that pattern.
-    observed = min(1.35, IDLE_SERVICE + flights * .2)
-    quality = min(1.2, max(.55, reputation["score"] / 70))
-    return max(IDLE_SERVICE, min(1.35, recent * observed * quality))
+def published_frequencies(con, now):
+    """Scheduled departures per day, without considering bookings or freight."""
+    rows = con.execute(f"""SELECT s.origin,s.destination,json_extract(r.terms,'$.customer_ref') AS customer,
+            COUNT(DISTINCT s.dep) AS departures
+        FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev
+        WHERE s.dep>=? AND s.dep<? AND s.state='planned' AND r.state='published'
+        AND COALESCE(json_extract(r.terms,'$.contract_id'),'')=''
+        AND NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id)
+        AND {schedule_operations.current_advanced_clause()}
+        GROUP BY s.origin,s.destination,customer""", (now, now + SERVICE_DAYS * DAY))
+    return {(row['origin'], row['destination'], row['customer']): row['departures'] / SERVICE_DAYS for row in rows}
+
+
+def service_frequency(reputation, published, now):
+    # Published dates establish a prior. Completed flights establish observed
+    # frequency, including empty flights. Count the strongest evidence once.
+    flights = reputation.get("service_flights", 0)
+    age = max(0, (now - reputation.get("service_last", now)) / DAY)
+    observed = flights / SERVICE_DAYS * max(0, 1 - max(0, age - 2) / 12)
+    return min(3, max(.55 * published, observed))
+
+
+def service_quality(reputation):
+    return min(1.15, max(.55, reputation.get("score", 70) / 70))
+
+
+def recurring_legs(reputations, published, now):
+    """A regularly offered or flown path outranks an occasional catalogue path."""
+    recurring = {(a, b, None) for (a, b), record in reputations.items()
+                 if service_frequency(record, 0, now) >= .20}
+    return frozenset(recurring | {leg for leg, frequency in published.items() if frequency >= 2/7})
 
 
 def pressure(station, pounds):
-    return max(0, 1 - math.sqrt(max(0, pounds) / (warehouses.capacity(station) * .85)))
+    # Keep routine staging space usable while tapering tenders more sharply
+    # as the shed approaches the existing 85% embargo.
+    fraction = max(0, pounds) / (warehouses.capacity(station) * .85)
+    return max(0, 1 - fraction ** 1.6)
 
 
 def typical_weight(market, fleet):
@@ -205,20 +233,40 @@ def typical_weight(market, fleet):
     return min(9_000, ceiling * .25, max(650, nominal * .085))
 
 
-def tender_rate(model, market, reputations, occupied, now, scale):
+def profile_weight(market, fleet):
+    def nominal(route):
+        if route.get("payload_lbs"):
+            return route["payload_lbs"]
+        return .45 * min(fleet[code]["max_payload_lbs"] for code in route["aircraft"])
+
+    profile = nominal(market.profile)
+    if market.onward:
+        return min(profile, nominal(market.first), nominal(market.onward))
+    return profile
+
+
+def tender_rate(model, market, reputations, occupied, now, scale, fleet, published):
     """Expected local pounds/day. A transfer airport contributes only lift and warehouse pressure."""
     demand = score(model, market)
     origin = demand.origin.icao
-    service = 1
     dep = origin
+    frequency, quality = 3, 1.15
     for destination in market.path[:1] if market.truck else market.path:
-        service = min(service, service_factor(reputations.get((dep, destination)), now))
+        observed = reputations.get((dep, destination), {})
+        planned = published.get((dep, destination, market.customer_ref), 0)
+        frequency = min(frequency, service_frequency(observed, planned, now))
+        quality = min(quality, service_quality(observed))
         dep = destination
-    handling = 1
-    if market.onward:
-        handling = pressure(market.path[0], occupied.get(market.path[0], (0, 0))[1])
-    rate = (LB_PER_SCORE_DAY * demand.weight * local_factor(origin, market.final)
-            * market.transport_factor * service * handling * scale)
+    handling = pressure(market.path[0], occupied.get(market.path[0], (0, 0))[1]) if market.onward else 1
+    # DC-02's directional trade and participation apply in full. Square-root
+    # airport significance moderates the spread when the route has already
+    # been sized for its commercial market by the catalogue.
+    significance = math.sqrt(demand.origin.weight * demand.destination.weight / .45)
+    commercial = significance * demand.trade_factor * demand.participation * demand.seasonal_factor
+    profiled = PROFILE_TENDER_SCALE * profile_weight(market, fleet) * frequency * commercial
+    profiled *= RECURRING_CONNECTION_FACTOR if market.onward else market.transport_factor
+    baseline = LB_PER_SCORE_DAY * demand.weight * market.transport_factor
+    rate = (baseline + profiled) * local_factor(origin, market.final) * quality * handling * scale
     return demand, rate
 
 

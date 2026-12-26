@@ -133,6 +133,9 @@ def test_unified_persistent_cargo():
     assert otto.advance(A.db, A.app.logger) == (1, 0)
     assert otto.advance(A.db, A.app.logger) == (0, 0)
     with closing(A.db()) as con:
+        service = A.lane_rep.compute(con, include_otto=True)
+        assert service["PANC", "KCVG"]["service_flights"] == 1
+        assert service["VHHH", "PANC"]["service_flights"] == 1
         for item, sectors in ((connect, 2), (direct, 1)):
             final = cargo_revenue.diagnostic(con, item["id"])
             assert (final["status"], final["station"], final["awb"]) == ("DELIVERED", "KCVG", item["awb"])

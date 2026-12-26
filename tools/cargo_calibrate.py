@@ -2,7 +2,7 @@
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from contextlib import closing, ExitStack
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 import json
 import os
@@ -22,18 +22,53 @@ import cargo_orders
 import cargo_revenue
 import cargo_supply
 import economics
+import schedule_basic
+import schedule_calendar
+import schedules
 import warehouses
 from tools.cargo_capacity_replay import packing_context
 from tools.cargo_capacity_baseline import Inputs
 
 DAY = 86400
 START = "2026-11-10"
-LIFT = {"normal": [56]*7, "reduced": [22]*7, "idle": [0]*7, "recovery": [0]*4+[92]*3,
-        "high": [112]*7, "excluded": [56]*7, "legacy": [56]*7}
-BANK = (("VHHH", "PANC"), ("PANC", "VHHH"), ("PANC", "KCVG"), ("KCVG", "PANC"),
-        ("EDDP", "KCVG"), ("KCVG", "EDDP"), ("SPJC", "KMIA"), ("KMIA", "SPJC"),
-        ("PANC", "PABE"), ("KCVG", "KCLT"))
-REPRESENTATIVE = BANK + (("VHHH", "KCVG"), ("KCVG", "VHHH"), ("KMIA", "EDDF"), ("EDDF", "KMIA"))
+WARMUP_DAYS = 14
+MEASURE_DAYS = 7
+DAILY = "0123456"
+WEEKDAYS = "01234"
+# Fixed catalogue rotations. Day offsets are weekdays in UTC; the reverse
+# leaves after the inbound aircraft has arrived. Inputs are set before stocking.
+ROTATIONS = (
+    ("PAC1001", "PAC1035", "B763F", DAILY, "03:00", 600),
+    ("PAC1022", "PAC1103", "B738F", DAILY, "05:00", 270),
+    ("PAC1017", "PAC1043", "B752F", DAILY, "06:00", 300),
+    ("PAC1014", "PAC1041", "B733F", WEEKDAYS, "04:00", 240),
+    ("PAC1021", "PAC1044", "B738F", WEEKDAYS, "02:00", 270),
+    ("PAC1024", "PAC1045", "B763F", DAILY, "08:00", 360),
+    ("PAC1049", "PAC1115", "B752F", "0246", "11:00", 360),
+    ("PAC1469", "PAC7008", "MD11F", DAILY, "06:00", 600),
+    ("PAC7001", "PAC7014", "B77F", "02456", "00:00", 930),
+    ("PAC7004", "PAC7018", "B763F", "135", "03:00", 720),
+    ("PAC1058", "PAC1121", "B732F", WEEKDAYS, "16:00", 240),
+    ("PAC1057", "PAC1120", "B732F", "025", "17:00", 210),
+    ("PAC1056", "PAC7037", "B752F", "0246", "07:00", 420),
+    ("PAC3023", "PAC3022", "B77F", "0246", "01:00", 780),
+    ("PAC3025", "PAC3024", "MD11F", "135", "02:00", 720),
+    ("PAC3019", "PAC3018", "B77F", "0246", "01:30", 750),
+    ("PAC2016", "PAC2004", "B763F", WEEKDAYS, "13:00", 540),
+    ("PAC2015", "PAC2001", "B752F", "0246", "12:00", 420),
+    ("PAC1142", "PAC2007", "MD11F", "035", "09:00", 720),
+    ("PAC1143", "PAC2008", "B738F", "024", "14:00", 390),
+    ("PAC5001", "PAC5018", "B77F", "0246", "08:00", 630),
+    ("PAC4001", "PAC4023", "B738F", "135", "07:30", 270),
+    ("PAC6002", "PAC6001", "B77F", "0246", "02:00", 690),
+    ("PAC6005", "PAC6006", "B763F", "01246", "06:30", 420),
+    ("PAC6007", "PAC1379", "B738F", "0135", "04:00", 270),
+    ("PAC1251", "PAC4030", "B752F", "025", "08:30", 360),
+    ("PAC3047", "PAC1228", "B763F", "135", "16:00", 480),
+)
+REPRESENTATIVE = (("VHHH", "KCVG"), ("KCVG", "VHHH"), ("PANC", "KCVG"), ("KCVG", "EDDP"),
+                  ("EDDP", "KCVG"), ("PANC", "PABE"), ("SPJC", "KMIA"), ("KMIA", "SPJC"),
+                  ("KCVG", "KCLT"), ("VHHH", "PANC"), ("PANC", "VHHH"))
 PILOT = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
 
 
@@ -109,76 +144,154 @@ def report_day(con, cubes, loaded):
                 max_shed_fraction=round(max((lb/warehouses.capacity(code) for code, (_, lb) in physical.items()), default=0), 4))
 
 
-def simulate(app, scenario, seed, start, source):
+def stage_timetable(con, app, first, last, rng):
+    """Populate isolated, published SOC revisions and materialize their UTC calendar."""
+    legacy = app.commercial_connectivity(con, first.timestamp())
+    eligible = {row["id"]: row for row in legacy if row["aircraft"]}
+    services = 0
+    departures = defaultdict(list)
+
+    def publish(route, code, numbers, clock=None, customer=None):
+        nonlocal services
+        services += 1
+        number = 50000 + services
+        identity = f"{number:032x}"
+        weekdays = set(numbers)
+        leg = dict(origin=route["origin"]["icao"], destination=route["destination"]["icao"], route=route["id"],
+                   block=route["target_block_min"], types=[code])
+        # The Alaska 737-200 is available in Basic, outside Advanced's
+        # eligible divisions. Its flown rotations provide the history signal.
+        dated = clock is not None and code != "B732F"
+        if dated:
+            leg["departure"] = clock
+        doc = dict(name=route["title"], namespace="CAL", scheduling_model="advanced" if dated else "basic",
+                   start=first.date().isoformat(), validity="indefinite", basis="utc", legs=[leg],
+                   numbers={str(day): number for day in weekdays} if dated else {"basic": number},
+                   aircraft_assignment="restricted", customer_ref=customer)
+        terms = schedule_calendar.definition(doc, app.AIRPORTS, app.ROUTES, app.FLEET, set())
+        release = {"eligible": [[code]], "legacy": {k: route[k] for k in schedule_basic.LEGACY_FIELDS if k in route}}
+        con.execute("INSERT INTO soc_service VALUES(?,2,NULL,?,'CAL')", (identity, first.timestamp()))
+        con.execute("""INSERT INTO soc_revision VALUES(?,1,?,'','published',?,?,'CAL',?,'Isolated simulation')""",
+                    (identity, terms["start"], schedules.encode(terms), schedules.encode(release), first.timestamp()))
+        if dated:
+            sectors, errors = schedule_calendar.calendar(terms, {}, [[code]], first=first.date(), last=last.date())
+            if errors:
+                raise ValueError(errors)
+            changes = []
+            for row in sectors:
+                sector = dict(row, service=identity, rev=1, state="planned", id=f"{identity}:{row['service_day']}:1")
+                changes.append((None, sector))
+                departures[sector["dep"]].append((route["id"], code, customer))
+            schedules._apply_sectors(con, changes)
+        elif clock is not None:
+            for day in schedule_calendar.dates(first.date(), last.date()):
+                if day.weekday() in weekdays:
+                    dep = schedule_calendar.resolve_clock(day, clock, "UTC")
+                    departures[dep].append((route["id"], code, customer))
+
+    active = set()
+    for forward, back, code, days, clock, minutes in ROTATIONS:
+        for key in (forward, back):
+            if code not in eligible[key]["aircraft"]:
+                raise ValueError(f"{key} cannot use {code} in the PAC network.")
+        active.update((forward, back))
+        publish(eligible[forward], code, map(int, days), clock)
+        hour, minute = map(int, clock.split(":"))
+        reverse_hours, reverse_minutes = divmod(hour * 60 + minute + minutes, 60)
+        publish(eligible[back], code, ((int(day) + reverse_hours // 24) % 7 for day in days),
+                f"{reverse_hours % 24:02}:{reverse_minutes:02}")
+    publish(eligible["PAC1022"], "B733F", (1, 3), "13:00", "charter:dhl")
+    # Include flexible catalogue alternatives with no dated frequency, plus a
+    # pair flown once per week as occasional human service.
+    for key in ("PAC1419", "PAC6059"):
+        active.add(key)
+        publish(eligible[key], "B752F", ())
+        for day in schedule_calendar.dates(first.date(), last.date()):
+            if day.weekday() == 5:
+                slot = 1 if key == "PAC1419" else 13
+                timestamp = int(datetime.combine(day, datetime.min.time(), timezone.utc).timestamp() + slot*3600)
+                departures[timestamp].append((key, "B752F", None))
+    pool = sorted(set(eligible)-active)
+    for key in rng.sample(pool, 80):
+        r = eligible[key]
+        publish(r, r["aircraft"][0], ())
+    con.execute("UPDATE soc_operating_mode SET mode='soc',changed_at=? WHERE id=1", (first.timestamp(),))
+    return departures
+
+
+def simulate(app, scale, seed, start, source):
     import heapq
 
-    now = start
-    settings = {cargo_orders.SETTING: scenario != "legacy", "cargo_intermediate_rollover_enabled": True}
-    if scenario == "excluded":
-        settings[cargo_markets.SETTING] = {**cargo_markets.NEUTRAL, "SA": 0}
+    now = start - WARMUP_DAYS * DAY
+    begin = now
+    end = start + MEASURE_DAYS * DAY
+    settings = {cargo_orders.SETTING: True, "cargo_intermediate_rollover_enabled": True}
     rng = random.Random(seed)
     virtual_clock = lambda: now
     with closing(app.db()) as con, patch.object(app.time, "time", virtual_clock), \
             patch.object(app, "settings", return_value=settings), packing_context(source, str(seed)), ExitStack() as stack:
-        routes = [r for r in app.commercial_connectivity(con, now) if r["aircraft"]]
-        # Use PAC1022's published lane and fleet in a staged customer-service
-        # scenario. Its association is the acceptance fixture, not live data.
-        routes += [dict(r, id="CAL-PAC1022-DHL", customer_ref="charter:dhl") for r in routes if r["id"] == "PAC1022"]
-        net = cargo_supply.network(routes)
-        # The catalogue is fixed for this scenario. Reuse the live market
-        # graph across all synthetic ticks and hold the service plan independent.
-        stack.enter_context(patch.object(cargo_supply, "network", return_value=net))
-        flight_pool = {(r["origin"]["icao"], r["destination"]["icao"]): r for r in routes if not r.get("customer_ref")}
+        with con:
+            departures = stage_timetable(con, app, datetime.fromtimestamp(begin, timezone.utc),
+                                         datetime.fromtimestamp(end + 14*DAY, timezone.utc), rng)
+        routes = app.commercial_connectivity(con, begin)
+        if scale is not None:
+            stack.enter_context(patch.object(cargo_supply, "PROFILE_TENDER_SCALE", scale))
+        by_id = {(r["id"], r.get("customer_ref")): r for r in routes}
+        for key, code, customer in {row for sectors in departures.values() for row in sectors}:
+            if (key, customer) not in by_id or code not in by_id[key, customer]["aircraft"]:
+                raise ValueError(f"Ineligible recurring sector {key} / {code}")
+        flight_pool = {(r["origin"]["icao"], r["destination"]["icao"]) for r in routes}
 
         @lru_cache(maxsize=None)
         def room_for(route_id, code):
             return app.stock_payload_limit(by_id[route_id], code)
 
-        by_id = {r["id"]: r for r in routes}
-
         def payload_limit(route, code):
-            return room_for(route["id"], code)
+            return room_for((route["id"], route.get("customer_ref")), code)
 
-        # Choose from the longest list of routes with eligible equipment. The
-        # trunk bank is fixed and the remaining service pattern uses a seed.
-        pooled = [r for key, r in sorted(flight_pool.items()) if key not in BANK]
         arrivals, daily, totals = [], [], []
-        lane_loads = defaultdict(list)
-        revenue, index = 0, 0
-        for day, trips in enumerate(LIFT[scenario]):
-            begin = start + day*DAY
-            scheduled = [flight_pool[key] for key in BANK if key in flight_pool][:min(trips, len(BANK))]
-            scheduled.extend(rng.sample(pooled, min(len(pooled), max(0, trips-len(scheduled)))))
-            if trips > 22:
-                scheduled.append(by_id["CAL-PAC1022-DHL"])
-            departures = defaultdict(list)
-            for step, route in enumerate(scheduled):
-                slot = (step * (DAY // cargo_orders.TICK_S)) // len(scheduled)
-                departures[slot].append(route)
+        lane_loads, type_loads = defaultdict(list), defaultdict(list)
+        revenue, index, warmup_backlog = 0, 0, None
+        for day in range(WARMUP_DAYS + MEASURE_DAYS):
+            day_start = begin + day*DAY
+            measured = day_start >= start
             loaded = []
             for slot in range(DAY // cargo_orders.TICK_S):
-                now = begin + slot*cargo_orders.TICK_S
+                now = day_start + slot*cargo_orders.TICK_S
                 with con:
                     while arrivals and arrivals[0][0] <= now:
-                        revenue += land(con, app, heapq.heappop(arrivals))
-                    cargo_orders.tick(con, routes, app.FLEET, PILOT, settings, now=now, payload_limit=payload_limit)
-                    for route in departures[slot]:
-                        preferred = route["aircraft"][0]
-                        room = payload_limit(route, preferred)
-                        if room <= 0:
-                            continue
+                        value = land(con, app, heapq.heappop(arrivals))
+                        if measured:
+                            revenue += value
+                    published = cargo_supply.published_frequencies(con, now)
+                    cargo_orders.tick(con, routes, app.FLEET, PILOT, settings, now=now, payload_limit=payload_limit,
+                                      published=published)
+                    for key, code, customer in departures.get(now, ()):
+                        route = by_id[key, customer]
+                        room = payload_limit(route, code)
+                        if code not in route["aircraft"] or room <= 0:
+                            raise ValueError(f"Ineligible recurring sector {key} / {code}")
                         index += 1
-                        operation = lot(con, app, route, (preferred, room), now, index)
+                        operation = lot(con, app, route, (code, room), now, index)
                         heapq.heappush(arrivals, operation)
-                        loaded.append((operation[3]["payload_lbs"], room))
-                        dep, arr = operation[3]["dep"], operation[3]["arr"]
-                        lane_loads[f"{dep}>{arr}"].append((operation[3]["payload_lbs"], room, operation[5]))
-            rows = received(con, begin, begin+DAY)
-            totals.extend(rows)
-            daily.append(report_day(con, rows, loaded))
+                        if measured:
+                            payload = operation[3]["payload_lbs"]
+                            loaded.append((payload, room))
+                            dep, arr = operation[3]["dep"], operation[3]["arr"]
+                            lane_loads[f"{dep}>{arr}"].append((payload, room, operation[5]))
+                            type_loads[code].append((payload, room, operation[5]))
+            if measured:
+                rows = received(con, day_start, day_start+DAY)
+                totals.extend(rows)
+                daily.append(report_day(con, rows, loaded))
+            elif day == WARMUP_DAYS - 1:
+                warmup_backlog = report_day(con, [], [])
         grouped = defaultdict(list)
         directions = defaultdict(list)
         stations = defaultdict(list)
+        history = app.lane_rep.compute(con, end, include_otto=True)
+        published = cargo_supply.published_frequencies(con, end)
+        net = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, end))
         for row in totals:
             grouped[row["origin"], row["destination"], row["customer"]].append(row)
             stations[row["origin"]].append(row)
@@ -200,33 +313,43 @@ def simulate(app, scenario, seed, start, source):
                 }
         weights = [r["gross_weight_lbs"] for r in totals]
         withdrawals = con.execute("""SELECT COUNT(*),COALESCE(SUM(json_extract(details,'$.lost_revenue')),0)
-            FROM cargo_movements WHERE event_type='ORDER_WITHDRAWN'""").fetchone()
+            FROM cargo_movements WHERE event_type='ORDER_WITHDRAWN' AND event_time>=?""", (start,)).fetchone()
         ceiling_error = con.execute("""SELECT COUNT(*) FROM cargo_commercial_terms t WHERE maximum_cents <
             (SELECT SUM(e.amount_cents) FROM cargo_commercial_effects e
              WHERE e.shipment_id=t.shipment_id AND e.voided_at IS NULL)""").fetchone()[0]
         assert ceiling_error == 0
-        return {"scenario": scenario, "seed": seed, "start": datetime.fromtimestamp(start, timezone.utc).isoformat(),
+        def loads(rows):
+            return {"departures": len(rows), "empty": sum(not lb for lb, _, _ in rows),
+                    "airborne_lbs": sum(lb for lb, _, _ in rows), "max_lbs": sum(room for _, room, _ in rows),
+                    "mean_available_lbs": round(mean(offered for _, _, offered in rows))}
+
+        cohort = dict(con.execute("""SELECT status, COUNT(*) AS count FROM cargo_shipments WHERE created_at>=?
+            AND booking_key LIKE 'ORDER:%' GROUP BY status""", (start,)).fetchall())
+        delivered = con.execute("""SELECT COUNT(*) FROM cargo_shipments WHERE status LIKE 'DELIVERED%'
+            AND updated_at>=?""", (start,)).fetchone()[0]
+        return {"profile_scale": cargo_supply.PROFILE_TENDER_SCALE, "seed": seed, "warmup_days": WARMUP_DAYS,
+                "start": datetime.fromtimestamp(start, timezone.utc).isoformat(),
                 "network": {"sectors": len(flight_pool), "origins": len(net.edges)},
                 "generated": market_rows(totals), "average_lb": round(mean(weights)) if weights else 0,
                 "median_lb": round(median(weights)) if weights else 0, "withdrawn": withdrawals[0],
                 "forfeited_quote_usd": round(withdrawals[1]), "recognized_flight_revenue_usd": round(revenue, 2),
-                "delivered": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status LIKE 'DELIVERED%'").fetchone()[0],
+                "delivered": delivered, "receipt_outcomes": cohort, "warmup_backlog": warmup_backlog,
                 "days": daily, "markets": markets, "directions": {lane: quantities(rows) for lane, rows in directions.items()},
-                "lift_by_lane": {lane: {"departures": len(values), "airborne_lbs": sum(pounds for pounds, _, _ in values),
-                                       "max_lbs": sum(room for _, room, _ in values),
-                                       "mean_available_lbs": round(mean(pounds for _, _, pounds in values))}
-                                 for lane, values in lane_loads.items()},
-                "per_origin_per_day": {code: {k: round(v/7, 2) for k, v in quantities(rows).items()}
+                "lift_by_lane": {lane: loads(values) for lane, values in lane_loads.items()},
+                "lift_by_type": {code: loads(values) for code, values in type_loads.items()},
+                "per_origin_per_day": {code: {k: round(v/MEASURE_DAYS, 2) for k, v in quantities(rows).items()}
                                        for code, rows in sorted(stations.items())}}
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("scenario", choices=LIFT)
+    parser.add_argument("--profile-scale", type=float, help="Override the profiled tender multiplier for this run.")
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--start", type=date.fromisoformat, default=date.fromisoformat(START))
     parser.add_argument("--json", type=Path, required=True)
     args = parser.parse_args()
+    if args.profile_scale is not None and not 0 < args.profile_scale <= 4:
+        parser.error("Choose a profile scale above 0 and at most 4.")
     if args.json.exists():
         parser.error("Choose a new JSON output path.")
     with TemporaryDirectory(prefix="pac-cargo-calibration-") as directory:
@@ -234,7 +357,7 @@ def main():
         import app
 
         source = Inputs.load(None, ROOT / "data")
-        result = simulate(app, args.scenario, args.seed,
+        result = simulate(app, args.profile_scale, args.seed,
                           datetime.combine(args.start, datetime.min.time(), timezone.utc).timestamp(), source)
     with args.json.open("x", encoding="utf-8") as out:
         json.dump(result, out, indent=2, sort_keys=True)

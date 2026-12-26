@@ -38,6 +38,7 @@ ORDER_PILOT = "PAC-OPS"
 TICK_S = 30 * 60
 SETTING = "unified_persistent_cargo"
 STATIONS_PER_TICK = 32
+TENDERS_PER_ORIGIN = 12
 
 
 def enabled(st):
@@ -384,7 +385,7 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
     return made, season is not None
 
 
-def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_limit):
+def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_limit, published):
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
     import schedule_planning
 
@@ -392,7 +393,7 @@ def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_li
     result = {"created": 0, "embargoed": [], "season": 0}
     if model.excluded:
         return result
-    network = cargo_supply.network(routes)
+    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now))
     stations = sorted(network.edges)
     if not stations:
         return result
@@ -413,14 +414,14 @@ def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_li
         scale = pol["hub_target"] / 6 if origin in HUBS else pol["station_target"] / 2
         directs, connections = [], []
         for market in network.markets(origin):
-            demand, rate = cargo_supply.tender_rate(model, market, reps, occupied, now, scale)
+            demand, rate = cargo_supply.tender_rate(model, market, reps, occupied, now, scale, fleet, published)
             if rate > 0:
                 target = cargo_supply.typical_weight(market, fleet)
                 (connections if market.onward else directs).append((market, demand, target, rate))
         connections.sort(key=lambda item: (-item[3], item[0].final))
         choices = directs + connections[:cargo_supply.MAX_CONNECTING_MARKETS]
         frequencies = cargo_supply.shared_frequencies(choices)
-        expected = min(3, math.fsum(frequencies) * visit_days * pressure)
+        expected = min(TENDERS_PER_ORIGIN, math.fsum(frequencies) * visit_days * pressure)
         attempts = int(expected) + (rng.random() < expected % 1)
         if not attempts:
             continue
@@ -478,7 +479,7 @@ def due(con, now, *, unified=False, force=False):
     return (force and not guarded) or not last or now - last >= TICK_S
 
 
-def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None):
+def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
     now = now or time.time()
     pol = policy(st)
@@ -507,7 +508,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         print("lane reputation:", e)
         reps = {}
     if unified:
-        out.update(unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_limit))
+        out.update(unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_limit, published or {}))
         return out
     out["embargoed"] = []
     for station in stations(routes, pol["stations"]):
