@@ -139,6 +139,8 @@ def allocation_problem(con, item, mission):
 
 def eligible_sector(routes, origin, destination, final, data):
     if data.get("unified_persistent_cargo"):
+        if data.get("truck_from") == destination and nearby(destination, final):
+            return True, True
         if destination == origin or destination == (data.get("origin") or {}).get("icao"):
             return False, False
         # A new connection uses the commercial network. If its planned connection

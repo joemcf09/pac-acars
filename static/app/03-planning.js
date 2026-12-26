@@ -133,7 +133,7 @@ function dossierHeader(m) {
   const training = isTrainingMission(m);
   const chips = [
     ["Distance", `${fmt(dist)} nm`], m.soc ? null : ["Est. block", hm(m.target_block_min)],
-    [training ? "Training ballast" : m.charter && m.payload_lbs ? "Requested cargo" : "Payload", m.payload_lbs || training || m.soc ? `${fmt(m.payload_lbs || 0)} lb` : "Ferry"],
+    [training ? "Training ballast" : m.charter && m.payload_lbs ? "Requested cargo" : "Payload", m.unified_persistent_cargo ? "From warehouse" : m.payload_lbs || training || m.soc ? `${fmt(m.payload_lbs || 0)} lb` : "Ferry"],
     m.reward && !training ? ["Reward", `${fmt(m.reward)} pts`] : null,
     Number(m.deliver_by) > 0 ? ["Arrive by", aviation.stamp(m.deliver_by)] : null,
   ].filter(Boolean);

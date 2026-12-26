@@ -97,7 +97,7 @@ def test_unified_persistent_cargo():
     setting(staff, False)
     assert json_ok(pilot.get("/api/dispatch"))["totals"]["weight_lbs"] == connect["gross_weight_lbs"]
     hello = json_ok(pilot.get("/api/acars/app/hello"))
-    assert hello["booking"]["dispatch"]["totals"]["weight_lbs"] == connect["gross_weight_lbs"]
+    assert hello["booking"]["mission"]["payload_lbs"] == hello["booking"]["dispatch"]["totals"]["weight_lbs"] == connect["gross_weight_lbs"]
     setting(staff, True)
     json_ok(pilot.delete("/api/booking"))
     with closing(A.db()) as con:

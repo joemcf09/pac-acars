@@ -855,12 +855,12 @@ function volNoteHtml(vc, m) {
   if (!vc) return "";
   return `<div class="notice" style="margin-bottom:10px"><b>Volume limited.</b> This freight averages ${fmt(vc.density_kg_m3)} kg/m³, so the hold (${fmt(vc.volume_ft3)} ft³ usable) is full at ${fmt(vc.lbs)} lb of the ${fmt(vc.from_lbs)} lb consignment. You'll carry ${fmt(vc.lbs)} lb. After the flight is filed, the remaining ${fmt(vc.from_lbs - vc.lbs)} lb becomes waiting freight at ${esc(m?.origin?.icao || "the origin")} for another pilot to select. The cargo's recorded recovery terms apply on its next flight.</div>`;
 }
-function simbriefUrl(m, ac) {
+function simbriefUrl(m, ac, payload = planPayload(m, ac)) {
   const fl = S.fleet[ac];
   const num = scheduledNumber(m).replace(/\D/g, "");
   const al = m.operator?.code || filingIcao();      // PAC flights are filed as PGI on the networks: PAC is Polar Air Cargo's code
   const p = new URLSearchParams({ airline: al, fltnum: num, orig: m.origin.icao, dest: m.destination.icao, type: myAirframe(ac) || pacAirframe(ac) || fl.simbrief_type,   // the pilot's own airframe, then PAC's, then SimBrief's default
-    cargo: (planPayload(m, ac) / 1000).toFixed(1), pax: "0", units: "LBS", callsign: al + num,
+    cargo: (payload / 1000).toFixed(m.unified_persistent_cargo ? 3 : 1), pax: "0", units: "LBS", callsign: al + num,
     manualrmk: simbriefRemarks(m) });
   if (S.airframe && (S.airframes || []).some(a => a.reg === S.airframe && tailTypes(ac).includes(a.type))) p.set("reg", S.airframe);
   else if (partnerTail(m, ac)) p.set("reg", partnerTail(m, ac));      // the partner's own aircraft, not SimBrief's default tail
