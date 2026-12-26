@@ -261,6 +261,12 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert observer_access.classification(*notifications) == "read"
     assert company.capability_for(notifications[1], notifications[0]) is None
     staff_routes.remove(notifications)
+    personnel_reads = {("GET", "/api/staff/personnel/" + rule) for rule in
+                       ("directory", "links", "record/<subject>", "record/<subject>/<section>", "record/<subject>/flights/<int:report_id>")}
+    assert personnel_reads <= staff_routes
+    assert all(observer_access.classification(*route) == "read" for route in personnel_reads)
+    assert all(company.capability_for(rule, method) == staff_capabilities.PERSONNEL_AUDIT for method, rule in personnel_reads)
+    staff_routes -= personnel_reads
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")
@@ -270,7 +276,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
     reviewed_staff_routes = (set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
-                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite)
+                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite | personnel_reads)
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == reviewed_staff_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())

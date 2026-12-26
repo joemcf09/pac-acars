@@ -2894,3 +2894,36 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .otto-airport-options [role="option"] { padding: .45rem .65rem; cursor: pointer; }
 .otto-airport-options [role="option"]:hover,
 .otto-airport-options [aria-selected="true"] { background: var(--accent, #384b63); color: var(--accent-ink, #fff); }
+
+/* Personnel directory and Pilot Record */
+.personnel { container-type: inline-size; }
+.personnel-toolbar { gap: 12px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
+.personnel-toolbar h2 { margin: 0; }
+.personnel-counts, .personnel-tabs, .personnel-actions { gap: 10px 18px; flex-wrap: wrap; margin: 12px 0; }
+.personnel-filters, .personnel-filters fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; min-width: 0; margin: 12px 0; }
+.personnel-filters fieldset { padding: 12px; border: 1px solid var(--line); border-radius: 5px; width: 100%; }
+.personnel-filters label, .personnel-pages label { display: grid; gap: 4px; min-width: 0; }
+.personnel-filters :is(input,select), .personnel-pages select { width: auto; max-width: 100%; min-height: 36px; }
+.personnel-filters .personnel-checkbox { display: flex; align-items: center; }
+.personnel-table { max-height: 66vh; }
+.personnel-table thead { position: sticky; inset-block-start: 0; z-index: 1; background: var(--card); }
+.personnel-table th button { font: inherit; color: inherit; border: 0; background: none; text-align: start; cursor: pointer; padding: 3px 0; }
+.personnel-table :is(td,th) { white-space: normal; }
+.personnel-table td small { display: block; }
+.personnel-table td:first-child { overflow-wrap: anywhere; }
+.personnel-pages { gap: 8px; flex-wrap: wrap; }
+.personnel-pages p { margin: 0; }
+.personnel-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px 16px; }
+.personnel-fields div { min-width: 0; }
+.personnel-fields dt { color: var(--steel); font-size: .88rem; }
+.personnel-fields dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.personnel-audit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.personnel-audit-card { padding: 14px; min-width: 0; margin-block: 8px; border: 1px solid var(--line); background: var(--card); }
+.personnel-audit-card :is(h4,h5) { margin: 0 0 8px; }
+.personnel-track { min-height: 260px; background: var(--panel); }
+.personnel-danger { margin-top: 22px; }
+.staff-pilot-link { text-underline-offset: .15em; }
+@container (max-width: 680px) {
+  .personnel-table th, .personnel-table td { padding-inline: 8px; }
+  .personnel-filters label { flex: 1 1 130px; }
+}

@@ -299,7 +299,7 @@ function renderShopManagement(host, data, state, url) {
         try {
           const result = await api("/api/staff/shop/history?id=" + encodeURIComponent(row.id));
           history.innerHTML = result.history.map(a =>
-            `<p>${esc(new Date(a.occurred * 1000).toISOString())} · ${esc(a.actor)} · ${esc(a.action)} · revision ${a.revision}</p>`).join("")
+            `<p>${esc(new Date(a.occurred * 1000).toISOString())} · ${staffPilotLink(a.actor, {at:a.occurred})} · ${esc(a.action)} · revision ${a.revision}</p>`).join("")
             || "<p>No staff changes recorded.</p>";
         } catch (e) {
           history.textContent = e.message;

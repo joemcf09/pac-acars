@@ -24,6 +24,7 @@ GROUPS = (
     )),
     ("Pilots", (
         ("Roster, applications and pilot support", "overview roster roster.csv applications pilots pilot-support ratings wallet letter", "Observer sees projected roster and applications, not private contact details, invitations or roster export."),
+        ("Pilot flight audit", "personnel", "Observer can inspect read-only personnel sections. The audit grant gives directory and historical flight access. Wallet transactions, contact details and account administration remain Site Administrator."),
         ("PIREP reviews and flight incidents", "reviews flight-incidents", "Observer sees reviews and evidence, not acceptance, waiver or incident decisions."),
         ("Transfer hours, activity and engagement", "transfers activity engagement weekly-recap vatsim-flights.csv", "Observer cannot approve transfers or send nudges."),
     )),

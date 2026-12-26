@@ -188,7 +188,8 @@ function financeTable(title, rows, cols, action = "", opts = {}) {
           const displayed = key === "delta" && field.endsWith("_margin") && financeNumberIsSet(value)
             ? `${value > 0 ? "+" : ""}${financeNumber.format(value)} pp` : financeDisplay(field, value, {signed});
           return `<${cell}${cell === "th" ? ' scope="row"' : ""} class="${numeric.has(key) ? "finance-numeric" : ""}"
-            data-tone="${tone}" data-value="${esc(value ?? "")}">${esc(displayed)}</${cell}>`;
+            data-tone="${tone}" data-value="${esc(value ?? "")}">${["actor", "pilot_id", "pilot", "subject"].includes(key) && PILOT_ID_PATTERN.test(String(value))
+              ? staffPilotLink(value, {at:row.time || row.at, label:displayed}) : esc(displayed)}</${cell}>`;
         }).join("")}${action ? `<td class="finance-row-action"><button type="button" class="finance-button finance-quiet"
           data-fin-detail="${index}">${esc(action)}</button></td>` : ""}</tr>`).join("")}</tbody>
       </table></div></section>`;

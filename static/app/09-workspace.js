@@ -12,7 +12,7 @@ const STAFF_GROUPS = {
 function hasGeneralStaff() { return !!(S.me?.staff || S.me?.staff_observer); }
 function hasOttoStaff() { return !!S.me?.staff_ceo || hasRoleGrant("operations.otto.view"); }
 function hasStaffManagement() {
-  return hasGeneralStaff() || hasOttoStaff() || financeSections().length > 0 ||
+  return canOpenPilotRecord() || hasOttoStaff() || financeSections().length > 0 ||
     (S.staffAcmiAvailable === true && hasRoleGrant("company.acmi.view")) ||
     ["liveries", "creative", "commercial", "fleet", "operations", "academy", "hoppie_comms"].some(hasCap);
 }
@@ -51,7 +51,7 @@ function staffWorkspaceEntries() {
     general("news", "company", "News & Announcements", staffNews, false, hasGrant("media.notices.manage")),
     general("pphotos", "company", "Partner Photos", staffPartnerPhotos, false, hasGrant("media.partner_photos.manage")),
     link("creative", "company", "Media & Communications", "creative", "creative", true),
-    general("roster", "personnel", "Pilot Roster", staffRoster, true),
+    general("roster", "personnel", "Pilot Roster", staffRoster, false, canOpenPilotRecord),
     general("applications", "personnel", "Applications", staffApps, true),
     general("reviews", "personnel", "PIREP Review", staffReviews, true),
     general("support", "personnel", "Pilot Support View", staffPilotSupport, true),
@@ -148,10 +148,13 @@ async function loadStaff(requested = staffPageRoute(location.hash.slice(1)), ref
       S.staffAcmiAvailable = available;
     }
     const entries = staffWorkspaceEntries().filter(entry => entry.visible());
-    const selected = entries.find(p => !p.target && p.id === (requested || staffPreference("page"))) ||
+    const record = requested === "pilot-record" && canOpenPilotRecord()
+      ? {id: "pilot-record", group: "personnel", label: "Pilot Record", render: staffPilotRecord} : null;
+    const selected = record || entries.find(p => !p.target && p.id === (requested || staffPreference("page"))) ||
       entries.find(p => p.id === "reviews") ||
       entries.find(p => !hasGeneralStaff() && p.id === "acmi") || entries.find(p => !p.target);
     renderStaffWorkspace(host, entries, selected, focus);
+    watchStaffPilotLinks($("#staffBody"));
     if (refresh || staffNotificationSnapshot?.identity !== staffNotificationIdentity()) refreshStaffNotifications(refresh);
     if (!selected) return;
     if (selected.overview && hasGeneralStaff()) {
@@ -169,6 +172,7 @@ async function loadStaff(requested = staffPageRoute(location.hash.slice(1)), ref
     }
     await selected.render();
     if (!active()) return;
+    restorePersonnelOrigin();
     staffObserverControls();
   } catch (e) {
     if (active()) ($("#staffBody") || host).innerHTML = '<p class="notice" role="alert">' + esc(e.message) + '</p>';
@@ -176,6 +180,10 @@ async function loadStaff(requested = staffPageRoute(location.hash.slice(1)), ref
 }
 
 async function switchStaffTab(next, focus = true) {
+  if (!staffRecordCanLeave(location.hash)) {
+    history.replaceState(null, "", staffRecordHash);
+    return;
+  }
   const onStaff = !$("#view-staff").hidden;
   if (!onStaff) { show("staff/" + next); return; }
   const visit = ++staffNavigationVisit;
@@ -267,7 +275,7 @@ function renderStaffWorkspace(host, entries, selected, focus) {
   S.staffTab = selected?.id || null;
   const knownRoute = staffPageRoute(location.hash.slice(1));
   if (selected) {
-    staffPreference("page", selected.id);
+    if (selected.id !== "pilot-record") staffPreference("page", selected.id);
     if (knownRoute !== selected.id) history.replaceState(null, "", staffLocation(selected.id));
   }
   const staffGroupsOpen = new Set((staffPreference("groups") || "").split(",").filter(id => Object.hasOwn(STAFF_GROUPS, id)));

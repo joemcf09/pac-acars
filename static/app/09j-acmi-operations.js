@@ -173,7 +173,7 @@ function acmiOperationalWorkspace({dialog, modal, post, inspect, report, can, pa
         ${link("inspect", "Inspect plan", a.id)} </li>`).join("")}</ul>` : "<p>No operational plans prepared.</p>"}
       <div class="acmi-paging">${pager(page, plan.more, "op-history")}</div>
       ${view ? `<section data-op-detail><h4>${esc(label(view.kind))}</h4>
-        <p>${view.approval ? "Prepared for activation · Approved by " + esc(view.approval.actor) : "Proposal · Awaiting approval"}
+        <p>${view.approval ? "Prepared for activation · Approved by " + staffPilotLink(view.approval.actor, {at:view.approval.approved}) : "Proposal · Awaiting approval"}
         · Terms version ${view.terms_version} · Tier ${view.tier} · ${esc(view.reason)}</p>
         ${summary(view.result)}
         <div class="acmi-actions">${can("operations.prepare") ? link("revise", "Revise plan", view.id) : ""}

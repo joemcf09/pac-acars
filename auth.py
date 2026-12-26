@@ -259,7 +259,7 @@ def gatekeeper():
         return None
     # These readers check the active web session and current grants inside their own
     # read-only snapshot. Do not resolve bearer keys or prepare the database here.
-    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications"):
+    if request.blueprint in ("staff_finance", "staff_earnings", "staff_notifications", "staff_personnel"):
         return None
     p = current()
     if not p:
@@ -402,6 +402,14 @@ def site_address(raw):
     return url
 
 
+def matches_pilot_record(con, pid):
+    """Bind a Pilot Record action to the account that originally opened it."""
+    expected = request.headers.get("X-PAC-Pilot-Record")
+    if expected is None:
+        return True
+    return bool(con.execute("SELECT 1 FROM shop_subject WHERE pilot_id=? AND subject=?", (pid, expected)).fetchone())
+
+
 def make_invite(pid):
     """A one-time sign-in link for a pilot, valid for INVITE_DAYS. Returns (link, pilot row, purpose) or (None, None, None).
     The address comes from the site's public_url when staff have set one, so links work outside this computer."""
@@ -412,7 +420,7 @@ def make_invite(pid):
     with C["db"]() as con:
         con.execute("BEGIN IMMEDIATE")
         r = pilot_row(pid, con)
-        if not r:
+        if not r or not matches_pilot_record(con, pid):
             return None, None, None
         protected = bool(r["staff"]) or staff_roles.has_ceo(con, pid)
         if protected and not staff_roles.can_administer(con, actor):
