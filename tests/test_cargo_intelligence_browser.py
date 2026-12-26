@@ -1,5 +1,6 @@
 """Isolated Chromium walkthrough of Staff advice and manual Otto handoff."""
 from contextlib import closing
+from importlib.util import find_spec
 import time
 from threading import Thread
 
@@ -65,8 +66,8 @@ def test_staff_analytics_and_dispatch_handoff():
             assert {row["shipment_id"] for row in original_quote["shipments"]} == {waiting[1]}
             expect(page.get_by_role("heading",name="Review release")).to_be_visible()
             expect(page.get_by_role("button",name="Confirm Otto dispatch")).to_be_visible()
-            cargo_view = page.get_by_label("Cargo selection", exact=True)
-            if cargo_view.count():
+            if find_spec("otto_cargo") is not None:
+                cargo_view = page.get_by_role("combobox", name="Cargo selection", exact=True)
                 expect(cargo_view).to_have_value("route")
                 expect(page.get_by_label(f"Select AWB {waiting[2]}")).to_be_checked()
                 extra = page.get_by_label(f"Select AWB {consolidation[2]}")
