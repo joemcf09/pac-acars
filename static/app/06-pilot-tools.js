@@ -248,7 +248,7 @@ async function renderBridgeBox(g) {
       const button = event.submitter;
       button.disabled = true;
       try {
-        const state = await api("/api/staff/bridge", {method:"POST", headers:{"X-Interline-Confirmation":g.commercial_confirmation},
+        const state = await api("/api/staff/bridge", {method:"POST", headers:{"Content-Type":"application/json", "X-Interline-Confirmation":g.commercial_confirmation},
           body:{commercial:{model:form.elements.model.value, multiplier:Number(form.elements.multiplier.value)}}});
         await renderBridgeBox(state);
         box.querySelector("[data-interline-commercial] [role=status]").textContent = "Commercial policy saved.";

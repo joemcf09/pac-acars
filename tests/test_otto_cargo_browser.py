@@ -173,6 +173,26 @@ def exercise_scheduled_range(A, browser, origin):
         expect(page.get_by_role("row").filter(has_text=tail)).to_be_visible()
 
 
+def exercise_interline_commercial_settings(browser, origin):
+    with browser.new_context(base_url=origin) as context:
+        context.add_init_script("localStorage.setItem('pac-consent','1')")
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+        assert context.request.post("/api/auth/login", data={"pilot_id": "PAC0001", "password": PASSWORD}).ok
+        page = context.new_page()
+        page.goto("/#staff/site?section=interline")
+        form = page.locator("[data-interline-commercial]")
+        expect(form.get_by_role("heading", name="Interline Commercial Settings")).to_be_visible()
+        model = form.get_by_label("Revenue model")
+        multiplier = form.get_by_label("Tariff multiplier (%)")
+        expect(model).to_have_value("standard")
+        expect(multiplier).to_be_disabled()
+        model.select_option("adjusted")
+        multiplier.fill("140")
+        form.get_by_role("button", name="Save commercial policy").click()
+        expect(form.get_by_role("status")).to_have_text("Commercial policy saved.")
+        assert context.request.get("/api/staff/bridge").json()["commercial"] == {"model": "adjusted", "multiplier": 140}
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="pac-otto-cargo-browser-") as folder:
         os.environ["PAC_DATA_DIR"] = folder
@@ -190,6 +210,7 @@ if __name__ == "__main__":
                 with patch.dict(app.FLEET["MD11F"], range_nm=200):
                     exercise(app, browser, origin, "PAC0001")
                 exercise_scheduled_range(app, browser, origin)
+                exercise_interline_commercial_settings(browser, origin)
         finally:
             server.shutdown()
             thread.join()
