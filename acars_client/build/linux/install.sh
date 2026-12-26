@@ -10,7 +10,9 @@ xdg_path() {
     if [[ $1 = /* ]]; then printf '%s\n' "$1"; else printf '%s/%s\n' "$HOME" "$2"; fi
 }
 
+config_home=$(xdg_path "${XDG_CONFIG_HOME-}" .config)
 data_home=$(xdg_path "${XDG_DATA_HOME-}" .local/share)
+export XDG_CONFIG_HOME="$config_home" XDG_DATA_HOME="$data_home"
 data_dir="$data_home/pacacars"
 app_dir="$data_dir/app"
 desktop="$data_home/applications/pac-acars.desktop"
@@ -40,7 +42,7 @@ python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 11))' ||
     { echo "Install Python 3.11 or newer with venv support." >&2; exit 1; }
 
 mkdir -p -m 700 -- "$app_dir"
-mkdir -p -- "$(dirname -- "$desktop")"
+mkdir -p -- "$config_home" "$(dirname -- "$desktop")"
 release=$(mktemp -d "$app_dir/release.XXXXXXXX")
 desktop_tmp=$(mktemp "$desktop.XXXXXXXX")
 trap 'rm -rf -- "$release"; rm -f -- "$desktop_tmp" "$app_dir/current.next"' EXIT

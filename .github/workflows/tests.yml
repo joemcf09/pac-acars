@@ -63,3 +63,20 @@ jobs:
           name: PAC-ACARS-linux-x86_64-candidate
           path: /tmp/pac-candidate/
           if-no-files-found: error
+
+  acars-windows-package:
+    name: ACARS Windows installer and ZIP
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build and test both Windows packages
+        run: ./tests/test_acars_windows_package.ps1

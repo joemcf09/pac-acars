@@ -79,11 +79,11 @@ if "%EDITION%"=="pra" (
   "%PY%" windows_manifest.py "%OUT%\%FILE_BASE%-%VERSION%-portable.zip" %INSTALLER_MANIFEST_ARG% || goto :fail
   echo Done. The PAC website now offers the download on its ACARS page and in the handbook.
 )
-pause
+if not defined PAC_BUILD_NONINTERACTIVE pause
 exit /b 0
 
 :fail
 echo.
 echo Build failed. Scroll up for the error.
-pause
+if not defined PAC_BUILD_NONINTERACTIVE pause
 exit /b 1

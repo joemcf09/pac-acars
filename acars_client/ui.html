@@ -998,9 +998,9 @@ function render() {
   $("#siteNotice").innerHTML = S.site_notice ? `<div class="notice"><span>${esc(S.site_notice)}</span> <a href="#" style="color:var(--cyan)" onclick="dismissNotice();return false">OK</a></div>` : "";
   if (!cfgLoaded && S.platform === "linux") {
     $("#source option:first-child").remove();
-    $("#cfgTop").closest("label").hidden = true;
-    $("#cfgTray").closest("label").hidden = true;
-    $("#cfgDiscord").closest("label").hidden = true;
+    $("#cfgTop").closest("label").classList.add("hidden");
+    $("#cfgTray").closest("label").classList.add("hidden");
+    $("#cfgDiscord").closest("label").classList.add("hidden");
     $("#cfgWin").innerHTML = '<option value="auto">Automatic (Chromium app window when available)</option><option value="browser">Default browser</option>';
     $("#quitLinux").hidden = false;
     $("#autoSimText").textContent = "(X-Plane)";
