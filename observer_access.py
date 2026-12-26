@@ -285,6 +285,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/roles/authority'),
     ('POST', '/api/staff/roles/catalogue'),
     ('POST', '/api/staff/roster/<pid>'),
+    ('POST', '/api/staff/schedules/bulk-apply'),
     ('POST', '/api/staff/schedules/convert'),
     ('POST', '/api/staff/schedules/legacy-migration'),
     ('POST', '/api/staff/schedules/copy'),
@@ -328,7 +329,13 @@ EXTERNAL_MUTATIONS = frozenset({
     ("POST", "/api/staff/mail/test"),
     ("POST", "/api/staff/mail/diagnose"),
 })
-PRIVILEGED_OPERATIONS = frozenset({("POST", "/api/staff/fuel/preview"), ("POST", "/api/staff/hoppie/preview")})
+PRIVILEGED_OPERATIONS = frozenset({
+    ("POST", "/api/staff/fuel/preview"),
+    ("POST", "/api/staff/hoppie/preview"),
+    ("POST", "/api/staff/schedules/bulk-selection"),
+    ("POST", "/api/staff/schedules/bulk-preview"),
+    ("POST", "/api/staff/schedules/bulk-export"),
+})
 
 
 def classification(method, rule):

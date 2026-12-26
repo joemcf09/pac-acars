@@ -202,10 +202,28 @@ def check_model_policy(con, terms, service):
         raise ValueError("New Advanced services are disabled in Scheduling policy.")
 
 
-def save_draft(con, actor, now, terms, service=None, expected=None):
+def schedule_labels(con, field):
+    if field not in ("group", "category"):
+        raise ValueError("Unknown schedule label.")
+    values = con.execute(f"""SELECT DISTINCT trim(json_extract(terms,'$.{field}')) FROM (
+        SELECT draft AS terms FROM soc_service WHERE draft IS NOT NULL
+        UNION ALL
+        SELECT r.terms FROM soc_revision r WHERE r.rev=(
+            SELECT MAX(p.rev) FROM soc_revision p WHERE p.service=r.service))
+        ORDER BY 1 COLLATE NOCASE,1""")
+    labels = {}
+    for (value,) in values:
+        if value:
+            labels.setdefault(value.casefold(), value)
+    return labels
+
+
+def save_draft(con, actor, now, terms, service=None, expected=None, *, normalize_group=True):
     check_model_policy(con, terms, service)
     acmi.validate_soc_association(con, terms)
     terms = dict(terms, scheduling_model=cal.model(terms))
+    if normalize_group and (group := terms.get("group")):
+        terms["group"] = schedule_labels(con, "group").get(group.casefold(), group)
     if service is None:
         service, version = uuid4().hex, 1
         con.execute("INSERT INTO soc_service VALUES(?,?,?,?,?)", (service, version, encode(terms), now, actor))
@@ -356,17 +374,28 @@ def occupied_pac(con, context):
     return set(context["routes"]) | other_pac_numbers(con, context)
 
 
-def legacy_number_authority(con, terms, service, context, *, latest=None):
-    """Only a migrated Basic service retaining its verified number has this exception."""
+def migration_source(con, terms, service, context):
+    """Verify the migrated identity independently of the current flight number."""
     if not service or cal.model(terms) != "basic" or not terms["numbers"] or terms.get("contract_id"):
-        return False
+        return None
     leg = terms["legs"][0]
     key = leg["route"]
-    if key != f"{terms['namespace']}{terms['numbers'].get('basic')}":
-        return False
     source = context["routes"].get(key)
     if (not dated.ordinary_route(source)
             or any(leg[end] != source[end]["icao"] for end in ("origin", "destination"))):
+        return None
+    if con.execute("""SELECT 1 FROM soc_legacy_migration
+        WHERE source=? AND service=? AND fingerprint=? AND number_source=1""",
+        (key, service, signature(source))).fetchone():
+        return source
+    return None
+
+
+def legacy_number_authority(con, terms, service, context, *, latest=None, verified=False):
+    """Only a migrated Basic service retaining its verified number has this exception."""
+    if cal.model(terms) != "basic" or terms["legs"][0]["route"] != f"{terms['namespace']}{terms['numbers'].get('basic')}":
+        return False
+    if not verified and migration_source(con, terms, service, context) is None:
         return False
     if latest is None:
         row = con.execute("SELECT terms FROM soc_revision WHERE service=? ORDER BY rev DESC LIMIT 1", (service,)).fetchone()
@@ -374,9 +403,7 @@ def legacy_number_authority(con, terms, service, context, *, latest=None):
     if latest and (cal.model(latest) != "basic" or latest["namespace"] != terms["namespace"]
                    or latest["numbers"] != terms["numbers"]):
         return False
-    return con.execute("""SELECT 1 FROM soc_legacy_migration
-        WHERE source=? AND service=? AND fingerprint=? AND number_source=1""",
-        (key, service, signature(source))).fetchone() is not None
+    return True
 
 
 def _revisions(con, ids=None):
@@ -712,7 +739,7 @@ def flight_number_change(previous, successor):
     return None
 
 
-def publication(con, commands, action, effective, now, fleet, context, *, legacy_batch=False):
+def publication(con, commands, action, effective, now, fleet, context, *, legacy_batch=False, review_errors=False):
     """Validate a bounded change against a single timetable snapshot."""
     if action not in ("publish", "retire", "restore"):
         raise ValueError("Choose publish, retire or restore.")
@@ -734,6 +761,12 @@ def publication(con, commands, action, effective, now, fleet, context, *, legacy
     other_pac = other_pac_numbers(con, context)
     occupied = set(context["routes"]) | other_pac
     selected = {row["id"]: dict(draft(con, row["id"], row["version"])) for row in commands}
+    bulk_edits = {}
+    for row in con.execute("""SELECT a.service,json_extract(a.detail,'$.batch') AS batch,
+                              json_extract(a.detail,'$.draft_version') AS version FROM soc_audit a
+        WHERE a.action='bulk_edit' AND a.service IN (SELECT value FROM json_each(?))""", (encode(sorted(ids)),)):
+        if row["version"] == selected[row["service"]]["version"]:
+            bulk_edits[row["service"]] = row["batch"]
     current = _revisions(con, ids)
     if legacy_batch and (action != "publish" or any(current.values()) or not ids <= {r[0] for r in con.execute(
             "SELECT service FROM soc_legacy_migration WHERE number_source=1")}):
@@ -772,7 +805,11 @@ def publication(con, commands, action, effective, now, fleet, context, *, legacy
         if action == "restore" and (not latest or latest["state"] != "retired"):
             raise ValueError("Choose a retired service to restore.")
         if action != "retire" and terms["end"] and cal.local_date(terms["end"]) < begin:
-            raise ValueError("The effective date is after the draft season.")
+            message = "The effective date is after the draft season."
+            if not review_errors:
+                raise ValueError(message)
+            errors.append(dict(message=f"{terms['name']}: {message}", service=service))
+            continue
         if latest and ([(r["origin"], r["destination"]) for r in terms["legs"]] !=
                        [(r["origin"], r["destination"]) for r in latest["terms"]["legs"]]):
             raise ValueError("Published sector endpoints and order are fixed. Copy to create a replacement service.")
@@ -796,23 +833,46 @@ def publication(con, commands, action, effective, now, fleet, context, *, legacy
                 if problem := conversion_problem(con, service, terms):
                     errors.append(dict(message=problem, service=service))
             if not terms["numbers"] or not basic and any(not leg["departure"] for leg in terms["legs"]):
-                raise ValueError(f"{terms['name']}: Enter departure times and operating-day flight numbers before publication.")
-            eligible, warnings_for_service = cal.suitable_types(terms, context["airports"], fleet, context["distance"], context["routes"])
+                message = f"{terms['name']}: Enter departure times and operating-day flight numbers before publication."
+                if not review_errors:
+                    raise ValueError(message)
+                errors.append(dict(message=message, service=service))
+                continue
+            source = migration_source(con, terms, service, context) if basic else None
+            legacy = bool(source) and legacy_number_authority(
+                con, terms, service, context, latest=latest["terms"] if latest else {}, verified=True)
+            if legacy_batch and not source:
+                raise ValueError(f"{terms['name']}: Review its legacy identity before bulk publication.")
+            excluded_retired = []
+            try:
+                if source and not latest:
+                    from schedule_basic import migration_eligibility, retired_assignments, with_aircraft
+                    leg = terms["legs"][0]
+                    excluded_retired = retired_assignments(source["aircraft"] + leg["types"], fleet)
+                    eligible, warnings_for_service = migration_eligibility(terms, context, fleet)
+                    if leg["types"]:
+                        terms = with_aircraft(terms, sorted(set(leg["types"]) & set(eligible[0])))
+                else:
+                    eligible, warnings_for_service = cal.suitable_types(terms, context["airports"], fleet, context["distance"], context["routes"])
+            except ValueError as exc:
+                if not review_errors:
+                    raise
+                errors.append(dict(message=f"{terms['name']}: {exc}", service=service))
+                continue
             warnings.extend(f"{terms['name']}: {item}" for item in warnings_for_service)
             snapshots = {code: zones[code] for leg in terms["legs"] for code in (leg["origin"], leg["destination"]) if code in zones}
             for code in sorted({leg["destination"] for leg in terms["legs"]} - snapshots.keys()) if not basic else ():
                 warnings.append(f"{code}: Airport-local arrival needs an IANA time zone. UTC is available.")
-            legacy = legacy_number_authority(con, terms, service, context, latest=latest["terms"] if latest else {})
             for n in sorted(set(terms["numbers"].values())):
                 problem = number_problem(terms, n, blocks, occupied, legacy=legacy, other_pac=other_pac)
                 if problem:
                     errors.append(dict(message=f"{terms['namespace']}{n} {problem}", service=service))
-            if legacy_batch and not legacy:
-                raise ValueError(f"{terms['name']}: Review its legacy identity before bulk publication.")
             expanded, problems = cal.calendar(terms, snapshots, eligible, first=begin)
             errors.extend(dict(problem, service=service) for problem in problems)
             # The immutable release assigns no dates before its effective cutover.
             release = dict(zones=snapshots, eligible=eligible, calendar=signature(expanded))
+            if excluded_retired:
+                release["excluded_retired_aircraft"] = excluded_retired
             if legacy and any(number_problem(terms, n, blocks, occupied) for n in terms["numbers"].values()):
                 release["legacy_number"] = dict(source=terms["legs"][0]["route"],
                                                 fingerprint=signature(context["routes"][terms["legs"][0]["route"]]))
@@ -875,11 +935,11 @@ def publication(con, commands, action, effective, now, fleet, context, *, legacy
                 warnings=list(dict.fromkeys(warnings))[:PREVIEW_LIMIT], earliest=earliest, conversions=sorted(conversions),
                 projected=projection[:PREVIEW_LIMIT], total=len(projected),
                 retained=retained[:PREVIEW_LIMIT], renumbered=renumbered,
-                number_sectors=projected_by_service, legacy_batch=legacy_batch,
+                number_sectors=projected_by_service, legacy_batch=legacy_batch, bulk_edits=bulk_edits,
                 basic_services=[dict(id=r["service"], name=r["terms"]["name"], state=r["state"],
                                      start=r["terms"]["start"], end=r["terms"]["end"])
                                 for r in revisions.values() if cal.model(r["terms"]) == "basic"],
-                fingerprint=signature([epoch, commands, action, effective, sorted(occupied), revisions, counts]))
+                fingerprint=signature([epoch, commands, action, effective, legacy_batch, sorted(occupied), revisions, counts]))
 
 
 _FIELDS = ("id", "service", "service_day", "leg", "rev", "namespace", "number", "origin", "destination",
@@ -914,11 +974,28 @@ def stage_publication(plan, reason):
     plan["prepared_sectors"] = _sector_values(plan["mutations"])
     plan["prepared_revisions"] = {service: (encode(r["terms"]), encode(r["release"]))
                                   for service, r in plan["revisions"].items()}
-    plan["prepared_audit"] = {service: encode(dict(
-        revision=r["rev"], effective=plan["effective"], reason=reason, impacts=impacts[service],
-        warnings=[] if plan["legacy_batch"] else plan["warnings"], model_conversion=service in plan["conversions"],
-        flight_number_change=plan["renumbered"].get(service)))
-        for service, r in plan["revisions"].items()}
+    plan["prepared_audit"] = {}
+    for service, revision in plan["revisions"].items():
+        detail = dict(revision=revision["rev"], effective=plan["effective"], reason=reason, impacts=impacts[service],
+                      warnings=[] if plan["legacy_batch"] else plan["warnings"], model_conversion=service in plan["conversions"],
+                      flight_number_change=plan["renumbered"].get(service))
+        if revision["rev"] == 1 and revision["release"].get("excluded_retired_aircraft"):
+            detail.update(source=revision["terms"]["legs"][0]["route"],
+                          excluded_retired_aircraft=revision["release"]["excluded_retired_aircraft"],
+                          eligible_aircraft=revision["release"]["eligible"][0])
+        if service in plan["bulk_edits"] and plan["action"] == "publish":
+            detail.update(batch=plan["bulk_edits"][service], outcome="published")
+        plan["prepared_audit"][service] = encode(detail)
+
+
+def insert_revision(con, revision, actor, now, reason, documents):
+    service, rev, terms = revision["service"], revision["rev"], revision["terms"]
+    con.execute("INSERT INTO soc_revision VALUES(?,?,?,?,?,?,?,?,?,?)", (
+        service, rev, revision["effective"], revision["end_day"], revision["state"], *documents, actor, now, reason))
+    if revision["state"] == "published":
+        check_model_policy(con, terms, service)
+        con.executemany("INSERT INTO soc_revision_number VALUES(?,?,?,?)",
+                        [(terms["namespace"], number, service, rev) for number in sorted(set(terms["numbers"].values()))])
 
 
 def commit_publication(con, plan, actor, now, reason, command, context):
@@ -952,15 +1029,7 @@ def commit_publication(con, plan, actor, now, reason, command, context):
     for service, version in plan["selected"].items():
         draft(con, service, version["version"])
     for service, revision in plan["revisions"].items():
-        terms = revision["terms"]
-        con.execute("INSERT INTO soc_revision VALUES(?,?,?,?,?,?,?,?,?,?)", (
-            service, revision["rev"], revision["effective"], revision["end_day"], revision["state"],
-            *plan["prepared_revisions"][service], actor, now, reason))
-        if revision["state"] == "published":
-            check_model_policy(con, terms, service)
-            con.executemany("INSERT INTO soc_revision_number VALUES(?,?,?,?)",
-                            [(terms["namespace"], number, service, revision["rev"])
-                             for number in sorted(set(terms["numbers"].values()))])
+        insert_revision(con, revision, actor, now, reason, plan["prepared_revisions"][service])
         con.execute("""UPDATE soc_service SET draft=CASE WHEN ?='publish' THEN NULL ELSE draft END,
                       version=version+1,updated_by=?,updated_at=? WHERE id=?""", (plan["action"], actor, now, service))
     _apply_sectors(con, plan["mutations"], plan["prepared_sectors"])
@@ -1078,7 +1147,7 @@ def visible_terms(terms):
     return {key: value for key, value in terms.items() if key not in ("customer", "customer_ref", "contract_id", "notes")}
 
 
-def summary_query(con, filters, include_draft, now, *, page_size=25):
+def summary_query(con, filters, include_draft, now, *, page_size=25, airports=None):
     sort = {"name": "json_extract(doc,'$.name') COLLATE NOCASE",
             "start": "json_extract(doc,'$.start')", "number": "(SELECT MIN(value) FROM json_each(doc,'$.numbers'))",
             "status": "state"}.get(filters.get("sort"), "json_extract(doc,'$.name') COLLATE NOCASE")
@@ -1108,19 +1177,66 @@ def summary_query(con, filters, include_draft, now, *, page_size=25):
         if value := cal.text(filters.get(field, ""), 8, field):
             where.append(f"EXISTS (SELECT 1 FROM json_each(doc,'$.legs') l WHERE json_extract(l.value,'$.{field}')=?)")
             params.append(value.upper())
+        if airports is not None and (country := cal.text(filters.get(field + "_country", ""), 80, "Country")):
+            codes = [code for code, airport in airports.items()
+                     if (airport.get("country") or "").casefold() == country.casefold()]
+            where.append(f"""EXISTS (SELECT 1 FROM json_each(doc,'$.legs') l
+                         WHERE json_extract(l.value,'$.{field}') IN (SELECT value FROM json_each(?)))""")
+            params.append(encode(codes))
     for field in ("category", "group", "customer_ref", "contract_id"):
         if value := cal.text(filters.get(field, ""), 160, field):
-            where.append(f"json_extract(doc,'$.{field}')=?")
+            comparison = " COLLATE NOCASE" if field in ("category", "group") else ""
+            where.append(f"trim(json_extract(doc,'$.{field}'))=?{comparison}")
             params.append(value)
     if value := cal.text(filters.get("flight", ""), 16, "Flight number"):
         where.append("""EXISTS(SELECT 1 FROM json_each(doc,'$.numbers') n WHERE
                          json_extract(doc,'$.namespace') || n.value=?)""")
         params.append(value.upper())
+    first, last = [filters.get(f"number_{end}") for end in ("first", "last")]
+    if first or last:
+        bounds = [cal.bounded(first or 1, 1, 999999, "First flight number"),
+                  cal.bounded(last or 999999, 1, 999999, "Last flight number")]
+        if bounds[1] < bounds[0]:
+            raise ValueError("The flight number range ends before it starts.")
+        where.append("EXISTS(SELECT 1 FROM json_each(doc,'$.numbers') WHERE value BETWEEN ? AND ?)")
+        params.extend(bounds)
+    if prefix := filters.get("namespace"):
+        where.append("json_extract(doc,'$.namespace')=?")
+        params.append(cal.namespace(prefix))
+    if policy := filters.get("assignment"):
+        if policy not in ("flexible", "restricted"):
+            raise ValueError("Choose Flexible or Restricted aircraft assignment.")
+        where.append("""CASE WHEN COALESCE(json_extract(doc,'$.contract_id'),'')!='' THEN 'restricted'
+                     ELSE COALESCE(json_extract(doc,'$.aircraft_assignment'),
+                     CASE WHEN migration_origin AND json_extract(doc,'$.scheduling_model')='basic'
+                     THEN 'flexible' ELSE 'restricted' END) END=?""")
+        params.append(policy)
+    if provenance := filters.get("migration"):
+        if provenance not in ("migrated", "linked", "standalone", "review"):
+            raise ValueError("Choose a legacy migration status.")
+        where.append({
+            "migrated": "migration_origin AND matching_source",
+            "linked": "NOT migration_origin AND route_link",
+            "standalone": "NOT route_link AND NOT migration_origin",
+            "review": "migration_origin AND (NOT matching_source OR state='retired')",
+        }[provenance])
+    if grandfathered := filters.get("grandfathered"):
+        if grandfathered not in ("yes", "no"):
+            raise ValueError("Choose a grandfathered number status.")
+        where.append("grandfathered=?" )
+        params.append(int(grandfathered == "yes"))
     when = filters.get("date")
     if when:
         when = cal.local_date(when).isoformat()
         where.append("(json_extract(doc,'$.start')<=? AND (json_extract(doc,'$.end') IS NULL OR json_extract(doc,'$.end')>=?))")
         params.extend([when, when])
+    for field, path, sign in (("valid_from", "end", ">="), ("valid_through", "start", "<="),
+                              ("effective_from", None, ">="), ("effective_through", None, "<=")):
+        if bound := filters.get(field):
+            column = f"NULLIF(json_extract(doc,'$.{path}'),'')" if path else "effective"
+            unbounded = f"{column} IS NULL OR " if path else ""
+            where.append(f"({unbounded}{column}{sign}?)")
+            params.append(cal.local_date(bound).isoformat())
     weekday = filters.get("weekday", "")
     if weekday != "":
         weekday = cal.bounded(weekday, 0, 6, "Weekday")
@@ -1154,11 +1270,31 @@ def summary_query(con, filters, include_draft, now, *, page_size=25):
         SELECT s.id,s.version,r.rev,r.effective,
            CASE WHEN ? AND s.draft IS NOT NULL THEN s.draft ELSE r.terms END AS doc,
            CASE WHEN ? AND s.draft IS NOT NULL THEN 'draft' ELSE r.state END AS state,
-           r.state AS release_state
+           r.state AS release_state, r.release, EXISTS(
+             SELECT 1 FROM soc_legacy_migration m WHERE m.service=s.id AND m.number_source=1
+           ) AS migration_origin
         FROM soc_service s LEFT JOIN soc_revision r ON r.service=s.id AND r.rev=(
           SELECT MAX(p.rev) FROM soc_revision p WHERE p.service=s.id)
         WHERE (? AND s.draft IS NOT NULL) OR r.rev IS NOT NULL
-    ) SELECT * FROM entries WHERE """
+    ), associations AS (
+        SELECT *, EXISTS(SELECT 1 FROM json_each(doc,'$.legs') leg WHERE
+                   COALESCE(json_extract(leg.value,'$.route'),'')!='') AS route_link,
+               EXISTS(SELECT 1 FROM soc_legacy_migration m WHERE m.service=entries.id
+                   AND m.source=json_extract(doc,'$.legs[0].route') AND m.number_source=1) AS matching_source
+        FROM entries
+    ), filtered AS (
+      SELECT *, CASE WHEN json_extract(doc,'$.namespace') || json_extract(doc,'$.numbers.basic')
+           =json_extract(doc,'$.legs[0].route') AND matching_source
+           AND (json_type(release,'$.legacy_number') IS NOT NULL OR (
+               EXISTS(SELECT 1 FROM soc_number_block b WHERE b.namespace=json_extract(doc,'$.namespace'))
+               AND NOT EXISTS(SELECT 1 FROM soc_number_block b
+                   WHERE b.namespace=json_extract(doc,'$.namespace') AND NOT b.reserved
+                   AND json_extract(doc,'$.numbers.basic') BETWEEN b.first AND b.last
+                   AND (b.customer='' OR b.customer=json_extract(doc,'$.customer') COLLATE NOCASE)
+                   AND (b.parity='any' OR b.parity=CASE json_extract(doc,'$.numbers.basic')%2
+                       WHEN 0 THEN 'even' ELSE 'odd' END)))) THEN 1 ELSE 0 END AS grandfathered
+      FROM associations
+    ) SELECT *,COUNT(*) OVER () AS matching FROM filtered WHERE """
     query += " AND ".join(where or ["1"])
     records = con.execute(query + f" ORDER BY {sort} {direction},id LIMIT ? OFFSET ?",
                           [show_drafts] * 3 + params + [page_size + 1, (page - 1) * page_size]).fetchall()
@@ -1167,8 +1303,10 @@ def summary_query(con, filters, include_draft, now, *, page_size=25):
         terms = json.loads(row["doc"])
         out.append(dict(id=row["id"], version=row["version"] if include_draft else None,
                         rev=row["rev"], effective=row["effective"], state=row["state"],
-                        release_state=row["release_state"], terms=(terms if include_draft else visible_terms(terms))))
+                        release_state=row["release_state"], migrated=bool(row["matching_source"]),
+                        terms=(terms if include_draft else visible_terms(terms))))
     return dict(services=out, page=page, more=len(records) > page_size, today=today(now).isoformat(),
+                matching=records[0]["matching"] if records else 0,
                 coverage=generation(con)[1], maintenance=coverage_health(generation(con)[1], now, con))
 
 
@@ -1202,6 +1340,7 @@ def service_detail(con, service, include_draft):
                         json_extract(detail,'$.effective') AS effective,
                         json_extract(detail,'$.reason') AS reason,
                         json_extract(detail,'$.flight_number_change') AS flight_number_change,
+                        json_extract(detail,'$.excluded_retired_aircraft') AS excluded_retired_aircraft,
                         COALESCE(json_array_length(detail,'$.impacts'),0) AS affected
                         FROM soc_audit WHERE service=? ORDER BY id DESC LIMIT ?""", (service, HISTORY_LIMIT))]
     operations = []
@@ -1221,6 +1360,8 @@ def service_detail(con, service, include_draft):
         for event in events:
             if event["flight_number_change"]:
                 event["flight_number_change"] = json.loads(event["flight_number_change"])
+            if event["excluded_retired_aircraft"]:
+                event["excluded_retired_aircraft"] = json.loads(event["excluded_retired_aircraft"])
     return dict(id=service, version=row["version"] if include_draft else None, draft=draft_terms,
                 revisions=revisions, history=events, operations=operations, cancellations=[dict(r) for r in con.execute("""
                     SELECT id,flight,dep,arr,origin,destination,rev,leg,cancelled_at,reason,source FROM soc_cancellation
@@ -1445,7 +1586,7 @@ def _rotation_spans(con, terms, cache):
                 yield min(r["dep"] for r in chosen), max(r["arr"] for r in chosen)
 
 
-def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=None, block_id=None):
+def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=None, block_id=None, paired_with=None):
     if parity not in ("any", "odd", "even"):
         raise ValueError("Choose any, odd or even outbound numbers.")
     key = terms.get("contract_id")
@@ -1470,15 +1611,26 @@ def suggest_number(con, terms, service, weekday, parity, context, *, weekdays=No
     cache = {}
     left = cal.local_date(terms["start"]) - timedelta(days=cal.MAX_OFFSET + 4) if not basic else None
     right = cal.last_date(terms, left) + timedelta(days=cal.MAX_OFFSET + 4) if left else None
+    draft_numbers = set()
+    claims = {}
+    if basic:
+        draft_numbers = {r[0] for r in con.execute("""SELECT numbers.value FROM soc_service,
+            json_each(draft,'$.numbers') numbers WHERE soc_service.id!=? AND json_extract(draft,'$.namespace')=?""",
+                                                    (service, prefix))}
+        claims = operational_number_claims(con)
     attempts = 0
     for block in applicable:
-        for number in range(block["first"], block["last"] + 1):
+        preferred = [n for n in (paired_with + 1, paired_with - 1)
+                     if block["first"] <= n <= block["last"]] if paired_with else []
+        for number in chain(preferred, (n for n in range(block["first"], block["last"] + 1) if n not in preferred)):
             attempts += 1
             if attempts > 2000:
                 raise ValueError("No suggestion in the first 2,000 candidates. Choose a smaller allowed number block.")
             actual_parity = "odd" if number % 2 else "even"
             if (parity not in ("any", actual_parity) or block["parity"] not in ("any", actual_parity)
-                    or number_problem(terms, number, blocks, occupied)):
+                    or number == paired_with or number in draft_numbers or number_problem(terms, number, blocks, occupied)):
+                continue
+            if basic and active_number_conflict(con, dict(service=service, terms=dict(terms, numbers={"basic": number})), claims):
                 continue
             related = _candidate_ids(con, [dict(terms, numbers={"selected": number})]) - {service}
             releases = _revisions(con, related)
