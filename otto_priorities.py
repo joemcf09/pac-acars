@@ -100,6 +100,10 @@ def quote(con, context, source, network, frame, eligible, pressure, onward, now,
         qualifications.append("Some connecting AWBs lack timely observed or dated onward service evidence.")
     if waiting or load["road_lbs"]:
         qualifications.append("Arrival here does not establish final delivery.")
+    interline = (result.get("cargo_revenue") or {}).get("interline_revenue_cents")
+    if any((shipment.get("sector_revenue") or {}).get("treatment") == "interline_reciprocal"
+           for shipment in result["shipments"]):
+        qualifications.append("May carry reciprocal Interline freight without an internal tariff.")
     unverified = {"external_unresolved", "unresolved"}
     incomplete = (result["pricing"] != "Tariff" or any(
         s["sector_revenue"] is None or s["sector_revenue"]["reason"] in unverified for s in result["shipments"])
@@ -109,14 +113,16 @@ def quote(con, context, source, network, frame, eligible, pressure, onward, now,
     status = "uncertain" if incomplete else "positive" if result["profit"] > 0 else "nonpositive"
     return dict(**load, **{key: result[key] for key in ("schedule", "registration", "aircraft", "flight_number",
                 "origin", "destination", "planned_out", "planned_in", "block_min", "payload_lbs", "room_lbs", "review",
-                "revenue", "cost", "profit", "costs", "volume_m3", "available_volume_m3")}, cargo_ids=body["cargo_ids"],
+                "revenue", "cost", "profit", "costs", "volume_m3", "available_volume_m3")},
+                cargo_ids=body["cargo_ids"], range_advisory=result.get("range_advisory"),
                 mode=source.get("scheduling_model", "legacy" if network == "legacy" else "advanced"),
                 revenue_reasons=dict(Counter(s["sector_revenue"]["reason"] if s["sector_revenue"] else "unverified"
                                              for s in result["shipments"])),
                 contribution_hour=round(60*result["profit"]/result["block_min"]) if not incomplete and result["block_min"] else None,
                 utilization=round(100*result["payload_lbs"]/room, 1) if room else None, estimate=status,
                 origin_shed=pressure[src], destination_shed=destination, onward_covered_awbs=len(covered),
-                onward_awbs=len(waiting), qualifications=qualifications, destination_pressure=congestion and bool(waiting or load["road_lbs"]),
+                onward_awbs=len(waiting), qualifications=qualifications,
+                interline_revenue_cents=interline, destination_pressure=congestion and bool(waiting or load["road_lbs"]),
                 stranded=len(covered) < len(waiting), estimated_at=now)
 
 
@@ -181,8 +187,9 @@ def search(con, context, args, now, actor, *, money=True):
     ready_types = {code: {f["type"] for f in tails} for code,tails in frames.items()}
 
     def equipment_at_origin(row):
-        return any(not scheduled_aircraft.type_problem(row["mission"],code,context,estimate,fleet=fleet)
-                   for code in ready_types.get(row["dep"],()))
+        return any(not scheduled_aircraft.type_problem(row["mission"], code, context, estimate, fleet=fleet,
+                                                       enforce_nominal_range=not context.get("otto_cargo_consolidation"))
+                   for code in ready_types.get(row["dep"], ()))
 
     source_rows.sort(key=lambda r: (not equipment_at_origin(r), -queue.get((r["dep"], r["arr"]), 0),
                                    -top[r["dep"]], r.get("out", now), r["id"]))
@@ -214,11 +221,13 @@ def search(con, context, args, now, actor, *, money=True):
             coverage["assessed"] += 1
             src, dst, mission = r["dep"], r["arr"], r["mission"]
             matching = [f for f in frames[src] if not scheduled_aircraft.operating_problem(
-                dict(f), mission, context, rules, estimate, fleet=fleet)]
+                dict(f), mission, context, rules, estimate, fleet=fleet,
+                enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con)]
             matching.sort(key=lambda f: (f["type"] not in r["types"], f["reg"]))
             if not matching:
                 remote = any(f["location"] != src and (not kind or f["type"] == kind)
-                    and not scheduled_aircraft.type_problem(mission, f["type"], context, estimate, fleet=fleet)
+                    and not scheduled_aircraft.type_problem(mission, f["type"], context, estimate, fleet=fleet,
+                                                            enforce_nominal_range=not context.get("otto_cargo_consolidation"))
                     and not scheduled_aircraft.commitment_problem(con, f, now) for f in all_frames)
                 blocked.append(dict(flight=r["flight"], dep=src, arr=dst,
                                     reason="No compatible ready aircraft at origin.", positioning_dependent=remote))
@@ -254,7 +263,7 @@ def search(con, context, args, now, actor, *, money=True):
                                    -ranks[sort](x), x["planned_out"], x["registration"]))
     if not money:
         for item in candidates:
-            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review"):
+            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review", "interline_revenue_cents"):
                 item.pop(key, None)
             item["qualifications"] = [s for s in item["qualifications"] if not s.startswith("A material commercial")]
     page, size = otto.page_args(args)

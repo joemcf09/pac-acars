@@ -160,6 +160,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     checks = baseline["checks"]
     cases = [()] + [(r,) for r in checks] + list(itertools.combinations(checks, 2))
     con = legacy
+    reviewed_extensions = set()
     scope_by_route = {tuple(route): section for section, operations in baseline["scope"].items() for route in operations}
     comms_routes = {("GET", "/api/staff/hoppie/flights"), ("GET", "/api/staff/hoppie/conversations"),
                     ("GET", "/api/staff/hoppie/flight-context"), ("GET", "/api/staff/hoppie/flight-release"),
@@ -241,6 +242,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert not observer_access.observer_read_allowed("/api/staff/cargo-demand", "POST")
     assert all(company.capability_for(rule, method) == "cargo.demand.manage" for method, rule in demand_routes)
     staff_routes -= demand_routes
+    reviewed_extensions.update(demand_routes | {("GET", "/api/staff/cargo-stock")})
     otto_reads = {("GET", "/api/staff/otto"), ("GET", "/api/staff/otto/<flight_id>"), ("GET", "/api/staff/otto/priorities")}
     otto_dispatch = {("GET", "/api/staff/otto/options"), ("GET", "/api/staff/otto/schedules"),
                      ("POST", "/api/staff/otto/dispatch"), ("POST", "/api/staff/otto/plan"), ("POST", "/api/staff/otto/<flight_id>/recovery")}
@@ -273,8 +275,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
     reviewed_staff_routes = (set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
-                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite | demand_routes |
-                             {("GET", "/api/staff/cargo-stock")})
+                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite | reviewed_extensions)
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == reviewed_staff_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())

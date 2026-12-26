@@ -53,6 +53,8 @@ function renderOttoPriorities(host, filters, reload, plan) {
           ["Flight contribution", r.estimate === "uncertain" ? "Incomplete" : ottoMoney(r.profit)],
           ["Contribution per block hour", ottoMoney(r.contribution_hour)]] : []),
         ["Other eligible ready tails", r.alternatives.map(f => f.registration + " " + f.aircraft).join(", ") || null]])}
+      ${r.interline_revenue_cents != null ? `<p class="muted">Estimated internal Interline revenue · ${esc(ottoMoney(r.interline_revenue_cents / 100, 2))}</p>` : ""}
+      ${typeof ottoRangeAdvisory === "function" ? ottoRangeAdvisory(r.range_advisory) : ""}
       ${r.qualifications.length ? `<ul class="muted">${r.qualifications.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
       <p class="muted">${r.estimate === "positive" ? "Positive estimated sector contribution with freight that fits." : "This sector can move the selected freight."}
         ${r.destination_pressure || r.stranded ? " Recovery depends on onward handling or shed space." : ""}

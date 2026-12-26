@@ -12,9 +12,10 @@ const STAFF_GROUPS = {
 function hasGeneralStaff() { return !!(S.me?.staff || S.me?.staff_observer); }
 function hasOttoStaff() { return !!S.me?.staff_ceo || hasRoleGrant("operations.otto.view"); }
 function hasStaffManagement() {
-  return hasGeneralStaff() || hasOttoStaff() || hasRoleGrant("cargo.demand.manage") || financeSections().length > 0 ||
+  return hasGeneralStaff() || hasOttoStaff() || financeSections().length > 0 ||
     (S.staffAcmiAvailable === true && hasRoleGrant("company.acmi.view")) ||
-    ["liveries", "creative", "commercial", "fleet", "operations", "academy", "hoppie_comms"].some(hasCap);
+    ["liveries", "creative", "commercial", "fleet", "operations", "academy", "hoppie_comms"].some(hasCap) ||
+    hasRoleGrant("cargo.demand.manage");
 }
 let staffAcmiCheck;
 function checkStaffAcmiAvailability() {

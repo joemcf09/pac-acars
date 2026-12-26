@@ -62,11 +62,14 @@ def evidence(con, context, now, origin, destination, actor, *, want_quote=False,
         mission = service["mission"]
         if cargo_orders.enabled(rules) and cargo_orders.scheduled(mission):
             mission = cargo_orders.empty_offer(mission)
-        eligible = otto.options(con, mission, context, now)
+        eligible = cargo_network.transfer_options(
+            con, mission["origin"]["icao"], mission["destination"]["icao"],
+            context["scheduled_connectivity"](con), now=now, release_fields=True, mission=mission)
         eligible = [item for item in eligible if not cargo_network.allocation_problem(con, item, mission)]
         waiting = sum(x["gross_weight_lbs"] for x in eligible)
         for f in frames[:12]:
-            if scheduled_aircraft.operating_problem(dict(f), mission, context, rules, estimate, fleet=fleet):
+            if scheduled_aircraft.operating_problem(dict(f), mission, context, rules, estimate, fleet=fleet,
+                                                    enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con):
                 continue
             try:
                 zone = context["flight_zone"](mission)

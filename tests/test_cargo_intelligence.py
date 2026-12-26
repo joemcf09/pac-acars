@@ -39,7 +39,9 @@ def setup(app):
 def seed_quotes(app):
     now = time.time()-60
     full = stock(app,7,now=now,origin="KCVG",destination="KCLT",aircraft="B738F",weight_lbs=5100)
-    loss = stock(app,1,now=now,origin="VHHH",destination="PANC",weight_lbs=4000)[0]
+    integrated = getattr(app, "otto_cargo_consolidation", False)
+    loss = stock(app,1,now=now,origin="VHHH",destination="PANC",weight_lbs=4000,
+                 **({"aircraft": "MD11F"} if integrated else {}))[0]
     remote = stock(app,1,now=now,origin="PANC",destination="KCVG",aircraft="B77F",weight_lbs=3500)[0]
     oversized = stock(app,1,now=now,origin="KCLT",destination="KCVG",aircraft="B738F",weight_lbs=120000)[0]
     further = stock(app,1,now=now,origin="VHHH",destination="KCVG",weight_lbs=4400)[0]
@@ -48,6 +50,21 @@ def seed_quotes(app):
     with closing(app.db()) as con,con:
         con.execute("UPDATE airframes SET location='KSEA' WHERE reg IN (?,?)",(remote[0],inbound[0]))
         con.execute("UPDATE airframes SET status='Grounded' WHERE location='PANC'")
+        if integrated:
+            con.execute("UPDATE airframes SET status='Grounded' WHERE location='VHHH' AND type='MD11F' AND reg<>?", (loss[0],))
+            import cargo_revenue
+            import interline_commercial
+
+            sid = loss[1]
+            bridge_id = "TEST-DC03-INTERLINE"
+            shipment = json.loads(con.execute("SELECT data FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0])
+            shipment["interline"] = {"from_va": "TEST", "bridge_id": bridge_id}
+            con.execute("UPDATE cargo_shipments SET booking_key=?,source_awb=?,data=? WHERE id=?",
+                        ("INTERLINE:" + bridge_id, bridge_id, json.dumps(shipment), sid))
+            con.execute("""INSERT INTO bridge_inbound(bridge_id,shipment_id,awb,from_va,gateway,dest,status,taken_at)
+                VALUES (?,?,?,'TEST','VHHH','PANC','taken',?)""", (bridge_id, sid, loss[2], now))
+            cargo_revenue.remember(con, interline_commercial.terms(shipment, bridge_id, "VHHH", "PANC", app._airport_nm,
+                                                                   interline_commercial.DEFAULT))
         con.execute("UPDATE cargo_shipments SET reserved_booking_key='synthetic-hold' WHERE id=?",(secured[1],))
         con.execute("UPDATE cargo_movements SET details=? WHERE shipment_id=?",(json.dumps({"deadline":now+22000}),further[1]))
     return full, loss, remote, oversized, further, secured
@@ -73,6 +90,19 @@ def test_priorities_reuse_real_otto_dispatch_and_leave_no_reservations():
         bad = priority("VHHH","PANC")["rows"][0]
         assert bad["profit"]<0 and bad["connecting_lbs"]==4400 and bad["due_soon_lbs"]==4400, bad
         assert bad["destination_pressure"] and bad["stranded"], bad
+        if getattr(A, "otto_cargo_consolidation", False):
+            long_haul = json_ok(admin.get(PRIORITIES, query_string={
+                "dep": "VHHH", "arr": "PANC", "type": "MD11F", "outcome": "all",
+            }))["rows"][0]
+            assert long_haul["registration"] == loss[0]
+            advisory = long_haul["range_advisory"]
+            assert advisory["distance_nm"] > advisory["nominal_nm"] == A.FLEET["MD11F"]["range_nm"]
+            _, long_review = submit(admin, token, dict(network="legacy", source_id=long_haul["schedule"]["id"],
+                registration=loss[0], cargo_ids=long_haul["cargo_ids"]), commit=False)
+            assert long_review["range_advisory"] == advisory
+            assert loss[1] in long_haul["cargo_ids"]
+            assert long_haul["interline_revenue_cents"] == long_review["cargo_revenue"]["interline_revenue_cents"] > 0
+            assert long_review["revenue"] == long_haul["revenue"] and long_haul["profit"] < 0
         assert priority("KCLT","KCVG")["blocked"]
         missing = priority("PANC","KCVG")
         assert any(r["positioning_dependent"] for r in missing["blocked"]),missing
@@ -87,6 +117,10 @@ def test_priorities_reuse_real_otto_dispatch_and_leave_no_reservations():
         with closing(A.db()) as con:
             estimate = cargo_advice.evidence(con,A.__dict__,time.time(),"KCVG","KCLT","PAC0001",want_quote=True,
                                              preferred=["B738F"])
+            if getattr(A, "otto_cargo_consolidation", False):
+                long_evidence = cargo_advice.evidence(con, A.__dict__, time.time(), "VHHH", "PANC", "PAC0001",
+                                                      preferred=["MD11F"])
+                assert long_evidence["registration"] == loss[0]
         recovery = estimate["conditional"]
         _, check = submit(admin,token,dict(network="legacy",source_id=estimate["source"],
                     registration=estimate["registration"],cargo_ids=[r["id"] for r in estimate["matched"]]),commit=False)
