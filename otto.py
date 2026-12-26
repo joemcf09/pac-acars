@@ -18,8 +18,6 @@ import cargo_network
 import cargo_revenue
 import company
 import economics
-import maintenance as mx
-import maintenance_planning
 import otto_planning
 import otto_positioning as positioning
 from otto_state import ACTIVE
@@ -30,6 +28,8 @@ import schedules
 from staff_capabilities import OTTO_DISPATCH, OTTO_EXPEDITE, OTTO_POLICY_PATH, OTTO_VIEW
 import staff_roles
 import va
+import maintenance as mx
+import maintenance_planning
 import volume
 
 BATCH = 24
@@ -123,7 +123,8 @@ def aircraft(con, mission, registration, context, rules, now):
     fleet = context["schedule_fleet"]()
     estimate = scheduled_aircraft.estimator(context, fleet)
     problem = (scheduled_aircraft.commitment_problem(con, frame, now) or
-               scheduled_aircraft.operating_problem(dict(frame), mission, context, rules, estimate, fleet=fleet, con=con))
+               scheduled_aircraft.operating_problem(dict(frame), mission, context, rules, estimate, fleet=fleet,
+                                                    enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con))
     if problem:
         raise ValueError(problem)
     return frame
@@ -357,8 +358,7 @@ def prepare_positioning(con, body, context, now, actor):
         details.append(detail)
         residual = detail["fuel"]["block"] - report["fuel_used_lbs"]
         positioning.check_maintenance(con, current, release.mission["destination"], report["block_min"], context, out)
-        current = va.projected_airframe(current, sector["destination"], report["flight_min"], arrival,
-                                        expanded=mx.enabled(con))
+        current = positioning.project_airframe(con, current, sector["destination"], report["flight_min"], arrival, context)
         if index + 1 < len(route["sectors"]) and current["status"] != "Available":
             raise ValueError(f"The aircraft would require maintenance at {sector['destination']} before the next sector.")
         out = arrival + positioning.TURN_SECONDS
@@ -792,7 +792,8 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
     rules = context["settings"]()
     for row in rows:
         row["aircraft_count"] = sum((not code_filter or frame["type"] == code_filter) and
-            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet, con=con)
+            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet,
+                                                     enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con)
             for frame in frames.get(row["dep"], ()))
         weight = 0
         for final, pounds in freight.get(row["dep"], ()):
@@ -990,7 +991,8 @@ def register(app, context, clock=None):
                 for row in con.execute("""SELECT * FROM airframes WHERE location=? AND status='Available'
                                            AND asset_id IS NOT NULL ORDER BY reg""", (origin,)):
                     problem = (scheduled_aircraft.commitment_problem(con, row, now) or
-                               scheduled_aircraft.operating_problem(dict(row), mission, context, rules, estimate, fleet=fleet, con=con))
+                               scheduled_aircraft.operating_problem(dict(row), mission, context, rules, estimate, fleet=fleet,
+                                                                    enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con))
                     if problem:
                         rejected.append(f"{row['reg']}: {problem}")
                     else:

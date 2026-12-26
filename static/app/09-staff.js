@@ -229,9 +229,10 @@ function staffObserverCanEdit(tab) {
   return !!grant && hasRoleGrant(grant);
 }
 function staffObserverControls() {
+  if (["mx-control", "mx-planning", "mx-config"].includes(S.staffTab)) return;
   if (!S.me?.staff_observer || S.me?.staff) return;
   const root = $("#staffBody");
-  if (!root || ["schedules", "acmi", "finance", "otto", "mx-control", "mx-planning", "mx-config"].includes(S.staffTab)
+  if (!root || ["schedules", "acmi", "finance", "otto"].includes(S.staffTab)
       || (S.staffTab === "features" && S.me.staff_ceo)) return;
   // Naming rights are sold through the Shop, even when a Fleet Manager may
   // edit the rest of an airframe record.

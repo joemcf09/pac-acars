@@ -11,8 +11,7 @@ import conflict_zones
 import economics
 import ferry_routes
 import fuel_pricing
-import maintenance as mx
-import maintenance_planning
+import heavy_check
 import system_flights
 import technical_stops
 import va
@@ -39,13 +38,23 @@ def frame_for(con, registration, context, now, *, held=False):
         raise ValueError("This aircraft is ineligible for company positioning.")
     if acmi_fleet.committed(con, frame["asset_id"]) or (not held and va.airframe_has_booking(con, reg)):
         raise ValueError("The aircraft has a protected assignment or competing commitment.")
+    performance_fields = ("min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs")
+    if not context.get("otto_cargo_consolidation"):
+        performance_fields += ("range_nm",)
     ferry_offer = _reposition_mission(con, frame, now)
     if held and ferry_offer:
         raise ValueError("A ferry offer is holding this committed aircraft. Reconcile it before departure.")
-    reasons = mx.restrictions(con, frame, now, legacy_limits=("A", "C"))
-    if reasons:
-        raise ValueError("The aircraft has a maintenance restriction. " + reasons[0])
-    for field in ("range_nm", "min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs"):
+    maintenance = context.get("mx")
+    if maintenance:
+        reasons = maintenance.restrictions(con, frame, now, legacy_limits=("A", "C"))
+        if reasons:
+            raise ValueError("The aircraft has a maintenance restriction. " + reasons[0])
+    elif (va.blocking_airframe_writeup(con, frame["asset_id"], now)
+          or (frame["hours_since_check"] or 0) >= va.A_CHECK_HOURS
+          or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS
+          or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone()):
+        raise ValueError("The aircraft has a protected assignment or maintenance restriction.")
+    for field in performance_fields:
         value = profile.get(field)
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
             raise ValueError("The fleet type lacks verified positioning performance or fuel data.")
@@ -67,9 +76,21 @@ def mission(origin, destination, code, identity):
                 origin=origin, destination=destination, aircraft=[code], payload_lbs=0, cargo="Empty positioning")
 
 
+def project_airframe(con, frame, destination, flight_min, arrival, context):
+    maintenance = context.get("mx")
+    if maintenance:
+        return va.projected_airframe(frame, destination, flight_min, arrival, expanded=maintenance.enabled(con))
+    return {**frame, **va.movement_projection(frame, destination, flight_min, arrival)}
+
+
 def check_maintenance(con, frame, destination, block, context, now):
-    problem = maintenance_planning.dispatch_problem(con, frame, {"destination": destination, "target_block_min": block},
-                                                   context, context["settings"](), now)
+    mission = {"destination": destination, "target_block_min": block}
+    maintenance = context.get("maintenance_planning")
+    if maintenance:
+        problem = maintenance.dispatch_problem(con, frame, mission, context, context["settings"](), now)
+    else:
+        problem = heavy_check.dispatch_problem(frame, mission, context["FLEET"], context["airport_obj"],
+                                               context["gc_distance_nm"])
     if problem:
         raise ValueError(problem)
 
@@ -123,7 +144,7 @@ def plan_route(con, body, context, now, actor, departure):
             check_maintenance(con, state, target, leg["estimate"]["block_min"], context, now)
         except ValueError:
             return None
-        return va.projected_airframe(state, target["icao"], leg["estimate"]["flight_min"], now, expanded=mx.enabled(con))
+        return project_airframe(con, state, target["icao"], leg["estimate"]["flight_min"], now, context)
 
     direct = candidate(origin, destination)
     if direct and project(frame, destination, direct) is not None and (

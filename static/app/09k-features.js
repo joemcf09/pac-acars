@@ -18,6 +18,7 @@ async function staffFeatureManagement() {
   const maintenanceWorkflow = `<details class="staff-maintenance-feature" data-maintenance-workflow>
     <summary>Expanded aircraft maintenance</summary><div data-maintenance-activation></div></details>`;
   const wireMaintenanceWorkflow = () => {
+    root.querySelector("#staffFeatureSchedule").parentElement.insertAdjacentHTML("afterend", maintenanceWorkflow);
     const section = root.querySelector("[data-maintenance-workflow]");
     section.addEventListener("toggle", () => {
       if (section.open) renderMaintenanceActivation(section.querySelector("[data-maintenance-activation]"));
@@ -34,17 +35,16 @@ async function staffFeatureManagement() {
       }
     });
   };
-  if (!S.me?.staff && S.me?.staff_ceo) {
-    root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${scheduleWorkflow}${ottoWorkflow}${maintenanceWorkflow}`;
-    wireOttoWorkflow();
-    wireScheduleWorkflow();
-    wireMaintenanceWorkflow();
-    return;
-  }
-
   let data;
   try { data = await api(endpoint); }
   catch (error) {
+    if (active() && !S.me?.staff && S.me?.staff_ceo) {
+      root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${scheduleWorkflow}${ottoWorkflow}`;
+      wireOttoWorkflow();
+      wireScheduleWorkflow();
+      wireMaintenanceWorkflow();
+      return;
+    }
     if (active()) {
       root.innerHTML = '<p class="notice err" role="alert"></p>';
       root.firstElementChild.textContent = error.message;
@@ -75,7 +75,7 @@ async function staffFeatureManagement() {
                   aria-label="${f.effective === true ? "Disable" : "Enable"} ${esc(f.label)}">${f.effective === true ? "Disable" : "Enable"}</button>` : ""}`}
             ${f.page && (f.mode === "direct" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
-        ${group === "Flight Operations" ? scheduleWorkflow + ottoWorkflow + maintenanceWorkflow : ""}
+        ${group === "Flight Operations" ? scheduleWorkflow + ottoWorkflow : ""}
         ${group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
         ${group === "Finance" ? `<p><a href="#staff/fuel">Fuel pricing and inventory settlement</a></p>` : ""}
       </section>`).join("")}

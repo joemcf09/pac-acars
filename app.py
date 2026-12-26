@@ -2494,8 +2494,8 @@ STAGING = __import__("site_mode").staging()
 
 @app.after_request
 def no_stale_app_files(resp):
-    if request.path in ("/static/app.js", "/static/app.css") and resp.status_code == 200:
-        resp.headers["Cache-Control"] = "no-cache"  # revalidate these entry files when the page loads
+    if request.path in ("/static/app.js", "/static/app.css", "/static/problem-reports.js") and resp.status_code == 200:
+        resp.headers["Cache-Control"] = "no-cache"  # revalidate scripts and styles shared by Staff changes
     elif request.path.startswith("/static/") and request.args.get("v") and resp.status_code == 200:
         # Other versioned static assets keep their long lifetime; app.js and app.css revalidate above.
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -7969,7 +7969,7 @@ def programme_database_identity():
 
 va.init({"programme_database_identity": programme_database_identity, "programme_fleet": programme_fleet,
          "db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "scheduled_connectivity": scheduled_connectivity, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
-         "founder_name": founder_name,
+         "founder_name": founder_name, "mx": mx, "maintenance_planning": maintenance_planning,
          "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "fleet_division": fleet_division, "flight_zone": flight_zone, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
 app.register_blueprint(va.bp)

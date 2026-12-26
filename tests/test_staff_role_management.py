@@ -160,6 +160,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     checks = baseline["checks"]
     cases = [()] + [(r,) for r in checks] + list(itertools.combinations(checks, 2))
     con = legacy
+    reviewed_extensions = set()
     scope_by_route = {tuple(route): section for section, operations in baseline["scope"].items() for route in operations}
     comms_routes = {("GET", "/api/staff/hoppie/flights"), ("GET", "/api/staff/hoppie/conversations"),
                     ("GET", "/api/staff/hoppie/flight-context"), ("GET", "/api/staff/hoppie/flight-release"),
@@ -256,11 +257,6 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(expedite_grant not in grants for grants in staff_capabilities.DEFAULT_GRANTS_V1.values())
     assert all(company.capability_for(rule, method) is None for method, rule in otto_config)
     staff_routes -= otto_routes
-    notifications = ("GET", "/api/staff/notifications")
-    assert notifications in staff_routes
-    assert observer_access.classification(*notifications) == "read"
-    assert company.capability_for(notifications[1], notifications[0]) is None
-    staff_routes.remove(notifications)
     mx_routes = {(method, "/api/staff/mx" + path) for method, path in [
         ("GET", ""), ("GET", "/aircraft/<asset>"), ("GET", "/history"), ("GET", "/planning"),
         ("GET", "/programs"), ("GET", "/recommend"), ("POST", "/programs"), ("POST", "/providers"),
@@ -273,6 +269,12 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in mx_routes | mx_activation)
     assert all(company.capability_for(rule, method) is None for method, rule in mx_activation)
     staff_routes -= mx_routes | mx_activation
+    reviewed_extensions.update(mx_routes)
+    notifications = ("GET", "/api/staff/notifications")
+    assert notifications in staff_routes
+    assert observer_access.classification(*notifications) == "read"
+    assert company.capability_for(notifications[1], notifications[0]) is None
+    staff_routes.remove(notifications)
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")
@@ -282,7 +284,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
     reviewed_staff_routes = (set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
-                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite | mx_routes)
+                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite | reviewed_extensions)
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == reviewed_staff_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())
