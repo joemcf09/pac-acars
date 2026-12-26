@@ -6075,10 +6075,11 @@ def acars_app_hello():
         with closing(db()) as con:
             departure_window = booked_departure_window(con, va.current_pilot_id(), booking, time.time())
     ac = FLEET.get((booking or {}).get("aircraft"), {})
-    if booking and booking["mission"].get(cargo_orders.SETTING):
+    mission = (booking or {}).get("mission") or {}
+    if mission.get(cargo_orders.SETTING):
         # Older ACARS clients display mission.payload_lbs on their flight card.
         payload = economics.manifested_payload_lbs(booking, 0)
-        booking = dict(booking, mission=dict(booking["mission"], payload_lbs=payload))
+        booking = dict(booking, mission=dict(mission, payload_lbs=payload))
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
                     "departure_window": departure_window,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
