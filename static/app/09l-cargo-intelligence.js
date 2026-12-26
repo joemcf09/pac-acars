@@ -34,7 +34,7 @@ function cargoAnalytics(data, snapshot, airport, canOverride) {
       ${data.financial_access ? `<div><span>Scheduled revenue / cost</span><strong>${cargoMoney(f.revenue)} / ${cargoMoney(f.flight_cost)}</strong>${f.cost_covered}/${f.flights} sectors with recorded cost</div>
         <div><span>Scheduled contribution / recognized AWB revenue</span><strong>${cargoMoney(f.contribution)} / ${cargoMoney(f.recognized_awb_usd)}</strong></div>
         <div><span>Company operating result</span><strong>${cargoMoney(data.operating_result)}</strong>Staff Finance basis</div>` : ""}</div>
-    <h4>Warehouse inventory</h4>
+    <h4>Warehouse inventory now</h4>
     <p class="muted">Known physical and airborne network freight ${cargoLb(i.network_known_lbs)}. Through freight remains in the network until final delivery or withdrawal.</p>
     <p class="muted">Shed stock includes Otto cargo in settlement and booked-on-hand loads. Known inbound obligations can overlap origin reservations.</p>
     ${cargoTable(["Airport","Local / transfer","Reserved / inbound","Occupancy / admission","Overdue / due soon","Earliest promise / oldest wait","Observed throughput","Stock / throughput"],
