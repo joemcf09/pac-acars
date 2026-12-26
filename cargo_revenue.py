@@ -69,7 +69,7 @@ def chargeable_kg(shipment, mission):
     return volume.chargeable_kg(kg, cube)
 
 
-def _terms(sid, root, model, origin, final, basis, rate, kg, lbs, cents, provenance):
+def frozen_terms(sid, root, model, origin, final, basis, rate, kg, lbs, cents, provenance):
     return dict(shipment_id=sid, root_id=root, model=model, origin=origin, destination=final,
                 basis_nm=basis, rate=rate, chargeable_kg=kg, weight_lbs=lbs,
                 maximum_cents=cents, provenance=provenance)
@@ -165,7 +165,7 @@ def _eligibility(booking):
     return not (mission.get("contract") or mission.get("training") or mission.get("category") == "Ferry")
 
 
-def prepare(con, booking, distance, *, road_delivery=None):
+def prepare(con, booking, distance, *, road_delivery=None, ground_delivery_ids=None):
     """Build a frozen quote from authoritative custody and commercial history.
 
     The shipment-specific price and progress inputs travel with a release. This
@@ -217,41 +217,72 @@ def prepare(con, booking, distance, *, road_delivery=None):
                 # origin-to-final lane once. Avoid a second tariff on the next leg.
                 rate = round(tariff * tariff_basis(basis) / tariff_basis(flown_nm), 4) if basis and flown_nm else tariff
                 kg = chargeable_kg(shipment, mission)
-                terms = _terms(sid, sid, "tariff", origin, final, basis or 0, rate, kg, weight,
+                terms = frozen_terms(sid, sid, "tariff", origin, final, basis or 0, rate, kg, weight,
                                round(kg * rate * 100), "native_order")
             elif kind in ("approved_charge", "partially_recognized") and review and review["eligible_cents"] is not None:
                 origin = row["current_station"]
                 final = row["destination"]
-                terms = _terms(sid, sid, "agreed", origin, final, _distance(distance, origin, final) or 0,
+                terms = frozen_terms(sid, sid, "agreed", origin, final, _distance(distance, origin, final) or 0,
                                None, chargeable_kg(shipment, mission), weight, review["eligible_cents"],
                                "staff_verified_remaining")
         if not shipment.get("transfer") and tariff is not None and not found:
             kg = chargeable_kg(shipment, mission)
             root = sid or source
             basis = _distance(distance, dep, final) or 0
-            terms = _terms(sid, root, "tariff", dep, final, basis, tariff, kg, weight,
+            terms = frozen_terms(sid, root, "tariff", dep, final, basis, tariff, kg, weight,
                            round(kg * tariff * 100), "booking_origin")
             if leftover := offloaded.pop(source, None):
                 left_kg = chargeable_kg(leftover, mission)
                 # Round the original charge once. The last fragment inherits
                 # the rounding residual of the original obligation.
                 total = round((kg + left_kg) * tariff * 100)
-                splits[source] = _terms(None, root, "tariff", dep, final, basis, tariff, left_kg,
+                splits[source] = frozen_terms(None, root, "tariff", dep, final, basis, tariff, left_kg,
                                         leftover["weight_lbs"], total - terms["maximum_cents"], "exact_offload")
         line = dict(id=sid, awb=shipment["awb"], weight_lbs=weight, kind=kind, terms=terms, prepaid_lbs=shipment.get("recovery_prepaid_lbs") or 0)
         if terms and terms["model"] in ("tariff", "agreed"):
             line["lower"] = _fraction(distance, dep, terms)
             line["upper"] = SCALE if arr == terms["destination"] or (
-                road_delivery and road_delivery(arr, terms["destination"])) else _fraction(distance, arr, terms)
+                road_delivery and (ground_delivery_ids is None or sid in ground_delivery_ids)
+                and road_delivery(arr, terms["destination"])) else _fraction(distance, arr, terms)
             line["coverage"] = coverage[sid]
         lines.append(line)
     for source, leftover in offloaded.items():
         final = (leftover.get("destination") or {}).get("icao") or arr
         kg = chargeable_kg(leftover, mission)
         root = f"{booking.get('requested_at')}:{source}"
-        splits[source] = _terms(None, root, "tariff", dep, final, _distance(distance, dep, final) or 0,
+        splits[source] = frozen_terms(None, root, "tariff", dep, final, _distance(distance, dep, final) or 0,
                                 tariff, kg, leftover["weight_lbs"], round(kg * tariff * 100), "exact_offload")
     return dict(version=VERSION, lines=lines, splits=splits, dep=dep, arr=arr, tariff=tariff)
+
+
+def interline_treatment(terms):
+    provenance = (terms or {}).get("provenance", "")
+    if not provenance.startswith("interline_"):
+        return None
+    return provenance.split(":", 1)[0]
+
+
+def interline_estimates(con, items, dep, arr, distance):
+    """Use the same immutable terms, distance intervals and overlap calculation as release review."""
+    ids = [item["id"] for item in items if str(item["booking_key"]).startswith("INTERLINE:") or item["data"].get("interline")]
+    if not ids:
+        return {}
+    rows = {row["shipment_id"]: dict(row) for row in con.execute("""SELECT * FROM cargo_commercial_terms
+        WHERE shipment_id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))}
+    coverage = _coverage(con, tuple(rows))
+    lines = []
+    for item in items:
+        if item["id"] in rows:
+            terms = rows[item["id"]]
+            upper = SCALE if item["truck"] and item["destination"] == terms["destination"] else _fraction(distance, arr, terms)
+            lines.append(dict(id=item["id"], awb=item["awb"], weight_lbs=item["gross_weight_lbs"],
+                              kind=terms["model"], terms=terms, lower=_fraction(distance, dep, terms),
+                              upper=upper, coverage=coverage[item["id"]]))
+    by_id = {row["shipment_id"]: row for row in project({"lines": lines})["shipments"]}
+    reviews = {row["shipment_id"]: row["disposition"] for row in con.execute(
+        "SELECT shipment_id,disposition FROM cargo_commercial_reviews WHERE shipment_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(ids),))}
+    return {sid: by_id.get(sid, {"amount_cents": 0, "reason": reviews.get(sid, "external_unresolved")}) for sid in ids}
 
 
 def actual(plan, movements, distance):
@@ -280,6 +311,8 @@ def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
     for line in plan["lines"]:
         terms = line["terms"]
         result = dict(shipment_id=line["id"], amount_cents=0, reason=line["kind"])
+        if treatment := interline_treatment(terms):
+            result["treatment"] = treatment
         shipments.append(result)
         if not terms or terms["model"] == "sector_contract":
             exceptions[line["kind"]] += 1
@@ -310,7 +343,9 @@ def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
             result["amount_cents"] += amount
             result["reason"] = "sector_revenue" if result["amount_cents"] else "zero_sector_charge"
     return dict(items=items, shipments=shipments, exceptions=dict(exceptions),
-                revenue_cents=sum(i["amount_cents"] for i in items))
+                revenue_cents=sum(i["amount_cents"] for i in items),
+                **({"interline_revenue_cents": sum(row["amount_cents"] for row in shipments if row.get("treatment"))}
+                   if any(row.get("treatment") for row in shipments) else {}))
 
 
 def contract_excluded_lbs(line):
@@ -362,7 +397,7 @@ def settle(con, operation, plan, *, multiplier=1, payload_lbs=None):
         terms = line["terms"]
         if not terms and plan["tariff"] is None and multiplier and line["kind"] in ("generic", "unpaid", "unpaid_legacy_onward"):
             sid = line["id"]
-            terms = _terms(sid, sid, "sector_contract", plan["dep"], plan["arr"], 0, None, 0,
+            terms = frozen_terms(sid, sid, "sector_contract", plan["dep"], plan["arr"], 0, None, 0,
                            line["weight_lbs"], 0, "legacy_flight_price")
         remember(con, terms)
     ids = tuple(line["id"] for line in plan["lines"] if line["id"])

@@ -1227,7 +1227,7 @@ function staffSite() {
       <p class="muted" style="font-size:13px;margin:4px 0 8px">The group hub reads PAC's roster, hours and Anchorage arrivals from a private feed, and adds each pilot's Pagani Remote Aviation hours. Names, ranks, hours and flights are shared; emails, Discord, network IDs and wallets never are. Tick <b>PRA</b> in Pilots for anyone cleared to fly the Kodiak.</p>
       <div id="groupBox"><span class="muted" style="font-size:13px">Loading…</span></div>
       <h2 style="padding:14px 0 0">Interline Bridge</h2>
-      <p class="muted" style="font-size:13px;margin:4px 0 8px">When a PAC flight into one of PRA's gateways (Anchorage, Athens, Port Moresby, Boise or Keflavík) is accepted, the freight it carried for PRA's strips is handed to the Interline Bridge. PRA picks it up there, flies it on, and marks it delivered; the status comes back here. Nothing else about PAC is shared.</p>
+      <p class="muted" style="font-size:13px;margin:4px 0 8px">PAC hands off eligible freight unloaded by an accepted pilot flight or a settled Otto flight. PRA and other Bridge members can accept eligible freight at their published gateways. PAC records its own simulated revenue separately.</p>
       <div id="bridgeBox"><span class="muted" style="font-size:13px">Loading…</span></div>
       <h2 style="padding:14px 0 0">Loadsheet to the cockpit (Hoppie's ACARS)</h2>
       <p class="muted" style="font-size:13px;margin:4px 0 8px">PAC Load Control sends the loadsheet to the aircraft as <b>PACLD</b>. Paste PAC's Hoppie logon code here. It's kept on the server only and is never shown again.</p>

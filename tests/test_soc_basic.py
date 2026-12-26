@@ -137,8 +137,8 @@ def exercise(app):
 
     departures = public_board()["departures"]
     projected = [row for row in departures if row["flight"] == "SOC412"]
-    assert len(projected) == 3 and all(row["status"] != "SCHEDULED" for row in projected)
-    (public_otto,) = [row for row in projected if row["status"] == "OTTO · SCHEDULED"]
+    assert len(projected) == 3
+    (public_otto,) = [row for row in projected if row["status"] == "SCHEDULED"]
     assert public_otto["time"] == out.strftime("%H%M")
     assert not public_otto["tail"] and not public_otto["pilot"] and not public_otto["remark"]
     assert all(value not in json.dumps(public_otto) for value in (*otto_freight, flight))
@@ -160,7 +160,7 @@ def exercise(app):
             stored = con.execute("SELECT status,detail FROM otto_flights WHERE id=?", (key,)).fetchone()
             assert stored["status"] == "Completed", dict(stored)
             assert json.loads(stored["detail"])["booking"]["mission"]["soc_basic"] == mission["soc_basic"]
-    assert any(row["flight"] == "SOC412" and row["status"] == "OTTO · ARRIVED" for row in public_board()["arrivals"])
+    assert any(row["flight"] == "SOC412" and row["status"] == "ARRIVED" for row in public_board()["arrivals"])
     stats = json_ok(staff.get(campaign_url + "/analytics"))
     assert stats["summary"]["flights"] == stats["summary"]["cargo_lbs"] == 0
     assert not stats["contributors"]

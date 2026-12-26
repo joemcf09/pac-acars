@@ -548,6 +548,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
+        import interline_commercial
+        interline_commercial.backfill(con, _airport_nm)
         acmi.migrate(con)
         acmi_fleet.migrate(con)
         import schedules
@@ -839,9 +841,13 @@ def economic_rules(rules):
 
 def prepare_cargo_commercial(con, booking):
     if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
+        routing = booking.get("otto_cargo_routing")
+        ground_ids = None if routing is None else {sid for sid, line in routing.items()
+            if line["classification"] == "ground" and not line.get("technical_stop")}
         booking["cargo_commercial"] = cargo_revenue.prepare(
             con, booking, _airport_nm, road_delivery=lambda dep, final: (
-                cargo_network.nearby(dep, final) and not cargo_network.has_route(scheduled_connectivity(con), dep, final)))
+                cargo_network.nearby(dep, final) and not cargo_network.has_route(scheduled_connectivity(con), dep, final)),
+            ground_delivery_ids=ground_ids)
     return booking
 
 
@@ -5420,7 +5426,7 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False):
+def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
@@ -5430,8 +5436,10 @@ def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False):
         return 0
     mtow = ac.get("mtow_lbs") or 150000
     mzfw, mlw = dispatch.LIMITS.get(code, (round(mtow * .75, -2), round(mtow * .8, -2)))
-    learned = learned_dow(code, pilot_id)
-    dow = round(learned["dow"], -2) if learned else round(mzfw - max_pl, -2)
+    dow = dry_weight_lbs
+    if dow is None:
+        learned = learned_dow(code, pilot_id)
+        dow = round(learned["dow"], -2) if learned else round(mzfw - max_pl, -2)
     import people
     riders = people.total(people.aboard(m)) * people.STANDARD_LBS
     ofp = ofp or {}
@@ -7111,7 +7119,6 @@ def ops_board():
     import datetime as _dt
     import hashlib as _hl
     from otto_state import ACTIVE as OTTO_ACTIVE, SOC_HELD
-    from otto_positioning import PREFIX as POSITIONING_PREFIX
 
     now = time.time()
     today = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
@@ -7157,25 +7164,23 @@ def ops_board():
         arr.append(row)
 
     def otto_row(row, at, status):
-        # The positioning label belongs in the status column, which stays visible on narrow screens.
-        label = "OTTO — POSITIONING" if row["source_id"].startswith(POSITIONING_PREFIX) else "OTTO"
         return {"time": zt(at), "flight": row["flight_number"], "from": row["dep"], "to": row["arr"],
                 "type": FLEET.get(row["aircraft"], {}).get("icao", ""), "tail": "", "pilot": "",
-                "status": f"{label} · {status}", "remark": ""}
+                "status": status, "remark": "FERRY" if row["loading_mode"] == "positioning" else ""}
 
     recent, featured = [], []
     with closing(db()) as con, con:
         con.execute("BEGIN")
         active = con.execute(f"""SELECT id, committed_at, flight_number, dep, arr, aircraft, status,
-                                       out_at, in_at, arrived_at, source_id FROM otto_flights WHERE {OTTO_ACTIVE}
+                                       out_at, in_at, arrived_at, loading_mode FROM otto_flights WHERE {OTTO_ACTIVE}
                                   AND (status!='Committed' OR out_at>?)""", (now,))
         for row in sorted(active, key=lambda row: (row["committed_at"], row["id"])):
             if row["status"] == "Committed":
                 dep.append(otto_row(row, row["out_at"], "SCHEDULED") | {"_sort": row["out_at"] - now})
             elif row["status"] == "Settling":
-                arr.append(otto_row(row, row["arrived_at"], "ARRIVAL PENDING"))
+                arr.append(otto_row(row, row["arrived_at"], BOARD_STATUS["LANDING"]))
             else:
-                arr.append(otto_row(row, row["in_at"], "ENROUTE"))
+                arr.append(otto_row(row, row["in_at"], BOARD_STATUS["CRUISE"]))
 
         # Both sources compete for the same limited space after active flights.
         for r in con.execute("""
@@ -7193,7 +7198,7 @@ def ops_board():
                 "pilot": who(r["pilot_id"]), "status": stat,
                 "remark": f"{int(round(r['landing_rate']))}FPM {r['grade']}" if r["landing_rate"] is not None else r["grade"],
             }))
-        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at, source_id
+        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at, loading_mode
                                   FROM otto_flights WHERE status='Completed'
                                   ORDER BY completed_at DESC,id DESC LIMIT ?""", (arrival_limit,)):
             recent.append((row["completed_at"], otto_row(row, row["arrived_at"] or row["completed_at"], "ARRIVED")))

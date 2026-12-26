@@ -118,7 +118,9 @@ def exercise(A, root):
 
     request = {"mission_id": mid, "aircraft": "B738F", "demand_plan": token}
     assert pilot.post("/api/plan/loadsheet", json=request).status_code == 400
-    assert founder.post(open_path, json=dict(request, demand_plan=token[:-2] + "xx")).status_code == 409
+    envelope, signature = token.rsplit(".", 1)
+    changed = ("A" if signature[0] != "A" else "B") + signature[1:]
+    assert founder.post(open_path, json=dict(request, demand_plan=f"{envelope}.{changed}")).status_code == 409
     assert founder.post(open_path, json=dict(request, mission_id="PAC1001")).status_code == 409
     with patch.object(D, "PLAN_MAX_AGE", -1):
         assert founder.post(open_path, json=request).status_code == 409

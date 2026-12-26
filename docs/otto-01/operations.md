@@ -1,12 +1,12 @@
 # OTTO-01 Staff cargo operations
 
-Otto simulates scheduled cargo and unscheduled aircraft positioning flights that Staff explicitly release. It runs on the PAC server without a flight simulator. The feature starts disabled. A first staging trial should use existing PAC freight and serviceable aircraft in an isolated copy of the logbook.
+Otto simulates scheduled cargo, unscheduled cargo and empty positioning flights that Staff explicitly release. It runs on the PAC server without a flight simulator. The feature starts disabled. A first staging trial should use existing PAC freight and serviceable aircraft in an isolated copy of the logbook.
 
 ## Dispatch
 
 1. In **Staff → Feature Management → Otto cargo flights**, a Site Administrator enables dispatch and chooses the maximum number of committed flights. The default is 10. The control accepts 1–100. A deployment's operating limit should be chosen after reviewing its staging load.
 2. CEO and Site Administrator accounts can administer Otto directly. For delegated Staff, grant **Inspect Otto flights** and **Dispatch and recover Otto flights** through Roles & Permissions. Staff Observer grants inspection of status and history. A concurrent Observer assignment preserves authority held through another role. Each change requires a signed-in browser and server-side confirmation.
-3. In **Staff → Flight Operations → Otto Cargo Flights**, open **Dispatch Flight**. Search by flight number, searchable airports and type. The destination list follows the selected origin. Ready aircraft and eligible freight filters start enabled. Clear the freight filter to find empty positioning sectors. SOC also supports a UTC departure date. Results cover the current schedule network and default to 25 per page. Choose a departure, aircraft and loading mode. Review the planned fuel, timing, capacity and itemized financial estimate, then confirm the release. **Back to scheduled flights** preserves your search.
+3. In **Staff → Flight Operations → Otto Cargo Flights**, open **Dispatch Flight**. Search by flight number, airport and type. The destination list follows the selected origin. Ready aircraft and route-compatible freight filters start enabled. Change **Freight scope** to **All station freight** to find consolidation opportunities, or clear the freight filter to find empty positioning sectors. The results distinguish route-compatible, additional consolidation and total available station weight. SOC also supports a UTC departure date. Choose a departure, aircraft and loading mode, then review and confirm the release. **Back to scheduled flights** preserves your search.
 4. Legacy and SOC Basic dispatch accept an immediate or future UTC departure on an eligible reusable service. Another pilot can use a reusable route with other eligible resources under normal booking rules. SOC Advanced dispatch holds the exact published sector and revision and departs at its published time. The dispatch review distinguishes the published arrival from Otto's estimated arrival on the selected aircraft. Existing booking and expiration checks still apply.
 5. **Active Operations** opens by default. It shows current commitments, progress and recovery issues and refreshes every 20 seconds while open. Countdown advances locally. Open **Details** for planned and actual timing, the manifest, expenses and audit events. **Flight History** paginates completed and cancelled releases. A release needing recovery remains in Active Operations with its assets held. Wait for the first sector to settle before releasing the next one. Both sectors use the original AWB.
 
@@ -14,27 +14,47 @@ Preferred aircraft appear first with a **Scheduled type** label. The aircraft ty
 
 Partner freight can be selected once local Interline custody is confirmed. Managed ACMI departures stay in their own workflow. The selected aircraft drives payload, volume, fuel, timing, expenses and utilization. Estimated plans use the 25-minute taxi allowance in the PAC planning model. Accepted SimBrief plans supply their own timing. If no aircraft is eligible, open the departure review to see why available tails were excluded. Clear **Ready aircraft at origin** if the departure is hidden by that filter.
 
-## Unscheduled aircraft positioning
+## Unscheduled cargo and positioning
 
-1. In **Dispatch Flight**, change **Dispatch mode** from **Scheduled Flight** to **Unscheduled Positioning**. Select an available aircraft. Otto reads its departure airport from the fleet record. Choose a destination in the PAC airport reference data and either depart now or set a future UTC time.
-2. Choose PAC estimated planning or SimBrief, then select **Plan positioning route**. Otto checks runways, range, fuel and reserves, fleet commitments, maintenance and airspace. It uses PAC's automated ferry search and the configured preferred, standard, last-resort and prohibited stops when a direct estimated leg is unsuitable. Under SimBrief planning a proposed direct route can be imported around an enroute restriction. Both airports and the actual OFP route must pass validation.
-3. For SimBrief, select each sector in turn and generate or import its OFP. The selected tail, zero payload, sector filing number, departure window, weight limits, reserve fuel and navigation log are validated. The published schedule is independent of the positioning operation. OF-prefixed numbers identify the sectors in PAC. Each sector keeps its own accepted routing, fuel, duration and map waypoints.
-4. Confirm the empty load, review planned sector times, fuel and expenses, and confirm the release. Caution acknowledgements apply to the individual affected sectors. The review binds the itinerary. It expires after two hours or becomes invalid if the tail, technical-stop policy or approved inputs change. Replan when prompted.
+1. In **Dispatch Flight**, choose **Unscheduled Positioning / Cargo** and an available aircraft. Otto reads its departure airport from the fleet record. Choose a destination in the PAC airport reference data and either depart now or set a future UTC time.
+2. For **Commercial Cargo**, select **Load available cargo**, choose existing station AWBs and plan the cargo itinerary. For **Empty Positioning**, use **Plan positioning route**. Otto checks runways, fuel and reserves, weights, payload, fleet commitments, maintenance and airspace. It uses PAC's bounded ferry search and configured technical-stop policy when the estimated direct leg is unsuitable.
+3. Choose PAC estimated planning or generate or import a SimBrief plan for each sector. Otto validates the tail, selected payload, sector filing number, departure window, weight limits, reserves and route. OF-prefixed numbers identify unscheduled sectors in PAC.
+4. Review every sector's planned times, fuel, expenses and commercial estimate. Confirm the empty load when applicable, then confirm the release. Caution acknowledgements apply to affected sectors. Replan when the itinerary expires or when the selected AWBs, tail or technical-stop policy changes.
 
 If the aircraft has an unclaimed regular or Bring It Home ferry offer, the review identifies that mission and asks you to confirm its withdrawal. The offer stays on the job board while you plan and review. If a pilot books it first, the Otto release cannot proceed. Confirming a valid release withdraws the offer and reserves the aircraft together.
 
-A turn at a fuel stop reserves one hour in the itinerary. The same Otto worker settles each sector and transfers the tail hold to the next in one transaction. An itinerary uses one concurrent commitment, even across a restart or with dispatch switched off. Expediting one sector keeps the later sectors and their reviewed schedule. A recovery hold keeps the aircraft committed until resolved or cancelled. If configured aircraft restrictions change while a release is queued, check the recovery entry and cancel or replan when necessary.
+A turn at a technical stop reserves one hour. By default cargo remains aboard until the itinerary destination. Open **Plan intermediate cargo unloading** to choose a planned stop for individual AWBs. Review the sector where each AWB unloads and the resulting loads, plans and estimates. Eligible freight unloaded at a stop becomes available there after settlement, unless it qualifies for final air or ground delivery. For cargo staying aboard, the worker records the physical arrival and transfers the aircraft and AWB holds to the next sector in the same transaction. Cancelling the next sector releases its continuing cargo at that stop. An itinerary uses one concurrent commitment, including during recovery and after a restart. Expediting a sector preserves the later sectors and their reviewed schedule.
 
-Unscheduled sectors have the **OTTO — POSITIONING** label in Active Operations, Flight History, the Live Map and the homepage flight boards. Each completed sector appears in aircraft movement history and company Finance. It earns zero freight revenue and incurs modeled operating expense. The workflow uses no Shop fee, scheduled route, SOC service, artificial AWB or pilot activity.
+Unscheduled sectors display **Unscheduled Cargo** or **Empty Positioning** in the workspace, with corresponding labels in the Live Map, homepage flight boards and Finance. Each sector contributes its modeled operating costs. Empty positioning earns zero freight revenue. Commercial releases use the selected AWBs and the existing tariff or cost-plus rules. The itinerary retains per-sector financial estimates and the shared ledger caps shipment-level recognition at the frozen entitlement.
 
 ### Airport search
 
 Use the airport fields in Scheduled Flight, Unscheduled Positioning, Active Operations or Flight History. Search by ICAO, IATA, airport or city, using any letter case. Exact ICAO and IATA results come first. Use the arrow keys and Enter, click a result, or submit a known ICAO directly. For Brisbane, try **YBBN**, **BNE** or **Brisbane Airport**. Results show ICAO, airport name and IATA where PAC has one. In Scheduled Flight, the destinations follow the selected origin.
 
+## Airport clocks
+
+Enter planned departures in UTC. The dispatch form shows each selected airport's current local time and its planned departure or estimated arrival. Each local time includes the calendar date and UTC offset for that instant. The airport clocks use the same IANA time-zone catalogue and staff clock settings as SOC. The form shows **Local time unavailable** when a station has no usable time zone. The release review includes UTC and local times for each planned sector, including technical stops.
+
+The homepage boards use the same operational status badges for all airline flights. The Live Map, Otto workspace, Finance and audit history still identify automated operations.
+
 ## Loading modes
 
 - **Commercial cargo** requires one or more existing eligible AWBs. The manifest shows final delivery, onward air transfer and eligible ground transfer. The release checks both planned weight and usable volume under the configured rules.
 - **Empty positioning** requires an explicit choice and confirmation. It earns zero commercial revenue and incurs the configured operating expenses. Otto moves the aircraft through the ordinary arrival process and records fuel consumption, cycles and maintenance utilization.
+
+### Cargo consolidation
+
+**Route-compatible cargo** is the default view and uses the same routing rules as a human transfer. **All available cargo** also lists otherwise eligible station freight with an unconfirmed onward connection. Use the final destination, routing classification, overdue, deadline, weight and text controls to build the load. Changing views or filters keeps selected AWBs on the release. Cargo pages keep the same selections, and bulk selection covers all filtered pages. Bulk selection skips AWBs that would exceed the current weight, volume or 100-shipment limit. The server checks the exact manifested weight, loading positions and applicable usable volume during release review and confirmation.
+
+Direct delivery, onward air transfer and eligible ground transfer appear alongside **Consolidation**. An unconfirmed onward connection or a move farther from the final destination is advisory. At a consolidation arrival, the original AWB, commercial origin and destination, delivery promise and entitlement travel with the shipment. After settlement, the AWB waits at the new station for applicable human or Otto service. A scheduled consolidation sector can earn eligible forward-progress tariff revenue or incur costs with zero shipment revenue. The release review retains the per-AWB estimate and the accounting reason. The existing flight-level cost-plus calculation applies when configured.
+
+The search indicators use eligible waiting stock and exclude reservations, pilot claims and cargo without local Interline custody. Route compatibility is assessed against the active scheduled network and existing ground feeder rules. The **All available cargo** view evaluates one station and caches routing by final destination. It leaves sorting and hub selection with Staff.
+
+### Operations workspace
+
+**Otto Operations** shows dispatch enablement, used and available slots, and flight counts by phase. The active list starts with recovery cases and then upcoming arrivals. Times use UTC. The table adds dates for different days and midnight crossings. Select the flight number or click its row to open details, including recovery and audit history. Filters, sorting and page selection persist across the active refresh. **Flight History** adds date, scheduled or unscheduled, load and completion filters.
+
+The **Release summary** stays alongside the working form on wide screens and follows it at smaller sizes. Payload and cargo volume use separate indicators. The summary uses local selection totals and shows financial values only after the server reviews the current inputs. A cargo, aircraft, route, planning or unloading change clears the reviewed quote. Use **Review release** again before confirming. After confirmation, use **Plan another flight** to return to dispatch from Active Operations.
 
 PAC1173 is a published KLAX–MMMY route in the checked-in legacy catalog, and PAC1118 connects KONT to KRFD. The shared Cargo Transfer rules therefore allow MMMY-bound freight to fly KCVG–KLAX and KRFD-bound freight to fly KCVG–KONT when the AWB is otherwise eligible. An onward leg is released separately. The examples exercise existing shared routing rules.
 
@@ -44,7 +64,11 @@ Select **PAC Estimated Flight Plan** or **SimBrief Operational Flight Plan** aft
 
 **Generate SimBrief OFP** opens the existing SimBrief workflow with the selected airports, filing identity, tail, aircraft profile, cargo weight and UTC departure. Complete generation in your own SimBrief session. If the site has its authorized integration configured, return and select **Import generated OFP**. Otherwise generate in the opened SimBrief Dispatch page, then use **Import my latest OFP** or validate a pasted OFP ID, JSON or XML. The latest-plan lookup uses the signed-in dispatcher's saved SimBrief settings. Otto does not attach plans to a human booking. The request fields follow the [SimBrief integration guide](https://developers.navigraph.com/docs/simbrief/using-the-api).
 
-The accepted plan has to match the tail, route, timing and selected payload. The release checks weights, fuel, range and capacity against PAC limits and uses the same Cargo Transfer and financial settlement services. If the planned load changes, import and review the OFP again. For a dated SOC sector, the scheduled departure and sector claim remain fixed. The reviewed OFP supplies the modeled arrival and duration. Committed operations retain their accepted plan through restart, normal settlement or expedited completion.
+The accepted plan has to match the tail, route, timing and selected payload. The release checks weights, fuel and capacity against PAC limits and uses the same Cargo Transfer and financial settlement services.
+
+For any Otto sector above the configured nominal range, the planner shows the route distance and nominal range and recommends SimBrief. The advisory needs no acknowledgement. A PAC estimate is valid when it passes the existing operational checks. A validated SimBrief OFP supplies the release route, payload, weights, fuel and modeled duration. If the unscheduled planner cannot find a workable estimated itinerary, SimBrief mode may offer a direct draft for OFP validation. The draft cannot be released without passing the fuel, weights and the other release checks.
+
+If the planned load changes, import and review the OFP again. For a dated SOC sector, the scheduled departure and sector claim remain fixed. The reviewed OFP supplies the modeled arrival and duration. Committed operations retain their accepted plan through restart, normal settlement or expedited completion.
 
 Fuel onboard and uplift display only when PAC has a trustworthy, continuous observation for the same owned aircraft at the current station. A new aircraft, invalidated observation or leased tail can leave these blank. A real zero is shown as zero. That planning information does not enable inventory accounting or change the configured fuel settlement policy.
 
@@ -89,6 +113,9 @@ Pre-upgrade Otto releases complete under their original saved commercial terms. 
 - As a Site Administrator, expedite one commercial and one empty flight. Inspect the timestamps, aircraft, AWBs, fuel, maintenance and settlement. Repeat with new dispatch disabled and verify that a dispatch-only user cannot expedite.
 - For OTTO-01E, select the staging MD-11F at YBBN using an authorized dispatcher. Search by **ybbn**, **BNE** and **Brisbane Airport**. Review the approved destination, technical stops, fuel and total expenses. Check the aircraft commitment and positioning labels on the boards and map before and after departure. At a stop, confirm that the tail is unavailable for pilot booking. Verify the remaining sectors, movement history, residual fuel, maintenance, zero revenue and treasury entries after settlement. Include a future departure, a live SimBrief import and an expedited sector on an isolated staging copy.
 - For OTTO-01F, verify that a preferred Mainline type appears first and that an eligible MD-11F can be selected on Legacy and Flexible Basic and Advanced services. Book the same type as a qualified pilot, cancel that booking, then release the tail with Otto. Confirm that Restricted, Feeder-only and gravel-kit services enforce their equipment rules. Compare the selected tail's payload, planned fuel, arrival estimate and costs with the preferred type. Import a live SimBrief OFP for the substitute, dispatch it, and verify fuel, maintenance, freight and treasury after normal and expedited arrivals. Confirm that the published equipment preferences and dated departure remain as recorded.
+- For OTTO-01G, choose a KCLT-bound AWB at VHHH that has no onward connection from PANC. Compare both cargo views, then release VHHH–PANC and PANC–KCVG. Check the same AWB and delivery promise at both hubs and select it on a human KCVG–KCLT booking. Match the release estimates and Finance entries, including a backward leg with zero shipment revenue.
+- Select an available MD-11F for VHHH–PANC. Check that the nominal range advisory leaves the aircraft and AWBs selectable. Confirm a feasible PAC-estimated or SimBrief release and check the modeled plan, aircraft reservation, AWB delivery and settlement.
+- Release an **Unscheduled Cargo** itinerary with a technical stop. Confirm the AWB stays reserved at the stop and that the aircraft, public boards, Live Map and Finance show the appropriate operation. Verify a normal or expedited final arrival and cancellation of a different, still-queued onward sector on isolated staging. Import a live SimBrief OFP carrying the selected AWBs. Repeat an empty positioning release to verify zero freight revenue.
 - Run a representative 20-flight staging cohort with overlap, simultaneous arrivals and settlement retries before authorizing an operating limit. Perform production activation separately after review.
 
 The automated and browser checks use isolated SQLite files and deterministic due times. They do not certify the production deployment or establish authoritative aircraft performance.
@@ -113,3 +140,21 @@ A one-CPU fixture with 20 concurrent OFPs and tariff releases measured these res
 | Catch-up for 60 due transitions | 571 ms | 568 ms |
 
 The integrated run posted 20 AWB allocation effects. The regular map response stayed about 6.9 KB. The results are from isolated data on one host.
+
+The OTTO-01G Chromium benchmark used 1,200 waiting AWBs, including 301 route-compatible shipments, and 20 committed flights in isolated SQLite. Responses were measured over local HTTP while other suites were running. Body sizes are uncompressed.
+
+| Measurement | Median | 95th percentile | Response size |
+| --- | ---: | ---: | ---: |
+| Active Operations refresh | 64 ms | 153 ms | 9.4 KB |
+| Schedule search with freight totals | 145 ms | 228 ms | 0.3 KB |
+| Route-compatible inventory | 181 ms | 301 ms | 94 KB |
+| All available inventory | 358 ms | 517 ms | 378 KB |
+| Chromium filter and repaint | 193 ms | 380 ms | — |
+
+The inventory request and first browser render took 1.67 s. The unpaginated prototype took 2.12 s to load and had a 1.34 s filter tail in an earlier run. The picker now renders up to 40 rows at a time. Selection and filters still cover all waiting cargo. The worker processed 44 due transitions in 1.49 s with zero failures. The release summary stayed visible at 2560, 1440, 1024 and 390 px, pinned on the wider two layouts and stacked on the others. These measurements describe the isolated fixture under shared load. Check timings with real station volumes during staged acceptance.
+
+## Interline freight
+
+The same Otto release handles PAC and accepted partner cargo. Use **Cargo source** in Cargo Transfer to filter Native PAC or Interline freight. Review the partner, the current-leg estimate and any onward partner gateway. Selected AWBs remain on the release when hidden by filters. The existing confirmation, aircraft limits and freight reservations apply.
+
+Arrivals use settled movement evidence for Bridge delivery and native PAC handoffs. A technical stop without unloading preserves the onward commitment. The release and settlement show internal Interline revenue where applicable. See [Interline operations and staging checks](../interline/operations.md).

@@ -351,7 +351,7 @@ def exercise(app, url, sent, poll_count):
 
         desktop, native = sign_in(browser, {"width": 1440, "height": 960}, view="hoppie")
         errors = []
-        native.on("pageerror", lambda error: errors.append(str(error)))
+        native.on("pageerror", lambda error: errors.append(error.stack or str(error)))
         native.get_by_role("button", name="Compose message").click()
         native.locator('#hccDraft select[name="flight"]').select_option(label="PAC863 · KCVG–KCLT · PAC0001")
         expect(native.locator("#hccFlightContext")).to_contain_text("Flight preference: Native PAC ACARS")
@@ -416,7 +416,7 @@ def exercise(app, url, sent, poll_count):
         with desktop.expect_page() as release_page:
             context.get_by_role("link", name="View dispatch release").click()
         release = release_page.value
-        release.on("pageerror", lambda error: errors.append(str(error)))
+        release.on("pageerror", lambda error: errors.append(error.stack or str(error)))
         expect(release.locator("#barTitle")).to_contain_text("Dispatch release (read only)")
         expect(release.locator("#signedTag")).to_contain_text("Signed")
         expect(release.locator("#signBtn, #reissueBtn, #hoppieBtn")).to_have_count(0)
@@ -457,7 +457,8 @@ def exercise(app, url, sent, poll_count):
         native.get_by_role("button", name="Save review").click()
         expect(timeline.nth(0)).to_contain_text("Reviewed")
         expect(timeline.nth(0)).to_contain_text("Processed locally")
-        assert not errors and len(sent) == 3
+        assert not errors, f"Unexpected browser errors: {errors!r}"
+        assert len(sent) == 3, f"Expected three mock relay sends, got {len(sent)}"
         twin = dict(booking, requested_at=time.time(), ofp=dict(plan, route="TWINX DCT"), dispatch=None, signed=None)
         app.save_booking(twin, "PAC0002", notify=False)
         for pid, bk, lat, lon in (("PAC0001", booking, 37.8, -83.8), ("PAC0002", twin, 48.5, -122.1)):
@@ -502,11 +503,12 @@ def exercise(app, url, sent, poll_count):
         native.get_by_role("button", name="Review transmission").click()
         expect(native.locator("#hccConfirmRoute")).to_contain_text("PAC0001")
         native.get_by_role("button", name="Close", exact=True).click()
-        assert not errors and len(sent) == 3
+        assert not errors, f"Unexpected browser errors: {errors!r}"
+        assert len(sent) == 3, f"Expected three mock relay sends, got {len(sent)}"
         desktop.close()
 
         compact, native_phone = sign_in(browser, {"width": 390, "height": 844}, dark=True, view="hoppie")
-        native_phone.on("pageerror", lambda error: errors.append(str(error)))
+        native_phone.on("pageerror", lambda error: errors.append(error.stack or str(error)))
         native_phone.locator('#hccFilters select[name="transport"]').select_option("native")
         native_phone.locator("#hccFilters").get_by_role("button", name="Apply").click()
         preview = message_row(native_phone).locator("[data-hcc-preview]")
@@ -527,7 +529,7 @@ def exercise(app, url, sent, poll_count):
                 path=str(Path(images) / "occ-01b-mobile-context.png"), animations="disabled")
             native_phone.set_viewport_size({"width": 390, "height": 1800})
             screenshot(native_phone, "occ-ux-mobile-conversation.png")
-        assert not errors
+        assert not errors, f"Unexpected mobile browser errors: {errors!r}"
         compact.close()
         browser.close()
 

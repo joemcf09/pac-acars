@@ -73,7 +73,7 @@ CAPITAL_SQL = quoted(INVESTING)
 MISSION_CATEGORIES = ("Challenge", "Express", "Heavy lift", "Humanitarian", "Medical", "Premium", "Relief", "Rotation",
                       "Special cargo", "Sports & events", "Urgent")
 MISSION_SQL = quoted(MISSION_CATEGORIES)
-CARGO_CATEGORY_SQL = MISSION_SQL + "," + quoted(("Scheduled", "Charter", "Tour"))
+CARGO_CATEGORY_SQL = MISSION_SQL + "," + quoted(("Scheduled", "Charter", "Tour", "Unscheduled Cargo"))
 
 OPS = """SELECT 'human' source,id,filed_at ts,asset_id,airframe registration,aircraft,dep,arr,category,
           mission_id,block_min,distance_nm,fuel_used_lbs,payload_lbs,revenue,cost,profit,status,
@@ -86,7 +86,8 @@ OPS = """SELECT 'human' source,id,filed_at ts,asset_id,airframe registration,air
         FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
         UNION ALL
         SELECT 'otto',id,completed_at,asset_id,registration,aircraft,dep,arr,
-          CASE WHEN loading_mode='positioning' THEN 'Otto positioning' ELSE 'Scheduled' END,
+          CASE WHEN loading_mode='positioning' THEN 'Otto positioning'
+               WHEN source_id LIKE 'positioning:%' THEN 'Unscheduled Cargo' ELSE 'Scheduled' END,
           CASE WHEN network='soc' THEN 'SOC:' || source_id ELSE source_id END,
           block_min,distance_nm,fuel_used_lbs,payload_lbs,revenue,cost,revenue-cost,status,id {otto_detail}
         FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end"""
@@ -303,7 +304,7 @@ def detail_cte():
         SELECT *, CASE
             WHEN source='system' THEN 'Automatic ferry'
             WHEN source='otto' THEN
-                (CASE WHEN category='Otto positioning' THEN 'Otto positioning' ELSE 'Otto cargo' END) ||
+                (CASE WHEN category IN ('Otto positioning','Unscheduled Cargo') THEN category ELSE 'Otto cargo' END) ||
                 (CASE WHEN expedited_at IS NOT NULL THEN ' (expedited)' ELSE '' END)
             WHEN category='Ferry' THEN 'Human ferry'
             WHEN category='Contract' THEN 'Partner crew placement'
@@ -647,7 +648,8 @@ TRANSACTIONS = f"""
  FROM system_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
  UNION ALL
  SELECT completed_at,'otto',id,
-    (CASE WHEN loading_mode='positioning' THEN 'otto_positioning' ELSE 'otto_cargo' END) ||
+    (CASE WHEN loading_mode='positioning' THEN 'otto_positioning'
+          WHEN source_id LIKE 'positioning:%' THEN 'otto_unscheduled_cargo' ELSE 'otto_cargo' END) ||
     (CASE WHEN expedited_at IS NOT NULL THEN '_expedited' ELSE '' END),'flight',revenue-cost,revenue,cost
  FROM otto_flights WHERE status='Completed' AND completed_at>=:start AND completed_at<:end
  UNION ALL

@@ -43,7 +43,8 @@ def test_flexible_scheduled_assignment():
     assert len(advertised) == 1 and advertised[0]["aircraft_count"] >= 1
     assert "MD11F" not in advertised[0]["types"]
     assert choices("PAC1001", client=observer).status_code == 403
-    assert "range" in json_ok(choices("PAC7001", registration=pacific[0]), 409)["error"]
+    warning = json_ok(choices("PAC7001", registration=pacific[0]))["range_advisory"]
+    assert warning["distance_nm"] > warning["nominal_nm"] == A.FLEET["MD11F"]["range_nm"]
     assert "gravel" in json_ok(choices("PAC2114", registration=gravel[0]), 409)["error"]
     short_runway = dict(A.ROUTES["PAC1001"], destination=A.airport_obj("KLEX"))
     with patch.dict(A.ROUTES, PAC1001=short_runway):
@@ -138,6 +139,7 @@ def test_flexible_scheduled_assignment():
         assert "retired" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
     with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], range_nm=10)):
         assert "range" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
+        assert json_ok(choices(basic_id, "soc", registration=basic_tail[0]))["range_advisory"]["nominal_nm"] == 10
     with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], min_rwy_ft=50000)):
         assert "runway" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
     with patch.object(acmi_fleet, "committed", return_value=True):

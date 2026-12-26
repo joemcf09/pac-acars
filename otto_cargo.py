@@ -1,0 +1,116 @@
+"""Otto's station inventory and release routing. Human transfer rules live in cargo_network."""
+
+from functools import cache
+import json
+import math
+
+import cargo_network
+import cargo_revenue
+import interline_handoffs
+import volume
+
+
+ROUTE_COMPATIBLE = "route_compatible"
+ALL_AVAILABLE = "all_available"
+
+
+def scope(inputs):
+    value = inputs.get("cargo_scope", ROUTE_COMPATIBLE)
+    if value not in (ROUTE_COMPATIBLE, ALL_AVAILABLE):
+        raise ValueError("Choose route-compatible cargo or all available cargo.")
+    return value
+
+
+def classifier(routes, origin, arrival):
+    onward = {(r.get("destination") or {}).get("icao") for r in routes
+              if r.get("category") == "Scheduled" and (r.get("origin") or {}).get("icao") == arrival}
+
+    @cache
+    def classify(final, allow_partner=True):
+        partner = interline_handoffs.partner_for(arrival, final) if allow_partner and final != arrival and final not in onward else None
+        if final == arrival:
+            kind = "direct"
+        elif final in onward:
+            kind = "onward"
+        elif partner:
+            kind = "partner"
+        elif cargo_network.nearby(arrival, final):
+            kind = "ground"
+        else:
+            kind = "consolidation"
+        before = cargo_network.station_distance(origin, final)
+        after = cargo_network.station_distance(arrival, final)
+        result = dict(classification=kind, route_compatible=kind != "consolidation",
+                      farther_from_destination=before is not None and after is not None and after > before)
+        if partner:
+            result["partner"] = partner
+        return result
+
+    return classify
+
+
+def cargo_problem(con, row, data, held):
+    if row["id"] in held[0] or row["awb"] in held[1]:
+        return f"AWB {row['awb']} is reserved on another manifest."
+    if row["security_status"] and row["security_status"] not in ("SPX", "SCO", "SHR"):
+        return f"AWB {row['awb']} needs a supported cargo security status."
+    external = row["booking_key"].startswith("INTERLINE:") or data.get("interline")
+    if external and not cargo_network.local_bridge_custody(con, row["id"]):
+        return f"AWB {row['awb']} needs confirmed local Interline custody."
+    if data.get("contract") or data.get("contract_id"):
+        return f"AWB {row['awb']} requires its assigned contract service."
+    weight = row["gross_weight_lbs"]
+    if not data.get("unit_details") or not weight or weight <= 0 or not math.isfinite(weight) or not row["pieces"]:
+        return f"AWB {row['awb']} has no usable cargo manifest."
+    return None
+
+
+def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None):
+    """List available freight or reread the exact requested IDs in caller order."""
+    if shipment_ids is not None:
+        cargo_network.validate_transfer_ids(shipment_ids)
+    rows = cargo_network.waiting_transfers(con, origin, now, shipment_ids=shipment_ids)
+    if not rows and shipment_ids is None:
+        return []
+    classify = classifier(routes, origin, arrival)
+    held = cargo_network.current_manifest_refs(con)
+    available = {}
+    for row in rows:
+        data = cargo_network.shipment_data(row["data"])
+        routing = classify(row["destination"], not interline_handoffs.external(row["booking_key"], data))
+        if not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
+            continue
+        problem = cargo_problem(con, row, data, held)
+        if problem:
+            if shipment_ids is not None:
+                raise ValueError(problem)
+            continue
+        available[row["id"]] = dict(row, data=data, routing=routing,
+            truck=routing["classification"] == "ground",
+            customer_deadline=cargo_network.customer_deadline(
+                con, row["id"], row["booking_key"].startswith("ORDER:"), data))
+    if shipment_ids is None:
+        return list(available.values())
+    if any(sid not in available for sid in shipment_ids):
+        raise ValueError("A selected shipment is no longer available for this route. Refresh the load sheet.")
+    return [available[sid] for sid in shipment_ids]
+
+
+def cargo_rows(con, items, dep, arr):
+    commercial = cargo_revenue.interline_estimates(con, items, dep, arr, cargo_network.station_distance)
+    return [{**{key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
+                                          "truck", "pieces", "customer_deadline", "routing")},
+             "volume_m3": shipment_volume(item["data"]), "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
+                                                               if isinstance(item["data"].get("interline"), dict) else None),
+             "commercial": commercial.get(item["id"])} for item in items]
+
+
+def shipment_volume(shipment, cargo_density=None):
+    _, cubic = volume.consignment(dict(shipments=[shipment], positions=shipment["unit_details"],
+                                       cargo_density=cargo_density or {}))
+    return cubic
+
+
+def versions(items):
+    return [[item["id"], item["updated_at"], item["handling"], item["gross_weight_lbs"], item["routing"]]
+            for item in items]

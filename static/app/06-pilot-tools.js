@@ -220,6 +220,43 @@ async function renderBridgeBox(g) {
     ${(g.recent || []).length ? `<div class="table-wrap"><table class="staff-table"><thead><tr><th>Piece</th><th>Arrived on</th><th>To</th><th>Status</th></tr></thead><tbody>
       ${g.recent.map(r => `<tr><td>${esc(r.description)}<br><small class="muted">${esc(r.id)}</small></td><td>${esc(r.flight)}</td><td>${esc((g.strips || {})[r.dest] || r.dest)}</td>
         <td>${esc(BRIDGE_LABEL[r.status] || r.status)}${r.carrier_va ? `<br><small class="muted">${esc(r.carrier_va)} ${esc(r.carrier_flight || "")}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  if (g.commercial) {
+    const models = {standard:"PAC standard tariff", adjusted:"Adjusted PAC tariff", reciprocal:"Reciprocal transportation"};
+    box.insertAdjacentHTML("beforeend", `<form data-interline-commercial class="staff-form">
+      <h4>Interline Commercial Settings</h4>
+      <p class="muted">Internal simulated transportation revenue. This policy applies to newly accepted AWBs.</p>
+      <label class="field">Revenue model <select name="model">${Object.entries(models).map(([key, label]) =>
+        `<option value="${key}" ${g.commercial.model === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      <label class="field">Tariff multiplier (%) <input name="multiplier" type="number" min="0" max="500" value="${g.commercial.multiplier}" required></label>
+      <button class="btn small">Save commercial policy</button><p role="status"></p></form>
+      <p class="muted">Existing inventory · ${g.commercial_backfill?.initialized || 0} initialized ·
+        ${g.commercial_backfill?.review_required || 0} to review · ${g.commercial_backfill?.committed || 0} commitments preserved.</p>
+      ${g.commercial_awbs?.length ? `<div class="table-wrap"><table class="staff-table">
+        <thead><tr><th>AWB</th><th>Internal treatment</th><th>Entitlement</th><th>Recognized</th><th>Remaining</th></tr></thead>
+        <tbody>${g.commercial_awbs.map(a => `<tr><td>${esc(a.awb)} · ${esc(a.partner)}</td>
+          <td>${esc(models[a.terms?.provenance?.split(":")[0].replace("interline_", "")] ||
+                     (a.terms ? "Established commercial terms" : a.review?.disposition || "Commercial reconciliation required"))}</td>
+          <td>${a.terms ? ottoMoney(a.terms.maximum_cents / 100, 2) : "—"}</td>
+          <td>${ottoMoney(a.recognized_cents / 100, 2)}</td>
+          <td>${a.remaining_cents == null ? "—" : ottoMoney(a.remaining_cents / 100, 2)}</td></tr>`).join("")}</tbody></table></div>` : ""}`);
+    const form = box.querySelector("[data-interline-commercial]");
+    const syncModel = () => { form.elements.multiplier.disabled = form.elements.model.value !== "adjusted"; };
+    form.elements.model.onchange = syncModel;
+    syncModel();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const button = event.submitter;
+      button.disabled = true;
+      try {
+        const state = await api("/api/staff/bridge", {method:"POST", headers:{"Content-Type":"application/json", "X-Interline-Confirmation":g.commercial_confirmation},
+          body:{commercial:{model:form.elements.model.value, multiplier:Number(form.elements.multiplier.value)}}});
+        await renderBridgeBox(state);
+        box.querySelector("[data-interline-commercial] [role=status]").textContent = "Commercial policy saved.";
+      } catch (error) {
+        form.querySelector("[role=status]").textContent = error.message;
+      } finally { button.disabled = false; }
+    };
+  }
   $("#brSave").onclick = async () => {
     const body = { url: $("#brUrl").value.trim() }; const k = $("#brKey").value.trim(); if (k) body.key = k;
     if (await save(body)) toast("Bridge settings saved.");
