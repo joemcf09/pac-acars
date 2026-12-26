@@ -40,6 +40,8 @@ def windows():
 
 
 def kill(pid, sig=signal.SIGTERM):
+    if not pid or pid <= 0:
+        return
     for f in (os.killpg, os.kill):
         try:
             f(pid, sig)

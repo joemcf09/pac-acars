@@ -6065,10 +6065,10 @@ def acars_app_hello():
     if has_dated_departure(booking):
         with closing(db()) as con:
             departure_window = booked_departure_window(con, va.current_pilot_id(), booking, time.time())
-    ac = FLEET.get((booking or {}).get("aircraft"), {})
     downloads = acars_downloads() or {}
     linux = request.args.get("platform") == "linux-x86_64"
     installer = None if linux else acars_installer_info(downloads)
+    ac = FLEET.get((booking or {}).get("aircraft"), {})
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
                     "departure_window": departure_window,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
