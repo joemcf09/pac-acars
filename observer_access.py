@@ -330,7 +330,7 @@ EXTERNAL_MUTATIONS = frozenset({
     ("POST", "/api/staff/mail/test"),
     ("POST", "/api/staff/mail/diagnose"),
 })
-PRIVILEGED_OPERATIONS = frozenset({("POST", "/api/staff/cargo-demand/preview"), ("POST", "/api/staff/fuel/preview"), ("POST", "/api/staff/hoppie/preview")})
+PRIVILEGED_OPERATIONS = frozenset({("POST", "/api/staff/fuel/preview"), ("POST", "/api/staff/hoppie/preview")})
 
 
 def classification(method, rule):
@@ -349,6 +349,8 @@ def classification(method, rule):
     if (method, rule) in EXTERNAL_MUTATIONS:
         return "external_effect"
     if (method, rule) in PRIVILEGED_OPERATIONS:
+        return "privileged_read"
+    if (method, rule) == ("POST", "/api/staff/cargo-demand/preview"):
         return "privileged_read"
     if (method, rule) in MUTATIONS:
         return "mutation"
