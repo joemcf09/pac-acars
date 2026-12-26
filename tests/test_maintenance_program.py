@@ -166,6 +166,7 @@ def test_maintenance_acceptance(app_fixture):
         current += 100 * 3600
         rows = {row["id"]: row for row in ok(client.get(ROOT + "/planning"))["orders"]}
         assert rows[order["id"]]["overrun"] and rows[future["id"]]["capacity_conflict"]
+        ok(mgr_post(future_path, dict(action="cancel", notes="Move the affected synthetic visit")))
         assert ok(mgr_post(oid + "/work", dict(action="record_scope", checks=["C"], notes="C completed. A package omitted.")))["state"] == "awaiting_approval"
 
         with closing(app.db()) as con, con:
