@@ -68,8 +68,11 @@ def test_commercial_markets_and_rate_controls():
     _, late = cargo_supply.tender_rate(nov, outbound, mature, {}, now+9*86400, 1, fleet, {})
     _, congested = cargo_supply.tender_rate(nov, outbound, mature, {"PANC": (6, .84*warehouses.capacity("PANC"))},
                                             now, 1, fleet, planned)
+    queued_pounds = 2*cargo_supply.nominal_weight(outbound.first, fleet)
+    _, queued = cargo_supply.tender_rate(nov, outbound, mature, {}, now, 1, fleet, planned, queued_pounds)
     assert single_leg == idle and 0 < idle < planned_rate < improved
     assert idle < late < improved and congested < planned_rate / 10
+    assert queued == improved / 4
     assert cargo_supply.service_frequency(next(iter(mature.values())), 1, now) == 1
     assert cargo_supply.tender_rate(no_sa, market("SPJC", "KMIA"), {}, {}, now, 1, fleet,
                                    {("SPJC", "KMIA", None): 3})[1] == 0
@@ -112,4 +115,25 @@ def test_published_frequency_counts_unique_eligible_departures():
     assert cargo_supply.published_frequencies(con, now) == {
         ("KCVG", "KCLT", None): 1/14, ("KCVG", "KCLT", "charter:dhl"): 1/14,
     }
+    con.close()
+
+
+def test_native_queue_groups_by_next_sector():
+    import cargo_supply
+
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("""CREATE TABLE cargo_shipments (current_station TEXT, origin TEXT, destination TEXT,
+        data TEXT, gross_weight_lbs INT, status TEXT, reserved_booking_key TEXT, booking_key TEXT)""")
+    rows = [
+        ("VHHH", "VHHH", "KCVG", '{"connection":"PANC"}', 5000, "AT_STATION", None, "ORDER:1"),
+        ("VHHH", "VHHH", "PANC", '{}', 2000, "AT_STATION", None, "ORDER:2"),
+        ("PANC", "VHHH", "KCVG", '{"connection":"PANC"}', 6000, "HELD_AT_STATION", None, "ORDER:3"),
+        ("VHHH", "VHHH", "PANC", '{}', 2000, "BOOKED", "AIR:1", "ORDER:4"),
+        ("VHHH", "VHHH", "PANC", '{}', 2000, "AT_STATION", None, "INTERLINE:5"),
+        ("VHHH", "VHHH", "WSSS", '{', 3000, "AT_STATION", None, "ORDER:6"),
+    ]
+    con.executemany("INSERT INTO cargo_shipments VALUES(?,?,?,?,?,?,?,?)", rows)
+    assert cargo_supply.waiting_by_sector(con) == {("VHHH", "PANC"): 7000, ("PANC", "KCVG"): 6000,
+                                                  ("VHHH", "WSSS"): 3000}
     con.close()

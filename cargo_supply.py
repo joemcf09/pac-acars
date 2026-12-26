@@ -233,28 +233,53 @@ def typical_weight(market, fleet):
     return min(9_000, ceiling * .25, max(650, nominal * .085))
 
 
-def profile_weight(market, fleet):
-    def nominal(route):
-        if route.get("payload_lbs"):
-            return route["payload_lbs"]
-        return .45 * min(fleet[code]["max_payload_lbs"] for code in route["aircraft"])
+def nominal_weight(route, fleet):
+    if route.get("payload_lbs"):
+        return route["payload_lbs"]
+    return .45 * min(fleet[code]["max_payload_lbs"] for code in route["aircraft"])
 
-    profile = nominal(market.profile)
+
+def profile_weight(market, fleet):
+    profile = nominal_weight(market.profile, fleet)
     if market.onward:
-        return min(profile, nominal(market.first), nominal(market.onward))
+        return min(profile, nominal_weight(market.first, fleet), nominal_weight(market.onward, fleet))
     return profile
 
 
-def tender_rate(model, market, reputations, occupied, now, scale, fleet, published):
+def waiting_by_sector(con):
+    """Count native orders waiting for the same physical outbound sector."""
+    rows = con.execute("""SELECT current_station AS origin,
+            CASE WHEN current_station=origin AND json_valid(data) THEN COALESCE(
+                json_extract(data,'$.connection'),json_extract(data,'$.truck_from'),destination)
+            ELSE destination END AS onward,
+            SUM(gross_weight_lbs) AS pounds
+        FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
+            AND reserved_booking_key IS NULL AND booking_key LIKE 'ORDER:%'
+        GROUP BY current_station,onward""")
+    return {(row["origin"], row["onward"]): row["pounds"] for row in rows}
+
+
+def queue_pressure(route, waiting, fleet, frequency):
+    # A queue of about one commercial departure is normal. When the same lane
+    # has accumulated more, incoming orders should leave room for other markets.
+    reference = nominal_weight(route, fleet) * max(1, frequency)
+    return (reference / max(reference, waiting)) ** 2
+
+
+def tender_rate(model, market, reputations, occupied, now, scale, fleet, published, waiting=0):
     """Expected local pounds/day. A transfer airport contributes only lift and warehouse pressure."""
     demand = score(model, market)
     origin = demand.origin.icao
     dep = origin
-    frequency, quality = 3, 1.15
+    first_frequency = frequency = 3
+    quality = 1.15
     for destination in market.path[:1] if market.truck else market.path:
         observed = reputations.get((dep, destination), {})
         planned = published.get((dep, destination, market.customer_ref), 0)
-        frequency = min(frequency, service_frequency(observed, planned, now))
+        observed_frequency = service_frequency(observed, planned, now)
+        if dep == origin:
+            first_frequency = observed_frequency
+        frequency = min(frequency, observed_frequency)
         quality = min(quality, service_quality(observed))
         dep = destination
     handling = pressure(market.path[0], occupied.get(market.path[0], (0, 0))[1]) if market.onward else 1
@@ -266,7 +291,8 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
     profiled = PROFILE_TENDER_SCALE * profile_weight(market, fleet) * frequency * commercial
     profiled *= RECURRING_CONNECTION_FACTOR if market.onward else market.transport_factor
     baseline = LB_PER_SCORE_DAY * demand.weight * market.transport_factor
-    rate = (baseline + profiled) * local_factor(origin, market.final) * quality * handling * scale
+    queue = queue_pressure(market.first, waiting, fleet, first_frequency)
+    rate = (baseline + profiled) * local_factor(origin, market.final) * quality * handling * queue * scale
     return demand, rate
 
 

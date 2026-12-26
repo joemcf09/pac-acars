@@ -398,6 +398,7 @@ def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_li
     if not stations:
         return result
     occupied = warehouses.admission_inventory(con)
+    waiting = cargo_supply.waiting_by_sector(con)
     visits = min(STATIONS_PER_TICK, len(stations))
     visit_days = len(stations) / visits * TICK_S / 86400
     offset = (int(now // TICK_S) * visits) % len(stations)
@@ -414,7 +415,8 @@ def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_li
         scale = pol["hub_target"] / 6 if origin in HUBS else pol["station_target"] / 2
         directs, connections = [], []
         for market in network.markets(origin):
-            demand, rate = cargo_supply.tender_rate(model, market, reps, occupied, now, scale, fleet, published)
+            queued = waiting.get((origin, market.path[0]), 0)
+            demand, rate = cargo_supply.tender_rate(model, market, reps, occupied, now, scale, fleet, published, queued)
             if rate > 0:
                 target = cargo_supply.typical_weight(market, fleet)
                 (connections if market.onward else directs).append((market, demand, target, rate))
