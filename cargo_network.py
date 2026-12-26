@@ -147,6 +147,12 @@ def eligible_sector(routes, origin, destination, final, data):
         # changes, another eligible onward flight or the road feeder can take it.
         routes = [r for r in routes if not r.get("contract_id")
                   and r.get("customer_ref") in (None, data.get("customer_ref"))]
+        if origin == (data.get("origin") or {}).get("icao") and destination != final:
+            via = data.get("connection")
+            if via and has_route(routes, origin, via) and has_route(routes, via, final):
+                return destination == via, False
+            if has_route(routes, origin, final):
+                return False, False
     return reachable(routes, destination, final)
 
 

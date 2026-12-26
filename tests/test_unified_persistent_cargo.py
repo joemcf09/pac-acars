@@ -15,6 +15,7 @@ def test_unified_persistent_cargo():
     import app as A
     import cargo_orders
     import cargo_revenue
+    import cargo_supply
     import company
     import otto
     import warehouses
@@ -65,7 +66,7 @@ def test_unified_persistent_cargo():
     now = time.time()
     # Include every network origin in this small fixture. The worker owns the stock transaction.
     with (patch.object(A, "ROUTES", {r: A.ROUTES[r] for r in (route, onward)}),
-          patch.object(cargo_orders, "TRUCK_SHARE", 0), patch.object(cargo_orders, "CONNECT_SHARE", 1)):
+          patch.object(cargo_supply, "LB_PER_SCORE_DAY", 4_000_000)):
         for hours in range(12):
             with patch.object(A.time, "time", return_value=now + hours * 3600):
                 result = A.stock_cargo_orders(background=True)
@@ -204,7 +205,8 @@ def test_unified_persistent_cargo():
         assert customer_lanes
         con.execute("UPDATE cargo_orders_state SET last=0")
         con.execute("UPDATE cargo_shipments SET status='WITHDRAWN',reserved_booking_key=NULL WHERE id=?", (blocker[1],))
-    with patch.object(A, "commercial_connectivity", return_value=customer_lanes):
+    with (patch.object(A, "commercial_connectivity", return_value=customer_lanes),
+          patch.object(cargo_supply, "LB_PER_SCORE_DAY", 4_000_000)):
         assert A.stock_cargo_orders(background=True)["created"] > 0
     basic_input = dict(mission_id=basic_flight["id"], soc_revision=basic_flight["soc_basic"]["rev"],
                        aircraft="B733F", airframe=narrow_tails[0])

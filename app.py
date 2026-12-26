@@ -7438,6 +7438,16 @@ def commercial_connectivity(con, now):
             for route in ROUTES.values() if cargo_orders.scheduled(route)]
 
 
+def stock_payload_limit(route, code):
+    mission = cargo_orders.empty_offer(route)
+    fuel = plan_estimate(mission, code)["fuel"]
+    if fuel["block"] > FLEET[code].get("usable_fuel_lbs", 0):
+        return 0
+    return transfer_room(mission, code, {
+        "block_fuel_lbs": fuel["block"], "taxi_fuel_lbs": fuel["taxi"], "trip_fuel_lbs": fuel["trip"],
+    }, pilot_id="")
+
+
 def stock_cargo_orders(*, background=False, force=False):
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
     rules = settings()
@@ -7460,17 +7470,8 @@ def stock_cargo_orders(*, background=False, force=False):
                 pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
-            def payload_limit(route, code):
-                mission = cargo_orders.empty_offer(route)
-                fuel = plan_estimate(mission, code)["fuel"]
-                if fuel["block"] > FLEET[code].get("usable_fuel_lbs", 0):
-                    return 0
-                return transfer_room(mission, code, {
-                    "block_fuel_lbs": fuel["block"], "taxi_fuel_lbs": fuel["taxi"], "trip_fuel_lbs": fuel["trip"],
-                }, pilot_id="")
-
             return cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                     payload_limit=payload_limit if unified else None)
+                                     payload_limit=stock_payload_limit if unified else None)
     except Exception as e:      # stocking freight must never break a page
         app.logger.exception("cargo orders: %s", e)
         return None

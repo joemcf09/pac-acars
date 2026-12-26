@@ -1,0 +1,228 @@
+"""Commercial market selection and tender rates for the existing cargo-order tick."""
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from functools import lru_cache
+import math
+
+import cargo_demand
+import json
+import cargo_network
+from sim_sources import gc_distance_nm
+import shipments
+import warehouses
+
+# Simulation calibration, in pounds per day per unit of DC-02 score.
+LB_PER_SCORE_DAY = 8_000
+CONNECTION_FACTOR = .30
+MAX_CONNECTING_MARKETS = 24
+ROAD_FACTOR = .18
+MAX_DETOUR = 1.45
+IDLE_SERVICE = .30
+# The DC-02 Anchorage weight includes transit and Alaska distribution. Discount
+# its local commercial endpoint only on markets outside Alaska.
+ANCHORAGE_LOCAL_FACTOR = .35
+
+
+@dataclass(frozen=True)
+class Market:
+    final: str
+    first: dict
+    onward: dict | None
+    truck: bool
+    customer_ref: str | None
+    profile: dict
+
+    @property
+    def path(self):
+        via = self.first["destination"]["icao"]
+        return (via, self.final) if via != self.final else (via,)
+
+    @property
+    def transport_factor(self):
+        return ROAD_FACTOR if self.truck else CONNECTION_FACTOR if self.onward else 1.0
+
+
+def commercial_profile(cargo):
+    return cargo and cargo.lower() not in {"general cargo", "general freight", "general cargo and empty ulds"}
+
+
+def _route_key(route):
+    # Prefer configured lane profiles over projected services without one.
+    return (not route.get("payload_lbs"), route["id"],
+            route.get("cargo") or "", tuple(route["aircraft"]))
+
+
+class Network:
+    """One scheduled edge per sector and customer. Inspect at most one extra leg."""
+    def __init__(self, routes):
+        lookup = cargo_demand.load_policy()
+        self.edges = defaultdict(dict)
+        self.airports = {}
+        regional = defaultdict(Counter)
+        for route in sorted(routes, key=lambda r: r["id"]):
+            if not (route.get("category") == "Scheduled" and route.get("aircraft") and not route.get("contract_id")
+                    and cargo_demand.market_freight(route)) or (lookup and route["id"] in lookup.protected_routes):
+                continue
+            a, b = route["origin"], route["destination"]
+            origin, dest = a["icao"], b["icao"]
+            if origin == dest:
+                continue
+            self.airports.update({origin: a, dest: b})
+            key = (dest, route.get("customer_ref"))
+            previous = self.edges[origin].get(key)
+            if not previous or _route_key(route) < _route_key(previous):
+                self.edges[origin][key] = route
+        self.regions = {code: cargo_demand.market_region(code) for code in self.airports}
+        for origin, edges in self.edges.items():
+            for (dest, ref), route in edges.items():
+                if not ref and route.get("payload_lbs") and commercial_profile(route.get("cargo")):
+                    regional[self.regions[origin], self.regions[dest]][route["cargo"]] += 1
+        self.regional = {pair: min(counts, key=lambda cargo: (-counts[cargo], cargo))
+                         for pair, counts in regional.items()}
+        self.road = defaultdict(list)
+        # Limit new road tenders to short domestic corridors on the contiguous
+        # US mainland. Existing explicit RFS consignments retain their routing.
+        mainland = [code for code in sorted(self.airports) if code.startswith("K")
+                    and code not in {"KACK", "KMVY", "KAVX", "KORS", "KFHR"}]
+        for i, a in enumerate(mainland):
+            for b in mainland[i+1:]:
+                if self.distance(a, b) <= cargo_network.NEAR_NM:
+                    self.road[a].append(b)
+                    self.road[b].append(a)
+        self._markets = {}
+        self.gateways = shipments.PAC_HUBS | {
+            code for code in self.airports if len(self.edges.get(code, ())) >= 12
+        }
+
+    def distance(self, a, b):
+        start, finish = self.airports[a], self.airports[b]
+        return gc_distance_nm(start["lat"], start["lon"], finish["lat"], finish["lon"])
+
+    def _profile(self, origin, final, first, ref):
+        if not ref and origin == "PANC" and final.startswith(("K", "C")):
+            # Existing southbound trunk profiles often describe inbound Asia
+            # freight continuing via ANC. Its local mainland market is distinct.
+            return dict(first, cargo="Alaska seafood and general freight", priority="Standard")
+        if ref or (commercial_profile(first.get("cargo")) and
+                   self.regions[first["destination"]["icao"]] == self.regions[final]):
+            return first
+        exports = [r for (dest, customer), r in self.edges[origin].items() if not customer
+                   and self.regions[dest] == self.regions[final] and r.get("payload_lbs")
+                   and commercial_profile(r.get("cargo"))]
+        if exports:
+            final_country = self.airports[final].get("country")
+            return min(exports, key=lambda r: (r["destination"].get("country") != final_country, _route_key(r)))
+        cargo = self.regional.get((self.regions[origin], self.regions[final]), "General freight")
+        return dict(first, cargo=cargo, priority="Standard")
+
+    def markets(self, origin):
+        if origin in self._markets:
+            return self._markets[origin]
+        candidates = {}
+
+        def offer(final, ref, first, onward=None, *, truck=False):
+            if final == origin:
+                return
+            via = first["destination"]["icao"]
+            cost = first["distance_nm"]
+            if final != via:
+                cost += onward["distance_nm"] if onward else self.distance(via, final)
+                if cost > self.distance(origin, final) * MAX_DETOUR:
+                    return
+            order = (final != via, truck, cost, via, first["id"])
+            previous = candidates.get((final, ref))
+            if not previous or order < previous[0]:
+                candidates[final, ref] = (order, Market(final, first, onward, truck, ref,
+                                                        self._profile(origin, final, first, ref)))
+
+        for (via, ref), first in self.edges.get(origin, {}).items():
+            offer(via, ref, first)
+            # A dedicated service originates its customer's orders on the
+            # advertised market. Its inventory can still use pooled lift.
+            if ref:
+                continue
+            if via in self.gateways:
+                for (final, next_ref), onward in self.edges.get(via, {}).items():
+                    if not next_ref:
+                        offer(final, ref, first, onward)
+            for final in self.road.get(via, ()):
+                offer(final, ref, first, truck=True)
+        result = tuple(value[1] for _, value in sorted(candidates.items(), key=lambda item: (item[0][0], item[0][1] or "")))
+        self._markets[origin] = result
+        return result
+
+
+@lru_cache(maxsize=2)
+def _network(fingerprint, reference_revision):
+    return Network(json.loads(fingerprint))
+
+
+def network(routes):
+    policy = cargo_demand.load_policy()
+    return _network(json.dumps(routes, sort_keys=True, separators=(",", ":")), policy.revision if policy else None)
+
+
+def score(model, market):
+    """Only origin and final delivery point contribute to the commercial score."""
+    origin = market.first["origin"]["icao"]
+    final = market.onward["destination"] if market.onward else {"icao": market.final}
+    return model.lane(origin, market.final, None if market.customer_ref else dict(market.profile, destination=final))
+
+
+def local_factor(origin, final):
+    other = final if origin == "PANC" else origin if final == "PANC" else None
+    return ANCHORAGE_LOCAL_FACTOR if other and not other.startswith("PA") else 1.0
+
+
+def service_factor(reputation, now):
+    if not reputation or not reputation.get("last"):
+        return IDLE_SERVICE
+    age = max(0, (now - reputation["last"]) / 86400)
+    recent = max(IDLE_SERVICE, 1 - max(0, age - 2) / 21)
+    # A single successful trip starts recovery. Repeated good lift restores it.
+    observed = min(1, .4 + reputation["flights"] * .1)
+    quality = min(1.2, max(.55, reputation["score"] / 70))
+    return max(IDLE_SERVICE, min(1.2, recent * observed * quality))
+
+
+def pressure(station, pounds):
+    return max(0, 1 - math.sqrt(max(0, pounds) / (warehouses.capacity(station) * .85)))
+
+
+def typical_weight(market, fleet):
+    def capacity(route):
+        return min(fleet[code]["max_payload_lbs"] for code in route["aircraft"])
+
+    ceiling = capacity(market.first)
+    if market.onward:
+        ceiling = min(ceiling, capacity(market.onward))
+    nominal = market.profile.get("payload_lbs") or ceiling * .4
+    return min(9_000, ceiling * .25, max(650, nominal * .085))
+
+
+def tender_rate(model, market, reputations, occupied, now, scale):
+    """Expected local pounds/day. A transfer airport contributes only lift and warehouse pressure."""
+    demand = score(model, market)
+    origin = demand.origin.icao
+    service = 1
+    dep = origin
+    for destination in market.path[:1] if market.truck else market.path:
+        service = min(service, service_factor(reputations.get((dep, destination)), now))
+        dep = destination
+    handling = 1
+    if market.onward:
+        handling = pressure(market.path[0], occupied.get(market.path[0], (0, 0))[1])
+    rate = (LB_PER_SCORE_DAY * demand.weight * local_factor(origin, market.final)
+            * market.transport_factor * service * handling * scale)
+    return demand, rate
+
+
+def shared_frequencies(choices):
+    """Dedicated and pooled service share the strongest available OD tender budget."""
+    total = defaultdict(float)
+    ceiling = defaultdict(float)
+    for market, _, _, rate in choices:
+        total[market.final] += rate
+        ceiling[market.final] = max(ceiling[market.final], rate)
+    return [rate / target * ceiling[market.final] / total[market.final]
+            for market, _, target, rate in choices]
