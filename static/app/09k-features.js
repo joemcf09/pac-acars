@@ -15,7 +15,7 @@ async function staffFeatureManagement() {
       }
     });
   };
-  const maintenanceWorkflow = `<details class="staff-feature-workflow" data-maintenance-workflow>
+  const maintenanceWorkflow = `<details class="staff-maintenance-feature" data-maintenance-workflow>
     <summary>Expanded aircraft maintenance</summary><div data-maintenance-activation></div></details>`;
   const wireMaintenanceWorkflow = () => {
     const section = root.querySelector("[data-maintenance-workflow]");

@@ -200,8 +200,10 @@ def progress(con, frame, now, *, forecast=False, selected=None, baselines=None):
                      (deadline - now) / DAY if deadline is not None else None)
         dates = [("Calendar", deadline)] if deadline is not None else []
         for label, rate, value in zip(("Hours", "Cycles"), usage, remaining[:2]):
-            if rate and value is not None:
-                dates.append((label, now + max(0, value) / rate * DAY))
+            if value is not None and value <= 0:
+                dates.append(("Limit reached", now))
+            elif rate and value is not None:
+                dates.append((label, now + value / rate * DAY))
         basis, due = min(dates, key=lambda date: date[1]) if dates else (None, None)
         result.append(dict(check, hours_since=round(hours, 4), cycles_since=cycles,
                            calendar_since_days=round(max(0, now - start) / DAY, 3),

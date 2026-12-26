@@ -132,6 +132,9 @@ def test_maintenance_acceptance(app_fixture):
     assert "bay" in ok(mgr_post(cap_path, dict(action="reserve", starts=start)), 400)["error"]
     assert ok(mgr_post(cap_path, dict(action="reserve", starts=start + 100 * 3600)))["state"] == "reserved"
     assert ok(mgr_post(cap_path, dict(action="cancel", notes="Synthetic capacity release")))["state"] == "cancelled"
+    future = ok(mgr_post("/orders", dict(asset_id=cap["asset_id"], check_code="C", facility_id=bay["id"])))
+    future_path = "/orders/" + future["id"] + "/plan"
+    ok(mgr_post(future_path, dict(action="reserve", starts=start + 100 * 3600)))
 
     with patch.object(maintenance_staff, "time", SimpleNamespace(time=lambda: start + 5)):
         assert "not arrived" in ok(mgr_post(oid + "/work", dict(action="induct")), 400)["error"]
@@ -161,6 +164,8 @@ def test_maintenance_acceptance(app_fixture):
                                                                status="Available", reset_check=True)).status_code == 409
         assert mgr_post(oid + "/approve", dict(notes="too soon")).status_code == 400
         current += 100 * 3600
+        rows = {row["id"]: row for row in ok(client.get(ROOT + "/planning"))["orders"]}
+        assert rows[order["id"]]["overrun"] and rows[future["id"]]["capacity_conflict"]
         assert ok(mgr_post(oid + "/work", dict(action="record_scope", checks=["C"], notes="C completed. A package omitted.")))["state"] == "awaiting_approval"
 
         with closing(app.db()) as con, con:

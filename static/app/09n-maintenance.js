@@ -77,6 +77,7 @@ function mxCheckRows(frame) {
     `${mxDate(check.calendar_due)}<br><small>${check.calendar_left_days == null ? "" : `${mxNumber(check.calendar_left_days)} days left`}</small>`,
     check.forecast_due == null ? "Unavailable" : `${mxDate(check.forecast_due)}<br><small>${check.forecast_basis === "Calendar"
       ? check.basis === "simulated initialization" ? "Calendar from simulated baseline" : "Calendar limit"
+      : check.forecast_basis === "Limit reached" ? "Utilization limit reached"
       : `Estimated from recent ${esc(check.forecast_basis.toLowerCase())}`}</small>`,
     check.last_completed ? mxDate(check.last_completed) : esc(check.basis)
   ]);
@@ -182,6 +183,8 @@ async function staffMaintenancePlanning(host = $("#staffBody"), page = 1, closed
       `<b>${esc(order.registration)}</b><br><small>${esc(order.id)} · ${esc(order.check_code)}</small>`,
       `${esc(order.facility)}<br><small>${esc(order.provider)} · ${esc(order.airport)}</small>`,
       `<b>${esc(mxState(order.display_status))}</b>${order.slot_expired ? "<br><small>Reschedule expired slot</small>" : ""}
+        ${order.capacity_conflict ? '<br><span class="tag amber">Bay conflict</span>' : ""}
+        ${order.overrun ? '<br><span class="tag amber">Past return estimate</span>' : ""}
         ${order.location && order.location !== order.airport && !closed ? "<br><small>Position from " + esc(order.location) + "</small>" : ""}`,
       `${mxDate(order.starts)}<br><small>Return ${mxDate(order.completed || order.ends)}</small>`,
       `${order.estimate_usd == null ? "—" : money(order.estimate_usd)}`,

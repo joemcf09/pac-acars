@@ -197,6 +197,7 @@ def next_slot(taken, start, duration, bays):
 
 
 def recommendations(con, frame, code, context, rules, now, *, omit=None):
+    from va import blocking_airframe_writeup
     selected, checks = scope(con, frame, code, now)
     all_checks = mx.progress(con, frame, now, selected=selected)
     results = []
@@ -207,7 +208,10 @@ def recommendations(con, frame, code, context, rules, now, *, omit=None):
         route = None
         if not issue:
             route, issue = routing(frame, frame["location"], facility["airport"], context, rules)
-        if route and route["positioning_cycles"] and any(exceeds(
+        if route and route["positioning_cycles"] and (mx.aog_open(con, frame)
+                or blocking_airframe_writeup(con, frame["asset_id"], now) or mx.occupied(con, frame["asset_id"])):
+            issue = "Grounding maintenance prevents positioning."
+        if route and route["positioning_cycles"] and not issue and any(exceeds(
                 check, route["positioning_hours"], 1, now + route["positioning_hours"] * 3600)
                 for check in all_checks):
             issue = "The direct positioning flight exceeds remaining maintenance allowance."

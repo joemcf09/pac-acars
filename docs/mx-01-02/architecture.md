@@ -19,3 +19,17 @@ The SQLite maintenance ledger stores program definitions, per-check utilization 
 The provider and facility registry and work orders share the same database. Reservations count against a facility's capacity over an interval. Inducted visits hold their bay until return-to-service approval. Program and facility changes, reservation transitions and return to service serialize through SQLite write transactions. Work orders retain the agreed program revision, scope, facility and provider snapshots. Asset history survives registration transfers and roster removal.
 
 An opt-in database switch selects scheduled maintenance enforcement. Existing legacy A/C cases remain in their original workflow. The new workflow stores estimates alongside orders and records actual work at return to service.
+
+### SQLite records
+
+| Table | Purpose |
+| --- | --- |
+| `mx_control` | Enforcement switch, initialization date and review revision. |
+| `mx_programs` | Default, type and family assignments with revisioned check definitions. Configuration audit events retain the superseded definitions. |
+| `mx_baselines` | Stable asset/check keys with elapsed-utilization baselines, calendar anchor, explicit provenance and last completion event. |
+| `mx_movements` | Unique settlement identities, actual or modeled airborne hours and arrival times. Indexed by asset and arrival for forecasts. |
+| `mx_events` | Maintenance completion, work-order transitions, configuration changes, legacy ferry authorizations and protected adjustments. Historical registration and type are snapshots. |
+| `mx_providers` and `mx_facilities` | Provider identity and individual stations with supported capability codes, equipment, capacity and pricing assumptions. |
+| `mx_orders` | Stable visit identifier, asset, check, facility, reservation times and lifecycle state. The snapshot retains scope, program revision, provider, estimates, approvals and notes. |
+
+Reservations use half-open time windows. The slot index supports comparisons within a facility and the asset index supports conflict checks and history. An occupied bay is held through approval, including after the scheduled return date has passed.

@@ -163,8 +163,16 @@ def register(app, context):
         orders = [order_view(con, row, now) for row in con.execute(
             f"SELECT * FROM mx_orders WHERE {where} ORDER BY {sort} LIMIT 30 OFFSET ?", ((page - 1) * 30,))]
         registry = planning.facilities(con)
+        windows = {f["id"]: list(planning.intervals(con, f["id"], now)) for f in registry}
+        by_id = {f["id"]: f for f in registry}
+        for order in orders:
+            facility = by_id[order["facility_id"]]
+            if order["state"] == "reserved" and order["ends"] > now:
+                others = list(planning.intervals(con, facility["id"], now, omit=order["id"]))
+                order["capacity_conflict"] = not planning.room(others, max(now, order["starts"]), order["ends"], facility["bays"])
+            order["overrun"] = order["state"] in mx.OCCUPIED and order["ends"] <= now
         for facility in registry:
-            taken = list(planning.intervals(con, facility["id"], now))
+            taken = windows[facility["id"]]
             facility["occupied"] = con.execute("""SELECT COUNT(*) FROM mx_orders WHERE facility_id=?
                 AND state IN ('in_maintenance','awaiting_approval')""", (facility["id"],)).fetchone()[0]
             facility["reserved_now"] = sum(start <= now < end for start, end in taken)
