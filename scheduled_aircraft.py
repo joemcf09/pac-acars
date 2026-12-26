@@ -55,7 +55,7 @@ def estimator(context, fleet=None):
     return estimate
 
 
-def type_problem(mission, code, context, estimate, *, fleet=None):
+def type_problem(mission, code, context, estimate, *, fleet=None, enforce_nominal_range=True):
     profile = (context["FLEET"] if fleet is None else fleet).get(code)
     if not profile or profile.get("retired"):
         return "This aircraft type is retired or missing from the fleet."
@@ -70,13 +70,15 @@ def type_problem(mission, code, context, estimate, *, fleet=None):
         division = schedule_calendar.division_group(division)
     if divisions is not None and division not in divisions:
         return "This service restricts aircraft to the published fleet divisions."
-    if not profile.get("range_nm") or not profile.get("min_rwy_ft") or not profile.get("usable_fuel_lbs"):
-        return "The aircraft type needs verified range, runway and fuel capacity data."
+    if (not profile.get("min_rwy_ft") or not profile.get("usable_fuel_lbs")
+            or (enforce_nominal_range and not profile.get("range_nm"))):
+        return ("The aircraft type needs verified range, runway and fuel capacity data." if enforce_nominal_range
+                else "The aircraft type needs verified runway and fuel capacity data.")
     try:
         origin, destination, nm, fuel = estimate(code, mission["origin"]["icao"], mission["destination"]["icao"])
     except ValueError as exc:
         return str(exc)
-    if nm > profile["range_nm"]:
+    if enforce_nominal_range and nm > profile["range_nm"]:
         return "This route exceeds the fleet planning range for the selected aircraft."
     if fuel["taxi"] + fuel["final_reserve"] >= profile["usable_fuel_lbs"]:
         return "The aircraft's tank capacity cannot cover taxi and required reserve fuel."
@@ -101,9 +103,9 @@ def commitment_problem(con, frame, now):
     return None
 
 
-def operating_problem(frame, mission, context, rules, estimate, *, fleet=None):
+def operating_problem(frame, mission, context, rules, estimate, *, fleet=None, enforce_nominal_range=True):
     code = frame["type"]
-    problem = type_problem(mission, code, context, estimate, fleet=fleet)
+    problem = type_problem(mission, code, context, estimate, fleet=fleet, enforce_nominal_range=enforce_nominal_range)
     if problem:
         return problem
     _, _, _, fuel = estimate(code, mission["origin"]["icao"], mission["destination"]["icao"])

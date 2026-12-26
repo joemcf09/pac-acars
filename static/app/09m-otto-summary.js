@@ -1,3 +1,11 @@
+function ottoRangeAdvisory(advisory, ofpValidated = false) {
+  if (!advisory) return "";
+  const kind = ofpValidated ? "OFP route distance" : "Estimated route distance";
+  const recommendation = ofpValidated ? "Validated SimBrief OFP in use." : "Use SimBrief for detailed flight planning.";
+  return `<p class="notice"><b>Nominal range advisory.</b> ${kind} ${fmt(Math.round(advisory.distance_nm))} nm.
+    Nominal aircraft range ${fmt(Math.round(advisory.nominal_nm))} nm. ${recommendation}</p>`;
+}
+
 function ottoLocalTime(at, zone, reference) {
   const local = aviation.zoned(at, zone);
   if (!local) return "Local time unavailable";

@@ -2,18 +2,20 @@
 
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import shutil
 import tempfile
 from threading import Thread
 import time
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from otto_fixtures import policy, stock
+from otto_fixtures import policy, simbrief_document, stock
 from test_soc_operations import setup
 from test_staff_schedules import PASSWORD
 
@@ -38,6 +40,7 @@ def exercise(A, browser, origin, pilot):
         expect(clocks).to_contain_text("YPAD · Planned departure")
         expect(clocks).to_contain_text("YSCB · Estimated arrival")
         expect(clocks).to_contain_text("Local now")
+        expect(page.locator("[data-range-advisory]")).to_contain_text("Use SimBrief for detailed flight planning.")
         scope = page.get_by_label("Cargo selection")
         direct_awb = page.get_by_label(f"Select AWB {direct[2]}")
         extra_awb = page.get_by_label(f"Select AWB {extra[2]}")
@@ -79,6 +82,7 @@ def exercise(A, browser, origin, pilot):
         page.get_by_role("button", name="Review release").click()
         expect(page.get_by_role("heading", name="Review Unscheduled Cargo release")).to_be_visible()
         expect(page.locator("[data-positioning-review] .otto-itinerary-local")).to_contain_text("UTC+")
+        expect(page.locator("[data-positioning-review]")).to_contain_text("Nominal aircraft range 200 nm")
         expect(page.locator("[data-release-summary]")).to_contain_text("Current release review")
         expect(page.locator("[data-release-summary] progress")).to_have_count(2)
         extra_awb.uncheck()
@@ -112,6 +116,44 @@ def exercise(A, browser, origin, pilot):
             assert ids == {direct[1], extra[1]}
 
 
+def exercise_scheduled_range(A, browser, origin):
+    from sim_sources import gc_interpolate
+
+    now = int(time.time())
+    tail, _, awb = stock(A, 1, now=now, aircraft="MD11F")[0]
+    mission = A.ROUTES["PAC7001"]
+    departure, arrival = mission["origin"], mission["destination"]
+    midpoint = gc_interpolate(departure["lat"], departure["lon"], arrival["lat"], arrival["lon"], .5)
+    ofp = simbrief_document(A, "PAC7001", tail, "MD11F", 4_000, now, points=[midpoint])
+    with browser.new_context(base_url=origin) as context:
+        context.add_init_script("localStorage.setItem('pac-consent','1')")
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+        assert context.request.post("/api/auth/login", data={"pilot_id": "PAC0001", "password": PASSWORD}).ok
+        page = context.new_page()
+        page.goto("/#staff/otto")
+        page.get_by_role("button", name="Dispatch Flight").click()
+        page.get_by_label("Flight number").fill("PAC7001")
+        page.get_by_label("Aircraft type").fill("MD11F")
+        page.get_by_role("button", name="Find scheduled flights").click()
+        page.get_by_role("row").filter(has_text="PAC7001").get_by_role("button", name="Dispatch with Otto").click()
+        page.get_by_label("Aircraft", exact=True).select_option(tail)
+        advisory = page.locator("[data-range-advisory]")
+        expect(advisory).to_contain_text("Estimated route distance 4,408 nm")
+        expect(advisory).to_contain_text("Nominal aircraft range 3,900 nm")
+        expect(advisory).to_contain_text("Use SimBrief for detailed flight planning.")
+        page.get_by_label(f"Select AWB {awb}").check()
+        expect(page.get_by_role("button", name="Review release")).to_be_enabled()
+        page.get_by_label("Planning method").select_option("simbrief")
+        page.get_by_label("SimBrief JSON or XML").fill(json.dumps(ofp))
+        page.get_by_role("button", name="Validate imported OFP").click()
+        expect(advisory).to_contain_text("Validated SimBrief OFP in use.")
+        page.get_by_role("button", name="Review release").click()
+        expect(page.locator("[data-review]")).to_contain_text("OFP route distance")
+        expect(page.locator("[data-review]").get_by_role("checkbox")).to_have_count(0)
+        page.get_by_role("button", name="Confirm Otto dispatch", exact=True).click()
+        expect(page.get_by_role("row").filter(has_text=tail)).to_be_visible()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="pac-otto-cargo-browser-") as folder:
         os.environ["PAC_DATA_DIR"] = folder
@@ -125,8 +167,11 @@ if __name__ == "__main__":
         thread.start()
         try:
             with sync_playwright() as p, p.chromium.launch() as browser:
-                exercise(app, browser, f"http://127.0.0.1:{server.server_port}", "PAC0001")
+                origin = f"http://127.0.0.1:{server.server_port}"
+                with patch.dict(app.FLEET["MD11F"], range_nm=200):
+                    exercise(app, browser, origin, "PAC0001")
+                exercise_scheduled_range(app, browser, origin)
         finally:
             server.shutdown()
             thread.join()
-    print("ok Chromium cargo views, capacity, stale quote, unscheduled release, keyboard details and history")
+    print("ok Chromium cargo views, capacity, stale quote, unscheduled release, keyboard details, history and scheduled range advisories")

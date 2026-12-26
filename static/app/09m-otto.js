@@ -155,6 +155,7 @@ function ottoReview(r, showTimes = true) {
         ["Estimated arrival", stamp(r.planned_in)],
         ["Arrival local", ottoLocalTime(r.planned_in, r.airport_zones?.[r.destination],
           aviation.zoned(r.planned_out, r.airport_zones?.[r.origin])?.day)]] : [])])}
+    ${ottoRangeAdvisory(r.range_advisory, !!r.plan)}
     <h4>Payload and fuel plan</h4>
     ${ottoDefinition([["Selected payload", `${ottoPounds(r.payload_lbs)} selected`],
       ["Maximum payload", ottoPounds(r.room_lbs)], ["Payload utilization", r.room_lbs ? Math.round(100*r.payload_lbs/r.room_lbs) + "%" : "—"],
@@ -488,6 +489,7 @@ async function staffOtto() {
           <label class="field">Loading mode <select name="loading_mode"><option value="positioning">Empty Positioning</option>
             <option value="commercial">Commercial Cargo</option></select></label></div>
           <div data-positioning-aircraft></div><dl class="otto-airport-times" data-airport-times hidden></dl>
+          <div data-range-advisory></div>
           <div data-positioning-cargo hidden></div>
           <div class="staff-actions"><button class="btn">Plan positioning route</button></div>
           <p role="status" data-positioning-status></p><div data-positioning-plan></div></div>
@@ -589,6 +591,7 @@ async function staffOtto() {
         <dl class="otto-airport-times" data-airport-times></dl>
         ${choices.aircraft_issue ? `<p class="notice">${esc(choices.aircraft_issue)}</p>` : ""}
         <p role="status" data-plan></p>
+        <div data-range-advisory></div>
         <div data-positioning hidden><label class="otto-check"><input type="checkbox" name="confirm_empty">
           Confirm empty positioning with zero cargo</label></div>
         <div data-cargo></div>
@@ -620,6 +623,7 @@ async function staffOtto() {
       let generatedId = "", zoneConfirmation = null;
       let quote = null, staleQuote = false;
       const summaryHost = form.querySelector("[data-release-summary]");
+      const rangeAdvisory = form.querySelector("[data-range-advisory]");
       const airportTimes = form.querySelector("[data-airport-times]");
       const method = () => form.elements.planning_method.value;
       const setZone = (assessment, token = null) => {
@@ -660,6 +664,8 @@ async function staffOtto() {
       updateAirportClock = updateTimes;
       function selection() {
         updateTimes();
+        const advisory = committedPlan ? committedPlan.plan.range_advisory : plan?.range_advisory;
+        rangeAdvisory.innerHTML = ottoRangeAdvisory(advisory, !!committedPlan);
         const limit = picker.update();
         if (limit) prepareStatus.textContent = limit;
         else if (prepareStatus.dataset.capacity === "1") prepareStatus.textContent = "";

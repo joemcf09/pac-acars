@@ -133,7 +133,8 @@ def aircraft(con, mission, registration, context, rules, now):
     fleet = context["schedule_fleet"]()
     estimate = scheduled_aircraft.estimator(context, fleet)
     problem = (scheduled_aircraft.commitment_problem(con, frame, now) or
-               scheduled_aircraft.operating_problem(dict(frame), mission, context, rules, estimate, fleet=fleet))
+               scheduled_aircraft.operating_problem(dict(frame), mission, context, rules, estimate, fleet=fleet,
+                                                    enforce_nominal_range=False))
     if problem:
         raise ValueError(problem)
     return frame
@@ -146,8 +147,6 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
         otto_planning.check_weights(ofp, code, profile, ofp["payload_lbs"])
     fitted = context["fit_mission"](mission, code, rules=rules, wet_lease=frame["ownership"] == "wet_lease")
     plan = (dict(fuel=ofp["fuel"], distance=ofp["distance_nm"]) if ofp else context["plan_estimate"](fitted, code))
-    if profile.get("range_nm") and plan["distance"] > profile["range_nm"]:
-        raise ValueError("This route exceeds the fleet planning range for the selected aircraft.")
     fuel = plan["fuel"]
     if ofp and (network != positioning.MODE or fitted["category"] != "Ferry") and fuel["reserve"] <= 0:
         raise ValueError("The OFP must include reserve fuel for the selected aircraft.")
@@ -165,8 +164,9 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
     fuel_inputs = dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"], trip_fuel_lbs=fuel["trip"])
     empty = dict(fitted, payload_lbs=0)
     empty.pop("volume_cap", None)
-    room = context["transfer_room"](empty, code, fuel_inputs, pilot_id="",
-                                    require_empty_fit=fitted["category"] != "Ferry" or network != positioning.MODE)
+    dry_weight = ofp["zfw_lbs"] - ofp["payload_lbs"] if ofp else None
+    room = context["transfer_room"](empty, code, fuel_inputs, pilot_id="", require_empty_fit=True,
+                                    dry_weight_lbs=dry_weight)
     fob, reason = aircraft_fuel.retained_inventory(con, frame, fitted["origin"]["icao"], capacity, now)
     if projected_fuel is not None:
         fob, reason = projected_fuel, "Projected fuel remaining from the preceding sector"
@@ -326,6 +326,7 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
                                     if key not in ("requested_at", "dispatch")}}
     review["positions"] = manifest["positions"]
     detail["review"] = sha256(encode(review).encode()).hexdigest()
+    detail["range_advisory"] = otto_planning.range_advisory(frame_profile, distance)
     return detail
 
 
@@ -383,6 +384,8 @@ def prepare_positioning(con, body, context, now, actor):
     route, frame, profile, rules = positioning.route_for(con, body.get("route_token"), actor, context, now)
     mode, selected = itinerary_cargo(con, body, context, now, route)
     method = body.get("planning_method", "estimated")
+    if method != "simbrief" and any(sector.get("requires_ofp") for sector in route["sectors"]):
+        raise ValueError("Validate a SimBrief OFP before releasing this draft itinerary.")
     plans = body.get("plan_tokens", {})
     acks = body.get("zone_acks", {})
     if not isinstance(plans, dict) or not isinstance(acks, dict):
@@ -426,6 +429,9 @@ def prepare_positioning(con, body, context, now, actor):
     first, *remaining = details
     first["remaining"] = remaining
     first["review"] = sha256(encode([summary, [d["review"] for d in details]]).encode()).hexdigest()
+    for sector, detail in zip(sectors, details):
+        sector["range_advisory"] = detail["range_advisory"]
+        sector["ofp_validated"] = detail["ofp"] is not None
     return first
 
 
@@ -476,7 +482,8 @@ def projection(detail):
     return dict(review=detail["review"], schedule=schedule, planned_out=out, planned_in=arrive,
                 planning_method=ofp["method"] if ofp else "estimated",
                 plan={key: ofp[key] for key in ("identity", "generated", "route", "provenance")} if ofp else None,
-                distance_nm=detail["distance_nm"], flight_min=detail["report"]["flight_min"],
+                distance_nm=detail["distance_nm"], range_advisory=detail.get("range_advisory"),
+                flight_min=detail["report"]["flight_min"],
                 fuel_reason=detail.get("fuel_reason"), zone_ack=detail.get("zone_ack"),
                 payload_lbs=detail["report"]["payload_lbs"],
                 loading_mode=mode, registration=booking["airframe"], pricing=pricing, zero_reason=zero_reason,
@@ -806,7 +813,7 @@ def schedules_for(con, context, network, args, now):
             and search["flight"] in r["flight"] and (not search["dep"] or r["dep"] == search["dep"])
             and (not search["arr"] or r["arr"] == search["arr"])
             and (not search["type"] or not scheduled_aircraft.type_problem(
-                r["mission"], search["type"], context, estimate, fleet=fleet))
+                r["mission"], search["type"], context, estimate, fleet=fleet, enforce_nominal_range=False))
             and (not date or network == "legacy" or r.get("scheduling_model") == "basic" or datetime.fromtimestamp(r["out"], timezone.utc).date().isoformat() == date)]
     page, size = page_args(args)
     sort = args.get("sort", "flight")
@@ -864,7 +871,8 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
     rules = context["settings"]()
     for row in rows:
         row["aircraft_count"] = sum((not code_filter or frame["type"] == code_filter) and
-            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet)
+            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet,
+                                                     enforce_nominal_range=False)
             for frame in frames.get(row["dep"], ()))
         weight = 0
         for final, pounds in freight.get(row["dep"], ()):
@@ -1058,13 +1066,15 @@ def register(app, context, clock=None):
                 if reg or arrival:
                     try:
                         frame, profile, _ = positioning.frame_for(con, reg, context, now)
-                        origin = positioning.airport(context, frame["location"], profile)["icao"]
-                        destination = positioning.airport(context, arrival, profile)["icao"]
-                        if origin == destination:
+                        origin = positioning.airport(context, frame["location"], profile)
+                        destination = positioning.airport(context, arrival, profile)
+                        if origin["icao"] == destination["icao"]:
                             raise ValueError("The aircraft is already at the destination.")
-                        freight = otto_cargo.shipments(con, origin, destination, context["scheduled_connectivity"](con),
-                                                       now, otto_cargo.scope(request.args))
+                        freight = otto_cargo.shipments(con, origin["icao"], destination["icao"],
+                                                       context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args))
+                        distance = positioning.route_distance(context, origin, destination)
                         return jsonify(cargo=otto_cargo.cargo_rows(freight), now=now,
+                                       range_advisory=otto_planning.range_advisory(profile, distance),
                                        max_payload_lbs=profile["max_payload_lbs"],
                                        volume_m3=volume.effective_capacity_m3(profile) if volume.enabled(context["settings"]()) else None)
                     except ValueError as exc:
@@ -1089,14 +1099,16 @@ def register(app, context, clock=None):
                     frame = aircraft(con, mission, registration, context, rules, now)
                     profile = context["FLEET"][frame["type"]]
                     volume_m3 = volume.effective_capacity_m3(profile) if volume.enabled(rules) else None
+                    distance = positioning.route_distance(context, mission["origin"], mission["destination"])
+                    advisory = otto_planning.range_advisory(profile, distance)
                     try:
                         _, _, plan, block, room, fob, reason = flight_plan(con, frame, mission, network, context, rules, now)
                     except ValueError as exc:
                         return jsonify(estimated_error=str(exc), room_lbs=profile["max_payload_lbs"], max_payload_lbs=profile["max_payload_lbs"],
-                                       volume_m3=volume_m3, location=frame["location"], zone=zone)
+                                       volume_m3=volume_m3, location=frame["location"], zone=zone, range_advisory=advisory)
                     return jsonify(block_min=block, estimated_in=(out if out is not None else now) + block * 60,
                                    room_lbs=room, max_payload_lbs=profile["max_payload_lbs"],
-                                   fuel=plan["fuel"], location=frame["location"],
+                                   fuel=plan["fuel"], location=frame["location"], range_advisory=advisory,
                                    onboard_fuel_lbs=fob, fuel_reason=reason, zone=zone,
                                    uplift_lbs=plan["fuel"]["block"] - fob if fob is not None else None,
                                    volume_m3=volume_m3)
@@ -1107,7 +1119,8 @@ def register(app, context, clock=None):
                 for row in con.execute("""SELECT * FROM airframes WHERE location=? AND status='Available'
                                            AND asset_id IS NOT NULL ORDER BY reg""", (origin,)):
                     problem = (scheduled_aircraft.commitment_problem(con, row, now) or
-                               scheduled_aircraft.operating_problem(dict(row), mission, context, rules, estimate, fleet=fleet))
+                               scheduled_aircraft.operating_problem(dict(row), mission, context, rules, estimate, fleet=fleet,
+                                                                    enforce_nominal_range=False))
                     if problem:
                         rejected.append(f"{row['reg']}: {problem}")
                     else:
@@ -1202,6 +1215,7 @@ def register(app, context, clock=None):
             token = otto_planning.seal().dumps(dict(inputs=plan_inputs(release, actor), plan=plan))
             return jsonify(plan_token=token, plan=dict(identity=plan["identity"], route=plan["route"],
                            distance_nm=plan["distance_nm"], block_min=plan["block_seconds"]/60,
+                           range_advisory=otto_planning.range_advisory(profile, plan["distance_nm"]),
                            airborne_min=plan["airborne_seconds"]/60, room_lbs=room, fuel=plan["fuel"],
                            onboard_fuel_lbs=fob, uplift_lbs=plan["fuel"]["block"]-fob if fob is not None else None))
         except otto_planning.AirspaceError as exc:

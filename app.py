@@ -5424,7 +5424,7 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False):
+def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
@@ -5434,8 +5434,10 @@ def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False):
         return 0
     mtow = ac.get("mtow_lbs") or 150000
     mzfw, mlw = dispatch.LIMITS.get(code, (round(mtow * .75, -2), round(mtow * .8, -2)))
-    learned = learned_dow(code, pilot_id)
-    dow = round(learned["dow"], -2) if learned else round(mzfw - max_pl, -2)
+    dow = dry_weight_lbs
+    if dow is None:
+        learned = learned_dow(code, pilot_id)
+        dow = round(learned["dow"], -2) if learned else round(mzfw - max_pl, -2)
     import people
     riders = people.total(people.aboard(m)) * people.STANDARD_LBS
     ofp = ofp or {}

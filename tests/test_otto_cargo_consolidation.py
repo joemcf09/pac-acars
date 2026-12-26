@@ -183,7 +183,8 @@ def test_consolidation_and_unscheduled_cargo():
 
         first_tail = stock(A, 1, now=now, origin="YBBN", destination="VHHH", aircraft="MD11F")[0]
         unloaded = stock(A, 1, now=now, origin="YBBN", destination="KCLT", aircraft="MD11F")[0]
-        planned, itinerary = commercial_route(first_tail, "VHHH", extra=[unloaded[1]])
+        with patch.dict(A.FLEET["MD11F"], usable_fuel_lbs=150_000):
+            planned, itinerary = commercial_route(first_tail, "VHHH", extra=[unloaded[1]])
         assert planned["route"]["payload_lbs"] == 8000 and len(planned["route"]["sectors"]) > 1
         itinerary["cargo_unloads"] = {unloaded[1]: 0}
         assert staff.post(API + "/dispatch", headers=auth, json=dict(itinerary, cargo_ids=[far[1]], action="preview")).status_code == 409

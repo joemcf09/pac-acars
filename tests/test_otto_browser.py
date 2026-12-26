@@ -11,6 +11,7 @@ import sys
 import tempfile
 from threading import Thread
 import time
+from unittest.mock import patch
 from uuid import UUID
 
 from playwright.sync_api import expect, sync_playwright
@@ -445,7 +446,8 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
             browser.close()
             # Start fresh after the prior contexts have exercised WebGL and the home board clock.
             browser = p.chromium.launch(args=chromium_args)
-            verify_positioning_workspace(browser, insecure_origin, accounts["site_observer"])
+            with patch.dict(A.FLEET["MD11F"], usable_fuel_lbs=150_000):
+                verify_positioning_workspace(browser, insecure_origin, accounts["site_observer"])
             browser.close()
     finally:
         for server in (http, https):

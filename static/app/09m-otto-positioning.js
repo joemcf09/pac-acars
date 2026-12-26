@@ -158,6 +158,8 @@ function ottoItinerary(summary, zones = null) {
       ${zones ? `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
         <br>${esc(s.destination)} · ${esc(ottoLocalTime(s.planned_in, zones[s.destination],
           aviation.zoned(s.planned_out, zones[s.origin])?.day))}</small>` : ""}
+      ${ottoRangeAdvisory(s.range_advisory, s.ofp_validated)}
+      ${s.requires_ofp ? '<p class="muted">PAC could not estimate a workable fuel and weight plan. Validate a SimBrief OFP to continue.</p>' : ""}
       ${s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
       </li>`).join("")}</ol>
     ${summary.stops?.length ? `<p>Technical stops · ${summary.stops.map(s => esc(s.icao + " (" + s.classification.replaceAll("_"," ") + ")")).join(", ")}</p>` : ""}
@@ -176,6 +178,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   const cargo = form.querySelector("[data-positioning-cargo]");
   const summary = form.querySelector("[data-release-summary]");
   let revision = 0, inventory = 0, picker = null, cargoLimits, estimate, quote = null, stale = false;
+  const rangeAdvisory = form.querySelector("[data-range-advisory]");
   const airportTimes = form.querySelector("[data-airport-times]");
   const frameForRelease = () => aircraft.find(f => f.reg === fields.registration.value);
   const updateTimes = () => {
@@ -193,6 +196,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
     const frame = frameForRelease();
     const selected = picker?.measure(), first = estimate?.[0], last = estimate?.at(-1);
     const itinerary = quote?.positioning;
+    rangeAdvisory.innerHTML = estimate ? "" : ottoRangeAdvisory(picker && cargoLimits?.range_advisory);
     const route = frame && fields.destination.value ? frame.location + " → " + fields.destination.value : "";
     ottoReleaseSummary(summary, {route: first ? first.flight_number + " · " + route : route,
       aircraft:frame ? frame.reg + " · " + frame.type : "",
@@ -232,7 +236,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
           destination:fields.destination.value, cargo_scope:"all_available"});
         const choices = await api(OTTO_API + "/options?" + query);
         if (!form.isConnected || request !== inventory) return;
-        cargoLimits = {room:choices.max_payload_lbs, volume:choices.volume_m3};
+        cargoLimits = {room:choices.max_payload_lbs, volume:choices.volume_m3, range_advisory:choices.range_advisory};
         picker = wireOttoCargo(table, choices, () => cargoLimits, invalidate);
         button.closest("div").hidden = true;
         invalidate();
@@ -304,7 +308,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
 function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate) {
   const commercial = load.loading_mode === "commercial";
   const input = {network:"positioning", route_token:planned.token, confirm_empty:!commercial, planning_method:method, ...load};
-  const tokens = {}, acknowledgements = {}, generated = {}, blocks = {};
+  const tokens = {}, acknowledgements = {}, generated = {}, validatedPlans = {};
   const useSimBrief = method === "simbrief";
   const stops = planned.route.sectors.slice(0, -1);
   host.innerHTML = `<div data-draft-itinerary></div>
@@ -335,8 +339,11 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     const original = planned.route.sectors;
     let out = original[0].planned_out;
     const sectors = original.map((sector, index) => {
-      const block_min = blocks[index] ?? sector.block_min;
+      const plan = validatedPlans[index];
+      const block_min = plan?.block_min ?? sector.block_min;
       const time = {...sector, block_min, planned_out:out, planned_in:out+block_min*60};
+      if (plan) Object.assign(time, {room_lbs:plan.room_lbs, block_fuel_lbs:plan.fuel.block,
+        range_advisory:plan.range_advisory, ofp_validated:true, requires_ofp:false});
       if (index + 1 < original.length) out = time.planned_in + original[index+1].planned_out - sector.planned_in;
       return time;
     });
@@ -355,7 +362,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       .filter(control => control.value !== "").map(control => [control.dataset.unload, Number(control.value)]));
     input.cargo_scope = Object.keys(input.cargo_unloads).length ? "all_available" : load.cargo_scope;
     version++;
-    for (const entries of [tokens, generated, acknowledgements, blocks]) {
+    for (const entries of [tokens, generated, acknowledgements, validatedPlans]) {
       for (const key of Object.keys(entries)) delete entries[key];
     }
     review.replaceChildren();
@@ -398,7 +405,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       button.disabled = true;
       delete tokens[index];
       delete acknowledgements[index];
-      delete blocks[index];
+      delete validatedPlans[index];
       review.replaceChildren();
       setQuote(null);
       updateTiming();
@@ -409,7 +416,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
           raw: mode === "manual" ? host.querySelector("[data-position-ofp]").value.trim() : ""});
         if (!active() || attempt !== version) return;
         tokens[index] = response.plan_token;
-        blocks[index] = response.plan.block_min;
+        validatedPlans[index] = response.plan;
         updateTiming();
         if (index === Number(sector.value)) update();
       } catch (error) {

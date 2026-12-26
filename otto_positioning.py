@@ -8,10 +8,10 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 import acmi_fleet
 import conflict_zones
-import economics
 import ferry_routes
 import fuel_pricing
 import heavy_check
+import otto_planning
 import system_flights
 import technical_stops
 import va
@@ -46,7 +46,7 @@ def frame_for(con, registration, context, now, *, held=False):
         or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS
         or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone()):
         raise ValueError("The aircraft has a protected assignment or maintenance restriction.")
-    for field in ("range_nm", "min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs"):
+    for field in ("min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs"):
         value = profile.get(field)
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
             raise ValueError("The fleet type lacks verified positioning performance or fuel data.")
@@ -76,6 +76,23 @@ def check_maintenance(frame, destination, block, context):
         raise ValueError(problem)
 
 
+def route_distance(context, origin, destination):
+    return context["gc_distance_nm"](origin["lat"], origin["lon"], destination["lat"], destination["lon"])
+
+
+def search_distance_limit(context, profile):
+    # Use the most optimistic PAC fuel estimate (an alternate at zero distance and no payload).
+    # Actual sectors still need their full alternate, reserve and payload checks.
+    low, high = 0, math.ceil(context["gc_distance_nm"](0, 0, 0, 180))
+    while high - low > 1:
+        nm = (low + high) // 2
+        if context["planning_fuel"](profile, nm, 0)["block"] > profile["usable_fuel_lbs"]:
+            high = nm
+        else:
+            low = nm
+    return high
+
+
 def plan_route(con, body, context, now, actor, departure, *, loading_mode="positioning", payload=0, cargo_versions=()):
     frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now)
     rules = context["settings"]()
@@ -89,29 +106,26 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
         raise ValueError("The departure airport has no available refueling service.")
 
     code = frame["type"]
-    limit = profile["range_nm"] / economics.PLANNED_ROUTE_FACTOR
     pricing = fuel_pricing.context(rules, context["AIRPORTS"], context["db"])
     stop_policy = rules["technical_stop_policy"]
     max_legs = rules.get("auto_ferry_max_legs", ferry_routes.DEFAULT_LEGS)
 
     def distance(a, b):
-        return context["gc_distance_nm"](a["lat"], a["lon"], b["lat"], b["lon"])
+        return route_distance(context, a, b)
 
     @lru_cache(maxsize=None)
     def price(icao):
         return pricing.at(icao)
 
-    def candidate(a, b):
+    def candidate(a, b, *, check_estimated_fit=True):
         nm = distance(a, b)
-        if nm > limit:
-            return None
         alternate = context["scheduled_alternate_nm"](b["icao"], b["lat"], b["lon"], profile["min_rwy_ft"])
         fuel = context["planning_fuel"](profile, nm, alternate)
-        if fuel["block"] > profile["usable_fuel_lbs"] or fuel["est_block_min"] <= 25:
-            return None
         room = None
-        if payload:
-            leg = mission(a, b, code, "OTTO", commercial=True)
+        if check_estimated_fit:
+            if fuel["block"] > profile["usable_fuel_lbs"] or fuel["est_block_min"] <= 25:
+                return None
+            leg = mission(a, b, code, "OTTO", commercial=loading_mode == "commercial")
             try:
                 room = context["transfer_room"](leg, code, dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"],
                     trip_fuel_lbs=fuel["trip"]), pilot_id="", require_empty_fit=True)
@@ -144,26 +158,36 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
     ):
         legs = [direct]
     else:
-        feasible = (a for a in context["AIRPORTS"].values() if (a.get("rwy_ft") or 0) >= profile["min_rwy_ft"]
-                    and a.get("fuel_available") is not False and not conflict_zones.restricted_airport(a["icao"], rules))
+        legs, limited = None, False
+        if max_legs > 1:
+            feasible = (a for a in context["AIRPORTS"].values() if (a.get("rwy_ft") or 0) >= profile["min_rwy_ft"]
+                        and a.get("fuel_available") is not False and not conflict_zones.restricted_airport(a["icao"], rules))
 
-        @lru_cache(maxsize=None)
-        def minimum_cost(nm):
-            return system_flights.estimate_reposition(code, profile, nm, rules, fuel={"price": pricing.minimum()},
-                                                       ownership=frame["ownership"])["cost"]
+            @lru_cache(maxsize=None)
+            def minimum_cost(nm):
+                return system_flights.estimate_reposition(code, profile, nm, rules, fuel={"price": pricing.minimum()},
+                                                           ownership=frame["ownership"])["cost"]
 
-        if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
-            raise ValueError("Positioning route planning is busy. Try again in a moment.")
-        try:
-            legs = ferry_routes.find(origin, destination, feasible, limit, max_legs, distance, candidate, project,
-                                     frame, minimum_cost, screen if conflict_zones.enabled(rules) else None,
-                                     policy=stop_policy)
-        except ferry_routes.SearchLimit as exc:
-            raise ValueError("No eligible itinerary was found within PAC's ferry search limits.") from exc
-        finally:
-            ferry_routes.SEARCH_SLOTS.release()
+            if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
+                raise ValueError("Positioning route planning is busy. Try again in a moment.")
+            try:
+                legs = ferry_routes.find(origin, destination, feasible, search_distance_limit(context, profile),
+                                         max_legs, distance, candidate, project, frame, minimum_cost,
+                                         screen if conflict_zones.enabled(rules) else None, policy=stop_policy)
+            except ferry_routes.SearchLimit:
+                limited = True
+            finally:
+                ferry_routes.SEARCH_SLOTS.release()
+        if not legs and body.get("planning_method") == "simbrief" and not direct:
+            # When PAC cannot estimate a workable itinerary, staff can still obtain a direct OFP.
+            # Only a validated OFP can supply the alternate route, fuel and weights for a release.
+            draft = candidate(origin, destination, check_estimated_fit=False)
+            if project(frame, destination, draft) is not None:
+                legs = [draft]
         if not legs:
-            raise ValueError("No eligible itinerary fits the payload, range, fuel, airspace and maintenance limits.")
+            if limited:
+                raise ValueError("No eligible itinerary was found within PAC's ferry search limits.")
+            raise ValueError("No eligible itinerary fits the payload, fuel, weight, airspace and maintenance limits.")
 
     stops = [leg["destination"] for leg in legs[:-1]]
     root = uuid4().hex
@@ -175,7 +199,9 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
                             flight_number=f"OF-{root[:12].upper()}-{index + 1}",
                             filing_number=str(9000 + (int(root[:8], 16) + index) % 1000),
                             planned_out=start, planned_in=start + block * 60, block_min=block,
-                            room_lbs=leg["room_lbs"], block_fuel_lbs=leg["block_fuel_lbs"]))
+                            room_lbs=leg["room_lbs"], requires_ofp=leg["room_lbs"] is None,
+                            block_fuel_lbs=leg["block_fuel_lbs"] if leg["room_lbs"] is not None else None,
+                            range_advisory=otto_planning.range_advisory(profile, leg["estimate"]["distance_nm"])))
         start += block * 60 + TURN_SECONDS
     route = dict(id=root, actor=actor, asset_id=frame["asset_id"], registration=frame["reg"], aircraft=code,
                  origin=origin["icao"], destination=destination["icao"], departure=departure, sectors=sectors,

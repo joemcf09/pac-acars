@@ -16,12 +16,14 @@ from test_staff_schedules import PASSWORD, json_ok
 API = "/api/staff/otto"
 
 
-def test_positioning_outside_the_scheduled_network():
+def test_positioning_outside_the_scheduled_network(monkeypatch):
     import app as A
     import acmi_fleet
     import otto
     import va
 
+    # Keep the technical-stop scenario constrained by usable fuel, which is a release limit.
+    monkeypatch.setitem(A.FLEET["MD11F"], "usable_fuel_lbs", 150_000)
     owner = A.app.test_client()
     json_ok(owner.post("/api/auth/setup", json={"password": PASSWORD}))
     accounts = otto_accounts(A, PASSWORD)
