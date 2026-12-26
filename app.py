@@ -8175,6 +8175,13 @@ problem_reports.register(app, globals())
 
 import staff_notifications
 staff_notifications.register(app, db, settings, lambda: DB_PATH)
+import staff_personnel
+def personnel_secondary_base(pid):
+    path, default = (PROFILE_PATH, DEFAULT_PROFILE) if pid == founder_pid() else (PROFILES_DIR / f"{pid}.json", {})
+    return (load_json(path, default) or {}).get("secondary_base")
+
+
+staff_personnel.register(app, db, personnel_secondary_base)
 
 
 import manual_pireps

@@ -115,7 +115,7 @@ async function staffGrowth() {
     <div class="mkt-order"><label>Mentor <input id="mnA" placeholder="PAC0001" size="9"></label><label>New pilot <input id="mnB" placeholder="PAC0007" size="9"></label><button class="btn" id="mnGo" type="button">Pair them</button></div>
     ${d.mentors.length ? `<ul>${d.mentors.map(m => `<li>${esc(m.mentor_name || m.mentor)} → ${esc(m.mentee_name || m.mentee)}: ${m.status === "done" ? "complete" : `${m.flights} of ${d.mentor_flights} flights`}</li>`).join("")}</ul>` : ""}
     <h3>Seniority <span class="muted">(senior pilots get first pick on new trips for 12 hours)</span></h3>
-    <ol>${d.seniority.map(p => `<li>${esc(p.name || p.pilot_id)} <span class="muted">${esc(p.pilot_id)}</span></li>`).join("")}</ol>`;
+    <ol>${d.seniority.map(p => `<li>${esc(p.name || p.pilot_id)} <span class="muted">${staffPilotLink(p.pilot_id, {current:true})}</span></li>`).join("")}</ol>`;
   const post = async (act, x) => { try { await api(`/api/staff/growth/${act}`, { method: "POST", body: x }); staffGrowth(); return true; } catch (e) { toast(e.message); } };
   $("#prGo").onclick = async () => { if (await post("propose", { origin: $("#prO").value, dest: $("#prD").value })) toast("Route proposed: it opens after its proving flight."); };
   box.querySelectorAll("[data-prx]").forEach(b => b.onclick = () => post("cancel_route", { id: +b.dataset.prx }));
@@ -312,7 +312,7 @@ async function staffRoles() {
         if (current !== selection || !details.isConnected) return;
         const roles = p.assignments.filter(r => r.role !== "ceo" && r.role !== "staff_observer");
         details.innerHTML = `<section class="role-preview-summary"><div>
-          <h3>${esc(p.pilot.name)} · ${esc(pid)}</h3><p>Account status ${esc(p.pilot.status || "Unknown")}${p.can_sign_in ? "" : " · Sign-in unavailable"}</p>
+          <h3>${esc(p.pilot.name)} · ${staffPilotLink(pid, {current:true})}</h3><p>Account status ${esc(p.pilot.status || "Unknown")}${p.can_sign_in ? "" : " · Sign-in unavailable"}</p>
           <dl><dt>Site Administrator</dt><dd>${p.full_staff ? "Granted" : "Not granted"}</dd>
           <dt>CEO</dt><dd>${p.ceo ? "Assigned" : "Not assigned"}</dd>
           <dt>Staff Observer</dt><dd>${p.observer_assigned ? "Assigned" : "Not assigned"}</dd></dl>
@@ -346,7 +346,7 @@ async function staffRoles() {
     const staff = !p.full_staff;
     const action = staff ? "Grant" : "Revoke";
     const dlg = dialog(`<h2 id="roleDialogTitle">${action} Site Administrator</h2>
-      <p><strong>${esc(p.pilot.name)} · ${esc(p.pilot.id)}</strong></p>
+      <p><strong>${esc(p.pilot.name)} · ${staffPilotLink(p.pilot.id, {current:true})}</strong></p>
       <p>Current authority ${p.full_staff ? "Granted" : "Not granted"} → ${staff ? "Granted" : "Revoked"}</p>
       <p>${esc(authorityAccess(p, staff))}</p>
       <p>${staff ? "This grants broad access to website operations." : "Subsequent protected requests use the updated authority."}
@@ -449,7 +449,7 @@ async function staffRoles() {
 
   function roleImpactHTML(p) {
     return `<h3>Impact on ${p.pilots.length} assigned pilot${p.pilots.length === 1 ? "" : "s"}</h3>${p.pilots.length ?
-      `<div class="role-impact-list">${p.pilots.map(pilot => `<div><b>${esc(pilot.name || pilot.pilot_id)} <span class="muted">${esc(pilot.pilot_id)}</span></b>${impactHTML(pilot)}</div>`).join("")}</div>`
+      `<div class="role-impact-list">${p.pilots.map(pilot => `<div><b>${esc(pilot.name || pilot.pilot_id)} <span class="muted">${staffPilotLink(pilot.pilot_id, {current:true})}</span></b>${impactHTML(pilot)}</div>`).join("")}</div>`
       : "<p>There are no retained assignments.</p>"}`;
   }
 
@@ -555,7 +555,7 @@ async function staffRoles() {
       </form>` : ""}
       <div class="table-wrap"><table class="fin-table role-table"><thead><tr><th>Pilot</th><th>Role</th><th>Since</th>
       ${admin ? "<th>Assignment note</th>" : ""}<th>Weekly contribution</th>${admin ? "<th>Actions</th>" : ""}</tr></thead><tbody>
-      ${holders.map(h => `<tr><td><strong>${esc(h.name || "Unknown pilot")}</strong> <span class="muted">${esc(h.pilot_id)}</span></td>
+      ${holders.map(h => `<tr><td><strong>${esc(h.name || "Unknown pilot")}</strong> <span class="muted">${staffPilotLink(h.pilot_id, {current:true})}</span></td>
         <td>${esc(h.title)}${h.status === "active" ? "" : ` <span class="tag amber">${esc(h.status)}</span>`}</td><td>${roleDate(h.since)}</td>
         ${admin ? `<td>${esc(h.note || "—")}</td>` : ""}<td>${roleMoney(Math.round(h.pay * 100))}</td>
         ${admin ? `<td><div class="role-actions"><button class="btn ghost small" data-access-pilot="${esc(h.pilot_id)}">Preview</button>
@@ -600,7 +600,7 @@ async function staffRoles() {
       p.role_admin && "Role administration"].filter(Boolean);
     const submit = proposed && !p.projection.blocked;
     dialog(`<h2 id="roleDialogTitle">Effective access preview</h2>
-      <p><strong>${esc(p.pilot.name)}</strong> · ${esc(p.pilot.id)}${p.can_sign_in ? "" : " · Sign-in unavailable"}</p>
+      <p><strong>${esc(p.pilot.name)}</strong> · ${staffPilotLink(p.pilot.id, {current:true})}${p.can_sign_in ? "" : " · Sign-in unavailable"}</p>
       <div class="role-preview-summary"><div><h3>Protected authority</h3><p>${authority.join(" · ") || "None"}</p></div>
       <div><h3>Weekly role compensation</h3><p>${roleMoney(p.pay_cents)}</p></div></div>
       <h3>Assigned roles</h3>${p.assignments.length ? `<ul>${p.assignments.map(r => `<li><strong>${esc(r.title)}</strong>
@@ -656,8 +656,8 @@ async function staffRoles() {
       const d = await api("/api/staff/roles/audit" + (before ? "?before=" + before : ""));
       if (!loading.isConnected || !dlg.open) return;
       dialog(`<h2 id="roleDialogTitle">Role audit history</h2>${d.entries.length ? d.entries.map(entry =>
-        `<details class="role-audit-entry"><summary><b>${esc(actions[entry.action] || entry.action)}</b> · ${esc(subjects[entry.role_id] || byKey.get(entry.role_id)?.title || entry.role_id)} · ${esc(entry.actor_pilot_id)} · ${roleDate(entry.timestamp)}</summary>
-          ${entry.pilot_id ? `<p>Pilot ${esc(entry.pilot_id)}</p>` : ""}<div class="role-audit-values"><div><b>Before</b><pre>${esc(JSON.stringify(entry.before_state, null, 2) || "—")}</pre></div>
+        `<details class="role-audit-entry"><summary><b>${esc(actions[entry.action] || entry.action)}</b> · ${esc(subjects[entry.role_id] || byKey.get(entry.role_id)?.title || entry.role_id)} · ${staffPilotLink(entry.actor_pilot_id, {at:entry.occurred_at})} · ${roleDate(entry.timestamp)}</summary>
+          ${entry.pilot_id ? `<p>Pilot ${staffPilotLink(entry.pilot_id, {at:entry.occurred_at})}</p>` : ""}<div class="role-audit-values"><div><b>Before</b><pre>${esc(JSON.stringify(entry.before_state, null, 2) || "—")}</pre></div>
           <div><b>After</b><pre>${esc(JSON.stringify(entry.after_state, null, 2) || "—")}</pre></div></div></details>`).join("") :
         '<p class="muted">No role changes recorded.</p>'}
         <div class="row role-dialog-footer"><button class="btn ghost" data-role-close>Close</button>

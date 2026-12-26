@@ -56,6 +56,10 @@ function currentView(view) {
   return () => visit === viewVisit && root && !root.hidden;
 }
 function show(view) {
+  if (!staffRecordCanLeave("#" + view)) {
+    history.replaceState(null, "", staffRecordHash);
+    return;
+  }
   const staffPage = staffPageRoute(view);
   const route = view;
   if (staffPage) view = "staff";
@@ -145,6 +149,7 @@ function show(view) {
   if (view === "academy") loadAcademyDesk();
   if (["academy", "commercial", "creative", "fleetmgr", "operations", "liverylib", "hoppie"].includes(view)) {
     const section = document.getElementById("view-" + view);
+    watchStaffPilotLinks(section);
     if (!section.querySelector(".staff-return-link")) {
       const link = document.createElement("a");
       link.className = "staff-return-link";

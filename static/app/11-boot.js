@@ -69,7 +69,7 @@ function applyAuth() {
   const me = S.me, staff = !!me?.staff, observer = !!me?.staff_observer;
   document.body.classList.toggle("guest", !me);
   const caps = me?.staff_caps || [];
-  const staffWorkspace = staff || observer || financeSections().length > 0 || hasOttoStaff();
+  const staffWorkspace = canOpenPilotRecord() || financeSections().length > 0 || hasOttoStaff();
   document.querySelectorAll("nav button[data-view]").forEach(b => {
     const v = b.dataset.view, cap = b.dataset.cap;
     // cap-gated items (a scoped role section) show for full admins or a holder of that capability
@@ -203,9 +203,9 @@ $("#passwordForm").onsubmit = async e => {
     $("#pw_cur").value = $("#pw_new").value = ""; authErr("#pwErr", ""); toast("Password changed. Use the new one next time you sign in (PAC ACARS stays signed in).");
   } catch (err) { authErr("#pwErr", err.message); }
 };
-async function staffRatings(pid) {
+async function staffRatings(pid, subject) {
   let fams;
-  try { fams = (await api(`/api/staff/ratings/${encodeURIComponent(pid)}`, { method: "POST", body: { action: "list" } })).ratings; }
+  try { fams = (await api(`/api/staff/ratings/${encodeURIComponent(pid)}`, { method: "POST", headers: personnelHeaders(subject), body: { action: "list" } })).ratings; }
   catch (e) { toast(e.message); return; }
   $("#linkTitle").textContent = `Type ratings for ${pid}`;
   $("#linkText").innerHTML = `<div class="rating-staff">${fams.map(f => `<div><b>${esc(f.family)}</b> <span class="muted">${f.rated ? esc(f.rated.source) : "not rated"}</span>
@@ -214,20 +214,20 @@ async function staffRatings(pid) {
   $("#linkUrl").closest(".row").hidden = true; $("#linkDlg").querySelector(".dlg-body > p.muted").hidden = true;
   if (!$("#linkDlg").open) $("#linkDlg").showModal();
   $("#linkText").querySelectorAll("[data-rt]").forEach(b => b.onclick = async () => {
-    try { await api(`/api/staff/ratings/${encodeURIComponent(pid)}`, { method: "POST", body: { family: b.dataset.rt, action: b.dataset.act } }); staffRatings(pid); }
+    try { await api(`/api/staff/ratings/${encodeURIComponent(pid)}`, { method: "POST", headers: personnelHeaders(subject), body: { family: b.dataset.rt, action: b.dataset.act } }); staffRatings(pid, subject); }
     catch (e) { toast(e.message); }
   });
 }
 $("#linkDlg").addEventListener("close", () => { $("#linkUrl").closest(".row").hidden = false; $("#linkDlg").querySelector(".dlg-body > p.muted").hidden = false; });
 /* The official PAC letters: acceptance, rejection and a sign-in reminder, ready to copy or open in a mail program */
 /* Removing a pilot: what it affects, then a typed confirmation */
-async function removePilot(pid) {
-  let f; try { f = await api(`/api/staff/pilots/${encodeURIComponent(pid)}/footprint`); } catch (e) { toast(e.message); return; }
+async function removePilot(pid, subject, name) {
+  let f; try { f = await api(`/api/staff/pilots/${encodeURIComponent(pid)}/footprint`, {headers: personnelHeaders(subject)}); } catch (e) { toast(e.message); return; }
   const p = (S.staff?.roster || []).find(x => x.id === pid) || {};
   $("#linkTitle").textContent = `Remove ${pid}`;
   $("#linkUrl").closest(".row").hidden = true;
   $("#linkDlg").querySelector(".dlg-body > p.muted").hidden = true;
-  $("#linkText").innerHTML = `<p>Removing <b>${esc(p.name || pid)}</b> deletes their account, password, sign-in links, API keys, type ratings, goals and wallet history. Anything they have booked is released back to the board. This can't be undone.</p>
+  $("#linkText").innerHTML = `<p>Removing <b>${esc(name || p.name || pid)}</b> deletes their account, password, sign-in links, API keys, type ratings, goals and wallet history. Anything they have booked is released back to the board. This can't be undone.</p>
     <ul class="rm-list"><li><b>${f.pireps}</b> ${f.pireps === 1 ? "flight" : "flights"} (${f.hours} hours)</li><li><b>${f.gallery}</b> gallery ${f.gallery === 1 ? "photo" : "photos"}</li>
       <li><b>${f.ratings}</b> type ${f.ratings === 1 ? "rating" : "ratings"}, <b>${f.goals}</b> ${f.goals === 1 ? "goal" : "goals"}</li>${f.bookings ? `<li><b>${f.bookings}</b> booked ${f.bookings === 1 ? "flight" : "flights"}, which will be released</li>` : ""}</ul>
     <label class="switch-row"><input type="radio" name="rmFlights" value="keep" checked><span><b>Keep their flights in PAC's history</b> <span class="muted" style="font-size:13px">totals and records stay right; the flights show as a former pilot</span></span></label>
@@ -243,9 +243,11 @@ async function removePilot(pid) {
     const keep = document.querySelector("[name=rmFlights]:checked").value === "keep";
     $("#rmGo").disabled = true;
     try {
-      const r = await api(`/api/staff/pilots/${encodeURIComponent(pid)}`, { method: "DELETE", body: { confirm: $("#rmConfirm").value.trim().toUpperCase(), keep_flights: keep } });
+      const r = await api(`/api/staff/pilots/${encodeURIComponent(pid)}`, { method: "DELETE", headers: personnelHeaders(subject), body: { confirm: $("#rmConfirm").value.trim().toUpperCase(), keep_flights: keep } });
       toast(`${r.name} (${pid}) removed.${r.kept_flights ? " Their flights stay in PAC's history." : ""}`);
-      $("#linkDlg").close(); loadStaff();
+      $("#linkDlg").close();
+      if (subject) location.hash = "staff/roster";
+      else loadStaff();
     } catch (e) { toast(e.message, 8000); $("#rmGo").disabled = false; }
   };
 }
@@ -257,7 +259,7 @@ async function openLetter(kind, o = {}) {
   if (!dlg.open) dlg.showModal();
   let L;
   const q = new URLSearchParams(Object.fromEntries(Object.entries({ name: o.name, email: o.email, reason: o.reason }).filter(([, v]) => v)));
-  try { L = await api(kind === "rejected" && !o.pid ? `/api/staff/letter/rejected?${q}` : `/api/staff/letter/${kind}/${encodeURIComponent(o.pid)}${q.toString() ? "?" + q : ""}`); }
+  try { L = await api(kind === "rejected" && !o.pid ? `/api/staff/letter/rejected?${q}` : `/api/staff/letter/${kind}/${encodeURIComponent(o.pid)}${q.toString() ? "?" + q : ""}`, {headers: personnelHeaders(o.subject)}); }
   catch (e) { $("#letterBody").innerHTML = `<p>${esc(e.message)}</p>`; return; }
   S.letter = L;
   $("#letterBody").innerHTML = `
@@ -296,9 +298,9 @@ async function openLetter(kind, o = {}) {
   };
 }
 
-async function showSigninLink(pid) {
+async function showSigninLink(pid, subject) {
   try {
-    const r = await api(`/api/staff/pilots/${encodeURIComponent(pid)}/signin-link`, { method: "POST" });
+    const r = await api(`/api/staff/pilots/${encodeURIComponent(pid)}/signin-link`, { method: "POST", headers: personnelHeaders(subject) });
     $("#linkTitle").textContent = r.purpose === "reset" ? `Password reset link for ${r.pilot.id}` : `Welcome link for ${r.pilot.id}`;
     $("#linkText").innerHTML = `Send this to <b>${esc(r.pilot.name)}</b>. It lets them ${r.purpose === "reset" ? "choose a new password" : "choose their password and sign in for the first time"}.`;
     $("#linkUrl").value = r.link; $("#linkDlg").showModal(); $("#linkUrl").select();

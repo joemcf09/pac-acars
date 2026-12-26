@@ -48,6 +48,7 @@ FINANCE_REPORTS = {
 FINANCE_OBSERVER = frozenset({"overview", "statements", "fleet", "network", "costs", "trends"})
 FINANCE_SCENARIOS = "finance.scenarios.use"
 FINANCE_EXPORT = "finance.export"
+PERSONNEL_AUDIT = "personnel.pireps.audit"
 
 
 def finance_grant(report):
@@ -56,6 +57,14 @@ def finance_grant(report):
 
 
 CATALOGUE = {cap.key: cap for cap in (
+    capability(PERSONNEL_AUDIT, "Pilot flight audit", "Pilots", "View",
+               "Read pilot directory and historical flight evidence. Contact details, wallet, review notes and account actions are restricted.", "personnel", """
+GET personnel/directory
+GET personnel/links
+GET personnel/record/<subject>
+GET personnel/record/<subject>/<section>
+GET personnel/record/<subject>/flights/<int:report_id>
+"""),
     *(capability(finance_grant(report), title, "Finance", "View",
                  "Read retained company reporting records for this area. Trends also require a financial baseline grant."
                  if report == "trends" else "Read this Finance Center area.", "finance",

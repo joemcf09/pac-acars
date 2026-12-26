@@ -267,7 +267,7 @@ async function staffOtto() {
         <td>${esc(f.status)}${f.expedited_at ? '<small>Expedited arrival</small>' : ""}${f.issue ? `<small>${esc(f.issue)}</small>` : ""}</td>
         <td>${isActive ? `<div data-progress="${i}"><progress max="100" value="0" aria-label="Flight progress"></progress><small></small></div>` :
           `${ottoMoney(f.revenue)} / ${ottoMoney(f.cost)}`}</td>
-        <td>${esc(f.actor)}</td><td><button class="btn ghost small" type="button" data-record="${i}">Details</button></td></tr>`).join("") ||
+        <td>${staffPilotLink(f.actor, {at:f.at})}</td><td><button class="btn ghost small" type="button" data-record="${i}">Details</button></td></tr>`).join("") ||
       `<tr><td colspan="8">No ${isActive ? "active" : "historical"} Otto flights match these filters.</td></tr>`}
       </tbody></table></div>${ottoPages(data)}`;
     operationTable.querySelectorAll("[data-record]").forEach(button => button.onclick = () =>
@@ -309,7 +309,7 @@ async function staffOtto() {
           ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
         ]) : `<p>${record.status === "Cancelled" ? "Release cancelled." : "Settlement pending."}</p>`}
         <h4>Operational events</h4><ol>${record.events.map(item => `<li>${stamp(item.occurred_at)} · ${esc(item.event.replaceAll("_"," "))}
-          ${item.actor ? " · " + esc(item.actor) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
+          ${item.actor ? " · " + staffPilotLink(item.actor, {at:item.at}) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
         <details><summary>Release identifiers</summary><p>${esc(record.id)} · ${esc(r.schedule.id)}</p></details>`;
       dialog.querySelector("[data-close]").onclick = () => dialog.close();
       dialog.querySelectorAll("[data-flight-action]").forEach(button => button.onclick = () => {

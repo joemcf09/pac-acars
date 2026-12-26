@@ -475,7 +475,7 @@ async function staffAcmi() {
           tier_change: "Service tier changed", aircraft_assign: "Aircraft assigned",
           aircraft_substitute: "Aircraft substituted", aircraft_release: "Aircraft released",
           number_allocate: "Number block allocated", number_amend: "Number block amended", number_release: "Number block released",
-          operations_prepared: "Operational proposal saved", operations_approved: "Operational preparation approved"})[e.action] || e.action)}</b> · ${acmiUtc(e.at)} · ${esc(e.actor)}
+          operations_prepared: "Operational proposal saved", operations_approved: "Operational preparation approved"})[e.action] || e.action)}</b> · ${acmiUtc(e.at)} · ${staffPilotLink(e.actor, {at:e.at})}
         ${e.action === "tier_change" ? `<small>Terms version ${e.new_state?.version} · Tier ${e.old_state?.tier} → ${e.new_state?.tier}</small>` : ""}
         ${e.new_state?.revision != null ? `<small>Revision ${e.new_state.revision}</small>` : ""}
         <p>${esc(e.reason)}</p>

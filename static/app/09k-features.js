@@ -77,7 +77,7 @@ async function staffFeatureManagement() {
       <details class="panel staff-feature-group"><summary>Recent feature changes</summary>
         ${data.history.length ? `<ol class="staff-feature-history">${data.history.map(item => `<li>
           <b>${esc(labels[item.id] || item.id)}</b> · ${state(item.before.effective)} → ${state(item.after.effective)}
-          <span class="muted"> · ${esc(aviation.stamp(item.timestamp))} UTC · ${esc(item.actor)}</span>
+          <span class="muted"> · ${esc(aviation.stamp(item.timestamp))} UTC · ${staffPilotLink(item.actor, {at:item.timestamp})}</span>
           ${item.after.reason ? `<div>${esc(item.after.reason)}</div>` : ""}</li>`).join("")}</ol>` : '<p class="muted">No changes recorded yet.</p>'}
       </details>
       <dialog class="staff-feature-dialog" aria-labelledby="staffFeatureDialogTitle"></dialog>
