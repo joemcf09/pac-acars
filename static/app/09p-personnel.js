@@ -206,7 +206,11 @@ async function staffRoster() {
   };
   form.addEventListener("input", applyFilters);
   form.onsubmit = event => event.preventDefault();
-  form.onreset = () => queueMicrotask(applyFilters);
+  form.onreset = event => {
+    event.preventDefault();
+    for (const key of filters) form.elements[key].value = "";
+    applyFilters();
+  };
   host.querySelector("[data-missing-vatsim]")?.addEventListener("click", () => {
     form.elements.status.value = "Active";
     form.elements.network.value = "vatsim";
