@@ -7115,7 +7115,6 @@ def ops_board():
     import datetime as _dt
     import hashlib as _hl
     from otto_state import ACTIVE as OTTO_ACTIVE, SOC_HELD
-    from otto_positioning import PREFIX as POSITIONING_PREFIX
 
     now = time.time()
     today = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
@@ -7161,27 +7160,23 @@ def ops_board():
         arr.append(row)
 
     def otto_row(row, at, status):
-        # The positioning label belongs in the status column, which stays visible on narrow screens.
-        label = "OTTO"
-        if row["source_id"].startswith(POSITIONING_PREFIX):
-            label = "OTTO — UNSCHEDULED CARGO" if row["loading_mode"] == "commercial" else "OTTO — POSITIONING"
         return {"time": zt(at), "flight": row["flight_number"], "from": row["dep"], "to": row["arr"],
                 "type": FLEET.get(row["aircraft"], {}).get("icao", ""), "tail": "", "pilot": "",
-                "status": f"{label} · {status}", "remark": ""}
+                "status": status, "remark": "FERRY" if row["loading_mode"] == "positioning" else ""}
 
     recent, featured = [], []
     with closing(db()) as con, con:
         con.execute("BEGIN")
         active = con.execute(f"""SELECT id, committed_at, flight_number, dep, arr, aircraft, status,
-                                       out_at, in_at, arrived_at, source_id, loading_mode FROM otto_flights WHERE {OTTO_ACTIVE}
+                                       out_at, in_at, arrived_at, loading_mode FROM otto_flights WHERE {OTTO_ACTIVE}
                                   AND (status!='Committed' OR out_at>?)""", (now,))
         for row in sorted(active, key=lambda row: (row["committed_at"], row["id"])):
             if row["status"] == "Committed":
                 dep.append(otto_row(row, row["out_at"], "SCHEDULED") | {"_sort": row["out_at"] - now})
             elif row["status"] == "Settling":
-                arr.append(otto_row(row, row["arrived_at"], "ARRIVAL PENDING"))
+                arr.append(otto_row(row, row["arrived_at"], BOARD_STATUS["LANDING"]))
             else:
-                arr.append(otto_row(row, row["in_at"], "ENROUTE"))
+                arr.append(otto_row(row, row["in_at"], BOARD_STATUS["CRUISE"]))
 
         # Both sources compete for the same limited space after active flights.
         for r in con.execute("""
@@ -7199,7 +7194,7 @@ def ops_board():
                 "pilot": who(r["pilot_id"]), "status": stat,
                 "remark": f"{int(round(r['landing_rate']))}FPM {r['grade']}" if r["landing_rate"] is not None else r["grade"],
             }))
-        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at, source_id, loading_mode
+        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at, loading_mode
                                   FROM otto_flights WHERE status='Completed'
                                   ORDER BY completed_at DESC,id DESC LIMIT ?""", (arrival_limit,)):
             recent.append((row["completed_at"], otto_row(row, row["arrived_at"] or row["completed_at"], "ARRIVED")))

@@ -2907,6 +2907,12 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .otto-summary-finance { border-block-start: 1px solid var(--line); padding-block-start: .55rem; }
 .otto-load-bar { display: grid; grid-template-columns: 1fr auto; gap: .1rem .25rem; font-size: .8rem; padding-block: .15rem; }
 .otto-load-bar progress { grid-column: span 2; width: 100%; height: .45rem; }
+.otto-airport-times { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr));
+  gap: .4rem 1rem; margin: .6rem 0; font-size: .86rem; }
+.otto-airport-times[hidden] { display: none; }
+.otto-airport-times dt { font-weight: 700; }
+.otto-airport-times dd { margin: .14rem 0 0; color: var(--muted); }
+.otto-itinerary-local { display: block; margin-block: .2rem .4rem; color: var(--muted); }
 .otto-unload { margin-block: .65rem; }
 .otto-unload .otto-config-grid { margin-top: .55rem; }
 @container otto (min-width: 53rem) {

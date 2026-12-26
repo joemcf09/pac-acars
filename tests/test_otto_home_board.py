@@ -53,13 +53,13 @@ def test_public_otto_home_board():
     advance = lambda at, **kwargs: otto.advance(A.db, A.app.logger, lambda: at, **kwargs)
     assert advance(now) == (2, 0)
     snapshot = board(now + 1)
-    departure = next(row for row in snapshot["departures"] if row["status"] == "OTTO · SCHEDULED")
+    (departure,) = [row for row in snapshot["departures"]
+                    if row["flight"] == "PAC1001" and not row["pilot"]]
     assert departure == {"time": utc(out).strftime("%H%M"), "flight": "PAC1001", "from": "KCVG", "to": "KLAX",
-                         "type": A.FLEET["B763F"]["icao"], "tail": "", "pilot": "", "status": "OTTO · SCHEDULED",
+                         "type": A.FLEET["B763F"]["icao"], "tail": "", "pilot": "", "status": "SCHEDULED",
                          "remark": ""}
-    assert sum(row["status"] == "OTTO · SCHEDULED" for row in snapshot["departures"]) == 1
     eta = planned["planned_in"]
-    assert snapshot["arrivals"] == [dict(departure, time=utc(eta).strftime("%H%M"), status="OTTO · ENROUTE")] * 2
+    assert snapshot["arrivals"] == [dict(departure, time=utc(eta).strftime("%H%M"), status="EN ROUTE")] * 2
     public_json = json.dumps(snapshot)
     assert not any(private in public_json for frame in (normal, expedited, future, cancelled) for private in frame)
     assert expedited_id not in public_json and "PAC0001" not in public_json
@@ -69,14 +69,14 @@ def test_public_otto_home_board():
         json_ok(staff.post(f"/api/staff/otto/{expedited_id}/expedite", headers=confirmation,
                            json={"confirmed": True, "reason": "Synthetic early arrival"}), 202)
     assert advance(early, limit=1) == (1, 0)
-    pending = next(row for row in board(early)["arrivals"] if row["status"] == "OTTO · ARRIVAL PENDING")
+    pending = next(row for row in board(early)["arrivals"] if row["status"] == "LANDED")
     assert pending["time"] == utc(early).strftime("%H%M")
     assert advance(early + 120) == (1, 0)
-    assert board(early + 120)["arrivals"][1] == dict(pending, status="OTTO · ARRIVED")
+    assert board(early + 120)["arrivals"][1] == dict(pending, status="ARRIVED")
     assert advance(eta + 10) == (2, 0)
     assert [(row["status"], row["time"]) for row in board(eta + 10)["arrivals"]] == [
-        ("OTTO · ARRIVED", utc(eta).strftime("%H%M")),
-        ("OTTO · ARRIVED", utc(early).strftime("%H%M")),
+        ("ARRIVED", utc(eta).strftime("%H%M")),
+        ("ARRIVED", utc(early).strftime("%H%M")),
     ]
 
     with closing(A.db()) as con, con:
@@ -95,7 +95,7 @@ def test_public_otto_home_board():
         "remote_status": {"phase": "CRUISE", "live": {"lat": 38, "lon": -95, "alt_ft": 36000, "gs": 450}}}
     mixed = board(eta + 10)["arrivals"]
     assert len(mixed) == 10
-    assert [row["status"] for row in mixed[:3]] == ["EN ROUTE", "OTTO · ARRIVED", "ARRIVED"]
+    assert [row["status"] for row in mixed[:3]] == ["EN ROUTE", "ARRIVED", "ARRIVED"]
     assert [row["flight"] for row in mixed[2:]] == [f"PAC{6000 + i}" for i in range(8)]
 
     # The expedited request refreshed the session on its simulated clock.
@@ -120,13 +120,13 @@ def test_public_otto_home_board():
     # A repeated flight number on another service date remains published.
     dated = [row for row in board(soc_out - 30)["departures"]
              if row["flight"] == "SOC1702" and row["from"] == "KCVG"]
-    assert [row["status"] for row in dated].count("OTTO · SCHEDULED") == 1
-    assert [row["status"] for row in dated].count("SCHEDULED") == advertised - 1
+    assert len(dated) == advertised
+    assert all(row["status"] == "SCHEDULED" for row in dated)
     assert all(row["time"] == "1200" for row in dated)
     with patch.object(A.time, "time", return_value=soc_out - 30):
         switch(staff, "legacy")
-    assert any(row["flight"] == "SOC1702" and row["status"] == "OTTO · SCHEDULED"
+    assert any(row["flight"] == "SOC1702" and row["status"] == "SCHEDULED"
                for row in board(soc_out - 30)["departures"])
     assert advance(soc_out, limit=30)[1] == 0
-    assert any(row["flight"] == "SOC1702" and row["status"] == "OTTO · ENROUTE"
+    assert any(row["flight"] == "SOC1702" and row["status"] == "EN ROUTE"
                for row in board(soc_out + 1)["arrivals"])

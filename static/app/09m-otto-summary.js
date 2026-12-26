@@ -1,3 +1,22 @@
+function ottoLocalTime(at, zone, reference) {
+  const local = aviation.zoned(at, zone);
+  if (!local) return "Local time unavailable";
+  const day = aviation.date(local.day) + aviation.rollover(local.day, reference);
+  const abbreviation = /^(GMT|UTC)[+-]/.test(local.zone) ? "" : local.zone + " ";
+  return `${day} ${local.clock} ${abbreviation}${local.offset}`;
+}
+
+function ottoAirportTimes(host, info) {
+  if (!host.isConnected) return;
+  const {origin, destination, out, arrival, zones, now} = info;
+  const reference = aviation.zoned(out, zones[origin])?.day;
+  const station = (code, label, at, day) => code ? `<div><dt>${esc(code)} · ${label}</dt>
+    <dd>Local now · ${esc(ottoLocalTime(now, zones[code]))}</dd>
+    <dd>${at == null ? "Pending plan" : `${aviation.stamp(at)} · ${esc(ottoLocalTime(at, zones[code], day))}`}</dd></div>` : "";
+  host.innerHTML = station(origin, "Planned departure", out) + station(destination, "Estimated arrival", arrival, reference);
+  host.hidden = !origin && !destination;
+}
+
 function ottoReleaseSummary(host, info = {}) {
   const {route, aircraft, count = 0, pounds = 0, cubic, room, volume, fuel, fob, uplift, block, arrival, review, stale} = info;
   const stamp = aviation.stamp;

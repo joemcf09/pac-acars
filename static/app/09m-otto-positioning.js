@@ -145,16 +145,19 @@ async function ottoGenerateSimBrief(post, input, active) {
   } catch (error) { win.close(); throw error; }
 }
 
-function ottoItinerary(summary) {
+function ottoItinerary(summary, zones = null) {
   if (!summary) return "";
   const cargo = summary.loading_mode === "commercial";
   return `<h4>${cargo ? "Unscheduled Cargo" : "Positioning"} itinerary · ${esc(summary.origin)} → ${esc(summary.destination)}</h4>
     <ol>${summary.sectors.map(s => `<li>${esc(s.flight_number)} · ${esc(s.origin)} → ${esc(s.destination)} ·
-      ${aviation.stamp(s.planned_out)}–${aviation.stamp(s.planned_in)} UTC · ${aviation.block(s.block_min)}
+      ${aviation.stamp(s.planned_out)}–${aviation.stamp(s.planned_in)} · ${aviation.block(s.block_min)}
        ${s.block_fuel_lbs == null ? "" : " · " + ottoPounds(s.block_fuel_lbs) + " block fuel"}
       ${s.fuel_used_lbs == null ? "" : " · " + ottoPounds(s.fuel_used_lbs) + " burn"}
       ${s.cost == null ? "" : " · " + ottoMoney(s.cost) + " expenses"}
       ${cargo && s.revenue != null ? " · " + ottoMoney(s.revenue) + " revenue" : ""}
+      ${zones ? `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
+        <br>${esc(s.destination)} · ${esc(ottoLocalTime(s.planned_in, zones[s.destination],
+          aviation.zoned(s.planned_out, zones[s.origin])?.day))}</small>` : ""}
       ${s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
       </li>`).join("")}</ol>
     ${summary.stops?.length ? `<p>Technical stops · ${summary.stops.map(s => esc(s.icao + " (" + s.classification.replaceAll("_"," ") + ")")).join(", ")}</p>` : ""}
@@ -164,18 +167,31 @@ function ottoItinerary(summary) {
         : "Zero freight revenue"}</p>`}`;
 }
 
-function wireOttoPositioning(form, aircraft, lookup, post, finished) {
+function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
+  const {aircraft, airport_zones} = fleet, zones = {...airport_zones};
   const fields = form.elements, result = form.querySelector("[data-positioning-plan]");
   const feedback = form.querySelector("[data-positioning-status]");
   const departure = fields.departure.closest("label");
   const tail = form.querySelector("[data-positioning-aircraft]");
   const cargo = form.querySelector("[data-positioning-cargo]");
   const summary = form.querySelector("[data-release-summary]");
-  let revision = 0, inventory = 0, picker = null, cargoLimits, planned = null, quote = null, stale = false;
+  let revision = 0, inventory = 0, picker = null, cargoLimits, estimate, quote = null, stale = false;
+  const airportTimes = form.querySelector("[data-airport-times]");
+  const frameForRelease = () => aircraft.find(f => f.reg === fields.registration.value);
+  const updateTimes = () => {
+    const at = departure.hidden ? now() : Date.parse(fields.departure.value + "Z") / 1000;
+    const itinerary = quote?.positioning;
+    ottoAirportTimes(airportTimes, {origin:frameForRelease()?.location, destination:fields.destination.value,
+      zones:quote?.airport_zones || zones, now:now(),
+      out:itinerary?.sectors[0]?.planned_out ?? estimate?.[0]?.planned_out ?? (Number.isFinite(at) ? at : null),
+      arrival:itinerary?.sectors.at(-1)?.planned_in ?? estimate?.at(-1)?.planned_in});
+  };
+  fields.departure.addEventListener("input", updateTimes);
   const commercial = () => fields.loading_mode.value === "commercial";
   function updateSummary() {
-    const frame = aircraft.find(f => f.reg === fields.registration.value);
-    const selected = picker?.measure(), first = planned?.sectors[0], last = planned?.sectors.at(-1);
+    updateTimes();
+    const frame = frameForRelease();
+    const selected = picker?.measure(), first = estimate?.[0], last = estimate?.at(-1);
     const itinerary = quote?.positioning;
     const route = frame && fields.destination.value ? frame.location + " → " + fields.destination.value : "";
     ottoReleaseSummary(summary, {route: first ? first.flight_number + " · " + route : route,
@@ -191,7 +207,7 @@ function wireOttoPositioning(form, aircraft, lookup, post, finished) {
     ++revision;
     stale ||= !!quote;
     quote = null;
-    planned = null;
+    estimate = null;
     result.replaceChildren();
     feedback.textContent = "";
     updateSummary();
@@ -225,13 +241,18 @@ function wireOttoPositioning(form, aircraft, lookup, post, finished) {
       } finally { button.disabled = false; }
     };
   }
-  const destination = ottoAirport(fields.destination, "Destination airport", lookup, () => {
+  const destination = ottoAirport(fields.destination, "Destination airport", async query => {
+    const airports = await lookup(query);
+    for (const airport of airports) zones[airport.icao] = airport.time_zone;
+    updateTimes();
+    return airports;
+  }, () => {
     ++inventory;
     invalidate();
     if (picker) resetCargo();
   });
   fields.registration.onchange = () => {
-    const frame = aircraft.find(f => f.reg === fields.registration.value);
+    const frame = frameForRelease();
     tail.innerHTML = frame ? `<p class="otto-station">Current station <b>${esc(frame.location)}</b></p>` : "";
   };
   form.onchange = event => {
@@ -257,7 +278,7 @@ function wireOttoPositioning(form, aircraft, lookup, post, finished) {
     button.disabled = true;
     stale ||= !!quote;
     quote = null;
-    planned = null;
+    estimate = null;
     updateSummary();
     result.replaceChildren();
     feedback.textContent = "Planning the unscheduled itinerary…";
@@ -267,25 +288,26 @@ function wireOttoPositioning(form, aircraft, lookup, post, finished) {
         departure:departure.hidden ? null : fields.departure.value + "Z"});
       if (ticket !== revision || !form.isConnected) return;
       feedback.textContent = "";
-      planned = plan.route;
-      updateSummary();
+      Object.assign(zones, plan.airport_zones);
+      const setEstimate = sectors => { estimate = sectors; updateSummary(); };
       const setQuote = reviewed => { stale ||= !!quote; quote = reviewed; updateSummary(); };
       renderPositioningPlan(result, plan, method, post, () => ticket === revision && form.isConnected, finished,
-        load, picker?.selected() || [], setQuote);
+        load, picker?.selected() || [], setQuote, setEstimate);
     } catch (error) {
       if (ticket === revision && form.isConnected) feedback.textContent = error.message;
     } finally { button.disabled = false; }
   };
   updateSummary();
+  return updateTimes;
 }
 
-function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote) {
+function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate) {
   const commercial = load.loading_mode === "commercial";
   const input = {network:"positioning", route_token:planned.token, confirm_empty:!commercial, planning_method:method, ...load};
-  const tokens = {}, acknowledgements = {}, generated = {};
+  const tokens = {}, acknowledgements = {}, generated = {}, blocks = {};
   const useSimBrief = method === "simbrief";
   const stops = planned.route.sectors.slice(0, -1);
-  host.innerHTML = `${ottoItinerary({...planned.route, stops:planned.route.stop_policy.stops})}
+  host.innerHTML = `<div data-draft-itinerary></div>
     ${commercial && stops.length ? `<details class="otto-unload"><summary>Plan intermediate cargo unloading</summary>
       <div class="otto-config-grid">${shipments.map(awb => `<label class="field">Unload AWB ${esc(awb.awb)} · for ${esc(awb.destination)}
         <select data-unload="${esc(awb.id)}"><option value="">${esc(planned.route.destination)} · itinerary destination</option>
@@ -309,17 +331,31 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
   const review = host.querySelector("[data-positioning-review]"), status = host.querySelector("[data-review-status]");
   const reviewButton = host.querySelector("[data-review-positioning]"), empty = host.querySelector("[data-confirm-empty]");
   let busy = false, version = 0, updatePlans = () => {};
+  function updateTiming() {
+    const original = planned.route.sectors;
+    let out = original[0].planned_out;
+    const sectors = original.map((sector, index) => {
+      const block_min = blocks[index] ?? sector.block_min;
+      const time = {...sector, block_min, planned_out:out, planned_in:out+block_min*60};
+      if (index + 1 < original.length) out = time.planned_in + original[index+1].planned_out - sector.planned_in;
+      return time;
+    });
+    host.querySelector("[data-draft-itinerary]").innerHTML = ottoItinerary(
+      {...planned.route, sectors, stops:planned.route.stop_policy.stops}, planned.airport_zones);
+    setEstimate(sectors);
+  }
+  updateTiming();
   const readiness = () => {
     reviewButton.disabled = busy || (!commercial && !empty.checked)
       || (useSimBrief && Object.keys(tokens).length !== planned.route.sectors.length);
   };
-  if (empty) empty.onchange = () => { review.replaceChildren(); readiness(); };
+  if (empty) empty.onchange = () => { review.replaceChildren(); setQuote(null); readiness(); };
   host.querySelector(".otto-unload")?.addEventListener("change", () => {
     input.cargo_unloads = Object.fromEntries([...host.querySelectorAll("[data-unload]")]
       .filter(control => control.value !== "").map(control => [control.dataset.unload, Number(control.value)]));
     input.cargo_scope = Object.keys(input.cargo_unloads).length ? "all_available" : load.cargo_scope;
     version++;
-    for (const entries of [tokens, generated, acknowledgements]) {
+    for (const entries of [tokens, generated, acknowledgements, blocks]) {
       for (const key of Object.keys(entries)) delete entries[key];
     }
     review.replaceChildren();
@@ -327,6 +363,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     status.textContent = useSimBrief ? "Validate each sector's OFP for the new unloading plan." : "";
     updatePlans();
     setQuote(null);
+    updateTiming();
     readiness();
   });
   readiness();
@@ -361,7 +398,10 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       button.disabled = true;
       delete tokens[index];
       delete acknowledgements[index];
+      delete blocks[index];
       review.replaceChildren();
+      setQuote(null);
+      updateTiming();
       readiness();
       try {
         const response = await post(OTTO_API + "/plan", {...input, action:"import", sector:index,
@@ -369,6 +409,8 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
           raw: mode === "manual" ? host.querySelector("[data-position-ofp]").value.trim() : ""});
         if (!active() || attempt !== version) return;
         tokens[index] = response.plan_token;
+        blocks[index] = response.plan.block_min;
+        updateTiming();
         if (index === Number(sector.value)) update();
       } catch (error) {
         if (active() && index === Number(sector.value)) ofpStatus.textContent = error.message;
@@ -399,7 +441,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
           ["Planning method", useSimBrief ? "SimBrief OFP" : "PAC estimated"],
           ["Fuel onboard", reviewed.onboard_fuel_lbs == null ? reviewed.fuel_reason : ottoPounds(reviewed.onboard_fuel_lbs)],
           ["First-sector block fuel including reserves", ottoPounds(reviewed.fuel.block)]])}
-        ${ottoItinerary(reviewed.positioning)}
+        ${ottoItinerary(reviewed.positioning, reviewed.airport_zones)}
         ${offer ? `<p class="notice">Confirming this release will withdraw unclaimed ferry ${esc(offer.id)} · ${esc(offer.from)} → ${esc(offer.to)}. A pilot can still book it before you confirm.</p>` : ""}
         <button type="button" class="btn" data-dispatch-positioning>${offer ? "Confirm Otto dispatch and withdraw ferry" : "Confirm Otto dispatch"}</button><p role="status"></p>`;
       const confirm = review.querySelector("button"), key = browserUUID();

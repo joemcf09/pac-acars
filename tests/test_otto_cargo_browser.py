@@ -1,12 +1,14 @@
 """Chromium coverage for selection, unscheduled dispatch and the operations workspace."""
 
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import shutil
 import tempfile
 from threading import Thread
 import time
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
@@ -20,7 +22,7 @@ def exercise(A, browser, origin, pilot):
     direct = stock(A, 1, now=time.time(), origin="YPAD", destination="YSCB", aircraft="MD11F")[0]
     extra = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F")[0]
     heavy = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F", weight_lbs=240_000)[0]
-    with browser.new_context(base_url=origin) as context:
+    with browser.new_context(base_url=origin, timezone_id="Pacific/Honolulu") as context:
         context.add_init_script("localStorage.setItem('pac-consent','1')")
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
         page = context.new_page()
@@ -32,6 +34,10 @@ def exercise(A, browser, origin, pilot):
         page.get_by_label("Loading mode").select_option("commercial")
         page.get_by_label("Destination airport").fill("YSCB")
         page.get_by_role("button", name="Load available cargo").click()
+        clocks = page.locator("[data-airport-times]")
+        expect(clocks).to_contain_text("YPAD · Planned departure")
+        expect(clocks).to_contain_text("YSCB · Estimated arrival")
+        expect(clocks).to_contain_text("Local now")
         scope = page.get_by_label("Cargo selection")
         direct_awb = page.get_by_label(f"Select AWB {direct[2]}")
         extra_awb = page.get_by_label(f"Select AWB {extra[2]}")
@@ -53,9 +59,26 @@ def exercise(A, browser, origin, pilot):
         page.get_by_role("combobox", name="Final destination", exact=True).select_option("VHHH")
         expect(direct_awb).to_be_hidden()
         page.get_by_role("combobox", name="Final destination", exact=True).select_option("")
-        page.get_by_role("button", name="Plan cargo itinerary").click()
+
+        def check_local(at, zone):
+            local = datetime.fromtimestamp(at, ZoneInfo(zone))
+            expect(clocks).to_contain_text(f"{local.day} {local:%b %Y %H:%M}")
+
+        page.get_by_role("combobox", name="Departure", exact=True).select_option("later")
+        start = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=2)
+        for hours in (0, 2):
+            departure = start + timedelta(hours=hours)
+            page.get_by_label("Scheduled departure (UTC)").fill(departure.strftime("%Y-%m-%dT%H:%M"))
+            check_local(departure.timestamp(), "Australia/Adelaide")
+            with page.expect_response(lambda response: response.url.endswith("/api/staff/otto/plan")) as planned:
+                page.get_by_role("button", name="Plan cargo itinerary").click()
+            assert planned.value.ok
+            itinerary = planned.value.json()["route"]
+            assert itinerary["sectors"][0]["planned_out"] == departure.timestamp()
+            check_local(itinerary["sectors"][-1]["planned_in"], "Australia/Sydney")
         page.get_by_role("button", name="Review release").click()
         expect(page.get_by_role("heading", name="Review Unscheduled Cargo release")).to_be_visible()
+        expect(page.locator("[data-positioning-review] .otto-itinerary-local")).to_contain_text("UTC+")
         expect(page.locator("[data-release-summary]")).to_contain_text("Current release review")
         expect(page.locator("[data-release-summary] progress")).to_have_count(2)
         extra_awb.uncheck()

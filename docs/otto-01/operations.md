@@ -31,6 +31,12 @@ Unscheduled sectors display **Unscheduled Cargo** or **Empty Positioning** in th
 
 Use the airport fields in Scheduled Flight, Unscheduled Positioning, Active Operations or Flight History. Search by ICAO, IATA, airport or city, using any letter case. Exact ICAO and IATA results come first. Use the arrow keys and Enter, click a result, or submit a known ICAO directly. For Brisbane, try **YBBN**, **BNE** or **Brisbane Airport**. Results show ICAO, airport name and IATA where PAC has one. In Scheduled Flight, the destinations follow the selected origin.
 
+## Airport clocks
+
+Enter planned departures in UTC. The dispatch form shows each selected airport's current local time and its planned departure or estimated arrival. Each local time includes the calendar date and UTC offset for that instant. The airport clocks use the same IANA time-zone catalogue and staff clock settings as SOC. The form shows **Local time unavailable** when a station has no usable time zone. The release review includes UTC and local times for each planned sector, including technical stops.
+
+The homepage boards use the same operational status badges for all airline flights. The Live Map, Otto workspace, Finance and audit history still identify automated operations.
+
 ## Loading modes
 
 - **Commercial cargo** requires one or more existing eligible AWBs. The manifest shows final delivery, onward air transfer and eligible ground transfer. The release checks both planned weight and usable volume under the configured rules.

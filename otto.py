@@ -23,6 +23,7 @@ import otto_planning
 import otto_positioning as positioning
 from otto_state import ACTIVE
 import schedule_basic
+import schedule_calendar
 import schedule_operations as dated
 import scheduled_aircraft
 import schedules
@@ -52,6 +53,16 @@ def bounded_text(value, label, limit):
     if not isinstance(value, str) or not value.strip() or len(value) > limit or not value.isprintable():
         raise ValueError(f"Enter a valid {label}.")
     return value.strip()
+
+
+def airport_zones(con, codes):
+    overrides = schedules.zone_map(con, overrides_only=True)
+    catalogue = schedule_calendar.catalogue_zones()
+    return {code: overrides.get(code) or catalogue.get(code) for code in set(codes)}
+
+
+def itinerary_zones(con, sectors):
+    return airport_zones(con, (leg[key] for leg in sectors for key in ("origin", "destination")))
 
 
 def legacy_time(value, now):
@@ -478,6 +489,14 @@ def projection(detail):
                 block_min=detail["report"]["block_min"], room_lbs=detail["room_lbs"], fuel=detail["fuel"],
                 revenue=estimate["revenue"], cost=estimate["total_cost"], profit=estimate["profit"],
                 shipments=shipment_projection(booking, estimate))
+
+
+def release_view(con, detail):
+    result = projection(detail)
+    itinerary = result.get("positioning")
+    result["airport_zones"] = (itinerary_zones(con, itinerary["sectors"]) if itinerary
+                               else airport_zones(con, (result["origin"], result["destination"])))
+    return result
 
 
 def commit(con, body, actor, context, now):
@@ -922,7 +941,9 @@ def register(app, context, clock=None):
             if actor is None:
                 return jsonify(error="Use an authorized Staff browser session."), 403
             if "airport_search" in request.args:
-                return jsonify(airports=positioning.airport_search(context["AIRPORTS"], request.args["airport_search"]))
+                airports = positioning.airport_search(context["AIRPORTS"], request.args["airport_search"])
+                zones = airport_zones(con, (airport["icao"] for airport in airports))
+                return jsonify(airports=[dict(airport, time_zone=zones[airport["icao"]]) for airport in airports])
             network = dated.mode(con)["mode"]
             config = policy(con)
             count = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE}").fetchone()[0]
@@ -1007,7 +1028,7 @@ def register(app, context, clock=None):
                 WHERE flight_id=? ORDER BY id DESC LIMIT 50""", (flight_id,)).fetchall()
             timing = {key: row[key] for key in ("committed_at","out_at","in_at","departed_at","arrived_at",
                        "completed_at","expedited_at","expedited_by","expedite_reason","block_min","actor","issue")}
-            return jsonify(id=flight_id, status=row["status"], release=projection(json.loads(row["detail"])),
+            return jsonify(id=flight_id, status=row["status"], release=release_view(con, json.loads(row["detail"])),
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=json.loads(row["settlement"]) if row["settlement"] else None)
@@ -1056,7 +1077,7 @@ def register(app, context, clock=None):
                     except ValueError:
                         continue
                     frames.append({key: frame[key] for key in ("reg", "type", "location", "status")})
-                return jsonify(aircraft=frames)
+                return jsonify(aircraft=frames, airport_zones=airport_zones(con, (frame["location"] for frame in frames)))
             try:
                 rules = context["settings"]()
                 network, _, mission, out, arrive, flight = source(con, request.args, context, now, rules)
@@ -1103,7 +1124,8 @@ def register(app, context, clock=None):
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
             return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames,
-                           aircraft_issue=aircraft_issue, cargo=eligible, zone=zone, now=now)
+                           aircraft_issue=aircraft_issue, cargo=eligible, zone=zone, now=now,
+                           airport_zones=airport_zones(con, (origin, mission["destination"]["icao"])))
 
     def zone_error(exc, actor):
         app.logger.info("Otto airspace review for %s: %s", actor,
@@ -1134,8 +1156,9 @@ def register(app, context, clock=None):
                     destination = positioning.airport(context, body.get("destination"), profile)["icao"]
                     mode = body.get("loading_mode", "positioning")
                     selected, payload = selected_cargo(con, body, context, now, origin, destination, mode)
-                    return jsonify(positioning.plan_route(con, body, context, now, actor, departure,
-                        loading_mode=mode, payload=payload, cargo_versions=otto_cargo.versions(selected)))
+                    result = positioning.plan_route(con, body, context, now, actor, departure, loading_mode=mode,
+                                                    payload=payload, cargo_versions=otto_cargo.versions(selected))
+                    return jsonify(**result, airport_zones=itinerary_zones(con, result["route"]["sectors"]))
                 if body.get("network") == positioning.MODE:
                     route, frame, profile, rules = positioning.route_for(con, body.get("route_token"), actor, context, now)
                     index = body.get("sector")
@@ -1203,7 +1226,7 @@ def register(app, context, clock=None):
                     return jsonify(id=commit(con, body, actor, context, now))
                 if not policy(con)["enabled"]:
                     raise ValueError("Otto is disabled in Feature Management.")
-                return jsonify(projection(prepare(con, body, context, now, actor)))
+                return jsonify(release_view(con, prepare(con, body, context, now, actor)))
         except otto_planning.AirspaceError as exc:
             return zone_error(exc, actor)
         except ValueError as exc:

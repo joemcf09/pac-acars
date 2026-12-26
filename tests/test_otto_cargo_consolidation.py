@@ -226,7 +226,7 @@ def test_consolidation_and_unscheduled_cargo():
             assert completed["revenue"] == expected[row["flight_number"]]["revenue"]
             prior_id = next_sector[0] if next_sector else None
         assert len(labels) == len(expected)
-        assert any(p["status"] == "OTTO — UNSCHEDULED CARGO · ARRIVED" and p["flight"] in labels
+        assert any(p["status"] == "ARRIVED" and not p["remark"] and p["flight"] in labels
                    for p in json_ok(A.app.test_client().get("/api/va/board"))["arrivals"])
         with closing(A.db()) as con:
             entry = cargo_revenue.diagnostic(con, first_tail[1])

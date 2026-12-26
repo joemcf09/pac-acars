@@ -31,7 +31,9 @@ def exercise():
         ("2026-12-22T08:00:00+00:00", None, "0800Z", "—"),
     ]:
         stamp=epoch(instant)
-        cases.append((stamp,cal.local_label(stamp,zone),utc,local))
+        saved = cal.local_label(stamp,zone)
+        civil = [saved[:10], saved[11:16], saved.split()[-2]] if saved else None
+        cases.append((stamp, saved, utc, local, zone, civil))
     command = """
 const fs=require('node:fs');
 const vm=require('node:vm');
@@ -41,11 +43,31 @@ const scope=vm.createContext({S:{board:'all',me:{location:{icao:'KCVG'}}},setInt
 vm.runInContext(fs.readFileSync('static/app/00-aviation-time.js','utf8'),scope);
 vm.runInContext(fs.readFileSync('static/app/02a-scheduled-network.js','utf8'),scope);
 const aviation=vm.runInContext('aviation',scope);
-for(const [stamp, local, expectedUtc, expectedLocal] of JSON.parse(process.argv[1])) {
+for(const [stamp, local, expectedUtc, expectedLocal, zone, civil] of JSON.parse(process.argv[1])) {
   const reference=aviation.day(stamp)==='2027-07-22'?'2027-07-22':'2026-12-22';
   assert.equal(aviation.utc(stamp,reference),expectedUtc);
   assert.equal(aviation.local(local,reference),expectedLocal);
+  const zoned=aviation.zoned(stamp, zone);
+  if (civil) {
+    const [day, time, offset]=civil;
+    assert.equal(zoned.day, day);
+    assert.equal(zoned.clock, time);
+    assert.equal(zoned.offset, `UTC${offset.slice(0,3)}:${offset.slice(3)}`);
+  } else {
+    assert.equal(zoned,null);
+  }
 }
+assert.equal(aviation.zoned(1,"Invalid/Airport"),null);
+assert.equal(aviation.zoned(null,"Pacific/Honolulu"),null);
+const clockHost={isConnected:true};
+scope.esc=value=>String(value);
+vm.runInContext(fs.readFileSync('static/app/09m-otto-summary.js','utf8'),scope);
+vm.runInContext('ottoAirportTimes',scope)(clockHost,{
+  origin:'ZZZZ',destination:'KSFO',out:1797926400,arrival:1797930000,
+  zones:{KSFO:'America/Los_Angeles'},now:1797926400
+});
+assert.match(clockHost.innerHTML,/Local time unavailable/);
+assert.match(clockHost.innerHTML,/0800Z/);
 assert.equal(aviation.date('2026-12-22',true),'Tue, 22 Dec 2026');
 assert.equal(aviation.shift('2026-12-31',1),'2027-01-01');
 assert.equal(aviation.utc(null),'—');
