@@ -12,7 +12,7 @@ The defaults use existing PAC network, schedule, fleet, warehouse and DC-02 mark
 | Regional participation | Existing PAC profile | Keep Staff's configured values. The neutral test profile is 100% in all seven regions. Zero excludes the region as a commercial endpoint. |
 | Onward cargo rollover | On | Verify after activation. Applies equally to orders issued in either mode. |
 
-Use 6 and 2 as the initial settings on an uncalibrated staging site. A zero setting pauses new native tenders in that station group. In legacy mode the same controls retain their previous shipment-count interpretation. Follow the [operations runbook](operations.md) for activation and rollback.
+Use 6 and 2 as the initial settings on an uncalibrated staging site. These use the standard profiled tender multiplier of 2.60. A zero setting pauses new native tenders in that station group. In legacy mode the same controls retain their previous shipment-count interpretation. Follow the [operations runbook](operations.md) for activation and rollback.
 
 ## How the runtime budgets cargo
 
@@ -26,6 +26,13 @@ Use 6 and 2 as the initial settings on an uncalibrated staging site. A zero sett
 The [calibration tool](../../tools/cargo_calibrate.py) uses a disposable PAC database. It publishes a synthetic weekly timetable on real PAC catalogue routes and validates its equipment using the same eligibility rules as production. The fixed departures include North American feeders, Alaska, transpacific and transatlantic trunks, Latin America, European and Asian regional work, and a staged DHL service on Cincinnati–Charlotte. Alaska's 737-200 uses flexible Basic services and establishes frequency from completed flights. An occasional Hong Kong–Seoul rotation and 80 other flexible catalogue services test the effect of weak or absent service. The seed selects those flexible alternatives.
 
 The program warms the warehouse for 14 days before the seven-day measurement window. The default window is November 10–16, 2026 UTC. Every departure in the recurring fixture runs at its declared time regardless of advance cargo availability. Each scenario uses the same dates, route and equipment assumptions. Each tick uses runtime stocking, actual aircraft payload constraints, whole-AWB automatic selection, reservation, movement and DC-FIN-01 settlement. The simulator files synthetic accepted human-style records. Isolated integration tests also exercise Otto and real ACARS and PIREP endpoints.
+
+```sh
+python tools/cargo_calibrate.py --profile-scale 1.85 --seed 231 --json /private/output/low-231.json
+python tools/cargo_calibrate.py --seed 231 --json /private/output/standard-231.json
+python tools/cargo_calibrate.py --profile-scale 3.30 --seed 231 --json /private/output/high-231.json
+python tools/cargo_calibrate.py --seed 946 --json /private/output/standard-946.json
+```
 
 The output reports unused lift, empty departures, lane and aircraft load factors, local and transfer backlog, expiry, delivery, pounds and cube, and the status of AWBs received during the measured week. The weekly delivery and expiry events also include older shipments reaching an outcome in that week. In-flight and waiting AWBs can still settle after the reporting cutoff.
 

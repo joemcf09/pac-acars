@@ -15,7 +15,7 @@ import warehouses
 # Incidental tenders remain available on commercial lanes with no dated or
 # recently completed service. Established lanes use the route's freight profile.
 LB_PER_SCORE_DAY = 1_200
-PROFILE_TENDER_SCALE = 1.15
+PROFILE_TENDER_SCALE = 2.60
 CONNECTION_FACTOR = .25
 RECURRING_CONNECTION_FACTOR = .60
 MAX_CONNECTING_MARKETS = 24
