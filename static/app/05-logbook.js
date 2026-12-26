@@ -755,7 +755,8 @@ async function openCargoCommercial(box, shipment) {
   const endpoint = `/api/staff/cargo-commercial/${encodeURIComponent(shipment.id)}`;
   box.innerHTML = '<p role="status">Loading commercial accounting…</p>';
   function show(result) {
-    const label = CARGO_COMMERCIAL_STATUS[result.disposition] || result.disposition;
+    const treatment = result.terms && ottoInterlineTreatment[result.terms.provenance.split(":")[0]];
+    const label = [treatment, CARGO_COMMERCIAL_STATUS[result.disposition] || result.disposition].filter(Boolean).join(" · ");
     const editable = !result.terms && !result.review && ["AT_STATION", "HELD_AT_STATION"].includes(result.status);
     const options = ["unpaid", "recognized_legacy", "partially_recognized", "prepaid_recovery",
       "externally_settled", "approved_charge", "unresolved"];

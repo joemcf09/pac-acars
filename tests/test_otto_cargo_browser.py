@@ -22,7 +22,13 @@ from test_staff_schedules import PASSWORD
 
 def exercise(A, browser, origin, pilot):
     direct = stock(A, 1, now=time.time(), origin="YPAD", destination="YSCB", aircraft="MD11F")[0]
-    extra = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F")[0]
+    import bridge
+
+    with closing(A.db()) as con, con:
+        bridge._record_intake(con, {"id": "BROWSER-TEST-AWB", "gateway": "YPAD", "dest": "VHHH",
+                                   "from_va": "TEST", "lb": 4000, "pcs": 20, "description": "Synthetic Interline freight"}, time.time())
+        sid, awb = con.execute("SELECT shipment_id,awb FROM bridge_inbound WHERE bridge_id='BROWSER-TEST-AWB'").fetchone()
+        extra = (None, sid, awb)
     heavy = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F", weight_lbs=240_000)[0]
     with browser.new_context(base_url=origin, timezone_id="Pacific/Honolulu") as context:
         context.add_init_script("localStorage.setItem('pac-consent','1')")
@@ -49,6 +55,15 @@ def exercise(A, browser, origin, pilot):
         direct_awb.check()
         scope.select_option("all")
         expect(extra_awb).to_be_visible()
+        source = page.get_by_label("Cargo source")
+        source.select_option("interline")
+        expect(extra_awb).to_be_visible()
+        expect(direct_awb).to_have_count(0)
+        expect(page.get_by_text("Interline · TEST", exact=True)).to_be_visible()
+        source.select_option("native")
+        expect(direct_awb).to_be_checked()
+        expect(extra_awb).to_have_count(0)
+        source.select_option("")
         expect(page.get_by_text("Onward connection unconfirmed", exact=False).first).to_be_visible()
         page.get_by_label("Select filtered AWBs").click()
         expect(page.get_by_role("status").filter(has_text="matching AWBs left unselected")).to_be_visible()
@@ -103,6 +118,10 @@ def exercise(A, browser, origin, pilot):
         with page.expect_response(lambda response: "tab=active" in response.url):
             page.get_by_role("button", name="Refresh", exact=True).click()
         expect(row).to_be_visible()
+        page.goto("/#interline")
+        expect(page.get_by_role("heading", name="Awaiting PAC transport")).to_be_visible()
+        expect(page.get_by_role("row").filter(has_text=awb)).to_contain_text("Reserved")
+        page.goto("/#staff/otto")
         page.get_by_role("button", name="Flight History", exact=True).click()
         page.get_by_label("Network", exact=True).select_option("unscheduled")
         page.get_by_label("Loading mode", exact=True).select_option("commercial")

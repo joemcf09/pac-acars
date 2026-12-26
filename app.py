@@ -548,6 +548,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
+        import interline_commercial
+        interline_commercial.backfill(con, _airport_nm)
         acmi.migrate(con)
         acmi_fleet.migrate(con)
         import schedules

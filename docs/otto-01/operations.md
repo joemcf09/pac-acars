@@ -152,3 +152,9 @@ The OTTO-01G Chromium benchmark used 1,200 waiting AWBs, including 301 route-com
 | Chromium filter and repaint | 193 ms | 380 ms | — |
 
 The inventory request and first browser render took 1.67 s. The unpaginated prototype took 2.12 s to load and had a 1.34 s filter tail in an earlier run. The picker now renders up to 40 rows at a time. Selection and filters still cover all waiting cargo. The worker processed 44 due transitions in 1.49 s with zero failures. The release summary stayed visible at 2560, 1440, 1024 and 390 px, pinned on the wider two layouts and stacked on the others. These measurements describe the isolated fixture under shared load. Check timings with real station volumes during staged acceptance.
+
+## Interline freight
+
+The same Otto release handles PAC and accepted partner cargo. Use **Cargo source** in Cargo Transfer to filter Native PAC or Interline freight. Review the partner, the current-leg estimate and any onward partner gateway. Selected AWBs remain on the release when hidden by filters. The existing confirmation, aircraft limits and freight reservations apply.
+
+Arrivals use settled movement evidence for Bridge delivery and native PAC handoffs. A technical stop without unloading preserves the onward commitment. The release and settlement show internal Interline revenue where applicable. See [Interline operations and staging checks](../interline/operations.md).

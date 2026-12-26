@@ -5,6 +5,8 @@ import json
 import math
 
 import cargo_network
+import cargo_revenue
+import interline_handoffs
 import volume
 
 
@@ -24,19 +26,25 @@ def classifier(routes, origin, arrival):
               if r.get("category") == "Scheduled" and (r.get("origin") or {}).get("icao") == arrival}
 
     @cache
-    def classify(final):
+    def classify(final, allow_partner=True):
+        partner = interline_handoffs.partner_for(arrival, final) if allow_partner and final != arrival and final not in onward else None
         if final == arrival:
             kind = "direct"
         elif final in onward:
             kind = "onward"
+        elif partner:
+            kind = "partner"
         elif cargo_network.nearby(arrival, final):
             kind = "ground"
         else:
             kind = "consolidation"
         before = cargo_network.station_distance(origin, final)
         after = cargo_network.station_distance(arrival, final)
-        return dict(classification=kind, route_compatible=kind != "consolidation",
-                    farther_from_destination=before is not None and after is not None and after > before)
+        result = dict(classification=kind, route_compatible=kind != "consolidation",
+                      farther_from_destination=before is not None and after is not None and after > before)
+        if partner:
+            result["partner"] = partner
+        return result
 
     return classify
 
@@ -68,10 +76,10 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     held = cargo_network.current_manifest_refs(con)
     available = {}
     for row in rows:
-        routing = classify(row["destination"])
+        data = cargo_network.shipment_data(row["data"])
+        routing = classify(row["destination"], not interline_handoffs.external(row["booking_key"], data))
         if not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
             continue
-        data = cargo_network.shipment_data(row["data"])
         problem = cargo_problem(con, row, data, held)
         if problem:
             if shipment_ids is not None:
@@ -88,10 +96,13 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     return [available[sid] for sid in shipment_ids]
 
 
-def cargo_rows(items):
+def cargo_rows(con, items, dep, arr):
+    commercial = cargo_revenue.interline_estimates(con, items, dep, arr, cargo_network.station_distance)
     return [{**{key: item[key] for key in ("id", "awb", "destination", "commodity", "gross_weight_lbs",
                                           "truck", "pieces", "customer_deadline", "routing")},
-             "volume_m3": shipment_volume(item["data"])} for item in items]
+             "volume_m3": shipment_volume(item["data"]), "interline": ({key: item["data"]["interline"].get(key) for key in ("from_va", "from_name")}
+                                                               if isinstance(item["data"].get("interline"), dict) else None),
+             "commercial": commercial.get(item["id"])} for item in items]
 
 
 def shipment_volume(shipment, cargo_density=None):

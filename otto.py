@@ -19,6 +19,7 @@ import cargo_revenue
 import otto_cargo
 import company
 import economics
+import interline_handoffs
 import otto_planning
 import otto_positioning as positioning
 from otto_state import ACTIVE
@@ -369,7 +370,7 @@ def itinerary_cargo(con, body, context, now, route):
         if index != final_sector:
             if station not in classifiers:
                 classifiers[station] = otto_cargo.classifier(routes, route["origin"], station)
-            routing = classifiers[station](item["destination"])
+            routing = classifiers[station](item["destination"], not bool(item["data"].get("interline")))
             if not routing["route_compatible"] and otto_cargo.scope(body) == otto_cargo.ROUTE_COMPATIBLE:
                 raise ValueError("Choose all available cargo for this intermediate unloading plan.")
         else:
@@ -848,7 +849,9 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
             frames.setdefault(row["location"], []).append(dict(row))
     freight = {}
     held_ids, held_awbs = cargo_network.current_manifest_refs(con)
-    for row in con.execute("""SELECT current_station,destination,SUM(gross_weight_lbs) weight
+    for row in con.execute("""SELECT current_station,destination,SUM(gross_weight_lbs) weight,
+                (booking_key LIKE 'INTERLINE:%' OR COALESCE(json_extract(CASE WHEN json_valid(data) THEN data END,
+                '$.interline'),'') NOT IN ('',0,'{}','[]')) AS external
            FROM cargo_shipments WHERE current_station IN (SELECT value FROM json_each(?))
            AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
            AND (claimed_by IS NULL OR claimed_until < ?)
@@ -864,8 +867,8 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
                                 HAVING COUNT(*)=1 AND MAX(status)='taken')
                     ELSE 1 END
                ELSE 0 END
-           GROUP BY current_station,destination""", (origins, now, encode(sorted(held_ids)), encode(sorted(held_awbs)))):
-        freight.setdefault(row["current_station"], []).append((row["destination"], row["weight"]))
+           GROUP BY current_station,destination,external""", (origins, now, encode(sorted(held_ids)), encode(sorted(held_awbs)))):
+        freight.setdefault(row["current_station"], []).append((row["destination"], row["weight"], row["external"]))
     routes = context["scheduled_connectivity"](con)
     reach = {}
     rules = context["settings"]()
@@ -875,14 +878,15 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
                                                      enforce_nominal_range=False)
             for frame in frames.get(row["dep"], ()))
         weight = 0
-        for final, pounds in freight.get(row["dep"], ()):
-            key = (row["arr"], final)
+        for final, pounds, external in freight.get(row["dep"], ()):
+            key = (row["arr"], final, external)
             if key not in reach:
-                reach[key] = cargo_network.reachable(routes, *key)[0]
+                reach[key] = (cargo_network.reachable(routes, *key[:2])[0]
+                              or (not external and interline_handoffs.partner_for(*key[:2]) is not None))
             if reach[key]:
                 weight += pounds
         row["freight_lbs"] = weight
-        row["station_freight_lbs"] = sum(pounds for _, pounds in freight.get(row["dep"], ()))
+        row["station_freight_lbs"] = sum(pounds for _, pounds, _ in freight.get(row["dep"], ()))
         row["consolidation_lbs"] = row["station_freight_lbs"] - weight
 
 
@@ -1073,7 +1077,7 @@ def register(app, context, clock=None):
                         freight = otto_cargo.shipments(con, origin["icao"], destination["icao"],
                                                        context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args))
                         distance = positioning.route_distance(context, origin, destination)
-                        return jsonify(cargo=otto_cargo.cargo_rows(freight), now=now,
+                        return jsonify(cargo=otto_cargo.cargo_rows(con, freight, origin["icao"], destination["icao"]), now=now,
                                        range_advisory=otto_planning.range_advisory(profile, distance),
                                        max_payload_lbs=profile["max_payload_lbs"],
                                        volume_m3=volume.effective_capacity_m3(profile) if volume.enabled(context["settings"]()) else None)
@@ -1133,7 +1137,7 @@ def register(app, context, clock=None):
                                       if rejected else f"No aircraft at {origin} is marked Available for dispatch.")
                 freight = otto_cargo.shipments(con, origin, mission["destination"]["icao"],
                     context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args))
-                eligible = otto_cargo.cargo_rows(freight)
+                eligible = otto_cargo.cargo_rows(con, freight, origin, mission["destination"]["icao"])
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
             return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames,

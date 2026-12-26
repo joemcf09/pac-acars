@@ -1,9 +1,10 @@
 const ottoCargoLabels = {direct:"Direct delivery", onward:"Onward air transfer", ground:"Ground transfer",
-  consolidation:"Consolidation"};
+  consolidation:"Consolidation", partner:"Partner handoff"};
 
 function ottoCargoRouting(routing) {
   if (!routing) return "—";
   const warning = [
+    routing.partner ? `Onward with ${routing.partner}` : "",
     !routing.route_compatible ? "Onward connection unconfirmed" : "",
     routing.farther_from_destination ? "Indirect routing · moves farther from destination" : "",
     routing.technical_stop ? "Continues aboard" : routing.unload_station ? `Unload at ${routing.unload_station}` : ""
@@ -21,6 +22,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     <div class="staff-filters">
       <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB or cargo description"></label>
       <label>Final destination <select data-cargo-destination>${options([["","All destinations"], ...destinations.map(d => [d,d])])}</select></label>
+      <label>Cargo source <select data-cargo-source><option value="">All cargo</option>
+        <option value="native">Native PAC cargo</option><option value="interline">Interline cargo</option></select></label>
       <label>Routing classification <select data-cargo-routing>${options([["","All classifications"], ...Object.entries(ottoCargoLabels)])}</select></label>
       <label>Sort cargo <select data-cargo-sort>${options([["stock","Station inventory order"],["deadline","Delivery deadline"],
         ["weight","Weight, heaviest first"],["awb","AWB number"],["commodity","Cargo description"],["destination","Final destination"],
@@ -43,6 +46,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   const body = get("tbody"), bulk = get("[data-bulk]");
   const previous = get('[data-cargo-page="-1"]'), next = get('[data-cargo-page="1"]');
   const view = get("[data-cargo-view]"), filter = get("[data-cargo-filter]"), destination = get("[data-cargo-destination]");
+  const source = get("[data-cargo-source]");
   const routing = get("[data-cargo-routing]"), sort = get("[data-cargo-sort]"), overdue = get("[data-cargo-overdue]");
   const items = choices.cargo.map(item => ({
     ...item, search:`${item.awb} ${item.commodity} ${item.destination}`.toUpperCase()
@@ -80,7 +84,10 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     const subset = matches.slice((page-1)*pageSize, page*pageSize);
     body.innerHTML = subset.map(item => `<tr><td><input type="checkbox" name="cargo" value="${esc(item.id)}"
       aria-label="Select AWB ${esc(item.awb)}" ${picked.has(item.id) ? "checked" : ""}></td>
-      <td>${esc(item.awb)}</td><td>${esc(item.commodity)}</td><td>${ottoPounds(item.gross_weight_lbs)}</td>
+      <td>${esc(item.awb)}</td><td>${esc(item.commodity)}
+        ${item.interline ? `<small>Interline · ${esc(item.interline.from_name || item.interline.from_va || "Partner")}</small>` : ""}
+        ${item.commercial ? `<small>${esc(ottoMoney(item.commercial.amount_cents / 100, 2))} · ${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
+      </td><td>${ottoPounds(item.gross_weight_lbs)}</td>
       <td>${esc(item.pieces ?? "—")}</td><td>${esc(item.destination)}</td><td>${ottoCargoRouting(item.routing)}</td>
       <td>${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
       || '<tr><td colspan="8">No eligible freight matches this view.</td></tr>';
@@ -95,6 +102,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     const selectedDestination = destination.value, selectedRouting = routing.value;
     const routeOnly = view.value === "route", overdueOnly = overdue.checked;
     matches = items.filter(item => (!routeOnly || item.routing.route_compatible)
+      && (!source.value || (source.value === "interline") === !!item.interline)
       && (!selectedDestination || item.destination === selectedDestination)
       && (!selectedRouting || item.routing.classification === selectedRouting)
       && (!overdueOnly || item.customer_deadline != null && item.customer_deadline < choices.now)

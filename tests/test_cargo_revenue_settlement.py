@@ -157,7 +157,7 @@ def main(data_dir):
                    document_total=round(sum(s["awb_doc"]["total"] for s in listed), 2))
         return row, booking
 
-    def stock_partner(prefix="unresolved"):
+    def stock_partner(prefix="unresolved", *, legacy=True):
         shipments = [
             {"id": f"synthetic-partner-{prefix}-{i}", "lb": HALF, "pcs": 30, "gateway": "KCVG",
              "dest": "KCLT", "from_va": "TEST", "description": "Synthetic partner cartons",
@@ -168,9 +168,14 @@ def main(data_dir):
             {"shipments": shipments}, {}, {},
         ]):
             assert bridge.take_inbound(con) == len(shipments)
-            return [row[0] for row in con.execute(
+            ids = [row[0] for row in con.execute(
                 "SELECT shipment_id FROM bridge_inbound WHERE bridge_id LIKE ? ORDER BY bridge_id",
                 (f"synthetic-partner-{prefix}-%",))]
+            # Model a legacy intake whose commercial terms predate the new policy.
+            if legacy:
+                with con:
+                    con.executemany("DELETE FROM cargo_commercial_terms WHERE shipment_id=?", ((sid,) for sid in ids))
+            return ids
 
     out = []
     for tariff in (True, False):
@@ -256,6 +261,14 @@ def main(data_dir):
                              (accepted_id,)).fetchone()[0]
         assert wallet == accepted["profit_share"]
 
+    automatic = stock_partner("standard-human", legacy=False)
+    human, _ = fly_case("tariff:internal_interline", first, automatic, decision="accept")
+    out.append(human)
+    with closing(A.db()) as con:
+        cents = sum(cargo_revenue.diagnostic(con, sid)["terms"]["maximum_cents"] for sid in automatic)
+        detail = json.loads(con.execute("SELECT detail FROM pireps WHERE id=?", (human["id"],)).fetchone()[0])
+        assert detail["economics"]["cargo_revenue"]["interline_revenue_cents"] == cents
+        assert human["revenue"] == round(cents / 100) and human["flight_pay"] > 0 and human["profit_share"] > 0
     with closing(A.db()) as con:
         finance_end = datetime.now(timezone.utc) + timedelta(seconds=1)
         period = Period(begin, finance_end, finance_end, "synthetic reproduction")

@@ -122,7 +122,7 @@ def test_advisory_range_preserves_operational_limits():
                 "VHHH", "Booked")
             assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?",
                                (tail[1],)).fetchone()[0] == "OTTO:" + flight
-    assert otto.advance(A.db, A.app.logger, lambda: now + 5) == (4, 0)
+    assert otto.advance(A.db, A.app.logger, lambda: now + 120) == (4, 0)
     with closing(A.db()) as con:
         track = otto.live_plans(con, [scheduled_id])[scheduled_id]
         assert track["points"][1][:2] == list(midpoint) and track["points"][1][2] == "FIX0"

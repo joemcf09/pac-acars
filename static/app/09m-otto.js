@@ -114,7 +114,7 @@ const ottoRevenueReasons = {
   prepaid_recovery: "Prepaid recovery. An earlier charge covers this freight.",
   recognized_legacy: "Earlier flight records indicate revenue was already recognized.",
   sector_covered: "This sector’s share was already accounted for.",
-  external_unresolved: "PAC’s share of the partner charge is unverified.",
+  external_unresolved: "Commercial reconciliation required.",
   externally_settled: "The shipment was settled externally.",
   sector_contract: "An earlier cost-plus contract covered carriage. No separate tariff charge is recorded.",
   flight_contract: "Included in the flight-level cost-plus quote. There is no separate AWB estimate.",
@@ -125,13 +125,22 @@ const ottoRevenueReasons = {
   zero_sector_charge: "The eligible charge for this sector rounds to zero."
 };
 
+const ottoInterlineTreatment = {interline_standard:"PAC Interline tariff", interline_adjusted:"Adjusted PAC Interline tariff",
+  interline_reciprocal:"Reciprocal transportation"};
+
+function ottoRevenueExplanation(revenue) {
+  const treatment = ottoInterlineTreatment[revenue.treatment];
+  if (treatment && (revenue.reason === "sector_revenue" || revenue.treatment === "interline_reciprocal")) return treatment;
+  return [treatment, ottoRevenueReasons[revenue.reason] || ottoRevenueReasons.unresolved].filter(Boolean).join(" · ");
+}
+
 function ottoShipmentRevenue(shipments) {
   if (!shipments?.length) return "";
   return `<h4>Revenue by AWB</h4>
     <div class="staff-table-scroll"><table class="staff-table otto-table" aria-label="Estimated revenue by AWB">
       <thead><tr><th scope="col">AWB</th><th scope="col">Cargo</th><th scope="col">Routing</th><th scope="col" class="r">Sector estimate</th><th scope="col">Accounting</th></tr></thead>
       <tbody>${shipments.map(({awb, contents, routing, sector_revenue: revenue}) => {
-        const reason = revenue ? ottoRevenueReasons[revenue.reason] || ottoRevenueReasons.unresolved
+        const reason = revenue ? ottoRevenueExplanation(revenue)
           : "No per-AWB estimate was saved with this release.";
         const amount = revenue?.amount_cents == null ? "—" : ottoMoney(revenue.amount_cents / 100, 2);
         return `<tr><th scope="row" class="mono">${trackAwb(awb)}</th><td>${esc(contents || "Cargo")}</td>
@@ -166,6 +175,8 @@ function ottoReview(r, showTimes = true) {
     ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}
     <h4>Financial estimate</h4>
     ${ottoDefinition([["Calculation", r.pricing], ["Estimated freight revenue", ottoMoney(r.revenue)],
+      ...(r.cargo_revenue?.interline_revenue_cents == null ? [] :
+        [["Internal Interline revenue", ottoMoney(r.cargo_revenue.interline_revenue_cents / 100, 2)]]),
       ["Total estimated expenses", ottoMoney(r.cost)], [r.profit < 0 ? "Estimated loss" : "Estimated contribution", ottoMoney(r.profit)]])}
     <details><summary>Itemized operating expenses</summary>
       ${ottoDefinition(Object.entries(r.costs || {}).map(([key, value]) =>
@@ -405,6 +416,8 @@ async function staffOtto() {
           `<li>${esc(item.awb)} · ${esc(item.contents)} · ${ottoPounds(item.weight_lbs)}</li>`).join("")}</ul>` : "<p>Empty positioning</p>"}
         <h4>Settlement</h4>${record.settlement ? ottoDefinition([
           ["Final revenue", ottoMoney(record.settlement.revenue)], ["Final expenses", ottoMoney(record.settlement.total_cost)],
+          ...(record.settlement.cargo_revenue?.interline_revenue_cents == null ? [] :
+            [["Internal Interline revenue", ottoMoney(record.settlement.cargo_revenue.interline_revenue_cents / 100, 2)]]),
           ["Final contribution", ottoMoney(record.settlement.profit)], ["Fuel method", record.settlement.fuel_settlement?.method],
           ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
         ]) : `<p>${record.status === "Cancelled" ? "Release cancelled." : "Settlement pending."}</p>`}
