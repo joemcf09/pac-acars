@@ -46,8 +46,13 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed git python python-pip xdg-utils
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Build candidate
-        run: python3 acars_client/build/build_linux.py --output /tmp/pac-candidate
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 acars_client/build/build_linux.py --output /tmp/pac-candidate
       - name: Test package as an unprivileged user
         run: |
           useradd --create-home pac-test
