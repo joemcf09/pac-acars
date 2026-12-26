@@ -117,34 +117,81 @@ def reachable(routes, destination, final):
     return (True, True) if nearby(destination, final) else (False, False)
 
 
-def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False):
+def service_customer(mission):
+    sector = mission.get("soc") or mission.get("soc_basic") or {}
+    return sector.get("customer_ref")
+
+
+def allocation_problem(con, item, mission):
+    """Check custody and service ownership before offering a whole AWB."""
+    data = item["data"]
+    if (item["booking_key"].startswith("INTERLINE:") or data.get("interline")) and not local_bridge_custody(con, item["id"]):
+        return f"AWB {item['awb']} needs confirmed local Interline custody."
+    if item["security_status"] and item["security_status"] not in ("SPX", "SCO", "SHR"):
+        return f"AWB {item['awb']} needs a supported cargo security status."
+    customer = service_customer(mission)
+    if customer and data.get("customer_ref") != customer:
+        return f"AWB {item['awb']} belongs to a different customer than this service."
+    if data.get("contract") or data.get("contract_id"):
+        return f"AWB {item['awb']} requires its assigned contract service."
+    return None
+
+
+def eligible_sector(routes, origin, destination, final, data):
+    if data.get("unified_persistent_cargo"):
+        if data.get("truck_from") == destination and nearby(destination, final):
+            return True, True
+        if destination == origin or destination == (data.get("origin") or {}).get("icao"):
+            return False, False
+        # A new connection uses the commercial network. If its planned connection
+        # changes, another eligible onward flight or the road feeder can take it.
+        routes = [r for r in routes if not r.get("contract_id")
+                  and r.get("customer_ref") in (None, data.get("customer_ref"))]
+        if origin == (data.get("origin") or {}).get("icao") and destination != final:
+            via = data.get("connection")
+            if via and has_route(routes, origin, via) and has_route(routes, via, final):
+                return destination == via, False
+            if has_route(routes, origin, final):
+                return False, False
+    return reachable(routes, destination, final)
+
+
+def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False, mission=None):
     """Freight waiting at `origin` that a flight to `destination` can carry. Freight another pilot has claimed
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
     now = now or time.time()
-    rows = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status
+    receipt = """, created_at, CASE WHEN booking_key LIKE 'ORDER:%' THEN (
+        SELECT details FROM cargo_movements WHERE shipment_id=cargo_shipments.id AND event_type='ORDER_RECEIVED'
+        ORDER BY event_time,id LIMIT 1) END AS receipt""" if release_fields else ""
+    rows = con.execute(f"""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
+        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status {receipt}
         FROM cargo_shipments
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
           AND (claimed_by IS NULL OR claimed_until < ? OR claimed_by=?)
         ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", (origin, now, pilot_id or "", pilot_id or "", now)).fetchall()
-    available = []
+    available, itinerary = [], {}
     routes = list(routes)
     for row in rows:
-        ok, truck = reachable(routes, destination, row["destination"])
-        if not ok:
-            continue
         item = dict(row)
-        item["truck"] = truck
         by, until = item.pop("claimed_by", None), item.pop("claimed_until", None) or 0
         item["claimed_by_me"] = bool(pilot_id and by == pilot_id and until >= now)
         try:
             item["data"] = json.loads(item["data"])
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"Persistent cargo {item['awb']} has invalid shipment data.") from exc
+        data = item["data"]
+        # Route compatibility is market-level. Custody and ownership still validate each AWB.
+        key = (row["destination"], bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
+               (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"))
+        if key not in itinerary:
+            itinerary[key] = eligible_sector(routes, origin, destination, row["destination"], data)
+        ok, truck = itinerary[key]
+        if not ok or (mission is not None and allocation_problem(con, item, mission)):
+            continue
+        item["truck"] = truck
         if release_fields:
-            item["customer_deadline"] = customer_deadline(
-                con, item["id"], item["booking_key"].startswith("ORDER:"), item["data"])
+            item["customer_deadline"] = retained_deadline(item.pop("receipt"), data)
         else:
             item.pop("booking_key")
             item.pop("security_status")
@@ -175,7 +222,7 @@ def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, 
             data = {}
         carry, truck = [], []
         for d in dests:
-            ok, by_truck = reachable(routes, d, row["destination"])
+            ok, by_truck = eligible_sector(routes, station, d, row["destination"], data)
             if ok:
                 carry.append(d)
                 if by_truck:
@@ -186,7 +233,7 @@ def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, 
     return {"shipments": out, "held_by_others": held}
 
 
-def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None):
+def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None, *, mission=None):
     if not isinstance(shipment_ids, list) or len(shipment_ids) > 100:
         raise ValueError("Choose no more than 100 transfer shipments.")
     if any(not isinstance(shipment_id, str) or len(shipment_id) != 32
@@ -198,21 +245,23 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
         allowed = {}
         for shipment_id in shipment_ids:
             row = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-                commodity, pieces, gross_weight_lbs, reserved_booking_key, data
+                commodity, pieces, gross_weight_lbs, reserved_booking_key, data, booking_key, security_status
                 FROM cargo_shipments WHERE id=?""", (shipment_id,)).fetchone()
             if (not row or row["current_station"] != str(origin or "").upper() or row["status"] != "BOOKED"
                     or row["reserved_booking_key"] != booking_key):
                 raise ValueError(f"Transfer shipment {shipment_id} is no longer reserved on this flight.")
-            if not reachable(list(routes), str(destination or "").upper(), row["destination"])[0]:
-                raise ValueError(f"Transfer shipment {row['awb']} is not routed through {destination}.")
             item = dict(row)
             try:
                 item["data"] = json.loads(item["data"])
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
                 raise RuntimeError(f"Persistent cargo {item['awb']} has invalid shipment data.") from exc
+            # The exact existing reservation survives schedule and mode changes.
+            if not item["data"].get("unified_persistent_cargo") and mission is None:
+                if not reachable(list(routes), str(destination or "").upper(), row["destination"])[0]:
+                    raise ValueError(f"Transfer shipment {row['awb']} is not routed through {destination}.")
             allowed[shipment_id] = item
     else:
-        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id)}
+        allowed = {item["id"]: item for item in transfer_options(con, origin, destination, routes, pilot_id, mission=mission)}
     selected = []
     for shipment_id in shipment_ids:
         item = allowed.get(shipment_id)
@@ -330,9 +379,15 @@ def customer_deadline(con, sid, native_order, data):
         first = con.execute("""SELECT details FROM cargo_movements WHERE shipment_id=? AND event_type='ORDER_RECEIVED'
                              ORDER BY event_time,id LIMIT 1""", (sid,)).fetchone()
         if first:
-            deadline = shipment_data(first[0]).get("deadline")
-            if valid_deadline(deadline):
-                return deadline
+            return retained_deadline(first[0], data)
+    return retained_deadline(None, data)
+
+
+def retained_deadline(receipt, data):
+    if receipt:
+        deadline = shipment_data(receipt).get("deadline")
+        if valid_deadline(deadline):
+            return deadline
     deadline = data.get("deadline")
     return deadline if valid_deadline(deadline) else None
 
@@ -377,12 +432,12 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
         shipment_id = shipment.get("shipment_id")
         if shipment_id:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data
+                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
                 FROM cargo_shipments WHERE id=?""",
                               (shipment_id,)).fetchone()
         if row is None:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data
+                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
                 FROM cargo_shipments WHERE booking_key=? AND source_awb=?""",
                               (booking_key, source_awb)).fetchone()
 
@@ -404,6 +459,11 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                     if row["reserved_booking_key"] not in (None, booking_key):
                         raise ValueError(f"Transfer shipment {permanent_awb} is already booked on another flight.")
                     if not already_reserved:
+                        mission = booking.get("mission") or {}
+                        if mission.get("unified_persistent_cargo"):
+                            problem = allocation_problem(con, {**dict(row), "data": shipment_data(row["data"])}, mission)
+                            if problem:
+                                raise ValueError(problem)
                         if other_manifest is None:
                             other_manifest = current_manifest_refs(con, other_than=pilot_id)
                         if shipment_id in other_manifest[0] or permanent_awb in other_manifest[1]:
@@ -460,14 +520,15 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                 for p in dispatch.get("positions") or [] if p.get("awb") == permanent_awb
             ],
         }, separators=(",", ":"))
-        row = con.execute("SELECT id FROM cargo_shipments WHERE id=?", (shipment_id,)).fetchone()
+        row = con.execute("SELECT id,data FROM cargo_shipments WHERE id=?", (shipment_id,)).fetchone()
         if row:
             if shipment_id in completed_transfers:
                 continue
             if shipment_id in selected_ids:
                 con.execute("""UPDATE cargo_shipments SET data=COALESCE(?,data), status='BOOKED', reserved_booking_key=?,
                     reserved_previous_status=?, updated_at=? WHERE id=?""",
-                    (None if owner_key else payload, booking_key, reserved_previous_status, now, shipment_id))
+                    (None if owner_key or shipment_data(row["data"]).get("unified_persistent_cargo") else payload,
+                     booking_key, reserved_previous_status, now, shipment_id))
             else:
                 restored = amend and existing_status == "WITHDRAWN" and con.execute("""SELECT id FROM cargo_movements
                     WHERE shipment_id=? AND event_type='BOOKING_CANCELLED'
@@ -536,7 +597,7 @@ def record_flight(con, booking, pirep, pirep_id, pilot_id):
                    f"pirep:{pirep_id}", time.time(), pilot_id=pilot_id, pirep_id=pirep_id)
 
 
-def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pilot_id=None, pirep_id=None, service_at=None):
+def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pilot_id=None, pirep_id=None, service_at=None, otto_id=None):
     """Move the exact cargo owned by a committed flight, inside the caller's write transaction."""
     dispatch = booking.get("dispatch") or {}
     actual_station = str(pirep.get("arr") or "").upper()
@@ -559,8 +620,9 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         if flight_status in ("Delivered", "Delivered late"):
             if actual_station == row["destination"]:
                 status = "DELIVERED_LATE" if late else "DELIVERED"
-            elif nearby(actual_station, row["destination"]) and not (
-                    _ctx["routes"] and has_route(list(_ctx["routes"]()), actual_station, row["destination"])):
+            elif (shipment_data(row["data"]).get("truck_from") == actual_station or
+                  (nearby(actual_station, row["destination"]) and not
+                   (_ctx["routes"] and has_route(list(_ctx["routes"]()), actual_station, row["destination"])))):
                 status = "DELIVERED_LATE" if late else "DELIVERED"
                 trucked = True           # the last leg goes by road from the arrival airport
             else:
@@ -577,6 +639,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                               "final_destination": row["destination"], "cargo_status": status,
                               **({"trucked_from": actual_station} if trucked else {}),
                               **({"native_intermediate_arrival": True} if new_native_arrival else {}),
+                              **({"otto_id": otto_id} if otto_id else {}),
                               **({"care": care_by_awb[shipment.get("awb")]} if shipment.get("awb") in care_by_awb else {})},
                              separators=(",", ":"))
         inserted = con.execute("""INSERT OR IGNORE INTO cargo_movements

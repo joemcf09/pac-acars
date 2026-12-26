@@ -1,0 +1,163 @@
+{
+  "directions": [
+    "KCVG>KMIA",
+    "KCVG>KJFK",
+    "KMIA>KCVG",
+    "KCVG>RJAA",
+    "KCVG>KATL"
+  ],
+  "weekly_demand_budget_lb": 70000,
+  "seed": "fixture-2026-06",
+  "packing_attempts_per_lane": 16,
+  "legacy_tick_minutes": 1440,
+  "reduced_lift_factor": 0.15,
+  "sensitivity_excluded_directions": [
+    "KCVG>KMIA"
+  ],
+  "stations": {
+    "KCVG": {
+      "max_lb": 12500,
+      "max_m3": 145,
+      "transfer_buffer_lb": 500,
+      "transfer_buffer_m3": 5,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ]
+    },
+    "KMIA": {
+      "max_lb": 60000,
+      "max_m3": 145,
+      "transfer_buffer_lb": 500,
+      "transfer_buffer_m3": 5,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ]
+    }
+  },
+  "lift": [
+    {
+      "id": "eligible-outbound",
+      "lane": "KCVG>KMIA",
+      "aircraft": "B738F",
+      "departure_utc": "2026-06-08T20:00:00+00:00",
+      "arrival_utc": "2026-06-08T23:00:00+00:00",
+      "basis": "operator_reviewed",
+      "usable_lb": 30000,
+      "usable_m3": 85,
+      "committed_lb": 0,
+      "committed_m3": 0,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ],
+      "protected": false,
+      "source_id": null,
+      "independent_of_snapshot_commitments": true
+    },
+    {
+      "id": "competing-outbound",
+      "lane": "KCVG>KJFK",
+      "aircraft": "B738F",
+      "departure_utc": "2026-06-09T00:00:00+00:00",
+      "arrival_utc": "2026-06-09T03:00:00+00:00",
+      "basis": "operator_reviewed",
+      "usable_lb": 9000,
+      "usable_m3": 85,
+      "committed_lb": 0,
+      "committed_m3": 0,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ],
+      "protected": false,
+      "source_id": null,
+      "independent_of_snapshot_commitments": true
+    },
+    {
+      "id": "reverse-sector",
+      "lane": "KMIA>KCVG",
+      "aircraft": "B738F",
+      "departure_utc": "2026-06-09T00:00:00+00:00",
+      "arrival_utc": "2026-06-09T03:00:00+00:00",
+      "basis": "operator_reviewed",
+      "usable_lb": 24000,
+      "usable_m3": 85,
+      "committed_lb": 0,
+      "committed_m3": 0,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ],
+      "protected": false,
+      "source_id": null,
+      "independent_of_snapshot_commitments": true
+    },
+    {
+      "id": "protected-active",
+      "lane": "KCVG>KATL",
+      "aircraft": "B738F",
+      "departure_utc": "2026-06-09T12:00:00+00:00",
+      "arrival_utc": "2026-06-09T15:00:00+00:00",
+      "basis": "operator_reviewed",
+      "usable_lb": 12000,
+      "usable_m3": 85,
+      "committed_lb": 0,
+      "committed_m3": 0,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ],
+      "protected": true,
+      "source_id": "reserved",
+      "independent_of_snapshot_commitments": false
+    },
+    {
+      "id": "possible-otto",
+      "lane": "KCVG>KATL",
+      "aircraft": "B738F",
+      "departure_utc": "2026-06-09T14:00:00+00:00",
+      "arrival_utc": "2026-06-09T17:00:00+00:00",
+      "basis": "possible_otto",
+      "usable_lb": 14000,
+      "usable_m3": 85,
+      "committed_lb": 0,
+      "committed_m3": 0,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ],
+      "protected": false,
+      "source_id": null,
+      "independent_of_snapshot_commitments": true
+    },
+    {
+      "id": "next-week",
+      "lane": "KCVG>KMIA",
+      "aircraft": "B738F",
+      "departure_utc": "2026-06-15T20:00:00+00:00",
+      "arrival_utc": "2026-06-15T23:00:00+00:00",
+      "basis": "operator_reviewed",
+      "usable_lb": 20000,
+      "usable_m3": 85,
+      "committed_lb": 0,
+      "committed_m3": 0,
+      "shc": [
+        "GEN",
+        "EAP",
+        "PER"
+      ],
+      "protected": false,
+      "source_id": null,
+      "independent_of_snapshot_commitments": true
+    }
+  ]
+}

@@ -126,7 +126,7 @@ GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
     capability(OTTO_VIEW, "Inspect Otto flights", "Operations", "View",
-               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>"),
+               "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities"),
     capability(OTTO_DISPATCH, "Dispatch and recover Otto flights", "Operations", "Manage",
                "Prepare, release, cancel and retry eligible automated scheduled cargo flights.", "otto", """
 GET otto/schedules
@@ -203,6 +203,20 @@ GET hoppie/flight-release
 POST hoppie/preview
 POST hoppie/send
 POST hoppie/review
+"""),
+    capability("cargo.demand.manage", "Cargo demand management", "Cargo", "Manage",
+               "Manage native commercial demand, presets and airport overrides. Feature activation retains separate authority.", "cargo_demand", """
+GET cargo-demand
+GET cargo-demand/management
+GET cargo-demand/airport/<code>
+POST cargo-demand/management
+POST cargo-demand
+GET cargo-demand/preview
+POST cargo-demand/preview
+GET cargo-demand/performance
+GET cargo-demand/recommendations
+GET cargo-demand/recommendations/forecast
+GET cargo-stock
 """),
     capability("cargo.campaigns.manage", "Cargo campaigns", "Cargo", "Manage",
                "View campaign analytics and manage campaigns.", "operations", """

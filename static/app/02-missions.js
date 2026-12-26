@@ -166,7 +166,7 @@ function waybillHtml(m) {
         <span><span class="wb-title">${esc(m.title)}</span><br><span class="wb-meta">${esc(m.id)} · ${esc(m.region === "Live" ? m.category : (m.region || m.category))} · ${m.priority} priority</span>${bonusTags(m)}${freshTags(m)}${m.tour ? `<span class="tag dark">Tour leg ${m.leg}/${m.legs}</span>` : ""}${m.rotation ? `<span class="tag dark">Rotation leg ${m.leg}/${m.legs}</span>` : ""}${m.challenge ? `<span class="tag amber" title="${esc(m.challenge.note)}">${esc(m.challenge.label)}</span>` : ""}${m.handling ? `<span class="tag dark">${esc(m.handling.label.split(" · ")[0])}</span>` : ""}${m.gravel_kit ? `<span class="tag amber" title="Unpaved gravel runway — Boeing 737-200 with the gravel kit required">❄ Gravel kit · 737-200 only</span>` : ""}${m.ferry && !m.job_kind ? `<span class="tag grey">No cargo · +$${fmt(m.ferry_bonus || 0)} ferry bonus</span>` : ""}${m.category === "Checkride" ? `<span class="tag amber">Checkride</span>` : ""}${S.me?.location?.icao === m.origin.icao ? `<span class="tag green">You're here</span>` : ""}${zoneTag(m)}${m.contract ? `${m.operator.logo ? `<img class="wb-partner" src="${esc(m.operator.logo)}" alt="${esc(m.operator.name)}">` : ""}<span class="tag dark">Crew hire · ${esc(m.operator.callsign)}</span><span class="tag green">+$${fmt(m.contract_bonus)} bonus</span>` : ""}${m.job_kind === "ferry" ? `<span class="tag grey">Ferry · ${esc(m.fixed_airframe)}</span>` : ""}${m.job_kind === "cargo" ? `<span class="tag grey">${esc(m.job_type)}</span>` : ""}${m.urgent ? `<br><span class="urgent-strip"><span class="tag" style="margin:0">URGENT ×1.5</span><span>Book by ${whenLocal(m.expires)} (<span class="countdown" data-countdown="${m.expires}"></span> left)</span><span>· deliver by ${whenLocal(m.deliver_by)} (${zulu(m.deliver_by)})</span></span>` : ""}</span>
         <span class="wb-reward num">${m.reward}<small>points</small></span>
         <span class="route"><span class="icao">${m.origin.icao}</span><span class="leg"><span class="num">${fmt(dist)} nm</span></span><span class="icao">${m.destination.icao}</span></span>
-        <span class="wb-foot"><span>Cargo <b>${esc(m.cargo)}</b></span><span>Load <b class="num">${m.payload_lbs ? fmt(m.payload_lbs) + " lb" : "None"}</b></span><span>Block <b>${hm(m.target_block_min)}</b></span><span>${m.charter ? "Aircraft" : "Recommended"} <b>${m.charter ? m.aircraft.map(a => S.fleet[a]?.icao || a).join(", ") : boardTypeList(m)}</b></span></span>
+        <span class="wb-foot"><span>Cargo <b>${esc(m.cargo)}</b></span><span>Load <b class="num">${m.unified_persistent_cargo ? "From warehouse" : m.payload_lbs ? fmt(m.payload_lbs) + " lb" : "None"}</b></span><span>Block <b>${hm(m.target_block_min)}</b></span><span>${m.charter ? "Aircraft" : "Recommended"} <b>${m.charter ? m.aircraft.map(a => S.fleet[a]?.icao || a).join(", ") : boardTypeList(m)}</b></span></span>
       </span></button>`;
 }
 
@@ -855,12 +855,12 @@ function volNoteHtml(vc, m) {
   if (!vc) return "";
   return `<div class="notice" style="margin-bottom:10px"><b>Volume limited.</b> This freight averages ${fmt(vc.density_kg_m3)} kg/m³, so the hold (${fmt(vc.volume_ft3)} ft³ usable) is full at ${fmt(vc.lbs)} lb of the ${fmt(vc.from_lbs)} lb consignment. You'll carry ${fmt(vc.lbs)} lb. After the flight is filed, the remaining ${fmt(vc.from_lbs - vc.lbs)} lb becomes waiting freight at ${esc(m?.origin?.icao || "the origin")} for another pilot to select. The cargo's recorded recovery terms apply on its next flight.</div>`;
 }
-function simbriefUrl(m, ac) {
+function simbriefUrl(m, ac, payload = planPayload(m, ac)) {
   const fl = S.fleet[ac];
   const num = scheduledNumber(m).replace(/\D/g, "");
   const al = m.operator?.code || filingIcao();      // PAC flights are filed as PGI on the networks: PAC is Polar Air Cargo's code
   const p = new URLSearchParams({ airline: al, fltnum: num, orig: m.origin.icao, dest: m.destination.icao, type: myAirframe(ac) || pacAirframe(ac) || fl.simbrief_type,   // the pilot's own airframe, then PAC's, then SimBrief's default
-    cargo: (planPayload(m, ac) / 1000).toFixed(1), pax: "0", units: "LBS", callsign: al + num,
+    cargo: (payload / 1000).toFixed(m.unified_persistent_cargo ? 3 : 1), pax: "0", units: "LBS", callsign: al + num,
     manualrmk: simbriefRemarks(m) });
   if (S.airframe && (S.airframes || []).some(a => a.reg === S.airframe && tailTypes(ac).includes(a.type))) p.set("reg", S.airframe);
   else if (partnerTail(m, ac)) p.set("reg", partnerTail(m, ac));      // the partner's own aircraft, not SimBrief's default tail

@@ -42,11 +42,13 @@ def otto_accounts(app, password):
 
 
 def stock(app, count, *, now, origin="VHHH", destination="PANC", aircraft="B77F", weight_lbs=4000):
+    import cargo_network
+
     with app.db() as con:
         result = []
         for _ in range(count):
             sid = uuid4().hex
-            awb = "901-" + str(10_000_000 + con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0])
+            awb = cargo_network._next_awb(con, set())
             registration = "OT-" + sid[:8].upper()
             shipment = {
                 "awb": awb, "shipment_id": sid, "contents": "Synthetic station freight", "parts": [],

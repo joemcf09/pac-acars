@@ -44,8 +44,8 @@ def skip_reason(name):
 
 
 SERIAL_UI |= {"test_staff_workspace_browser", "test_staff_amendments_browser", "test_achievement_art_browser",
-              "test_cargo_revenue_browser", "test_otto_browser", "test_advanced_campaigns_browser",
-              "test_staff_notifications_browser"}
+              "test_cargo_revenue_browser", "test_otto_browser", "test_cargo_intelligence_browser", "test_advanced_campaigns_browser",
+              "test_staff_notifications_browser", "test_unified_persistent_cargo_browser"}
 
 
 def is_pytest(path):

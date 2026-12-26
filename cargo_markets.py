@@ -113,10 +113,11 @@ class LaneDemand:
 
 
 class DemandModel:
-    def __init__(self, values, day, *, data=None):
+    def __init__(self, values, day, *, data=None, season_factor=SEASON_FACTOR):
         self.values = participation(values)
         self.excluded = not any(self.values.values())
         self.day = day
+        self.season_factor = season_factor
         self.data = reference() if data is None else data
         self.policy = cargo_demand.load_policy()
         self.active_seasons = [s for s in seasons.active(day) if s["id"] not in SPECIAL_SEASONS]
@@ -166,7 +167,7 @@ class DemandModel:
         if self.excluded:
             blend = 0.0
         matches = tuple(s["id"] for s in self.active_seasons if route and seasons.routes_for(s, (route,)))
-        seasonal = SEASON_FACTOR if matches else 1.0
+        seasonal = self.season_factor if matches else 1.0
         weight = a.weight * b.weight * factor * blend * seasonal
         return LaneDemand(a, b, legacy, factor, override["source"] if override else None, trade_fallback,
                           pa, pb, blend, seasonal, matches, weight)

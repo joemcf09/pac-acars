@@ -633,8 +633,9 @@ document.addEventListener("click", async e => {
 /* My bids: plan a booked flight in SimBrief (checkrides and flights requested without an OFP) */
 function bookedPlanPanel(b) {
   const api1 = !!S.settings?.simbrief_api, gen = S.sbBooked;
+  const payload = b.mission.unified_persistent_cargo ? b.dispatch?.totals?.weight_lbs ?? 0 : b.mission.payload_lbs;
   return `<div class="notice" style="margin:0"><b>Plan this flight in SimBrief</b>
-    <p class="muted" style="margin:4px 0 10px;font-size:13px">Filled in for you: ${esc(S.fleet[b.aircraft]?.name || b.aircraft)}, route, callsign and ${b.mission.payload_lbs ? fmt(b.mission.payload_lbs) + " lb of " + (b.mission.training ? "ballast" : "cargo") : "an empty hold"}. The plan attaches to this flight and updates your dispatch release.</p>
+    <p class="muted" style="margin:4px 0 10px;font-size:13px">Filled in for you: ${esc(S.fleet[b.aircraft]?.name || b.aircraft)}, route, callsign and ${payload ? fmt(payload) + " lb of " + (b.mission.training ? "ballast" : "cargo") : "an empty hold"}. The plan attaches to this flight and updates your dispatch release.</p>
     ${simPicker(b.aircraft)}
     <div class="row">${api1 ? `<button type="button" class="btn" id="bpGen" ${gen ? "disabled" : ""}>${gen ? "Generating in SimBrief…" : "Generate OFP"}</button>` : ""}
       <a class="btn ${api1 ? "ghost" : ""}" id="bpOpen" href="${esc(bookedSimbriefUrl(b))}" target="_blank" rel="noopener">${api1 ? "Or open SimBrief yourself" : "Open SimBrief with this flight"}</a>
@@ -643,7 +644,8 @@ function bookedPlanPanel(b) {
 }
 function bookedSimbriefUrl(b) {
   const keep = S.airframe; S.airframe = b.airframe || b.mission.training?.reg || null;
-  try { return simbriefUrl(b.mission, b.aircraft); } finally { S.airframe = keep; }
+  const payload = b.mission.unified_persistent_cargo ? b.dispatch?.totals?.weight_lbs ?? 0 : undefined;
+  try { return simbriefUrl(b.mission, b.aircraft, payload); } finally { S.airframe = keep; }
 }
 async function attachBookedOfp(body, tries = 0) {
   try {

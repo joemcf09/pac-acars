@@ -8,39 +8,73 @@ station, and loaded onto a flight like any other waiting freight.
 Each order has a deadline. One nobody picks up is rolled to "another carrier" a day after its deadline: the box
 still gets delivered, just not by PAC. The cost is realistic rather than a fake penalty: PAC loses the revenue it
 could have flown (reported for the record, no cash leaves the treasury) and the shipper's account standing drops,
-so it tenders less freight to PAC afterwards. Pilots are never penalized. Stocking runs at most every 30 minutes,
-when someone opens a cargo page, so there's no background process to keep alive.
+so it tenders less freight to PAC afterwards. Pilots are never penalized. In Unified Persistent Cargo mode the common
+timetable worker runs stocking. Legacy stocking follows the existing cargo page cadence.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
+import math
 import random
 import time
 import uuid
 
+import cargo_demand
+import cargo_markets
+import cargo_management
 import cargo_network
+import cargo_supply
+import companies
+import charter_customers
 import dispatch
 import lanes as lane_rep
 import accounts
 import seasons
 import warehouses
 import shipments
+import volume
 
 ORDER_PILOT = "PAC-OPS"
 TICK_S = 30 * 60
+SETTING = "unified_persistent_cargo"
+STATIONS_PER_TICK = 32
+TENDERS_PER_ORIGIN = 12
+
+
+def enabled(st):
+    return st.get(SETTING) is True
+
+
+def scheduled(mission):
+    sector = mission.get("soc") or mission.get("soc_basic") or {}
+    return (mission.get("category") == "Scheduled" and not sector.get("contract_id")
+            and cargo_demand.market_freight(mission))
+
+
+def empty_offer(mission):
+    result = {**mission, "payload_lbs": 0, SETTING: True,
+              "briefing": "Load available warehouse shipments through the load sheet."}
+    for key in ("scheduled_demand", "cargo_density", "volume_cap", "weight_cap", "load_estimate"):
+        result.pop(key, None)
+    return result
+
 HUBS = ("KCVG", "KMIA", "LIMC", "OMDW", "VHHH", "PANC")
 SERVICE_HOURS = {"EXPRESS": 36, "PRIORITY": 48, "TEMP CONTROLLED": 48, "TEMP CONTROLLED FROZEN": 48, "LIVE ANIMALS": 36,
                  "DANGEROUS GOODS": 96, "VALUABLES": 48, "AOG": 24, "HUMANITARIAN": 72}
 
 
-def policy(st):
+def policy(st, config=None):
     def num(k, d, lo, hi):
         try:
             return max(lo, min(hi, int(float(st.get(k, d)))))
         except (TypeError, ValueError):
             return d
-    return {"enabled": st.get("cargo_orders_enabled", True) is not False, "hub_target": num("cargo_orders_hub_target", 6, 0, 40),
-            "station_target": num("cargo_orders_station_target", 2, 0, 20), "stations": num("cargo_orders_stations", 12, 0, 60)}
+    result = {"enabled": st.get("cargo_orders_enabled", True) is not False,
+              "hub_target": num("cargo_orders_hub_target", 6, 0, 40),
+              "station_target": num("cargo_orders_station_target", 2, 0, 20),
+              "stations": num("cargo_orders_stations", 12, 0, 60)}
+    return result | config.get("legacy", {}) if config else result
 
 
 def stations(routes, n):
@@ -85,13 +119,13 @@ def _truck_final(route, rng):
     return rng.choice(sorted(near)) if near else None
 
 
-def make_order(con, route, fleet, pilot, rng, now, season=None):
+def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     ac = [a for a in route.get("aircraft") or [] if a in fleet]
     if not ac:
         return []
     code = rng.choice(ac)
-    seed = f"order-{uuid.uuid4().hex[:12]}"
+    seed = f"order-{rng.getrandbits(64):016x}" if admission else f"order-{uuid.uuid4().hex[:12]}"
     if season:
         route = dict(route, cargo=season["cargo"])      # the dispatcher builds that season's freight
     fake = {"mission": route, "aircraft": code, "ofp": None, "flight_number": route["id"], "requested_at": now,
@@ -99,35 +133,62 @@ def make_order(con, route, fleet, pilot, rng, now, season=None):
     d = dispatch.generate(fake, fleet, pilot)
     if d.get("ferry") or not d.get("shipments"):
         return []
-    shipments.enrich(d)
+    if not admission:
+        shipments.enrich(d)
     origin, dest = route["origin"]["icao"], route["destination"]["icao"]
-    final = None if season else _truck_final(route, rng)
+    final = truck_final if admission else None if season else _truck_final(route, rng)
+    terminal = onward["destination"] if onward else {"icao": final, "city": None} if final else route["destination"]
     small_cap = min((fleet.get(a) or {}).get("max_payload_lbs") or 1e9 for a in ac)
     pool = [s for s in d["shipments"] if (s.get("weight_lbs") or 0) <= small_cap * 0.5 and (s.get("destination") or {}).get("icao") in (None, dest)]
     rng.shuffle(pool)
     made = []
-    for s in pool[:rng.choice((1, 1, 2))]:
+    if target_weight is not None:
+        pool.sort(key=lambda item: abs(item["weight_lbs"] - target_weight))
+        pool = pool[:3]
+    else:
+        pool = pool[:rng.choice((1, 1, 2))]
+    for s in pool:
         units = [{**p, "dg_entry": next((g for g in d.get("dg") or [] if g.get("pos") == p.get("pos") and g.get("awb") == s["awb"]), None)}
                  for p in d.get("positions") or [] if p.get("awb") == s["awb"]]
         if not units:
             continue
+        if customer:
+            s["shipper"] = {**s["shipper"], "name": customer["name"]}
+        if admission:
+            if onward or final:
+                shipments.reroute_consignment(s, terminal, dest, rng)
+                forwarder = companies.forwarder(s["sector"], rng, (shipments.region(origin), shipments.region(terminal["icao"])))
+                s["agent"] = forwarder if forwarder and not s["shipper"]["name"].startswith(forwarder) else None
+            else:
+                s["destination"] = terminal
+            s.pop("awb_doc", None)
+            shipments.enrich(dict(d, shipments=[s]))
+            doc = s["awb_doc"]
+            doc["track"] = [event for event in doc["track"] if event["code"] in ("BKD", "RCS")]
         if not accounts.keeps_order(s["shipper"]["name"], rng):
             continue        # an unhappy account booked this one with another carrier
+        if admission and not admission(s, units, onward):
+            continue
         awb = cargo_network._next_awb(con, set())
         sid = uuid.uuid4().hex
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
-        deadline = now + hours * 3600 + (12 * 3600 if final else 0)     # the truck needs its time too
+        deadline = now + hours * 3600 + (12 * 3600 if final or onward else 0)     # the truck needs its time too
         data = dict(s, awb=awb, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
                     deadline=deadline,
-                    destination={"icao": final or dest, "city": None if final else route["destination"].get("city")},
+                    destination=terminal,
+                    **({SETTING: True, "origin": route["origin"]} if admission else {}),
+                    **({"customer_ref": customer["ref"]} if customer else {}),
+                    **({"connection": dest} if onward else {}),
                     **({"truck_from": dest} if final else {}),
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
+        if admission:
+            cargo_network._rewrite_awbs(data, {s["awb"]: awb})
         a = s.get("awb_doc") or {}
         con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination, current_station, status,
             shipper, consignee, commodity, pieces, gross_weight_lbs, chargeable_weight_kg, priority, handling, security_status,
             reserved_booking_key, reserved_previous_status, data, created_at, updated_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (sid, awb, f"ORDER:{sid}", s["awb"], origin, final or dest, origin, "AT_STATION", s["shipper"]["name"], s["consignee"]["name"],
+            (sid, awb, f"ORDER:{sid}", s["awb"], origin, terminal["icao"], origin, "AT_STATION", s["shipper"]["name"], s["consignee"]["name"],
              s.get("contents") or "", int(s.get("pieces") or 0), float(s.get("weight_lbs") or 0), a.get("chg_kg"), s.get("service"),
              json.dumps(s.get("handling") or []), (a.get("screen") or {}).get("status"), None, None,
              json.dumps(data, separators=(",", ":"), ensure_ascii=False), now, now))
@@ -138,6 +199,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None):
                          **({"truck_from": dest} if final else {}),
                          **({"season": season["name"]} if season else {})}, separators=(",", ":"))))
         made.append(awb)
+        if target_weight is not None:
+            break
     return made
 
 
@@ -181,27 +244,31 @@ def rollover_candidates(con, now, *, intermediate_only=False):
     """Yield qualifying orders with current, separately protected intermediate custody."""
     clause = "AND s.current_station!=s.origin" if intermediate_only else ""
     rows = con.execute("""SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
-            s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,
+            s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,s.status,
             (SELECT m.details FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_RECEIVED'
                 ORDER BY m.event_time,m.id LIMIT 1) AS receipt
         FROM cargo_shipments s WHERE s.booking_key LIKE 'ORDER:%'
-        AND s.status='AT_STATION' AND s.reserved_booking_key IS NULL """ + clause)
+        AND (s.status='AT_STATION' OR (s.status='HELD_AT_STATION'
+         AND CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.unified_persistent_cargo')=1 END)) AND s.reserved_booking_key IS NULL """ + clause)
     manifests = None
     bridge_table = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone())
     pireps = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pireps'").fetchone())
+    otto = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='otto_flights'").fetchone())
     for row in rows:
         data = cargo_network.shipment_data(row["data"])
         receipt_due = cargo_network.shipment_data(row["receipt"]).get("deadline")
         deadline = receipt_due if cargo_network.valid_deadline(receipt_due) else data.get("deadline")
         if not (cargo_network.valid_deadline(deadline) and now > deadline + ROLLOVER_GRACE_S):
             continue
-        if (data.get("interline") or data.get("recovery") or data.get("contract")
+        if (data.get("interline") or data.get("recovery") or data.get("contract") or data.get("contract_id")
                 or (bridge_table and con.execute("SELECT 1 FROM bridge_inbound WHERE shipment_id=? LIMIT 1",
                                                   (row["id"],)).fetchone())):
             continue
         if manifests is None:
             manifests = cargo_network.current_manifest_refs(con)
         if row["id"] in manifests[0] or row["awb"] in manifests[1]:
+            continue
+        if data.get(SETTING) and row["claimed_by"] and (row["claimed_until"] or 0) >= now:
             continue
         if row["current_station"] == row["origin"]:
             yield row, data, deadline, "origin"
@@ -211,20 +278,25 @@ def rollover_candidates(con, now, *, intermediate_only=False):
                 or row["current_station"] == row["destination"]
                 or row["gross_weight_lbs"] <= 0 or row["pieces"] <= 0
                 or (row["claimed_by"] and (row["claimed_until"] or 0) >= now)
-                or not isinstance(service, str) or service not in _INTERMEDIATE_SERVICES
-                or not isinstance(shc, list) or any(not isinstance(c, str) or c not in _INTERMEDIATE_SHC for c in shc)):
+                or (not data.get(SETTING) and (not isinstance(service, str) or service not in _INTERMEDIATE_SERVICES
+                    or not isinstance(shc, list) or any(not isinstance(c, str) or c not in _INTERMEDIATE_SHC for c in shc)))):
             continue
-        movement = con.execute("""SELECT event_type,status,to_station,pirep_id,details FROM cargo_movements
+        movement = con.execute("""SELECT event_type,event_key,status,to_station,pirep_id,details FROM cargo_movements
             WHERE shipment_id=? AND event_type IN
             ('FLIGHT_ARRIVAL','FLIGHT_REJECTED','FLIGHT_REINSTATED','FLIGHT_NOT_CREDITED')
             ORDER BY event_time DESC,id DESC LIMIT 1""", (row["id"],)).fetchone()
         if not (movement and movement["event_type"] == "FLIGHT_ARRIVAL"
-                and movement["status"] == "AT_STATION" and movement["to_station"] == row["current_station"]
-                and cargo_network.shipment_data(movement["details"]).get("native_intermediate_arrival") is True):
+                and movement["status"] == row["status"] and movement["to_station"] == row["current_station"]
+                and (data.get(SETTING) or
+                     cargo_network.shipment_data(movement["details"]).get("native_intermediate_arrival") is True)):
             yield row, data, deadline, "historical_intermediate"
             continue
         accepted = pireps and con.execute("""SELECT 1 FROM pireps WHERE id=? AND review_status='Accepted'
                                               AND COALESCE(demo,0)=0""", (movement["pirep_id"],)).fetchone()
+        if otto and movement["event_key"].startswith("OTTO:"):
+            operation = movement["event_key"].split(":", 2)[1]
+            accepted = con.execute("""SELECT 1 FROM otto_flights
+                WHERE id=? AND status='Completed' AND arr=?""", (operation, row["current_station"])).fetchone()
         yield row, data, deadline, "intermediate" if accepted else "unconfirmed_intermediate"
 
 
@@ -249,9 +321,9 @@ def withdraw_stale(con, now, *, intermediate_enabled=True):
         sid = row["id"]
         event_key = f"withdrawn:{sid}"
         moved = con.execute("""UPDATE cargo_shipments SET status='WITHDRAWN', updated_at=? WHERE id=?
-            AND status='AT_STATION' AND reserved_booking_key IS NULL AND current_station=?
+            AND status=? AND reserved_booking_key IS NULL AND current_station=?
             AND NOT EXISTS (SELECT 1 FROM cargo_movements WHERE event_key=?)""",
-                            (now, sid, row["current_station"], event_key)).rowcount
+                            (now, sid, row["status"], row["current_station"], event_key)).rowcount
         if not moved:
             continue
         revenue = _forfeit(data.get("service") or row["priority"], row["chargeable_weight_kg"], row["gross_weight_lbs"])
@@ -264,7 +336,7 @@ def withdraw_stale(con, now, *, intermediate_enabled=True):
             (sid, event_key, "ORDER_WITHDRAWN", now, row["current_station"], None, ORDER_PILOT, "WITHDRAWN",
              json.dumps({"reason": f"{reason} {forwarder} rolled it to {carrier}.", "carrier": carrier,
                          "lost_revenue": revenue, "deadline": deadline, "remaining_lbs": row["gross_weight_lbs"],
-                         "pieces": row["pieces"], "previous_status": "AT_STATION", "disposition": disposition})))
+                         "pieces": row["pieces"], "previous_status": row["status"], "disposition": disposition})))
         gone += 1
         lost += revenue
         onward += disposition == "intermediate"
@@ -273,28 +345,172 @@ def withdraw_stale(con, now, *, intermediate_enabled=True):
     return gone
 
 
-def tick(con, routes, fleet, pilot, st, now=None, force=False):
+def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
+    weight = shipment["weight_lbs"]
+    cube = shipment["awb_doc"]["vol_m3"]
+    fake = {"mission": empty_offer(route), "ofp": None, "flight_number": route["id"],
+            "requested_at": now, "manifest_seed": "stock-capacity"}
+    item = {"data": dict(shipment, unit_details=units), "id": "stock", "awb": shipment["awb"],
+            "destination": shipment["destination"]["icao"]}
+    for code in route["aircraft"]:
+        profile = fleet[code]
+        capacity = volume.effective_capacity_m3(profile)
+        ceiling = payload_limit(route, code) if payload_limit else profile["max_payload_lbs"]
+        if weight > ceiling or (capacity and cube > capacity):
+            continue
+        booking = dict(fake, aircraft=code)
+        try:
+            dispatch.attach_transfers(dispatch.generate(booking, fleet, pilot), [item], booking)
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission):
+    if market.customer_ref and not customer:
+        return [], False
+    profile = market.profile
+    cargo, season = profile.get("cargo"), None
+    if market.customer_ref and market.customer_ref.startswith("charter:"):
+        key = market.customer_ref.partition(":")[2]
+        catalogue = next(c for c in charter_customers.CUSTOMERS if c["id"] == key)
+        cargo = rng.choice(catalogue["shipments"])["cargo"]
+    elif demand.seasons and rng.random() < (demand.seasonal_factor - 1) / demand.seasonal_factor:
+        # The seasonal increment has already increased the market score. Use
+        # its share of the tenders for the matching commodity.
+        season = seasons.BY_ID[rng.choice(demand.seasons)]
+    dest = network.airports[market.final]
+    route = dict(market.first, cargo=cargo or "General freight", priority=profile.get("priority", "Standard"),
+                 title=f"{market.first['origin']['icao']} to {dest['icao']}",
+                 payload_lbs=max(500, round(target * rng.uniform(1.8, 2.7))))
+    made = make_order(con, route, fleet, pilot, rng, now, season, admission=admission, onward=market.onward,
+                      customer=customer, truck_final=market.final if market.truck else None, target_weight=target)
+    return made, season is not None
+
+
+def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published):
+    """Draw whole tenders from bounded commercial markets inside the stock transaction."""
+    import schedule_planning
+
+    fields = config["fields"]
+    model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
+                                     season_factor=1 + fields["season_pct"] / 100)
+    result = {"created": 0, "embargoed": [], "season": 0}
+    if model.excluded or not fields["global_pct"]:
+        return result
+    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields))
+    stations = sorted(network.edges)
+    if not stations:
+        return result
+    occupied = warehouses.admission_inventory(con)
+    waiting = cargo_supply.waiting_by_sector(con)
+    visits = min(STATIONS_PER_TICK, len(stations))
+    visit_days = len(stations) / visits * TICK_S / 86400
+    offset = (int(now // TICK_S) * visits) % len(stations)
+    customers = {}
+    for origin in (stations[offset:] + stations[:offset])[:visits]:
+        count, lbs = occupied.get(origin, (0, 0))
+        cap = warehouses.capacity(origin) * cargo_management.admission(origin, config)
+        pressure = cargo_supply.pressure(origin, lbs, config)
+        if not pressure:
+            result["embargoed"].append(origin)
+            continue
+        choices = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
+                                              fleet, published, waiting, config, HUBS)
+        frequencies = cargo_supply.shared_frequencies(choices)
+        expected = min(TENDERS_PER_ORIGIN, math.fsum(frequencies) * visit_days * pressure)
+        attempts = int(expected) + (rng.random() < expected % 1)
+        if not attempts:
+            continue
+        for market, demand, target, _ in rng.choices(choices, weights=frequencies, k=attempts):
+            ref = market.customer_ref
+            if ref and ref not in customers:
+                customers[ref] = schedule_planning.customer(con, ref)
+
+            def admit(shipment, units, onward):
+                nonlocal count, lbs
+                weight = shipment["weight_lbs"]
+                if lbs + weight >= cap or not can_load_order(market.first, fleet, pilot, now, shipment, units, payload_limit):
+                    return False
+                if onward and not can_load_order(onward, fleet, pilot, now, shipment, units, payload_limit):
+                    return False
+                lbs += weight
+                count += 1
+                occupied[origin] = count, lbs
+                return True
+
+            made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customers.get(ref), admit)
+            result["created"] += len(made)
+            result["season"] += len(made) if seasonal else 0
+    return result
+
+
+def _table(con, name):
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+
+
+def _stock_clock(con):
+    if not _table(con, "cargo_orders_state"):
+        return 0, False
+    columns = {row[1] for row in con.execute("PRAGMA table_info(cargo_orders_state)")}
+    producer = "unified" if "unified" in columns else "0"
+    row = con.execute(f"SELECT last, {producer} FROM cargo_orders_state WHERE id=1").fetchone()
+    return (row[0], bool(row[1])) if row else (0, False)
+
+
+def _recent_mode_change(con, now, last=0):
+    # The Staff control writes its existing audit within the same SQLite writer
+    # transaction used by stock and route top-ups.
+    since = min(now, last) - TICK_S if last and now - last < TICK_S else now - TICK_S
+    return _table(con, "staff_role_audit") and con.execute("""SELECT 1 FROM staff_role_audit
+        WHERE action='staff_feature_setting' AND role_id=? AND timestamp>=? AND timestamp<=? LIMIT 1""",
+        (SETTING, since, now)).fetchone() is not None
+
+
+def due(con, now, *, unified=False, force=False):
+    last, last_unified = _stock_clock(con)
+    guarded = unified or last_unified or _recent_mode_change(con, now, last)
+    if guarded and _table(con, "cargo_orders_route"):
+        route_last = con.execute("SELECT MAX(last) FROM cargo_orders_route").fetchone()[0]
+        last = max(last, route_last or 0)
+    return (force and not guarded) or not last or now - last >= TICK_S
+
+
+def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
     now = now or time.time()
-    pol = policy(st)
+    pol = policy(st, config)
     out = {"created": 0, "withdrawn": 0}
-    if not pol["enabled"]:
+    unified = enabled(st)
+    if not unified and not pol["enabled"]:
         return out
-    con.execute("CREATE TABLE IF NOT EXISTS cargo_orders_state (id INTEGER PRIMARY KEY CHECK(id=1), last REAL NOT NULL)")
-    last = con.execute("SELECT last FROM cargo_orders_state WHERE id=1").fetchone()
-    if not force and last and now - last[0] < TICK_S:
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    if not due(con, now, unified=unified, force=force):
         return out
-    con.execute("INSERT INTO cargo_orders_state (id, last) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last=excluded.last", (now,))
+    con.execute("""CREATE TABLE IF NOT EXISTS cargo_orders_state
+        (id INTEGER PRIMARY KEY CHECK(id=1), last REAL NOT NULL, unified INTEGER NOT NULL DEFAULT 0)""")
+    if "unified" not in {row[1] for row in con.execute("PRAGMA table_info(cargo_orders_state)")}:
+        con.execute("ALTER TABLE cargo_orders_state ADD COLUMN unified INTEGER NOT NULL DEFAULT 0")
+    con.execute("""INSERT INTO cargo_orders_state (id,last,unified) VALUES (1,?,?)
+        ON CONFLICT(id) DO UPDATE SET last=excluded.last, unified=excluded.unified""", (now, unified))
     out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=st.get("cargo_intermediate_rollover_enabled", True) is True)
     routes = list(routes)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")
+    if unified and config is None:
+        config, _ = cargo_management.inherited(st, pol)
     try:
-        reps = lane_rep.compute(con, now)
+        reps = lane_rep.compute(con, now, include_otto=unified,
+                                service_days=config["fields"]["history_days"] if unified else 14)
         accounts.refresh(con, now)
     except Exception as e:            # reputation shapes demand; it must never stop stocking
         print("lane reputation:", e)
         reps = {}
+    if unified:
+        out.update(unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published or {}))
+        return out
     out["embargoed"] = []
     for station in stations(routes, pol["stations"]):
         target = pol["hub_target"] if station in HUBS else pol["station_target"]
@@ -373,12 +589,17 @@ def announce(con, season, day, now):
 ROUTE_TOPUP_S = 2 * 3600
 
 
-def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None):
+def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, config=None):
     """When a pilot plans a scheduled flight, make sure there's customer freight waiting for that exact leg: at least
     two shipments, or a fifth of the chosen aircraft's payload, whichever comes first. At most once every two hours per
     route, so reopening the load sheet doesn't keep adding freight. Returns how many orders were added."""
     now = now or time.time()
-    if not policy(st)["enabled"] or route.get("category") != "Scheduled" or route.get("charter"):
+    if enabled(st) or not policy(st, config)["enabled"] or route.get("category") != "Scheduled" or route.get("charter"):
+        return 0
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    last, last_unified = _stock_clock(con)
+    if _recent_mode_change(con, now, last) or (last_unified and now - last < TICK_S):
         return 0
     origin, dest = (route.get("origin") or {}).get("icao"), (route.get("destination") or {}).get("icao")
     if not origin or not dest or origin == dest:

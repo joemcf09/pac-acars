@@ -220,6 +220,10 @@ def scheduling_administrator(con, pilot):
     return bool(active_pilot(pilot) and (pilot["staff"] or staff_roles.has_ceo(con, pilot["id"])))
 
 
+def cargo_workspace_rule(rule):
+    return rule in ("/api/staff/cargo-demand", "/api/staff/cargo-stock") or rule.startswith("/api/staff/cargo-demand/")
+
+
 def may_staff_path(con, pilot, path, method):
     import company
     import observer_access
@@ -231,8 +235,8 @@ def may_staff_path(con, pilot, path, method):
     website_session = session.get("pid") == pid
     return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
             or (website_session and otto_operation(rule, method) and staff_roles.has_ceo(con, pid))
-            or (website_session and (rule in ("/api/staff/scheduled-mode", "/api/staff/schedules")
-                or rule.startswith("/api/staff/schedules/")) and scheduling_administrator(con, pilot))
+            or (website_session and (rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules")
+                or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)) and scheduling_administrator(con, pilot))
             or (website_session and company.is_observer(con, pid)
                 and observer_access.observer_read_allowed(rule, method)))
 
@@ -275,7 +279,7 @@ def gatekeeper():
                     with closing(C["db"]()) as con, con:
                         if may_staff_path(con, p, path, method):
                             rule = request.url_rule.rule if request.url_rule else path
-                            scheduling = rule in ("/api/staff/scheduled-mode", "/api/staff/schedules") or rule.startswith("/api/staff/schedules/")
+                            scheduling = rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules") or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)
                             g.observer_access = company.is_observer(con, p["id"]) and not (
                                 scheduling and scheduling_administrator(con, p))
                             return None

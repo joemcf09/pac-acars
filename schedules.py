@@ -1049,7 +1049,7 @@ def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
     return False
 
 
-def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=None, *, maintain_campaigns=None):
+def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=None, *, maintain_campaigns=None, maintain_cargo=None):
     global _maintenance_failed
     next_maintenance = 0
     while True:
@@ -1068,6 +1068,8 @@ def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=Non
             complete = False
         if maintain_campaigns:
             complete = maintain_campaigns() and complete
+        if maintain_cargo:
+            complete = maintain_cargo() is not None and complete
         # Check during the day as well, including after a concurrent publish or backup restore.
         interval = 300 if complete else 60
         next_maintenance = time.monotonic() + interval
