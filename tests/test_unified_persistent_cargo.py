@@ -64,7 +64,8 @@ def test_unified_persistent_cargo():
 
     now = time.time()
     # Include every network origin in this small fixture. The worker owns the stock transaction.
-    with patch.object(A, "ROUTES", {r: A.ROUTES[r] for r in (route, onward)}), patch.object(cargo_orders, "TRUCK_SHARE", 0):
+    with (patch.object(A, "ROUTES", {r: A.ROUTES[r] for r in (route, onward)}),
+          patch.object(cargo_orders, "TRUCK_SHARE", 0), patch.object(cargo_orders, "CONNECT_SHARE", 1)):
         for hours in range(12):
             with patch.object(A.time, "time", return_value=now + hours * 3600):
                 result = A.stock_cargo_orders(background=True)
@@ -77,10 +78,6 @@ def test_unified_persistent_cargo():
             direct = next((r for r in rows if (r["origin"], r["destination"]) == ("PANC", "KCVG")), None)
             if connect and direct:
                 break
-            # Replenish the fixture with a different market draw next tick.
-            with closing(A.db()) as con, con:
-                con.execute("""UPDATE cargo_shipments SET status='WITHDRAWN'
-                    WHERE origin='VHHH' AND destination!='KCVG' AND status='AT_STATION'""")
     assert connect and direct and connect["id"] != direct["id"], [(r["origin"], r["destination"]) for r in rows]
     assert count() > initial
     selected = json_ok(pilot.post("/api/plan/loadsheet", json={**base, "cargo_transfer_ids": [connect["id"]]}))

@@ -16,7 +16,7 @@ function savePlanningDraft() {
   const key = planningDraftKey(), m = S.selected;
   if (!key || !m || S.booking) return;
   const draft = { savedAt: Date.now(), missionId: m.id, origin: m.origin.icao, destination: m.destination.icao, payload: Number(m.payload_lbs || 0), category: m.category,
-    socRevision: (m.soc || m.soc_basic)?.rev, board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: S.cargoTransferIds?.[m.id] || [], offloadUnits: S.offloadUnits?.[m.id] || [],
+    socRevision: (m.soc || m.soc_basic)?.rev, board: S.board, aircraft: S.aircraft, airframe: S.airframe, transferIds: planningCargoIds(m), offloadUnits: S.offloadUnits?.[m.id] || [],
     tab: S.dTab || "book", briefReviewed: !!S.briefReviewed, demandPlan: m.demand_plan,
     seed: S.lsCache?.[lsKey(m)]?.seed ?? (S.planningSeedByMission?.[m.id]?.aircraft === S.aircraft ? S.planningSeedByMission[m.id].seed : null), seedAircraft: S.aircraft,
     charterSpec: m.charter ? { ...m.charter, customer_id: S.charterSpec?.customer_id || "", shipment_id: S.charterSpec?.shipment_id || "" } : null };
@@ -38,7 +38,9 @@ function applyPlanningDraft(m, draft, restoreBoard = false) {
   const frame = (S.airframes || []).find(a => a.reg === draft.airframe && !a.commercially_committed && tailTypes(S.aircraft).includes(a.type) && !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao);
   if (frame) S.airframe = frame.reg;
   else if (!draft.airframe) S.airframe = defaultAirframe(m, S.aircraft);
-  S.cargoTransferIds[m.id] = Array.isArray(draft.transferIds) ? draft.transferIds.filter(x => typeof x === "string").slice(0, 50) : [];
+  if (Array.isArray(draft.transferIds)) S.cargoTransferIds[m.id] = draft.transferIds.filter(x => typeof x === "string").slice(0, 100);
+  else if (m.unified_persistent_cargo) delete S.cargoTransferIds[m.id];
+  else S.cargoTransferIds[m.id] = [];
   (S.offloadUnits ||= {})[m.id] = Array.isArray(draft.offloadUnits) ? draft.offloadUnits.filter(x => typeof x === "string").slice(0, 60) : [];
   if (draft.seedAircraft === S.aircraft && ((typeof draft.seed === "string" && draft.seed.length < 100) || Number.isSafeInteger(draft.seed)))
     (S.planningSeedByMission ||= {})[m.id] = { aircraft: S.aircraft, seed: draft.seed };
@@ -93,6 +95,9 @@ function lsKey(m) {
   const transfers = m.unified_persistent_cargo && chosen === undefined ? "auto" : (chosen || []).slice().sort().join(",");
   const left = (S.offloadUnits?.[m.id] || []).slice().sort().join(",");
   return `${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|${S.airframe || ""}|${transfers}|${left}|${m.charter ? JSON.stringify(m.charter) : ""}|${!S.ofpErrors?.length ? (S.ofp?.block_fuel_lbs ?? "") : ""}`;
+}
+function planningCargoIds(m) {
+  return S.cargoTransferIds?.[m.id] ?? (m.unified_persistent_cargo ? S.lsCache?.[lsKey(m)]?.cargo_transfer_ids : []);
 }
 function volumeFitKey(m, ac) { return `${m.id}|${ac}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|${m.scheduled_demand ? S.airframe || "" : ""}`; }
 function dossierTabState(m, t) {
@@ -182,7 +187,7 @@ function renderDossier() {
     const active = () => current() && pane.isConnected && lsKey(m) === key;
     ensureLoadsheet(m).then(() => { if (active()) { updateDossierTabStatus(m); planVsLoad(m); } }).catch(error => {
       const cargo = pane.querySelector("#sbCargo");
-      if (m.scheduled_demand && cargo && active()) cargo.textContent = error.message;
+      if ((m.scheduled_demand || m.unified_persistent_cargo) && cargo && active()) cargo.textContent = error.message;
     });
   }
   const go = t => { if (tab === "book" && t !== "book") S.briefReviewed = true; S.dTab = t; renderDossier(); const top = $("#dossier").getBoundingClientRect().top; if (top < 0) $("#dossier").scrollIntoView({ behavior: "smooth", block: "start" }); $("#dpPane")?.focus({ preventScroll: true }); };
@@ -235,7 +240,7 @@ function panePlan(m) {
   const step = !S.planned && !S.ofp ? 1 : !ofpOk ? 2 : 3;
   const noun = m.category === "Ferry" ? "ferry" : m.charter ? "charter" : m.category === "Scheduled" ? "flight" : "mission";
   const ls = (S.lsCache || {})[lsKey(m)];
-  const ready = !m.scheduled_demand || !!ls?.ok;
+  const ready = !(m.scheduled_demand || m.unified_persistent_cargo) || !!ls?.ok;
   const sbLink = ready ? `href="${simbriefUrl(m, m.charter ? m.aircraft[0] : S.aircraft)}"` : 'aria-disabled="true"';
   return `<div class="dp-plan-grid">
     <div><h3 class="dp-h">Flight plan suggestions</h3><div id="planPanel"><span class="muted" style="font-size:13px">Working it out…</span></div></div>
@@ -284,14 +289,9 @@ async function ensureLoadsheet(m) {
   S.lsCache ||= {};
   if (S.lsCache[key]) return S.lsCache[key];
   // same mission and type with another tail: keep the same units (the seed), just a new tail on the sheet
-  const prior = Object.entries(S.lsCache).find(([k]) => k.startsWith(`${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || ""}|`))?.[1];
+  const prior = Object.entries(S.lsCache).find(([k]) => k.startsWith(`${m.id}|${m.charter ? m.aircraft[0] : S.aircraft}|${m.scheduled_demand?.id || (m.unified_persistent_cargo ? "warehouse" : "")}|`))?.[1];
   const savedSeed = S.planningSeedByMission?.[m.id];
   const ls = await api("/api/plan/loadsheet", { method: "POST", body: { mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: m.charter ? m.aircraft[0] : S.aircraft, airframe: m.contract ? null : S.airframe, seed: prior?.seed ?? (savedSeed?.aircraft === S.aircraft ? savedSeed.seed : null), cargo_transfer_ids: S.cargoTransferIds?.[m.id], offload_units: S.offloadUnits?.[m.id] || [], ofp_block_fuel_lbs: S.ofpErrors?.length ? undefined : S.ofp?.block_fuel_lbs } });
-  if (ls.unified_persistent_cargo && S.selected?.id === m.id && lsKey(m) === key && S.cargoTransferIds?.[m.id] === undefined) {
-    S.cargoTransferIds ??= {};
-    S.cargoTransferIds[m.id] = ls.cargo_transfer_ids;
-    S.lsCache[lsKey(m)] = ls;
-  }
   return (S.lsCache[key] = ls);
 }
 async function loadLoadsheet(m) {
@@ -300,7 +300,7 @@ async function loadLoadsheet(m) {
   const active = () => current() && el.isConnected && lsKey(m) === key;
   try {
     const ls = await ensureLoadsheet(m);
-    if (!current() || !el.isConnected || (!active() && S.lsCache?.[lsKey(m)] !== ls)) return;
+    if (!active()) return;
     if (S.cargoPending?.missionId === m.id) {
       S.cargoChange = cargoChangeMessage(S.cargoPending, ls);
       S.cargoPending = null;
@@ -540,12 +540,13 @@ const CF_KEYW = 24;
 const cfLine = (k, v) => { const pad = " ".repeat(CF_KEYW); const parts = String(v ?? "-").split("\n"); return parts.map((x, i) => (i ? pad : (k + "").toUpperCase().padEnd(CF_KEYW)) + x).join("\n"); };
 const cf2 = v => Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const cf1 = v => Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const cf3 = v => Number.isFinite(v) ? v.toFixed(3) : "—";
 const CF_SHC = { GEN: "General cargo", HUM: "Human remains", PER: "Perishable", PIL: "Pharmaceuticals", COL: "Cool goods", PES: "Fish and seafood", PEF: "Flowers",
   ICE: "Dry ice", AVI: "Live animals", VAL: "Valuable cargo", AOG: "Aircraft on ground (parts)", HEA: "Heavy cargo (150 kg or more per piece)", BIG: "Outsize cargo",
   RLI: "Lithium-ion batteries", RCM: "Corrosive", RNG: "Non-flammable gas", RFL: "Flammable liquid", RMD: "Miscellaneous dangerous goods", CAO: "Cargo aircraft only",
   EAT: "Foodstuffs", CRT: "Controlled room temperature", LHO: "Living human organs", HEG: "Hatching eggs", RXG: "Explosives 1.4G", RRY: "Radioactive material", MAL: "Mail", XPS: "Express", ELI: "Lithium-ion batteries in equipment", ELM: "Lithium metal batteries in equipment",
   SPX: "Special handling", FRO: "Frozen goods", PEM: "Meat", HUM_: "" };
-const cfDims = a => a.dims.map(g => `${g.n} X ${g.l} X ${g.w} X ${g.h} CM`).join("\n");
+const cfDims = a => (a.dims || []).map(g => `${g.n} X ${g.l} X ${g.w} X ${g.h} CM`).join("\n");
 function cfAwb(ls, s) {
   const a = s.awb_doc, o = ls.origin, de = ls.destination, sh = s.shc || [], dg = (ls.dg || []).filter(g => g.awb === s.awb);
   return [
@@ -561,9 +562,9 @@ function cfAwb(ls, s) {
     cfLine("Airport of departure", `${o.icao}  ${(o.city || o.name || "").toUpperCase()}`), cfLine("Airport of destination", `${de.icao}  ${(de.city || de.name || "").toUpperCase()}`),
     cfLine("Requested flight", ls.mission_id ? `${ls.mission_id} (ON REQUEST)` : "UNASSIGNED"),
     cfLine("Pieces / gross weight", `${s.pieces} / ${cf1(a.kg)} KG  (${fmt(s.weight_lbs)} LB)`), cfLine("Chargeable weight", `${cf1(a.chg_kg)} KG  (RATE CLASS ${a.rate_class})`),
-    cfLine("Dimensions / volume", cfDims(a) + `\n${a.vol_m3.toFixed(3)} CBM  (VOLUMETRIC ${cf1(a.vol_kg)} KG AT 6,000 CM3/KG)`),
+    cfLine("Dimensions / volume", cfDims(a) + `\n${cf3(a.vol_m3)} CBM  (VOLUMETRIC ${cf1(a.vol_kg)} KG AT 6,000 CM3/KG)`),
     cfLine("Rate / total", `USD ${cf2(a.rate)} PER KG / USD ${cf2(a.freight)}`),
-    cfLine("Other charges", a.others.map(c => `${c.code}  ${c.what.padEnd(24)} USD ${cf2(c.amt).padStart(10)}`).join("\n")),
+    cfLine("Other charges", (a.others || []).map(c => `${c.code}  ${c.what.padEnd(24)} USD ${cf2(c.amt).padStart(10)}`).join("\n")),
     cfLine("AWB document total", `USD ${cf2(a.total)}`),
     "",
     cfLine("Nature and quantity", s.contents.toUpperCase()), cfLine("Customs description", a.hs_desc), cfLine("Harmonized code", a.hs || "NOT APPLICABLE (POSTAL)"),
@@ -581,14 +582,14 @@ function cfHandling(ls, s) {
     cfLine("Cargo material", s.contents.toUpperCase()), cfLine("Shipper", s.shipper.name.toUpperCase()), cfLine("Consignee", s.consignee.name.toUpperCase()),
     cfLine("Freight forwarder", (s.agent || "Direct").toUpperCase()), cfLine("Service", s.service),
     cfLine("Packaging", a.packaging), cfLine("Package dimensions", cfDims(a)),
-    cfLine("Total volume", `${a.vol_m3.toFixed(3)} CBM`), cfLine("Gross / chargeable", `${cf1(a.kg)} / ${cf1(a.chg_kg)} KG`),
+    cfLine("Total volume", `${cf3(a.vol_m3)} CBM`), cfLine("Gross / chargeable", `${cf1(a.kg)} / ${cf1(a.chg_kg)} KG`),
     cfLine("Commodity HS code", a.hs || "-"), cfLine("Temperature", a.temp),
     "",
     "SPECIAL HANDLING CODES",
     ...(sh.length ? sh : ["GEN"]).map(c => "  " + c.padEnd(6) + (CF_SHC[c] || "See handling information").toUpperCase()),
     "",
     "HANDLING INSTRUCTIONS",
-    ...((s.handling || []).length ? s.handling : [a.handling_info]).map(h => "  - " + h.toUpperCase()),
+    ...((s.handling || []).length ? s.handling : [a.handling_info || "See AWB notes"]).map(h => "  - " + h.toUpperCase()),
     "",
     "WHY THIS SHIPMENT IS FLYING",
     "  " + (s.story || "-").toUpperCase(),
@@ -601,10 +602,10 @@ function cfScreening(ls, s) {
     "=".repeat(78),
     cfLine("Air waybill", s.awb), cfLine("Route", `${ls.origin.icao} TO ${ls.destination.icao}`), cfLine("Accepted by", a.origin_handler || "-"),
     "",
-    ...a.checks.map(c => `[X] ${c.at}  ${c.what}\n                   ${c.note}`),
+    ...(a.checks || []).map(c => `[X] ${c.at}  ${c.what}\n                   ${c.note}`),
     "",
-    cfLine("Security method", `${a.screen.method}  ${a.screen.why}`), cfLine("Security status", `${a.screen.status}  (SECURE FOR CARGO AIRCRAFT ONLY)`),
-    cfLine("E-CSD reference", a.screen.ecsd), cfLine("Screened", a.screen.at),
+    cfLine("Security method", a.screen && `${a.screen.method}  ${a.screen.why}`), cfLine("Security status", `${a.screen?.status}  (SECURE FOR CARGO AIRCRAFT ONLY)`),
+    cfLine("E-CSD reference", a.screen?.ecsd), cfLine("Screened", a.screen?.at),
     ...(a.export ? [cfLine("Export reference", a.export)] : []),
     cfLine("Warehouse release", `${a.release_at}  ALL CHECKS SIGNED OFF`),
   ].join("\n");
@@ -615,7 +616,7 @@ function cfTracking(ls, s) {
     `SHIPMENT TRACKING  /  AWB ${s.awb}  /  ${ls.origin.icao} TO ${ls.destination.icao}`,
     "=".repeat(78),
     "CODE  TIME          STATION  STATUS",
-    ...a.track.map(t => `${t.code.padEnd(6)}${t.at.padEnd(14)}${t.where.padEnd(9)}${t.what}`),
+    ...(a.track || []).map(t => `${t.code.padEnd(6)}${t.at.padEnd(14)}${t.where.padEnd(9)}${t.what}`),
     "",
     "PLANNED AGAINST THE SCHEDULE. CODES FOLLOW IATA CARGO-IMP:",
     "BKD BOOKED  RCS RECEIVED FROM SHIPPER  MAN MANIFESTED  DEP DEPARTED  ARR ARRIVED",
@@ -652,21 +653,21 @@ function refreshSimbriefLoad(m) {
 function planVsLoad(m) {
   const el = $("#planVsLoad"), ls = (S.lsCache || {})[lsKey(m)], o = S.ofp;
   if (ls && !ls.ferry && $("#sbCargo")) $("#sbCargo").innerHTML = `<b>${fmt(ls.totals.weight_lbs)} lb</b> of cargo from your load sheet`;
-  if (m.scheduled_demand && ls && !ls.ok && $("#sbCargo")) $("#sbCargo").textContent += ". Review the load sheet limits to enable SimBrief";
-  if (m.scheduled_demand) refreshSimbriefLoad(m);
+  if ((m.scheduled_demand || m.unified_persistent_cargo) && ls && !ls.ok && $("#sbCargo")) $("#sbCargo").textContent += ". Review the load sheet limits to enable SimBrief";
+  if (m.scheduled_demand || m.unified_persistent_cargo) refreshSimbriefLoad(m);
   if (!el || !ls) return;
   if (!o) { el.innerHTML = fuelOrderHTML(ls.fuel_order); return; }
   // Payload is the only line that has to match: the rest of the load sheet column is PAC's early estimate (its own empty
   // weight and fuel rules), and the release uses SimBrief's numbers. Rayman, 1 Dec 2026: the table looked like a list
   // of mismatches, so pilots tuned their SimBrief reserves to chase it.
-  const pd = o.payload_lbs == null ? null : o.payload_lbs - ls.loadsheet.payload, off = pd != null && Math.abs(pd) > 500;
+  const pd = o.payload_lbs == null ? null : o.payload_lbs - ls.loadsheet.payload, off = pd != null && Math.abs(pd) > (m.unified_persistent_cargo ? 2 : 500);
   const est = [["Zero fuel weight", ls.loadsheet.zfw, o.zfw_lbs], ["Block fuel", ls.fuel.block, o.block_fuel_lbs], ["Take-off weight", ls.loadsheet.tow, o.tow_lbs]];
   const sign = (d) => d == null ? "–" : (d > 0 ? "+" : "") + fmt(d);
   el.innerHTML = fuelOrderHTML(ls.ofp_fuel_order || ls.fuel_order) + `<div class="ls-vs"><b>Load sheet vs. your OFP</b><table><thead><tr><th></th><th class="r">Load sheet</th><th class="r">OFP</th><th class="r">Diff</th><th></th></tr></thead><tbody>
     <tr class="${off ? "warn" : "ok"}"><td><b>Payload</b></td><td class="r">${fmt(ls.loadsheet.payload)}</td><td class="r">${fmt(o.payload_lbs)}</td><td class="r">${sign(pd)}</td>
       <td class="lsvs-tag">${pd == null ? "" : off ? "Check this" : "✓ Matches"}</td></tr>
     ${est.map(([k, a, b]) => `<tr class="lsvs-est"><td>${k}</td><td class="r">${fmt(a)}</td><td class="r">${fmt(b)}</td><td class="r">${sign(b == null ? null : b - a)}</td><td class="lsvs-tag">PAC estimate</td></tr>`).join("")}</tbody></table>
-    <small class="muted">${off ? "Your OFP's payload is different from the load sheet, so the release re-weighs the units to match SimBrief. If you didn't mean to change the load, generate the OFP again. " : "Payload matches, which is the line that counts. "}The other rows compare PAC's early estimate (its own empty weight and fuel rules) with your plan, so they'll rarely match exactly, and they don't need to: the release uses your OFP's fuel and weights. No need to change your SimBrief settings to chase them.</small></div>`;
+    <small class="muted">${off ? m.unified_persistent_cargo ? "Generate an OFP that matches the selected AWBs. " : "Your OFP's payload is different from the load sheet, so the release re-weighs the units to match SimBrief. If you didn't mean to change the load, generate the OFP again. " : "Payload matches, which is the line that counts. "}The other rows compare PAC's early estimate (its own empty weight and fuel rules) with your plan, so they'll rarely match exactly, and they don't need to: the release uses your OFP's fuel and weights. No need to change your SimBrief settings to chase them.</small></div>`;
 }
 async function loadDossierEcon(m) {
   const el = $("#econPanel"), chip = $("#payChip"), current = currentView("missions");
@@ -682,7 +683,7 @@ async function loadDossierEcon(m) {
     S.econCache ||= {};
     const e = S.econCache[key] || await api("/api/economics/estimate", { method: "POST", body: {
       mission_id: m.id, demand_plan: m.demand_plan, charter: m.charter, aircraft: ac, ofp, airframe: S.airframe, manifest_seed: seed,
-      cargo_transfer_ids: S.cargoTransferIds?.[m.id] || [], offload_units: S.offloadUnits?.[m.id] || [],
+      cargo_transfer_ids: planningCargoIds(m), offload_units: S.offloadUnits?.[m.id] || [],
     } });
     S.econCache[key] = e;
     S.volCap ||= {};
@@ -925,7 +926,7 @@ function startDossierWatch() {
     if (S.dWatch !== w) return;
     if (S.selected?.id !== w.sel || Date.now() > w.until || S.booking || $("#view-missions").hidden) { stopDossierWatch(); if (!$("#view-missions").hidden) renderDossier(); return; }
     try {
-      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], loadsheet_lbs: planPayload(S.selected, S.aircraft) } });
+      const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft) } });
       const gen = Number(r.ofp?.generated || 0);
       if (S.dWatch === w && r.ofp && (!gen || gen >= w.since) && r.ofp.request_id !== S.ofp?.request_id) {
         const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; stopDossierWatch(); renderDossier();
@@ -976,7 +977,7 @@ async function simbriefGenerate(m) {
 }
 async function importGenerated(id, tries) {   // the window can close a moment before SimBrief has saved the plan
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], loadsheet_lbs: planPayload(S.selected, S.aircraft), ofp_id: id } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), ofp_id: id } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP generated and imported. Switched to the ${S.fleet[sw].name} to match it.` : "OFP generated and imported.");
@@ -987,7 +988,7 @@ async function importGenerated(id, tries) {   // the window can close a moment b
 }
 async function importOfp(raw, ofpId) {
   try {
-    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], loadsheet_lbs: planPayload(S.selected, S.aircraft), raw, ofp_id: ofpId } });
+    const r = await api("/api/ofp/import", { method: "POST", body: { mission_id: S.selected.id, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.aircraft, airframe: S.airframe, sim: planSim(S.aircraft), cargo_transfer_ids: planningCargoIds(S.selected), loadsheet_lbs: planPayload(S.selected, S.aircraft), raw, ofp_id: ofpId } });
     const sw = ofpAircraft(r); S.ofp = r.ofp; S.ofpErrors = r.errors; S.ofpWarnings = r.warnings; S.planned = true;
     renderDossier();
     toast(r.errors.length ? "Your SimBrief plan doesn't match this flight: " + r.errors[0] : sw ? `OFP imported. Switched to the ${S.fleet[sw].name} to match your plan.` : "OFP imported.");
@@ -996,11 +997,16 @@ async function importOfp(raw, ofpId) {
 async function requestMission(ofp, zoneAck = false, capAck = false) {
   if (!capAck && ofp?.airframe_check?.status === "capped") return confirmCap(ofp.airframe_check, () => requestMission(ofp, zoneAck, true));
   try {
+    const mission = S.selected;
+    if (mission.unified_persistent_cargo && planningCargoIds(mission) === undefined) {
+      await ensureLoadsheet(mission);
+      if (S.selected !== mission) return;
+    }
     const seed = (S.lsCache || {})[lsKey(S.selected)]?.seed;   // the preliminary load sheet becomes the release's load
     try {
       const bringHomeInstance = S.selected.bring_home === true ? S.selected.bring_home_instance ?? null : undefined;
       const ferryInstance = S.selected.job_kind === "ferry" && !S.selected.heavy_check && !S.selected.bring_home ? S.selected.ferry_instance ?? null : undefined;
-      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: S.cargoTransferIds?.[S.selected.id] || [], offload_units: S.offloadUnits?.[S.selected.id] || [] } });
+      S.booking = await api("/api/booking", { method: "POST", body: { mission_id: S.selected.id, soc_revision: (S.selected.soc || S.selected.soc_basic)?.rev, programme_revision: S.selected.programme_revision, bring_home_instance: bringHomeInstance, ferry_instance: ferryInstance, demand_plan: S.selected.demand_plan, charter: S.selected.charter, aircraft: S.selected.charter ? S.selected.aircraft[0] : S.aircraft, ofp, airframe: S.airframe, manifest_seed: seed, zone_ack: zoneAck, cargo_transfer_ids: planningCargoIds(S.selected), offload_units: S.offloadUnits?.[S.selected.id] || [] } });
       clearPlanningDraft();
     } catch (e) {
       if (e.data?.needs_zone_ack) return confirmZone(e.data.zone, () => requestMission(ofp, true, true));

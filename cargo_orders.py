@@ -93,6 +93,7 @@ def _fits(fleet, route, weight):
 
 _net = {"airports": [], "routes": []}
 TRUCK_SHARE = 0.3
+CONNECT_SHARE = 0.3
 
 
 def learn(routes):
@@ -232,7 +233,7 @@ def rollover_candidates(con, now, *, intermediate_only=False):
                 ORDER BY m.event_time,m.id LIMIT 1) AS receipt
         FROM cargo_shipments s WHERE s.booking_key LIKE 'ORDER:%'
         AND (s.status='AT_STATION' OR (s.status='HELD_AT_STATION'
-         AND json_extract(s.data,'$.unified_persistent_cargo')=1)) AND s.reserved_booking_key IS NULL """ + clause)
+         AND CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.unified_persistent_cargo')=1 END)) AND s.reserved_booking_key IS NULL """ + clause)
     manifests = None
     bridge_table = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone())
     pireps = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pireps'").fetchone())
@@ -403,7 +404,7 @@ def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_li
             onward_options = [r for r, _, _ in stations.get(dest, [])
                               if r["destination"]["icao"] != origin and r.get("customer_ref") in (None, ref)
                               and model.lane(origin, r["destination"]["icao"]).weight > 0]
-            onward = rng.choice(onward_options) if onward_options and rng.random() < .30 else None
+            onward = rng.choice(onward_options) if onward_options and rng.random() < CONNECT_SHARE else None
             final = None if onward or ref else _truck_final(route, rng)
             if final and model.lane(origin, final).weight <= 0:
                 final = None
