@@ -62,6 +62,8 @@ import scheduled_aircraft
 import schedule_operations as dated
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_checkpoints
+import maintenance as mx
+import maintenance_planning
 import discord_post  # noqa: E402  (flights to a Discord channel)
 import mailer  # noqa: E402  (letters by email)
 import online  # noqa: E402  (VATSIM and IVAO feeds)
@@ -516,6 +518,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acars_checkpoints.migrate(con, legacy_checkpoint)
         import aog
         aog.init(con)
+        mx.migrate(con)
         # Each flight's row carries its whole recorded track, so finding flights by pilot or review status without an index
         # meant reading through every track. These indexes let the logbook, career, home page and boards jump straight there.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
@@ -4398,9 +4401,9 @@ def commit_booking(booking, frame, rules, offer=None):
             reg = frame["reg"]
             row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
             current = dict(row) if row else None
-            problem = (scheduled_aircraft.operating_problem(current, current_mission, globals(), rules, estimate, fleet=fleet)
+            problem = (scheduled_aircraft.operating_problem(current, current_mission, globals(), rules, estimate, fleet=fleet, con=con)
                        if current and current["type"] == equipment and ordinary
-                       else va.booking_airframe_problem(current, mission, equipment, reg, rules))
+                       else va.booking_airframe_problem(current, mission, equipment, reg, rules, con=con))
             if problem:
                 raise ValueError(problem)
             if ordinary:
@@ -4413,7 +4416,7 @@ def commit_booking(booking, frame, rules, offer=None):
                 raise ValueError(f"{reg} changed while planning. Refresh and review the aircraft.")
             if not ordinary and acmi_fleet.committed(con, current["asset_id"]):
                 raise ValueError(acmi_fleet.RESTRICTED)
-            if not va.claim_airframe(con, reg, equipment, frame["location"], current["status"]):
+            if not va.claim_airframe(con, reg, equipment, frame["location"], current["status"], mission=mission):
                 raise ValueError(f"{reg} has already been claimed. Choose another aircraft.")
         table = booking_board_table(mission)
         if table:
@@ -6050,6 +6053,14 @@ def acars_app_start():
                   "The captain signs the dispatch release before the flight starts."
             return jsonify({"error": f"{why} Open the Dispatch release on the PAC website (My bids or ACARS), review it and press Sign release. Then start again.",
                             "needs_signature": True}), 409
+        if mx.enabled(con) and not releases.started(booking) and booking.get("airframe") and not booking["mission"].get("contract"):
+            frame = con.execute("SELECT * FROM airframes WHERE reg=?", (booking["airframe"],)).fetchone()
+            if not frame or booking.get("asset_id") not in (None, frame["asset_id"]):
+                return jsonify(error="The booked aircraft is no longer in the fleet."), 409
+            problem = maintenance_planning.dispatch_problem(con, dict(frame), booking["mission"], globals(),
+                                                           settings(), held=True)
+            if problem:
+                return jsonify(error=problem), 409
         releases.mark_started(booking)
         booking["release_start"]["at"] = time.time()
         booking.saved_data = persist_booking(con, booking, pid)
@@ -7959,7 +7970,7 @@ def programme_database_identity():
 va.init({"programme_database_identity": programme_database_identity, "programme_fleet": programme_fleet,
          "db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "scheduled_connectivity": scheduled_connectivity, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
          "founder_name": founder_name,
-         "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "flight_zone": flight_zone, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
+         "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "fleet_division": fleet_division, "flight_zone": flight_zone, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
 app.register_blueprint(va.bp)
 import group  # noqa: E402  (Pagani Aviation Group hub feed and PRA division)
@@ -8120,6 +8131,8 @@ import pilot_dashboard
 pilot_dashboard.register(app, globals())
 import staff_features
 otto.register(app, globals())
+import maintenance_staff
+maintenance_staff.register(app, globals())
 staff_features.register(app, db, lambda: settings(strict=True),
                         lambda s: save_json(SETTINGS_PATH, s), DEFAULT_SETTINGS)
 import operations_health

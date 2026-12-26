@@ -239,6 +239,8 @@ def give_back(con, reg, by, now=None, fleet=None):
         val = sale_value(r["type"], fleet)
         company.post(con, "aircraft_sale", val, f"Sold {r['type']} {reg}", reg, by, now)
         note = f"sold for ${val:,.0f}"
+    import maintenance_planning
+    maintenance_planning.cancel_pending(con, r, by, now, "Aircraft disposed or returned to its lessor.")
     con.execute("DELETE FROM airframes WHERE reg=?", (reg,))
     return note
 

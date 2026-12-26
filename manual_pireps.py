@@ -71,7 +71,11 @@ def review(va, report_id, body):
             va.add_tx(r['pilot_id'], 'flight_pay', pay['flight_pay'], 'Manual flight approved: '+r['flight_number'], report_id, con)
             d['manual']['basic_pay'] = pay['flight_pay']
             if body.get('complete_flight'):
-                d['manual']['completed'] = complete(con, r)
+                completed = complete(con, r)
+                if completed.get("aircraft_restriction"):
+                    con.rollback()
+                    return jsonify(error=completed["aircraft_restriction"]), 409
+                d['manual']['completed'] = completed
         con.execute('UPDATE pireps SET review_status=?,review_note=?,reviewed_at=?,detail=? WHERE id=?',
                     ('Accepted' if action=='accept' else 'Rejected',note,time.time(),json.dumps(d),report_id))
         if action == 'reject' and d.get('soc'):
@@ -82,6 +86,9 @@ def review(va, report_id, body):
 def complete(con, r):
     """Staff ticked "deliver the cargo and move the aircraft": what the flight would have done had ACARS been running."""
     import cargo_network
+    import maintenance as mx
+    import maintenance_planning as planning
+    import va
     r = dict(r)
     pilot, dep, arr, now = r['pilot_id'], r['dep'], r['arr'], time.time()
     out = {'cargo': 0, 'booking_closed': False, 'aircraft_moved': False, 'pilot_moved': False}
@@ -98,6 +105,22 @@ def complete(con, r):
                and booking.get('flight_number') == r['flight_number'] and booking.get('aircraft') == r['aircraft']
                and booking.get('airframe') in (None, r['registration'])
                and (booking.get('requested_at') or 0) <= r['filed_at'])
+    if booking and not matches:
+        return out
+    frame = con.execute("""SELECT * FROM airframes WHERE reg=? AND type=? AND location=?
+        AND (asset_id=? OR (? IS NULL AND legacy_history=1))""",
+                        (r['registration'], r['aircraft'], dep, r['asset_id'], r['asset_id'])).fetchone()
+    if frame:
+        held = bool(matches and booking.get("airframe") == frame["reg"])
+        leg = dict(m, target_block_min=r["block_min"], origin={"icao": dep}, destination={"icao": arr})
+        expected = ("Available", "Booked") if held else ("Available",)
+        problem = "The reported aircraft is " + frame["status"].lower() + "." if frame["status"] not in expected else None
+        if not problem and (not held and va.airframe_has_booking(con, frame["reg"])):
+            problem = "An existing booking or Otto operation holds this aircraft."
+        if not problem:
+            problem = planning.dispatch_problem(con, dict(frame), leg, va.C, va.C["settings"](), now, held=held)
+        if problem:
+            return dict(out, aircraft_restriction=problem)
     if matches:
         if matching_at is None and r.get('booking_key') is None:
             # Legacy manual requests had no booking identity. Only complete a held commitment if
@@ -119,20 +142,15 @@ def complete(con, r):
             out['cargo'] = con.execute("SELECT COUNT(*) FROM cargo_movements WHERE pirep_id=? AND event_type='FLIGHT_ARRIVAL'", (r['id'],)).fetchone()[0]
         con.execute('DELETE FROM bookings WHERE pilot_id=? AND requested_at=?', (pilot, booking['requested_at']))
         out['booking_closed'] = True
-    elif booking:
-        return out
-    import va
-    if not va.airframe_has_booking(con, r['registration']):
-        moved = con.execute("""UPDATE airframes SET fuel_continuity=0, location=?, status=CASE WHEN status='Booked' THEN 'Available' ELSE status END,
-            last_flight=?, last_pilot=?, updated=? WHERE reg=? AND type=? AND (location=? OR status='Booked')
-            AND (asset_id=? OR (? IS NULL AND legacy_history=1))""",
-                            (arr, r['flight_number'], pilot, now, r['registration'], r['aircraft'], dep,
-                             r['asset_id'], r['asset_id'])).rowcount
-        if moved:
-            import aircraft_fuel
-            tail = con.execute("SELECT asset_id FROM airframes WHERE reg=?", (r['registration'],)).fetchone()
-            aircraft_fuel.invalidate(con, tail["asset_id"], now, "Manual flight without IN fuel")
-        out['aircraft_moved'] = bool(moved)
+    if frame and not va.airframe_has_booking(con, r['registration']):
+        # Only the supplied block duration is historical. Estimate airborne time
+        # using the same 25-minute taxi allowance as estimated Otto flights.
+        minutes = max(0, r['block_min'] - 25)
+        va.apply_airframe_movement(con, frame, arr, minutes, r['flight_number'], now,
+                                  pilot_id=pilot, pirep_id=r['id'], manual=True,
+                                  legacy_ferry=bool(m.get("heavy_check")))
+        out['aircraft_moved'] = True
+        out['estimated_airborne_min'] = minutes
     out['pilot_moved'] = bool(con.execute("UPDATE pilots SET location=? WHERE id=? AND (location=? OR location IS NULL OR location='')", (arr, pilot, dep)).rowcount)
     return out
 

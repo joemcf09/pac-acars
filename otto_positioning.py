@@ -11,7 +11,8 @@ import conflict_zones
 import economics
 import ferry_routes
 import fuel_pricing
-import heavy_check
+import maintenance as mx
+import maintenance_planning
 import system_flights
 import technical_stops
 import va
@@ -41,11 +42,9 @@ def frame_for(con, registration, context, now, *, held=False):
     ferry_offer = _reposition_mission(con, frame, now)
     if held and ferry_offer:
         raise ValueError("A ferry offer is holding this committed aircraft. Reconcile it before departure.")
-    if (va.blocking_airframe_writeup(con, frame["asset_id"], now)
-        or (frame["hours_since_check"] or 0) >= va.A_CHECK_HOURS
-        or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS
-        or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone()):
-        raise ValueError("The aircraft has a protected assignment or maintenance restriction.")
+    reasons = mx.restrictions(con, frame, now, legacy_limits=("A", "C"))
+    if reasons:
+        raise ValueError("The aircraft has a maintenance restriction. " + reasons[0])
     for field in ("range_nm", "min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs"):
         value = profile.get(field)
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
@@ -68,9 +67,9 @@ def mission(origin, destination, code, identity):
                 origin=origin, destination=destination, aircraft=[code], payload_lbs=0, cargo="Empty positioning")
 
 
-def check_maintenance(frame, destination, block, context):
-    problem = heavy_check.dispatch_problem(frame, {"destination": destination, "target_block_min": block},
-                                           context["FLEET"], context["airport_obj"], context["gc_distance_nm"])
+def check_maintenance(con, frame, destination, block, context, now):
+    problem = maintenance_planning.dispatch_problem(con, frame, {"destination": destination, "target_block_min": block},
+                                                   context, context["settings"](), now)
     if problem:
         raise ValueError(problem)
 
@@ -121,10 +120,10 @@ def plan_route(con, body, context, now, actor, departure):
 
     def project(state, target, leg):
         try:
-            check_maintenance(state, target, leg["estimate"]["block_min"], context)
+            check_maintenance(con, state, target, leg["estimate"]["block_min"], context, now)
         except ValueError:
             return None
-        return {**state, **va.movement_projection(state, target["icao"], leg["estimate"]["flight_min"], now)}
+        return va.projected_airframe(state, target["icao"], leg["estimate"]["flight_min"], now, expanded=mx.enabled(con))
 
     direct = candidate(origin, destination)
     if direct and project(frame, destination, direct) is not None and (

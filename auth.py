@@ -230,6 +230,8 @@ def may_staff_path(con, pilot, path, method):
     rule = request.url_rule.rule if request.url_rule else path
     website_session = session.get("pid") == pid
     return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
+            or (website_session and (rule == "/api/staff/mx" or rule.startswith("/api/staff/mx/"))
+                and scheduling_administrator(con, pilot))
             or (website_session and otto_operation(rule, method) and staff_roles.has_ceo(con, pid))
             or (website_session and (rule in ("/api/staff/scheduled-mode", "/api/staff/schedules")
                 or rule.startswith("/api/staff/schedules/")) and scheduling_administrator(con, pilot))
