@@ -12,7 +12,7 @@ const STAFF_GROUPS = {
 function hasGeneralStaff() { return !!(S.me?.staff || S.me?.staff_observer); }
 function hasOttoStaff() { return !!S.me?.staff_ceo || hasRoleGrant("operations.otto.view"); }
 function hasStaffManagement() {
-  return hasGeneralStaff() || hasOttoStaff() || financeSections().length > 0 ||
+  return hasGeneralStaff() || hasOttoStaff() || hasRoleGrant("cargo.demand.manage") || financeSections().length > 0 ||
     (S.staffAcmiAvailable === true && hasRoleGrant("company.acmi.view")) ||
     ["liveries", "creative", "commercial", "fleet", "operations", "academy", "hoppie_comms"].some(hasCap);
 }
@@ -73,7 +73,8 @@ function staffWorkspaceEntries() {
       () => hasGeneralStaff() || hasOttoStaff()),
     general("autoferry", "operations", "Automated Operations", staffAutomatedOperations),
     link("operations", "operations", "Ops Desk", "operations", "operations", true),
-    general("cargostock", "cargo", "Cargo Stock", staffCargoStock),
+    general("cargostock", "cargo", "Cargo Demand Management", staffCargoStock, false,
+      () => hasGeneralStaff() || S.me?.staff_ceo || hasRoleGrant("cargo.demand.manage")),
     general("campaigns", "cargo", "Cargo Campaigns", staffCargoCampaigns, false, hasGrant("cargo.campaigns.manage")),
     general("acmi", "cargo", "ACMI Contracts", staffAcmi, false, () => S.staffAcmiAvailable === true),
     link("commercial", "cargo", "Commercial Desk", "commercial", "commercial", true),

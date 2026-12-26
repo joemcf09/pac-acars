@@ -23,7 +23,7 @@ def tier(score):
     return next(name for floor, name in TIERS if score >= floor)
 
 
-def compute(con, now=None, *, include_otto=False):
+def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S // 86400):
     """{(origin, destination): {...}} for lanes with at least one recent accepted cargo flight."""
     now = now or time.time()
     rows = con.execute("""SELECT m.pirep_id AS flight, m.from_station, m.to_station, m.status, m.details, m.event_time
@@ -82,7 +82,7 @@ def compute(con, now=None, *, include_otto=False):
         service = """SELECT dep,arr,filed_at AS arrived FROM pireps
             WHERE demo=0 AND review_status='Accepted' AND category='Scheduled'
               AND status IN ('Delivered','Delivered late') AND filed_at BETWEEN ? AND ?"""
-        start = now - SERVICE_WINDOW_S
+        start = now - service_days * 86400
         params = [start, now]
         if has_otto:
             service += """ UNION ALL SELECT dep,arr,completed_at FROM otto_flights

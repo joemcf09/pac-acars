@@ -225,7 +225,7 @@ function staffObserverCanEdit(tab) {
 function staffObserverControls() {
   if (!S.me?.staff_observer || S.me?.staff) return;
   const root = $("#staffBody");
-  if (!root || ["schedules", "acmi", "finance", "otto"].includes(S.staffTab)
+  if (!root || ["schedules", "acmi", "finance", "otto", "cargostock"].includes(S.staffTab)
       || (S.staffTab === "features" && S.me.staff_ceo)) return;
   // Naming rights are sold through the Shop, even when a Fleet Manager may
   // edit the rest of an airframe record.
@@ -237,7 +237,7 @@ function staffObserverControls() {
   if (staffObserverCanEdit(S.staffTab)) return;
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-artwork-inspect], [data-artwork-close], [data-programme-inspect], [data-programme-close], [data-campaign-read]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
-    const keep = el.matches(inspect) || el.closest("#cargoDemandCompare, #hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
+    const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters") ||
       el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort]");
     if (!keep && !el.disabled) {
       el.disabled = true;
@@ -444,131 +444,6 @@ async function staffEngagement() {
   };
 }
 /* Staff › Activity: every pilot's next-flight-due date, who is on leave and who is overdue */
-async function staffCargoStock() {
-  const body = $("#staffBody");
-  body.innerHTML = `<p class="muted">Loading cargo stock…</p>`;
-  let d;
-  try { d = await api("/api/staff/cargo-stock"); } catch (e) { body.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
-  const P = d.policy;
-  const when = d.last_stocked ? new Date(d.last_stocked * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "not yet";
-  body.innerHTML = `<div class="notice" style="margin:0 0 12px">
-    <b>${d.unified_persistent_cargo ? "Unified Persistent Cargo active" : "Customer orders " + (P.enabled ? "on" : "off")}</b>
-    <p>${d.unified_persistent_cargo ? "PAC generates warehouse AWBs automatically across the active commercial network." : P.enabled ? "PAC tops up eligible stations at most every 30 minutes." : "Scheduled stocking is paused. Existing freight remains bookable."}</p></div>
-    <div class="notice" style="margin-bottom:12px">
-      <b>Onward rollover ${d.intermediate_rollover_enabled ? "on" : "off"}</b>
-      ${S.me?.staff ? '<p><a href="#staff/features">Manage cargo features</a></p>' : ""}
-      <p class="muted">${fmt(d.intermediate_rollover?.historical_intermediate?.shipments || 0)} overdue intermediate AWBs protected by the historical boundary · ${fmt(d.intermediate_rollover?.unconfirmed_intermediate?.shipments || 0)} awaiting accepted flight evidence · ${fmt(d.intermediate_rollover?.intermediate?.shipments || 0)} eligible under the onward rule.</p>
-    </div>
-    <form id="stockForm" class="row" style="gap:14px;align-items:flex-end;margin-bottom:10px">
-      <label>${d.unified_persistent_cargo ? "Hub demand setting (standard 6)" : "Shipments waiting at each hub"}<br><input name="hub" type="number" min="0" max="40" value="${P.hub_target}" style="width:90px"></label>
-      <label>${d.unified_persistent_cargo ? "Other station demand setting (standard 2)" : "At each other station"}<br><input name="station" type="number" min="0" max="20" value="${P.station_target}" style="width:90px"></label>
-      <label ${d.unified_persistent_cargo ? "hidden" : ""}>How many other stations<br><input name="stations" type="number" min="0" max="60" value="${P.stations}" style="width:90px"></label>
-      <button class="btn small" type="submit">Save</button>
-      <button class="btn ghost small" type="button" id="stockNow" ${d.unified_persistent_cargo ? "hidden" : ""}>Restock now</button></form>
-    <p class="muted" style="max-width:90ch;font-size:14px">${d.unified_persistent_cargo ?
-      "Stocking accounts for market demand, service and warehouse occupancy, including reservations." : `Hubs: ${d.hubs.map(esc).join(", ")}. The other stations are the ones with the most scheduled departures. A target is a minimum: freight pilots leave behind adds to it. About ${Math.round(d.truck_share * 100)}% of new orders go to a town near a PAC destination with the last leg by truck.`} Freight on a booking left unflown for ${d.idle_release_h / 24} days goes back on the shelf. Last restocked: ${esc(when)}.</p>
-    <div class="aar-wrap"><table class="aar-table"><thead><tr><th>Station</th><th class="r">${d.unified_persistent_cargo ? "Demand setting" : "Target"}</th><th class="r">Waiting now</th><th class="r">Of which customer orders</th><th class="r">Weight</th><th>Shed</th></tr></thead><tbody>
-    ${d.stations.map(x => `<tr><td><b class="mono">${esc(x.icao)}</b> ${esc(x.city || "")} ${x.hub ? '<span class="tag dark">Hub</span>' : ""}</td><td class="r">${x.target}</td><td class="r ${!d.unified_persistent_cargo && x.waiting < x.target ? "aar-bad" : ""}">${x.waiting}</td><td class="r">${x.orders}</td><td class="r mono">${fmt(x.weight_lbs)} lb</td><td>${x.shed_pct}% <small class="muted">${esc(x.shed_level)} · room for ${fmt(x.shed_capacity)} lb</small></td></tr>`).join("")}
-    </tbody></table></div>`;
-  $("#stockForm").onsubmit = async e => {
-    e.preventDefault(); const f = e.target;
-    try { await api("/api/settings", { method: "POST", body: { cargo_orders_hub_target: +f.hub.value, cargo_orders_station_target: +f.station.value, cargo_orders_stations: +f.stations.value } }); toast("Saved. Stations top up on the next restock."); staffCargoStock(); }
-    catch (err) { toast(err.message); }
-  };
-  $("#stockNow").onclick = async () => {
-    try { const r = await api("/api/staff/cargo-stock/restock", { method: "POST" }); toast(`Restocked: ${r.created} new order${r.created === 1 ? "" : "s"}${r.withdrawn ? `, ${r.withdrawn} expired` : ""}.`); staffCargoStock(); }
-    catch (err) { toast(err.message); }
-  };
-  body.insertAdjacentHTML("beforeend", `
-    <details id="cargoDemand" class="card" style="padding:14px;margin-top:14px">
-      <summary>Demand Explorer</summary>
-      <div id="cargoDemandBody"></div>
-    </details>`);
-  const demand = $("#cargoDemand");
-  demand.ontoggle = () => {
-    if (demand.open && !demand.dataset.loaded) staffCargoDemand(demand);
-  };
-}
-async function staffCargoDemand(details) {
-  const host = details.querySelector("#cargoDemandBody");
-  const url = "/api/staff/cargo-demand";
-  details.dataset.loaded = "true";
-  host.textContent = "Loading regional participation…";
-  try {
-    const profile = await api(url);
-    if (!host.isConnected) return;
-    const regions = Object.entries(profile.regions);
-    const fields = regions.map(([key, name]) => profile.can_edit
-      ? `<label>${esc(name)}<br><input required name="${key}" type="number" min="0" max="100" step="any" value="${profile.participation[key]}" style="width:80px"></label>`
-      : `<span>${esc(name)} <b>${profile.participation[key]}%</b></span>`).join("");
-    host.innerHTML = `<p class="muted">Participation is relative and does not need to total 100%. A zero excludes modeled demand involving that region. These settings affect forecasts only.</p>
-      <form id="cargoDemandProfile" class="row" style="gap:12px;align-items:flex-end">
-        ${fields}
-        ${profile.can_edit ? '<button type="submit" class="btn small">Save participation</button> <button type="button" class="btn ghost small" id="cargoDemandReset">Reset to neutral</button>' : ""}
-      </form>
-      <p id="cargoDemandSaved" class="muted" role="status">${profile.invalid_profile ? "Saved participation is invalid. The explorer is using neutral defaults." : ""}</p>
-      <form id="cargoDemandCompare" class="row" style="gap:12px;align-items:flex-end">
-        <label>Origin ICAO<br><input name="origin" required maxlength="4" pattern="[A-Za-z0-9]{4}" size="6" value="VHHH"></label>
-        <label>Destination ICAO<br><input name="destination" required maxlength="4" pattern="[A-Za-z0-9]{4}" size="6" value="KCVG"></label>
-        <label>Scenario date (UTC)<br><input name="date" type="date" required value="${new Date().toISOString().slice(0, 10)}"></label>
-        <button type="submit" class="btn small">Compare directions</button>
-      </form>
-      <div id="cargoDemandResult" aria-live="polite"></div>`;
-    const result = host.querySelector("#cargoDemandResult");
-    const form = host.querySelector("#cargoDemandProfile");
-    const compare = host.querySelector("#cargoDemandCompare");
-    const compareButton = compare.querySelector("button");
-    if (profile.can_edit) {
-      const buttons = [...form.querySelectorAll("button"), compareButton];
-      const save = async body => {
-        buttons.forEach(button => { button.disabled = true; });
-        const status = host.querySelector("#cargoDemandSaved");
-        try {
-          const saved = await api(url, {method: "POST", body});
-          for (const [key, value] of Object.entries(saved.participation)) form.elements[key].value = value;
-          status.textContent = body.reset ? "Reset to neutral participation." : "Participation saved.";
-          result.textContent = "";
-        } catch (error) { status.textContent = error.message; }
-        finally { buttons.forEach(button => { button.disabled = false; }); }
-      };
-      form.onsubmit = event => {
-        event.preventDefault();
-        save({participation: Object.fromEntries(regions.map(([key]) => [key, form.elements[key].valueAsNumber]))});
-      };
-      host.querySelector("#cargoDemandReset").onclick = () => save({reset: true});
-    }
-    compare.onsubmit = async event => {
-      event.preventDefault();
-      const query = new URLSearchParams(new FormData(compare));
-      result.textContent = "Calculating relative demand…";
-      const buttons = [...form.querySelectorAll("button"), compareButton];
-      buttons.forEach(button => { button.disabled = true; });
-      try {
-        const data = await api(`${url}?${query}`);
-        const airport = value => `${esc(value.icao)} ${value.weight.toFixed(2)}${value.fallback ? " (fallback)" : ""}`;
-        const sourceIds = new Set(data.lanes.flatMap(lane =>
-          [...lane.origin.sources, ...lane.destination.sources, lane.trade_source].filter(Boolean)));
-        result.innerHTML = `<p class="muted">Relative market weights · ${esc(data.date)} UTC · Reference ${esc(data.reference_version)}</p>
-          <div class="aar-wrap"><table class="aar-table">
-            <thead><tr><th>Market and airport weights</th><th>Trade</th><th>Participation</th><th>Season</th><th>Relative weight</th><th>Cargo context</th></tr></thead>
-            <tbody>${data.lanes.map(lane => `<tr>
-              <td>${airport(lane.origin)} → ${airport(lane.destination)}</td>
-              <td>×${lane.trade_factor.toFixed(2)}${lane.trade_fallback ? ` (${esc(lane.trade_fallback.replaceAll("_", " "))})` : ""}</td>
-              <td>×${lane.participation.toFixed(3)}</td>
-              <td>×${lane.seasonal_factor.toFixed(2)}</td>
-              <td><b>${lane.weight.toPrecision(3)}</b></td>
-              <td>${esc(lane.cargo || "No listed route")}${lane.seasonal_cargo.length ? ` · ${lane.seasonal_cargo.map(esc).join(", ")}` : ""}</td>
-            </tr>`).join("")}</tbody>
-          </table></div>
-          ${sourceIds.size ? `<p class="muted">${[...sourceIds].map(key => `<a href="${esc(data.sources[key].url)}" target="_blank" rel="noopener">${esc(key)} · ${esc(data.sources[key].period)}</a>`).join(" · ")}</p>` : ""}`;
-      } catch (error) { result.textContent = error.message; }
-      finally { buttons.forEach(button => { button.disabled = false; }); }
-    };
-  } catch (e) {
-    host.textContent = e.message;
-    delete details.dataset.loaded;
-  }
-}
 async function staffActivity() {
   const body = $("#staffBody");
   body.innerHTML = `<p class="muted">Loading activity…</p>`;

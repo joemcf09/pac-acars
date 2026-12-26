@@ -135,14 +135,15 @@ def register(app, db, settings, save, defaults):
                 administrator = bool(pilot["staff"])
                 if not auth.scheduling_administrator(con, pilot):
                     return jsonify(error="Feature Management requires CEO or Site Administrator authority."), 403
-                visible = FEATURES if administrator else (BY_ID[cargo_orders.SETTING],)
+                cargo_features = (cargo_orders.SETTING, "cargo_intermediate_rollover_enabled")
+                visible = FEATURES if administrator else tuple(BY_ID[key] for key in cargo_features)
                 config = settings()
                 versions = revisions(con)
                 if not changing:
                     history = con.execute("""SELECT actor_pilot_id, role_id, action, before_state, after_state, timestamp
-                        FROM staff_role_audit WHERE action IN (?,?) AND (? OR role_id=?)
+                        FROM staff_role_audit WHERE action IN (?,?) AND (? OR role_id IN (?,?))
                         ORDER BY audit_id DESC LIMIT 25""",
-                                          (AUDIT_ACTION, acmi_settings.AUDIT_ACTION, administrator, cargo_orders.SETTING))
+                                          (AUDIT_ACTION, acmi_settings.AUDIT_ACTION, administrator, *cargo_features))
                     return jsonify(features=[feature_state(f, config, versions) for f in visible],
                                    history=[{"actor": row["actor_pilot_id"], "id": row["role_id"],
                                              "before": history_state(row, "before_state"),

@@ -204,6 +204,18 @@ POST hoppie/preview
 POST hoppie/send
 POST hoppie/review
 """),
+    capability("cargo.demand.manage", "Cargo demand management", "Cargo", "Manage",
+               "Manage native commercial demand, presets and airport overrides. Feature activation retains separate authority.", "cargo_demand", """
+GET cargo-demand
+GET cargo-demand/management
+GET cargo-demand/airport/<code>
+POST cargo-demand/management
+POST cargo-demand
+GET cargo-demand/preview
+POST cargo-demand/preview
+GET cargo-demand/performance
+GET cargo-stock
+"""),
     capability("cargo.campaigns.manage", "Cargo campaigns", "Cargo", "Manage",
                "View campaign analytics and manage campaigns.", "operations", """
 GET cargo-campaigns

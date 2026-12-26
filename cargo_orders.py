@@ -22,6 +22,7 @@ import uuid
 
 import cargo_demand
 import cargo_markets
+import cargo_management
 import cargo_network
 import cargo_supply
 import companies
@@ -63,14 +64,17 @@ SERVICE_HOURS = {"EXPRESS": 36, "PRIORITY": 48, "TEMP CONTROLLED": 48, "TEMP CON
                  "DANGEROUS GOODS": 96, "VALUABLES": 48, "AOG": 24, "HUMANITARIAN": 72}
 
 
-def policy(st):
+def policy(st, config=None):
     def num(k, d, lo, hi):
         try:
             return max(lo, min(hi, int(float(st.get(k, d)))))
         except (TypeError, ValueError):
             return d
-    return {"enabled": st.get("cargo_orders_enabled", True) is not False, "hub_target": num("cargo_orders_hub_target", 6, 0, 40),
-            "station_target": num("cargo_orders_station_target", 2, 0, 20), "stations": num("cargo_orders_stations", 12, 0, 60)}
+    result = {"enabled": st.get("cargo_orders_enabled", True) is not False,
+              "hub_target": num("cargo_orders_hub_target", 6, 0, 40),
+              "station_target": num("cargo_orders_station_target", 2, 0, 20),
+              "stations": num("cargo_orders_stations", 12, 0, 60)}
+    return result | config.get("legacy", {}) if config else result
 
 
 def stations(routes, n):
@@ -385,15 +389,17 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
     return made, season is not None
 
 
-def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_limit, published):
+def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published):
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
     import schedule_planning
 
-    model = cargo_markets.DemandModel(cargo_markets.configured(st)[0], datetime.fromtimestamp(now, timezone.utc).date())
+    fields = config["fields"]
+    model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
+                                     season_factor=1 + fields["season_pct"] / 100)
     result = {"created": 0, "embargoed": [], "season": 0}
-    if model.excluded:
+    if model.excluded or not fields["global_pct"]:
         return result
-    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now))
+    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields))
     stations = sorted(network.edges)
     if not stations:
         return result
@@ -405,23 +411,13 @@ def unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_li
     customers = {}
     for origin in (stations[offset:] + stations[:offset])[:visits]:
         count, lbs = occupied.get(origin, (0, 0))
-        cap = warehouses.capacity(origin) * .85
-        pressure = cargo_supply.pressure(origin, lbs)
+        cap = warehouses.capacity(origin) * cargo_management.admission(origin, config)
+        pressure = cargo_supply.pressure(origin, lbs, config)
         if not pressure:
             result["embargoed"].append(origin)
             continue
-        # In unified mode the old count settings scale demand around their
-        # defaults. Tender size and warehouse headroom govern actual inventory.
-        scale = pol["hub_target"] / 6 if origin in HUBS else pol["station_target"] / 2
-        directs, connections = [], []
-        for market in network.markets(origin):
-            queued = waiting.get((origin, market.path[0]), 0)
-            demand, rate = cargo_supply.tender_rate(model, market, reps, occupied, now, scale, fleet, published, queued)
-            if rate > 0:
-                target = cargo_supply.typical_weight(market, fleet)
-                (connections if market.onward else directs).append((market, demand, target, rate))
-        connections.sort(key=lambda item: (-item[3], item[0].final))
-        choices = directs + connections[:cargo_supply.MAX_CONNECTING_MARKETS]
+        choices = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
+                                              fleet, published, waiting, config, HUBS)
         frequencies = cargo_supply.shared_frequencies(choices)
         expected = min(TENDERS_PER_ORIGIN, math.fsum(frequencies) * visit_days * pressure)
         attempts = int(expected) + (rng.random() < expected % 1)
@@ -481,10 +477,10 @@ def due(con, now, *, unified=False, force=False):
     return (force and not guarded) or not last or now - last >= TICK_S
 
 
-def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None):
+def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
     now = now or time.time()
-    pol = policy(st)
+    pol = policy(st, config)
     out = {"created": 0, "withdrawn": 0}
     unified = enabled(st)
     if not unified and not pol["enabled"]:
@@ -503,14 +499,17 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
     routes = list(routes)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")
+    if unified and config is None:
+        config, _ = cargo_management.inherited(st, pol)
     try:
-        reps = lane_rep.compute(con, now, include_otto=unified)
+        reps = lane_rep.compute(con, now, include_otto=unified,
+                                service_days=config["fields"]["history_days"] if unified else 14)
         accounts.refresh(con, now)
     except Exception as e:            # reputation shapes demand; it must never stop stocking
         print("lane reputation:", e)
         reps = {}
     if unified:
-        out.update(unified_stock(con, routes, fleet, pilot, st, pol, reps, rng, now, payload_limit, published or {}))
+        out.update(unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published or {}))
         return out
     out["embargoed"] = []
     for station in stations(routes, pol["stations"]):
@@ -590,12 +589,12 @@ def announce(con, season, day, now):
 ROUTE_TOPUP_S = 2 * 3600
 
 
-def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None):
+def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, config=None):
     """When a pilot plans a scheduled flight, make sure there's customer freight waiting for that exact leg: at least
     two shipments, or a fifth of the chosen aircraft's payload, whichever comes first. At most once every two hours per
     route, so reopening the load sheet doesn't keep adding freight. Returns how many orders were added."""
     now = now or time.time()
-    if enabled(st) or not policy(st)["enabled"] or route.get("category") != "Scheduled" or route.get("charter"):
+    if enabled(st) or not policy(st, config)["enabled"] or route.get("category") != "Scheduled" or route.get("charter"):
         return 0
     if not con.in_transaction:
         con.execute("BEGIN IMMEDIATE")

@@ -1,0 +1,303 @@
+"""Staff cargo configuration, read-only preview and bounded retained performance."""
+from contextlib import closing
+from dataclasses import asdict
+from math import fsum, prod
+import sqlite3
+import time
+
+from flask import jsonify, request, session
+
+import auth
+import cargo_demand
+import cargo_management as management
+import cargo_markets
+import cargo_orders
+import cargo_supply
+import company
+import finance_reporting
+import lanes
+import schedule_operations
+import schedule_planning
+import warehouses
+
+BASE = "/api/staff/cargo-demand"
+CAPABILITY = "cargo.demand.manage"
+PRIVATE = {"Cache-Control": "private, no-store"}
+
+
+def can_manage(con, pilot):
+    return auth.scheduling_administrator(con, pilot) or CAPABILITY in company.grants_of(con, pilot["id"])
+
+
+def metadata(airport):
+    code = airport["icao"]
+    return dict(icao=code, iata=airport.get("iata"), name=airport["name"], region=cargo_demand.market_region(code),
+                hub=code in cargo_orders.HUBS)
+
+
+def stock_clock(con, now, unified):
+    last, prior_unified = cargo_orders._stock_clock(con)
+    since = last
+    if (unified or prior_unified or cargo_orders._recent_mode_change(con, now, last)) and cargo_orders._table(con, "cargo_orders_route"):
+        since = max(last, con.execute("SELECT COALESCE(MAX(last),0) FROM cargo_orders_route").fetchone()[0])
+    return dict(last_stocked=last or None, next_eligible=since + cargo_orders.TICK_S if since else None)
+
+
+def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit):
+    fields = config["fields"]
+    model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
+    history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
+    published = (cargo_supply.published_frequencies(con, now, fields["history_days"])
+                 if schedule_operations.mode(con)["mode"] != "legacy" else {})
+    graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
+    factors = management.market_adjustments(config, origin, destination, cargo_orders.HUBS)
+    scale = prod(factors.values())
+    shed = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
+    choices = cargo_supply.tender_choices(graph, model, origin, history, occupied, now,
+                                          context["FLEET"], published, waiting, config, cargo_orders.HUBS)
+    included = {(market.final, market.customer_ref) for market, _, _, _ in choices}
+    per_day = fsum(cargo_supply.shared_frequencies(choices)) * shed
+    visit_days = len(graph.edges) / max(1, min(cargo_orders.STATIONS_PER_TICK, len(graph.edges))) * cargo_orders.TICK_S / 86400
+    expected_per_visit = per_day * visit_days
+    limit = min(1, cargo_orders.TENDERS_PER_ORIGIN / expected_per_visit) if expected_per_visit else 1
+    rows = []
+    for market in graph.markets(origin):
+        if market.final != destination:
+            continue
+        queued = waiting.get((origin, market.path[0]), 0)
+        demand, rate, inputs = cargo_supply.tender_rate(model, market, history, occupied, now, scale,
+            context["FLEET"], published, queued, config, explain=True)
+        compatible = all(fit(route) for route in (market.first, market.onward) if route)
+        customer = schedule_planning.customer(con, market.customer_ref) if market.customer_ref else None
+        if market.customer_ref and not customer:
+            compatible = False
+        selected = (market.final, market.customer_ref) in included
+        rows.append((rate if selected else 0, compatible, dict(inputs, path=[origin, *market.path], demand=asdict(demand),
+                     in_worker_portfolio=selected,
+                     customer=customer["name"] if customer else None, commodity=market.profile.get("cargo"),
+                     catalogue_priority=market.profile.get("priority"), rate_lbs_day=rate)))
+    total = sum(rate for rate, _, _ in rows)
+    budget = max((rate for rate, _, _ in rows), default=0)
+    share = budget / total if total else 0
+    for rate, compatible, row in rows:
+        row.update(weight_ceiling_available=compatible, shared_lbs_day=rate * share * shed * limit if compatible else 0)
+    after = sum(row["shared_lbs_day"] for _, _, row in rows)
+    return dict(origin=origin, destination=destination, model=model.context(), factors=factors,
+                combined_adjustment=scale, origin_shed_factor=shed, worker_limit_factor=limit, origin_admission_pct=100*management.admission(origin, config),
+                origin_occupied_lbs=occupied.get(origin, (0, 0))[1], before_lbs_day=max(
+                    (r["baseline_lbs_day"] + r["profiled_lbs_day"] for _, _, r in rows), default=0),
+                tender_lbs_day=after, tender_lbs_week=7*after, routes=[r for _, _, r in rows],
+                dc02=asdict(model.lane(origin, destination)))
+
+
+def inventory(con, config):
+    physical = warehouses.admission_inventory(con)
+    rows = con.execute("""SELECT current_station,
+        SUM(CASE WHEN reserved_booking_key IS NULL AND current_station=origin THEN gross_weight_lbs ELSE 0 END) local,
+        SUM(CASE WHEN reserved_booking_key IS NULL AND current_station!=origin THEN gross_weight_lbs ELSE 0 END) transfer
+        FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION') GROUP BY current_station""").fetchall()
+    waiting = {row["current_station"]: row for row in rows}
+    inbound = {(row["arr"], row["status"]): row["lbs"] for row in con.execute("""SELECT f.arr,f.status,
+        COALESCE(SUM(s.gross_weight_lbs),0) lbs
+        FROM otto_flights f JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
+        WHERE f.status IN ('Enroute','Settling') GROUP BY f.arr,f.status""")}
+    result = []
+    for code in physical.keys() | {code for code, _ in inbound}:
+        _, pounds = physical.get(code, (0, 0))
+        local = waiting[code]["local"] if code in waiting else 0
+        transfer = waiting[code]["transfer"] if code in waiting else 0
+        settling = inbound.get((code, "Settling"), 0)
+        capacity = warehouses.capacity(code)
+        result.append(dict(icao=code, physical_lbs=round(pounds), capacity_lbs=capacity,
+                           occupancy_pct=round(100*pounds/capacity, 1), admission_pct=100*management.admission(code, config),
+                           local_lbs=round(local), transfer_lbs=round(transfer), settling_lbs=round(settling),
+                           airborne_inbound_lbs=round(inbound.get((code, "Enroute"), 0)),
+                           reserved_lbs=round(max(0, pounds-local-transfer-settling))))
+    return sorted(result, key=lambda row: (-row["physical_lbs"], row["icao"]))
+
+
+def retained(con, airports, config, now, days):
+    args = dict(start=now-days*86400, end=now)
+    endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
+        FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
+        GROUP BY origin,destination""", args).fetchall()
+    cities, regions = {}, {}
+    for row in endpoint:
+        for role in ("origin", "destination"):
+            code = row[role]
+            area = cargo_demand.market_region(code) or "Unknown"
+            for values, key in ((cities, code), (regions, area)):
+                group = values.setdefault(key, dict(origin_lbs=0, destination_lbs=0, transfer_lbs=0))
+                group[role+"_lbs"] += round(row["lbs"])
+    movement = con.execute("""SELECT m.event_type,m.to_station,m.status,SUM(s.gross_weight_lbs) lbs,
+        COUNT(*) awbs,COALESCE(SUM(CASE WHEN m.event_type='ORDER_WITHDRAWN' AND json_valid(m.details)
+        THEN json_extract(m.details,'$.lost_revenue') END),0) forfeited
+        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+        WHERE m.event_time>=:start AND m.event_time<:end AND s.booking_key LIKE 'ORDER:%'
+        AND m.event_type IN ('FLIGHT_ARRIVAL','ORDER_WITHDRAWN')
+        GROUP BY m.event_type,m.to_station,m.status""", args).fetchall()
+    deliveries = [r for r in movement if r["event_type"] == "FLIGHT_ARRIVAL" and (r["status"] or "").startswith("DELIVERED")]
+    expiries = [r for r in movement if r["event_type"] == "ORDER_WITHDRAWN"]
+    for row in movement:
+        if row["event_type"] == "FLIGHT_ARRIVAL" and row["status"] == "AT_STATION" and row["to_station"]:
+            code = row["to_station"]
+            for values, key in ((cities, code), (regions, cargo_demand.market_region(code) or "Unknown")):
+                values.setdefault(key, dict(origin_lbs=0, destination_lbs=0, transfer_lbs=0))["transfer_lbs"] += round(row["lbs"])
+    ops = con.execute(f"""WITH ops AS ({finance_reporting.ops_cte()})
+        SELECT source,{finance_reporting.SCALARS},SUM(payload_lbs) AS flown
+        FROM ops WHERE category='Scheduled' GROUP BY source""", args).fetchall()
+    capacity = con.execute("""WITH retained AS (
+        SELECT p.payload_lbs, CASE WHEN json_valid(p.detail) THEN json_extract(p.detail,'$.payload_room_lbs') END room
+        FROM pireps p WHERE p.demo=0 AND p.review_status='Accepted' AND p.category='Scheduled'
+        AND p.filed_at>=:start AND p.filed_at<:end UNION ALL
+        SELECT o.payload_lbs, CASE WHEN json_valid(o.detail) THEN json_extract(o.detail,'$.room_lbs') END
+        FROM otto_flights o WHERE o.status='Completed' AND o.loading_mode='commercial'
+        AND o.completed_at>=:start AND o.completed_at<:end)
+        SELECT COUNT(*) flights, SUM(CASE WHEN room>0 AND payload_lbs>=0 THEN 1 ELSE 0 END) covered,
+        SUM(CASE WHEN room>0 AND payload_lbs>=0 THEN payload_lbs END) weight,
+        SUM(CASE WHEN room>0 AND payload_lbs>=0 THEN room END) room FROM retained""", args).fetchone()
+    recognized = con.execute("""WITH accepted AS (
+        SELECT 'PIREP:' || p.id AS operation FROM pireps p WHERE p.demo=0 AND p.review_status='Accepted'
+        AND p.category='Scheduled' AND p.filed_at>=:start AND p.filed_at<:end
+        UNION ALL SELECT 'OTTO:' || o.id FROM otto_flights o WHERE o.status='Completed'
+        AND o.loading_mode='commercial' AND o.completed_at>=:start AND o.completed_at<:end)
+        SELECT SUM(e.amount_cents) FROM accepted a JOIN cargo_commercial_effects e ON e.operation=a.operation
+        WHERE e.voided_at IS NULL""", args).fetchone()[0]
+    payroll = con.execute("""SELECT w.kind,SUM(w.amount) amount
+        FROM pireps p JOIN wallet w ON w.pirep_id=p.id WHERE p.demo=0 AND p.review_status='Accepted'
+        AND p.category='Scheduled' AND p.filed_at>=:start AND p.filed_at<:end
+        AND w.kind IN ('flight_pay','profit_share') GROUP BY w.kind""", args).fetchall()
+    financial = finance_reporting.report_metrics(ops)
+    financial["recognized_awb_usd"] = finance_reporting.money(recognized / 100) if recognized is not None else None
+    financial["recorded_pay"] = {row["kind"]: finance_reporting.money(row["amount"]) for row in payroll}
+    financial["flown_lbs"] = round(sum(row["flown"] or 0 for row in ops))
+    weights = lambda rows: dict(lbs=round(sum(r["lbs"] for r in rows)), awbs=sum(r["awbs"] for r in rows))
+    return dict(days=days, admitted=weights(endpoint), delivered=weights(deliveries), expired=weights(expiries),
+                forfeited_quote_usd=round(sum(r["forfeited"] for r in expiries), 2), scheduled=financial,
+                utilization=finance_reporting.ratio(capacity["weight"], capacity["room"], 100),
+                utilization_covered=capacity["covered"] or 0, utilization_total=capacity["flights"],
+                regions=regions, airports=[dict(metadata(airports[code]), **stats)
+                    for code, stats in sorted(cities.items(), key=lambda item: -sum(item[1].values()))[:25] if code in airports],
+                inventory=inventory(con, config))
+
+
+def register(app, context):
+    database, load = context["db"], context["settings"]
+
+    def read(con):
+        st = load()
+        version = management.current(con, st, cargo_orders.policy(st))
+        return st, cargo_orders.policy(st, version[0]), version
+
+    def body():
+        if (request.content_length or 0) > 160_000:
+            raise ValueError("The cargo demand request exceeds the configuration size limit.")
+        value = request.get_json(silent=True)
+        if not isinstance(value, dict):
+            raise ValueError("Supply a cargo demand request.")
+        return value
+
+    @app.get(BASE + "/management")
+    def cargo_management_state():
+        with closing(database()) as con, con:
+            con.execute("BEGIN")
+            pilot = auth.session_pilot(con)
+            if not pilot:
+                return jsonify(error="Sign in on the PAC website."), 403
+            st, legacy, (config, revision, invalid) = read(con)
+            can_edit = can_manage(con, pilot)
+            modes = dict(unified=cargo_orders.enabled(st), rollover=st.get("cargo_intermediate_rollover_enabled") is True)
+            airport_rows = {code: metadata(context["AIRPORTS"][code]) for code in config["overrides"]
+                            if code in context["AIRPORTS"]}
+            return jsonify(configuration=config, revision=revision, invalid_profile=invalid, can_edit=can_edit,
+                           can_manage_features=auth.scheduling_administrator(con,pilot), can_edit_legacy=can_edit,
+                           confirmation=auth.ensure_website_csrf_scope() if can_edit else None,
+                           modes=modes, legacy=legacy, airports=airport_rows, **management.metadata(),
+                           **stock_clock(con, time.time(), modes["unified"])), 200, PRIVATE
+
+    @app.get(BASE + "/airport/<code>")
+    def cargo_management_airport(code):
+        airport = context["AIRPORTS"].get(code)
+        if not airport:
+            return jsonify(error="Choose a catalogue airport."), 404
+        return jsonify(metadata(airport)), 200, PRIVATE
+
+    @app.post(BASE + "/management")
+    @app.post(BASE)
+    def save_cargo_management():
+        if not auth.same_origin_browser_request(app) or not session.get("hoppie_csrf_scope") or (
+                request.headers.get("X-Cargo-Confirmation") != session.get("hoppie_csrf_scope")):
+            return jsonify(error="Reload Cargo Demand Management on the PAC website."), 403
+        try:
+            with closing(database()) as con, con:
+                con.execute("BEGIN IMMEDIATE")
+                pilot = auth.session_pilot(con)
+                if not pilot or not can_manage(con, pilot):
+                    return jsonify(error="Cargo demand management authority is required."), 403
+                st, _, (saved, revision, invalid) = read(con)
+                request_data = body()
+                if request_data.get("action") == "legacy" and cargo_orders.enabled(st):
+                    return jsonify(error="Switch to Legacy stock mode to edit shipment-count targets."), 409
+                if request_data.get("revision") != revision:
+                    return jsonify(error="Cargo demand changed. Reload the saved profile before applying changes."), 409
+                updated, reason = management.change(saved, request_data, context["AIRPORTS"])
+                if saved != updated or invalid:
+                    management.persist(con, pilot["id"], saved, updated, request_data["action"], reason)
+                _, legacy, (config, new_revision, _) = read(con)
+                return jsonify(ok=True, configuration=config, revision=new_revision, legacy=legacy,
+                               participation=config["participation"]), 200, PRIVATE
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+
+    @app.get(BASE + "/preview")
+    @app.post(BASE + "/preview")
+    def preview_cargo_management():
+        try:
+            with closing(database()) as con, con:
+                con.execute("BEGIN")
+                if not auth.session_pilot(con) or not auth.same_origin_browser_request(app):
+                    return jsonify(error="Open Cargo Demand Management on the PAC website."), 403
+                _, _, (config, revision, _) = read(con)
+                data = body() if request.method == "POST" else request.args
+                if any(not isinstance(data.get(key), str) for key in ("origin","destination","date")):
+                    raise ValueError("Enter an origin, destination and UTC date.")
+                origin, destination = (cargo_markets.airport_code(data[key]) for key in ("origin","destination"))
+                if origin == destination:
+                    raise ValueError("Choose two different airports.")
+                day = cargo_markets.scenario_date(data.get("date", ""))
+                draft = management.proposed(config, data.get("edits", {}), context["AIRPORTS"])
+                if request.method == "POST" and data.get("preset") is not None:
+                    draft["fields"] = management.preset_fields(data["preset"])
+                now = time.time()
+                con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
+                routes = context["commercial_connectivity"](con, now)
+                occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
+                fit_cache = {}
+
+                def fit(route):
+                    key = (route["id"], tuple(route["aircraft"]))
+                    if key not in fit_cache:
+                        fit_cache[key] = any(context["stock_payload_limit"](route, code)>0 for code in route["aircraft"])
+                    return fit_cache[key]
+
+                return jsonify(revision=revision,
+                    current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit),
+                    proposed=measure_od(con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit)), 200, PRIVATE
+        except (TypeError, ValueError) as error:
+            return jsonify(error=str(error)), 400
+        except (sqlite3.Error, OSError):
+            return jsonify(error="The cargo preview could not read the current network. Try again."), 503
+
+    @app.get(BASE + "/performance")
+    def cargo_management_performance():
+        days = request.args.get("days", "7")
+        if days not in ("7", "30"):
+            return jsonify(error="Choose a 7- or 30-day window."), 400
+        try:
+            with finance_reporting.snapshot(context["DB_PATH"]) as (con, _):
+                if not auth.session_pilot(con):
+                    return jsonify(error="Sign in on the PAC website."), 403
+                _, _, (config, _, _) = read(con)
+                return jsonify(retained(con, context["AIRPORTS"], config, time.time(), int(days))), 200, PRIVATE
+        except (finance_reporting.Unavailable, sqlite3.Error, OSError):
+            return jsonify(error="The retained report is temporarily unavailable. Try again."), 503

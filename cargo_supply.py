@@ -6,6 +6,7 @@ import json
 import math
 
 import cargo_demand
+import cargo_management
 import cargo_network
 import schedule_operations
 from sim_sources import gc_distance_nm
@@ -177,12 +178,12 @@ def score(model, market):
     return model.lane(origin, market.final, None if market.customer_ref else dict(market.profile, destination=final))
 
 
-def local_factor(origin, final):
+def local_factor(origin, final, factor=ANCHORAGE_LOCAL_FACTOR):
     other = final if origin == "PANC" else origin if final == "PANC" else None
-    return ANCHORAGE_LOCAL_FACTOR if other and not other.startswith("PA") else 1.0
+    return factor if other and not other.startswith("PA") else 1.0
 
 
-def published_frequencies(con, now):
+def published_frequencies(con, now, days=SERVICE_DAYS):
     """Scheduled departures per day, without considering bookings or freight."""
     rows = con.execute(f"""SELECT s.origin,s.destination,json_extract(r.terms,'$.customer_ref') AS customer,
             COUNT(DISTINCT s.dep) AS departures
@@ -191,35 +192,44 @@ def published_frequencies(con, now):
         AND COALESCE(json_extract(r.terms,'$.contract_id'),'')=''
         AND NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id)
         AND {schedule_operations.current_advanced_clause()}
-        GROUP BY s.origin,s.destination,customer""", (now, now + SERVICE_DAYS * DAY))
-    return {(row['origin'], row['destination'], row['customer']): row['departures'] / SERVICE_DAYS for row in rows}
+        GROUP BY s.origin,s.destination,customer""", (now, now + days * DAY))
+    return {(row['origin'], row['destination'], row['customer']): row['departures'] / days for row in rows}
 
 
-def service_frequency(reputation, published, now):
+def service_frequency(reputation, published, now, fields=None):
     # Published dates establish a prior. Completed flights establish observed
     # frequency, including empty flights. Count the strongest evidence once.
     flights = reputation.get("service_flights", 0)
     age = max(0, (now - reputation.get("service_last", now)) / DAY)
-    observed = flights / SERVICE_DAYS * max(0, 1 - max(0, age - 2) / 12)
+    history = fields["history_days"] if fields else SERVICE_DAYS
+    grace = fields["grace_days"] if fields else 2
+    decay = fields["decay_days"] if fields else 12
+    observed = flights / history * max(0, 1 - max(0, age - grace) / decay)
+    if fields:
+        return min(fields["service_ceiling"], max(fields["published_pct"] / 100 * published,
+                                                  observed * fields["observed_pct"] / 100))
     return min(3, max(.55 * published, observed))
 
 
-def service_quality(reputation):
-    return min(1.15, max(.55, reputation.get("score", 70) / 70))
+def service_quality(reputation, influence=1):
+    quality = min(1.15, max(.55, reputation.get("score", 70) / 70))
+    return 1 + (quality - 1) * influence if influence != 1 else quality
 
 
-def recurring_legs(reputations, published, now):
+def recurring_legs(reputations, published, now, fields=None):
     """A regularly offered or flown path outranks an occasional catalogue path."""
     recurring = {(a, b, None) for (a, b), record in reputations.items()
-                 if service_frequency(record, 0, now) >= .20}
+                 if service_frequency(record, 0, now, fields) >= .20}
     return frozenset(recurring | {leg for leg, frequency in published.items() if frequency >= 2/7})
 
 
-def pressure(station, pounds):
+def pressure(station, pounds, config=None):
     # Keep routine staging space usable while tapering tenders more sharply
     # as the shed approaches the existing 85% embargo.
-    fraction = max(0, pounds) / (warehouses.capacity(station) * .85)
-    return max(0, 1 - fraction ** 1.6)
+    ceiling = cargo_management.admission(station, config) if config else .85
+    power = config["fields"]["shed_power"] if config else 1.6
+    fraction = max(0, pounds) / (warehouses.capacity(station) * ceiling)
+    return max(0, 1 - fraction ** power)
 
 
 def typical_weight(market, fleet):
@@ -259,41 +269,78 @@ def waiting_by_sector(con):
     return {(row["origin"], row["onward"]): row["pounds"] for row in rows}
 
 
-def queue_pressure(route, waiting, fleet, frequency):
+def queue_pressure(route, waiting, fleet, frequency, fields=None):
     # A queue of about one commercial departure is normal. When the same lane
     # has accumulated more, incoming orders should leave room for other markets.
     reference = nominal_weight(route, fleet) * max(1, frequency)
-    return (reference / max(reference, waiting)) ** 2
+    if fields:
+        reference *= fields["queue_tolerance"]
+    return (reference / max(reference, waiting)) ** (fields["queue_power"] if fields else 2)
 
 
-def tender_rate(model, market, reputations, occupied, now, scale, fleet, published, waiting=0):
-    """Expected local pounds/day. A transfer airport contributes only lift and warehouse pressure."""
+def tender_rate(model, market, reputations, occupied, now, scale, fleet, published, waiting=0, config=None, *, explain=False):
+    """Expected local pounds/day. Optionally explain the exact inputs and factors."""
     demand = score(model, market)
     origin = demand.origin.icao
+    fields = config["fields"] if config else None
+    frequency, quality = (fields["service_ceiling"] if fields else 3), 1.15
+    first_frequency = frequency
+    influence = fields["reputation_pct"] / 100 if fields else 1
+    evidence = [] if explain else None
     dep = origin
-    first_frequency = frequency = 3
-    quality = 1.15
-    for destination in market.path[:1] if market.truck else market.path:
+    for destination in (market.path[:1] if market.truck else market.path):
         observed = reputations.get((dep, destination), {})
         planned = published.get((dep, destination, market.customer_ref), 0)
-        observed_frequency = service_frequency(observed, planned, now)
+        observed_frequency = service_frequency(observed, planned, now, fields)
         if dep == origin:
             first_frequency = observed_frequency
         frequency = min(frequency, observed_frequency)
-        quality = min(quality, service_quality(observed))
+        sector_quality = service_quality(observed, influence)
+        quality = min(quality, sector_quality)
+        if explain:
+            evidence.append(dict(origin=dep, destination=destination, published_per_day=planned,
+                                 completed=observed.get("service_flights", 0), last_completion=observed.get("service_last"),
+                                 effective_per_day=observed_frequency, reputation=observed.get("score"),
+                                 reputation_factor=sector_quality))
         dep = destination
-    handling = pressure(market.path[0], occupied.get(market.path[0], (0, 0))[1]) if market.onward else 1
-    # DC-02's directional trade and participation apply in full. Square-root
-    # airport significance moderates the spread when the route has already
-    # been sized for its commercial market by the catalogue.
+    handling = pressure(market.path[0], occupied.get(market.path[0], (0, 0))[1], config) if market.onward else 1
     significance = math.sqrt(demand.origin.weight * demand.destination.weight / .45)
     commercial = significance * demand.trade_factor * demand.participation * demand.seasonal_factor
-    profiled = PROFILE_TENDER_SCALE * profile_weight(market, fleet) * frequency * commercial
-    profiled *= RECURRING_CONNECTION_FACTOR if market.onward else market.transport_factor
-    baseline = LB_PER_SCORE_DAY * demand.weight * market.transport_factor
-    queue = queue_pressure(market.first, waiting, fleet, first_frequency)
-    rate = (baseline + profiled) * local_factor(origin, market.final) * quality * handling * queue * scale
+    baseline_rate = fields["baseline"] if fields else LB_PER_SCORE_DAY
+    profile_scale = fields["profile"] if fields else PROFILE_TENDER_SCALE
+    baseline_transport = market.transport_factor
+    profile_transport = RECURRING_CONNECTION_FACTOR if market.onward else baseline_transport
+    if fields:
+        if market.truck:
+            profile_transport = baseline_transport = fields["road_pct"] / 100
+        elif market.onward:
+            baseline_transport, profile_transport = fields["connect_baseline_pct"] / 100, fields["connect_profile_pct"] / 100
+    baseline = baseline_rate * demand.weight * baseline_transport
+    profiled = profile_scale * profile_weight(market, fleet) * frequency * commercial
+    profiled *= profile_transport
+    queue = queue_pressure(market.first, waiting, fleet, first_frequency, fields)
+    local = local_factor(origin, market.final, fields["anchorage_pct"] / 100 if fields else ANCHORAGE_LOCAL_FACTOR)
+    rate = (baseline + profiled) * local * quality * handling * queue * scale
+    if explain:
+        return demand, rate, dict(baseline_lbs_day=baseline, profiled_lbs_day=profiled,
+                                  queue_factor=queue, queue_lbs=waiting, transfer_shed_factor=handling,
+                                  reputation_factor=quality, local_endpoint_factor=local, evidence=evidence,
+                                  baseline_transport=baseline_transport, profile_transport=profile_transport)
     return demand, rate
+
+
+def tender_choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs):
+    """The worker and preview use the same bounded origin portfolio."""
+    direct, connecting = [], []
+    for market in graph.markets(origin):
+        queued = waiting.get((origin, market.path[0]), 0)
+        scale = math.prod(cargo_management.market_adjustments(config, origin, market.final, hubs).values())
+        demand, rate = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config)
+        if rate > 0:
+            target = typical_weight(market, fleet)
+            (connecting if market.onward else direct).append((market, demand, target, rate))
+    connecting.sort(key=lambda item: (-item[3], item[0].final))
+    return direct + connecting[:MAX_CONNECTING_MARKETS]
 
 
 def shared_frequencies(choices):

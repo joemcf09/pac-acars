@@ -1,5 +1,6 @@
 """Staging acceptance for the existing scheduler, booking, Otto and PIREP entry points."""
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import time
@@ -15,7 +16,7 @@ def test_unified_persistent_cargo():
     import app as A
     import cargo_orders
     import cargo_revenue
-    import cargo_supply
+    import cargo_management
     import company
     import otto
     import warehouses
@@ -66,7 +67,7 @@ def test_unified_persistent_cargo():
     now = time.time()
     # Include every network origin in this small fixture. The worker owns the stock transaction.
     with (patch.object(A, "ROUTES", {r: A.ROUTES[r] for r in (route, onward)}),
-          patch.object(cargo_supply, "LB_PER_SCORE_DAY", 4_000_000)):
+          patch.dict(cargo_management.FIELDS, baseline=replace(cargo_management.FIELDS["baseline"], default=4_000_000))):
         for hours in range(12):
             with patch.object(A.time, "time", return_value=now + hours * 3600):
                 result = A.stock_cargo_orders(background=True)
@@ -209,7 +210,7 @@ def test_unified_persistent_cargo():
         con.execute("UPDATE cargo_orders_state SET last=0")
         con.execute("UPDATE cargo_shipments SET status='WITHDRAWN',reserved_booking_key=NULL WHERE id=?", (blocker[1],))
     with (patch.object(A, "commercial_connectivity", return_value=customer_lanes),
-          patch.object(cargo_supply, "LB_PER_SCORE_DAY", 4_000_000)):
+          patch.dict(cargo_management.FIELDS, baseline=replace(cargo_management.FIELDS["baseline"], default=4_000_000))):
         assert A.stock_cargo_orders(background=True)["created"] > 0
     basic_input = dict(mission_id=basic_flight["id"], soc_revision=basic_flight["soc_basic"]["rev"],
                        aircraft="B733F", airframe=narrow_tails[0])

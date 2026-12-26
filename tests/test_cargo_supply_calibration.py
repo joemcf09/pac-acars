@@ -7,6 +7,7 @@ import sqlite3
 
 def test_commercial_markets_and_rate_controls():
     import cargo_markets
+    import cargo_management
     import cargo_supply
     import warehouses
 
@@ -64,6 +65,9 @@ def test_commercial_markets_and_rate_controls():
     planned = {(dep, arr, None): 1 for dep, arr in mature}
     _, planned_rate = cargo_supply.tender_rate(nov, outbound, {}, {}, now, 1, fleet, planned)
     _, improved = cargo_supply.tender_rate(nov, outbound, mature, {}, now, 1, fleet, planned)
+    inherited, _ = cargo_management.inherited({}, {"hub_target":6,"station_target":2,"stations":12})
+    _, managed = cargo_supply.tender_rate(nov, outbound, mature, {}, now, 1, fleet, planned, config=inherited)
+    assert managed == improved
     _, single_leg = cargo_supply.tender_rate(nov, outbound, {}, {}, now, 1, fleet, {("VHHH", "PANC", None): 1})
     _, late = cargo_supply.tender_rate(nov, outbound, mature, {}, now+9*86400, 1, fleet, {})
     _, congested = cargo_supply.tender_rate(nov, outbound, mature, {"PANC": (6, .84*warehouses.capacity("PANC"))},

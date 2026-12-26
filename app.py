@@ -50,6 +50,7 @@ import acmi_fleet
 import acmi_numbers
 import acmi_operations
 import cargo_demand
+import cargo_management
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import cargo_supply
 import seasons  # noqa: E402  (real air cargo seasons)
@@ -549,6 +550,9 @@ def prepare_database(con, *, legacy_checkpoint=None):
         transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
+        con.execute("""CREATE INDEX IF NOT EXISTS idx_staff_cargo_configuration ON staff_role_audit(audit_id)
+            WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'""")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_shipments_created ON cargo_shipments(created_at)")
         acmi.migrate(con)
         acmi_fleet.migrate(con)
         import schedules
@@ -2872,6 +2876,8 @@ def save_settings():
     import auth
     import staff_features
     b = request.json or {}
+    if not isinstance(b, dict):
+        return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
     if cargo_orders.SETTING in b:
@@ -2889,11 +2895,10 @@ def save_settings():
             b["fuel_price_gal"] = fuel_pricing.number(b["fuel_price_gal"], "a manual fuel price", 0.5, 10)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
-    if "cargo_intermediate_rollover_enabled" in airline:
-        if request.headers.get("Sec-Fetch-Site") == "cross-site":
-            return jsonify(error="Use the staff Cargo stock page."), 403
-        if type(b["cargo_intermediate_rollover_enabled"]) is not bool:
-            return jsonify(error="Choose whether onward cargo rollover is enabled."), 400
+    if "cargo_intermediate_rollover_enabled" in b or cargo_management.KEY in b or "cargo_market_participation" in b:
+        return jsonify(error="Use the authoritative Staff cargo controls."), 403
+    if set(b) & {"cargo_orders_hub_target", "cargo_orders_station_target", "cargo_orders_stations"}:
+        return jsonify(error="Use Staff Cargo Demand Management to change legacy targets."), 403
     if "directional_cargo_demand" in airline and type(b["directional_cargo_demand"]) is not bool:
         return jsonify({"error": "Use a Boolean value for directional cargo demand."}), 400
     if "technical_stop_policy" in airline:
@@ -2921,7 +2926,8 @@ def save_settings():
         b["charter_reservation_factor"] = factor
     with db() as con:
         if "holiday_themes" in airline:
-            con.execute("BEGIN IMMEDIATE")
+            if not con.in_transaction:
+                con.execute("BEGIN IMMEDIATE")
             try:
                 rows = holiday_schedule(b["holiday_themes"], {**HOLIDAY_THEMES, **holiday_logos.assets(con)})
             except ValueError as e:
@@ -5622,8 +5628,10 @@ def plan_loadsheet():
                 order_route = ROUTES[m["id"]] if m.get("scheduled_demand") else m
             if order_route and not cargo_orders.enabled(rules):
                 con.execute("BEGIN IMMEDIATE")
-                cargo_orders.ensure_route(con, order_route, FLEET, dispatch_pilot(), ac_code, settings(),
-                                          routes=scheduled_connectivity(con))
+                live_rules = settings()
+                config, _, _ = cargo_management.current(con, live_rules, cargo_orders.policy(live_rules))
+                cargo_orders.ensure_route(con, order_route, FLEET, dispatch_pilot(), ac_code, live_rules,
+                                          routes=scheduled_connectivity(con), config=config)
     except Exception as e:      # freight for this leg must never break the load sheet
         app.logger.exception("cargo orders (route): %s", e)
     with db() as con:
@@ -6742,6 +6750,8 @@ def file_pirep():
             asset_id = tail["asset_id"]
         existing = con.execute("SELECT detail FROM pireps WHERE pilot_id=? AND booking_key=?", (pid_, booking_key)).fetchone()
         if not existing:
+            if booking["mission"].get(cargo_orders.SETTING) is True and booking.get("cargo_room_lbs") is not None:
+                detail["payload_room_lbs"] = booking["cargo_room_lbs"]
             prepare_cargo_commercial(con, booking)
             if booking.get("cargo_commercial"):
                 dist = _airport_nm(p["dep"], p["planned_arr"])
@@ -7449,12 +7459,13 @@ def stock_payload_limit(route, code):
     }, pilot_id="")
 
 
-def stock_cargo_orders(*, background=False, force=False):
+def stock_cargo_orders(*, background=False, force=False, release_reservations=True):
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
     rules = settings()
     if cargo_orders.enabled(rules) != background and not force:
         return {"created": 0, "withdrawn": 0}
-    release_idle_cargo()
+    if release_reservations:
+        release_idle_cargo()
     try:
         with closing(db()) as con, con:
             con.execute("BEGIN IMMEDIATE")
@@ -7467,14 +7478,17 @@ def stock_cargo_orders(*, background=False, force=False):
                 # The inexpensive cadence check precedes the network/equipment projection.
                 if not cargo_orders.due(con, now, unified=True):
                     return {"created": 0, "withdrawn": 0}
+                config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
                 routes = commercial_connectivity(con, now)
-                published = cargo_supply.published_frequencies(con, now) if dated.mode(con)["mode"] == "soc" else None
+                published = (cargo_supply.published_frequencies(con, now, config["fields"]["history_days"])
+                             if dated.mode(con)["mode"] == "soc" else None)
                 pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
+                config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
                 published = None
             return cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                     payload_limit=stock_payload_limit if unified else None, published=published)
+                                     payload_limit=stock_payload_limit if unified else None, published=published, config=config)
     except Exception as e:      # stocking freight must never break a page
         app.logger.exception("cargo orders: %s", e)
         return None
@@ -7539,9 +7553,10 @@ def account_freight_api():
 def staff_cargo_stock():
     """Staff › Cargo stock: the order settings and what each stocked station is holding right now."""
     st = settings()
-    pol = cargo_orders.policy(st)
     unified = cargo_orders.enabled(st)
     with closing(db()) as con:
+        config, _, _ = cargo_management.current(con, st, cargo_orders.policy(st))
+        pol = cargo_orders.policy(st, config)
         routes = scheduled_connectivity(con)
         names = sorted({r["origin"]["icao"] for r in routes if cargo_orders.scheduled(r)}) if unified else (
             cargo_orders.stations(routes, pol["stations"]))
@@ -7575,10 +7590,15 @@ def staff_cargo_demand():
     """Read the airline profile or compare a pair on demand."""
     import cargo_markets
 
-    values, invalid = cargo_markets.configured(settings())
+    st = settings()
+    with closing(db()) as con:
+        config, _, invalid = cargo_management.current(con, st, cargo_orders.policy(st))
+        pilot = auth.session_pilot(con)
+        can_edit = bool(pilot and cargo_management_api.can_manage(con, pilot))
+    values = config["participation"]
     if not request.args:
         return jsonify(participation=values, regions=cargo_markets.REGION_NAMES, invalid_profile=invalid,
-                       can_edit=auth.is_staff() and flask_session.get("pid") == auth.current_id()), 200, {"Cache-Control": "private, no-store"}
+                       can_edit=can_edit), 200, {"Cache-Control": "private, no-store"}
     try:
         origin = cargo_markets.airport_code(request.args.get("origin", ""))
         dest = cargo_markets.airport_code(request.args.get("destination", ""))
@@ -7596,46 +7616,11 @@ def staff_cargo_demand():
     return jsonify(**model.context(), lanes=lanes, invalid_profile=invalid), 200, {"Cache-Control": "private, no-store"}
 
 
-@app.post("/api/staff/cargo-demand")
-def save_cargo_demand():
-    """Save seven scenario values through the existing staff permissions and settings file."""
-    import cargo_markets
-    import staff_roles
-
-    actor = auth.current_id()
-    if not auth.is_staff() or flask_session.get("pid") != actor or not auth.same_origin_browser_request(app):
-        return jsonify(error="Only signed-in site administrators can change cargo demand participation."), 403
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict) or body.keys() not in ({"participation"}, {"reset"}):
-        return jsonify(error="Enter all regional participation values or reset to neutral."), 400
-    reset = body.get("reset") is True
-    try:
-        values = cargo_markets.NEUTRAL.copy() if reset else cargo_markets.participation(body.get("participation"))
-    except ValueError as error:
-        return jsonify(error=str(error)), 400
-    key = cargo_markets.SETTING
-    with closing(db()) as con, con:
-        con.execute("BEGIN IMMEDIATE")
-        stored = load_json(SETTINGS_PATH, {})
-        previous, invalid = cargo_markets.configured(stored)
-        if (reset and key in stored) or invalid or previous != values:
-            if reset:
-                stored.pop(key, None)
-            else:
-                stored[key] = values
-            staff_roles.audit(con, actor, "reset_participation" if reset else "save_participation",
-                              "cargo_demand", None if invalid else previous, values)
-            save_json(SETTINGS_PATH, stored)
-    return jsonify(ok=True, participation=values)
-
-
 @app.post("/api/staff/cargo-stock/restock")
 def staff_cargo_restock():
     """Restock now instead of waiting for the next 30-minute window."""
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
-        r = cargo_orders.tick(con, scheduled_connectivity(con), FLEET, dispatch_pilot(), settings(), force=True)
-    return jsonify({"ok": True, **r})
+    r = stock_cargo_orders(force=True, release_reservations=False)
+    return jsonify(ok=True, **r) if r is not None else (jsonify(error="Cargo stocking is temporarily unavailable."), 503)
 
 
 def cargo_airborne_rows(con, now):
@@ -8264,6 +8249,8 @@ import hotels
 hotels.register(app, globals())
 import company
 company.register(app, globals())
+import cargo_management_api
+cargo_management_api.register(app, globals())
 import finance_api
 finance_api.register(app, lambda: DB_PATH, settings)
 import investor_relations

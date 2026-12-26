@@ -26,7 +26,8 @@ SAFE_READ = _rules("""
 /api/staff/accounts /api/staff/activity /api/staff/airframes
 /api/staff/automated-operations /api/staff/automated-operations/analytics
 /api/staff/cargo-campaigns /api/staff/cargo-campaigns/history /api/staff/cargo-campaigns/<int:cid>/analytics
-/api/staff/cargo-demand /api/staff/cargo-stock /api/staff/ceo
+/api/staff/cargo-demand /api/staff/cargo-demand/management /api/staff/cargo-demand/preview
+/api/staff/cargo-demand/performance /api/staff/cargo-demand/airport/<code> /api/staff/cargo-stock /api/staff/ceo
 /api/staff/ceo/travel /api/staff/complaints /api/staff/conflict-zones
 /api/staff/discord-bot /api/staff/engagement/roster /api/staff/events
 /api/staff/featured-shipments /api/staff/fleet-catalog /api/staff/fleet-recs
@@ -224,6 +225,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/cargo-campaigns/<int:cid>'),
     ('POST', '/api/staff/cargo-stock/restock'),
     ('POST', '/api/staff/cargo-demand'),
+    ('POST', '/api/staff/cargo-demand/management'),
     ('POST', '/api/staff/ceo/hub'),
     ('POST', '/api/staff/ceo/letter'),
     ('POST', '/api/staff/ceo/travel'),
@@ -328,7 +330,7 @@ EXTERNAL_MUTATIONS = frozenset({
     ("POST", "/api/staff/mail/test"),
     ("POST", "/api/staff/mail/diagnose"),
 })
-PRIVILEGED_OPERATIONS = frozenset({("POST", "/api/staff/fuel/preview"), ("POST", "/api/staff/hoppie/preview")})
+PRIVILEGED_OPERATIONS = frozenset({("POST", "/api/staff/cargo-demand/preview"), ("POST", "/api/staff/fuel/preview"), ("POST", "/api/staff/hoppie/preview")})
 
 
 def classification(method, rule):

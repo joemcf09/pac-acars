@@ -1,6 +1,7 @@
 """Verify the existing Staff controls against persisted cargo custody and generation."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 import json
 import time
 from unittest.mock import patch
@@ -13,7 +14,7 @@ def test_cross_mode_stocking_and_rollover():
     import app
     import cargo_network
     import cargo_orders as orders
-    import cargo_supply
+    import cargo_management
     import lanes
 
     owner = app.app.test_client()
@@ -50,7 +51,7 @@ def test_cross_mode_stocking_and_rollover():
                                        "B738F", app.settings(), routes=[route])
 
     with (patch.object(app.time, "time", side_effect=lambda: worker_clock[0]),
-          patch.object(app, "ROUTES", {route_id: route}), patch.object(cargo_supply, "LB_PER_SCORE_DAY", 4_000_000)):
+          patch.object(app, "ROUTES", {route_id: route}), patch.dict(cargo_management.FIELDS, baseline=replace(cargo_management.FIELDS["baseline"], default=4_000_000))):
         # A retained legacy route top-up can be newer than the global stock tick.
         assert manual()["created"] > 0
         worker_clock[0] += 120
