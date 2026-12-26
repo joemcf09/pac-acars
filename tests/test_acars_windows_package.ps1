@@ -25,35 +25,60 @@ $installed = Join-Path $fixture 'installed'
 $extracted = Join-Path $fixture 'portable'
 $env:APPDATA = Join-Path $fixture 'profile'
 
-$setup = Start-Process -FilePath $installer.FullName -Wait -PassThru -ArgumentList @(
-    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/SP-', '/NORESTART', ('/DIR="{0}"' -f $installed)
-)
-if ($setup.ExitCode -ne 0) { throw "The Windows installer exited with code $($setup.ExitCode)." }
-if (-not (Test-Path (Join-Path $installed 'unins000.exe'))) { throw 'The Windows installer did not finish.' }
-Expand-Archive -LiteralPath $portable.FullName -DestinationPath $extracted
+function Wait-PacEngine {
+    param([string]$Target)
 
-foreach ($target in @($installed, $extracted)) {
-    $engine = Start-Process -FilePath (Join-Path $target 'PAC ACARS.exe') -ArgumentList '--no-browser' -PassThru
-    try {
-        $reply = $null
-        $deadline = (Get-Date).AddSeconds(35)
-        while ((Get-Date) -lt $deadline -and -not $engine.HasExited) {
-            try {
-                $reply = Invoke-RestMethod 'http://127.0.0.1:15070/api/ping' -TimeoutSec 1
-                break
-            } catch {
-                Start-Sleep -Milliseconds 250
+    $deadline = (Get-Date).AddSeconds(40)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $reply = Invoke-RestMethod 'http://127.0.0.1:15070/api/ping' -TimeoutSec 1
+            if ($reply.edition -eq 'pac' -and $reply.version -eq $manifest.version) {
+                return
             }
+        } catch {
+            # The process may still be starting.
         }
-        if ($reply.edition -ne 'pac' -or $reply.version -ne $manifest.version) {
-            Get-Content -LiteralPath (Join-Path $env:APPDATA 'PAC ACARS/acars.log') -ErrorAction SilentlyContinue
-            throw "The Windows engine failed to start from $target."
-        }
-    } finally {
-        if (-not $engine.HasExited) {
-            Stop-Process -Id $engine.Id
-            $engine.WaitForExit()
+        Start-Sleep -Milliseconds 250
+    }
+    Get-Content -LiteralPath (Join-Path $env:APPDATA 'PAC ACARS/acars.log') -ErrorAction SilentlyContinue
+    throw "The Windows engine failed to start from $Target."
+}
+
+function Stop-PacEngine {
+    param([string]$Target)
+
+    $program = Join-Path $Target 'PAC ACARS.exe'
+    foreach ($process in @(Get-Process -Name 'PAC ACARS' -ErrorAction SilentlyContinue)) {
+        if ($process.Path -eq $program -and -not $process.HasExited) {
+            Stop-Process -Id $process.Id
+            if (-not $process.WaitForExit(10000)) { throw "PAC ACARS did not close." }
         }
     }
+}
+
+# Inno Setup starts PAC ACARS after a silent install. Wait for the installer
+# process only, then check the running app. Start-Process -Wait would include
+# the newly launched engine in its process tree.
+$setup = Start-Process -FilePath $installer.FullName -PassThru -ArgumentList @(
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/SP-', '/NORESTART', ('/DIR="{0}"' -f $installed)
+)
+try {
+    if (-not $setup.WaitForExit(120000)) {
+        Stop-Process -Id $setup.Id
+        throw 'The Windows installer did not exit within two minutes.'
+    }
+    if ($setup.ExitCode -ne 0) { throw "The Windows installer exited with code $($setup.ExitCode)." }
+    if (-not (Test-Path (Join-Path $installed 'unins000.exe'))) { throw 'The Windows installer did not finish.' }
+    Wait-PacEngine $installed
+} finally {
+    Stop-PacEngine $installed
+}
+
+Expand-Archive -LiteralPath $portable.FullName -DestinationPath $extracted
+Start-Process -FilePath (Join-Path $extracted 'PAC ACARS.exe') -ArgumentList '--no-browser'
+try {
+    Wait-PacEngine $extracted
+} finally {
+    Stop-PacEngine $extracted
 }
 Write-Output 'Windows installer, portable ZIP, manifests and both engine launches passed.'
