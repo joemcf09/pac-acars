@@ -75,13 +75,13 @@ def test_consolidation_and_unscheduled_cargo():
 
     direct = stock(A, 1, now=now, destination="PANC")[0]
     far, onward = stock(A, 2, now=now, destination="KCLT")
-    blocked = stock(A, 7, now=now, destination="KCLT")
+    blocked = stock(A, 8, now=now, destination="KCLT")
     released_partner, blocked_partner = stock(A, 2, now=now, destination="KCLT")
     with closing(A.db()) as con, con:
         for tail, update in zip(blocked, (
                 "status='DELIVERED'", "status='BOOKED'", "reserved_booking_key='another-release'",
                 "claimed_by='PAC0002',claimed_until=9999999999", "security_status='UNSCREENED'",
-                "current_station='PANC'", "data='{}'")):
+                "current_station='PANC'", "data='{}'", "data=json_set(data,'$.contract_id','fixture-contract')")):
             con.execute(f"UPDATE cargo_shipments SET {update} WHERE id=?", (tail[1],))
         for partner in (released_partner, blocked_partner):
             con.execute("UPDATE cargo_shipments SET booking_key=?, data=json_set(data,'$.interline',json('{}')) WHERE id=?",
@@ -114,7 +114,7 @@ def test_consolidation_and_unscheduled_cargo():
 
         assert pilot.post("/api/booking", json=dict(mission_id="PAC7001", aircraft="B77F", airframe=far[0],
             cargo_transfer_ids=[far[1]], ofp={"payload_lbs":4000})).status_code == 409
-        for denied in (blocked[2][1], blocked[3][1], blocked[4][1], blocked_partner[1]):
+        for denied in (blocked[2][1], blocked[3][1], blocked[4][1], blocked[7][1], blocked_partner[1]):
             json_ok(staff.post(API + "/dispatch", headers=auth, json=dict(packet("PAC7001", far, denied),
                                                                          action="preview")), 409)
         _, preview = submit(staff, nonce, packet("PAC7001", far), commit=False)

@@ -27,24 +27,30 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
         ["routing","Routing classification"]])}</select></label>
       <label class="otto-check"><input type="checkbox" data-cargo-overdue> Overdue only</label>
     </div>
-    <div class="staff-table-scroll"><table class="staff-table otto-table"><thead><tr>
-      <th scope="col"><input type="checkbox" data-bulk aria-label="Select visible AWBs"></th><th>AWB</th><th>Cargo</th>
+    <div class="staff-table-scroll otto-cargo-scroll" tabindex="0" aria-label="Cargo Transfer inventory">
+      <table class="staff-table otto-table otto-cargo-table"><thead><tr>
+      <th scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"></th><th>AWB</th><th>Cargo</th>
       <th>Weight</th><th>Pieces</th><th>Final destination</th><th>Onward movement</th><th>Deadline</th></tr></thead><tbody>
-      ${choices.cargo.map(item => `<tr><td><input type="checkbox" name="cargo" value="${esc(item.id)}"
-        aria-label="Select AWB ${esc(item.awb)}"></td><td>${esc(item.awb)}</td><td>${esc(item.commodity)}</td>
-        <td>${ottoPounds(item.gross_weight_lbs)}</td><td>${esc(item.pieces ?? "—")}</td><td>${esc(item.destination)}</td>
-        <td>${ottoCargoRouting(item.routing)}</td><td>${ottoDeadline(item.customer_deadline, choices.now, aviation.stamp)}</td></tr>`).join("")}
-      <tr data-cargo-empty hidden><td colspan="8">No eligible freight matches this view.</td></tr></tbody></table></div>
+      </tbody></table></div>
+    <div class="staff-table-pages">
+      <button type="button" class="btn ghost small" data-cargo-page="-1">Previous cargo page</button>
+      <span data-cargo-pages></span>
+      <button type="button" class="btn ghost small" data-cargo-page="1">Next cargo page</button>
+    </div>
     <p class="muted" data-cargo-hidden hidden></p>
     <p role="status" data-bulk-status></p>`;
   const get = selector => host.querySelector(selector);
-  const empty = get("[data-cargo-empty]"), bulk = get("[data-bulk]");
+  const body = get("tbody"), bulk = get("[data-bulk]");
+  const previous = get('[data-cargo-page="-1"]'), next = get('[data-cargo-page="1"]');
   const view = get("[data-cargo-view]"), filter = get("[data-cargo-filter]"), destination = get("[data-cargo-destination]");
   const routing = get("[data-cargo-routing]"), sort = get("[data-cargo-sort]"), overdue = get("[data-cargo-overdue]");
-  const entries = [...host.querySelectorAll("[name=cargo]")].map((input, index) =>
-    ({input, row:input.closest("tr"), item:choices.cargo[index]}));
-  const selected = () => entries.filter(entry => entry.input.checked).map(entry => entry.item);
-  const visible = () => entries.filter(entry => !entry.row.hidden);
+  const items = choices.cargo.map(item => ({
+    ...item, search:`${item.awb} ${item.commodity} ${item.destination}`.toUpperCase()
+  }));
+  const picked = new Set();
+  const pageSize = 40;
+  let matches = [], count = 0, page = 1;
+  const selected = () => items.filter(item => picked.has(item.id));
   const totals = items => ({
     pounds:items.reduce((total,item) => total + item.gross_weight_lbs, 0),
     cubic:items.reduce((total,item) => total + (Number(item.volume_m3) || 0), 0),
@@ -55,61 +61,83 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     limits.volume && cubic > limits.volume + .01 ? "Selected freight exceeds the volume limit." : "";
 
   function update() {
-    const items = selected(), limits = getLimits(), shown = visible();
-    const {pounds, cubic} = totals(items);
-    const hidden = entries.filter(entry => entry.row.hidden && entry.input.checked).length;
+    const load = selected(), limits = getLimits();
+    const {pounds, cubic} = totals(load);
+    const matchingSelected = matches.reduce((sum, item) => sum + Number(picked.has(item.id)), 0);
+    const hidden = load.length - matchingSelected;
     const hint = get("[data-cargo-hidden]");
     hint.hidden = !hidden;
     hint.textContent = `${hidden} selected AWB${hidden === 1 ? "" : "s"} outside this view will remain on the release.`;
-    bulk.disabled = !shown.length || limits.room == null;
-    bulk.checked = shown.length > 0 && shown.every(entry => entry.input.checked);
-    bulk.indeterminate = !bulk.checked && shown.some(entry => entry.input.checked);
-    return limitMessage(items.length, pounds, cubic, limits);
+    bulk.disabled = !matches.length || limits.room == null;
+    bulk.checked = matches.length > 0 && matchingSelected === matches.length;
+    bulk.indeterminate = !bulk.checked && matchingSelected > 0;
+    return limitMessage(load.length, pounds, cubic, limits);
+  }
+
+  function renderPage() {
+    count = Math.max(1, Math.ceil(matches.length / pageSize));
+    page = Math.min(count, Math.max(1, page));
+    const subset = matches.slice((page-1)*pageSize, page*pageSize);
+    body.innerHTML = subset.map(item => `<tr><td><input type="checkbox" name="cargo" value="${esc(item.id)}"
+      aria-label="Select AWB ${esc(item.awb)}" ${picked.has(item.id) ? "checked" : ""}></td>
+      <td>${esc(item.awb)}</td><td>${esc(item.commodity)}</td><td>${ottoPounds(item.gross_weight_lbs)}</td>
+      <td>${esc(item.pieces ?? "—")}</td><td>${esc(item.destination)}</td><td>${ottoCargoRouting(item.routing)}</td>
+      <td>${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
+      || '<tr><td colspan="8">No eligible freight matches this view.</td></tr>';
+    previous.disabled = page === 1;
+    next.disabled = page === count;
+    get("[data-cargo-pages]").textContent = `Cargo page ${page} of ${count} · ${fmt(matches.length)} shipments`;
+    update();
   }
 
   function filterRows() {
     const query = filter.value.trim().toUpperCase();
-    entries.forEach(({row,item}) => {
-      row.hidden = (view.value === "route" && !item.routing.route_compatible)
-        || (destination.value && item.destination !== destination.value)
-        || (routing.value && item.routing.classification !== routing.value)
-        || (overdue.checked && !(item.customer_deadline != null && item.customer_deadline < choices.now))
-        || !`${item.awb} ${item.commodity} ${item.destination}`.toUpperCase().includes(query);
-    });
-    empty.hidden = visible().length > 0;
-    update();
-  }
-  function sortRows() {
+    const selectedDestination = destination.value, selectedRouting = routing.value;
+    const routeOnly = view.value === "route", overdueOnly = overdue.checked;
+    matches = items.filter(item => (!routeOnly || item.routing.route_compatible)
+      && (!selectedDestination || item.destination === selectedDestination)
+      && (!selectedRouting || item.routing.classification === selectedRouting)
+      && (!overdueOnly || item.customer_deadline != null && item.customer_deadline < choices.now)
+      && item.search.includes(query));
+    const key = sort.value;
     const comparators = {
       deadline:(a,b) => (a.customer_deadline ?? Infinity) - (b.customer_deadline ?? Infinity),
       weight:(a,b) => b.gross_weight_lbs-a.gross_weight_lbs,
       routing:(a,b) => ottoCargoLabels[a.routing.classification].localeCompare(ottoCargoLabels[b.routing.classification])
     };
-    const compare = comparators[sort.value] || ((a,b) => String(a[sort.value]).localeCompare(String(b[sort.value])));
-    const ordered = sort.value === "stock" ? entries : [...entries].sort((a,b) => compare(a.item,b.item));
-    empty.before(...ordered.map(entry => entry.row));
+    if (key !== "stock") matches.sort(comparators[key] || ((a,b) => String(a[key]).localeCompare(String(b[key]))));
+    page = 1;
+    renderPage();
   }
   filter.oninput = filterRows;
+  previous.onclick = () => { page--; renderPage(); };
+  next.onclick = () => { page++; renderPage(); };
+  const syncChecks = () => {
+    for (const input of body.querySelectorAll("[name=cargo]")) input.checked = picked.has(input.value);
+  };
   host.onchange = event => {
     event.stopPropagation();
     const target = event.target, status = get("[data-bulk-status]");
     status.textContent = "";
-    if (target === sort) { sortRows(); return; }
     if (target === bulk) {
       const adding = bulk.checked, limits = getLimits();
       const {pounds, cubic} = totals(selected());
-      let weight = pounds, cube = cubic, count = selected().length, skipped = 0;
-      for (const {input,item} of visible()) {
-        if (!adding) input.checked = false;
-        else if (!input.checked) {
+      let weight = pounds, cube = cubic, skipped = 0;
+      for (const item of matches) {
+        if (!adding) picked.delete(item.id);
+        else if (!picked.has(item.id)) {
           const nextWeight = weight + item.gross_weight_lbs, nextCube = cube + (Number(item.volume_m3) || 0);
-          if (limitMessage(count+1, nextWeight, nextCube, limits)) { skipped++; continue; }
-          input.checked = true;
-          weight = nextWeight; cube = nextCube; count++;
+          if (limitMessage(picked.size+1, nextWeight, nextCube, limits)) { skipped++; continue; }
+          picked.add(item.id);
+          weight = nextWeight; cube = nextCube;
         }
       }
-      if (skipped) status.textContent = `${skipped} visible AWBs left unselected to stay within the current limits.`;
-    } else if (target.name !== "cargo") { filterRows(); return; }
+      syncChecks();
+      if (skipped) status.textContent = `${skipped} matching AWBs left unselected to stay within the current limits.`;
+    } else if (target.name === "cargo") {
+      if (target.checked) picked.add(target.value);
+      else picked.delete(target.value);
+    } else { filterRows(); return; }
     onSelection(update());
   };
   filterRows();
@@ -121,6 +149,6 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
       return {cargo_ids:items.map(item => item.id),
         cargo_scope:items.some(item => !item.routing.route_compatible) ? "all_available" : "route_compatible"};
     },
-    clear:() => { entries.forEach(entry => { entry.input.checked = false; }); update(); }
+    clear:() => { picked.clear(); syncChecks(); update(); }
   };
 }

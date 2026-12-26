@@ -49,6 +49,8 @@ def cargo_problem(con, row, data, held):
     external = row["booking_key"].startswith("INTERLINE:") or data.get("interline")
     if external and not cargo_network.local_bridge_custody(con, row["id"]):
         return f"AWB {row['awb']} needs confirmed local Interline custody."
+    if data.get("contract") or data.get("contract_id"):
+        return f"AWB {row['awb']} requires its assigned contract service."
     weight = row["gross_weight_lbs"]
     if not data.get("unit_details") or not weight or weight <= 0 or not math.isfinite(weight) or not row["pieces"]:
         return f"AWB {row['awb']} has no usable cargo manifest."

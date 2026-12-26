@@ -179,9 +179,9 @@ async function staffOtto() {
     history: {sort: "completed_at", dir: "desc"}
   };
   root.innerHTML = `<section class="panel staff-panel otto-workspace">
-    <header class="staff-page-bar otto-heading"><h2>Otto Operations</h2>
+    <div class="staff-page-bar otto-heading"><h2>Otto Operations</h2>
       <div class="otto-header-actions"><button type="button" class="btn ghost small" data-next-dispatch hidden>Plan another flight</button>
-        <button type="button" class="btn ghost small" data-refresh>Refresh</button></div></header>
+        <button type="button" class="btn ghost small" data-refresh>Refresh</button></div></div>
     <div data-policy class="otto-overview">Loading Otto flights…</div>
     <nav class="otto-tabs" aria-label="Otto operations">${Object.entries(ottoTabs).map(([key, label]) =>
       `<button type="button" class="btn ghost small" data-tab="${key}" ${key === "dispatch" ? "hidden" : ""}>${label}</button>`).join("")}</nav>
@@ -273,7 +273,7 @@ async function staffOtto() {
     const filters = state[state.tab], isActive = state.tab === "active";
     if (!work.querySelector("[data-operational-table]")) {
       const label = (key, title, max) => `<label>${title}<input name="${key}" maxlength="${max}" value="${esc(filters[key] || "")}"></label>`;
-      const select = (key, title, values) => `<label>${title}<select name="${key}">${values.map(([value, text]) =>
+      const select = (key, title, values) => `<label>${title}<select name="${key}" aria-label="${title}">${values.map(([value, text]) =>
         `<option value="${value}" ${filters[key] === value ? "selected" : ""}>${text}</option>`).join("")}</select></label>`;
       const date = (key, title) => `<label>${title}<input name="${key}" type="date" value="${esc(filters[key] || "")}"></label>`;
       const statuses = isActive ? [["Committed","Awaiting departure"],["Enroute","Enroute"],

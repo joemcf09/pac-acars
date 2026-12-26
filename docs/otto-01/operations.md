@@ -38,7 +38,7 @@ Use the airport fields in Scheduled Flight, Unscheduled Positioning, Active Oper
 
 ### Cargo consolidation
 
-**Route-compatible cargo** is the default view and uses the same routing rules as a human transfer. **All available cargo** also lists otherwise eligible station freight with an unconfirmed onward connection. Use the final destination, routing classification, overdue, deadline, weight and text controls to build the load. Changing views or filters keeps selected AWBs on the release. Bulk selection skips visible AWBs that would exceed the current weight, volume or 100-shipment limit. The server checks the exact manifested weight, loading positions and applicable usable volume during release review and confirmation.
+**Route-compatible cargo** is the default view and uses the same routing rules as a human transfer. **All available cargo** also lists otherwise eligible station freight with an unconfirmed onward connection. Use the final destination, routing classification, overdue, deadline, weight and text controls to build the load. Changing views or filters keeps selected AWBs on the release. Cargo pages keep the same selections, and bulk selection covers all filtered pages. Bulk selection skips AWBs that would exceed the current weight, volume or 100-shipment limit. The server checks the exact manifested weight, loading positions and applicable usable volume during release review and confirmation.
 
 Direct delivery, onward air transfer and eligible ground transfer appear alongside **Consolidation**. An unconfirmed onward connection or a move farther from the final destination is advisory. At a consolidation arrival, the original AWB, commercial origin and destination, delivery promise and entitlement travel with the shipment. After settlement, the AWB waits at the new station for applicable human or Otto service. A scheduled consolidation sector can earn eligible forward-progress tariff revenue or incur costs with zero shipment revenue. The release review retains the per-AWB estimate and the accounting reason. The existing flight-level cost-plus calculation applies when configured.
 
@@ -129,3 +129,15 @@ A one-CPU fixture with 20 concurrent OFPs and tariff releases measured these res
 | Catch-up for 60 due transitions | 571 ms | 568 ms |
 
 The integrated run posted 20 AWB allocation effects. The regular map response stayed about 6.9 KB. The results are from isolated data on one host.
+
+The OTTO-01G Chromium benchmark used 1,200 waiting AWBs, including 301 route-compatible shipments, and 20 committed flights in isolated SQLite. Responses were measured over local HTTP while other suites were running. Body sizes are uncompressed.
+
+| Measurement | Median | 95th percentile | Response size |
+| --- | ---: | ---: | ---: |
+| Active Operations refresh | 64 ms | 153 ms | 9.4 KB |
+| Schedule search with freight totals | 145 ms | 228 ms | 0.3 KB |
+| Route-compatible inventory | 181 ms | 301 ms | 94 KB |
+| All available inventory | 358 ms | 517 ms | 378 KB |
+| Chromium filter and repaint | 193 ms | 380 ms | — |
+
+The inventory request and first browser render took 1.67 s. The unpaginated prototype took 2.12 s to load and had a 1.34 s filter tail in an earlier run. The picker now renders up to 40 rows at a time. Selection and filters still cover all waiting cargo. The worker processed 44 due transitions in 1.49 s with zero failures. The release summary stayed visible at 2560, 1440, 1024 and 390 px, pinned on the wider two layouts and stacked on the others. These measurements describe the isolated fixture under shared load. Check timings with real station volumes during staged acceptance.

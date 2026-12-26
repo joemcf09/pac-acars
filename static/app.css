@@ -2872,13 +2872,22 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .otto-operation-table th { position: sticky; top: 0; z-index: 1; background: var(--card); }
 .otto-operation-table td, .otto-operation-table th { padding: .4rem .55rem; }
 .otto-operation-table td small { margin-top: .12rem; }
+.otto-cargo-scroll { max-height: min(48vh, 28rem); }
+.otto-cargo-table { min-width: 37.5rem; font-size: .84rem; }
+.otto-cargo-table :is(td, th) { padding: .37rem .45rem; }
+.otto-cargo-table th { white-space: normal; }
+.otto-cargo-table :is(td, th):first-child { width: 1%; }
+.otto-cargo-table td:is(:nth-child(2), :nth-child(4), :nth-child(5), :nth-child(6)) { white-space: nowrap; }
+.otto-cargo-table td:last-child { min-width: 7rem; }
+.otto-cargo-table :is(td, th) input[type="checkbox"] { min-width: 0; padding: 0; }
+.otto-cargo-table td small { margin-top: .12rem; }
 .otto-operation-table tr[data-flight-id] { cursor: pointer; }
 .otto-operation-table tr[data-flight-id]:is(:hover,:focus-within) { background: var(--bg); }
 .otto-flight-link { color: var(--ink); background: transparent; border: 0; padding: 0; font: inherit;
   font-weight: 700; cursor: pointer; text-align: start; text-decoration: underline; text-underline-offset: .16em; }
 .otto-utc { white-space: nowrap; }
 .otto-updated { margin: .25rem 0; font-size: .78rem; }
-.otto-workspace :is(.otto-flight-link, .otto-operation-scroll, .otto-tabs button):focus-visible {
+.otto-workspace :is(.otto-flight-link, .otto-operation-scroll, .otto-cargo-scroll, .otto-tabs button):focus-visible {
   outline: 2px solid var(--red); outline-offset: 2px;
 }
 .otto-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(42rem, 100vw);

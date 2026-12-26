@@ -1,0 +1,109 @@
+"""Chromium coverage for selection, unscheduled dispatch and the operations workspace."""
+
+from contextlib import closing
+import os
+from pathlib import Path
+import shutil
+import tempfile
+from threading import Thread
+import time
+
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server
+
+from otto_fixtures import policy, stock
+from test_soc_operations import setup
+from test_staff_schedules import PASSWORD
+
+
+def exercise(A, browser, origin, pilot):
+    direct = stock(A, 1, now=time.time(), origin="YPAD", destination="YSCB", aircraft="MD11F")[0]
+    extra = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F")[0]
+    heavy = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F", weight_lbs=240_000)[0]
+    with browser.new_context(base_url=origin) as context:
+        context.add_init_script("localStorage.setItem('pac-consent','1')")
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+        page = context.new_page()
+        assert context.request.post("/api/auth/login", data=dict(pilot_id=pilot, password=PASSWORD)).ok
+        page.goto("/#staff/otto")
+        page.get_by_role("button", name="Dispatch Flight").click()
+        page.get_by_label("Dispatch mode").select_option("positioning")
+        page.get_by_label("Aircraft", exact=True).select_option(direct[0])
+        page.get_by_label("Loading mode").select_option("commercial")
+        page.get_by_label("Destination airport").fill("YSCB")
+        page.get_by_role("button", name="Load available cargo").click()
+        scope = page.get_by_label("Cargo selection")
+        direct_awb = page.get_by_label(f"Select AWB {direct[2]}")
+        extra_awb = page.get_by_label(f"Select AWB {extra[2]}")
+        expect(scope).to_have_value("route")
+        expect(extra_awb).to_be_hidden()
+        direct_awb.check()
+        scope.select_option("all")
+        expect(extra_awb).to_be_visible()
+        expect(page.get_by_text("Onward connection unconfirmed", exact=False).first).to_be_visible()
+        page.get_by_label("Select filtered AWBs").click()
+        expect(page.get_by_role("status").filter(has_text="matching AWBs left unselected")).to_be_visible()
+        expect(extra_awb).to_be_checked()
+        expect(page.get_by_label(f"Select AWB {heavy[2]}")).not_to_be_checked()
+        scope.select_option("route")
+        expect(direct_awb).to_be_checked()
+        expect(page.get_by_text("1 selected AWB outside this view", exact=False)).to_be_visible()
+        scope.select_option("all")
+        expect(extra_awb).to_be_checked()
+        page.get_by_role("combobox", name="Final destination", exact=True).select_option("VHHH")
+        expect(direct_awb).to_be_hidden()
+        page.get_by_role("combobox", name="Final destination", exact=True).select_option("")
+        page.get_by_role("button", name="Plan cargo itinerary").click()
+        page.get_by_role("button", name="Review release").click()
+        expect(page.get_by_role("heading", name="Review Unscheduled Cargo release")).to_be_visible()
+        expect(page.locator("[data-release-summary]")).to_contain_text("Current release review")
+        expect(page.locator("[data-release-summary] progress")).to_have_count(2)
+        extra_awb.uncheck()
+        expect(page.locator("[data-release-summary]")).to_contain_text("Inputs changed")
+        expect(page.get_by_role("button", name="Confirm Otto dispatch", exact=True)).to_have_count(0)
+        extra_awb.check()
+        page.get_by_role("button", name="Plan cargo itinerary").click()
+        page.get_by_role("button", name="Review release").click()
+        expect(page.get_by_role("heading", name="Review Unscheduled Cargo release")).to_be_visible()
+        page.get_by_role("button", name="Confirm Otto dispatch", exact=True).click()
+        row = page.get_by_role("row").filter(has_text=direct[0])
+        expect(row.get_by_text("Unscheduled Cargo", exact=True)).to_be_visible()
+        row.get_by_role("button", name="Details").focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("dialog")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).to_be_hidden()
+        with page.expect_response(lambda response: "tab=active" in response.url):
+            page.get_by_role("button", name="Refresh", exact=True).click()
+        expect(row).to_be_visible()
+        page.get_by_role("button", name="Flight History", exact=True).click()
+        page.get_by_label("Network", exact=True).select_option("unscheduled")
+        page.get_by_label("Loading mode", exact=True).select_option("commercial")
+        with page.expect_response(lambda response: "operation=unscheduled" in response.url):
+            page.get_by_role("button", name="Filter flights").click()
+        expect(page.get_by_text("No historical Otto flights match these filters.")).to_be_visible()
+        with closing(A.db()) as con:
+            row = con.execute("SELECT id,loading_mode,payload_lbs FROM otto_flights WHERE registration=?", (direct[0],)).fetchone()
+            assert row is not None and row["loading_mode"] == "commercial" and row["payload_lbs"] == 8000
+            ids = {r[0] for r in con.execute("SELECT id FROM cargo_shipments WHERE reserved_booking_key=?", ("OTTO:" + row["id"],))}
+            assert ids == {direct[1], extra[1]}
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="pac-otto-cargo-browser-") as folder:
+        os.environ["PAC_DATA_DIR"] = folder
+        os.environ["PAC_STAGING"] = "1"
+        shutil.copy2(Path(__file__).resolve().parents[1] / "data/runways.json", folder)
+        import app
+        staff, *_ = setup(app, enforce_airframes=True, volumetric_loading=True)
+        policy(staff, True, 20)
+        server = make_server("127.0.0.1", 0, app.app, threaded=True)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with sync_playwright() as p, p.chromium.launch() as browser:
+                exercise(app, browser, f"http://127.0.0.1:{server.server_port}", "PAC0001")
+        finally:
+            server.shutdown()
+            thread.join()
+    print("ok Chromium cargo views, capacity, stale quote, unscheduled release, keyboard details and history")

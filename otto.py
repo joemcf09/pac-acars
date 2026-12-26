@@ -831,6 +831,8 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
            AND COALESCE(security_status,'') IN ('','SPX','SCO','SHR')
            AND CASE WHEN json_valid(data) THEN
                json_array_length(data,'$.unit_details')>0 AND
+               COALESCE(json_extract(data,'$.contract'),'') IN ('',0,'{}','[]') AND
+               COALESCE(json_extract(data,'$.contract_id'),'') IN ('',0,'{}','[]') AND
                CASE WHEN booking_key LIKE 'INTERLINE:%' OR COALESCE(json_extract(data,'$.interline'),'') NOT IN ('',0,'{}','[]')
                     THEN id IN (SELECT shipment_id FROM bridge_inbound GROUP BY shipment_id
                                 HAVING COUNT(*)=1 AND MAX(status)='taken')

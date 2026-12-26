@@ -226,6 +226,7 @@ function wireOttoPositioning(form, aircraft, lookup, post, finished) {
     };
   }
   const destination = ottoAirport(fields.destination, "Destination airport", lookup, () => {
+    ++inventory;
     invalidate();
     if (picker) resetCargo();
   });
@@ -240,7 +241,7 @@ function wireOttoPositioning(form, aircraft, lookup, post, finished) {
     invalidate();
     if (event.target === fields.loading_mode)
       form.querySelector("button:not([type])").textContent = commercial() ? "Plan cargo itinerary" : "Plan positioning route";
-    if (["registration", "destination", "loading_mode"].includes(event.target.name)) resetCargo();
+    if (["registration", "loading_mode"].includes(event.target.name)) resetCargo();
   };
   form.onsubmit = async event => {
     event.preventDefault();
