@@ -168,10 +168,11 @@ def status(remaining, warnings):
     return "Current"
 
 
-def progress(con, frame, now, *, forecast=False, selected=None):
+def progress(con, frame, now, *, forecast=False, selected=None, baselines=None):
     selected = selected or program(con, frame["type"])
-    baselines = {r["check_code"]: r for r in con.execute(
-        "SELECT * FROM mx_baselines WHERE asset_id=?", (frame["asset_id"],))}
+    if baselines is None:
+        baselines = {r["check_code"]: r for r in con.execute(
+            "SELECT * FROM mx_baselines WHERE asset_id=?", (frame["asset_id"],))}
     usage = (0, 0)
     if forecast:
         load = con.execute("""SELECT COUNT(*) AS cycles, SUM(hours) AS hours, MIN(arrived) AS first
@@ -222,24 +223,29 @@ def occupied(con, asset):
         AND state IN ('in_maintenance','awaiting_approval') LIMIT 1""", (asset,)).fetchone() is not None
 
 
-def restrictions(con, frame, now=None, *, expanded=None, legacy_ferry=False, legacy_limits=None):
+def restrictions(con, frame, now=None, *, expanded=None, legacy_ferry=False, legacy_limits=None,
+                 checks=None, evidence=None):
     """Reasons independent of the displayed availability or current booking state."""
     from va import A_CHECK_HOURS, blocking_airframe_writeup
     now = time.time() if now is None else now
     expanded = enabled(con) if expanded is None else expanded
     reasons = []
-    if blocking_airframe_writeup(con, frame["asset_id"], now):
+    if evidence is None:
+        evidence = (blocking_airframe_writeup(con, frame["asset_id"], now),
+                    aog_open(con, frame), occupied(con, frame["asset_id"]))
+    blocking, in_aog, held = evidence
+    if blocking:
         reasons.append("Grounding or overdue maintenance write-up.")
-    if aog_open(con, frame):
+    if in_aog:
         reasons.append("Active AOG case.")
-    if occupied(con, frame["asset_id"]):
+    if held:
         reasons.append("Aircraft is inducted on a maintenance work order.")
     if frame["status"] in ("Stored", "Retired", "Delivery", "On order", heavy_check.IN_CHECK, "A-check due"):
         reasons.append(frame["status"] + ".")
     if frame["status"] == heavy_check.DUE and not legacy_ferry:
         reasons.append("Legacy heavy check due.")
     if expanded and dict(frame).get("ownership") != "wet_lease":
-        for check in progress(con, frame, now):
+        for check in checks if checks is not None else progress(con, frame, now):
             if check["status"] in DUE and (not legacy_ferry or check["code"] != "C"
                                           or check["cycles_left"] is not None and check["cycles_left"] <= 0
                                           or check["calendar_due"] is not None and check["calendar_due"] <= now):

@@ -2121,6 +2121,14 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
         print("AOG list:", e)
     commitments = acmi_fleet.fleet_projection(con, staff=staff)
     expanded_maintenance = mx.enabled(con)
+    if expanded_maintenance:
+        now = time.time()
+        programs = {code: mx.program(con, code) for code in {r["type"] for r in rows}}
+        baselines = {}
+        query = """SELECT b.* FROM mx_baselines b JOIN airframes a ON a.asset_id=b.asset_id"""
+        for row in con.execute(query + (" WHERE a.reg=?" if reg else ""), args):
+            baselines.setdefault(row["asset_id"], {})[row["check_code"]] = row
+        held = {r[0] for r in con.execute("SELECT asset_id FROM mx_orders WHERE state IN ('in_maintenance','awaiting_approval')")}
     for r in rows:
         commitment = commitments.get(r["asset_id"])
         if commitment:
@@ -2134,15 +2142,19 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
         r["open_items"] = items.get(r["reg"], [])
         r["aog"] = aog_open.get(r["reg"])
         if expanded_maintenance:
-            now = time.time()
-            flags = mx.restrictions(con, r, now, expanded=True)
+            if staff:
+                r["physical_status"] = r["status"]
+            checks = mx.progress(con, r, now, selected=programs[r["type"]],
+                                 baselines=baselines.get(r["asset_id"], {}))
+            blocked = any(it["severity"] == "grounding" or it["overdue"] for it in r["open_items"])
+            flags = mx.restrictions(con, r, now, expanded=True, checks=checks,
+                                    evidence=(blocked, bool(r["aog"]), r["asset_id"] in held))
             if flags:
                 r["maintenance_restriction"] = flags[0]
                 if r["status"] == "Available":
                     r["status"] = "Maintenance"
                     r["note"] = flags[0]
-            checks = {c["code"]: c for c in mx.progress(con, r, now)}
-            r["maintenance_hours"] = {code: checks.get(code, {}).get("hours_left") for code in ("A", "C")}
+            r["maintenance_hours"] = {c["code"]: c["hours_left"] for c in checks}
         if r.get("named_by"):
             r["named_by_name"] = namers.get(r["named_by"], r["named_by"])
     if own:
@@ -2151,7 +2163,7 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
         if expanded_maintenance:
             # The two legacy columns only accept numbers. The full program is in Maintenance Control.
             limits = r.pop("maintenance_hours")
-            r["check_due_in"], r["heavy_due_in"] = (round(limits[code], 1) if limits[code] is not None else None for code in ("A", "C"))
+            r["check_due_in"], r["heavy_due_in"] = (round(limits[code], 1) if limits.get(code) is not None else None for code in ("A", "C"))
         else:
             r["check_due_in"] = round(A_CHECK_HOURS - (r["hours_since_check"] or 0), 1)
             r["heavy_due_in"] = round(__import__("heavy_check").HEAVY_CHECK_HOURS - (r.get("hours_since_heavy") or 0))
@@ -2477,7 +2489,7 @@ def apply_airframe_movement(con, row, destination, airborne_min, flight, now, *,
         arrival_status, arrival_note = heavy_check.DUE, "Legacy heavy check ferry did not reach its maintenance base."
     movement = movement_projection(row, destination, airborne_min, now, arrival_status, arrival_note,
                                    expanded=mx.enabled(con), legacy_ferry=legacy_ferry)
-    con.execute("""UPDATE airframes SET location=?, status=?, hours=hours+?, cycles=cycles+1, hours_since_check=?,
+    con.execute("""UPDATE airframes SET location=?, status=?, hours=COALESCE(hours,0)+?, cycles=COALESCE(cycles,0)+1, hours_since_check=?,
                    last_flight=COALESCE(?,last_flight), last_pilot=COALESCE(?,last_pilot), updated=?, note=?,
                    stand=?, hours_since_heavy=?, heavy_until=?, mx_legacy_ferry=0 WHERE reg=?""",
                 (destination, movement["status"], movement["hours"], movement["hours_since_check"],
