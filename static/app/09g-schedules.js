@@ -501,6 +501,7 @@ async function staffSchedules(host = $("#staffBody")) {
           if (entry) Object.assign(entry,{version:result.version,state:"draft"});
         }
         workspace.groups = (await api(root + "/workspace")).groups;
+        await view("schedules");
         if (!dlg.isConnected) return;
         form.hidden = true;
         review.innerHTML = `<p role="status">${saved.updated} drafts saved · ${saved.unchanged} unchanged ·
@@ -515,7 +516,6 @@ async function staffSchedules(host = $("#staffBody")) {
           dlg.close();
           publication(saved.schedules,"publish",cmd.effective,null,false,migration);
         });
-        await view("schedules");
       });
     }
     submit(form,async fields=>{
@@ -1150,9 +1150,9 @@ async function staffSchedules(host = $("#staffBody")) {
           clickAction(validation,"publish-approved",async () => {
             const saved = await write("/legacy-migration",{action:"publish_all",token:result.token,reason,confirmed:true});
             await render();
+            await view("schedules");
             if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent =
               `${Object.keys(saved.revisions).length} Basic services published.`;
-            await view("schedules");
           });
         });
       }
@@ -1171,9 +1171,9 @@ async function staffSchedules(host = $("#staffBody")) {
           clickAction(review, "apply-remediation", async () => {
             const saved = await write("/legacy-migration", {action:"remediate", token:result.token, reason, confirmed:true});
             await render();
+            await view("schedules");
             if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent =
               `${Object.keys(saved.revisions).length} aircraft-only revisions published.`;
-            await view("schedules");
           });
         });
       }
@@ -1201,8 +1201,8 @@ async function staffSchedules(host = $("#staffBody")) {
       clickAction(body,"prepare",async () => {
         const result = await write("/legacy-migration", {action:"apply",token:report.token});
         await render();
-        if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent = `${result.count} Basic drafts prepared.`;
         await view("schedules");
+        if (dlg.isConnected) body.querySelector("[data-migration-results]").textContent = `${result.count} Basic drafts prepared.`;
       });
       const rowsHost = body.querySelector("[data-migration-rows]");
       const repair = body.querySelector("[data-migration-repair]");
