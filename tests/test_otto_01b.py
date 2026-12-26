@@ -226,7 +226,7 @@ def test_otto_administration_and_delegation():
         if name == "ceo":
             route = "/api/staff/features"
             features = json_ok(client.get(route))
-            assert {item["id"] for item in features["features"]} == {A.cargo_orders.SETTING}
+            assert {item["id"] for item in features["features"]} == {A.cargo_orders.SETTING, "cargo_intermediate_rollover_enabled"}
             assert client.post(route, headers={"X-Staff-Feature-Confirmation": features["confirmation"]},
                                json={"id": "auto_ferry_enabled", "enabled": True, "revision": "[]",
                                      "reason": reason, "confirmed": True}).status_code == 403
