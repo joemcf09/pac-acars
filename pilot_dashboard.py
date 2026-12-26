@@ -95,7 +95,8 @@ def register(app, context):
             fleet = context["schedule_fleet"]()
             with context["db"]() as con:
                 rows, _, _ = dated.browse(con, {"origin": here}, time(), eligible,
-                                           config=dated.policy(settings), bookable_only=True)
+                                           config=dated.policy(settings), bookable_only=True,
+                                           type_resolver=context["dated_equipment_resolver"](fleet))
             commercial_routes = [m for row in rows if (m := context["dated_mission"](row, fleet, demand_context=demand_context))]
             demand_context = None
         departures, home, count = recommendations(commercial_routes, fleet, frames, here, hub, eligible,

@@ -434,6 +434,17 @@ def plan(con, key, plan_id):
     return dict(row)
 
 
+def awaiting_approval(con, now):
+    states = acmi_fleet.OPEN_STATES
+    return con.execute(f"""SELECT COUNT(*) FROM acmi_contracts c JOIN acmi_operational_plan p ON p.contract_id=c.id
+        WHERE c.status IN ({','.join('?' for _ in states)}) AND c.ends_at>? AND p.window_end>?
+          AND p.terms_version=c.current_version AND p.tier=c.current_tier
+          AND json_extract(p.result,'$.revision')=c.revision
+          AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE plan_id=p.id)
+          AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE replaces=p.id)""",
+        (*states, now, now)).fetchone()[0]
+
+
 def read(con, contract, *, offset=0, selected=None):
     key = contract["id"]
     entries = [dict(r) for r in con.execute("""SELECT p.id,p.kind,p.terms_version,p.tier,p.created,p.actor,p.reason,

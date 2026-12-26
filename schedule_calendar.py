@@ -199,6 +199,28 @@ def definition_legs(data, airports, routes, fleet, divisions, *, incomplete):
     return legs
 
 
+def assignment_policy(terms, *, migrated=False):
+    if terms.get("contract_id"):
+        return "restricted"
+    return terms.get("aircraft_assignment") or ("flexible" if migrated else "restricted")
+
+
+def editable_assignment(data):
+    value = data.get("aircraft_assignment") or ("restricted" if data.get("contract_id") else "flexible")
+    if value not in ("flexible", "restricted"):
+        raise ValueError("Choose Flexible or Restricted aircraft assignment.")
+    if value == "flexible" and data.get("contract_id"):
+        raise ValueError("Contracted services require Restricted aircraft assignment.")
+    return value
+
+
+def division_group(division):
+    return "PAC Mainline" if division == "PAC Heavy" else division
+
+
+ADVANCED_DIVISIONS = frozenset({"PAC Mainline", "PAC Feeder"})
+
+
 def basic_definition(data, airports, routes, fleet, divisions, *, incomplete):
     start = local_date(data["start"], "First service date") if data.get("start") else None
     end = local_date(data["end"], "Last service date") if data.get("end") else None
@@ -217,7 +239,7 @@ def basic_definition(data, airports, routes, fleet, divisions, *, incomplete):
     number = numbers.get("basic")
     if not number and not incomplete:
         raise ValueError("Enter the Basic flight number.")
-    common = dict(scheduling_model="basic", start=start.isoformat() if start else "",
+    common = dict(scheduling_model="basic", aircraft_assignment=editable_assignment(data), start=start.isoformat() if start else "",
                   end=end.isoformat() if end else None, suspensions=[], exceptions=[],
                   name=text(data.get("name"), 90, "Service name", required=True),
                   namespace=namespace(data.get("namespace")),
@@ -309,9 +331,14 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
     if mode == "indefinite" or (mode == "seasonal" and start == end):
         commercial["validity"] = mode
     return dict(name=text(data.get("name"), 90, "Service name", required=True),
+                aircraft_assignment=editable_assignment(data),
                 namespace=namespace(data.get("namespace")), customer=text(data.get("customer", ""), 45, "Customer"),
                 basis=basis, start=start.isoformat(), end=end.isoformat() if end else None, numbers=numbers, legs=legs,
                 exceptions=list(exceptions.values()), suspensions=suspensions, **commercial)
+
+
+def runways_fit(runways, profile):
+    return all(not runway or runway >= profile.get("min_rwy_ft", 0) for runway in runways)
 
 
 def suitable_types(terms, airports, fleet, distance, routes=None):
@@ -321,18 +348,29 @@ def suitable_types(terms, airports, fleet, distance, routes=None):
         origin, dest = [airports[leg[k]] for k in ("origin", "destination")]
         runways = [a.get("rwy_ft") for a in (origin, dest)]
         nm = distance(origin["lat"], origin["lon"], dest["lat"], dest["lon"])
-        requested = [code for code, cfg in fleet.items() if
-                     (not leg["types"] or code in leg["types"]) and
-                     (not leg["divisions"] or cfg.get("division") in leg["divisions"])]
-        legacy = (routes or {}).get(leg["route"], {}) if model(terms) == "basic" else {}
+        flexible = assignment_policy(terms) == "flexible"
+        grouped = flexible or bool(terms.get("aircraft_assignment") and not terms.get("contract_id"))
+        ordinary_advanced = grouped and model(terms) == "advanced"
+        groups = {division_group(name) if grouped else name for name in leg["divisions"]}
+        if ordinary_advanced:
+            groups = (groups & ADVANCED_DIVISIONS) if groups else ADVANCED_DIVISIONS
+        division_limited = bool(leg["divisions"]) or ordinary_advanced
+        permitted = [code for code, cfg in fleet.items() if not division_limited or
+                     (division_group(cfg.get("division")) if grouped else cfg.get("division")) in groups]
+        requested = [code for code in permitted if not leg["types"] or code in leg["types"]]
+        legacy = (routes or {}).get(leg.get("route"), {})
         gravel_types = set(legacy["aircraft"]) if legacy.get("gravel_kit") else set()
-        fits = [code for code in requested if
-                not fleet[code].get("retired") and fleet[code].get("range_nm", 0) >= nm and
-                (code in gravel_types or not gravel_types and
-                 all(not runway or runway >= fleet[code].get("min_rwy_ft", 0) for runway in runways))]
+        required = set(legacy["aircraft"]) if legacy.get("types_only") else None
+
+        def fits_route(code):
+            profile = fleet[code]
+            return (not profile.get("retired") and profile.get("range_nm", 0) >= nm
+                    and (required is None or code in required)
+                    and (code in gravel_types or not gravel_types and runways_fit(runways, profile)))
+
+        fits = sorted(code for code in requested if fits_route(code))
         if not fits:
             raise ValueError(f"Sector {ordinal} has no eligible active type for the route, range and runway.")
-        fits.sort()
         if set(requested) - set(fits):
             warnings.append(f"Sector {ordinal} excludes {', '.join(sorted(set(requested) - set(fits)))} on current fleet data.")
         if not all(runways):
@@ -341,6 +379,8 @@ def suitable_types(terms, airports, fleet, distance, routes=None):
         speed = max(speeds)
         if speed and leg["block"] < nm * 60 / speed:
             warnings.append(f"Sector {ordinal} block time is shorter than the nominal cruise estimate.")
+        if flexible:
+            fits.extend(sorted(code for code in permitted if code not in fits and fits_route(code)))
         eligible.append(fits)
     return eligible, warnings
 

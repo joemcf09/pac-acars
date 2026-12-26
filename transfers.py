@@ -42,11 +42,14 @@ KINDS = ("va", "network")
 
 def init(ctx):
     C.update(ctx)
-    with C["db"]() as con:
-        con.execute("""CREATE TABLE IF NOT EXISTS transfer_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT,
-            submitted REAL, status TEXT DEFAULT 'Pending', sources TEXT, comment TEXT, credited REAL, note TEXT,
-            reviewed_at REAL, reviewed_by TEXT, previous_hours REAL)""")
-        con.execute("CREATE INDEX IF NOT EXISTS transfer_req_pilot ON transfer_requests(pilot_id, submitted)")
+
+
+def migrate(con):
+    con.execute("""CREATE TABLE IF NOT EXISTS transfer_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, pilot_id TEXT,
+        submitted REAL, status TEXT DEFAULT 'Pending', sources TEXT, comment TEXT, credited REAL, note TEXT,
+        reviewed_at REAL, reviewed_by TEXT, previous_hours REAL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS transfer_req_pilot ON transfer_requests(pilot_id, submitted)")
+    con.execute("CREATE INDEX IF NOT EXISTS transfer_req_pending ON transfer_requests(id) WHERE status='Pending'")
 
 
 def _dir():

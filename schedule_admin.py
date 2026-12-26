@@ -214,11 +214,11 @@ def register(app, db, context):
     def source_terms(con, row):
         current = store.draft(con, row["id"], row["version"])
         if current["draft"]:
-            return json.loads(current["draft"])
+            return store.equipment_terms(con, row["id"], json.loads(current["draft"]))
         release = con.execute("SELECT terms FROM soc_revision WHERE service=? ORDER BY rev DESC LIMIT 1",
                               (row["id"],)).fetchone()
         if release:
-            return json.loads(release["terms"])
+            return store.equipment_terms(con, row["id"], json.loads(release["terms"]))
         raise ValueError("The service has no schedule to copy.")
 
     @bp.post("/copy")
@@ -278,13 +278,14 @@ def register(app, db, context):
                 if "terms" in body and len(selected) == 1:
                     submitted = cal.record(body["terms"], "schedule")
                     previous = source_terms(con, choice)
-                    retained = {key: previous[key] for key in ("customer", "customer_ref", "contract_id") if key in previous}
+                    retained = {key: previous[key] for key in
+                                ("customer", "customer_ref", "contract_id", "aircraft_assignment") if key in previous}
                     terms = validate({**retained, **submitted}, aircraft, incomplete=True)
                 else:
                     current = store.draft(con, choice["id"], choice["version"])
                     if current["draft"] is None:
                         raise ValueError("Bulk editing requires saved drafts.")
-                    terms = json.loads(current["draft"])
+                    terms = store.equipment_terms(con, choice["id"], json.loads(current["draft"]))
                     shift(terms, cal.bounded(body.get("days"), -366, 366, "Date shift"))
                     terms = validate(terms, aircraft, incomplete=True)
                 records.append((choice, terms))
@@ -774,7 +775,8 @@ def register(app, db, context):
             result = store.summary_query(con, filters, True, clock(), page_size=2500 if full_filter else 25)
             if full_filter and result["more"]:
                 raise ValueError("The filter matches more than 2,500 schedules. Refine the filter or export by page.")
-        return csv_response(schedule_csv.write((row["id"], row["terms"]) for row in result["services"]), "pac-schedules.csv")
+            return csv_response(schedule_csv.write((row["id"], store.equipment_terms(con, row["id"], row["terms"]))
+                                                   for row in result["services"]), "pac-schedules.csv")
 
     def import_preview(con, parsed, errors, source, aircraft):
         con.execute("BEGIN")

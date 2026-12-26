@@ -36,6 +36,7 @@ SAFE_READ = _rules("""
 /api/staff/maintenance/<int:iid>/context
 /api/staff/market /api/staff/market/positioning /api/staff/network-dashboard
 /api/staff/news /api/staff/operations-health /api/staff/ops-exceptions /api/staff/otto /api/staff/otto/<flight_id>
+/api/staff/notifications
 /api/staff/partner-photos /api/staff/pilot-support/<pid>
 /api/staff/pilots/<pid>/footprint /api/staff/problem-reports
 /api/staff/relief /api/staff/roles /api/staff/shop/artwork/<asset>/<variant>

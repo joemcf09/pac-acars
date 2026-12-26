@@ -728,6 +728,14 @@ async function staffSchedules(host = $("#staffBody")) {
     const choices = form.elements.customer_ref;
     const label = form.elements.customer_label;
     const contract = form.elements.contract_id;
+    const assignment = form.elements.aircraft_assignment;
+    const syncAssignment = () => {
+      const flexible = assignment?.querySelector('[value="flexible"]');
+      if (!flexible) return;
+      const linked = !!contract.value.trim();
+      flexible.disabled = linked;
+      if (linked) assignment.value = "restricted";
+    };
     // Each editor can coexist with other staff panes or paired drafts.
     const list = document.createElement("datalist");
     list.id = "soc-contract-" + browserUUID();
@@ -767,7 +775,8 @@ async function staffSchedules(host = $("#staffBody")) {
       searchContracts();
     };
     contract.onfocus = () => searchContracts();
-    contract.oninput = () => searchContracts(contract.value);
+    contract.oninput = () => { syncAssignment(); searchContracts(contract.value); };
+    syncAssignment();
     searchContracts();
   }
 
@@ -825,7 +834,14 @@ async function staffSchedules(host = $("#staffBody")) {
 
   function blankService() {
     return {name: "", basis: "local", start: date, end: "", validity:"indefinite", namespace: "PAC",
-            customer: "", numbers: {}, _days:[0,1,2,3,4,5,6], legs: [blankLeg()], exceptions: [], suspensions: []};
+            customer: "", aircraft_assignment: "flexible", numbers: {}, _days:[0,1,2,3,4,5,6],
+            legs: [blankLeg()], exceptions: [], suspensions: []};
+  }
+
+  function assignmentField(doc) {
+    const restricted = ["restricted", "Restricted · designated types only"];
+    const options = doc.contract_id ? [restricted] : [["flexible", "Flexible · prefer listed types"], restricted];
+    return select("Aircraft assignment", "aircraft_assignment", options, doc.aircraft_assignment || "restricted");
   }
 
   async function legacyMigration() {
@@ -988,13 +1004,14 @@ async function staffSchedules(host = $("#staffBody")) {
       ${airportControl("Arrival airport","destination",leg.destination,frozen)}
       ${field("Estimated block","block","text",leg.block ? length(leg.block) : "",'required placeholder="HH:MM"')}
       ${field("Service category","category","text",doc.category || "Mainline",'required maxlength="48"')}
+      ${assignmentField(doc)}
       ${field("Effective from","start","date",basic(doc) ? doc.start : "")}
       ${field("Effective until","end","date",basic(doc) ? doc.end : "")}
       ${field("Schedule group","group","text",doc.group,'maxlength="60"')}
       ${field("Staff notes","notes","text",doc.notes,'maxlength="500"')}
       </div><details ${leg.route ? "open" : ""}><summary>Legacy association</summary>
         ${field("Legacy route ID","legacy_route","text",leg.route,'maxlength="24"')}</details>
-      <fieldset data-basic-aircraft><legend>Eligible aircraft</legend>${aircraftChoices(leg)}</fieldset>
+      <fieldset data-basic-aircraft><legend>Aircraft types and divisions</legend>${aircraftChoices(leg)}</fieldset>
       ${conversion ? "<p>Publishing this revision converts the service. Review dated departures and retained commitments before confirming.</p>" : ""}
       ${commercialFields(doc, false)}
       <details><summary>Temporary suspension</summary><div data-basic-periods></div>${btn("add-period","Add suspension")}</details>
@@ -1029,10 +1046,11 @@ async function staffSchedules(host = $("#staffBody")) {
     clickAction(form,"add-period",()=>{periods.push({start:"",end:""});renderPeriods();inline.replaceChildren();});
     renderPeriods();
     function terms() {
-      const {name,namespace,flight_number,origin,destination,category,start,end,group,notes,block,legacy_route} = rowData(form);
+      const {name,namespace,flight_number,origin,destination,category,start,end,group,notes,block,legacy_route,
+             aircraft_assignment} = rowData(form);
       const minutes = blockMinutes(block);
       if (!minutes) throw new Error("Enter estimated block in HH:MM.");
-      return {scheduling_model:"basic",name,namespace,start,end,category,group,notes,
+      return {scheduling_model:"basic",name,namespace,start,end,category,group,notes,aircraft_assignment,
         ...commercialTerms(rowData(form)), contract_id:doc.contract_id || "",
         numbers:flight_number ? {basic:flight_number} : {}, exceptions:[], suspensions:periods,
         legs:[{origin,destination,route:legacy_route,
@@ -1083,7 +1101,8 @@ async function staffSchedules(host = $("#staffBody")) {
     const doc = structuredClone(source && !basic(source) ? source : blankService());
     if (source && basic(source)) {
       Object.assign(doc, {name:source.name, namespace:source.namespace, customer:source.customer,
-                          customer_ref:source.customer_ref, start:source.start || date, _days:[],
+                          customer_ref:source.customer_ref, aircraft_assignment:source.aircraft_assignment,
+                          start:source.start || date, _days:[],
                           legs:source.legs.map(leg => ({...blankLeg(), ...leg}))});
     }
     const frozen = !!item?.revisions.length;
@@ -1128,6 +1147,7 @@ async function staffSchedules(host = $("#staffBody")) {
         exceptions.set(day, event);
       }
       return {name: params.name, namespace: params.namespace, ...commercialTerms(params), basis: doc.basis,
+        aircraft_assignment: params.aircraft_assignment,
         start: params.start, end: params.validity === "seasonal" ? params.end : params.validity === "once" ? params.start : "",
         validity:params.validity, legs,
         numbers: params.validity === "once" ? (params.commonNumber && params.start ? {[weekdayOf(params.start)]:params.commonNumber} : {})
@@ -1153,6 +1173,7 @@ async function staffSchedules(host = $("#staffBody")) {
             select("Scheduling model", "editor_model", [["basic","Basic"],["advanced","Advanced"]], "advanced") : ""}
           ${field("Service name", "name", "text", doc.name, 'required maxlength="90"')}
           ${field("Operating namespace", "namespace", "text", doc.namespace, 'required maxlength="8"')}
+          ${assignmentField(doc)}
           ${validityFields(doc)}
         </div>
         ${commercialFields(doc)}

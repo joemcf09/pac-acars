@@ -784,8 +784,9 @@ def publication(con, commands, action, effective, now, fleet, context, *, legacy
                 raise ValueError("Bulk migration publication requires Basic drafts.")
             if latest and (change := flight_number_change(latest["terms"], terms)):
                 renumbered[service] = change
-                prior_terms = dict(latest["terms"], scheduling_model=cal.model(latest["terms"]))
-                if dict(prior_terms, numbers=terms["numbers"], namespace=terms["namespace"]) == terms:
+                prior_terms = equipment_terms(con, service, latest["terms"])
+                prior_terms["scheduling_model"] = cal.model(prior_terms)
+                if dict(prior_terms, numbers=terms["numbers"], namespace=terms["namespace"]) == equipment_terms(con, service, terms):
                     number_only.add(service)
             if latest and cal.model(latest["terms"]) != cal.model(terms):
                 if begin < today(now):
@@ -1189,17 +1190,26 @@ def summary_query(con, filters, include_draft, now, *, page_size=25):
                 coverage=generation(con)[1], maintenance=coverage_health(generation(con)[1], now, con))
 
 
+def equipment_terms(con, service, terms):
+    migrated = (not terms.get("aircraft_assignment") and cal.model(terms) == "basic"
+                and con.execute("""SELECT 1 FROM soc_legacy_migration
+                    WHERE service=? AND source=? AND number_source=1""",
+                    (service, terms["legs"][0].get("route"))).fetchone() is not None)
+    return dict(terms, aircraft_assignment=cal.assignment_policy(terms, migrated=migrated))
+
+
 def service_detail(con, service, include_draft):
     row = con.execute("SELECT * FROM soc_service WHERE id=?", (service,)).fetchone()
     versions = _revisions(con, {service}).get(service, [])[:HISTORY_LIMIT] if row else []
     if not row or (not include_draft and not versions):
         return None
-    draft_terms = json.loads(row["draft"]) if include_draft and row["draft"] else None
+    draft_terms = equipment_terms(con, service, json.loads(row["draft"])) if include_draft and row["draft"] else None
     revisions = []
     for recorded in versions:
         summary = {key: recorded[key] for key in ("rev", "effective", "state", "at", "terms")}
         if include_draft:
             summary.update(reason=recorded["reason"], actor=recorded["actor"])
+            summary["terms"] = equipment_terms(con, service, summary["terms"])
         else:
             summary["terms"] = visible_terms(summary["terms"])
         revisions.append(summary)

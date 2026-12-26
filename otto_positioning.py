@@ -38,8 +38,10 @@ def frame_for(con, registration, context, now, *, held=False):
         raise ValueError("This aircraft is ineligible for company positioning.")
     if acmi_fleet.committed(con, frame["asset_id"]) or (not held and va.airframe_has_booking(con, reg)):
         raise ValueError("The aircraft has a protected assignment or competing commitment.")
-    if (_reposition_mission(con, frame, now)
-        or va.blocking_airframe_writeup(con, frame["asset_id"], now)
+    ferry_offer = _reposition_mission(con, frame, now)
+    if held and ferry_offer:
+        raise ValueError("A ferry offer is holding this committed aircraft. Reconcile it before departure.")
+    if (va.blocking_airframe_writeup(con, frame["asset_id"], now)
         or (frame["hours_since_check"] or 0) >= va.A_CHECK_HOURS
         or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS
         or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')", (reg,)).fetchone()):
@@ -48,7 +50,7 @@ def frame_for(con, registration, context, now, *, held=False):
         value = profile.get(field)
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
             raise ValueError("The fleet type lacks verified positioning performance or fuel data.")
-    return frame, profile
+    return frame, profile, ferry_offer
 
 
 def airport(context, code, profile):
@@ -74,7 +76,7 @@ def check_maintenance(frame, destination, block, context):
 
 
 def plan_route(con, body, context, now, actor, departure):
-    frame, profile = frame_for(con, body.get("registration"), context, now)
+    frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now)
     rules = context["settings"]()
     origin = airport(context, frame["location"], profile)
     destination = airport(context, body.get("destination"), profile)
@@ -165,6 +167,8 @@ def plan_route(con, body, context, now, actor, departure):
     route = dict(id=root, actor=actor, asset_id=frame["asset_id"], registration=frame["reg"], aircraft=code,
                  origin=origin["icao"], destination=destination["icao"], departure=departure, sectors=sectors,
                  stop_policy=technical_stops.snapshot(stop_policy, stops, context["AIRPORTS"]))
+    if ferry_offer:
+        route["ferry_offer"] = ferry_offer
     return dict(route=route, token=serializer().dumps(route))
 
 
@@ -177,9 +181,11 @@ def route_for(con, token, actor, context, now):
             raise ValueError()
     except (BadData, KeyError, ValueError) as exc:
         raise ValueError("The positioning itinerary expired or belongs to another session. Plan it again.") from exc
-    frame, profile = frame_for(con, route["registration"], context, now)
+    frame, profile, ferry_offer = frame_for(con, route["registration"], context, now)
     if (route["asset_id"], route["origin"], route["aircraft"]) != (frame["asset_id"], frame["location"], frame["type"]):
         raise ValueError("The aircraft identity, location or type changed. Plan the itinerary again.")
+    if route.get("ferry_offer") != ferry_offer:
+        raise ValueError("The aircraft's ferry offer changed. Plan the itinerary again.")
     if route["departure"] is not None and route["departure"] < now:
         raise ValueError("Choose a future UTC departure and plan the itinerary again.")
     rules = context["settings"]()

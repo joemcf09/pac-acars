@@ -174,6 +174,7 @@ async function staffMarket() {
 async function staffComplaints(body = $("#staffBody")) {
   body.innerHTML = `<p class="muted">Loading complaints…</p>`;
   let d; try { d = await api("/api/staff/complaints"); } catch (e) { body.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
+  if (d.queue_changed) refreshStaffNotifications(true);
   const R = Object.fromEntries(d.responses.map(r => [r.key, r]));
   body.innerHTML = `<p class="muted">Shippers write in after a late or failed delivery. How PAC answers changes their standing for 90 days. Goodwill costs come out of company cash.</p>
     ${d.complaints.map(c => `<div class="cmp ${c.status}"><div><b>${esc(c.shipper)}</b> <span class="tag ${c.kind === "failed" ? "" : "amber"}">${c.kind === "failed" ? "Failed shipment" : "Late delivery"}</span> <span class="muted">AWB ${esc(c.awb)} · ${esc(c.station || "")} · ${cDate(c.created)}</span></div>
@@ -181,7 +182,7 @@ async function staffComplaints(body = $("#staffBody")) {
       ${c.standing ? `<p class="muted">Account standing: ${esc(c.standing.tier)} (${c.standing.score})</p>` : ""}
       ${c.status === "open" ? `<div class="cmp-acts">${d.responses.map(r => `<button class="btn ${r.key === "apology" ? "ghost" : ""}" type="button" data-c="${c.id}" data-r="${r.key}">${esc(r.label)} <small>+${r.delta}${r.cost ? " · " + money(r.cost) : ""}</small></button>`).join("")}</div>`
         : `<p class="tag green">Answered: ${esc(R[c.response]?.label || c.response)}</p>`}</div>`).join("") || `<p class="muted">No complaints. Keep the freight on time.</p>`}`;
-  body.querySelectorAll("[data-c]").forEach(b => b.onclick = async () => { try { const r = await api(`/api/staff/complaints/${b.dataset.c}`, { method: "POST", body: { response: b.dataset.r } }); toast(`${r.shipper}: standing +${r.delta}.`); staffComplaints(body); } catch (e) { toast(e.message); } });
+  body.querySelectorAll("[data-c]").forEach(b => b.onclick = async () => { try { const r = await api(`/api/staff/complaints/${b.dataset.c}`, { method: "POST", body: { response: b.dataset.r } }); refreshStaffNotifications(true); toast(`${r.shipper}: standing +${r.delta}.`); staffComplaints(body); } catch (e) { toast(e.message); } });
 }
 /* ---------------- Commercial (scoped: Commercial Director + full admin) ---------------- */
 async function loadCommercial() {

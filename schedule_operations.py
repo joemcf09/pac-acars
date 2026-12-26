@@ -13,7 +13,7 @@ from otto_state import SOC_HELD, migrate as migrate_otto
 import schedule_calendar as cal
 
 PREFIX = "SOC:"
-DIVISIONS = frozenset({"PAC Mainline", "PAC Feeder"})
+DIVISIONS = cal.ADVANCED_DIVISIONS
 POLICY_SETTING = "scheduled_operations_policy"
 BOOKING_ENV = "PAC_SOC_BOOKING_HOURS"
 MAX_BOOKING_HOURS = cal.HORIZON_DAYS * 24
@@ -131,6 +131,7 @@ BOOKED_ROUTE = "CASE WHEN json_valid(data) THEN json_extract(data,'$.mission.soc
 SELECT = """SELECT s.*, json_extract(r.terms,'$.name') AS title,
     json_extract(r.terms,'$.customer') AS customer, json_extract(r.terms,'$.customer_ref') AS customer_ref,
     json_extract(r.terms,'$.contract_id') AS contract_id, json_array_length(r.terms,'$.legs') AS leg_count,
+    json_extract(r.terms,'$.aircraft_assignment') AS aircraft_assignment,
     json_extract(r.terms,'$.legs[' || (s.leg-1) || ']') AS leg_terms
     FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev"""
 AVAILABLE_TAIL = """f.status='Available' AND NOT EXISTS (
@@ -310,6 +311,14 @@ def active_types(row, fleet):
             and (not leg["divisions"] or fleet[code]["division"] in leg["divisions"])]
 
 
+def operating_types_sql(con, resolve):
+    if resolve is None:
+        return "s.types"
+    con.create_function("soc_operating_types", 4, resolve, deterministic=True)
+    return """soc_operating_types(s.types, json_extract(r.terms,'$.legs[' || (s.leg-1) || ']'),
+              json_extract(r.terms,'$.aircraft_assignment'), json_extract(r.terms,'$.contract_id'))"""
+
+
 def discovery_dates(args, now):
     """Explicit calendar windows are UTC, while the original date option stays compatible."""
     today = datetime.fromtimestamp(now, timezone.utc).date()
@@ -336,7 +345,7 @@ def discovery_destinations(args):
 
 def browse(con, args, now, types, *, at_departure=False, ready_origin=None, fleet=None, qualified=(),
            station="", search_airports=(), search_routes=(), rewards=None, account_ranks=None,
-           restricted=(), cargo_routes=None, config=None, bookable_only=False):
+           restricted=(), cargo_routes=None, config=None, bookable_only=False, type_resolver=None):
     limit = cal.bounded(args.get("limit", PAGE_SIZE),1,PAGE_SIZE,"Flights per page")
     config = config or policy()
     expiry = expiry_expression(config)
@@ -415,24 +424,26 @@ def browse(con, args, now, types, *, at_departure=False, ready_origin=None, flee
     active_division = """(COALESCE(json_array_length(r.terms,'$.legs[' || (s.leg-1) || '].divisions'),0)=0 OR
         json_extract(?, '$.' || t.value) IN (SELECT value FROM json_each(r.terms,'$.legs[' || (s.leg-1) || '].divisions')))"""
     divisions = json.dumps({code: info["division"] for code,info in (fleet or {}).items() if info.get("division")})
-    if fleet is not None:
+    choices = operating_types_sql(con, type_resolver)
+    if type_resolver is None and fleet is not None:
         matching_types += " AND " + active_division
         values.append(divisions)
     if at_departure:
         matching_types += f""" AND EXISTS (SELECT 1 FROM airframes f
             WHERE f.location=s.origin AND f.type=t.value AND {ORDINARY_AVAILABLE_TAIL})"""
         values.append(now)
-    filters.append(f"EXISTS (SELECT 1 FROM json_each(s.types) t WHERE {matching_types})")
+    filters.append(f"EXISTS (SELECT 1 FROM json_each({choices}) t WHERE {matching_types})")
     sorts = {"earliest":"s.dep", "latest":"-s.dep", "number":"soc_flight_order(s.namespace || s.number)",
              "origin":"s.origin", "destination":"s.destination", "short":"s.arr-s.dep", "long":"s.dep-s.arr",
              "pay":"s.dep-s.arr", "points":f"-COALESCE(json_extract(?, '$.' || json_quote({legacy_route})),0)"}
     sort = args.get("sort") or "earliest"
     sort_values = []
     if sort == "suggested":
+        division_filter = "" if type_resolver else " AND " + active_division
         expression = f"""-(CASE WHEN s.origin=? THEN 4 ELSE 0 END + 2 * EXISTS (
-             SELECT 1 FROM json_each(s.types) t JOIN airframes f ON f.type=t.value AND f.location=s.origin
-             WHERE t.value IN (SELECT value FROM json_each(?)) AND {active_division} AND {ORDINARY_AVAILABLE_TAIL}))"""
-        sort_values = [station,json.dumps(sorted(set(qualified) & set(types))),divisions,now]
+             SELECT 1 FROM json_each({choices}) t JOIN airframes f ON f.type=t.value AND f.location=s.origin
+             WHERE t.value IN (SELECT value FROM json_each(?)){division_filter} AND {ORDINARY_AVAILABLE_TAIL}))"""
+        sort_values = [station, json.dumps(sorted(set(qualified) & set(types))), *([] if type_resolver else [divisions]), now]
     else:
         if sort not in sorts:
             raise ValueError("Choose a supported timetable sort.")
@@ -520,13 +531,12 @@ def require_mode(con, mission, route):
             raise ValueError("A dated Otto commitment still holds this scheduled service. Choose another flight.")
 
 
-def validate_booking(con, mission, aircraft, fleet, now, config):
+def validate_booking(con, mission, now, config):
     sector = mission["soc"]
     row = find(con, sector["id"], now, config)
     if not row or row["rev"] != sector["rev"] or row["dep"] != sector["dep"]:
         raise ValueError("This dated sector changed or is no longer available. Refresh the Scheduled network board.")
-    if aircraft not in active_types(row, fleet):
-        raise ValueError("The aircraft is no longer eligible for this dated sector.")
+    return row
 
 
 def prune(con, now):

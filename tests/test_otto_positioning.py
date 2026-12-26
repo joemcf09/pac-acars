@@ -3,12 +3,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timezone
 import json
+import random
 import subprocess
 import sys
 import time
 from unittest.mock import patch
 
-from otto_fixtures import otto_accounts, policy, simbrief_document
+from otto_fixtures import bring_home_offer, otto_accounts, policy, simbrief_document
+from test_ferry_bring_home import insert_job
 from test_staff_schedules import PASSWORD, json_ok
 
 API = "/api/staff/otto"
@@ -16,6 +18,7 @@ API = "/api/staff/otto"
 
 def test_positioning_outside_the_scheduled_network():
     import app as A
+    import acmi_fleet
     import otto
     import va
 
@@ -58,7 +61,7 @@ def test_positioning_outside_the_scheduled_network():
     json_ok(observer.post("/api/auth/login", json={"pilot_id": accounts["observer"], "password": PASSWORD}))
     assert observer.post(API + "/plan", headers=headers, json={"action": "route", "network": "positioning"}).status_code == 403
     assert "maintenance" in plan("POS-MX", "YSSY", status=409)["error"].lower()
-    with patch.object(otto.acmi_fleet, "committed", return_value=True):
+    with patch.object(acmi_fleet, "committed", return_value=True):
         assert "protected assignment" in plan("POS-MD11", "VHHH", status=409)["error"]
     assert plan("POS-MD11", "not-an-airport", status=409)["error"]
     assert "runway" in plan("POS-MD11", "YBAS", status=409)["error"]
@@ -193,3 +196,77 @@ def test_positioning_outside_the_scheduled_network():
                                (flight,)).fetchone()[:] for flight in (direct_id, parity_id)]
         assert settled[0] == settled[1]
     assert any(p["status"] == "OTTO — POSITIONING · ARRIVED" for p in json_ok(visitor.get("/api/va/board"))["arrivals"])
+
+    json_ok(owner.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
+    headers["X-Otto-Confirmation"] = policy(owner, True, 10)
+    tail = "N112PC"
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE airframes SET location='YBBN' WHERE reg=?", (tail,))
+    before_offer = packet(plan(tail, "YSSY"))
+    with closing(A.db()) as con, con:
+        offer = bring_home_offer(A, con, tail)
+        insert_job(va, con, offer)
+    assert "ferry offer changed" in preview(before_offer, status=409)["error"]
+    assert any(frame["reg"] == tail for frame in json_ok(
+        owner.get(API + "/options?network=positioning"))["aircraft"])
+    with_offer = packet(plan(tail, "YSSY"))
+    reviewed = preview(with_offer)
+    assert reviewed["positioning"]["ferry_offer"]["id"] == offer["id"]
+    assert reviewed["positioning"]["ferry_offer"]["kind"] == "bring_home"
+    assert "Confirm withdrawal" in commit(with_offer, reviewed["review"], "recovery-offer", status=409)["error"]
+    approved = dict(with_offer, withdraw_mission=offer["id"])
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE jobs SET data=? WHERE id=?", (json.dumps(dict(offer, bring_home_instance="reissued")), offer["id"]))
+    assert "ferry offer changed" in commit(approved, reviewed["review"], "recovery-offer", status=409)["error"]
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE jobs SET data=? WHERE id=?", (json.dumps(offer), offer["id"]))
+    pilot = A.app.test_client()
+    json_ok(pilot.post("/api/auth/login", json={"pilot_id": accounts["pilot"], "password": PASSWORD}))
+    booking_rules = dict(A.settings(), enforce_ranks=False, require_type_ratings=False, enforce_pilot_location=False)
+    with patch.object(A, "settings", return_value=booking_rules):
+        json_ok(pilot.post("/api/booking", json=dict(mission_id=offer["id"], airframe=tail, aircraft="MD11F",
+                                                    bring_home_instance=offer["bring_home_instance"])))
+    assert "available company aircraft" in commit(approved, reviewed["review"], "recovery-offer", status=409)["error"]
+    with closing(A.db()) as con, con:
+        assert con.execute("SELECT status,pilot_id FROM jobs WHERE id=?", (offer["id"],)).fetchone()[:] == (
+            "booked", accounts["pilot"])
+    json_ok(pilot.delete("/api/booking"))
+    offer, status = va.job_by_id(offer["id"])
+    assert status == "open"
+    assert "ferry offer changed" in commit(approved, reviewed["review"], "recovery-offer", status=409)["error"]
+    approved = packet(plan(tail, "YSSY"), withdraw_mission=offer["id"])
+    reviewed = preview(approved)
+    with patch.object(otto, "save_sector", side_effect=ValueError("Synthetic write failure")):
+        assert commit(approved, reviewed["review"], "recovery-offer", status=409)["error"] == "Synthetic write failure"
+    assert va.job_by_id(offer["id"]) == (offer, "open")
+    with closing(A.db()) as con:
+        assert con.execute("SELECT status FROM airframes WHERE reg=?", (tail,)).fetchone()[0] == "Available"
+    release = commit(approved, reviewed["review"], "recovery-offer")
+    assert commit(approved, reviewed["review"], "recovery-offer") == release
+    assert va.job_by_id(offer["id"]) == (offer, "expired")
+    rejected = pilot.post("/api/booking", json=dict(mission_id=offer["id"], airframe=tail, aircraft="MD11F",
+                                                    bring_home_instance=offer["bring_home_instance"]))
+    assert rejected.status_code in (400, 404, 409), rejected.get_json()
+    events = json_ok(owner.get(f"{API}/{release['id']}"))["events"]
+    assert [event["detail"]["id"] for event in events if event["event"] == "ferry_offer_withdrawn"] == [offer["id"]]
+
+    regular_tail = "N110PC"
+    with closing(A.db()) as con, con:
+        frame = dict(con.execute("SELECT * FROM airframes WHERE reg=?", (regular_tail,)).fetchone())
+        with patch.object(va, "LIVE_HUBS", ["KJFK"]):
+            regular = va._ferry_job(random.Random(1), frame, set(), con)
+        assert regular and regular["ferry_offer"] == "regular"
+        insert_job(va, con, dict(regular, training=True))
+    assert "protected aircraft assignment" in plan(regular_tail, "KJFK", status=409)["error"]
+    with closing(A.db()) as con, con:
+        insert_job(va, con, regular)
+    regular_body = packet(plan(regular_tail, "KJFK"))
+    regular_review = preview(regular_body)
+    assert regular_review["positioning"]["ferry_offer"]["kind"] == "regular"
+    regular_release = commit(dict(regular_body, withdraw_mission=regular["id"]), regular_review["review"], "regular-offer")
+    assert va.job_by_id(regular["id"]) == (regular, "expired")
+    otto.advance(A.db, A.app.logger, lambda: time.time() + 24 * 3600)
+    with closing(A.db()) as con:
+        rows = con.execute("SELECT registration,status,issue FROM otto_flights WHERE id IN (?,?)",
+                           (release["id"], regular_release["id"])).fetchall()
+        assert len(rows) == 2 and all(row["status"] == "Completed" for row in rows), [dict(row) for row in rows]
