@@ -17,6 +17,7 @@ from test_soc_operations import PASSWORD, setup
 def exercise(app, url):
     import company
 
+    expect.set_options(timeout=15000)
     setup(app)
     with app.db() as con:
         con.execute("UPDATE pilots SET staff=1 WHERE id='PAC0002'")

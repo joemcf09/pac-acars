@@ -214,8 +214,7 @@ def migration(con, context, fleet, now, *, corrections=None):
                 row.update(status="review", detail=detail)
                 continue
             version, terms = saved[service]
-            permitted = schedules.legacy_number_authority(con, terms, service, context, latest={})
-            if not permitted:
+            if not schedules.migration_source(con, terms, service, context):
                 row.update(status="draft", detail="The revised draft requires the ordinary SOC publication review.")
                 continue
         elif links[key]:
@@ -248,14 +247,15 @@ def migration(con, context, fleet, now, *, corrections=None):
                        detail="A draft already uses this number. Review the draft and explicitly resolve the link.")
             continue
         policy_notice = schedules.number_problem(terms, number, blocks, occupied)
-        problem = schedules.number_problem(terms, number, blocks, occupied, legacy=True, other_pac=other_pac)
+        grandfather = not prior or schedules.legacy_number_authority(con, terms, service, context, latest={}, verified=True)
+        problem = schedules.number_problem(terms, number, blocks, occupied, legacy=grandfather, other_pac=other_pac)
         candidates = {s: revisions[s] for s in by_number[prefix, number]}
         collisions = schedules.open_number_conflicts([(service, terms, day)], candidates)
         hold = schedules.active_number_conflict(con, dict(service=service, terms=terms), claims)
         if problem or collisions or hold:
             row.update(status="conflict", detail=problem or hold or collisions[0]["message"])
             continue
-        row.update(grandfathered=bool(policy_notice), eligible=eligible[0], warnings=warnings)
+        row.update(grandfathered=bool(policy_notice and grandfather), eligible=eligible[0], warnings=warnings)
         if prior:
             row.update(status="draft", version=version, publishable=True,
                        detail="Ready for publication." + (f" Existing number {policy_notice}" if policy_notice else ""))
@@ -303,7 +303,10 @@ def retirement_remediation(con, context, fleet, now):
                 continue
             leg = terms["legs"][0]
             authorized = release["eligible"][0]
-            excluded = retired_assignments(leg["types"] + authorized, fleet)
+            # Flexible substitutions are already filtered at dispatch. Remediate
+            # saved preferences or a division-only Restricted assignment.
+            assigned = leg["types"] or (authorized if cal.assignment_policy(terms, migrated=True) == "restricted" else [])
+            excluded = retired_assignments(assigned, fleet)
             if excluded:
                 break
         else:
@@ -322,7 +325,8 @@ def retirement_remediation(con, context, fleet, now):
             row.update(detail="Resolve the open draft or future-effective revision before remediation.")
             continue
         # Keep the published assignment boundary even if the current fleet has expanded.
-        active_types = [code for code in authorized if code not in excluded]
+        old_types = set(leg["types"]) or set(authorized)
+        active_types = sorted(old_types.intersection(authorized) - set(excluded))
         if not active_types:
             row.update(detail="No previously approved active aircraft type remains.")
             continue
@@ -332,9 +336,12 @@ def retirement_remediation(con, context, fleet, now):
             diagnostic = eligibility_diagnostic(dict(legacy, aircraft=active_types), context, fleet)
             row.update(detail=diagnostic["detail"] or str(exc))
             continue
-        row["eligible"] = eligible[0]
+        eligible[0] = [code for code in eligible[0] if code in authorized]
+        preferred = sorted(set(active_types) & set(eligible[0]))
+        row["eligible"] = preferred
         history = sorted(set(excluded) | set(release.get("excluded_retired_aircraft", [])))
-        revision = dict(candidate, rev=candidate["rev"] + 1, effective=day, terms=with_aircraft(terms, eligible[0]),
+        revision = dict(candidate, rev=candidate["rev"] + 1, effective=day,
+                        terms=with_aircraft(terms, preferred) if leg["types"] else terms,
                         release=dict(release, eligible=eligible, excluded_retired_aircraft=history))
         changes.append((row, version, revision))
     return dict(effective=day, rows=rows, ready=len(changes), blocked=len(rows) - len(changes)), changes

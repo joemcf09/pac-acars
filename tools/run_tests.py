@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 ACARS_UI = {"test_acars_app", "test_acars_window"}
-SERIAL_UI = ACARS_UI | {"test_training_board", "test_directional_board", "test_automated_operations_browser", "test_network_dashboard_browser", "test_staff_hoppie_browser", "test_staff_observer_browser", "test_staff_roles_browser", "test_fuel_browser", "test_tablet_release_browser", "test_operational_programmes_browser", "test_frontend_lifecycle_browser", "test_staff_schedules_browser", "test_soc_operations_browser", "test_soc_basic_browser", "test_soc_03a_browser", "test_acmi_admin_browser", "test_staff_finance_browser", "test_directional_board_cargo_market"}
+SERIAL_UI = ACARS_UI | {"test_training_board", "test_directional_board", "test_automated_operations_browser", "test_network_dashboard_browser", "test_staff_hoppie_browser", "test_staff_observer_browser", "test_staff_roles_browser", "test_fuel_browser", "test_tablet_release_browser", "test_operational_programmes_browser", "test_frontend_lifecycle_browser", "test_staff_schedules_browser", "test_soc_operations_browser", "test_soc_basic_browser", "test_soc_03a_browser", "test_soc_03c_browser", "test_acmi_admin_browser", "test_staff_finance_browser", "test_directional_board_cargo_market"}
 # stop and kill process groups (os.killpg, SIGKILL, SIGSTOP): Linux and macOS only. GitHub runs them on every pull request.
 POSIX_ONLY = ACARS_UI | {"test_acars_handoff"}
 SERIAL_UI |= {"test_acmi_admin_browser_settings"}

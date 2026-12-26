@@ -29,6 +29,7 @@ async function staffSchedules(host = $("#staffBody")) {
   const selection = status => [...selected.values()].filter(row => !status || row.state === status);
   const commandRows = rows => rows.map(({id, version}) => ({id, version}));
   const applicable = value => value.filter(row => row.version !== null);
+  const bulkLimit = 5000, ordinaryLimit = 25;
   const length = mins => [Math.floor(mins / 60), mins % 60].map(part=>String(part).padStart(2,"0")).join(":");
   const blockMinutes = value => {
     const parts = /^(\d{2}):([0-5]\d)$/.exec(value);
@@ -46,6 +47,12 @@ async function staffSchedules(host = $("#staffBody")) {
   const select = (label, name, items, chosen = "") => `<label>${label}<select name="${name}" aria-label="${esc(label)}">
     ${items.map(([key, value]) => `<option value="${esc(String(key))}" ${String(key) === String(chosen) ? "selected" : ""}>${esc(value)}</option>`).join("")}
     </select></label>`;
+  const labelPicker = (label, name, value, values, help = "") =>
+    field(label, name, "text", value, `list="soc-label-${name}" maxlength="${name.includes("group") ? 60 : 48}"`) +
+    `<datalist id="soc-label-${name}">${values.map(text => `<option value="${esc(text)}"></option>`).join("")}</datalist>` +
+    (help ? `<small>${esc(help)}</small>` : "");
+  const groupPicker = value => labelPicker("Schedule group", "group", value, workspace.groups || [],
+    "Optional organizational label for grouping and filtering related services.");
   const rowData = form => Object.fromEntries(new FormData(form));
   const messages = (rows, style) => rows?.length
     ? `<ul class="${style}">${rows.map(row => `<li>${esc(typeof row === "string" ? row : [row.date, row.row && `Row ${row.row}`, row.field, row.message].filter(Boolean).join(" · "))}</li>`).join("")}</ul>` : "";
@@ -159,11 +166,21 @@ async function staffSchedules(host = $("#staffBody")) {
           ${select("Status", "state", [["", "All statuses"], ["published", "Published"], ["retired", "Retired"], ...(can("view") ? [["draft", "Draft"]] : [])], q.state)}
           <button type="submit" class="btn ghost">Apply filters</button>
         </div>
-        <details ${q.airport || q.weekday || q.date || q.route || q.type || q.division || q.expiry ? "open" : ""}><summary>More filters</summary>
+        <details ${["airport","weekday","date","route","type","division","expiry","origin","destination","migration","group",
+                    "origin_country", "destination_country",
+                    "assignment","grandfathered","number_first","number_last","namespace","valid_from","valid_through",
+                    "effective_from","effective_through","category","flight"].some(key=>q[key]) ? "open" : ""}><summary>More filters</summary>
         <div class="soc-fields">
           ${field("Flight number", "flight", "search", q.flight)}
+          ${field("Operating namespace", "namespace", "search", q.namespace, 'maxlength="8"')}
+          ${field("First flight number", "number_first", "number", q.number_first, 'min="1" max="999999"')}
+          ${field("Last flight number", "number_last", "number", q.number_last, 'min="1" max="999999"')}
           ${field("From ICAO", "origin", "search", q.origin)}
           ${field("To ICAO", "destination", "search", q.destination)}
+          ${workspace.countries?.length ? select("Origin country","origin_country",
+            [["","Any country"],...workspace.countries.map(country=>[country,country])],q.origin_country) : ""}
+          ${workspace.countries?.length ? select("Destination country","destination_country",
+            [["","Any country"],...workspace.countries.map(country=>[country,country])],q.destination_country) : ""}
           ${field("Service category", "category", "search", q.category)}
           ${field("Schedule group", "group", "search", q.group)}
           ${can("view") ? field("Customer reference", "customer_ref", "search", q.customer_ref) : ""}
@@ -174,13 +191,23 @@ async function staffSchedules(host = $("#staffBody")) {
           ${select("Operating day", "weekday", [["", "All days"], ...weekdays.map((d, i) => [i, d])], q.weekday)}
           ${field("Aircraft type", "type", "search", q.type)}
           ${field("Division", "division", "search", q.division)}
+          ${select("Assignment policy", "assignment", [["","Any policy"],["flexible","Flexible"],["restricted","Restricted"]], q.assignment)}
+          ${select("Legacy migration","migration",[["","Any source"],["migrated","Migrated"],["linked","Linked"],
+            ["standalone","Standalone"],["review","Mapping review"]],q.migration)}
+          ${select("Grandfathered number", "grandfathered", [["","Any number"],["yes","Grandfathered"],["no","Current policy"]],q.grandfathered)}
+          ${field("Valid from", "valid_from", "date", q.valid_from)}
+          ${field("Valid through", "valid_through", "date", q.valid_through)}
+          ${field("Revision effective from", "effective_from", "date", q.effective_from)}
+          ${field("Revision effective through", "effective_through", "date", q.effective_through)}
           ${select("Validity", "expiry", [["","Current and upcoming"],["expired","Expired"],["all","All dates"]],q.expiry)}
         </div></details>
       </form>
       ${maintenance(data.maintenance)}<div class="soc-selection">
         <p class="muted" role="status">${coverage(data.coverage)} ${data.services.length} on page ${data.page}${data.more ? " (more results)" : ""}. <span data-soc-selected></span></p>
+        ${can("edit") && pageRows.length ? `<div class="row soc-toolbar">${btn("select-matches", `Select all ${data.matching} matching services`)}</div>` : ""}
         ${selectable ? `<div class="row soc-toolbar soc-bulk-actions">
-          ${can("edit") ? btn("bulk", "Shift schedule dates") + btn("plan-selected", "Plan rotation") : ""}
+          ${can("edit") ? btn("bulk-edit", "Bulk Edit") + btn("bulk", "Shift schedule dates") +
+            btn("validate-selected", "Validate selected drafts") + btn("plan-selected", "Plan rotation") : ""}
           ${can("publish") ? btn("publish-selected", "Preview selected drafts") : ""}
           ${can("discard") ? btn("discard-selected", "Discard drafts") : ""}
           ${can("export") ? btn("export-selected", "Export selected") : ""}
@@ -188,7 +215,7 @@ async function staffSchedules(host = $("#staffBody")) {
         </div>` : ""}
       </div>
       ${data.services.length ? table([
-        selectable ? `<input type="checkbox" aria-label="Select current page" data-soc-select-page> ${header("name", "Service")}` : header("name", "Service"),
+        selectable ? `<input type="checkbox" aria-label="Select current page" title="Select all ${pageRows.length} services on this page" data-soc-select-page> ${header("name", "Service")}` : header("name", "Service"),
         "Sectors", header("number", "Flight numbers"), header("start", "Season"), header("status", "Status"), "Actions"
       ], data.services.map((row, index) => [
         `${selectable && row.version !== null ? `<input type="checkbox" data-select-service="${row.id}" aria-label="Select ${esc(row.terms.name)}" ${selected.has(row.id) ? "checked" : ""}>` : ""}
@@ -222,33 +249,41 @@ async function staffSchedules(host = $("#staffBody")) {
     const pageBox = panel.querySelector("[data-soc-select-page]");
     const rowBoxes = [...panel.querySelectorAll("[data-select-service]")];
     const remember = row => selected.set(row.id, {id:row.id, version:row.version, state:row.state,
-      name:row.terms.name, release_state:row.release_state, terms:row.terms});
+      name:row.terms.name, release_state:row.release_state, terms:row.terms, migrated:row.migrated});
+    const migrationBatch = rows => can("import") && rows.length > 0 &&
+      rows.every(row => row.migrated && !row.release_state && basic(row.terms));
     function refreshSelection() {
       panel.querySelector(".soc-selection").dataset.hasSelection = String(selected.size > 0);
-      panel.querySelector("[data-soc-selected]").textContent = selectable ? `${selected.size} selected. Select all applies to this page.` : "";
+      panel.querySelector("[data-soc-selected]").textContent = selectable ?
+        `${selected.size} selected. Select all ${pageRows.length} services on this page using the table checkbox.` : "";
       for (const input of rowBoxes) input.checked = selected.has(input.dataset.selectService);
       if (pageBox) {
         pageBox.checked = pageRows.length > 0 && pageRows.every(r => selected.has(r.id));
         pageBox.indeterminate = !pageBox.checked && pageRows.some(r => selected.has(r.id));
       }
-      for (const [key, allowed] of [["bulk", selection("draft").length], ["publish-selected", selection("draft").length && selection("draft").every(row => !managedTerms(row.terms))],
-        ["discard-selected", selection("draft").length], ["plan-selected", selected.size && selection().every(row=>row.state!=="retired")],
-        ["clear-selection", selected.size], ["export-selected", selected.size]]) {
+      const drafts = selection("draft"), bounded = selected.size <= ordinaryLimit;
+      for (const [key, allowed] of [["bulk-edit",selection().some(row=>!row.terms.contract_id)],
+        ["validate-selected", drafts.length && drafts.length === selected.size && (bounded || migrationBatch(drafts)) &&
+          drafts.every(row => !managedTerms(row.terms))],
+        ["bulk", bounded && drafts.length], ["publish-selected", drafts.length && drafts.length === selected.size &&
+          (bounded || migrationBatch(drafts)) && drafts.every(row => !managedTerms(row.terms))],
+        ["discard-selected", bounded && drafts.length], ["plan-selected", bounded && selected.size && selection().every(row=>row.state!=="retired")],
+        ["clear-selection", selected.size], ["export-selected", bounded && selected.size]]) {
         const button = panel.querySelector(`[data-soc-action="${key}"]`);
         if (button) { button.disabled = !allowed; button.hidden = !allowed && key !== "clear-selection"; }
       }
     }
     for (const input of rowBoxes) input.onchange = () => {
       const row = data.services.find(r => r.id === input.dataset.selectService);
-      if (input.checked && selected.size < 25) remember(row);
-      else if (input.checked) toast("Select no more than 25 schedules.");
+      if (input.checked && selected.size < bulkLimit) remember(row);
+      else if (input.checked) toast("Select no more than 5,000 schedules.");
       else selected.delete(row.id);
       refreshSelection();
     };
     if (pageBox) pageBox.onchange = () => {
       if (pageBox.checked) {
-        if (new Set([...selected.keys(), ...pageRows.map(r => r.id)]).size > 25) {
-          toast("Selecting this page would exceed 25 schedules. Clear the current selection first.");
+        if (new Set([...selected.keys(), ...pageRows.map(r => r.id)]).size > bulkLimit) {
+          toast("Selecting this page would exceed 5,000 schedules. Clear the current selection first.");
         } else pageRows.forEach(remember);
       } else pageRows.forEach(r => selected.delete(r.id));
       refreshSelection();
@@ -267,13 +302,235 @@ async function staffSchedules(host = $("#staffBody")) {
     clickAction(panel, "pair", pairEditor);
     clickAction(panel, "convert", convertEditor);
     clickAction(panel, "clear-selection", () => { selected.clear(); refreshSelection(); });
+    clickAction(panel, "select-matches", async () => {
+      const result = await write("/bulk-selection", {filters:{...q}});
+      if (!current()) return;
+      if (new Set([...selected.keys(),...result.services.map(row=>row.id)]).size > bulkLimit)
+        throw new Error("Clear the current selection before selecting this result set.");
+      result.services.forEach(remember);
+      refreshSelection();
+      if (result.excluded) toast(`${result.excluded} contracted services require their commercial workflow.`);
+    });
+    clickAction(panel, "bulk-edit", () => bulkEditor(selection()));
     clickAction(panel, "bulk", () => shiftDates(selection("draft")));
-    clickAction(panel, "publish-selected", () => publication(commandRows(selection("draft")), "publish"));
+    clickAction(panel, "validate-selected", () => publication(commandRows(selection("draft")), "publish", date, null, false,
+      selection("draft").length > ordinaryLimit && migrationBatch(selection("draft")), true));
+    clickAction(panel, "publish-selected", () => publication(commandRows(selection("draft")), "publish", date, null, false,
+      selection("draft").length > ordinaryLimit && migrationBatch(selection("draft"))));
     clickAction(panel, "discard-selected", () => discardRows(selection("draft")));
     clickAction(panel, "plan-selected", () => rotationFrom(selection()));
     clickAction(panel, "export-selected", () => { window.location.href = queries("/export", {ids: [...selected.keys()].join(",")}); });
     clickAction(panel, "previous", () => { scheduleQuery.page = data.page - 1; return view("schedules"); });
     clickAction(panel, "next", () => { scheduleQuery.page = data.page + 1; return view("schedules"); });
+  }
+
+  function bulkEditor(rows) {
+    const dlg = dialog("Bulk Edit schedules");
+    const body = dlg.querySelector(".soc-dialog-body");
+    const namespaces = new Set(rows.map(row => row.terms.namespace));
+    const blocks = workspace.blocks.filter(block=>!block.reserved && namespaces.has(block.namespace));
+    const actions = [
+      ["group","Schedule group",["set","clear"],labelPicker("Group name","value_group","",workspace.groups)],
+      ["category","Service category",["set"],labelPicker("Category name","value_category","",workspace.categories)],
+      ["types","Aircraft types",["add","remove","replace"],aircraftChoices({types:[],divisions:[]})],
+      ["divisions","Fleet divisions",["add","remove","replace","clear"]],
+      ["aircraft_assignment","Aircraft assignment policy",["set"],
+        select("Assignment policy","value_aircraft_assignment",[["flexible","Flexible"],["restricted","Restricted"]])],
+      ["start","Service validity start",["set","clear"],field("Validity starts","value_start","date")],
+      ["end","Service validity end",["set","clear"],field("Validity ends","value_end","date")],
+    ];
+    const labels = {group:"Group",category:"Category",types:"Aircraft",divisions:"Divisions",
+      aircraft_assignment:"Assignment",start:"Valid from",end:"Valid through",numbers:"Flight numbers"};
+    const actionNames = {keep:"No Change",set:"Set or replace",clear:"Clear",add:"Add",remove:"Remove",replace:"Replace"};
+    body.innerHTML = `<p>${rows.length} services selected. Confirmation saves drafts for separate publication.</p>
+      <form data-bulk-form><div class="soc-fields">
+      ${field("Revision effective UTC date","effective","date",date,"required")}
+      ${field("Bulk edit reason","reason","text","","maxlength=300")}
+      </div><fieldset><legend>Fields to change</legend><div class="soc-fields">
+      ${actions.map(([key,label,options,control])=>`<div>
+        ${select(label,"action_"+key,["keep",...options].map(action=>[action,actionNames[action]]))}
+        ${control && key !== "types" ? `<div data-bulk-input="${key}" hidden>${control}</div>` : ""}
+      </div>`).join("")}</div>
+      <div data-bulk-input="types" hidden>
+        <label>Find aircraft types<input type="search" data-bulk-type-search placeholder="Code or name"></label>
+        <div class="soc-check-list" role="group" aria-label="Aircraft types">
+        ${[...Object.entries(workspace.aircraft),...Object.entries(workspace.retired_aircraft || {})].map(([code,name])=>`
+          <label data-retired-type="${code in (workspace.retired_aircraft || {})}"><input type="checkbox" name="bulk_type"
+            value="${esc(code)}"> ${esc(code + " · " + name)}${code in (workspace.retired_aircraft || {}) ? " (retired)" : ""}</label>`).join("")}</div>
+      </div>
+      <div data-bulk-input="divisions" hidden>
+        <label>Find fleet divisions<input type="search" data-bulk-division-search></label>
+        <div class="soc-check-list" role="group" aria-label="Fleet divisions">
+        ${workspace.divisions.map(name=>`<label><input type="checkbox" name="bulk_division" value="${esc(name)}"> ${esc(name)}</label>`).join("")}
+        </div>
+      </div>
+      </fieldset><fieldset><legend>Bulk flight-number allocation</legend><div class="soc-fields">
+      ${select("Flight number action","number_action",[["keep","No Change"],["block","Allocate from a block"]])}
+      <div data-number-controls class="soc-fields" hidden>
+        ${select("Allocation block","allocation_block",[["","Choose a block"],...blocks.map(block=>
+          [block.id,`${block.label || block.namespace} · ${block.namespace}${block.first}–${block.last} · ${block.parity}`])])}
+        ${field("Preferred starting number","number_start","number","","min=1 max=999999")}
+        ${select("Allocation order","number_order",[["number","Current flight number"],["name","Service name"],["route","Origin and destination"]])}
+        <label><input name="pair" type="checkbox">Prefer paired outbound and return numbers</label>
+      </div></div></fieldset>
+      <button type="submit" class="btn primary">Preview bulk changes</button><span data-bulk-progress role="status"></span>
+      </form><div data-bulk-review></div>`;
+    const form = body.querySelector("form");
+    const review = body.querySelector("[data-bulk-review]");
+    const progress = body.querySelector("[data-bulk-progress]");
+    const manual = new Map(), excluded = new Set();
+    let cached, request = 0, page = 0, filter = "", changedPlan = false;
+    const typeSearch = form.querySelector("[data-bulk-type-search]");
+    const divisionSearch = form.querySelector("[data-bulk-division-search]");
+    function controls() {
+      for (const [key] of actions) {
+        const box = form.querySelector(`[data-bulk-input="${key}"]`);
+        const action = form.elements["action_" + key].value;
+        box.hidden = ["keep","clear"].includes(action);
+      }
+      const remove = form.elements.action_types.value === "remove";
+      form.querySelectorAll("[data-retired-type]").forEach(label => {
+        const input = label.querySelector("input");
+        input.disabled = label.dataset.retiredType === "true" && !remove;
+        const matches = label.textContent.toLowerCase().includes(typeSearch.value.toLowerCase());
+        label.hidden = input.disabled || !matches && !input.checked;
+      });
+      form.querySelectorAll("[name=bulk_division]").forEach(input => {
+        input.closest("label").hidden = !input.checked &&
+          !input.value.toLowerCase().includes(divisionSearch.value.toLowerCase());
+      });
+      form.querySelector("[data-number-controls]").hidden = form.elements.number_action.value !== "block";
+    }
+    form.oninput = event => {
+      controls();
+      if (event.target === typeSearch || event.target === divisionSearch) return;
+      request++;
+      progress.textContent = "";
+      review.replaceChildren();
+    };
+    controls();
+    const printable = (row, key, value) => {
+      if (key === "numbers") return Object.entries(value || {}).map(([day, num])=>
+        (day === "basic" ? "" : weekdays[Number(day)] + " ") + row.namespace + num).join(", ") || "—";
+      if (Array.isArray(value)) return value.map((leg, i) => (value.length > 1 ? `Sector ${i+1}: ` : "") + (leg.join(", ") || "—")).join("; ");
+      return value || "—";
+    };
+    function packet(fields) {
+      const changes = {};
+      for (const [key] of actions) {
+        const action = fields["action_" + key];
+        if (action === "keep") continue;
+        const value = key === "types" || key === "divisions" ? [...form.querySelectorAll(
+          `[name="bulk_${key === "types" ? "type" : "division"}"]:checked:not(:disabled)`)].map(input=>input.value)
+          : fields["value_" + key];
+        changes[key] = {action, ...(action !== "clear" ? {value} : {})};
+      }
+      return {selection:commandRows(rows), changes, effective:fields.effective, reason:fields.reason,
+        ...(fields.number_action === "block" ? {renumber:{block:fields.allocation_block,start:fields.number_start,
+          order:fields.number_order,pair:!!fields.pair,manual:Object.fromEntries(manual),exclude:[...excluded]}} : {})};
+    }
+    function draw() {
+      const {report, cmd} = cached, {counts, capacity} = report;
+      const matching = report.rows.filter(row => !filter || row.status === filter);
+      const size = 25, pageTotal = Math.max(1, Math.ceil(matching.length / size));
+      page = Math.max(0, Math.min(page, pageTotal - 1));
+      const visible = matching.slice(page * size, (page + 1) * size);
+      const fieldRows = (row, keys) => keys.map(key=>`<div><b>${labels[key]}</b> ${esc(printable(row,key,row.before[key]))}
+        → ${esc(printable(row,key,row.after[key]))}</div>`).join("");
+      review.innerHTML = `<h3>Bulk change preview</h3>
+        <p role="status">${counts.selected} selected · ${counts.changed} changed · ${counts.unchanged} unchanged ·
+        ${counts.valid} valid · ${counts.review} with advisories · ${counts.blocked} blocked · ${counts.protected} protected commitments.</p>
+        ${capacity ? `<p><b>${esc(capacity.name || capacity.namespace)} · ${esc(capacity.namespace)}${capacity.first}–${capacity.last}</b>
+          · ${capacity.total} total · ${capacity.occupied} occupied · ${capacity.restricted} restricted · ${capacity.protected} protected ·
+          ${capacity.available} available · ${capacity.required} assignments required · ${capacity.remaining} remaining.
+          ${capacity.shortfall ? `<strong>${capacity.shortfall} unassigned. Reduce the selection, retain numbers, or choose another block or start number.</strong>` : ""}</p>` : ""}
+        <div class="row soc-toolbar">${select("Validation status","bulk_status",[["","All results"],["valid","Valid"],
+          ["review","With advisories"],["blocked","Blocked"],["unchanged","Unchanged"]],filter)}
+          ${can("export") ? btn("export-bulk","Export change plan CSV") : ""}
+          ${report.token ? btn("confirm-bulk","Confirm bulk edits","primary") : ""}
+        </div>
+        <p data-bulk-preview-message role="status"></p>
+        ${table(["Service","Status","Proposed changes"],visible.map((row,i)=>[
+          `<b>${esc(row.name)}</b><small>${esc(row.route.map(sector=>sector.join(" → ")).join(" · "))}</small>
+           <small>${esc(row.model + " · " + row.state)} · ${esc(row.id)}</small>`,
+          `<span class="soc-status" data-state="${esc(row.status)}">${esc(row.status)}</span>` +
+            messages(row.errors,"error") + messages(row.notices,"notice"),
+          fieldRows(row,row.fields) + (row.before.numbers ? `<details><summary>All service terms</summary>
+             ${fieldRows(row,Object.keys(labels))}</details>` : "") +
+            (cmd.renumber && row.model && row.route.length ? `<div class="soc-fields" data-bulk-number-row="${i}">
+              ${field("Override proposed number","override_number","number",manual.get(row.id) || "","min=1 max=999999")}
+              <label><input type="checkbox" name="retain_number" ${excluded.has(row.id) ? "checked" : ""}>Retain existing number</label></div>` : ""),
+        ]))}
+        <div class="row soc-toolbar">${page > 0 ? btn("bulk-prev","Previous results") : ""}
+          <span>${matching.length} results · Page ${page+1} of ${pageTotal}</span>
+          ${page + 1 < pageTotal ? btn("bulk-next","Next results") : ""}</div>`;
+      review.querySelector("[name=bulk_status]").onchange = event => {filter = event.target.value; page=0; draw();};
+      clickAction(review,"bulk-prev",()=>{page--;draw();});
+      clickAction(review,"bulk-next",()=>{page++;draw();});
+      const updateMessage = () => {
+        const message = review.querySelector("[data-bulk-preview-message]");
+        message.textContent = changedPlan ? "Preview again to review these number adjustments." : "";
+        for (const action of ["confirm-bulk","export-bulk"]) {
+          const button = review.querySelector(`[data-soc-action="${action}"]`);
+          if (button) button.disabled = changedPlan;
+        }
+      };
+      review.querySelectorAll("[data-bulk-number-row]").forEach(node => {
+        const service = visible[Number(node.dataset.bulkNumberRow)].id;
+        node.oninput = () => {
+          const number = node.querySelector("[name=override_number]").value;
+          const retain = node.querySelector("[name=retain_number]").checked;
+          if (number && !retain) manual.set(service,number); else manual.delete(service);
+          if (retain) excluded.add(service); else excluded.delete(service);
+          changedPlan = true;
+          updateMessage();
+        };
+      });
+      updateMessage();
+      clickAction(review,"export-bulk",async()=>{
+        const result = await write("/bulk-export",{...cmd,review:report.review});
+        const url = URL.createObjectURL(new Blob([result.csv],{type:"text/csv;charset=utf-8"}));
+        const link = document.createElement("a");
+        link.href=url; link.download="pac-soc-bulk-plan.csv"; link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      });
+      clickAction(review,"confirm-bulk",async()=>{
+        const saved = await write("/bulk-apply",{...cmd,token:report.token,confirmed:true});
+        for (const result of saved.schedules) {
+          const entry = selected.get(result.id);
+          if (entry) Object.assign(entry,{version:result.version,state:"draft"});
+        }
+        workspace.groups = (await api(root + "/workspace")).groups;
+        if (!dlg.isConnected) return;
+        form.hidden = true;
+        review.innerHTML = `<p role="status">${saved.updated} drafts saved · ${saved.unchanged} unchanged ·
+          ${saved.excluded} retained numbers · ${saved.failed} failed. Audit reference ${esc(saved.audit)}.</p>
+          ${can("publish") && saved.updated ? btn("review-publication","Review publication") : ""}`;
+        clickAction(review,"review-publication",()=>{
+          const drafts=saved.schedules.map(row=>selected.get(row.id));
+          const migration=drafts.length > ordinaryLimit && can("import") &&
+            drafts.every(row=>row?.migrated && !row.release_state && basic(row.terms));
+          if (drafts.length > ordinaryLimit && !migration)
+            throw new Error("Select up to 25 ordinary drafts for each publication preview.");
+          dlg.close();
+          publication(saved.schedules,"publish",cmd.effective,null,false,migration);
+        });
+        await view("schedules");
+      });
+    }
+    submit(form,async fields=>{
+      const serial = ++request, cmd = packet(fields);
+      progress.textContent = `Reviewing ${rows.length} services…`;
+      review.replaceChildren();
+      try {
+        const report = await write("/bulk-preview",cmd);
+        if (!dlg.isConnected || serial !== request) return;
+        cached = {report, cmd}; page = 0; filter = ""; changedPlan = false;
+        draw();
+      } finally {
+        if (serial === request) progress.textContent = "";
+      }
+    });
   }
 
   function managedTerms(terms) {
@@ -1000,6 +1257,7 @@ async function staffSchedules(host = $("#staffBody")) {
       ${field("Service name","name","text",doc.name,'required maxlength="90"')}
       ${field("Operating namespace","namespace","text",doc.namespace,'required maxlength="8"')}
       ${field("Flight number","flight_number","number",doc.numbers.basic || "",'min="1" max="999999"')}
+      ${blockSelector()}
       ${airportControl("Departure airport","origin",leg.origin,frozen)}
       ${airportControl("Arrival airport","destination",leg.destination,frozen)}
       ${field("Estimated block","block","text",leg.block ? length(leg.block) : "",'required placeholder="HH:MM"')}
@@ -1007,7 +1265,7 @@ async function staffSchedules(host = $("#staffBody")) {
       ${assignmentField(doc)}
       ${field("Effective from","start","date",basic(doc) ? doc.start : "")}
       ${field("Effective until","end","date",basic(doc) ? doc.end : "")}
-      ${field("Schedule group","group","text",doc.group,'maxlength="60"')}
+      ${groupPicker(doc.group)}
       ${field("Staff notes","notes","text",doc.notes,'maxlength="500"')}
       </div><details ${leg.route ? "open" : ""}><summary>Legacy association</summary>
         ${field("Legacy route ID","legacy_route","text",leg.route,'maxlength="24"')}</details>
@@ -1030,6 +1288,10 @@ async function staffSchedules(host = $("#staffBody")) {
     for (const key of ["origin","destination"]) wireAirport(form.elements[key],()=>{});
     wireAircraft(form.querySelector("[data-basic-aircraft]"));
     wireCustomer(form);
+    refreshBlocks(form);
+    form.addEventListener("input", event => {
+      if (["namespace", "customer_label", "customer_ref"].includes(event.target.name)) refreshBlocks(form);
+    });
     const periodBox = form.querySelector("[data-basic-periods]");
     function renderPeriods() {
       periodBox.innerHTML = periods.map((period,index)=>`<div class="soc-fields" data-period="${index}">
@@ -1060,14 +1322,18 @@ async function staffSchedules(host = $("#staffBody")) {
       const doc = terms();
       const result = await write(item ? "/edits" : "/drafts", item ? {terms:doc,selection:commandRows([item])} : {terms:doc});
       item = await api(root + "/service/" + (result.id || item.id));
+      if (doc.group && !workspace.groups.some(group => group.toLowerCase() === doc.group.trim().toLowerCase()))
+        workspace.groups.push(doc.group.trim());
       feedback.textContent = "Draft saved.";
       await view("schedules");
       return doc;
     }
     submit(form,save);
     clickAction(form,"reverse-basic",async()=>{
+      const block_id = form.elements.block_id.value;
       await save();
-      const saved = await write("/copy",{mode:"reverse",selection:commandRows([item])});
+      const saved = await write("/copy",{mode:"reverse",selection:commandRows([item]),block_id,generate_number:true});
+      if (saved.notice) toast(saved.notice);
       if (dlg.isConnected) {
         dlg.close();
         editor(await api(root + "/service/" + saved.id));
@@ -1081,7 +1347,7 @@ async function staffSchedules(host = $("#staffBody")) {
       f.block.value = length(result.estimate.minutes);
     });
     clickAction(form,"suggest",async()=>{
-      const result = await write("/editor-number",{terms:terms(),service:item?.id || ""});
+      const result = await write("/editor-number",{terms:terms(),service:item?.id || "",block_id:form.elements.block_id.value});
       form.elements.flight_number.value = result.number;
     });
     clickAction(form,"validate-editor",async()=>{
@@ -1146,7 +1412,8 @@ async function staffSchedules(host = $("#staffBody")) {
                                                     fold: value("exceptionFold")});
         exceptions.set(day, event);
       }
-      return {name: params.name, namespace: params.namespace, ...commercialTerms(params), basis: doc.basis,
+      return {name: params.name, namespace: params.namespace, group: params.group,
+        ...(params.category ? {category: params.category} : {}), ...commercialTerms(params), basis: doc.basis,
         aircraft_assignment: params.aircraft_assignment,
         start: params.start, end: params.validity === "seasonal" ? params.end : params.validity === "once" ? params.start : "",
         validity:params.validity, legs,
@@ -1173,6 +1440,8 @@ async function staffSchedules(host = $("#staffBody")) {
             select("Scheduling model", "editor_model", [["basic","Basic"],["advanced","Advanced"]], "advanced") : ""}
           ${field("Service name", "name", "text", doc.name, 'required maxlength="90"')}
           ${field("Operating namespace", "namespace", "text", doc.namespace, 'required maxlength="8"')}
+          ${groupPicker(doc.group)}
+          ${labelPicker("Service category", "category", doc.category, workspace.categories || [])}
           ${assignmentField(doc)}
           ${validityFields(doc)}
         </div>
@@ -1773,7 +2042,8 @@ async function staffSchedules(host = $("#staffBody")) {
       ${changes.withdraw} withdrawals · ${changes.reinstate} reinstatements · ${changes.protected} protected changes.</p>
       ${Object.keys(result.renumbered || {}).length ? `<p>${Object.keys(result.renumbered).length} services will change flight number.
         Booked and committed operations keep their original numbers.</p>` : ""}
-      ${result.basic_services?.length ? table(["Basic service","Availability","Status"],result.basic_services.map(row=>[
+      ${result.basic_services?.length > 25 ? `<p>${result.basic_services.length} Basic services reviewed. Showing the first 25 below.</p>` : ""}
+      ${result.basic_services?.length ? table(["Basic service","Availability","Status"],result.basic_services.slice(0,25).map(row=>[
         esc(row.name),esc(dateLabel(row)),esc(row.state)])) : ""}
       ${result.retained?.length ? `<h3>Protected departures retained</h3>${sectorTable(result.retained)}` : ""}
       ${result.errors.length ? "<h3>Blocking issues</h3>" : ""}${groupIssues(result.errors, "error")}
@@ -1794,25 +2064,28 @@ async function staffSchedules(host = $("#staffBody")) {
       (node,rows)=>{node.innerHTML=sectorTable(rows.map(row=>({...row,state:"projected"})),true);});
   }
 
-  function publication(selection, action, start = date, inline = null, auto = false) {
-    const dlg = inline?.closest(".soc-workpanel") || dialog({publish: "Publication preview", retire: "Withdrawal preview", restore: "Reinstatement preview"}[action]);
+  function publication(selection, action, start = date, inline = null, auto = false, migration = false, validateOnly = false) {
+    const dlg = inline?.closest(".soc-workpanel") || dialog(validateOnly ? "Validate selected drafts" :
+      {publish: "Publication preview", retire: "Withdrawal preview", restore: "Reinstatement preview"}[action]);
     const body = inline || dlg.querySelector(".soc-dialog-body");
     body.innerHTML = `<h3>Publication review</h3><form class="soc-fields">
       ${field("Effective service date", "effective", "date", !start || start < date ? date : start, "required")}
       ${field("Reason", "reason", "text", "", action === "publish" ? 'maxlength="300"' : 'required maxlength="300"')}
-      <button class="btn ghost" type="submit">Preview changes</button></form>
+      <button class="btn ghost" type="submit">${validateOnly ? "Validate drafts" : "Preview changes"}</button></form>
       <div data-soc-preview aria-live="polite"></div>`;
     const form = body.querySelector("form");
     const preview = body.querySelector("[data-soc-preview]");
     form.oninput = () => preview.replaceChildren();
     submit(form, async fields => {
-      const cmd = {selection, action, ...fields};
-      const result = await write(action === "retire" ? "/withdrawal-preview" : "/publication-preview", cmd);
+      const cmd = {selection, action, ...fields, ...(migration ? {migration:true} : {}),
+        ...(selection.length > 1 ? {bulk_review:true} : {})};
+      const result = await write(validateOnly ? "/validate" : action === "retire" ? "/withdrawal-preview" : "/publication-preview", cmd);
       if (!dlg.isConnected || !active() || JSON.stringify(fields) !== JSON.stringify(rowData(form))) return;
       previewResult(preview,result);
       if (result.conversions?.length) preview.insertAdjacentHTML("afterbegin", "<p>Scheduling model conversion · review protected and withdrawn operations.</p>");
       if (result.token) preview.insertAdjacentHTML("beforeend",btn("commit",
-        action === "retire" ? "Withdraw future service" : action === "restore" ? "Reinstate service" : result.total ? "Publish timetable" : "Publish service", "primary"));
+        action === "retire" ? "Withdraw future service" : action === "restore" ? "Reinstate service" :
+        migration ? `Publish ${selection.length} schedules` : result.total ? "Publish timetable" : "Publish service", "primary"));
       if (action === "publish" && result.earliest && result.earliest !== fields.effective) {
         preview.insertAdjacentHTML("afterbegin", `<p>First eligible future service date: ${esc(result.earliest)} ${btn("use-effective","Use date")}</p>`);
         clickAction(preview,"use-effective",()=>{form.elements.effective.value=result.earliest;form.requestSubmit();});

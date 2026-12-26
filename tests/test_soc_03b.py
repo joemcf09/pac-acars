@@ -66,8 +66,11 @@ def full_catalogue(app):
             for source, terms, release, detail in records:
                 row = ready[source]
                 expected = row["eligible"]
-                assert expected and not RETIRED.intersection(expected) and set(expected) <= set(row["aircraft"]), source
-                assert json.loads(terms)["legs"][0]["types"] == json.loads(release)["eligible"][0] == expected, source
+                assert expected and not RETIRED.intersection(expected), source
+                # OTTO-01F publishes operational substitutes for Flexible services.
+                # Only the still-eligible source preferences belong in the terms.
+                assert json.loads(terms)["legs"][0]["types"] == sorted(set(expected) & set(row["aircraft"])), source
+                assert json.loads(release)["eligible"][0] == expected, source
                 assert row["excluded_retired_aircraft"] == sorted(RETIRED.intersection(row["aircraft"]))
                 assert json.loads(detail).get("excluded_retired_aircraft", []) == row["excluded_retired_aircraft"], source
                 assert not any(code in str(row["warnings"]) for code in RETIRED)
