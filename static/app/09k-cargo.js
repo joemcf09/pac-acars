@@ -370,7 +370,10 @@ async function staffCargoStock() {
   function finance() {
     panel.innerHTML = `<h3>Financial performance and operations</h3><form class="row cargo-inline">
       <label>Reporting window <select name="days"><option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select></label>
-      <label>Filter to airport ICAO <input name="airport" maxlength="4"></label><button class="btn ghost small">Refresh report</button>
+      <label>Filter to airport ICAO <input name="airport" maxlength="4"></label>
+      <label>Region report filter <select name="region"><option value="">All regions</option>
+        ${Object.entries(snapshot.regions).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join("")}</select></label>
+      <button class="btn ghost small">Refresh report</button>
       <button type="button" class="btn ghost small" data-general>Regional participation</button>
       ${typeof financeSections === "function" && financeSections().length ? '<a href="#staff/finance">Open Staff Finance</a>' : ""}
       <a href="#cargo">Cargo Inventory</a></form><div data-cargo-financial>Loading retained operations…</div>`;
@@ -401,6 +404,7 @@ async function staffCargoStock() {
     };
     form.onsubmit = event => { event.preventDefault(); load(); };
     form.elements.days.onchange = load;
+    form.elements.region.onchange = load;
     load();
   }
 
@@ -410,7 +414,9 @@ async function staffCargoStock() {
     else if (section === "general" || section === "advanced") fields(section);
     else if (section === "airports") airportOverrides();
     else if (section === "preview") explorer();
-    else if (section === "advice") renderCargoAdvice(panel,snapshot,reviewSuggestion);
+    else if (section === "advice") renderCargoAdvice(panel,snapshot,reviewSuggestion,(origin,destination) => {
+      explorerMarket = [origin,destination]; section = "preview"; render();
+    });
     else finance();
   }
   render();

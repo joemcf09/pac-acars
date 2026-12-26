@@ -82,7 +82,7 @@ function cargoProjection(result) {
       This alternative uses existing freight and a ready tail. It is outside the matched projection.</p>${cargoPriorityLink(r.origin,r.path[1])}` : ""}`;
 }
 
-function renderCargoAdvice(host, snapshot, review) {
+function renderCargoAdvice(host, snapshot, review, explore) {
   host.innerHTML = '<h3>Recommended adjustments</h3><button type="button" class="btn ghost small" data-cargo-advice-refresh>Refresh evidence</button><div data-cargo-advice-list role="status"></div>';
   const area = host.querySelector("[data-cargo-advice-list]");
   let sequence = 0;
@@ -101,13 +101,18 @@ function renderCargoAdvice(host, snapshot, review) {
           <p class="muted">Last seven days vs. prior seven. Previous utilization ${cargoPct(card.previous.utilization)}.
             ${card.fit?.available != null ? `Current eligible / packed ${cargoLb(card.fit.available)} / ${cargoLb(card.fit.packed)}. ` : ""}
             Review shared fleet capacity and existing obligations.</p>
-          <div class="staff-actions">${cargoPriorityLink(card.origin,card.destination)}
+          <div class="staff-actions"><button type="button" class="btn ghost small" data-advice-market="${i}">Demand Explorer</button>
+          ${cargoPriorityLink(card.origin,card.destination)}
           ${typeof financeSections === "function" && financeSections().length ? '<a href="#staff/finance">Staff Finance</a>' : ""}
           ${card.setting && data.forecast_access ? `<button type="button" class="btn ghost small" data-forecast="${i}">Projected Financial Impact</button>` : ""}
           ${card.setting && snapshot.can_edit ? `<button type="button" class="btn small" data-review-suggestion="${i}">Review Suggested Change</button>` : ""}
           <button type="button" class="btn ghost small" data-dismiss>Dismiss</button></div><div data-scenario aria-live="polite"></div></article>`).join("");
       const fetchForecast = index => api(CARGO_STAFF + "/recommendations/forecast?" + new URLSearchParams({
         revision:data.revision,id:data.cards[index].id}));
+      area.querySelectorAll("[data-advice-market]").forEach(button => button.onclick = () => {
+        const card = data.cards[Number(button.dataset.adviceMarket)];
+        explore(card.origin,card.destination);
+      });
       area.querySelectorAll("[data-dismiss]").forEach(button => button.onclick = () => button.closest("article").remove());
       area.querySelectorAll("[data-forecast],[data-review-suggestion]").forEach(button => button.onclick = async () => {
         const index = Number(button.dataset.forecast ?? button.dataset.reviewSuggestion);

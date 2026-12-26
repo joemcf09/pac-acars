@@ -27,6 +27,10 @@ def test_operational_advice_financial_comparison_and_permissions():
     assert [d["traffic"]["flights"] for d in days]==[0,6,10]
     assert days[2]["scheduled"]["recognized_awb_usd"]==82000
     assert days[2]["delivered"]["awbs"]==10 and days[2]["operating_result"]==15000
+    scope = json_ok(admin.get(CARGO+"/performance?detail=1&region=AS"))
+    assert scope["traffic"]["flights"]==6 and not scope["breakdown"]["directions"] and not scope["inventory"]
+    scoped = json_ok(admin.get(CARGO+"/performance?detail=1&region=NA"))
+    assert scoped["breakdown"]["directions"][0]["key"]=="KCVG → KCLT"
     assert state(A)==before
     # A retained low-rate profile exposes real spare compatible lift for the same planned sectors.
     saved = json_ok(admin.get(CARGO+"/management"))

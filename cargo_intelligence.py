@@ -129,11 +129,13 @@ def market_movements(con, now, days):
         SELECT origin,destination,kind,COUNT(*) awbs,ROUND(SUM(lbs)) lbs FROM changes GROUP BY origin,destination,kind""", args)]
 
 
-def market_views(rows, config, station=None):
+def market_views(rows, config, station=None, region=None):
     groups = {key: {} for key in ("airports", "regions", "markets", "hubs")}
     for row in rows:
         a, b = row["origin"], row["destination"]
         if station and station not in (a, b):
+            continue
+        if region and all(cargo_demand.market_region(code)!=region for code in (a,b)):
             continue
         for key, label, role in (
               ("airports", a, "origin"), ("airports", b, "final"),

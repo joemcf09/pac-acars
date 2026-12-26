@@ -306,7 +306,11 @@ def forecast(con, context, config, card, now, actor, measure):
         frequency = min(frequency,fit["published"])
     lift = None
     loadable = sum(r["gross_weight_lbs"] for r in fit.get("matched",[]) if r["origin"]==origin
-                   and r["destination"]==final and r["booking_key"].startswith("ORDER:"))
+                   and r["destination"]==final and r["booking_key"].startswith("ORDER:") and
+                   (r["customer_deadline"] is None or r["customer_deadline"]+cargo_orders.ROLLOVER_GRACE_S>=(fit.get("next_out") or now)))
+    if any(r["customer_deadline"] is not None and r["customer_deadline"]+cargo_orders.ROLLOVER_GRACE_S < (fit.get("next_out") or now)
+           for r in fit.get("matched",[])):
+        caveats.append("Current freight projected past its withdrawal grace before departure is excluded from modeled carriage.")
     if len(path)>2:
         onward = priorities.OnwardEvidence(con,context,now,now+ci.WEEK,origins={sector})
         item = dict(destination=final, customer_deadline=now+ci.WEEK, data={})

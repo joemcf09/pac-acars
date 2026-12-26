@@ -132,7 +132,7 @@ def inventory(con, config, *, now=None, days=7):
     return sorted(result, key=lambda row: (-row["physical_lbs"], row["icao"]))
 
 
-def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None):
+def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None, region=None):
     args = dict(start=now-days*86400, end=now)
     endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
         FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
@@ -201,11 +201,15 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
     report["financial_access"] = money
     if detail:
         rows = intelligence.traffic(con, now, days)
-        report.update(traffic=intelligence.summarize_flights(rows, money),
-            breakdown=intelligence.traffic_groups([r for r in rows if station is None or station in (r["dep"],r["arr"])], money),
-            markets=intelligence.market_views(intelligence.market_movements(con,now,days),config,station),
+        def match(codes):
+            return ((station is None or station in codes) and
+                    (region is None or any(cargo_demand.market_region(code)==region for code in codes)))
+
+        report.update(traffic=intelligence.summarize_flights(rows,money),
+            breakdown=intelligence.traffic_groups([r for r in rows if match((r["dep"],r["arr"]))],money),
+            markets=intelligence.market_views(intelligence.market_movements(con,now,days),config,station,region),
             outbound_queue=[dict(origin=a,next_station=b,lbs=round(lbs)) for (a,b),lbs in sorted(
-                cargo_supply.waiting_by_sector(con).items(),key=lambda row:-row[1]) if station is None or station==a][:25],
+                cargo_supply.waiting_by_sector(con).items(),key=lambda row:-row[1]) if match((a,))][:25],
             rollover=cargo_orders.intermediate_rollover_report(con,now),
             warehouse_history_available=False)
         report["inventory_totals"] = {key: round(sum(r.get(key) or 0 for r in report["inventory"])) for key in (
@@ -214,9 +218,10 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
         totals, all_stations = report["inventory_totals"], report["inventory"]
         totals["near_admission"] = sum(r["occupancy_pct"] >= .9*r["admission_pct"] for r in all_stations)
         totals["network_known_lbs"] = totals["physical_lbs"]+totals["airborne_inbound_lbs"]
-        total_stations = {r["icao"]:r for r in all_stations[:25]}
-        total_stations.update({r["icao"]:r for r in sorted(all_stations,key=lambda row:-row["occupancy_pct"])[:25]})
-        report["inventory"] = ([r for r in all_stations if r["icao"]==station] if station else list(total_stations.values()))
+        scope = [r for r in all_stations if match((r["icao"],))]
+        total_stations = {r["icao"]:r for r in scope[:25]}
+        total_stations.update({r["icao"]:r for r in sorted(scope,key=lambda row:-row["occupancy_pct"])[:25]})
+        report["inventory"] = list(total_stations.values())
         if executive:
             period = intelligence.period_for(now,days)
             ledger, wallet = finance_reporting.posted(con,period)
@@ -393,8 +398,11 @@ def register(app, context):
         if days not in ("1", "7", "30"):
             return jsonify(error="Choose a 24-hour, 7-day or 30-day window."), 400
         station = request.args.get("airport", "").strip().upper()
+        region = request.args.get("region", "").strip().upper()
         if station and station not in context["AIRPORTS"]:
             return jsonify(error="Choose a catalogue ICAO airport."), 400
+        if region and region not in cargo_markets.REGION_NAMES:
+            return jsonify(error="Choose a PAC commercial region."), 400
         if not INSPECTIONS.acquire(blocking=False):
             return jsonify(error="Cargo analysis is busy. Try again shortly."), 429
         try:
@@ -406,7 +414,7 @@ def register(app, context):
                 return jsonify(retained(con,context["AIRPORTS"],config,time.time(),int(days),
                     money=otto_priorities.can_see_finance(con,pilot),
                     executive=otto_priorities.can_see_finance(con,pilot,"overview"),
-                    detail=request.args.get("detail")=="1",station=station or None)), 200, PRIVATE
+                    detail=request.args.get("detail")=="1",station=station or None,region=region or None)), 200, PRIVATE
         except (finance_reporting.Unavailable, sqlite3.Error, OSError):
             return jsonify(error="The retained report is temporarily unavailable. Try again."), 503
 
