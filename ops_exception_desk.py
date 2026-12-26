@@ -9,6 +9,15 @@ import time
 from flask import jsonify, request
 
 
+HELD_DIVERSION = """FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+    WHERE m.event_type='FLIGHT_ARRIVAL' AND m.status='HELD_AT_STATION'
+      AND m.pirep_id IS NOT NULL AND s.status='HELD_AT_STATION'
+      AND s.current_station=m.to_station
+      AND m.id=(SELECT MAX(last.id) FROM cargo_movements last
+                WHERE last.shipment_id=s.id AND last.event_type='FLIGHT_ARRIVAL')"""
+OPEN_AOG = "a.status IN ('awaiting_parts','repairing')"
+
+
 def migrate(con):
     con.execute("""CREATE TABLE IF NOT EXISTS ops_exception_actions (
         id INTEGER PRIMARY KEY AUTOINCREMENT, case_key TEXT NOT NULL, at REAL NOT NULL,
@@ -17,18 +26,21 @@ def migrate(con):
     con.execute("CREATE INDEX IF NOT EXISTS ix_ops_exception_case ON ops_exception_actions(case_key, id)")
 
 
+def awaiting_decision(con):
+    diversions = con.execute(f"""SELECT COUNT(DISTINCT m.pirep_id) {HELD_DIVERSION}
+        AND NOT EXISTS (SELECT 1 FROM ops_exception_actions WHERE case_key='DIVERSION:' || m.pirep_id)""").fetchone()[0]
+    recoveries = con.execute(f"""SELECT COUNT(*) FROM aog_cases a WHERE {OPEN_AOG}
+        AND NOT EXISTS (SELECT 1 FROM ops_exception_actions WHERE case_key='AOG:' || a.id)""").fetchone()[0]
+    return diversions + recoveries
+
+
 def _cases(con):
     """Project current exceptions from cargo and AOG records, not a second status store."""
     cases = {}
-    rows = con.execute("""SELECT m.pirep_id, m.flight_number, m.pilot_id, m.to_station,
+    rows = con.execute(f"""SELECT m.pirep_id, m.flight_number, m.pilot_id, m.to_station,
         m.event_time, s.id, s.awb, s.destination, s.commodity, s.pieces,
         s.gross_weight_lbs, s.priority, s.data
-        FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
-        WHERE m.event_type='FLIGHT_ARRIVAL' AND m.status='HELD_AT_STATION'
-          AND m.pirep_id IS NOT NULL AND s.status='HELD_AT_STATION'
-          AND s.current_station=m.to_station
-          AND m.id=(SELECT MAX(last.id) FROM cargo_movements last
-                    WHERE last.shipment_id=s.id AND last.event_type='FLIGHT_ARRIVAL')
+        {HELD_DIVERSION}
         ORDER BY m.event_time DESC, s.awb""").fetchall()
     for row in rows:
         key = f"DIVERSION:{row['pirep_id']}"
@@ -45,10 +57,10 @@ def _cases(con):
             "priority": row["priority"], "deadline": detail.get("deadline")})
     import aog
     aog.init(con)
-    for row in con.execute("""SELECT a.id,a.reg,a.station,a.title,a.cause_flight,a.cause_pirep,
+    for row in con.execute(f"""SELECT a.id,a.reg,a.station,a.title,a.cause_flight,a.cause_pirep,
         a.opened,a.status,a.mission_id,p.pilot_id,p.landing_rate,p.landing_g,p.review_status FROM aog_cases a
         LEFT JOIN pireps p ON p.id=a.cause_pirep
-        WHERE a.status IN ('awaiting_parts','repairing') ORDER BY a.opened DESC"""):
+        WHERE {OPEN_AOG} ORDER BY a.opened DESC"""):
         key = f"AOG:{row['id']}"
         cases[key] = {"key": key, "kind": "aog", "station": row["station"],
             "flight": row["cause_flight"], "pilot_id": row["pilot_id"], "opened": row["opened"],

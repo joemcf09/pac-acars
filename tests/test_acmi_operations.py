@@ -158,7 +158,11 @@ def run():
     assert any("positioning" in text for text in preview["result"]["warnings"])
     plan = proposal(owner,fixed,spec,"fixed:first")
     assert proposal(owner,fixed,spec,"fixed:first") == plan
+    notifications = "/api/staff/notifications"
+    assert owner.get(notifications).json["counts"]["acmi"]["count"] == 1
+    assert "acmi" not in observer.get(notifications).json["counts"]
     approve(owner,fixed,plan)
+    assert owner.get(notifications).json["counts"]["acmi"]["count"] == 0
     assert inspect(observer,fixed,plan)["operational_planning"]["detail"]["approval"]
     assert "exceeds" in proposal(owner,fixed,spec,"fixed:twice",status=400)["error"]
     revised = proposal(owner,fixed,dict(spec,supersedes=plan),"fixed:revised")

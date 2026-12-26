@@ -132,15 +132,17 @@ def register(app, context):
         with closing(connection()) as con:
             if dated.mode(con)["mode"] == "soc":
                 now, config = time.time(), dated.policy(context["settings"]())
+                fleet = context["schedule_fleet"]()
+                types_sql = dated.operating_types_sql(con, context["dated_equipment_resolver"](fleet))
                 linked = {row[0] for row in con.execute(f"""SELECT DISTINCT json_extract(r.terms,'$.legs[' || (s.leg-1) || '].route')
                     FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev
                     WHERE s.state='planned' AND s.dep>? AND s.dep<=? AND
                       NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id) AND
-                      EXISTS (SELECT 1 FROM json_each(s.types) WHERE value=?)""",
+                      EXISTS (SELECT 1 FROM json_each({types_sql}) WHERE value=?)""",
                     (now, config.booking_limit(now), aircraft))}
                 routes = [row for key, row in legacy.items() if key in linked]
                 for row in schedule_basic.active(con, schedules.today(now).isoformat()):
-                    if mission := context["basic_mission"](row, context["FLEET"]):
+                    if mission := context["basic_mission"](row, fleet):
                         routes.append(mission)
         return route_edges(routes, context['FLEET'], aircraft)
 
@@ -192,7 +194,8 @@ def register(app, context):
                         leg = saved["legs"][saved["completed"]]
                         rows, _, _ = dated.browse(con, {"origin":leg["origin"], "destination":leg["destination"]},
                                                time.time(), {saved["aircraft"]}, config=dated.policy(context["settings"]()),
-                                               bookable_only=True)
+                                               bookable_only=True,
+                                               type_resolver=context["dated_equipment_resolver"](context["schedule_fleet"]()))
                         saved["dated_next"] = next((dated.PREFIX + r["id"] for r in rows
                             if json.loads(r["leg_terms"])["route"] == leg["id"]), None)
             return response({'saved': saved, 'location': d['location']['icao'], 'hub': d['hub']['icao'],

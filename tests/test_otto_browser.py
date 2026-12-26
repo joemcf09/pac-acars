@@ -31,6 +31,7 @@ if len(sys.argv) == 1:
 sys.path.insert(0, str(ROOT))
 
 import app as A
+import cargo_revenue
 import otto
 
 
@@ -43,6 +44,7 @@ def sign_in(page, pilot):
 
 
 def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
+    aircraft_type = "MD11F" if secure else "B763F"
     context = browser.new_context(base_url=origin, ignore_https_errors=secure)
     try:
         context.add_init_script("localStorage.setItem('pac-consent','1')")
@@ -88,7 +90,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         destination.press("ArrowDown")
         destination.press("Enter")
         expect(destination).to_have_value("KLAX")
-        page.get_by_label("Aircraft type").fill("B763F")
+        page.get_by_label("Aircraft type").fill(aircraft_type)
         page.get_by_label("Flight number").fill("PAC1001")
         page.get_by_role("button", name="Find scheduled flights").click()
         page.get_by_role("row").filter(has_text="PAC1001").get_by_role("button", name="Dispatch with Otto").click()
@@ -97,6 +99,10 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
             expect(page.get_by_label("Origin airport")).to_have_value("KCVG")
             page.get_by_role("row").filter(has_text="PAC1001").get_by_role("button", name="Dispatch with Otto").click()
         page.locator("select[name=registration]").select_option(frame, timeout=10000)
+        registrations = page.locator("select[name=registration] option")
+        assert "Scheduled type" in registrations.nth(1).text_content()
+        selected = page.locator("select[name=registration] option:checked")
+        assert ("Scheduled type" in selected.text_content()) is not secure
         expect(page.get_by_text("Maximum allowable payload")).to_be_visible()
         if not secure:
             expect(page.get_by_text("overdue", exact=False).first).to_be_visible()
@@ -105,7 +111,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
             page.get_by_role("checkbox", name=awb, exact=False).check()
         if secure:
             page.get_by_label("Planning method").select_option("simbrief")
-            doc = simbrief_document(A, "PAC1001", frame, "B763F", 20400, int(time.time()))
+            doc = simbrief_document(A, "PAC1001", frame, aircraft_type, 20400, int(time.time()))
             page.get_by_label("SimBrief JSON or XML").fill(json.dumps(doc))
             page.get_by_role("button", name="Validate imported OFP").click()
             expect(page.get_by_text("Validation passed", exact=False)).to_be_visible()
@@ -113,8 +119,20 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
             page.get_by_role("button", name="Review release").click()
         assert reviewed.value.ok, reviewed.value.text()
         assert reviewed.value.json()["payload_lbs"] == 20400
+        assert reviewed.value.json()["aircraft"] == aircraft_type
         assert reviewed.value.json()["planning_method"] == ("simbrief" if secure else "estimated")
         expect(page.locator("[data-review]").get_by_text("20,400 lb selected", exact=True)).to_be_visible()
+        table = page.get_by_role("table", name="Estimated revenue by AWB")
+        rows = [table.get_by_role("row").filter(has_text=item[2]) for item in freight]
+        if secure:
+            expect(rows[0]).to_contain_text("Eligible shipment revenue for this sector")
+            expect(rows[1]).to_contain_text("The shipment’s remaining charge is unverified")
+            expect(rows[1].get_by_role("cell", name="$0", exact=True)).to_be_visible()
+        else:
+            for row in rows:
+                expect(row).to_contain_text("Included in the flight-level cost-plus quote")
+                expect(row.get_by_role("cell", name="—", exact=True)).to_be_visible()
+
         with page.expect_response(lambda response: response.url.endswith(DISPATCH)) as committed:
             page.get_by_role("button", name="Confirm Otto dispatch").click()
         response = committed.value
@@ -377,11 +395,13 @@ def verify_positioning_workspace(browser, origin, pilot):
 staff = A.app.test_client()
 assert staff.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
 accounts = otto_accounts(A, PASSWORD)
-freight = stock(A, 4, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F", weight_lbs=10200)
+freight = (stock(A, 2, now=time.time(), origin="KCVG", destination="KLAX", aircraft="B763F", weight_lbs=10200)
+           + stock(A, 2, now=time.time(), origin="KCVG", destination="KLAX", aircraft="MD11F", weight_lbs=10200))
 with closing(A.db()) as con, con:
     for item, deadline in zip(freight, (time.time()-3600, time.time()+3600, time.time()+3600, time.time()+172800)):
         con.execute("UPDATE cargo_movements SET details=? WHERE shipment_id=?",
                     (json.dumps({"deadline":deadline}), item[1]))
+    cargo_revenue.record_review(con, freight[3][1], "unresolved", None, "Synthetic unverified freight", "PAC0001")
     assert con.execute("UPDATE airframes SET location='KCVG',status='Available' WHERE reg='N764PC' AND type='B763F'").rowcount == 1
 with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
     cert, key = Path(directory) / "cert.pem", Path(directory) / "key.pem"
@@ -403,6 +423,7 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
                              frame="N764PC", freight=freight[:2], prior_count=0)
             assert otto.advance(A.db, A.app.logger) == (1, 0)
             verify_role_visibility(browser, insecure_origin, accounts, "N764PC")
+            assert staff.post("/api/settings", json={"volumetric_loading": True}).status_code == 200
             second = exercise(browser, f"https://pac-staging.test:{https.server_port}",
                               secure=True, pilot=accounts["ceo"], frame=freight[2][0],
                               freight=freight[2:], prior_count=1)

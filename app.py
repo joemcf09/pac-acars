@@ -58,6 +58,7 @@ import warehouses  # noqa: E402  (cargo sheds that fill up)
 import debrief  # noqa: E402  (after-action review: planned vs actual, customer and dispatcher comments)
 import paperwork_release as releases
 import schedule_calendar
+import scheduled_aircraft
 import schedule_operations as dated
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_checkpoints
@@ -541,6 +542,10 @@ def prepare_database(con, *, legacy_checkpoint=None):
         staff_flight_ops.migrate(con)
         import ops_exception_desk
         ops_exception_desk.migrate(con)
+        import ceo
+        import transfers
+        ceo.migrate(con)
+        transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
         acmi.migrate(con)
@@ -1334,8 +1339,21 @@ def scheduled_connectivity(con=None):
                                    schedules.today(time.time()).isoformat(), scheduled_fleet_revision())
 
 
-def basic_mission(row, fleet):
-    return schedule_basic.mission(row, fleet, AIRPORTS, gc_distance_nm)
+def basic_mission(row, fleet, *, resolve_equipment=True, estimate=None):
+    terms = row["terms"]
+    mode = schedule_calendar.assignment_policy(terms, migrated=row.get("legacy_migrated", False))
+    mission = schedule_basic.mission(row, fleet, AIRPORTS, gc_distance_nm, allow_undesignated=mode == "flexible")
+    if not mission:
+        return None
+    mission = scheduled_aircraft.with_equipment_rules(mission, terms["legs"][0], ROUTES, mode,
+        separate_divisions=mode == "restricted" and not terms.get("aircraft_assignment"))
+    return with_scheduled_equipment(mission, fleet, estimate) if resolve_equipment else mission
+
+
+def with_scheduled_equipment(mission, fleet, estimate=None):
+    context = globals()
+    types = scheduled_aircraft.eligible_types(mission, fleet, context, estimate or scheduled_aircraft.estimator(context, fleet))
+    return dict(mission, aircraft=types) if types else None
 
 
 def basic_daily_offer(mission, demand):
@@ -1360,12 +1378,12 @@ def basic_network(con, now, fleet, types, location, ready, restricted, query, se
                "under-2h": (0, 120), "2-4h": (120, 240), "4-7h": (240, 420),
                "7-10h": (420, 600), "10h-plus": (600, 1441)}
     limits = lengths.get(args.get("length"), (0, 1441))
+    estimate = scheduled_aircraft.estimator(globals(), fleet)
     for row in schedule_basic.active(con, schedules.today(now).isoformat()):
         leg, terms = row["terms"]["legs"][0], row["terms"]
         origin, destination = leg["origin"], leg["destination"]
         number = f"{terms['namespace']}{terms['numbers']['basic']}"
-        if (not types.intersection(row["release"]["eligible"][0])
-                or ready and location != origin
+        if (ready and location != origin
                 or destinations and destination not in destinations
                 or any(origin.startswith(p) or destination.startswith(p) for p in restricted)
                 or not limits[0] <= leg["block"] < limits[1]
@@ -1376,15 +1394,18 @@ def basic_network(con, now, fleet, types, location, ready, restricted, query, se
                 or query and origin not in search_airports and destination not in search_airports
                 and not any(query in value.casefold() for value in (number, origin, destination, terms["name"]))):
             continue
-        mission = basic_mission(row, fleet)
-        if mission:
+        mission = basic_mission(row, fleet, estimate=estimate)
+        if mission and types.intersection(mission["aircraft"]):
             rows.append(mission)
     return rows
 
 
-def dated_mission(row, fleet, *, demand_context=_DISCOVERY_DEMAND_UNSET):
-    types = dated.active_types(row, fleet)
-    if not types:
+def dated_mission(row, fleet, *, demand_context=_DISCOVERY_DEMAND_UNSET, resolve_equipment=True, estimate=None):
+    mode = schedule_calendar.assignment_policy({"contract_id": row["contract_id"],
+                                                "aircraft_assignment": row["aircraft_assignment"]})
+    separate = mode == "restricted" and (not row["aircraft_assignment"] or bool(row["contract_id"]))
+    types = dated.active_types(row, fleet) if separate else json.loads(row["types"])
+    if not types and mode == "restricted":
         return None
     leg = json.loads(row["leg_terms"])
     source = ROUTES.get(leg["route"])
@@ -1407,7 +1428,25 @@ def dated_mission(row, fleet, *, demand_context=_DISCOVERY_DEMAND_UNSET):
                    briefing="Review the release and any eligible transfer cargo.")
     mission.update(market, id=dated.PREFIX+sector["id"], title=row["title"], types_only=True,
                    soc=sector, target_block_min=(row["arr"]-row["dep"])//60)
-    return mission
+    mission = scheduled_aircraft.with_equipment_rules(mission, leg, ROUTES, mode, advanced=True,
+                                                      separate_divisions=separate)
+    return with_scheduled_equipment(mission, fleet, estimate) if resolve_equipment else mission
+
+
+def dated_equipment_resolver(fleet):
+    estimate = scheduled_aircraft.estimator(globals(), fleet)
+
+    @lru_cache(maxsize=2048)
+    def resolve(published, leg_terms, assignment, contract):
+        leg = json.loads(leg_terms)
+        mission = {"aircraft": json.loads(published),
+                   "origin": {"icao": leg["origin"]}, "destination": {"icao": leg["destination"]}}
+        mode = schedule_calendar.assignment_policy({"aircraft_assignment": assignment, "contract_id": contract})
+        mission = scheduled_aircraft.with_equipment_rules(mission, leg, ROUTES, mode, advanced=True,
+            separate_divisions=mode == "restricted" and (not assignment or bool(contract)))
+        return json.dumps(scheduled_aircraft.eligible_types(mission, fleet, globals(), estimate))
+
+    return resolve
 
 
 def dated_pilot_types(pid, rules, fleet, con=None, *, include_basic=False):
@@ -1417,7 +1456,8 @@ def dated_pilot_types(pid, rules, fleet, con=None, *, include_basic=False):
     fleet_pass = car["rank_index"] > 0 and bool(shop.fleet_pass(pid, con))
     rated = set(ratings) if rules.get("require_type_ratings") else set()
     direct = set(va.rated_types(pid, ratings=ratings)) if rules.get("enforce_ranks") else set()
-    return {code for code, info in fleet.items() if not info.get("retired") and (include_basic or info.get("division") in dated.DIVISIONS)
+    return {code for code, info in fleet.items() if not info.get("retired") and
+            (include_basic or schedule_calendar.division_group(info.get("division")) in dated.DIVISIONS)
             and (not rules.get("require_type_ratings") or fleet_pass or va.rating_family(code) in rated)
             and (not rules.get("enforce_ranks") or ((car["rank_index"] > 0 or code in direct)
                  and (code in car["unlocked"] or fleet_pass)))}
@@ -1430,7 +1470,7 @@ def scheduled_network():
     now, config = time.time(), dated.policy(rules)
     # A pilot can browse published flights while working toward their qualifications.
     types = {code for code, info in fleet.items() if not info.get("retired")}
-    advanced_types = {code for code in types if fleet[code].get("division") in dated.DIVISIONS}
+    advanced_types = {code for code in types if schedule_calendar.division_group(fleet[code].get("division")) in dated.DIVISIONS}
     if requested := request.args.get("aircraft"):
         types.intersection_update({requested})
     if division := request.args.get("division"):
@@ -1474,7 +1514,8 @@ def scheduled_network():
                 fleet=fleet, qualified=eligible, station=location, search_airports=search_airports,
                 search_routes=search_routes, account_ranks=ranks, restricted=restricted, cargo_routes=cargo_routes,
                 rewards={key:route.get("reward",0) for key,route in ROUTES.items() if dated.ordinary_route(route)}
-                        if request.args.get("sort") == "points" else None, config=config)
+                        if request.args.get("sort") == "points" else None, config=config,
+                type_resolver=dated_equipment_resolver(fleet))
             flexible = basic_network(con, now, fleet, types, location, ready, restricted, query, search_airports
                                      ) if model != "advanced" and request.args.get("operational") != "1" else []
             next_change = None
@@ -1492,8 +1533,9 @@ def scheduled_network():
     flights = []
     day = schedules.today(now)
     demand_context = scheduled_context(rules) if rows else None
+    estimate = scheduled_aircraft.estimator(globals(), fleet)
     for row in rows:
-        mission = dated_mission(row, fleet, demand_context=demand_context)
+        mission = dated_mission(row, fleet, demand_context=demand_context, estimate=estimate)
         if not mission:
             continue
         origin = row["origin"]
@@ -1621,17 +1663,20 @@ def scheduled_readiness(con, now):
     coverage = schedules.generation(con)[1]
     healthy = schedules.coverage_health(coverage, now, con)
     fleet = schedule_fleet()
-    eligible = [code for code, frame in fleet.items() if frame.get("division") in dated.DIVISIONS and not frame.get("retired")]
+    eligible = {code for code, frame in fleet.items() if not frame.get("retired")
+                and schedule_calendar.division_group(frame.get("division")) in dated.DIVISIONS}
     # Activation requires at least one bookable class of published sector in the normal booking window.
     config = dated.policy(settings())
     rows, _, _ = dated.browse(con, {"start":schedules.today(now).isoformat(),
                                    "end":schedules.expected_coverage(now).isoformat()},
-                              now, eligible, config=config, bookable_only=True)
-    upcoming = any(row["dep"] > now and dated.active_types(row, fleet) for row in rows)
+                              now, eligible, config=config, bookable_only=True,
+                              type_resolver=dated_equipment_resolver(fleet))
+    upcoming = any(row["dep"] > now for row in rows)
     blockers = []
     active_basic = list(schedule_basic.active(con, schedules.today(now).isoformat()))
-    bookable_basic = any(set(mission["aircraft"]) & set(eligible) for row in active_basic
-                         if (mission := schedule_basic.mission(row, fleet, AIRPORTS, gc_distance_nm)))
+    estimate = scheduled_aircraft.estimator(globals(), fleet)
+    bookable_basic = any(eligible.intersection(mission["aircraft"]) for row in active_basic
+                         if (mission := basic_mission(row, fleet, estimate=estimate)))
     if healthy["message"] and not bookable_basic:
         blockers.append(healthy["message"])
     if not upcoming and not bookable_basic:
@@ -3092,8 +3137,15 @@ def create_booking():
         if type(body.get("soc_revision")) is not int or body["soc_revision"] != scheduled["rev"]:
             return jsonify(error="This scheduled service changed. Reopen it on the Schedule Network."), 409
         rules = dict(rules, enforce_airframes=True)
+    equipment = heritage["tail_type"] if heritage else ac
+    if dated.ordinary_route(m):
+        fleet = schedule_fleet()
+        problem = scheduled_aircraft.type_problem(m, equipment, globals(), scheduled_aircraft.estimator(globals(), fleet),
+                                                  fleet=fleet)
+        if problem:
+            return jsonify(error=problem), 400
     # eligibility, rank, rating and the tail are checked on the type the tail belongs to
-    err, frame = va.check_booking(m, heritage["tail_type"] if heritage else ac, reg_in, rules)
+    err, frame = va.check_booking(m, equipment, reg_in, rules)
     if err:
         return jsonify({"error": err}), 400
     if heritage and not frame:   # the whole point: a real fleet tail flies it, whatever the airframe rule says
@@ -4319,10 +4371,24 @@ def commit_booking(booking, frame, rules, offer=None):
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
         dated.require_mode(con, mission, ROUTES.get(mission["id"]))
+        now = time.time()
+        ordinary = dated.ordinary_route(mission)
+        fleet = schedule_fleet() if ordinary else None
+        estimate = scheduled_aircraft.estimator(globals(), fleet)
+        equipment = tail_type(booking)
+        current_mission = mission
         if mission.get("soc"):
-            dated.validate_booking(con, mission, booking["aircraft"], schedule_fleet(), time.time(), dated.policy(settings()))
-        if basic := mission.get("soc_basic"):
-            schedule_basic.validate_booking(con, basic, booking["aircraft"], schedule_fleet(), time.time())
+            row = dated.validate_booking(con, mission, now, dated.policy(settings()))
+            current_mission = dated_mission(row, fleet, demand_context=None, resolve_equipment=False)
+        elif basic := mission.get("soc_basic"):
+            row = schedule_basic.validate_booking(con, basic, now)
+            current_mission = basic_mission(row, fleet, resolve_equipment=False)
+        if ordinary:
+            if current_mission is None:
+                raise ValueError("The scheduled service has no eligible aircraft. Refresh the Schedule Network.")
+            problem = scheduled_aircraft.type_problem(current_mission, equipment, globals(), estimate, fleet=fleet)
+            if problem:
+                raise ValueError(problem)
         va.programmes.require_current_offer(con, mission)
         if con.execute("SELECT 1 FROM bookings WHERE pilot_id=?", (pid,)).fetchone():
             raise ValueError("You already hold a mission. Cancel it or fly it first.")
@@ -4332,16 +4398,22 @@ def commit_booking(booking, frame, rules, offer=None):
             reg = frame["reg"]
             row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
             current = dict(row) if row else None
-            problem = va.booking_airframe_problem(current, mission, tail_type(booking), reg, rules)
+            problem = (scheduled_aircraft.operating_problem(current, current_mission, globals(), rules, estimate, fleet=fleet)
+                       if current and current["type"] == equipment and ordinary
+                       else va.booking_airframe_problem(current, mission, equipment, reg, rules))
             if problem:
                 raise ValueError(problem)
-            if va.blocking_airframe_writeup(con, current["asset_id"]):
+            if ordinary:
+                problem = scheduled_aircraft.commitment_problem(con, current, now)
+                if problem:
+                    raise ValueError(problem)
+            elif va.blocking_airframe_writeup(con, current["asset_id"]):
                 raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
             if current["location"] != frame["location"] or current.get("ownership") != frame.get("ownership") or current["asset_id"] != frame["asset_id"]:
                 raise ValueError(f"{reg} changed while planning. Refresh and review the aircraft.")
-            if acmi_fleet.committed(con, current["asset_id"]):
+            if not ordinary and acmi_fleet.committed(con, current["asset_id"]):
                 raise ValueError(acmi_fleet.RESTRICTED)
-            if not va.claim_airframe(con, reg, tail_type(booking), frame["location"], current["status"]):
+            if not va.claim_airframe(con, reg, equipment, frame["location"], current["status"]):
                 raise ValueError(f"{reg} has already been claimed. Choose another aircraft.")
         table = booking_board_table(mission)
         if table:
@@ -5348,7 +5420,7 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None, *, pilot_id=None):
+def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
@@ -5375,6 +5447,8 @@ def transfer_room(m, code, ofp=None, *, pilot_id=None):
         caps.append(int(m.get("payload_lbs") or 0))
     if block:
         caps += [mtow - dow - riders - (block - taxi), mlw - dow - riders - max(0, block - taxi - trip)]
+    if require_empty_fit and min(caps) < 0:
+        raise ValueError("The aircraft exceeds a weight limit with the planned fuel before cargo is loaded.")
     return max(0, int(min(caps) // 100 * 100))
 
 
@@ -8098,6 +8172,9 @@ import group_flight  # noqa: E402  (the weekly group flight)
 group_flight.register(app, globals())
 import problem_reports
 problem_reports.register(app, globals())
+
+import staff_notifications
+staff_notifications.register(app, db, settings, lambda: DB_PATH)
 
 
 import manual_pireps

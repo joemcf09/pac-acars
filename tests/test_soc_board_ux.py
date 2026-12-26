@@ -44,13 +44,17 @@ def seed_departures(app, published):
             arr = dep+block*60
             revision = dict(con.execute("SELECT * FROM soc_revision WHERE service=?", (published["service"],)).fetchone())
             terms = json.loads(revision["terms"])
-            terms.update(name=f"Dated flight {number}", start=anchor,end=anchor,numbers={str(departure.weekday()):number})
-            terms["legs"][0].update(origin=origin,destination=destination,block=block)
+            aircraft = "B77F" if destination == "LIMC" else "B763F"
+            terms.update(name=f"Dated flight {number}", start=anchor, end=anchor,
+                         numbers={str(departure.weekday()): number}, aircraft_assignment="restricted")
+            terms["legs"][0].update(origin=origin, destination=destination, block=block, types=[aircraft])
+            release = json.loads(revision["release"])
+            release["eligible"] = [[aircraft]]
             con.execute("INSERT INTO soc_service VALUES(?,2,NULL,?,'PAC0001')", (service,dep))
             con.execute("INSERT INTO soc_revision VALUES(?,1,?,?,'published',?,?,'PAC0001',?,'Fixture')",
-                        (service,anchor,anchor,json.dumps(terms),revision["release"],dep))
-            con.execute("""INSERT INTO soc_sector VALUES(?,?,?,1,1,'PAC',?,?,?,?,?,NULL,NULL,'["B763F"]','planned')""",
-                        (f"{service}:{anchor}:1",service,anchor,number,origin,destination,dep,arr))
+                        (service,anchor,anchor,json.dumps(terms),json.dumps(release),dep))
+            con.execute("""INSERT INTO soc_sector VALUES(?,?,?,1,1,'PAC',?,?,?,?,?,NULL,NULL,?,'planned')""",
+                        (f"{service}:{anchor}:1",service,anchor,number,origin,destination,dep,arr,json.dumps([aircraft])))
 
 
 def exercise(app, published):

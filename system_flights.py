@@ -50,6 +50,7 @@ def migrate(con):
             (SELECT asset_id FROM system_flights WHERE id=maint.system_flight_id),
             (SELECT asset_id FROM airframes WHERE reg=maint.reg))""")
     con.execute("CREATE INDEX IF NOT EXISTS idx_maint_asset_status ON maint(asset_id,status)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_maint_open ON maint(reg,asset_id) WHERE status='open'")
     con.execute("""CREATE TRIGGER IF NOT EXISTS assign_maintenance_asset AFTER INSERT ON maint
         WHEN NEW.asset_id IS NULL BEGIN
             UPDATE maint SET asset_id=(SELECT asset_id FROM airframes WHERE reg=NEW.reg) WHERE id=NEW.id;

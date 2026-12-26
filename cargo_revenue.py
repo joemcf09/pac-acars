@@ -276,38 +276,53 @@ def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
     """Value of newly served intervals, after overlap and service credits."""
     total_lbs = sum(line["weight_lbs"] for line in plan["lines"])
     fraction = min(1, max(0, payload_lbs) / total_lbs) if total_lbs and payload_lbs is not None else 1
-    items, exceptions = [], defaultdict(int)
+    items, shipments, exceptions = [], [], defaultdict(int)
     for line in plan["lines"]:
         terms = line["terms"]
+        result = dict(shipment_id=line["id"], amount_cents=0, reason=line["kind"])
+        shipments.append(result)
         if not terms or terms["model"] == "sector_contract":
             exceptions[line["kind"]] += 1
             continue
         lo, hi = line.get("lower"), line.get("upper")
         if lo is None or hi is None or not multiplier:
+            result["reason"] = "no_qualifying_movement"
             exceptions["no_qualifying_movement"] += 1
             continue
         # ACARS provides the physical manifest. If only a lesser aggregate
         # quantity is known, do not claim the unconfirmed portion of the lane.
-        hi = lo + round(max(0, hi - lo) * fraction)
+        if hi <= lo:
+            result["reason"] = "no_forward_progress"
+            continue
+        hi = lo + round((hi - lo) * fraction)
+        if hi == lo:
+            result["reason"] = "no_carried_quantity"
+            continue
         coverage = line.get("coverage", ()) if current_coverage is None else current_coverage.get(line["id"], ())
         cents = terms["maximum_cents"]
+        result["reason"] = "sector_covered"
         for start, end in _uncovered(lo, hi, coverage):
             gross = round(cents * end / SCALE) - round(cents * start / SCALE)
+            amount = round(gross * multiplier)
             items.append(dict(shipment_id=line["id"], awb=line["awb"], start=start, end=end,
-                              amount_cents=round(gross * multiplier), gross_cents=gross,
+                              amount_cents=amount, gross_cents=gross,
                               chargeable_kg=terms["chargeable_kg"] * (end - start) / SCALE))
-    return dict(items=items, exceptions=dict(exceptions), revenue_cents=sum(i["amount_cents"] for i in items))
+            result["amount_cents"] += amount
+            result["reason"] = "sector_revenue" if result["amount_cents"] else "zero_sector_charge"
+    return dict(items=items, shipments=shipments, exceptions=dict(exceptions),
+                revenue_cents=sum(i["amount_cents"] for i in items))
+
+
+def contract_excluded_lbs(line):
+    """Weight served under a shipment charge or excluded from the flight contract."""
+    if ((line["terms"] or {}).get("model") in ("tariff", "agreed")
+            or line["kind"] in ("external_unresolved", "externally_settled", "recognized_legacy")):
+        return line["weight_lbs"]
+    return line["prepaid_lbs"]
 
 
 def contract_exclusions(plan):
-    """Weights served under an existing tariff or documented outside the flight contract."""
-    return sum(
-        line["weight_lbs"] if (
-            (line["terms"] or {}).get("model") in ("tariff", "agreed")
-            or line["kind"] in ("external_unresolved", "externally_settled", "recognized_legacy")
-        ) else line["prepaid_lbs"]
-        for line in plan["lines"]
-    )
+    return sum(contract_excluded_lbs(line) for line in plan["lines"])
 
 
 def financial_adjustment(economy, projected, result):

@@ -256,6 +256,11 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(expedite_grant not in grants for grants in staff_capabilities.DEFAULT_GRANTS_V1.values())
     assert all(company.capability_for(rule, method) is None for method, rule in otto_config)
     staff_routes -= otto_routes
+    notifications = ("GET", "/api/staff/notifications")
+    assert notifications in staff_routes
+    assert observer_access.classification(*notifications) == "read"
+    assert company.capability_for(notifications[1], notifications[0]) is None
+    staff_routes.remove(notifications)
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")

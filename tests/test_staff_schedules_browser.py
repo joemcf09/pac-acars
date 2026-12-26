@@ -142,6 +142,7 @@ def exercise(app):
             weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][start.weekday()]
             pane.get_by_role("button", name="New schedule").click()
             dlg = page.locator(".soc-workpanel")
+            expect(dlg.get_by_label("Aircraft assignment")).to_have_value("flexible")
             expect(dlg.get_by_label("Service validity")).to_have_value("indefinite")
             expect(dlg.get_by_label("Season ends")).not_to_be_visible()
             dlg.get_by_label("Service validity").select_option("once")
@@ -158,6 +159,7 @@ def exercise(app):
             suggestions = dlg.locator("datalist option[value='synthetic-agreement']")
             expect(suggestions).to_have_text("Night Parcel Lift · draft")
             dlg.get_by_label("Contract ID (optional)").fill("synthetic-agreement")
+            expect(dlg.get_by_label("Aircraft assignment")).to_have_value("restricted")
             # Continue the ordinary publication workflow with planning metadata.
             dlg.get_by_label("Contract ID (optional)").clear()
             registered.select_option("")
