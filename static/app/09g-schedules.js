@@ -372,12 +372,15 @@ async function staffSchedules(host = $("#staffBody")) {
         ${field("Preferred starting number","number_start","number","","min=1 max=999999")}
         ${select("Allocation order","number_order",[["number","Current flight number"],["name","Service name"],["route","Origin and destination"]])}
         <label><input name="pair" type="checkbox">Prefer paired outbound and return numbers</label>
+        ${btn("check-capacity","Check block capacity")}
+        <p data-block-capacity role="status"></p>
       </div></div></fieldset>
       <button type="submit" class="btn primary">Preview bulk changes</button><span data-bulk-progress role="status"></span>
       </form><div data-bulk-review></div>`;
     const form = body.querySelector("form");
     const review = body.querySelector("[data-bulk-review]");
     const progress = body.querySelector("[data-bulk-progress]");
+    const capacityOutput = body.querySelector("[data-block-capacity]");
     const manual = new Map(), excluded = new Set();
     let cached, request = 0, page = 0, filter = "", changedPlan = false;
     const typeSearch = form.querySelector("[data-bulk-type-search]");
@@ -406,6 +409,7 @@ async function staffSchedules(host = $("#staffBody")) {
       if (event.target === typeSearch || event.target === divisionSearch) return;
       request++;
       progress.textContent = "";
+      capacityOutput.textContent = "";
       review.replaceChildren();
     };
     controls();
@@ -429,6 +433,23 @@ async function staffSchedules(host = $("#staffBody")) {
         ...(fields.number_action === "block" ? {renumber:{block:fields.allocation_block,start:fields.number_start,
           order:fields.number_order,pair:!!fields.pair,manual:Object.fromEntries(manual),exclude:[...excluded]}} : {})};
     }
+    const capacityText = capacity => `${capacity.name || capacity.namespace} · ${capacity.namespace}${capacity.first}–${capacity.last}
+      · ${capacity.total} total · ${capacity.occupied} occupied · ${capacity.restricted} restricted · ${capacity.protected} protected
+      · ${capacity.available} available · ${capacity.required} assignments required`;
+    clickAction(form,"check-capacity",async()=>{
+      const cmd = packet(rowData(form)), serial = ++request;
+      cmd.renumber.capacity_only = true;
+      capacityOutput.textContent = "Checking block capacity…";
+      try {
+        const result = await write("/bulk-preview",cmd);
+        if (serial !== request || !dlg.isConnected) return;
+        capacityOutput.textContent = capacityText(result.capacity) + "." +
+          (result.blocked ? ` ${result.blocked} selections require review.` : "");
+      } catch (error) {
+        if (serial === request) capacityOutput.textContent = "";
+        throw error;
+      }
+    });
     function draw() {
       const {report, cmd} = cached, {counts, capacity} = report;
       const matching = report.rows.filter(row => !filter || row.status === filter);
@@ -440,9 +461,7 @@ async function staffSchedules(host = $("#staffBody")) {
       review.innerHTML = `<h3>Bulk change preview</h3>
         <p role="status">${counts.selected} selected · ${counts.changed} changed · ${counts.unchanged} unchanged ·
         ${counts.valid} valid · ${counts.review} with advisories · ${counts.blocked} blocked · ${counts.protected} protected commitments.</p>
-        ${capacity ? `<p><b>${esc(capacity.name || capacity.namespace)} · ${esc(capacity.namespace)}${capacity.first}–${capacity.last}</b>
-          · ${capacity.total} total · ${capacity.occupied} occupied · ${capacity.restricted} restricted · ${capacity.protected} protected ·
-          ${capacity.available} available · ${capacity.required} assignments required · ${capacity.remaining} remaining.
+        ${capacity ? `<p>${esc(capacityText(capacity))} · ${capacity.remaining} remaining.
           ${capacity.shortfall ? `<strong>${capacity.shortfall} unassigned. Reduce the selection, retain numbers, or choose another block or start number.</strong>` : ""}</p>` : ""}
         <div class="row soc-toolbar">${select("Validation status","bulk_status",[["","All results"],["valid","Valid"],
           ["review","With advisories"],["blocked","Blocked"],["unchanged","Unchanged"]],filter)}

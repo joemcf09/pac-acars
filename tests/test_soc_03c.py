@@ -133,6 +133,8 @@ def exercise(app):
         assert len(pair) == 2
         by_origin = {row["terms"]["legs"][0]["origin"]: row for row in pair}
         pair_options = dict(block=domestic, start=202, pair=True, order="route")
+        capacity = send("/bulk-preview", command(pair, renumber=dict(pair_options, capacity_only=True)))
+        assert capacity["capacity"]["required"] == 2 and capacity["capacity"]["assigned"] == 0 and not capacity["token"]
         request = command(pair, renumber=pair_options)
         proposal = send("/bulk-preview", request)
         again = send("/bulk-preview", request)

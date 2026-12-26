@@ -244,6 +244,7 @@ def allocate(con, planner, proposals, request, rows):
 
     if request.get("order", "number") not in ("number", "name", "route"):
         raise ValueError("Choose a supported allocation order.")
+    capacity = planner.capacity(proposals, {})
     paired = reciprocal_pairs(con, proposals) if request.get("pair") is True else {}
     occupied, assignments = {}, {}
 
@@ -287,7 +288,9 @@ def allocate(con, planner, proposals, request, rows):
             rows[service]["errors"].append("The selected block has no eligible number from this starting point.")
         else:
             reserve(service, chosen)
-    return assignments, planner.capacity(proposals, assignments)
+    capacity.update(assigned=len(assignments), remaining=max(0, capacity["available"] - len(assignments)),
+                    shortfall=len(proposals) - len(assignments))
+    return assignments, capacity
 
 
 def preview(con, selection, body, context, fleet, now):
@@ -371,6 +374,9 @@ def preview(con, selection, body, context, fleet, now):
         except (ValueError, KeyError) as exc:
             row["errors"].append(str(exc))
 
+    if number_request.get("capacity_only") is True:
+        return dict(effective=effective, capacity=planner.capacity(numbers, {}), selected=len(rows),
+                    blocked=sum(bool(row["errors"]) for row in rows.values())), {}
     assignments, capacity = allocate(con, planner, numbers, number_request, rows)
     for service, number in assignments.items():
         terms = proposed[service]

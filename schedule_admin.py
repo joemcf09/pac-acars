@@ -276,7 +276,7 @@ def register(app, db, context):
             con.execute("BEGIN")
             require(con, EDIT, EXPORT)
             reason, report, proposed = bulk_plan(con, g.schedule_body)
-            if unseal(g.schedule_body.get("review"), "bulk-export") != store.signature([reason, report, proposed]):
+            if "rows" not in report or unseal(g.schedule_body.get("review"), "bulk-export") != store.signature([reason, report, proposed]):
                 raise cal.Conflict("The change plan changed. Refresh the preview before exporting.")
             source = StringIO()
             writer = csv.writer(source)
