@@ -3,12 +3,15 @@ from contextlib import closing
 from dataclasses import asdict
 from math import fsum, prod
 import sqlite3
+from threading import BoundedSemaphore
 import time
 
 from flask import jsonify, request, session
 
 import auth
+import cargo_advice
 import cargo_demand
+import cargo_intelligence as intelligence
 import cargo_management as management
 import cargo_markets
 import cargo_orders
@@ -16,6 +19,7 @@ import cargo_supply
 import company
 import finance_reporting
 import lanes
+import otto_priorities
 import schedule_operations
 import schedule_planning
 import warehouses
@@ -23,6 +27,7 @@ import warehouses
 BASE = "/api/staff/cargo-demand"
 CAPABILITY = "cargo.demand.manage"
 PRIVATE = {"Cache-Control": "private, no-store"}
+INSPECTIONS = BoundedSemaphore(3)
 
 
 def can_manage(con, pilot):
@@ -90,33 +95,44 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
                 dc02=asdict(model.lane(origin, destination)))
 
 
-def inventory(con, config):
+def inventory(con, config, *, now=None, days=7):
     physical = warehouses.admission_inventory(con)
     rows = con.execute("""SELECT current_station,
         SUM(CASE WHEN reserved_booking_key IS NULL AND current_station=origin THEN gross_weight_lbs ELSE 0 END) local,
-        SUM(CASE WHEN reserved_booking_key IS NULL AND current_station!=origin THEN gross_weight_lbs ELSE 0 END) transfer
+        SUM(CASE WHEN reserved_booking_key IS NULL AND current_station!=origin THEN gross_weight_lbs ELSE 0 END) transfer,
+        COUNT(CASE WHEN booking_key LIKE 'INTERLINE:%' THEN 1 WHEN json_valid(data) THEN CASE WHEN
+              json_extract(data,'$.interline') OR json_extract(data,'$.recovery') OR
+              json_extract(data,'$.contract') OR NULLIF(json_extract(data,'$.contract_id'),'') IS NOT NULL THEN 1 END END) protected_awbs
         FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION') GROUP BY current_station""").fetchall()
     waiting = {row["current_station"]: row for row in rows}
     inbound = {(row["arr"], row["status"]): row["lbs"] for row in con.execute("""SELECT f.arr,f.status,
         COALESCE(SUM(s.gross_weight_lbs),0) lbs
         FROM otto_flights f JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
         WHERE f.status IN ('Enroute','Settling') GROUP BY f.arr,f.status""")}
+    activity = intelligence.warehouse_activity(con, now, now-days*86400) if now is not None else {}
+    commitments = intelligence.known_inbound(con) if now is not None else {}
     result = []
-    for code in physical.keys() | {code for code, _ in inbound}:
-        _, pounds = physical.get(code, (0, 0))
+    for code in physical.keys() | commitments.keys() | {code for code, _ in inbound}:
+        count, pounds = physical.get(code, (0, 0))
         local = waiting[code]["local"] if code in waiting else 0
         transfer = waiting[code]["transfer"] if code in waiting else 0
         settling = inbound.get((code, "Settling"), 0)
         capacity = warehouses.capacity(code)
-        result.append(dict(icao=code, physical_lbs=round(pounds), capacity_lbs=capacity,
+        turnaround = activity.get(code, {})
+        turnover = round(days*(local+transfer)/turnaround["moved_lbs"], 1) if (
+            days >= 7 and turnaround.get("days", 0) >= 4 and turnaround.get("moved_lbs", 0) > 0) else None
+        result.append(dict(icao=code, physical_awbs=count, physical_lbs=round(pounds), capacity_lbs=capacity,
+                           turnover_days=turnover, **{k:v for k,v in turnaround.items() if k != "station"},
+                           **{k:v for k,v in commitments.get(code, {}).items() if k != "station"},
                            occupancy_pct=round(100*pounds/capacity, 1), admission_pct=100*management.admission(code, config),
                            local_lbs=round(local), transfer_lbs=round(transfer), settling_lbs=round(settling),
+                           protected_awbs=waiting[code]["protected_awbs"] if code in waiting else 0,
                            airborne_inbound_lbs=round(inbound.get((code, "Enroute"), 0)),
                            reserved_lbs=round(max(0, pounds-local-transfer-settling))))
     return sorted(result, key=lambda row: (-row["physical_lbs"], row["icao"]))
 
 
-def retained(con, airports, config, now, days):
+def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None):
     args = dict(start=now-days*86400, end=now)
     endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
         FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
@@ -172,13 +188,41 @@ def retained(con, airports, config, now, days):
     financial["recorded_pay"] = {row["kind"]: finance_reporting.money(row["amount"]) for row in payroll}
     financial["flown_lbs"] = round(sum(row["flown"] or 0 for row in ops))
     weights = lambda rows: dict(lbs=round(sum(r["lbs"] for r in rows)), awbs=sum(r["awbs"] for r in rows))
-    return dict(days=days, admitted=weights(endpoint), delivered=weights(deliveries), expired=weights(expiries),
+    report = dict(days=days, as_of=now, from_at=args["start"], admitted=weights(endpoint), delivered=weights(deliveries), expired=weights(expiries),
                 forfeited_quote_usd=round(sum(r["forfeited"] for r in expiries), 2), scheduled=financial,
                 utilization=finance_reporting.ratio(capacity["weight"], capacity["room"], 100),
                 utilization_covered=capacity["covered"] or 0, utilization_total=capacity["flights"],
                 regions=regions, airports=[dict(metadata(airports[code]), **stats)
                     for code, stats in sorted(cities.items(), key=lambda item: -sum(item[1].values()))[:25] if code in airports],
-                inventory=inventory(con, config))
+                inventory=inventory(con, config, now=now if detail else None, days=days))
+    if not money:
+        report["scheduled"] = {"flights": financial["flights"], "flown_lbs": financial["flown_lbs"]}
+        report.pop("forfeited_quote_usd")
+    report["financial_access"] = money
+    if detail:
+        rows = intelligence.traffic(con, now, days)
+        report.update(traffic=intelligence.summarize_flights(rows, money),
+            breakdown=intelligence.traffic_groups([r for r in rows if station is None or station in (r["dep"],r["arr"])], money),
+            markets=intelligence.market_views(intelligence.market_movements(con,now,days),config,station),
+            outbound_queue=[dict(origin=a,next_station=b,lbs=round(lbs)) for (a,b),lbs in sorted(
+                cargo_supply.waiting_by_sector(con).items(),key=lambda row:-row[1]) if station is None or station==a][:25],
+            rollover=cargo_orders.intermediate_rollover_report(con,now),
+            warehouse_history_available=False)
+        report["inventory_totals"] = {key: round(sum(r.get(key) or 0 for r in report["inventory"])) for key in (
+            "physical_awbs","physical_lbs","local_lbs","transfer_lbs","reserved_lbs","settling_lbs","airborne_inbound_lbs",
+            "human_committed_lbs","otto_committed_lbs","overdue_awbs","due_awbs","protected_awbs")}
+        totals, all_stations = report["inventory_totals"], report["inventory"]
+        totals["near_admission"] = sum(r["occupancy_pct"] >= .9*r["admission_pct"] for r in all_stations)
+        totals["network_known_lbs"] = totals["physical_lbs"]+totals["airborne_inbound_lbs"]
+        total_stations = {r["icao"]:r for r in all_stations[:25]}
+        total_stations.update({r["icao"]:r for r in sorted(all_stations,key=lambda row:-row["occupancy_pct"])[:25]})
+        report["inventory"] = ([r for r in all_stations if r["icao"]==station] if station else list(total_stations.values()))
+        if executive:
+            period = intelligence.period_for(now,days)
+            ledger, wallet = finance_reporting.posted(con,period)
+            report["operating_result"] = finance_reporting.company_metrics(finance_reporting.flight_summary(con,period),
+                                                                              ledger,wallet,period)["operating_result"]
+    return report
 
 
 def register(app, context):
@@ -288,16 +332,83 @@ def register(app, context):
         except (sqlite3.Error, OSError):
             return jsonify(error="The cargo preview could not read the current network. Try again."), 503
 
+    @app.get(BASE + "/recommendations")
+    @app.get(BASE + "/recommendations/forecast")
+    def cargo_recommendations():
+        if not INSPECTIONS.acquire(blocking=False):
+            return jsonify(error="Cargo analysis is busy. Try again shortly."), 429
+        try:
+            with finance_reporting.snapshot(context["DB_PATH"]) as (con, _):
+                pilot = auth.session_pilot(con)
+                if not pilot or not auth.same_origin_browser_request(app):
+                    return jsonify(error="Open Cargo Demand Management from an authorized Staff session."), 403
+                st, _, (config, revision, _) = read(con)
+                now = time.time()
+                money = otto_priorities.can_see_finance(con,pilot)
+                forecast = request.path.endswith("/forecast")
+                if forecast and not money:
+                    return jsonify(error="A Staff Finance network report grant is required for projected finances."), 403
+                if not cargo_orders.enabled(st):
+                    if forecast:
+                        return jsonify(error="Unified cargo is off. Refresh the saved mode and recommendation."), 409
+                    return jsonify(revision=revision, cards=[], message="Unified native cargo is off. Review demand adjustments after the mode has operating evidence.",
+                                   as_of=now, forecast_access=money), 200, PRIVATE
+                data = request.args
+                if forecast and (set(data)!={"revision","id"} or len(data.get("id",""))>60):
+                    raise ValueError("Choose a saved recommendation to preview.")
+                if forecast and data["revision"] != revision:
+                    return jsonify(error="Saved settings changed. Refresh the recommendation."), 409
+                cards, message = cargo_advice.advisory(con,context,config,inventory(con,config),now,pilot["id"],money)
+                if not forecast:
+                    return jsonify(revision=revision,cards=cards,message=message,as_of=now,forecast_access=money), 200, PRIVATE
+                card = next((r for r in cards if r["id"]==data["id"] and "setting" in r),None)
+                if not card:
+                    return jsonify(error="The recommendation changed. Refresh the evidence before editing settings."), 409
+                routes = context["commercial_connectivity"](con,now)
+                occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
+                day = cargo_markets.scenario_date(time.strftime("%Y-%m-%d",time.gmtime(now)))
+                fit_cache = {}
+
+                def fit(route):
+                    key = (route["id"], tuple(route["aircraft"]))
+                    if key not in fit_cache:
+                        fit_cache[key] = any(context["stock_payload_limit"](route,code)>0 for code in route["aircraft"])
+                    return fit_cache[key]
+
+                def measure(draft, origin, final):
+                    return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit)
+
+                return jsonify(revision=revision,card=card,
+                    forecast=cargo_advice.forecast(con,context,config,card,now,pilot["id"],measure)), 200, PRIVATE
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        except (finance_reporting.Unavailable, sqlite3.Error, OSError):
+            return jsonify(error="The advisory snapshot is temporarily unavailable. Refresh to try again."), 503
+        finally:
+            INSPECTIONS.release()
+
     @app.get(BASE + "/performance")
     def cargo_management_performance():
         days = request.args.get("days", "7")
-        if days not in ("7", "30"):
-            return jsonify(error="Choose a 7- or 30-day window."), 400
+        if days not in ("1", "7", "30"):
+            return jsonify(error="Choose a 24-hour, 7-day or 30-day window."), 400
+        station = request.args.get("airport", "").strip().upper()
+        if station and station not in context["AIRPORTS"]:
+            return jsonify(error="Choose a catalogue ICAO airport."), 400
+        if not INSPECTIONS.acquire(blocking=False):
+            return jsonify(error="Cargo analysis is busy. Try again shortly."), 429
         try:
             with finance_reporting.snapshot(context["DB_PATH"]) as (con, _):
-                if not auth.session_pilot(con):
+                pilot = auth.session_pilot(con)
+                if not pilot:
                     return jsonify(error="Sign in on the PAC website."), 403
                 _, _, (config, _, _) = read(con)
-                return jsonify(retained(con, context["AIRPORTS"], config, time.time(), int(days))), 200, PRIVATE
+                return jsonify(retained(con,context["AIRPORTS"],config,time.time(),int(days),
+                    money=otto_priorities.can_see_finance(con,pilot),
+                    executive=otto_priorities.can_see_finance(con,pilot,"overview"),
+                    detail=request.args.get("detail")=="1",station=station or None)), 200, PRIVATE
         except (finance_reporting.Unavailable, sqlite3.Error, OSError):
             return jsonify(error="The retained report is temporarily unavailable. Try again."), 503
+
+        finally:
+            INSPECTIONS.release()

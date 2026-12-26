@@ -1,0 +1,74 @@
+/* Dispatch priorities are a read-only shortlist until normal Otto confirmation. */
+function renderOttoPriorities(host, filters, reload, plan) {
+  host.innerHTML = `<form class="staff-filters" aria-label="Dispatch priority filters">
+    <label>Origin ICAO<input name="dep" maxlength="4" value="${esc(filters.dep || "")}"></label>
+    <label>Destination ICAO<input name="arr" maxlength="4" value="${esc(filters.arr || "")}"></label>
+    <label>Aircraft type<input name="type" maxlength="12" value="${esc(filters.type || "")}"></label>
+    <label>Schedule<select name="mode"><option value="">Active network</option><option value="legacy">Legacy</option>
+      <option value="basic">Basic SOC</option><option value="advanced">Advanced SOC</option></select></label>
+    <label>Departure horizon<select name="hours">${[24,48,72,168].map(h => `<option value="${h}">${h===168 ? "7 days" : h+" hours"}</option>`).join("")}</select></label>
+    <label data-profit-filter>Financial result<select name="outcome"><option value="positive">Positive contribution</option>
+      <option value="all">All estimates</option><option value="nonpositive">Loss or zero contribution</option><option value="uncertain">Incomplete estimates</option></select></label>
+    <label>Rank by<select name="sort"><option value="contribution">Contribution</option><option value="hour">Contribution per block hour</option>
+      <option value="weight">Transportable freight</option><option value="urgency">Overdue and due-soon freight</option><option value="congestion">Origin shed occupancy</option></select></label>
+    <label class="otto-check"><input type="checkbox" name="ready" value="1" ${filters.ready ? "checked" : ""}> Only ready aircraft in results</label>
+    <button class="btn">Find dispatch priorities</button></form><p role="status" data-priority-scope></p><div data-priority-results></div>`;
+  const form = host.querySelector("form");
+  for (const key of ["mode", "hours", "outcome", "sort"]) form.elements[key].value = filters[key];
+  form.onsubmit = event => {
+    event.preventDefault();
+    Object.assign(filters,{ready:""},Object.fromEntries(new FormData(form)),{page:1});
+    reload();
+  };
+  return data => {
+    const c = data.coverage;
+    host.querySelector("[data-priority-scope]").textContent = `${aviation.stamp(data.as_of)} · ${data.horizon_hours}h horizon · ` +
+      `${c.airports} freight stations${c.airports_limited ? " (largest in scope)" : ""} · ${c.assessed} of ${c.in_scope} departures screened · ` +
+      `${c.quoted} of up to ${c.max_quotes} tail estimates. ${data.dispatch_enabled ? "" : "Otto releases are disabled. "}` +
+      "Ready tails at origin only. Shared tails or AWBs make these alternatives.";
+    if (!data.money) {
+      host.querySelector("[data-profit-filter]").hidden = true;
+      for (const option of form.elements.sort.options) option.hidden = ["contribution","hour"].includes(option.value);
+      if (["contribution","hour"].includes(form.elements.sort.value)) form.elements.sort.value = "weight";
+    }
+    const shed = s => `${cargoPct(s.capacity_lbs ? Math.round(1000*s.occupied_lbs/s.capacity_lbs)/10 : null)} · ${cargoPct(s.admission_pct)} admission limit`;
+    const root = host.querySelector("[data-priority-results]");
+    root.innerHTML = data.rows.map((r,i) => `<article class="staff-panel cargo-opportunity">
+      <div class="staff-page-bar"><h4>${esc(r.flight_number)} · ${esc(r.origin)} → ${esc(r.destination)}</h4>
+        ${data.can_plan ? `<button type="button" class="btn small" data-plan-priority="${i}">Plan Flight</button>` : ""}</div>
+      <p>${esc(r.mode === "advanced" ? "Advanced SOC" : r.mode === "basic" ? "Basic SOC" : "Legacy")}
+        · ${r.schedule.out ? "Published " : "Proposed "}${aviation.stamp(r.planned_out)} · ${esc(r.registration)} · ${esc(r.aircraft)}
+        ${r.competing ? ' · <strong>Competing tail or AWBs</strong>' : ""}</p>
+      ${ottoDefinition([["Modeled block", aviation.block(r.block_min)], ["Selected payload", `${ottoPounds(r.payload_lbs)} · ${cargoPct(r.utilization)} · ${fmt(r.awbs)} AWBs`],
+        ["Eligible / left at origin", `${ottoPounds(r.eligible_lbs)} / ${ottoPounds(r.unallocated_lbs)}`],
+        ["Local / transfer payload", `${ottoPounds(r.local_lbs)} / ${ottoPounds(r.transfer_lbs)}`],
+        ["Final / air onward / road", `${ottoPounds(r.final_lbs)} / ${ottoPounds(r.connecting_lbs)} / ${ottoPounds(r.road_lbs)}`],
+        ["Earliest original promise", r.earliest_deadline ? aviation.stamp(r.earliest_deadline) : null],
+        ["Oldest shipment created", r.oldest_created ? aviation.stamp(r.oldest_created) : null],
+        ["Overdue / due within 24h", `${ottoPounds(r.overdue_lbs)} / ${ottoPounds(r.due_soon_lbs)}`],
+        ["Projected late final delivery", ottoPounds(r.direct_late_lbs)], ["Origin shed / relief", `${shed(r.origin_shed)} · ${ottoPounds(r.payload_lbs)} off shed`],
+        ["Destination shed / known inbound", `${shed(r.destination_shed)} · ${ottoPounds(r.destination_shed.inbound_lbs)}`],
+        ["Connecting AWBs with onward evidence", `${r.onward_covered_awbs}/${r.onward_awbs}`],
+        ...(data.money ? [["Estimated freight revenue", ottoMoney(r.revenue)], ["Expenses", ottoMoney(r.cost)],
+          ["Flight contribution", r.estimate === "uncertain" ? "Incomplete" : ottoMoney(r.profit)],
+          ["Contribution per block hour", ottoMoney(r.contribution_hour)]] : []),
+        ["Other eligible ready tails", r.alternatives.map(f => f.registration + " " + f.aircraft).join(", ") || null]])}
+      ${r.qualifications.length ? `<ul class="muted">${r.qualifications.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
+      <p class="muted">${r.estimate === "positive" ? "Positive estimated sector contribution with freight that fits." : "This sector can move the selected freight."}
+        ${r.destination_pressure || r.stranded ? " Recovery depends on onward handling or shed space." : ""}
+        ${data.money && r.revenue===0 ? " No new recognized revenue in this estimate." : ""}</p>
+      ${data.money ? `<details><summary>Expense and sector recognition detail</summary>
+        ${ottoDefinition([...Object.entries(r.costs).map(([k,v]) => [ottoCostNames[k] || k,ottoMoney(v)]),
+          ...Object.entries(r.revenue_reasons).map(([k,v]) => [ottoRevenueReasons[k] || k,`${v} AWBs`])])}</details>` : ""}</article>`).join("") ||
+      '<p>No opportunities match these filters. Try all estimates or a specific origin.</p>';
+    root.insertAdjacentHTML("beforeend", `<div class="staff-actions">
+      <button type="button" class="btn ghost small" data-priority-page="${data.page-1}" ${data.page<=1 ? "disabled" : ""}>Previous</button>
+      <span>Page ${data.page} · ${data.total} results</span>
+      <button type="button" class="btn ghost small" data-priority-page="${data.page+1}" ${data.page*data.size>=data.total ? "disabled" : ""}>Next</button></div>
+      ${data.blocked.length ? `<details><summary>Blocked or positioning-dependent</summary><ul>${data.blocked.map(r =>
+        `<li>${esc(r.flight)} · ${esc(r.dep)} → ${esc(r.arr)} · ${esc(r.reason)} ${r.positioning_dependent ?
+          'Compatible equipment may be elsewhere. <a href="#staff/otto?tab=positioning">Review positioning and costs</a>.' : ""}</li>`).join("")}</ul></details>` : ""}`);
+    root.querySelectorAll("[data-plan-priority]").forEach(button => button.onclick = () => plan(data.rows[Number(button.dataset.planPriority)]));
+    root.querySelectorAll("[data-priority-page]").forEach(button => button.onclick = () => { filters.page=button.dataset.priorityPage; reload(); });
+  };
+}

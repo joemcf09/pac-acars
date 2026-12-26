@@ -25,11 +25,11 @@ async function staffCargoStock() {
   host.replaceChildren(root);
   let saved = snapshot.configuration;
   let draft = structuredClone(saved);
-  let section = "overview";
+  let section = "overview", proposal = null, explorerMarket = ["VHHH","KCVG"];
   let airports = {...snapshot.airports};
   let busy = false;
   const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides",
-    advanced:"Advanced", preview:"Demand Explorer", finance:"Financial performance"};
+    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance"};
   root.innerHTML = `<div class="cargo-heading"><div><h2>Cargo Demand Management</h2><p class="muted" data-mode></p></div>
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
     </div><nav class="row cargo-navigation" aria-label="Cargo management sections">
@@ -99,6 +99,7 @@ async function staffCargoStock() {
       <div><span>Next eligible stock</span><strong>${esc(!snapshot.modes.unified && !snapshot.legacy.enabled ? "Paused"
         : snapshot.next_eligible && snapshot.next_eligible * 1000 > Date.now() ? cargoClock(snapshot.next_eligible) : "Eligible now")}</strong></div>
       <div><span>Onward rollover</span><strong>${snapshot.modes.rollover ? "On" : "Off"}</strong></div>
+      <div><span>Saved global / hub / other</span><strong>${cargoPct(saved.fields.global_pct)} / ${cargoPct(saved.fields.hub_pct)} / ${cargoPct(saved.fields.station_pct)}</strong></div>
       </div>
       ${snapshot.invalid_profile ? '<p class="notice warn">Legacy regional settings could not be read. The current profile uses neutral participation.</p>' : ""}
       <h3>Operating presets</h3>
@@ -110,7 +111,8 @@ async function staffCargoStock() {
       ${preset.evidence ? `<p class="muted">${esc(preset.evidence)}</p>` : ""}
       ${snapshot.can_edit ? `<button type="button" class="btn ghost small" data-preset="${id}">Preview ${esc(preset.label)}</button>` : ""}
       </article>`).join("")}</div>
-      <div data-preset-preview></div><div data-stock></div>`;
+      <div data-preset-preview></div><div data-stock></div>
+      <div class="staff-actions">${cargoPriorityLink()}<a href="#cargo">Cargo Inventory</a></div>`;
     panel.querySelectorAll("[data-preset]").forEach(button => button.onclick = () => {
       const id = button.dataset.preset;
       const preset = snapshot.presets[id];
@@ -124,8 +126,13 @@ async function staffCargoStock() {
         <button type="button" class="btn ghost small" data-cancel-preset>Cancel</button></div>`;
       target.querySelector("[data-apply-preset]").onclick = () => save({action:"preset", preset:id, confirmed:true});
       target.querySelector("[data-cancel-preset]").onclick = () => target.replaceChildren();
+      if (proposal?.result) target.insertAdjacentHTML("beforeend",cargoProjection(proposal.result));
       target.querySelector("[data-apply-preset]").focus();
     });
+    if (proposal?.preset) {
+      panel.querySelector(`[data-preset="${proposal.preset}"]`)?.click();
+      proposal = null;
+    }
     const container = panel.querySelector("[data-stock]");
     try {
       const stock = await api("/api/staff/cargo-stock");
@@ -160,6 +167,8 @@ async function staffCargoStock() {
 
   function fields(group) {
     const selected = Object.entries(snapshot.fields).filter(([, spec]) => spec.group === group);
+    const regionProposal = group === "general" && proposal?.setting === "participation" ? proposal : null;
+    if (regionProposal) proposal = null;
     panel.innerHTML = `<h3>${group === "general" ? "General demand" : "Advanced demand and warehouse controls"}</h3>
       <p class="muted">These settings apply prospectively to native unified tenders. Existing AWBs and commitments keep their terms.</p>
       <details open><summary>${group === "general" ? "Demand adjustments" : "Model calibration"}</summary>
@@ -175,8 +184,14 @@ async function staffCargoStock() {
       ${group === "general" ? `<h3>Regional participation</h3><p class="muted">Endpoint values are independent percentages. PAC uses their geometric mean. A zero excludes orders using that region as a commercial endpoint.</p>
       <div class="cargo-fields">${Object.entries(snapshot.regions).map(([code, label]) =>
         `<label>${esc(label)} · % <input type="number" required min="0" max="100" step="any" data-region="${code}"
-        value="${draft.participation[code]}" ${snapshot.can_edit ? "" : "disabled"}></label>`).join("")}</div>
-      ${snapshot.can_edit ? '<button type="button" class="btn ghost small" data-region-reset>Restore neutral participation</button>' : ""}` : ""}`;
+        value="${regionProposal?.scope === code ? regionProposal.proposed : draft.participation[code]}" ${snapshot.can_edit ? "" : "disabled"}></label>`).join("")}</div>
+      ${snapshot.can_edit ? '<button type="button" class="btn ghost small" data-region-reset>Restore neutral participation</button>' : ""}` : ""}
+      ${regionProposal ? '<button type="button" class="btn ghost small" data-stage-region>Use this regional draft</button>' : ""}
+      ${regionProposal?.result ? cargoProjection(regionProposal.result) : ""}`;
+    panel.querySelector("[data-stage-region]")?.addEventListener("click", () => {
+      const input = panel.querySelector(`[data-region="${CSS.escape(regionProposal.scope)}"]`);
+      if (input.reportValidity()) { draft.participation[regionProposal.scope] = input.valueAsNumber; refreshChrome(); }
+    });
     panel.querySelectorAll("[data-cargo-field],[data-region]").forEach(input => input.onchange = () => {
       if (!input.reportValidity()) return;
       if (input.dataset.cargoField) draft.fields[input.dataset.cargoField] = input.valueAsNumber;
@@ -239,14 +254,16 @@ async function staffCargoStock() {
         refreshChrome();
       });
     };
-    function showEditor(code) {
+    function showEditor(code, suggestion = null) {
       const override = draft.overrides[code] || {origin_pct:100, dest_pct:100, admission_pct:null, reason:""};
+      const values = suggestion ? {...override,[suggestion.setting]:suggestion.proposed} : override;
       editor.innerHTML = `<h4>${esc(code)} · ${esc(airports[code]?.name || "")}</h4>
-        <form class="row cargo-inline"><label>Local origin % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="origin_pct" value="${override.origin_pct}"></label>
-        <label>Final destination % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="dest_pct" value="${override.dest_pct}"></label>
+        <form class="row cargo-inline"><label>Local origin % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="origin_pct" value="${values.origin_pct}"></label>
+        <label>Final destination % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="dest_pct" value="${values.dest_pct}"></label>
         <label>Local admission cap % <input type="number" min="30" max="85" step="any" name="admission_pct" placeholder="Inherit" value="${override.admission_pct ?? ""}"></label>
         <label>Reason <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
-        <button class="btn small">${draft.overrides[code] ? "Update override draft" : "Add override draft"}</button></form>`;
+        <button class="btn small">${draft.overrides[code] ? "Update override draft" : "Add override draft"}</button></form>
+        ${suggestion?.result ? cargoProjection(suggestion.result) : ""}`;
       editor.querySelector("form").onsubmit = event => {
         event.preventDefault();
         const f = event.currentTarget.elements;
@@ -285,14 +302,31 @@ async function staffCargoStock() {
         save({action:"reset_overrides", confirmed:true});
     });
     redraw();
+    if (proposal?.scope && !proposal.preset) {
+      showEditor(proposal.scope,proposal.setting ? proposal : null);
+      proposal = null;
+    }
+  }
+
+  async function reviewSuggestion(card, revision, result) {
+    const currentState = await api(CARGO_STAFF + "/management");
+    if (!root.isConnected || section !== "advice") return;
+    if (currentState.revision !== revision || snapshot.revision !== revision) throw new Error("Saved settings changed. Reload Cargo Demand Management before reviewing advice.");
+    if (dirty()) throw new Error("Save or discard your existing draft before reviewing a suggested change.");
+    if (!card.preset && card.setting !== "participation") airports[card.scope] = await api(CARGO_STAFF + "/airport/" + encodeURIComponent(card.scope));
+    if (!root.isConnected || section !== "advice" || dirty()) return;
+    proposal = {...card,result};
+    section = card.preset ? "overview" : card.setting === "participation" ? "general" : "airports";
+    render();
+    status("Suggested change opened as an unsaved proposal.");
   }
 
   function explorer() {
     panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">Compare the saved profile with your draft. Route and service evidence use the current network. This previews unified demand in either cargo mode.
       The UTC date selects seasonal context. Tender estimates apply before random sampling and final whole-AWB fit.</p>
       <form data-demand-compare class="row cargo-inline">
-      <label>Origin ICAO <input required name="origin" maxlength="4" value="VHHH"></label>
-      <label>Final destination ICAO <input required name="destination" maxlength="4" value="KCVG"></label>
+      <label>Origin ICAO <input required name="origin" maxlength="4" value="${esc(explorerMarket[0])}"></label>
+      <label>Final destination ICAO <input required name="destination" maxlength="4" value="${esc(explorerMarket[1])}"></label>
       <label>Seasonal date UTC <input required name="date" type="date" value="${new Date().toISOString().slice(0,10)}"></label>
       <button class="btn small">Compare demand</button></form><div id="cargoDemandResult" aria-live="polite"></div>`;
     panel.querySelector("form").onsubmit = async event => {
@@ -334,43 +368,39 @@ async function staffCargoStock() {
   }
 
   function finance() {
-    panel.innerHTML = `<h3>Financial performance</h3><div class="row cargo-inline">
-      <label>Lookback <select data-report-days><option value="7">7 days</option><option value="30">30 days</option></select></label>
+    panel.innerHTML = `<h3>Financial performance and operations</h3><form class="row cargo-inline">
+      <label>Reporting window <select name="days"><option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select></label>
+      <label>Filter to airport ICAO <input name="airport" maxlength="4"></label><button class="btn ghost small">Refresh report</button>
+      <button type="button" class="btn ghost small" data-general>Regional participation</button>
       ${typeof financeSections === "function" && financeSections().length ? '<a href="#staff/finance">Open Staff Finance</a>' : ""}
-      </div><div data-cargo-financial>Loading retained operations…</div>`;
-    const select = panel.querySelector("[data-report-days]");
-    const target = panel.querySelector("[data-cargo-financial]");
+      <a href="#cargo">Cargo Inventory</a></form><div data-cargo-financial>Loading retained operations…</div>`;
+    const form = panel.querySelector("form"), target = panel.querySelector("[data-cargo-financial]");
+    form.querySelector("[data-general]").onclick = () => { section = "general"; render(); };
+    let request = 0;
     const load = async () => {
-      const requested = select.value;
+      const ticket = ++request;
+      target.textContent = "Loading retained operations…";
+      const filters = new URLSearchParams(new FormData(form));
+      filters.set("detail","1");
       try {
-        const data = await api(CARGO_STAFF + "/performance?days=" + requested);
-        if (!target.isConnected || select.value !== requested) return;
-        const f = data.scheduled;
-        const amounts = group => Object.entries(group).map(([label, r]) =>
-          [esc(snapshot.regions[label] || label), cargoLb(r.origin_lbs), cargoLb(r.destination_lbs), cargoLb(r.transfer_lbs)]);
-        target.innerHTML = `<p class="muted">Retained PAC simulator records · simulated USD. Scheduled flight contribution includes recorded flight costs.
-          Staff Finance contains company expenses and treasury payroll.</p>
-          <div class="cargo-summary">
-           <div><span>Native AWBs admitted</span><strong>${fmt(data.admitted.awbs)} · ${cargoLb(data.admitted.lbs)}</strong></div>
-           <div><span>Native AWBs delivered</span><strong>${fmt(data.delivered.awbs)} · ${cargoLb(data.delivered.lbs)}</strong></div>
-           <div><span>Expired native AWBs</span><strong>${fmt(data.expired.awbs)} · ${cargoMoney(data.forfeited_quote_usd)} forfeited quote</strong></div>
-           <div><span>Scheduled freight flown</span><strong>${cargoLb(f.flown_lbs)}</strong></div>
-           <div><span>Weighted utilization</span><strong>${cargoPct(data.utilization)}</strong>${data.utilization_covered}/${data.utilization_total} sectors with retained allowance</div>
-           <div><span>Scheduled revenue / cost</span><strong>${cargoMoney(f.revenue)} / ${cargoMoney(f.flight_cost)}</strong>${f.cost_covered}/${f.flights} sectors with recorded cost</div>
-           <div><span>Flight contribution / margin</span><strong>${cargoMoney(f.contribution)} / ${cargoPct(f.flight_margin)}</strong></div>
-           <div><span>Recognized AWB revenue</span><strong>${cargoMoney(f.recognized_awb_usd)}</strong></div>
-           <div><span>Human flight pay / profit share</span><strong>${cargoMoney(f.recorded_pay.flight_pay)} / ${cargoMoney(f.recorded_pay.profit_share)}</strong></div>
-          </div>
-          <h4>Commercial regions</h4>${cargoTable(["Region", "Admitted origin", "Admitted final destination", "Arrived for transfer"], amounts(data.regions))}
-          <h4>Major airport markets</h4>${cargoTable(["Airport", "Admitted origin", "Admitted final destination", "Arrived for transfer"],
-            data.airports.map(r => [esc(r.icao + " " + r.name), cargoLb(r.origin_lbs), cargoLb(r.destination_lbs), cargoLb(r.transfer_lbs)]))}
-          <h4>Warehouse inventory now</h4><p class="muted">Settling Otto arrivals and reserved-on-hand freight count toward physical occupancy. Freight still en route stays outside the shed.</p>
-          ${cargoTable(["Airport", "Local waiting", "Transfer waiting", "Reserved on hand", "Settling inbound", "Otto en route inbound", "Physical / native cap"], data.inventory.map(r =>
-            [esc(r.icao), cargoLb(r.local_lbs), cargoLb(r.transfer_lbs), cargoLb(r.reserved_lbs), cargoLb(r.settling_lbs), cargoLb(r.airborne_inbound_lbs),
-             `${cargoPct(r.occupancy_pct)} / ${cargoPct(r.admission_pct)}`]))}`;
-      } catch (error) { if (target.isConnected) target.textContent = error.message; }
+        const data = await api(CARGO_STAFF + "/performance?" + filters);
+        if (!target.isConnected || ticket !== request) return;
+        target.innerHTML = cargoAnalytics(data,snapshot,form.elements.airport.value.trim().toUpperCase(),snapshot.can_edit);
+        target.querySelectorAll("[data-sector-explorer]").forEach(button => button.onclick = () => {
+          explorerMarket = button.dataset.sectorExplorer.split(":");
+          section = "preview"; render();
+        });
+        target.querySelectorAll("[data-warehouse-override]").forEach(button => button.onclick = async () => {
+          const scope = button.dataset.warehouseOverride;
+          try { airports[scope] = await api(CARGO_STAFF + "/airport/" + encodeURIComponent(scope)); }
+          catch (error) { status(error.message); return; }
+          if (!target.isConnected) return;
+          proposal = {scope}; section = "airports"; render();
+        });
+      } catch (error) { if (target.isConnected && ticket === request) target.textContent = error.message; }
     };
-    select.onchange = load;
+    form.onsubmit = event => { event.preventDefault(); load(); };
+    form.elements.days.onchange = load;
     load();
   }
 
@@ -380,6 +410,7 @@ async function staffCargoStock() {
     else if (section === "general" || section === "advanced") fields(section);
     else if (section === "airports") airportOverrides();
     else if (section === "preview") explorer();
+    else if (section === "advice") renderCargoAdvice(panel,snapshot,reviewSuggestion);
     else finance();
   }
   render();

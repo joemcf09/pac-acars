@@ -161,13 +161,16 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
     now = now or time.time()
-    rows = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status
+    receipt = """, created_at, CASE WHEN booking_key LIKE 'ORDER:%' THEN (
+        SELECT details FROM cargo_movements WHERE shipment_id=cargo_shipments.id AND event_type='ORDER_RECEIVED'
+        ORDER BY event_time,id LIMIT 1) END AS receipt""" if release_fields else ""
+    rows = con.execute(f"""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
+        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status {receipt}
         FROM cargo_shipments
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
           AND (claimed_by IS NULL OR claimed_until < ? OR claimed_by=?)
         ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", (origin, now, pilot_id or "", pilot_id or "", now)).fetchall()
-    available = []
+    available, itinerary = [], {}
     routes = list(routes)
     for row in rows:
         item = dict(row)
@@ -177,13 +180,18 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
             item["data"] = json.loads(item["data"])
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"Persistent cargo {item['awb']} has invalid shipment data.") from exc
-        ok, truck = eligible_sector(routes, origin, destination, row["destination"], item["data"])
+        data = item["data"]
+        # Route compatibility is market-level. Custody and ownership still validate each AWB.
+        key = (row["destination"], bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
+               (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"))
+        if key not in itinerary:
+            itinerary[key] = eligible_sector(routes, origin, destination, row["destination"], data)
+        ok, truck = itinerary[key]
         if not ok or (mission is not None and allocation_problem(con, item, mission)):
             continue
         item["truck"] = truck
         if release_fields:
-            item["customer_deadline"] = customer_deadline(
-                con, item["id"], item["booking_key"].startswith("ORDER:"), item["data"])
+            item["customer_deadline"] = retained_deadline(item.pop("receipt"), data)
         else:
             item.pop("booking_key")
             item.pop("security_status")
@@ -371,9 +379,15 @@ def customer_deadline(con, sid, native_order, data):
         first = con.execute("""SELECT details FROM cargo_movements WHERE shipment_id=? AND event_type='ORDER_RECEIVED'
                              ORDER BY event_time,id LIMIT 1""", (sid,)).fetchone()
         if first:
-            deadline = shipment_data(first[0]).get("deadline")
-            if valid_deadline(deadline):
-                return deadline
+            return retained_deadline(first[0], data)
+    return retained_deadline(None, data)
+
+
+def retained_deadline(receipt, data):
+    if receipt:
+        deadline = shipment_data(receipt).get("deadline")
+        if valid_deadline(deadline):
+            return deadline
     deadline = data.get("deadline")
     return deadline if valid_deadline(deadline) else None
 

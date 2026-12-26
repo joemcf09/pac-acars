@@ -129,6 +129,8 @@ def test_flexible_scheduled_assignment():
     sector_tail, basic_tail = stock(A, 2, now=now, origin="KCVG", destination="KCLT", aircraft="MD11F")
     mainline = stock(A, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B763F")[0]
     assert dict(reg=mainline[0], type="B763F", scheduled_type=False) in json_ok(choices("BSC-" + heavy_basic, "soc"))["aircraft"]
+    priority = json_ok(staff.get(API+"/priorities?dep=KCVG&arr=KCLT&mode=basic&outcome=all&type=MD11F"))
+    assert any(row["schedule"]["id"]==basic_id and row["aircraft"]=="MD11F" for row in priority["rows"]), priority
     basic_request = dict(mission_id=basic_id, soc_revision=1, aircraft="MD11F", airframe=basic_tail[0])
     rules = A.settings()
     json_ok(staff.post("/api/settings", json={"require_type_ratings": True}))
@@ -168,6 +170,9 @@ def test_flexible_scheduled_assignment():
         releasing = A.app.test_client()
         json_ok(releasing.post("/api/auth/login", json=dict(pilot_id="PAC0001", password=PASSWORD)))
         header = {"X-Otto-Confirmation": json_ok(releasing.get(API))["confirmation"]}
+        priority = json_ok(releasing.get(API+"/priorities?dep=KCVG&arr=KCLT&mode=advanced&outcome=all&type=MD11F"))
+        assert any(row["schedule"]["id"]==sector_id and row["schedule"]["out"]==out for row in priority["rows"]), priority
+        assert all(row["schedule"]["id"] not in (regional_id,old_id) for row in priority["rows"]), priority
         assert "equipment" in json_ok(choices(regional_id, "soc", releasing, registration=sector_tail[0]), 409)["error"]
         pilot = A.app.test_client()
         json_ok(pilot.post("/api/auth/login", json=dict(pilot_id="PAC0002", password=PASSWORD)))

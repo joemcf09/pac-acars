@@ -698,28 +698,37 @@ def schedule_row(mission, flight, *, source_id=None, **timing):
                 mission=mission, **timing)
 
 
-def schedules_for(con, context, network, args, now):
+def schedule_candidates(con, context, network, now, *, origins=None, until=None):
     fleet = context["schedule_fleet"]()
     if network == "legacy":
         human_holds = {row[0] for row in con.execute("""SELECT CASE WHEN json_valid(data) THEN
             CASE WHEN json_extract(data,'$.mission.category')='Scheduled'
                  THEN json_extract(data,'$.mission.id') END END FROM bookings""")}
         rows = [schedule_row(mission, mission["id"]) for mission in context["ROUTES"].values()
-                if dated.ordinary_route(mission) and mission["id"] not in human_holds]
+                if dated.ordinary_route(mission) and mission["id"] not in human_holds
+                and (origins is None or mission["origin"]["icao"] in origins)]
     else:
         rules = dated.policy(context["settings"]())
+        limit = min(until, rules.booking_limit(now)) if until is not None else rules.booking_limit(now)
+        station = " AND s.origin IN (SELECT value FROM json_each(?))" if origins is not None else ""
         departures = con.execute(dated.SELECT + f""" WHERE {dated.available_clause()}
             AND {dated.expiry_expression(rules)}>? AND s.dep<=?
-            AND COALESCE(json_extract(r.terms,'$.contract_id'),'')=''
-            ORDER BY s.dep,s.id""", (dated.PREFIX, now, rules.booking_limit(now)))
+            AND COALESCE(json_extract(r.terms,'$.contract_id'),'')='' {station}
+            ORDER BY s.dep,s.id""", (dated.PREFIX, now, limit, *((encode(sorted(origins)),) if origins is not None else ())))
         rows = [schedule_row(mission, mission["soc"]["number"], source_id=row["id"],
                              out=row["dep"], scheduled_in=row["arr"])
                 for row in departures if (mission := advanced_dispatch_mission(row, context, fleet))]
         for row in schedule_basic.active(con, schedules.today(now).isoformat()):
             mission = basic_dispatch_mission(row, context, fleet)
-            if mission:
+            if mission and (origins is None or mission["origin"]["icao"] in origins):
                 rows.append(schedule_row(mission, mission["soc_basic"]["number"], scheduling_model="basic"))
 
+    return rows
+
+
+def schedules_for(con, context, network, args, now):
+    fleet = context["schedule_fleet"]()
+    rows = schedule_candidates(con, context, network, now)
     if args.get("catalog") == "1":
         destinations = {}
         for row in rows:
@@ -863,6 +872,29 @@ def register(app, context, clock=None):
             app.logger.warning("Otto authorization denied for %s (%s)", actor or "anonymous", request.method)
             return None, set()
         return actor, grants
+
+    import otto_priorities
+
+    @app.get("/api/staff/otto/priorities")
+    def staff_otto_priorities():
+        try:
+            with otto_priorities.snapshot(context) as con:
+                actor, grants = access(con)
+                if not actor:
+                    return jsonify(error="Otto inspection permission is required."), 403
+                can_dispatch = OTTO_DISPATCH in grants
+                money = can_dispatch or otto_priorities.can_see_finance(con, auth.session_pilot(con))
+                result = otto_priorities.search(con, context, request.args, clock(), actor, money=money)
+                result["can_plan"] = can_dispatch and bool(policy(con)["enabled"])
+                if not result["can_plan"]:
+                    for row in result["rows"]:
+                        row.pop("cargo_ids", None)
+                        row.pop("review", None)
+                return jsonify(result), 200, {"Cache-Control": "private, no-store"}
+        except (sqlite3.Error, OSError, otto_priorities.Unavailable):
+            return jsonify(error="The dispatch shortlist is temporarily unavailable. Refresh to try again."), 503
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
 
     @app.get("/api/staff/otto")
     def staff_otto():

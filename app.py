@@ -5485,13 +5485,14 @@ def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False):
     return max(0, int(min(caps) // 100 * 100))
 
 
-def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None):
+def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None):
     """Recommend whole eligible AWBs in promise order, using the release's packing rules."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
-    options = cargo_network.transfer_options(con, origin, dest, scheduled_connectivity(con), pilot_id,
-                                             now=now, release_fields=True, mission=mission)
-    options.sort(key=lambda item: (not item["claimed_by_me"], item["customer_deadline"] or math.inf,
-                                   item["destination"] != dest, item["awb"]))
+    if eligible is None:
+        eligible = cargo_network.transfer_options(con, origin, dest, scheduled_connectivity(con), pilot_id,
+                                                  now=now, release_fields=True, mission=mission)
+    options = sorted(eligible, key=lambda item: (not item["claimed_by_me"], item["customer_deadline"] or math.inf,
+                                                 item["destination"] != dest, item["awb"]))
     booking = {"mission": cargo_orders.empty_offer(mission), "aircraft": aircraft, "ofp": None,
                "flight_number": mission["id"], "requested_at": now or time.time(), "manifest_seed": "allocation"}
     selected, remaining = [], room
