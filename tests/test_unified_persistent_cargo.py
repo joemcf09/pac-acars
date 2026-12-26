@@ -1,13 +1,13 @@
 """Staging acceptance for the existing scheduler, booking, Otto and PIREP entry points."""
 from contextlib import closing
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import time
 from unittest.mock import patch
 
 from otto_fixtures import policy, stock, submit
-from test_soc_operations import publish, setup, switch
+from test_soc_operations import setup, switch
 from test_staff_schedules import URL, json_ok
 
 
@@ -187,9 +187,18 @@ def test_unified_persistent_cargo():
     assert count() == previous_total
 
     # Both SOC projections read the warehouse mode and publication issues no AWBs.
-    day = datetime.now(timezone.utc).date()
-    publish(staff, day, numbers={str(i): 1702 for i in range(7)})
+    current = datetime.now(timezone.utc)
+    day = current.date()
+    departure = (current + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
     schedule_headers = {"X-Schedule-CSRF": json_ok(staff.get(URL + "/workspace"))["csrf"]}
+    advanced_terms = dict(name="Scheduled warehouse cargo", namespace="SOC", basis="utc",
+                          start=departure.date().isoformat(), validity="indefinite", aircraft_assignment="restricted",
+                          numbers={str(i): 1702 for i in range(7)}, legs=[dict(origin="KCVG",destination="KCLT",
+                          departure=departure.strftime("%H:%M"),block=90,types=["B733F"],route="PAC1022")])
+    issued = json_ok(staff.post(URL + "/drafts",headers=schedule_headers,json={"terms":advanced_terms}),201)
+    issue = dict(selection=[issued],effective=departure.date().isoformat())
+    review = json_ok(staff.post(URL + "/publication-preview",headers=schedule_headers,json=issue))
+    json_ok(staff.post(URL + "/publish",headers=schedule_headers,json=dict(issue,token=review["token"])))
     basic = dict(scheduling_model="basic", name="Dedicated catalogue customer", namespace="SOC",
                  customer_ref="charter:dhl", category="Mainline", numbers={"basic": 412},
                  legs=[dict(origin="KCVG", destination="KCLT", block=95, types=["B733F"])])
@@ -201,7 +210,8 @@ def test_unified_persistent_cargo():
     switch(staff, "soc", source=["PAC1022"])
     basic_flight = next(f for f in json_ok(pilot.get("/api/scheduled-network?scheduling_model=basic"))["flights"]
                         if f.get("soc_basic"))
-    flights = json_ok(pilot.get("/api/scheduled-network?scheduling_model=advanced"))["flights"]
+    flights = json_ok(pilot.get("/api/scheduled-network",query_string={"scheduling_model":"advanced",
+                                                                       "date":departure.date().isoformat()}))["flights"]
     assert basic_flight[key] and basic_flight["payload_lbs"] == 0
     assert any(f.get("soc") and f.get(key) and f["payload_lbs"] == 0 for f in flights)
     with closing(A.db()) as con, con:
