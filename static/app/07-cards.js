@@ -165,7 +165,8 @@ function ottoMapFlight(f, now, plan) {
   const hdg = Math.atan2(Math.sin(delta)*Math.cos(nextLat*rad),
     Math.cos(firstLat*rad)*Math.sin(nextLat*rad)-Math.sin(firstLat*rad)*Math.cos(nextLat*rad)*Math.cos(delta))/rad;
   return {...f, automated:true, lat, lon, hdg, progress, on_ground:pending, plan,
-    remaining:Math.max(0, Math.ceil((f.in_at-now)/60)), phase_label:(f.positioning ? "OTTO — POSITIONING" : "Otto") + (pending ? " · Arrival pending" : " · Enroute")};
+    remaining:Math.max(0, Math.ceil((f.in_at-now)/60)), phase_label:(f.unscheduled_cargo ? "Unscheduled Cargo" :
+      f.positioning ? "OTTO — POSITIONING" : "Otto") + (pending ? " · Arrival pending" : " · Enroute")};
 }
 function syncOttoLiveRoute(flights) {
   const live = S.live;

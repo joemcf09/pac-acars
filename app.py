@@ -839,9 +839,13 @@ def economic_rules(rules):
 
 def prepare_cargo_commercial(con, booking):
     if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
+        routing = booking.get("otto_cargo_routing")
+        ground_ids = None if routing is None else {sid for sid, line in routing.items()
+            if line["classification"] == "ground" and not line.get("technical_stop")}
         booking["cargo_commercial"] = cargo_revenue.prepare(
             con, booking, _airport_nm, road_delivery=lambda dep, final: (
-                cargo_network.nearby(dep, final) and not cargo_network.has_route(scheduled_connectivity(con), dep, final)))
+                cargo_network.nearby(dep, final) and not cargo_network.has_route(scheduled_connectivity(con), dep, final)),
+            ground_delivery_ids=ground_ids)
     return booking
 
 
@@ -7158,7 +7162,9 @@ def ops_board():
 
     def otto_row(row, at, status):
         # The positioning label belongs in the status column, which stays visible on narrow screens.
-        label = "OTTO — POSITIONING" if row["source_id"].startswith(POSITIONING_PREFIX) else "OTTO"
+        label = "OTTO"
+        if row["source_id"].startswith(POSITIONING_PREFIX):
+            label = "OTTO — UNSCHEDULED CARGO" if row["loading_mode"] == "commercial" else "OTTO — POSITIONING"
         return {"time": zt(at), "flight": row["flight_number"], "from": row["dep"], "to": row["arr"],
                 "type": FLEET.get(row["aircraft"], {}).get("icao", ""), "tail": "", "pilot": "",
                 "status": f"{label} · {status}", "remark": ""}
@@ -7167,7 +7173,7 @@ def ops_board():
     with closing(db()) as con, con:
         con.execute("BEGIN")
         active = con.execute(f"""SELECT id, committed_at, flight_number, dep, arr, aircraft, status,
-                                       out_at, in_at, arrived_at, source_id FROM otto_flights WHERE {OTTO_ACTIVE}
+                                       out_at, in_at, arrived_at, source_id, loading_mode FROM otto_flights WHERE {OTTO_ACTIVE}
                                   AND (status!='Committed' OR out_at>?)""", (now,))
         for row in sorted(active, key=lambda row: (row["committed_at"], row["id"])):
             if row["status"] == "Committed":
@@ -7193,7 +7199,7 @@ def ops_board():
                 "pilot": who(r["pilot_id"]), "status": stat,
                 "remark": f"{int(round(r['landing_rate']))}FPM {r['grade']}" if r["landing_rate"] is not None else r["grade"],
             }))
-        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at, source_id
+        for row in con.execute("""SELECT flight_number, dep, arr, aircraft, arrived_at, completed_at, source_id, loading_mode
                                   FROM otto_flights WHERE status='Completed'
                                   ORDER BY completed_at DESC,id DESC LIMIT ?""", (arrival_limit,)):
             recent.append((row["completed_at"], otto_row(row, row["arrived_at"] or row["completed_at"], "ARRIVED")))

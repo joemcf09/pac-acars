@@ -73,7 +73,7 @@ def migrate(con):
 
     migrate_otto(con)
     current = con.execute("SELECT sql FROM sqlite_master WHERE type='view' AND name='flight_operations'").fetchone()
-    if current and "o.loading_mode" not in current[0]:
+    if current and "Unscheduled Cargo" not in current[0]:
         con.execute("DROP VIEW flight_operations")
     con.execute("""CREATE VIEW IF NOT EXISTS flight_operations AS
         SELECT 'human' AS source, p.id, p.asset_id, p.airframe AS registration, p.filed_at,
@@ -90,8 +90,11 @@ def migrate(con):
         UNION ALL
         SELECT 'otto', o.id, o.asset_id, o.registration, o.completed_at,
                o.flight_number,
-               CASE WHEN o.expedited_at IS NOT NULL THEN 'Expedited Otto flight' ELSE 'Otto flight' END,
-               CASE WHEN o.loading_mode='positioning' THEN 'Otto positioning' ELSE 'Otto cargo' END, o.aircraft, o.dep, o.arr, o.block_min,
+               CASE WHEN o.source_id LIKE 'positioning:%' AND o.loading_mode='commercial' THEN 'Unscheduled Cargo'
+                    WHEN o.expedited_at IS NOT NULL THEN 'Expedited Otto flight' ELSE 'Otto flight' END,
+               CASE WHEN o.loading_mode='positioning' THEN 'Otto positioning'
+                    WHEN o.source_id LIKE 'positioning:%' THEN 'Unscheduled Cargo' ELSE 'Otto cargo' END,
+               o.aircraft, o.dep, o.arr, o.block_min,
                o.flight_min, o.distance_nm, o.fuel_used_lbs, o.payload_lbs, NULL,
                NULL, o.status, NULL, o.revenue, o.cost, o.revenue-o.cost, 0, NULL, o.settlement
         FROM otto_flights o WHERE o.status='Completed'""")

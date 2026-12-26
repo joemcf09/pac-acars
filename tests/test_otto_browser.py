@@ -143,7 +143,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         assert UUID(key).version == 4 and str(UUID(key)) == key
         assert packet["departure"] is None and packet["source_id"] == "PAC1001"
         assert set(packet["cargo_ids"]) == {row[1] for row in freight}
-        expect(page.get_by_text(f"{prior_count + 1} of 20 committed", exact=False)).to_be_visible()
+        expect(page.locator("[data-policy]")).to_contain_text(f"{prior_count + 1} / 20 committed")
         expect(page.get_by_role("cell", name=frame, exact=False)).to_be_visible()
 
         # Replay from the same origin to exercise the same browser session and confirmation.
@@ -363,7 +363,7 @@ def verify_positioning_workspace(browser, origin, pilot):
         assert A.va.job_by_id(offer["id"]) == (offer, "open")
         page.get_by_role("button", name="Confirm Otto dispatch and withdraw ferry").click()
         row = page.get_by_role("row").filter(has_text="OT-POS-MD11")
-        expect(row.get_by_text("OTTO — POSITIONING")).to_be_visible()
+        expect(row.get_by_text("Empty positioning")).to_be_visible()
         assert A.va.job_by_id(offer["id"]) == (offer, "expired")
         origin_filter = page.get_by_label("Origin airport")
         origin_filter.fill("Brisbane Airport")
@@ -373,7 +373,7 @@ def verify_positioning_workspace(browser, origin, pilot):
         page.get_by_role("button", name="Filter flights").click()
         expect(row).to_be_visible()
         row.get_by_role("button", name="Details").click()
-        expect(page.get_by_text("Positioning sector 1 of 2")).to_be_visible()
+        expect(page.get_by_text("Sector 1 of 2", exact=True)).to_be_visible()
         page.get_by_role("button", name="Close", exact=True).click()
         page.get_by_role("button", name="Flight History").click()
         history = page.get_by_label("Destination airport")
@@ -390,6 +390,55 @@ def verify_positioning_workspace(browser, origin, pilot):
         expect(page.locator(".live-plane.otto-plane")).to_have_count(1)
         page.get_by_role("button", name="Globe", exact=True).click()
         expect(page.locator('.globe-plane[aria-label^="Otto positioning"]')).to_have_count(1)
+
+
+def verify_unscheduled_cargo(browser, origin, pilot):
+    direct = stock(A, 1, now=time.time(), origin="YPAD", destination="YSCB", aircraft="MD11F")[0]
+    extra = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F")[0]
+    heavy = stock(A, 1, now=time.time(), origin="YPAD", destination="VHHH", aircraft="MD11F", weight_lbs=240_000)[0]
+    with browser.new_context(base_url=origin) as context:
+        context.add_init_script("localStorage.setItem('pac-consent','1')")
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin) else route.abort())
+        page = context.new_page()
+        sign_in(page, pilot)
+        page.goto("/#staff/otto")
+        page.get_by_role("button", name="Dispatch Flight").click()
+        page.get_by_label("Dispatch mode").select_option("positioning")
+        page.get_by_label("Aircraft", exact=True).select_option(direct[0])
+        page.get_by_label("Loading mode").select_option("commercial")
+        page.get_by_label("Destination airport").fill("YSCB")
+        page.get_by_role("button", name="Load available cargo").click()
+        scope = page.get_by_label("Cargo selection")
+        direct_awb = page.get_by_label(f"Select AWB {direct[2]}")
+        extra_awb = page.get_by_label(f"Select AWB {extra[2]}")
+        expect(scope).to_have_value("route")
+        expect(extra_awb).to_be_hidden()
+        direct_awb.check()
+        scope.select_option("all")
+        expect(extra_awb).to_be_visible()
+        expect(page.get_by_text("Onward connection unconfirmed", exact=False).first).to_be_visible()
+        page.get_by_label("Select visible AWBs").check()
+        expect(extra_awb).to_be_checked()
+        expect(page.get_by_label(f"Select AWB {heavy[2]}")).not_to_be_checked()
+        scope.select_option("route")
+        expect(direct_awb).to_be_checked()
+        expect(page.get_by_text("1 selected AWB outside this view", exact=False)).to_be_visible()
+        scope.select_option("all")
+        expect(extra_awb).to_be_checked()
+        page.get_by_label("Final destination").select_option("VHHH")
+        expect(direct_awb).to_be_hidden()
+        page.get_by_label("Final destination").select_option("")
+        page.get_by_role("button", name="Plan cargo itinerary").click()
+        page.get_by_role("button", name="Review release").click()
+        expect(page.get_by_role("heading", name="Review Unscheduled Cargo release")).to_be_visible()
+        expect(page.get_by_text("Freight revenue", exact=False).first).to_be_visible()
+        page.get_by_role("button", name="Confirm Otto dispatch", exact=True).click()
+        expect(page.get_by_text("Unscheduled Cargo", exact=True)).to_be_visible()
+        with closing(A.db()) as con:
+            row = con.execute("SELECT id,loading_mode,payload_lbs FROM otto_flights WHERE registration=?", (direct[0],)).fetchone()
+            assert row is not None and row["loading_mode"] == "commercial" and row["payload_lbs"] == 8000
+            ids = {r[0] for r in con.execute("SELECT id FROM cargo_shipments WHERE reserved_booking_key=?", ("OTTO:" + row["id"],))}
+            assert ids == {direct[1], extra[1]}
 
 
 staff = A.app.test_client()
@@ -433,6 +482,7 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
             # Start fresh after the prior contexts have exercised WebGL and the home board clock.
             browser = p.chromium.launch(args=chromium_args)
             verify_positioning_workspace(browser, insecure_origin, accounts["site_observer"])
+            verify_unscheduled_cargo(browser, insecure_origin, accounts["site_observer"])
             browser.close()
     finally:
         for server in (http, https):

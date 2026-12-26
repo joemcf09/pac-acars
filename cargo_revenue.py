@@ -165,7 +165,7 @@ def _eligibility(booking):
     return not (mission.get("contract") or mission.get("training") or mission.get("category") == "Ferry")
 
 
-def prepare(con, booking, distance, *, road_delivery=None):
+def prepare(con, booking, distance, *, road_delivery=None, ground_delivery_ids=None):
     """Build a frozen quote from authoritative custody and commercial history.
 
     The shipment-specific price and progress inputs travel with a release. This
@@ -242,7 +242,8 @@ def prepare(con, booking, distance, *, road_delivery=None):
         if terms and terms["model"] in ("tariff", "agreed"):
             line["lower"] = _fraction(distance, dep, terms)
             line["upper"] = SCALE if arr == terms["destination"] or (
-                road_delivery and road_delivery(arr, terms["destination"])) else _fraction(distance, arr, terms)
+                road_delivery and (ground_delivery_ids is None or sid in ground_delivery_ids)
+                and road_delivery(arr, terms["destination"])) else _fraction(distance, arr, terms)
             line["coverage"] = coverage[sid]
         lines.append(line)
     for source, leftover in offloaded.items():

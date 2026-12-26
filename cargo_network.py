@@ -117,17 +117,27 @@ def reachable(routes, destination, final):
     return (True, True) if nearby(destination, final) else (False, False)
 
 
-def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False):
-    """Freight waiting at `origin` that a flight to `destination` can carry. Freight another pilot has claimed
-    (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
-    origin, destination = str(origin or "").upper(), str(destination or "").upper()
-    now = now or time.time()
-    rows = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status
+def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None):
+    """Station inventory before applying a flight's routing policy."""
+    chosen = "" if shipment_ids is None else "AND id IN (SELECT value FROM json_each(?))"
+    args = [str(origin or "").upper(), now, pilot_id or ""]
+    if shipment_ids is not None:
+        args.append(json.dumps(shipment_ids))
+    args.extend((pilot_id or "", now))
+    return con.execute(f"""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
+        commodity, pieces, gross_weight_lbs, data, claimed_by, claimed_until, booking_key, security_status,
+        updated_at, handling
         FROM cargo_shipments
         WHERE current_station=? AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
-          AND (claimed_by IS NULL OR claimed_until < ? OR claimed_by=?)
-        ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", (origin, now, pilot_id or "", pilot_id or "", now)).fetchall()
+          AND (claimed_by IS NULL OR claimed_until < ? OR claimed_by=?) {chosen}
+        ORDER BY (claimed_by=? AND claimed_until>=?) DESC, updated_at, awb""", args).fetchall()
+
+
+def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, *, release_fields=False):
+    """Freight waiting at `origin` that a flight to `destination` can carry."""
+    destination = str(destination or "").upper()
+    now = now or time.time()
+    rows = waiting_transfers(con, origin, now, pilot_id)
     available = []
     routes = list(routes)
     for row in rows:
@@ -135,6 +145,8 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         if not ok:
             continue
         item = dict(row)
+        item.pop("updated_at")
+        item.pop("handling")
         item["truck"] = truck
         by, until = item.pop("claimed_by", None), item.pop("claimed_until", None) or 0
         item["claimed_by_me"] = bool(pilot_id and by == pilot_id and until >= now)
@@ -186,14 +198,21 @@ def shipper_freight(con, shipper, station, destinations, routes, pilot_id=None, 
     return {"shipments": out, "held_by_others": held}
 
 
-def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None):
-    if not isinstance(shipment_ids, list) or len(shipment_ids) > 100:
+TRANSFER_LIMIT = 100
+
+
+def validate_transfer_ids(shipment_ids):
+    if not isinstance(shipment_ids, list) or len(shipment_ids) > TRANSFER_LIMIT:
         raise ValueError("Choose no more than 100 transfer shipments.")
     if any(not isinstance(shipment_id, str) or len(shipment_id) != 32
            or any(char not in "0123456789abcdef" for char in shipment_id) for shipment_id in shipment_ids):
         raise ValueError("A selected transfer shipment is invalid.")
     if len(set(shipment_ids)) != len(shipment_ids):
         raise ValueError("A transfer shipment was selected more than once.")
+
+
+def selected_transfers(con, shipment_ids, origin, destination, routes, booking_key=None, pilot_id=None):
+    validate_transfer_ids(shipment_ids)
     if booking_key:
         allowed = {}
         for shipment_id in shipment_ids:
@@ -352,6 +371,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
     released = set(booking.get("cargo_released_ids") or [])     # waiting freight handed back while this booking sat idle
     listed = [s for s in listed if s.get("shipment_id") not in released]
     selected_ids = set(booking.get("cargo_transfer_ids") or []) - released
+    otto_routing = booking.get("otto_cargo_routing") or {}
     listed_transfer_ids = {shipment.get("shipment_id") for shipment in listed if shipment.get("transfer")}
     if selected_ids != listed_transfer_ids:
         raise ValueError("The selected transfer cargo does not match the dispatch manifest.")
@@ -511,12 +531,17 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                 (shipment_id, f"booking:{booking_key}:{source_awb}", "BOOKED", now, None, origin, pilot_id,
                  dispatch.get("flight"), "BOOKED", details))
         if shipment_id in selected_ids:
+            transfer_details = details
+            if shipment_id in otto_routing:
+                transfer_details = json.dumps({**json.loads(details), "otto_routing": otto_routing[shipment_id],
+                                               "aircraft": booking["aircraft"], "registration": booking["airframe"]},
+                                              separators=(",", ":"))
             con.execute("""INSERT OR IGNORE INTO cargo_movements
                 (shipment_id, event_key, event_type, event_time, from_station, to_station, pilot_id, flight_number,
                  status, details)
                 VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (shipment_id, f"transfer-booking:{booking_key}:{shipment_id}", "TRANSFER_BOOKED", now, origin, destination,
-                 pilot_id, dispatch.get("flight"), "BOOKED", details))
+                 pilot_id, dispatch.get("flight"), "BOOKED", transfer_details))
 
     return [shipment_id for _, shipment_id, _, _, _, _ in registered]
 
@@ -541,6 +566,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
     dispatch = booking.get("dispatch") or {}
     actual_station = str(pirep.get("arr") or "").upper()
     flight_status = str(pirep.get("status") or "")
+    otto_routing = booking.get("otto_cargo_routing") or {}
     care_by_awb = {c.get("awb"): {"label": c.get("label"), "status": c.get("status"), "log": c.get("log")}
                    for c in pirep.get("cargo_care") or [] if c.get("awb")}
 
@@ -551,15 +577,18 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         if not row or row["status"] != "BOOKED" or (row["reserved_booking_key"] or row["booking_key"]) != key:
             raise ValueError("A shipment on this flight no longer belongs to its booking.")
         previous_station = row["current_station"]
+        routing = otto_routing.get(shipment_id)
         trucked = False
         # a shipment is late against its own promised delivery time; without one, the flight's on-time result decides
         deadline = customer_deadline(con, shipment_id, row["booking_key"].startswith("ORDER:"),
                                      shipment_data(row["data"]))
         late = ((now if service_at is None else service_at) > deadline) if deadline else flight_status == "Delivered late"
         if flight_status in ("Delivered", "Delivered late"):
-            if actual_station == row["destination"]:
+            if routing and routing.get("technical_stop"):
+                status = "AT_STATION"   # Reassigned to the next sector in the same Otto settlement transaction.
+            elif actual_station == row["destination"]:
                 status = "DELIVERED_LATE" if late else "DELIVERED"
-            elif nearby(actual_station, row["destination"]) and not (
+            elif (not routing or routing["classification"] == "ground") and nearby(actual_station, row["destination"]) and not (
                     _ctx["routes"] and has_route(list(_ctx["routes"]()), actual_station, row["destination"])):
                 status = "DELIVERED_LATE" if late else "DELIVERED"
                 trucked = True           # the last leg goes by road from the arrival airport
@@ -575,6 +604,8 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
                               and row["booking_key"].startswith("ORDER:") and not pirep.get("demo"))
         details = json.dumps({"flight_status": flight_status, "planned_destination": dispatch.get("destination", {}).get("icao"),
                               "final_destination": row["destination"], "cargo_status": status,
+                              **({"otto_routing": routing, "aircraft": booking["aircraft"], "registration": booking["airframe"]}
+                                 if routing else {}),
                               **({"trucked_from": actual_station} if trucked else {}),
                               **({"native_intermediate_arrival": True} if new_native_arrival else {}),
                               **({"care": care_by_awb[shipment.get("awb")]} if shipment.get("awb") in care_by_awb else {})},

@@ -1,4 +1,4 @@
-"""Staff-selected empty positioning planned with PAC's bounded ferry search."""
+"""Staff-selected unscheduled itineraries planned with PAC's bounded ferry search."""
 from functools import lru_cache
 import math
 from uuid import uuid4
@@ -63,9 +63,10 @@ def airport(context, code, profile):
     return station
 
 
-def mission(origin, destination, code, identity):
-    return dict(id=identity, title="Otto aircraft positioning", category="Ferry",
-                origin=origin, destination=destination, aircraft=[code], payload_lbs=0, cargo="Empty positioning")
+def mission(origin, destination, code, identity, *, commercial=False):
+    return dict(id=identity, title="Unscheduled Cargo" if commercial else "Otto aircraft positioning",
+                category="Scheduled" if commercial else "Ferry", origin=origin, destination=destination,
+                aircraft=[code], payload_lbs=0, cargo="Cargo Transfer" if commercial else "Empty positioning")
 
 
 def check_maintenance(frame, destination, block, context):
@@ -75,7 +76,7 @@ def check_maintenance(frame, destination, block, context):
         raise ValueError(problem)
 
 
-def plan_route(con, body, context, now, actor, departure):
+def plan_route(con, body, context, now, actor, departure, *, loading_mode="positioning", payload=0, cargo_versions=()):
     frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now)
     rules = context["settings"]()
     origin = airport(context, frame["location"], profile)
@@ -108,10 +109,21 @@ def plan_route(con, body, context, now, actor, departure):
         fuel = context["planning_fuel"](profile, nm, alternate)
         if fuel["block"] > profile["usable_fuel_lbs"] or fuel["est_block_min"] <= 25:
             return None
+        room = None
+        if payload:
+            leg = mission(a, b, code, "OTTO", commercial=True)
+            try:
+                room = context["transfer_room"](leg, code, dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"],
+                    trip_fuel_lbs=fuel["trip"]), pilot_id="", require_empty_fit=True)
+            except ValueError:
+                return None
+            if payload > room:
+                return None
         estimate = system_flights.estimate_reposition(code, profile, nm, rules, fuel=price(a["icao"]),
                                                        ownership=frame["ownership"])
         estimate.update(block_min=fuel["est_block_min"], flight_min=fuel["est_block_min"] - 25)
-        return dict(origin=a["icao"], destination=b["icao"], estimate=estimate)
+        return dict(origin=a["icao"], destination=b["icao"], estimate=estimate,
+                    room_lbs=room, block_fuel_lbs=fuel["block"])
 
     def screen(a, b):
         zone = conflict_zones.assess(a, b, None, rules, context["RESOURCE_DATA"], stop_at_restriction=True)
@@ -151,7 +163,7 @@ def plan_route(con, body, context, now, actor, departure):
         finally:
             ferry_routes.SEARCH_SLOTS.release()
         if not legs:
-            raise ValueError("No eligible positioning itinerary fits the range, fuel, airspace and maintenance limits.")
+            raise ValueError("No eligible itinerary fits the payload, range, fuel, airspace and maintenance limits.")
 
     stops = [leg["destination"] for leg in legs[:-1]]
     root = uuid4().hex
@@ -162,10 +174,12 @@ def plan_route(con, body, context, now, actor, departure):
         sectors.append(dict(origin=leg["origin"], destination=leg["destination"],
                             flight_number=f"OF-{root[:12].upper()}-{index + 1}",
                             filing_number=str(9000 + (int(root[:8], 16) + index) % 1000),
-                            planned_out=start, planned_in=start + block * 60, block_min=block))
+                            planned_out=start, planned_in=start + block * 60, block_min=block,
+                            room_lbs=leg["room_lbs"], block_fuel_lbs=leg["block_fuel_lbs"]))
         start += block * 60 + TURN_SECONDS
     route = dict(id=root, actor=actor, asset_id=frame["asset_id"], registration=frame["reg"], aircraft=code,
                  origin=origin["icao"], destination=destination["icao"], departure=departure, sectors=sectors,
+                 loading_mode=loading_mode, cargo_versions=list(cargo_versions), payload_lbs=payload,
                  stop_policy=technical_stops.snapshot(stop_policy, stops, context["AIRPORTS"]))
     if ferry_offer:
         route["ferry_offer"] = ferry_offer
