@@ -481,6 +481,7 @@ async function staffSchedules(host = $("#staffBody")) {
     const managed = managedTerms(terms);
     const dlg = dialog(terms.name);
     const body = dlg.querySelector(".soc-dialog-body");
+    const retirementAudit = item.history.some(row => row.action === "legacy_retirement_remediation" || row.excluded_retired_aircraft?.length);
     body.innerHTML = `<p>${esc(dateLabel(terms))} · ${terms.basis === "utc" ? "UTC entry" : "Airport-local entry"}</p>
         ${terms.customer || terms.contract_id ? `<p>${esc([terms.customer && "Customer " + terms.customer,
           terms.contract_id && "Contract " + terms.contract_id].filter(Boolean).join(" · "))}</p>` : ""}
@@ -506,8 +507,11 @@ async function staffSchedules(host = $("#staffBody")) {
           [r.rev, esc(aviation.date(r.effective)), esc(flightDays(r.terms)), esc(r.state), esc(utc(r.at)), staffPilotLink(r.actor, {at:r.at}), esc(r.reason || "")]))}` : ""}
         ${item.cancellations?.length ? `<h3>Cancelled departures</h3>${table(["Flight","Sector","Scheduled departure","Cancelled","Reason"],
           item.cancellations.map(r => [esc(r.flight),esc(route(r)),esc(utc(r.dep)),esc(utc(r.cancelled_at)),esc(cancellationReason(r.reason))]))}` : ""}
-        ${item.history.length ? `<h3>Audit</h3>${table(["Action", "Staff", "Time", "Dated changes"], item.history.map(r =>
-          [esc(r.action), staffPilotLink(r.actor, {at:r.at}), esc(utc(r.at)), r.affected]))}` : ""}`;
+        ${item.history.length ? `<h3>Audit</h3>${table(
+          ["Action", "Staff", "Time", "Dated changes", ...(retirementAudit ? ["Retired types excluded"] : [])],
+          item.history.map(r => [esc(r.action === "legacy_retirement_remediation" ? "Retired aircraft remediation" : r.action),
+            typeof staffPilotLink === "function" ? staffPilotLink(r.actor, {at:r.at}) : esc(r.actor), esc(utc(r.at)), r.affected,
+            ...(retirementAudit ? [esc((r.excluded_retired_aircraft || []).join(", "))] : [])]))}` : ""}`;
     const selection = [{id: item.id, version: item.version}];
     clickAction(body, "edit", () => editor(item));
     for (const mode of ["copy", "reverse", "season"]) clickAction(body, mode, () => copyItem(item, mode));

@@ -531,3 +531,13 @@ async function staffPirepAudit(panel, base, report, returnHref, reviewAccess) {
     cleanup.observe($("#staffRoot"), {childList:true, subtree:true});
   }
 }
+
+
+// The original Otto table keeps the dispatcher next to the release details.
+function linkLegacyOttoDispatchers(table, flights) {
+  for (const details of table?.querySelectorAll("tbody [data-record]") || []) {
+    const flight = flights[Number(details.dataset.record)];
+    const cells = details.closest("tr").cells;
+    cells[cells.length - 2].innerHTML = staffPilotLink(flight.actor, {at: flight.committed_at});
+  }
+}
