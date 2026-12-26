@@ -46,7 +46,7 @@ async function staffCargoStock() {
   const name = code => snapshot.presets[code]?.label || "Custom";
   const refreshChrome = () => {
     root.querySelector("[data-mode]").textContent = `
-      ${snapshot.modes.unified ? "Unified Persistent Cargo" : "Legacy stocking"} · ${name(saved.profile)} saved
+      ${snapshot.modes.unified ? "Unified Persistent Cargo" : snapshot.legacy.enabled ? "Legacy stocking" : "Legacy stocking paused"} · ${name(saved.profile)} saved
       ${dirtyFields() ? " · Custom draft" : dirty() ? " · Unsaved changes" : ""}`;
     for (const button of root.querySelectorAll("[data-cargo-section]"))
       button.setAttribute("aria-pressed", String(button.dataset.cargoSection === section));
@@ -96,12 +96,13 @@ async function staffCargoStock() {
   async function overview() {
     panel.innerHTML = `<div class="cargo-summary">
       <div><span>Last successful stock</span><strong>${esc(cargoClock(snapshot.last_stocked))}</strong></div>
-      <div><span>Next eligible stock</span><strong>${esc(snapshot.next_eligible && snapshot.next_eligible * 1000 > Date.now()
-        ? cargoClock(snapshot.next_eligible) : "Eligible now")}</strong></div>
+      <div><span>Next eligible stock</span><strong>${esc(!snapshot.modes.unified && !snapshot.legacy.enabled ? "Paused"
+        : snapshot.next_eligible && snapshot.next_eligible * 1000 > Date.now() ? cargoClock(snapshot.next_eligible) : "Eligible now")}</strong></div>
       <div><span>Onward rollover</span><strong>${snapshot.modes.rollover ? "On" : "Off"}</strong></div>
       </div>
       ${snapshot.invalid_profile ? '<p class="notice warn">Legacy regional settings could not be read. The current profile uses neutral participation.</p>' : ""}
       <h3>Operating presets</h3>
+      <p class="muted">Benchmark evidence uses 246 scheduled departures, 14 warm-up days, seed 231 and neutral regional participation.</p>
       <div class="cargo-presets">${Object.entries(snapshot.presets).map(([id, preset]) => `<article class="card">
       <h4>${esc(preset.label)} ${id === saved.profile ? '<span class="tag green">Active</span>' : ""}</h4>
       <p>${esc(preset.purpose)}</p><p class="muted">${preset.fields.global_pct}% global · ${preset.fields.hub_pct}% hub ·

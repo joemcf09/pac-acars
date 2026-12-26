@@ -50,9 +50,12 @@ FIELDS = {
     "admission_pct": Field("Native admission ceiling", HARD_ADMISSION, 30, HARD_ADMISSION, "% of physical capacity", "New native AWBs must fit below this ceiling. Existing and inbound commitments can still arrive."),
 }
 PRESETS = {
-    "conservative": {"label": "Conservative", "global_pct": 75, "purpose": "Lower pressure when lift is limited or sheds are slow to turn."},
-    "balanced": {"label": "Balanced", "global_pct": 100, "purpose": "Standard profile for established recurring service."},
-    "aggressive": {"label": "Aggressive", "global_pct": 125, "purpose": "Additional tenders for monitored markets with available lift and shed room."},
+    "conservative": {"label": "Conservative", "global_pct": 75, "purpose": "Lower pressure when lift is limited or sheds are slow to turn.",
+        "evidence": "Synthetic week · 48.7% utilization · 19.5% operating margin · 146 expirations"},
+    "balanced": {"label": "Balanced", "global_pct": 100, "purpose": "Standard profile for established recurring service.",
+        "evidence": "Synthetic week · 48.5% utilization · 22.4% operating margin · 165 expirations"},
+    "aggressive": {"label": "Aggressive", "global_pct": 125, "purpose": "Additional tenders for monitored markets with available lift and shed room.",
+        "evidence": "Synthetic week · 49.9% utilization · 24.9% operating margin · 183 expirations"},
 }
 
 

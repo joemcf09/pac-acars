@@ -2,6 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from math import isclose
+import subprocess
+import sys
 from threading import Barrier
 from unittest.mock import patch
 
@@ -150,3 +152,18 @@ def test_staff_configuration_and_preview():
     json_ok(save(action="reset_overrides", confirmed=True))
     assert state()["configuration"]["overrides"] == {}
     assert fingerprint() == latest
+    final = state()
+    # Import and serve PAC again in a fresh interpreter against the same
+    # isolated data directory. The test runner owns and later removes it.
+    subprocess.run([sys.executable, "-c", """
+import sys
+import app
+
+client = app.app.test_client()
+assert client.post("/api/auth/login", json={"pilot_id":"PAC0001","password":sys.argv[1]}).status_code == 200
+saved = client.get("/api/staff/cargo-demand/management").get_json()
+assert saved["revision"] == sys.argv[2]
+assert saved["modes"]["unified"]
+assert saved["legacy"]["hub_target"] == 8
+assert saved["last_stocked"] == float(sys.argv[3])
+""", PASSWORD, final["revision"], str(final["last_stocked"])], check=True)

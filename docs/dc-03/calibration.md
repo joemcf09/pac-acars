@@ -56,3 +56,17 @@ Use the [PR measurement tables](https://github.com/joemcf09/pac-acars/pull/231) 
 Flight contribution is retained scheduled revenue less the existing flight operating cost, including modeled fuel, crew, handling, maintenance, ownership and airport/navigation charges. Pilot flight pay and bonuses are reported separately. Staff Finance applies its existing corporate payroll accounting, which includes profit share in the synthetic operating reconciliation. Adding all pilot pay on top of the modeled crew line would double count part of labor expense. Each connecting leg recognizes only its own DC-FIN-01 coverage. The simulator checks recognized cents against the operations ledger and the original AWB ceiling.
 
 The utilization denominator includes all declared departures in the measurement window. Staff Finance closes on observed arrivals and accepted filings. Those financial records can include an arrival from warm-up and exclude freight still en route at the cutoff. Model break-even estimates use average retained revenue per pound and handling cost for the observed shipment mix on a lane. A change in commodity mix, delivery outcome, aircraft or service quality changes the yield. Non-flight expenses, investing, traffic history and approved production participation were unavailable. Synthetic financial outcomes cannot establish company-wide or production profitability.
+
+## Initial preset selection
+
+The first matched seed at 246 scheduled departures produced the following synthetic results. Each preset retains the same 2.60 established multiplier, region percentages, airport overrides and 85% admission maximum. Only global demand varies across the presets.
+
+| Preset | Global demand | Payload utilization | Modeled operating margin | Expirations |
+|---|---:|---:|---:|---:|
+| Conservative | 75% | 48.7% | 19.5% | 146 |
+| Balanced | 100% | 48.5% | 22.4% | 165 |
+| Aggressive | 125% | 49.9% | 24.9% | 183 |
+
+Balanced is the recommended starting profile. It recognized more freight revenue than Conservative with more expirations. Aggressive moved more freight and generated more operating contribution in this week, with more tendered freight, local backlog and withdrawals. Apply it where Staff can watch turnover and review weak flight economics. The full comparisons, including the second seed, 150% stress test and staged airport overrides, are recorded in [PR #231](https://github.com/joemcf09/pac-acars/pull/231).
+
+On one isolated test with 1,078 catalogue routes, 12,000 synthetic AWBs, 9,600 movements and 1,500 retained PIREPs, median response times across five requests were 77 ms for settings, 393 ms for the seven-day report, 693 ms for the thirty-day report and 961 ms for a requested OD preview. Other tests and replay processes were running. These are local test measurements.
