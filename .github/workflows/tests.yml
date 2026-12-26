@@ -36,4 +36,25 @@ jobs:
       - run: python -m pip install -r requirements.txt pytest playwright
       - run: python -m playwright install --with-deps chromium
       - run: python tools/run_tests.py staff_workspace_browser staff_amendments_browser achievement_art_browser cargo_revenue_browser otto_browser advanced_campaigns_browser staff_notifications_browser
-      - run: python tools/run_tests.py acars_app acars_window training_board directional_board automated_operations_browser network_dashboard_browser staff_hoppie_browser staff_observer_browser staff_roles_browser fuel_browser operational_programmes_browser tablet_release_browser frontend_lifecycle_browser staff_schedules_browser soc_operations_browser soc_basic_browser soc_03a_browser acmi_admin_browser staff_finance_browser
+      - run: python tools/run_tests.py acars_app acars_window acars_download_browser training_board directional_board automated_operations_browser network_dashboard_browser staff_hoppie_browser staff_observer_browser staff_roles_browser fuel_browser operational_programmes_browser tablet_release_browser frontend_lifecycle_browser staff_schedules_browser soc_operations_browser soc_basic_browser soc_03a_browser acmi_admin_browser staff_finance_browser
+
+  acars-linux-package:
+    name: ACARS Linux package (Arch x86-64)
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    timeout-minutes: 15
+    steps:
+      - run: pacman -Syu --noconfirm --needed git python python-pip xdg-utils
+      - uses: actions/checkout@v4
+      - name: Build candidate
+        run: python3 acars_client/build/build_linux.py --output /tmp/pac-candidate
+      - name: Test package as an unprivileged user
+        run: |
+          useradd --create-home pac-test
+          candidate=$(find /tmp/pac-candidate -name '*.tar.gz')
+          runuser -u pac-test -- bash "$GITHUB_WORKSPACE/tests/test_acars_linux_package.sh" "$candidate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PAC-ACARS-linux-x86_64-candidate
+          path: /tmp/pac-candidate/
+          if-no-files-found: error

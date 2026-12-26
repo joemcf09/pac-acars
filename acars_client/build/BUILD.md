@@ -69,3 +69,48 @@ download the same file. Worth doing before opening PAC to other pilots.
 * PAC ACARS shows itself in a Microsoft Edge app window (Chrome if Edge is missing), else the built-in
   window, else the browser. If a window freezes, the log shows `WINDOW NOT RESPONDING` and the reason, and a
   fresh window opens on its own; tracking carries on. Settings › Window can switch to the built-in window.
+
+## Linux x86-64 candidate
+
+Build from a committed checkout on Linux x86-64. The archive is built from
+tracked desktop files and reference data. Its version comes from
+`acars_client/client.py`, the same source used by `pac_acars_version.py` to
+update the Windows build files.
+
+```sh
+python3 acars_client/build/build_linux.py --output /path/to/artifacts
+```
+
+The builder writes a `.tar.gz` and a matching `.tar.gz.sha256`. The archive
+includes the [pilot installation instructions](linux/README.md), a source
+manifest, and the X-Plane banner files. Linux uses an isolated Python venv
+created during installation. The package requires a native browser and does
+not bundle SimConnect, a GUI toolkit, or a copy of Python.
+
+Once the operator approves publication, a CEO Site Administrator can select
+both the archive and its checksum in **Downloads → PAC ACARS → Publish build**.
+The server checks the archive layout, source manifest and checksum before
+publishing it. Building and installing a candidate never publishes it. Hosted
+CI keeps candidate artifacts in the workflow run. The PAC server only receives
+the completed archive and proof.
+
+## Managing packages
+
+The Windows batch build continues to produce the installer and portable ZIP.
+From a clean Git checkout it also writes a `.json` manifest beside each built
+Windows artifact. Select that file alongside the Windows package so PAC can
+check its checksum and record the source revision. Existing Windows packages
+with no manifest remain available with a server-computed checksum and file
+date. Windows self-updates check the downloaded installer against the
+published checksum when provided by the connected website.
+
+The Downloads page identifies the platform and version of each available
+package. Windows and Linux can remain on different versions. A failed build
+or rejected upload leaves the previous valid package in place. Staff removal
+of an active upload can reveal the previous version of that format. If you
+keep Windows artifacts under `static/downloads`, keep their manifests beside
+them. Publish Linux through the Staff workflow.
+
+The Linux app links to Downloads when a newer Linux x86-64 build is available.
+Verify the new archive and rerun its installer after quitting the engine.
+Settings and checkpoints are stored separately from program files.

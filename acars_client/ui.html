@@ -415,7 +415,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
         <span class="small muted" id="cfgServerHint"></span></div>
       <div><label for="cfgXp">X-Plane address</label><input id="cfgXp"></div>
       <div><label for="cfgDemo">Demo speed-up</label><input id="cfgDemo" type="number" min="1" max="600"></div>
-      <label class="full chk"><input type="checkbox" id="cfgAuto"> Start tracking by itself when I start the engines at the departure airport (MSFS or X-Plane)</label>
+      <label class="full chk"><input type="checkbox" id="cfgAuto"> Start tracking by itself when I start the engines at the departure airport <span id="autoSimText">(MSFS or X-Plane)</span></label>
       <p class="full small muted" id="feedInfo" style="margin:0"></p>
     </div>
     <div class="mform spane" data-pane="look" hidden>
@@ -424,7 +424,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
           <label class="theme-pick"><input type="radio" name="cfgTheme" value="dark"><span class="sw sw-dark" aria-hidden="true"><i></i><i></i><i></i></span><b>Dark</b><small>The default</small></label>
           <label class="theme-pick"><input type="radio" name="cfgTheme" value="light"><span class="sw sw-light" aria-hidden="true"><i></i><i></i><i></i></span><b>Light</b><small>Bright rooms, daytime</small></label>
           <label class="theme-pick"><input type="radio" name="cfgTheme" value="night"><span class="sw sw-night" aria-hidden="true"><i></i><i></i><i></i></span><b>Night cockpit</b><small>Amber on black</small></label>
-          <label class="theme-pick"><input type="radio" name="cfgTheme" value="system"><span class="sw sw-system" aria-hidden="true"><i></i><i></i><i></i></span><b>Follow Windows</b><small>Light or dark with Windows</small></label>
+          <label class="theme-pick"><input type="radio" name="cfgTheme" value="system"><span class="sw sw-system" aria-hidden="true"><i></i><i></i><i></i></span><b>Follow system</b><small>Light or dark with your desktop</small></label>
         </div></div>
       <div><label for="cfgLayout">Layout</label><select id="cfgLayout"><option value="deck">Flight deck (three columns, everything on one screen)</option><option value="wide">Wide (two columns)</option><option value="stacked">Stacked (one column)</option></select></div>
       <div><label for="cfgDesign">Design</label><select id="cfgDesign"><option value="loadsheet">Load Sheet</option><option value="classic">Classic</option></select></div>
@@ -448,7 +448,7 @@ html[data-design="loadsheet"] #map{border-radius:0}
       <div class="full row" id="whoRow" style="justify-content:space-between"><span class="small" id="whoText"></span>
         <button class="btn ghost" type="button" id="signOutApp">Sign out</button></div>
     </div>
-    <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><button class="btn ghost" id="cfgSave" type="button">Save settings</button><span class="small muted" id="ver"></span></div>
+    <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><button class="btn ghost" id="cfgSave" type="button">Save settings</button><span class="small muted" id="ver"></span><button class="btn ghost" id="quitLinux" type="button" hidden>Quit PAC ACARS</button></div>
   </details>
   </div>
   </div>
@@ -488,13 +488,13 @@ const zulu = t => t ? new Date(t * 1000).toISOString().substr(11, 5).replace(":"
 
 /* ---------------- ACARS chime ---------------- */
 let actx = null;
-// In the native window the chime is played by Windows (PAC ACARS itself), never by the web engine.
+// The tracking engine plays the chime when desktop audio is available.
 // Only when PAC ACARS runs in a browser tab does the page make the sound.
-function audio() { if (S.native) return null; try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) { actx = null; } return actx; }
-document.addEventListener("click", () => { if (S.version && !S.native) audio(); }, { capture: true });  // browsers only allow sound after a click
+function audio() { if (S.engine_audio) return null; try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) { actx = null; } return actx; }
+document.addEventListener("click", () => { if (S.version && !S.engine_audio) audio(); }, { capture: true });  // browsers only allow sound after a click
 function chime(force = false) {
   const cfg = S.config || {};
-  if (S.native) { if (force) api("/api/chime", {}).catch(() => {}); return; }
+  if (S.engine_audio) { if (force) api("/api/chime", {}).catch(() => {}); return; }
   if (!force && cfg.chime === false) return;
   const ctx = audio(); if (!ctx) return;
   const vol = Math.max(0.02, Math.min(1, +(cfg.chime_volume ?? 0.5))) * 0.35;
@@ -860,7 +860,7 @@ function updateDialog(st) {
   const head = `<p class="small" style="margin:0 0 4px">PAC ACARS <b>${esc(verLabel(u.latest))}</b> is ready. You have ${esc(verLabel(u.current))}.</p>`;
   let body;
   if (!u.can_install) {
-    body = `${head}<p class="small muted" style="margin:6px 0 12px">This copy can't update itself (it's the portable version, or run from the source code). Download the new version from the PAC website.</p>
+    body = `${head}<p class="small muted" style="margin:6px 0 12px">${S.platform === "linux" ? "Open Downloads, verify the Linux archive checksum, then quit PAC ACARS and run the extracted installer. Your settings and saved flights are kept." : "Download the new version from the PAC website."}</p>
       <div class="row"><a class="btn" href="${esc(u.page)}" target="_blank" rel="noopener">Open Downloads</a><button class="btn ghost" type="button" onclick="updLater()">Later</button></div>`;
   } else if (u.state === "downloading") {
     body = `${head}<div class="prog"><i style="width:${u.progress || 2}%"></i></div><p class="small muted" style="margin:0">Downloading… ${u.progress || 0}%${u.mb_total ? ` · ${u.mb_got || 0} of ${u.mb_total} MB` : u.size_mb ? ` of ${u.size_mb} MB` : ""}${u.eta_s != null && u.progress < 99 ? ` · ${u.eta_s < 60 ? `about ${Math.max(1, u.eta_s)} s left` : `about ${Math.ceil(u.eta_s / 60)} min left`}` : ""}</p>`;
@@ -936,9 +936,8 @@ function renderDebriefs() {
 
 function render() {
   const h = S.hello || {}, bk = h.booking, st = S.status, cfg = S.config || {};
-  const newer = (a, b) => { const x = String(a || "").split(".").map(Number), y = String(b || "").split(".").map(Number); for (let i = 0; i < 4; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
   const upd = $("#update");
-  if (upd) upd.innerHTML = newer(h.latest_app, S.version) && (S.update?.dismissed || (st && st.tracking)) ? `<div class="notice">PAC ACARS ${esc(verLabel(h.latest_app))} is available. ${S.update?.can_install ? `<a href="#" style="color:var(--cyan)" onclick="openUpdate();return false">Update now</a>` : `<a style="color:var(--cyan)" href="${esc(cfg.server)}/#downloads" target="_blank" rel="noopener">Download it from the PAC website</a>`}.</div>` : "";
+  if (upd) upd.innerHTML = S.update?.available && (S.update?.dismissed || (st && st.tracking)) ? `<div class="notice">PAC ACARS ${esc(verLabel(S.update.latest))} is available. ${S.update?.can_install ? `<a href="#" style="color:var(--cyan)" onclick="openUpdate();return false">Update now</a>` : `<a style="color:var(--cyan)" href="${esc(cfg.server)}/#downloads" target="_blank" rel="noopener">Download it from the PAC website</a>`}.</div>` : "";
   splashStep(); updateDialog(st); whatsNewDialog(st);
   const ps = S.pending_send;
   if (upd && ps) upd.innerHTML += `<div class="notice">Your finished flight ${esc(ps.flight || "")} is saved on this PC and will be sent to the PAC website as soon as it can be reached. You can close PAC ACARS; it sends it next time.</div>`;
@@ -997,6 +996,15 @@ function render() {
       : `<div class="notice"><b>CAUTION AREA.</b> ${esc(cz.text)} +${cz.pct}% hazard pay. Keep to your planned route.</div>`;
   }
   $("#siteNotice").innerHTML = S.site_notice ? `<div class="notice"><span>${esc(S.site_notice)}</span> <a href="#" style="color:var(--cyan)" onclick="dismissNotice();return false">OK</a></div>` : "";
+  if (!cfgLoaded && S.platform === "linux") {
+    $("#source option:first-child").remove();
+    $("#cfgTop").closest("label").hidden = true;
+    $("#cfgTray").closest("label").hidden = true;
+    $("#cfgDiscord").closest("label").hidden = true;
+    $("#cfgWin").innerHTML = '<option value="auto">Automatic (Chromium app window when available)</option><option value="browser">Default browser</option>';
+    $("#quitLinux").hidden = false;
+    $("#autoSimText").textContent = "(X-Plane)";
+  }
   if (!cfgLoaded) { $("#cfgXp").value = cfg.xplane_host || ""; $("#cfgDemo").value = cfg.demo_speedup || 60; $("#cfgTop").checked = !!cfg.always_on_top; $("#source").value = cfg.source || "MSFS";
     $("#cfgWin").value = cfg.window_mode || "auto";
     $("#cfgDesign").value = cfg.design || "loadsheet";
@@ -1144,6 +1152,11 @@ async function filePirep() {
   try { const r = await api("/api/file", { remarks: $("#remarks").value }); note(`PIREP filed: ${esc(r.result.flight_number)} graded ${esc(r.result.grade)}.`, "ok"); poll(); }
   catch (e) { note(esc(e.message), "err"); btn.disabled = false; }
 }
+$("#quitLinux").onclick = async () => {
+  if (S.status?.tracking && !confirm("Save this flight for recovery and quit PAC ACARS?")) return;
+  try { await api("/api/quit", {}); note("PAC ACARS has quit. Launch it again from the application menu."); }
+  catch (e) { note(esc(e.message), "err"); }
+};
 $("#startBtn").onclick = () => start(false);
 $("#mapFollow").onclick = () => { MAP.follow = !MAP.follow; $("#mapFollow").setAttribute("aria-pressed", String(MAP.follow)); if (MAP.follow && MAP.plane) MAP.map.panTo(MAP.plane.getLatLng()); };
 $("#mapRoute").onclick = () => { MAP.follow = false; $("#mapFollow").setAttribute("aria-pressed", "false"); mapFitRoute(); };

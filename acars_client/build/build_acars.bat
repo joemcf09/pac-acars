@@ -52,7 +52,8 @@ copy /y "%ROOT%\acars_client\CHANGELOG.txt" "%OUT%\%FILE_BASE%-CHANGELOG.txt" >n
 
 echo.
 echo === Portable zip ===
-powershell -NoProfile -Command "Compress-Archive -Force -Path 'dist\%APP_NAME%\*' -DestinationPath '%OUT%\%FILE_BASE%-%VERSION%-portable.zip'" && echo Saved %OUT%\%FILE_BASE%-%VERSION%-portable.zip
+powershell -NoProfile -Command "Compress-Archive -Force -Path 'dist\%APP_NAME%\*' -DestinationPath '%OUT%\%FILE_BASE%-%VERSION%-portable.zip'" || goto :fail
+echo Saved %OUT%\%FILE_BASE%-%VERSION%-portable.zip
 
 echo.
 echo === Installer ===
@@ -60,9 +61,11 @@ set "ISCC="
 if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
 if exist "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
+set "INSTALLER_MANIFEST_ARG="
 if defined ISCC (
   "%ISCC%" /Q "/DAppName=%APP_NAME%" "/DAppIdValue=%APP_ID%" "/DPublisher=%PUBLISHER%" "/DFileBase=%FILE_BASE%" "/DAppIcon=%APP_ICON%" "/DScheme=%SCHEME%" installer.iss || goto :fail
-  copy /y "Output\%FILE_BASE%-Setup-%VERSION%.exe" "%OUT%\" >nul
+  copy /y "Output\%FILE_BASE%-Setup-%VERSION%.exe" "%OUT%\" >nul || goto :fail
+  set INSTALLER_MANIFEST_ARG="%OUT%\%FILE_BASE%-Setup-%VERSION%.exe"
   echo Saved %OUT%\%FILE_BASE%-Setup-%VERSION%.exe
 ) else (
   echo Inno Setup 6 isn't installed, so no installer was made. The portable zip works on its own.
@@ -73,6 +76,7 @@ echo.
 if "%EDITION%"=="pra" (
   echo Done. PRA ACARS is in %OUT%. Upload the installer for PRA pilots (see BUILD.md, PRA edition^).
 ) else (
+  "%PY%" windows_manifest.py "%OUT%\%FILE_BASE%-%VERSION%-portable.zip" %INSTALLER_MANIFEST_ARG% || goto :fail
   echo Done. The PAC website now offers the download on its ACARS page and in the handbook.
 )
 pause

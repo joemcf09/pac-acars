@@ -28,12 +28,12 @@ async function loadDownloads() {
       <span class="muted dl-count" id="dlCount" aria-live="polite"></span></div>` : "";
   root.innerHTML = `<div class="profile-bar"><h1>Downloads</h1><span class="muted">Everything you need to fly for PAC. Liveries are on the <a href="#fleet" onclick="show('fleet');return false">Fleet page</a>, under each aircraft.</span></div>
     <section class="dl-sec"><h2>PAC ACARS</h2>
-      ${ac ? `<div class="dl-row"><div><b>PAC ACARS ${esc(verLabel(ac.version))}</b><p>Tracks your flights from MSFS or X-Plane, talks to PAC Operations and files your PIREP.</p></div>
-        <div class="dl-actions">${ac.installer ? `<a class="btn small" href="${esc(ac.installer.url)}">Installer (${ac.installer.size_mb} MB)</a>` : ""}${ac.portable ? `<a class="btn ghost small" href="${esc(ac.portable.url)}">Portable zip (${ac.portable.size_mb} MB)</a>` : ""}</div></div>`
-        : `<p class="muted">No PAC ACARS build here yet.${canRelease ? " Build it on Windows with <code>acars_client\\build\\build_acars.bat</code>, then upload <code>PAC-ACARS-…-portable.zip</code> or <code>PAC-ACARS-Setup-….exe</code> from your <code>static\\downloads</code> folder." : ""}</p>`}
+      <div id="acarsPlatformDownloads"></div>
       ${canRelease ? `<div class="row" style="margin-top:10px;align-items:center">
-        <label class="btn ghost small" style="cursor:pointer">Upload a PAC ACARS build…<input type="file" id="acarsUp" accept=".exe,.zip" hidden></label>
-        ${[ac?.installer, ac?.portable].filter(build => build?.url.startsWith("/api/acars/build/")).map(build =>
+        <label>ACARS package <input type="file" id="acarsUp" accept=".exe,.zip,.gz"></label>
+        <label>Build manifest or Linux SHA-256 file <input type="file" id="acarsProof" accept=".json,.sha256"></label>
+        <button class="btn ghost small" type="button" id="acarsPublish">Publish build</button>
+        ${[ac?.installer, ac?.portable, ac?.linux].filter(build => build?.url.startsWith("/api/acars/build/")).map(build =>
           `<button class="btn ghost small" type="button" data-acars-del="${esc(build.file)}">Remove ${esc(build.file)}</button>`).join("")}
         <span class="muted" id="acarsUpMsg" style="font-size:13px">Pilots download it from here once uploaded.</span></div>` : ""}</section>
     <section class="dl-sec" id="siCard"></section>
@@ -64,22 +64,25 @@ async function loadDownloads() {
         <div class="field"><label for="dlVer">Version</label><input id="dlVer" name="version" placeholder="1.0"></div>
         <div class="field full"><label for="dlDesc">Description</label><textarea id="dlDesc" name="description" rows="2" maxlength="2000" placeholder="Which add-on it's for, how to install it"></textarea></div>
         <div class="full row"><button class="btn small" type="submit">Upload</button><span class="muted" id="dlProg" style="font-size:13px"></span></div></form></section>` : ""}`;
+  renderAcarsDownloads(root.querySelector("#acarsPlatformDownloads"), ac);
   loadSiCard();
-  if ($("#acarsUp")) $("#acarsUp").onchange = async e => {
-    const input = e.target, file = input.files[0], message = root.querySelector("#acarsUpMsg");
-    if (!file) return;
-    input.disabled = true;
+  if ($("#acarsPublish")) $("#acarsPublish").onclick = async e => {
+    const button = e.currentTarget, input = $("#acarsUp"), file = input.files[0], message = root.querySelector("#acarsUpMsg");
+    if (!file) { toast("Choose an ACARS package."); return; }
+    button.disabled = input.disabled = true;
     let headers;
     try { headers = await acarsReleaseHeaders(); }
-    catch (err) { toast(err.message); input.disabled = false; input.value = ""; return; }
+    catch (err) { toast(err.message); button.disabled = input.disabled = false; return; }
     const fd = new FormData(); fd.append("file", file);
+    const proof = root.querySelector("#acarsProof")?.files[0];
+    if (proof) fd.append("proof", proof);
     const xhr = new XMLHttpRequest();
     xhr.upload.onprogress = ev => { if (ev.lengthComputable) message.textContent = `Uploading ${file.name}… ${Math.round(ev.loaded / ev.total * 100)}%`; };
     xhr.onload = () => { let r = {}; try { r = JSON.parse(xhr.responseText); } catch (err) { /* not JSON */ }
       if (xhr.status === 200) { toast(r.file && r.file !== file.name ? `PAC ACARS uploaded as ${r.file}. Pilots can download it now.` : "PAC ACARS uploaded. Pilots can download it now."); loadDownloads(); }
       else { message.textContent = ""; toast(r.error || `Upload failed (HTTP ${xhr.status}).`, 9000); } };
     xhr.onerror = () => { message.textContent = ""; toast("Upload failed."); };
-    xhr.onloadend = () => { input.disabled = false; input.value = ""; };
+    xhr.onloadend = () => { button.disabled = input.disabled = false; };
     xhr.open("POST", "/api/staff/acars/build");
     for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
     xhr.send(fd);
@@ -695,16 +698,45 @@ document.addEventListener("click", async e => {
 });
 
 /* ================= PAC ACARS app download ================= */
+function renderAcarsDownloads(el, downloads) {
+  const windows = [downloads?.installer, downloads?.portable].filter(Boolean);
+  const linux = downloads?.linux;
+  const ua = navigator.userAgent || "";
+  const os = navigator.userAgentData?.platform || navigator.platform || ua;
+  const linuxVisitor = /Linux/i.test(os) && !/Android|CrOS|aarch64|armv/i.test(ua);
+  const recommended = linuxVisitor && linux ? "linux" : /Win/i.test(os) && windows.length ? "windows" : "";
+  let selected = recommended || (windows.length || !linux ? "windows" : "linux");
+  const packageRow = (build, label, instructions) => `<div class="dl-row"><div style="min-width:0">
+      <b>${esc(label)} · ${esc(verLabel(build.version))}</b>
+      <p>${esc(build.release_date)} · ${esc(build.size_mb)} MB (${Number(build.size_bytes).toLocaleString()} bytes)</p>
+      <p>${instructions}</p>
+      <details><summary>SHA-256 checksum${build.revision ? " and source revision" : ""}</summary>
+        <code style="overflow-wrap:anywhere">${esc(build.sha256)}</code>${build.revision ? `<br>Source <code style="overflow-wrap:anywhere">${esc(build.revision)}</code>` : ""}</details>
+      </div><div class="dl-actions"><a class="btn small" href="${esc(build.url)}" download>Download ${esc(label)}</a></div></div>`;
+  const draw = () => {
+    el.innerHTML = `<div class="dl-card"><img src="/static/pac-acars-icon.png" alt=""><div><b>PAC ACARS</b>
+      <div class="dl-chips" role="group" aria-label="Download platform">${[["windows", "Windows x86-64"], ["linux", "Linux x86-64"]].map(([key, title]) =>
+        `<button type="button" class="dl-chip" data-acars-platform="${key}" aria-pressed="${selected === key}">${title}${recommended === key ? " · Recommended" : ""}</button>`).join("")}</div></div></div>
+      ${selected === "windows" ? `<p>Windows 10 or 11 on x86-64 · MSFS and X-Plane</p>
+        ${windows.length ? windows.map(build => build.kind === "installer"
+          ? packageRow(build, "Installer", "Run the downloaded installer and follow its prompts.")
+          : packageRow(build, "Portable ZIP", "Extract the ZIP and run PAC ACARS.exe from the extracted folder.")).join("") : "<p>No Windows package is available.</p>"}`
+        : `<p>Linux x86-64 · X-Plane 12 candidate for Arch Linux and CachyOS on Wayland and X11.</p>
+        ${linux ? packageRow(linux, "Linux archive", 'Install Python 3.11+ with venv and pip, Bash, util-linux, tar, coreutils and a desktop browser. On Arch or CachyOS use <code>sudo pacman -S --needed python python-pip bash util-linux tar coreutils xdg-utils</code> for missing dependencies. Compare the archive SHA-256, extract it and run <code>./install.sh</code> as your normal user. See README.md in the archive for upgrade and uninstall.') : "<p>No Linux package is available.</p>"}`}`;
+    el.querySelectorAll("[data-acars-platform]").forEach(button => button.onclick = () => {
+      selected = button.dataset.acarsPlatform;
+      draw();
+      el.querySelector(`[data-acars-platform="${selected}"]`).focus();
+    });
+  };
+  draw();
+}
+
 async function showAcarsDownload() {
   const el = $("#acarsDownload"); if (!el) return;
-  let d = null;
-  try { d = await api("/api/acars/app/download"); } catch (e) { d = null; }
-  if (!d?.version) { el.innerHTML = ""; return; }
-  el.innerHTML = `<div class="dl-card"><img src="/static/pac-acars-icon.png" alt=""><div><b>PAC ACARS ${esc(verLabel(d.version))} for Windows</b><br>
-      <span class="muted" style="font-size:13px">Track flights in a compact window next to your simulator. See Handbook › The PAC ACARS app.</span></div>
-    <span style="flex:1"></span>
-    ${d.installer ? `<a class="btn small" href="${esc(d.installer.url)}" download>Download installer · ${d.installer.size_mb} MB</a>` : ""}
-    ${d.portable ? `<a class="btn ghost small" href="${esc(d.portable.url)}" download>Portable zip · ${d.portable.size_mb} MB</a>` : ""}</div>`;
+  let downloads = null;
+  try { downloads = await api("/api/acars/app/download"); } catch (e) { /* unavailable */ }
+  renderAcarsDownloads(el, downloads);
 }
 
 /* ================= Company news, NOTAMs and gallery ================= */
