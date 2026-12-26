@@ -15,10 +15,18 @@ async function staffFeatureManagement() {
       }
     });
   };
+  const maintenanceWorkflow = `<details class="staff-maintenance-feature" data-maintenance-workflow>
+    <summary>Expanded aircraft maintenance</summary><div data-maintenance-activation></div></details>`;
+  const wireMaintenanceWorkflow = () => {
+    const section = root.querySelector("[data-maintenance-workflow]");
+    section.addEventListener("toggle", () => {
+      if (section.open) renderMaintenanceActivation(section.querySelector("[data-maintenance-activation]"));
+    });
+  };
   const scheduleWorkflow = `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
     <div id="staffFeatureSchedule"></div></details>`;
   const wireScheduleWorkflow = () => {
-    const workflow = root.querySelector(".staff-feature-workflow");
+    const workflow = root.querySelector("#staffFeatureSchedule").parentElement;
     workflow.addEventListener("toggle", () => {
       if (workflow.open && !workflow.dataset.loaded) {
         workflow.dataset.loaded = "true";
@@ -27,9 +35,10 @@ async function staffFeatureManagement() {
     });
   };
   if (!S.me?.staff && S.me?.staff_ceo) {
-    root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${scheduleWorkflow}${ottoWorkflow}`;
+    root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${scheduleWorkflow}${ottoWorkflow}${maintenanceWorkflow}`;
     wireOttoWorkflow();
     wireScheduleWorkflow();
+    wireMaintenanceWorkflow();
     return;
   }
 
@@ -66,7 +75,7 @@ async function staffFeatureManagement() {
                   aria-label="${f.effective === true ? "Disable" : "Enable"} ${esc(f.label)}">${f.effective === true ? "Disable" : "Enable"}</button>` : ""}`}
             ${f.page && (f.mode === "direct" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
-        ${group === "Flight Operations" ? scheduleWorkflow + ottoWorkflow : ""}
+        ${group === "Flight Operations" ? scheduleWorkflow + ottoWorkflow + maintenanceWorkflow : ""}
         ${group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
         ${group === "Finance" ? `<p><a href="#staff/fuel">Fuel pricing and inventory settlement</a></p>` : ""}
       </section>`).join("")}
@@ -83,6 +92,7 @@ async function staffFeatureManagement() {
       <dialog class="staff-feature-dialog" aria-labelledby="staffFeatureDialogTitle"></dialog>
     </div>`;
     wireScheduleWorkflow();
+    wireMaintenanceWorkflow();
     wireOttoWorkflow();
     root.querySelectorAll("[data-feature-change]").forEach(button => {
       button.onclick = () => confirmChange(data.features.find(f => f.id === button.dataset.featureChange));

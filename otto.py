@@ -18,6 +18,8 @@ import cargo_network
 import cargo_revenue
 import company
 import economics
+import maintenance as mx
+import maintenance_planning
 import otto_planning
 import otto_positioning as positioning
 from otto_state import ACTIVE
@@ -121,7 +123,7 @@ def aircraft(con, mission, registration, context, rules, now):
     fleet = context["schedule_fleet"]()
     estimate = scheduled_aircraft.estimator(context, fleet)
     problem = (scheduled_aircraft.commitment_problem(con, frame, now) or
-               scheduled_aircraft.operating_problem(dict(frame), mission, context, rules, estimate, fleet=fleet))
+               scheduled_aircraft.operating_problem(dict(frame), mission, context, rules, estimate, fleet=fleet, con=con))
     if problem:
         raise ValueError(problem)
     return frame
@@ -152,7 +154,7 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
         raise ValueError("The planned block time cannot accommodate the PAC taxi and airborne estimate.")
     if network != positioning.MODE:
         problem = va.booking_airframe_problem(dict(frame), dict(fitted, target_block_min=block),
-                                              code, frame["reg"], rules)
+                                              code, frame["reg"], rules, con=con)
         if problem:
             raise ValueError(problem)
     fuel_inputs = dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"], trip_fuel_lbs=fuel["trip"])
@@ -252,7 +254,7 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     frame_profile, mission, plan, block_min, room, fob, fuel_reason = flight_plan(
         con, frame, mission, network, context, rules, now, ofp, projected_fuel)
     if network == positioning.MODE:
-        positioning.check_maintenance(frame, mission["destination"], block_min, context)
+        positioning.check_maintenance(con, frame, mission["destination"], block_min, context, now)
     fuel, distance = plan["fuel"], plan["distance"]
     ownership = frame["ownership"]
     wet_lease = ownership == "wet_lease"
@@ -354,8 +356,9 @@ def prepare_positioning(con, body, context, now, actor):
                             block_fuel_lbs=detail["fuel"]["block"], uplift_lbs=detail.get("uplift_lbs")))
         details.append(detail)
         residual = detail["fuel"]["block"] - report["fuel_used_lbs"]
-        current = {**current, **va.movement_projection(current, sector["destination"], report["flight_min"], arrival)}
-        current["location"] = sector["destination"]
+        positioning.check_maintenance(con, current, release.mission["destination"], report["block_min"], context, out)
+        current = va.projected_airframe(current, sector["destination"], report["flight_min"], arrival,
+                                        expanded=mx.enabled(con))
         if index + 1 < len(route["sectors"]) and current["status"] != "Available":
             raise ValueError(f"The aircraft would require maintenance at {sector['destination']} before the next sector.")
         out = arrival + positioning.TURN_SECONDS
@@ -522,7 +525,7 @@ def transition(con, row, now):
             frame, profile, _ = positioning.frame_for(con, row["registration"], va.C, now, held=True)
             positioning.airport(va.C, row["dep"], profile)
             target = positioning.airport(va.C, row["arr"], profile)
-            positioning.check_maintenance(frame, target, row["block_min"], va.C)
+            positioning.check_maintenance(con, frame, target, row["block_min"], va.C, now)
             fob, _ = aircraft_fuel.retained_inventory(con, frame, row["dep"], detail["capacity"], now)
             if fob is not None and fob > detail["fuel"]["block"]:
                 raise ValueError("Fuel onboard exceeds the approved positioning ramp fuel.")
@@ -534,8 +537,11 @@ def transition(con, row, now):
             if frame["status"] == "Available" and frame["asset_id"] == row["asset_id"] and frame["location"] == row["dep"]:
                 con.execute("UPDATE airframes SET status='Booked' WHERE asset_id=?", (row["asset_id"],))
         frame = owned_tail(con, row)
-        if va.blocking_airframe_writeup(con, frame["asset_id"], now):
-            raise ValueError("The committed aircraft has a blocking maintenance write-up.")
+        plan = json.loads(row["detail"])["booking"]["mission"]
+        problem = maintenance_planning.dispatch_problem(con, dict(frame), dict(plan, target_block_min=row["block_min"]),
+                                                       va.C, va.C["settings"](), now, held=True)
+        if problem:
+            raise ValueError(problem)
         con.execute("""UPDATE otto_flights SET status='Enroute',departed_at=?,next_at=in_at,
                        issue=NULL,attempts=0 WHERE id=?""", (row["out_at"], flight_id))
         audit(con, flight_id, None, "departed", row["out_at"], now)
@@ -786,7 +792,7 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
     rules = context["settings"]()
     for row in rows:
         row["aircraft_count"] = sum((not code_filter or frame["type"] == code_filter) and
-            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet)
+            not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet, con=con)
             for frame in frames.get(row["dep"], ()))
         weight = 0
         for final, pounds in freight.get(row["dep"], ()):
@@ -984,7 +990,7 @@ def register(app, context, clock=None):
                 for row in con.execute("""SELECT * FROM airframes WHERE location=? AND status='Available'
                                            AND asset_id IS NOT NULL ORDER BY reg""", (origin,)):
                     problem = (scheduled_aircraft.commitment_problem(con, row, now) or
-                               scheduled_aircraft.operating_problem(dict(row), mission, context, rules, estimate, fleet=fleet))
+                               scheduled_aircraft.operating_problem(dict(row), mission, context, rules, estimate, fleet=fleet, con=con))
                     if problem:
                         rejected.append(f"{row['reg']}: {problem}")
                     else:

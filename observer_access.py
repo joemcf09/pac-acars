@@ -60,6 +60,13 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
+/api/staff/mx
+/api/staff/mx/activation
+/api/staff/mx/aircraft/<asset>
+/api/staff/mx/history
+/api/staff/mx/planning
+/api/staff/mx/programs
+/api/staff/mx/recommend
 /api/staff/finance/publications /api/staff/finance/publications/<key>
 /api/staff/finance/commercial /api/staff/finance/ledger /api/staff/finance/ledger/<source>/<entry> /api/staff/finance/export
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
@@ -173,6 +180,15 @@ def sanitize_response(response):
 # Frozen inventory of all Staff write routes. Keep it in sync with the actual
 # route map; the regression test fails when a new route is unclassified.
 MUTATIONS = frozenset({
+    ("POST", "/api/staff/mx/activation"),
+    ("POST", "/api/staff/mx/aircraft/<asset>/adjust"),
+    ("POST", "/api/staff/mx/facilities"),
+    ("POST", "/api/staff/mx/orders"),
+    ("POST", "/api/staff/mx/orders/<identity>/approve"),
+    ("POST", "/api/staff/mx/orders/<identity>/plan"),
+    ("POST", "/api/staff/mx/orders/<identity>/work"),
+    ("POST", "/api/staff/mx/programs"),
+    ("POST", "/api/staff/mx/providers"),
     ('POST', '/api/staff/cargo-campaign-art/<key>'),
     ('POST', '/api/staff/relief-art/<key>'),
     ('POST', '/api/staff/programme-art/<key>'),

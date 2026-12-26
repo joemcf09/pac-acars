@@ -4,6 +4,7 @@ from functools import cache
 import math
 
 import acmi_fleet
+import maintenance as mx
 import schedule_calendar
 import va
 
@@ -93,18 +94,16 @@ def commitment_problem(con, frame, now):
         return "The aircraft is reserved by a pilot or an existing Otto flight."
     if acmi_fleet.committed(con, frame["asset_id"]):
         return acmi_fleet.RESTRICTED
-    if (va.blocking_airframe_writeup(con, frame["asset_id"], now)
-        or (frame["hours_since_check"] or 0) >= va.A_CHECK_HOURS
-        or con.execute("SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')",
-                       (frame["reg"],)).fetchone()):
-        return "A maintenance restriction prevents dispatching this aircraft."
+    reasons = mx.restrictions(con, frame, now, legacy_limits=("A",))
+    if reasons:
+        return "A maintenance restriction prevents dispatching this aircraft. " + reasons[0]
     return None
 
 
-def operating_problem(frame, mission, context, rules, estimate, *, fleet=None):
+def operating_problem(frame, mission, context, rules, estimate, *, fleet=None, con=None):
     code = frame["type"]
     problem = type_problem(mission, code, context, estimate, fleet=fleet)
     if problem:
         return problem
     _, _, _, fuel = estimate(code, mission["origin"]["icao"], mission["destination"]["icao"])
-    return va.booking_airframe_problem(frame, dict(mission, target_block_min=fuel["est_block_min"]), code, frame["reg"], rules)
+    return va.booking_airframe_problem(frame, dict(mission, target_block_min=fuel["est_block_min"]), code, frame["reg"], rules, con=con)

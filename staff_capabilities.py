@@ -249,6 +249,34 @@ DELETE airframes/<reg>
 GET maintenance/<int:iid>/context
 POST maintenance/<int:iid>
 """),
+    capability("fleet.mx.view", "Maintenance inspection", "Fleet", "View",
+               "Inspect forecasts, facility slots, maintenance work and aircraft history.", "fleet", """
+GET mx
+GET mx/aircraft/<asset>
+GET mx/history
+GET mx/planning
+GET mx/programs
+GET mx/recommend
+"""),
+    capability("fleet.mx.program", "Maintenance programs", "Fleet", "Manage",
+               "Revise the applicable check intervals, scope and downtime.", "fleet", "POST mx/programs", ("fleet.mx.view",)),
+    capability("fleet.mx.registry", "Maintenance facilities and providers", "Fleet", "Manage",
+               "Manage support, bays and estimating assumptions.", "fleet", """
+POST mx/providers
+POST mx/facilities
+""", ("fleet.mx.view",)),
+    capability("fleet.mx.plan", "Maintenance reservations", "Fleet", "Manage",
+               "Plan, reserve, reschedule and cancel maintenance slots.", "fleet", "POST mx/orders/<identity>/plan", ("fleet.mx.view",)),
+    capability("fleet.mx.work", "Maintenance work orders", "Fleet", "Manage",
+               "Draft, induct and record work scope for an aircraft.", "fleet", """
+POST mx/orders
+POST mx/orders/<identity>/work
+""", ("fleet.mx.view",)),
+    capability("fleet.mx.approve", "Maintenance return to service", "Fleet", "Approve",
+               "Approve maintenance completion and release the bay.", "fleet", "POST mx/orders/<identity>/approve", ("fleet.mx.view",)),
+    capability("fleet.mx.adjust", "Maintenance counter adjustments", "Fleet", "Override",
+               "Correct individual check baselines with a permanent reason and audit record.", "fleet",
+               "POST mx/aircraft/<asset>/adjust", ("fleet.mx.view",)),
     capability("fleet.system_requests.view", "System flight requesters", "Fleet", "View",
                "View the requester on a system flight. Wallet amounts are still private.", "", """
 GET /api/system-flights/<flight_id>

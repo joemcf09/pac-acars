@@ -261,6 +261,18 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert observer_access.classification(*notifications) == "read"
     assert company.capability_for(notifications[1], notifications[0]) is None
     staff_routes.remove(notifications)
+    mx_routes = {(method, "/api/staff/mx" + path) for method, path in [
+        ("GET", ""), ("GET", "/aircraft/<asset>"), ("GET", "/history"), ("GET", "/planning"),
+        ("GET", "/programs"), ("GET", "/recommend"), ("POST", "/programs"), ("POST", "/providers"),
+        ("POST", "/facilities"), ("POST", "/orders"), ("POST", "/orders/<identity>/plan"),
+        ("POST", "/orders/<identity>/work"), ("POST", "/orders/<identity>/approve"),
+        ("POST", "/aircraft/<asset>/adjust"),
+    ]}
+    mx_activation = {(method, "/api/staff/mx/activation") for method in ("GET", "POST")}
+    assert mx_routes | mx_activation <= staff_routes
+    assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in mx_routes | mx_activation)
+    assert all(company.capability_for(rule, method) is None for method, rule in mx_activation)
+    staff_routes -= mx_routes | mx_activation
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")
@@ -270,7 +282,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
     reviewed_staff_routes = (set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
-                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite)
+                             scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite | mx_routes)
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == reviewed_staff_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules
     assert len(staff_capabilities.OPERATIONS) == sum(len(cap.operations) for cap in staff_capabilities.CATALOGUE.values())

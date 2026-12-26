@@ -98,7 +98,7 @@ def book(va, spec, ofp=None, context=None):
         pilot=con.execute('SELECT location FROM pilots WHERE id=?',(pid,)).fetchone()
         if not pilot:raise ValueError('Your pilot record is unavailable.')
         if t['mode']=='fleet':
-            if not va.claim_airframe(con, t['reg'], ac, t['origin']):
+            if not va.claim_airframe(con, t['reg'], ac, t['origin'], mission=m):
                 raise ValueError('Another pilot has taken this aircraft. Refresh and choose another.')
             booking['asset_id'] = con.execute('SELECT asset_id FROM airframes WHERE reg=?', (t['reg'],)).fetchone()[0]
             if va.blocking_airframe_writeup(con, booking['asset_id']):

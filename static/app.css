@@ -2894,3 +2894,23 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .otto-airport-options [role="option"] { padding: .45rem .65rem; cursor: pointer; }
 .otto-airport-options [role="option"]:hover,
 .otto-airport-options [aria-selected="true"] { background: var(--accent, #384b63); color: var(--accent-ink, #fff); }
+
+/* Maintenance Control and Planning */
+.mx-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(132px,1fr)); gap:10px; margin:12px 0; }
+.mx-summary .panel { display:grid; gap:4px; padding:12px; }
+.mx-summary strong { font-size:1.45rem; }
+.mx-summary span,.mx-table small { color:var(--muted); }
+.mx-toolbar { margin:12px 0; flex-wrap:wrap; }
+.mx-toolbar label { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.mx-table td { vertical-align:top; }
+.mx-dialog { width:min(920px,calc(100% - 24px)); max-height:90vh; overflow:auto; padding:20px;
+  background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; }
+.mx-dialog::backdrop { background:rgba(12,25,39,.55); }
+.mx-dialog details,[data-maintenance-workflow] { border-bottom:1px solid var(--line); padding:10px 0; }
+.mx-dialog summary,[data-maintenance-workflow] summary { cursor:pointer; font-weight:600; }
+.mx-form { display:grid; gap:10px; margin:10px 0; }
+.mx-form fieldset { display:grid; gap:8px; border:1px solid var(--line); margin:0; padding:10px; }
+.mx-field { display:grid; grid-template-columns:minmax(130px,1fr) minmax(130px,2fr); gap:8px; align-items:center; }
+.mx-field :is(input:not([type=checkbox]),select,textarea) { width:100%; min-width:0; }
+.mx-error { color:var(--red); }
+@media (max-width:550px) { .mx-field { grid-template-columns:1fr; } }

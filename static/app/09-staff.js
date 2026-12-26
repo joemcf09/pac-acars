@@ -112,8 +112,11 @@ async function loadFleetMgr() {
   const root = $("#fleetMgrRoot");
   if (!root) return;
   const tabs = [["types", "Fleet types", "fleet.types.manage"], ["airframes", "Airframes", "fleet.airframes.manage"],
-    ["mx", "Maintenance", "fleet.maintenance.manage"], ["recs", "Recommendations", "fleet.acquisition.recommend"]]
-    .filter(([, , key]) => hasRoleGrant(key));
+    ["mx", "Maintenance", "fleet.maintenance.manage"],
+    ["mx-control", "Maintenance Control", "fleet.mx.view"], ["mx-planning", "Maintenance Planning", "fleet.mx.view"],
+    ["mx-config", "Maintenance Configuration", "fleet.mx.program"], ["recs", "Recommendations", "fleet.acquisition.recommend"]]
+    .filter(([, , key]) => key.startsWith("fleet.mx.") ? canMaintain(key.split(".").at(-1)) ||
+      key === "fleet.mx.program" && canMaintain("registry") : hasRoleGrant(key));
   if (!tabs.length) return;
   if (!tabs.some(([key]) => key === S.fleetTab)) S.fleetTab = tabs[0][0];
   root.innerHTML = `<div class="profile-bar"><h1>Fleet &amp; maintenance</h1><span class="muted">Manage aircraft types, the airframe roster and open maintenance write-ups. Buying and leasing aircraft needs the owner's approval.</span></div>
@@ -123,6 +126,9 @@ async function loadFleetMgr() {
   const body = $("#fleetMgrBody");
   if (S.fleetTab === "airframes") staffAirframes(body);
   else if (S.fleetTab === "mx") staffMx(body);
+  else if (S.fleetTab === "mx-control") staffMaintenanceControl(body);
+  else if (S.fleetTab === "mx-planning") staffMaintenancePlanning(body);
+  else if (S.fleetTab === "mx-config") staffMaintenanceConfiguration(body);
   else if (S.fleetTab === "recs") fleetRecs(body);
   else staffTypes(undefined, body);
 }
@@ -225,7 +231,7 @@ function staffObserverCanEdit(tab) {
 function staffObserverControls() {
   if (!S.me?.staff_observer || S.me?.staff) return;
   const root = $("#staffBody");
-  if (!root || ["schedules", "acmi", "finance", "otto"].includes(S.staffTab)
+  if (!root || ["schedules", "acmi", "finance", "otto", "mx-control", "mx-planning", "mx-config"].includes(S.staffTab)
       || (S.staffTab === "features" && S.me.staff_ceo)) return;
   // Naming rights are sold through the Shop, even when a Fleet Manager may
   // edit the rest of an airframe record.
@@ -1000,10 +1006,10 @@ async function staffAirframes(host = $("#staffBody")) {
     ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
-      <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.status) ? `<option selected disabled>${esc(a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === a.status ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
-      <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${esch(Math.max(0, a.check_due_in))} h</td>
-      <td>${(a.heavy_due_in ?? 1) <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
-      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `${a.commercially_committed ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button>`} <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> <button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button> ${a.commercially_committed ? "" : `<button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}`}</td></tr>`).join("")}
+      <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.physical_status || a.status) ? `<option selected disabled>${esc(a.physical_status || a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === (a.physical_status || a.status) ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
+      <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${a.check_due_in == null ? "—" : esch(Math.max(0, a.check_due_in)) + " h"}</td>
+      <td>${a.heavy_due_in == null ? "—" : a.heavy_due_in <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
+      <td style="white-space:nowrap">${a.status === "Booked" ? "" : `${a.commercially_committed ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button>`} <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> ${a.physical_status ? "" : `<button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button>`} ${a.commercially_committed ? "" : `<button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}`}</td></tr>`).join("")}
     <tr class="airframe-empty"><td colspan="${columns.length + 1}" class="muted"></td></tr></tbody></table></div>`;
   const tbody = host.querySelector(".airframe-table-wrap tbody");
   const rows = new Map([...tbody.querySelectorAll("[data-reg]")].map(row => [row.dataset.reg, row]));

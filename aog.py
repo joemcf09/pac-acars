@@ -336,15 +336,25 @@ def _return_to_service(con, r, now):
                     (now, "PAC Maintenance Control", note, iid))
     still = con.execute("SELECT COUNT(*) FROM maint WHERE asset_id=(SELECT asset_id FROM airframes WHERE reg=?) AND status='open' AND (severity='grounding' OR (severity='deferred' AND due < ?))",
                         (r["reg"], now)).fetchone()[0]
-    if not still:
-        con.execute("UPDATE airframes SET status='Available', note=NULL, updated=? WHERE reg=? AND status IN ('Maintenance','Inspection','Damaged')",
-                    (now, r["reg"]))
     con.execute("UPDATE aog_cases SET status='closed', closed=? WHERE id=?", (now, r["id"]))
+    if not still:
+        import va
+        va.reconcile_maintenance_release(con, r["reg"], now)
     premium = _charge(con, r, now)
     hours = (now - r["opened"]) / 3600
+    import maintenance as mx
+    frame = con.execute("SELECT * FROM airframes WHERE reg=?", (r["reg"],)).fetchone()
+    if frame:
+        mx.event(con, f"aog:{r['id']}", "completed", "PAC Maintenance Control", now,
+                 dict(checks=["UNSCHEDULED"], aog_id=r["id"], facility=r["station"],
+                      contractor=bool(r["contractor"]), starts=r["opened"], ends=now,
+                      defects=json.loads(r["item_ids"] or "[]"), hours=frame["hours"], cycles=frame["cycles"],
+                      notes=note), frame)
+    available = frame and frame["status"] == "Available" and not mx.restrictions(con, frame, now)
+    outcome = "back in service" if available else "AOG repair complete"
     con.execute("INSERT INTO news (time, kind, title, body, important, expires, author) VALUES (?,?,?,?,?,?,?)",
-                (now, "event", f"{r['reg']} back in service at {r['station']}",
-                 f"{r['reg']} is back in service after {hours:.0f} hours AOG. {note} Repair cost ${r['cost_usd']:,.0f}"
+                (now, "event", f"{r['reg']} {outcome} at {r['station']}",
+                 f"{r['reg']}: {outcome} after {hours:.0f} hours AOG. Repair cost ${r['cost_usd']:,.0f}"
                  + (f", including ${premium:,.0f} for the contractor because nobody flew the recovery mission." if premium else "."),
                  0, now + 5 * 86400, "PAC Maintenance Control"))
     return {"kind": "aog_resolved", "reg": r["reg"], "station": r["station"], "hours": round(hours), "by": who,
