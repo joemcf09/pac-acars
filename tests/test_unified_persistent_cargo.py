@@ -21,7 +21,7 @@ def test_unified_persistent_cargo():
     from flightgen import fly
     from tracker import FlightRecorder
 
-    staff, pilot, ceo, observer, _ = setup(A)
+    staff, pilot, ceo, observer, narrow_tails = setup(A)
     with closing(A.db()) as con, con:
         company.assign(con, "PAC0003", "ceo")
     feature = "/api/staff/features"
@@ -202,5 +202,28 @@ def test_unified_persistent_cargo():
     flights = json_ok(pilot.get("/api/scheduled-network?scheduling_model=advanced"))["flights"]
     assert basic_flight[key] and basic_flight["payload_lbs"] == 0
     assert any(f.get("soc") and f.get(key) and f["payload_lbs"] == 0 for f in flights)
+    with closing(A.db()) as con, con:
+        customer_lanes = [r for r in A.commercial_connectivity(con, time.time()) if r.get("customer_ref") == "charter:dhl"]
+        assert customer_lanes
+        con.execute("UPDATE cargo_orders_state SET last=0")
+        con.execute("UPDATE cargo_shipments SET status='WITHDRAWN',reserved_booking_key=NULL WHERE id=?", (blocker[1],))
+    with patch.object(A, "commercial_connectivity", return_value=customer_lanes):
+        assert A.stock_cargo_orders(background=True)["created"] > 0
+    basic_input = dict(mission_id=basic_flight["id"], soc_revision=basic_flight["soc_basic"]["rev"],
+                       aircraft="B733F", airframe=narrow_tails[0])
+    dedicated = json_ok(pilot.post("/api/plan/loadsheet", json=basic_input))
+    assert dedicated["shipments"] and all(s["customer_ref"] == "charter:dhl" for s in dedicated["shipments"])
+    unrelated = stock(A, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B733F")[0][1]
+    assert pilot.post("/api/booking", json={**basic_input, "cargo_transfer_ids": [unrelated]}).status_code == 409
+    sid = dedicated["shipments"][0]["shipment_id"]
+    booking = json_ok(pilot.post("/api/booking", json={**basic_input, "cargo_transfer_ids": [sid]}))
+    assert booking["dispatch"]["shipments"][0]["shipment_id"] == sid
+    json_ok(pilot.delete("/api/booking"))
+    advanced = next(f for f in flights if f["origin"]["icao"] == "KCVG" and f["bookable"])
+    flight, _, review = submit(staff, confirmation, dict(network="soc", source_id=advanced["soc"]["id"],
+                                                          registration=narrow_tails[1], cargo_ids=[sid]))
+    assert review["shipments"][0]["shipment_id"] == sid and review["payload_lbs"] > 0
+    setting(staff, False)
     with closing(A.db()) as con:
-        assert any(r.get("customer_ref") == "charter:dhl" for r in A.commercial_connectivity(con, time.time()))
+        row = con.execute("SELECT status,reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()
+        assert tuple(row) == ("BOOKED", "OTTO:" + flight)

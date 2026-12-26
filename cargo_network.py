@@ -439,7 +439,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
                     if row["reserved_booking_key"] not in (None, booking_key):
                         raise ValueError(f"Transfer shipment {permanent_awb} is already booked on another flight.")
                     if not already_reserved:
-                        mission = booking["mission"]
+                        mission = booking.get("mission") or {}
                         if mission.get("unified_persistent_cargo"):
                             problem = allocation_problem(con, {**dict(row), "data": shipment_data(row["data"])}, mission)
                             if problem:

@@ -217,6 +217,29 @@ def exercise(folder):
     assert "unique" in run(folder, db, refs, "invalid", prior=path, options=bad, success=False)
     assert baseline.digest(db) == checksum
 
+    # Retired or wrong-type assumed lift cannot consume the station's backlog.
+    config = json.loads((FIXTURES / "assumptions.json").read_text())
+    config["lift"][0]["aircraft"] = "B733F"
+    bad.write_text(json.dumps(config))
+    _, mismatch, _ = run(folder, db, refs, "incompatible", prior=path, options=bad)
+    slot = mismatch["proposed"]["weeks"][0]["lanes"]["KCVG>KMIA"]["lift"][0]
+    assert slot["ordinary_before_backlog_lb"] == slot["backlog"]["lb"] == 0
+
+    # A modeled arrival can precede the planned IN while settlement is still pending.
+    with closing(sqlite3.connect(db)) as con, con:
+        con.row_factory = sqlite3.Row
+        row = con.execute("SELECT detail FROM otto_flights WHERE id='fixture-connection'").fetchone()
+        detail = json.loads(row["detail"])
+        con.execute("""UPDATE otto_flights SET status='Settling',completed_at=NULL,in_at=?,detail=?
+            WHERE id='fixture-connection'""", (NOW + DAY, json.dumps(detail)))
+        con.execute("""UPDATE cargo_shipments SET status='BOOKED',current_station='KATL',
+            reserved_booking_key='OTTO:fixture-connection' WHERE id='connecting'""")
+    _, expedited, _ = run(folder, db, refs, "expedited-baseline")
+    station = expedited["inventory"]["stations"]["KMIA"]
+    assert station["physical"]["lb"] == station["reserved_on_hand"]["lb"] == 4000
+    commitment = next(r for r in expedited["forward"]["active_commitments"] if r["source_id"] == "fixture-connection")
+    assert commitment["phase"] == "observed_arrived" and commitment["arrival_utc"] == health.utc(NOW - 100)
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sample-dir":
