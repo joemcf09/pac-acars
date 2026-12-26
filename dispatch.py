@@ -5,6 +5,7 @@ number and booking time) so the paperwork never changes between prints.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import datetime as dt
 import random
 import re
@@ -658,7 +659,7 @@ def attach_transfers(d, shipments, booking):
         return slot[2] >= w and (main_left is None or slot[0] not in deck["main"] or main_left >= w)
 
     for item in shipments:
-        shipment = dict(item["data"])
+        shipment = deepcopy(item["data"])
         shipment["shipment_id"] = item["id"]
         shipment["transfer"] = True
         shipment["cargo_source_awb"] = shipment.get("cargo_source_awb") or item["awb"]

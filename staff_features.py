@@ -33,8 +33,12 @@ FEATURES = (
     Feature("auto_ferry_enabled", "Automated aircraft repositioning", "Flight Operations",
             "Controls new automatic ferry quotes and purchases. Completed ferry records are preserved.",
             lambda s: bool(s.get("auto_ferry_enabled")), page="autoferry"),
+    Feature(cargo_orders.SETTING, "Unified Persistent Cargo", "Cargo & Commercial",
+            "Generates warehouse AWBs in the background and uses them to load new scheduled flights. "
+            "Existing bookings and released flights retain their cargo.",
+            cargo_orders.enabled, page="cargostock"),
     Feature("cargo_orders_enabled", "Customer cargo orders", "Cargo & Commercial",
-            "Controls automated customer-order stocking. Existing inventory and reservations keep their lifecycle.",
+            "Controls legacy customer-order stocking. Unified Persistent Cargo uses the active commercial network.",
             lambda s: cargo_orders.policy(s)["enabled"], page="cargostock"),
     Feature("cargo_intermediate_rollover_enabled", "Onward cargo rollover", "Cargo & Commercial",
             "Controls competing-carrier transfers after a verified onward arrival.",
@@ -42,7 +46,7 @@ FEATURES = (
     Feature("volumetric_loading", "Volumetric loading", "Cargo & Commercial",
             "Applies cargo density and hold-volume limits to applicable new loads.", volume.enabled),
     Feature("directional_cargo_demand", "Directional cargo demand", "Cargo & Commercial",
-            "Varies eligible new loads by direction and day. Requires volumetric loading.",
+            "Varies legacy scheduled loads by direction and day. Requires volumetric loading.",
             cargo_demand.enabled, requires=("volumetric_loading",)),
     Feature(acmi_settings.SETTING, "ACMI contract administration", "Cargo & Commercial",
             "Controls access to ACMI customer contracts and their administrative workflows.", acmi.enabled,
@@ -128,15 +132,18 @@ def register(app, db, settings, save, defaults):
                 pilot = auth.session_pilot(con)
                 if not pilot:
                     return jsonify(error="Sign in again on the PAC website to use Feature Management."), 403
-                if not pilot["staff"]:
-                    return jsonify(error="Feature Management requires Site Administrator authority."), 403
+                administrator = bool(pilot["staff"])
+                if not auth.scheduling_administrator(con, pilot):
+                    return jsonify(error="Feature Management requires CEO or Site Administrator authority."), 403
+                visible = FEATURES if administrator else (BY_ID[cargo_orders.SETTING],)
                 config = settings()
                 versions = revisions(con)
                 if not changing:
                     history = con.execute("""SELECT actor_pilot_id, role_id, action, before_state, after_state, timestamp
-                        FROM staff_role_audit WHERE action IN (?,?) ORDER BY audit_id DESC LIMIT 25""",
-                                          (AUDIT_ACTION, acmi_settings.AUDIT_ACTION))
-                    return jsonify(features=[feature_state(f, config, versions) for f in FEATURES],
+                        FROM staff_role_audit WHERE action IN (?,?) AND (? OR role_id=?)
+                        ORDER BY audit_id DESC LIMIT 25""",
+                                          (AUDIT_ACTION, acmi_settings.AUDIT_ACTION, administrator, cargo_orders.SETTING))
+                    return jsonify(features=[feature_state(f, config, versions) for f in visible],
                                    history=[{"actor": row["actor_pilot_id"], "id": row["role_id"],
                                              "before": history_state(row, "before_state"),
                                              "after": history_state(row, "after_state"), "timestamp": row["timestamp"]}
@@ -152,6 +159,8 @@ def register(app, db, settings, save, defaults):
                 feature = DIRECT.get(body["id"])
                 if feature is None:
                     return jsonify(error="This feature cannot be changed here."), 400
+                if feature not in visible:
+                    return jsonify(error="This feature requires Site Administrator authority."), 403
                 if body["revision"] != revision(feature, config, versions):
                     return jsonify(error="The configuration changed. Reload and review the current state."), 409
 

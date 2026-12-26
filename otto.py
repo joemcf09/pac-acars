@@ -14,6 +14,7 @@ from flask import jsonify, request, session
 
 import aircraft_fuel
 import auth
+import cargo_orders
 import cargo_network
 import cargo_revenue
 import company
@@ -129,7 +130,8 @@ def aircraft(con, mission, registration, context, rules, now):
 
 def options(con, mission, context, now):
     return cargo_network.transfer_options(con, mission["origin"]["icao"], mission["destination"]["icao"],
-                                          context["scheduled_connectivity"](con), now=now, release_fields=True)
+                                          context["scheduled_connectivity"](con), now=now, release_fields=True,
+                                          mission=mission if mission.get(cargo_orders.SETTING) else None)
 
 
 def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, projected_fuel=None):
@@ -168,17 +170,15 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
 
 
 def cargo_problem(con, stored, item):
-    external = stored["booking_key"].startswith("INTERLINE:") or item["data"].get("interline")
-    if external and not cargo_network.local_bridge_custody(con, item["id"]):
-        return f"AWB {item['awb']} needs confirmed local Interline custody."
-    if stored["security_status"] and stored["security_status"] not in ("SPX", "SCO", "SHR"):
-        return f"AWB {item['awb']} needs a supported cargo security status."
-    return None
+    return cargo_network.allocation_problem(con, {**item, **dict(stored)}, {})
 
 
 def release_inputs(con, body, context, now):
     rules = context["settings"]()
     network, source_id, mission, planned, scheduled_in, number = source(con, body, context, now, rules)
+    unified = cargo_orders.enabled(rules) and cargo_orders.scheduled(mission)
+    if unified:
+        mission = cargo_orders.empty_offer(mission)
     reg = bounded_text(body.get("registration"), "aircraft registration", 24).upper()
     frame = aircraft(con, mission, reg, context, rules, now)
     mode = body.get("loading_mode", "commercial")
@@ -189,10 +189,14 @@ def release_inputs(con, body, context, now):
         if ids != [] or body.get("confirm_empty") is not True:
             raise ValueError("Explicitly confirm empty positioning with zero selected cargo.")
         selected = []
+    elif unified and ids is None:
+        room = flight_plan(con, frame, mission, network, context, rules, now)[4]
+        selected = context["automatic_cargo"](con, mission, frame["type"], room=room, now=now)
     else:
         selected = cargo_network.selected_transfers(
-            con, ids, mission["origin"]["icao"], mission["destination"]["icao"], context["scheduled_connectivity"](con))
-        if not selected:
+            con, ids, mission["origin"]["icao"], mission["destination"]["icao"], context["scheduled_connectivity"](con),
+            mission=mission if unified else None)
+        if not selected and not unified:
             raise ValueError("Select at least one shipment or explicitly choose empty positioning.")
     versions = []
     for item in selected:
@@ -203,7 +207,7 @@ def release_inputs(con, body, context, now):
             raise ValueError(problem)
         versions.append([item["id"], stored["updated_at"], stored["handling"], item["gross_weight_lbs"]])
     payload = sum(item["gross_weight_lbs"] for item in selected)
-    if not math.isfinite(payload) or (mode == "commercial" and payload <= 0):
+    if not math.isfinite(payload) or (mode == "commercial" and payload <= 0 and not unified):
         raise ValueError("The selected cargo has an invalid payload.")
     schedule = dict(network=network, id=source_id, out=planned, in_at=scheduled_in)
     return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=selected,
@@ -561,7 +565,7 @@ def transition(con, row, now):
     shipment_key = "OTTO:" + flight_id
     arrival_key = shipment_key + ":arrival"
     cargo_network.record_arrival(con, booking, booking["dispatch"]["shipments"], report,
-                                 shipment_key, arrival_key, arrival, service_at=row["in_at"])
+                                 shipment_key, arrival_key, arrival, service_at=row["in_at"], otto_id=flight_id)
     actual = cargo_revenue.settle_completion(con, shipment_key, arrival_key, booking, report, actual,
                                               cargo_network.station_distance)
     if "positioning" in detail:
@@ -788,6 +792,13 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
         row["aircraft_count"] = sum((not code_filter or frame["type"] == code_filter) and
             not scheduled_aircraft.operating_problem(frame, row["mission"], context, rules, estimate, fleet=fleet)
             for frame in frames.get(row["dep"], ()))
+        if cargo_orders.enabled(rules) and cargo_orders.scheduled(row["mission"]):
+            key = (row["dep"], row["arr"], cargo_network.service_customer(row["mission"]))
+            if key not in reach:
+                mission = cargo_orders.empty_offer(row["mission"])
+                reach[key] = sum(item["gross_weight_lbs"] for item in options(con, mission, context, now))
+            row["freight_lbs"] = reach[key]
+            continue
         weight = 0
         for final, pounds in freight.get(row["dep"], ()):
             key = (row["arr"], final)
@@ -958,6 +969,9 @@ def register(app, context, clock=None):
             try:
                 rules = context["settings"]()
                 network, _, mission, out, arrive, flight = source(con, request.args, context, now, rules)
+                unified = cargo_orders.enabled(rules) and cargo_orders.scheduled(mission)
+                if unified:
+                    mission = cargo_orders.empty_offer(mission)
                 zone = context["flight_zone"](mission)
                 if zone and zone["level"] == "caution":
                     zone = dict(zone, text="Caution area (" + ", ".join(item["name"] for item in zone["zones"]) + ").")
@@ -971,7 +985,9 @@ def register(app, context, clock=None):
                     except ValueError as exc:
                         return jsonify(estimated_error=str(exc), room_lbs=profile["max_payload_lbs"], max_payload_lbs=profile["max_payload_lbs"],
                                        volume_m3=volume_m3, location=frame["location"], zone=zone)
-                    return jsonify(block_min=block, estimated_in=(out if out is not None else now) + block * 60,
+                    suggestion = (context["automatic_cargo"](con, mission, frame["type"], room=room, now=now)
+                                  if unified and request.args.get("automatic") == "1" else [])
+                    return jsonify(automatic_cargo_ids=[item["id"] for item in suggestion], block_min=block, estimated_in=(out if out is not None else now) + block * 60,
                                    room_lbs=room, max_payload_lbs=profile["max_payload_lbs"],
                                    fuel=plan["fuel"], location=frame["location"],
                                    onboard_fuel_lbs=fob, fuel_reason=reason, zone=zone,
@@ -1007,7 +1023,7 @@ def register(app, context, clock=None):
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
             return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames,
-                           aircraft_issue=aircraft_issue, cargo=eligible, zone=zone, now=now)
+                           aircraft_issue=aircraft_issue, cargo=eligible, zone=zone, now=now, unified_persistent_cargo=unified)
 
     def zone_error(exc, actor):
         app.logger.info("Otto airspace review for %s: %s", actor,

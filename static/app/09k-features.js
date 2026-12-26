@@ -26,13 +26,6 @@ async function staffFeatureManagement() {
       }
     });
   };
-  if (!S.me?.staff && S.me?.staff_ceo) {
-    root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${scheduleWorkflow}${ottoWorkflow}`;
-    wireOttoWorkflow();
-    wireScheduleWorkflow();
-    return;
-  }
-
   let data;
   try { data = await api(endpoint); }
   catch (error) {
@@ -46,7 +39,7 @@ async function staffFeatureManagement() {
 
   const labels = Object.fromEntries(data.features.map(feature => [feature.id, feature.label]));
   const state = value => value === true ? "Enabled" : value === false ? "Disabled" : "Unknown";
-  const sections = ["Flight Operations", "Cargo & Commercial", "Finance"];
+  const sections = S.me?.staff ? ["Flight Operations", "Cargo & Commercial", "Finance"] : ["Flight Operations", "Cargo & Commercial"];
   function render(message = "") {
     root.innerHTML = `<div class="staff-features">
       <div class="staff-page-bar"><h2>Feature Management</h2></div>
@@ -67,13 +60,13 @@ async function staffFeatureManagement() {
             ${f.page && (f.mode === "direct" || f.effective === true) ? `<a href="${staffLocation(f.page)}">Open workspace</a>` : ""}
           </div></article>`).join("")}
         ${group === "Flight Operations" ? scheduleWorkflow + ottoWorkflow : ""}
-        ${group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
+        ${S.me?.staff && group === "Cargo & Commercial" ? `<p><a href="#staff/site?section=interline">Interline Bridge settings</a></p>` : ""}
         ${group === "Finance" ? `<p><a href="#staff/fuel">Fuel pricing and inventory settlement</a></p>` : ""}
       </section>`).join("")}
-      <section class="panel staff-feature-group"><h3>Site & Integrations</h3>
+      ${S.me?.staff ? `<section class="panel staff-feature-group"><h3>Site & Integrations</h3>
         <p><a href="#staff/site">Site settings, integrations and backups</a></p>
         <p class="muted">Deployment and service startup settings are managed on the server.</p>
-      </section>
+      </section>` : ""}
       <details class="panel staff-feature-group"><summary>Recent feature changes</summary>
         ${data.history.length ? `<ol class="staff-feature-history">${data.history.map(item => `<li>
           <b>${esc(labels[item.id] || item.id)}</b> · ${state(item.before.effective)} → ${state(item.after.effective)}

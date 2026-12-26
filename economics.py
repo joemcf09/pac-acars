@@ -123,20 +123,16 @@ def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_pric
 
 def freight_rate(mission, ac, settings, distance_nm, *, wet_lease=False):
     """PAC's consolidated line-haul USD per chargeable kg. Save the rate when booking."""
-    if (not volume.enabled(settings) or not volume.capacity_m3(ac) or wet_lease
-            or (not mission.get("payload_lbs") and not mission.get("scheduled_demand"))
+    unified = mission.get("unified_persistent_cargo") is True
+    if (not unified and (not volume.enabled(settings) or not volume.capacity_m3(ac) or wet_lease
+            or (not mission.get("payload_lbs") and not mission.get("scheduled_demand")))
             or mission.get("contract") or mission.get("training")
             or mission.get("ferry") or mission.get("category") in ("Ferry", "Checkride", "Type checkride")):
         return None
     import shipments
 
     service = shipments.service_for(shipments.sector_for(mission.get("cargo")), mission.get("priority"))
-    low, high, _ = shipments.RATE.get(service, shipments.DEFAULT_RATE)
-    # Calibrated line-haul tariff. Compress retail service premiums for consolidated loads, and
-    # increase the distance component on long-haul sectors. See the paired simulation in tools/.
-    service_factor = math.sqrt((low + high) / sum(shipments.DEFAULT_RATE[:2]))
-    base_rate = cargo_revenue.tariff_basis(distance_nm)
-    return round(base_rate * service_factor, 4)
+    return cargo_revenue.service_tariff(service, distance_nm)
 
 
 _SPECIALIST = None

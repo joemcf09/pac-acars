@@ -18,6 +18,8 @@ from uuid import UUID
 import accounts
 import cargo_demand
 import cargo_markets
+import schedule_calendar
+from sim_sources import gc_distance_nm
 import cargo_network
 import cargo_orders
 import dispatch
@@ -177,7 +179,7 @@ def legacy(source, inputs, weeks, cadence, seed, inventory):
                     log = io.StringIO()
                     with con, redirect_stdout(log):
                         run = cargo_orders.tick(con, inputs.routes, inputs.fleet, {"name": "PAC Operations"},
-                                                inputs.settings, now=next_tick)
+                                                {**inputs.settings, cargo_orders.SETTING: False}, now=next_tick)
                     ticks += 1
                     withdrawals += run["withdrawn"]
                     diagnostics += len(log.getvalue().splitlines())
@@ -238,7 +240,7 @@ def station_limits(config, rows, commitments, origins, end):
         buffer_m3 = bounded(station["transfer_buffer_m3"], "station.transfer_buffer_m3")
         inbound_lb, inbound_m3, incomplete = 0, 0, False
         for c in commitments:
-            if c["sector"].split(">")[1] != code or (c["arrival_utc"] and utc_time(c["arrival_utc"]) > end):
+            if c["phase"] == "observed_arrived" or c["sector"].split(">")[1] != code or (c["arrival_utc"] and utc_time(c["arrival_utc"]) > end):
                 continue
             m = c["manifest"]
             payload = c["booked_payload_lb"]
@@ -388,6 +390,19 @@ def try_pack(row, lane, start, slots, free, station, headroom, budget, manifests
     return "compatible_lift_positions" if positions_limited else "compatible_lift_weight_or_volume"
 
 
+def lift_eligible(slot, route, inputs):
+    if not route or slot.aircraft not in route.get("aircraft", []):
+        return False
+    profile = (inputs.fleet or {}).get(slot.aircraft) or {}
+    ends = [(inputs.airports or {}).get(code) for code in direction(slot.lane)]
+    if not profile or profile.get("retired") or not all(ends):
+        return False
+    origin, dest = ends
+    nm = gc_distance_nm(origin["lat"], origin["lon"], dest["lat"], dest["lon"])
+    return (profile.get("range_nm", 0) >= nm and
+            (bool(route.get("gravel_kit")) or schedule_calendar.runways_fit([a.get("rwy_ft") for a in ends], profile)))
+
+
 def proposed(source, report, inventory, inputs, config, weeks, slots, *, factor=1, possible_otto=False,
              sensitivity_exclusions=()):
     routes, protected_routes = candidates(inputs)
@@ -409,8 +424,7 @@ def proposed(source, report, inventory, inputs, config, weeks, slots, *, factor=
         raise ValueError("Choose 1–1000 packing attempts per lane and week.")
     exclusions = set(config.get("excluded_directions", [])) | set(sensitivity_exclusions)
     available = {
-        s.id: s.available(factor) if s.aircraft in (inputs.fleet or {}) and
-        all(code in (inputs.airports or {}) for code in direction(s.lane))
+        s.id: s.available(factor) if lift_eligible(s, routes.get(s.lane), inputs)
         and (s.basis != "possible_otto" or possible_otto) else (0, 0)
         for s in slots
     }

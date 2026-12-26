@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from contextlib import contextmanager, closing
+from datetime import datetime
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -216,8 +217,11 @@ def commitments(con, cutoff, schema, inputs):
                 phase = "reserved"
             elif r["status"] == "Enroute" and health.stamp(r["departed_at"]) and r["departed_at"] <= cutoff:
                 phase = "observed_airborne"
+            observed = health.stamp(r["arrived_at"])
+            if r["status"] == "Settling" and observed and observed <= cutoff:
+                phase = "observed_arrived"
             register(key, booking, sector(r["dep"], r["arr"]), phase, "otto",
-                     r["source_id"], r["out_at"], r["in_at"], r["payload_lbs"])
+                     r["source_id"], r["out_at"], observed or r["in_at"], r["payload_lbs"])
             if r["mode"] == "positioning":
                 index[key]["protected"] = True
             for row in manifest(booking) or []:
@@ -262,9 +266,14 @@ def inventory(con, cutoff, schema, ownership):
             phase, reason = {
                 "reserved": ("reserved_on_hand", "matched_current_manifest"),
                 "observed_airborne": ("observed_airborne", "checkpoint_or_otto_enroute"),
+                "observed_arrived": ("reserved_on_hand", "otto_arrived_awaiting_settlement"),
                 "tracking_custody_unknown": ("unresolved", "tracking_without_current_custody_evidence"),
             }[operation["phase"]]
+        if reason == "otto_arrived_awaiting_settlement":
+            current = operation["sector"].split(">")[1]
         start = health.stamp(row["station_since"]) or (health.stamp(row["created_at"]) if current == origin else None)
+        if reason == "otto_arrived_awaiting_settlement":
+            start = datetime.fromisoformat(operation["arrival_utc"]).timestamp()
         pieces = qty(row["pieces"])
         shc = data.get("shc")
         if shc is None:

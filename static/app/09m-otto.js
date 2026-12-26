@@ -477,6 +477,7 @@ async function staffOtto() {
         <div data-positioning hidden><p>Empty positioning earns no freight revenue and incurs normal operating expenses.</p>
           <label class="otto-check"><input type="checkbox" name="confirm_empty"> Confirm empty positioning with zero cargo</label></div>
         <div data-cargo><div class="staff-page-bar"><h4>Cargo Transfer</h4>
+          ${choices.unified_persistent_cargo ? '<button type="button" class="btn ghost small" data-auto-cargo disabled>Allocate automatically</button>' : ""}
           <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB, description or destination"></label></div>
           <div class="staff-table-scroll"><table class="staff-table otto-table"><thead><tr>
             <th scope="col"><input type="checkbox" data-bulk aria-label="Select visible AWBs"></th><th>AWB</th><th>Cargo</th>
@@ -557,7 +558,7 @@ async function staffOtto() {
           tooHeavy ? "Selected freight exceeds the payload limit." : "Selected freight exceeds the volume limit.";
         else if (prepareStatus.dataset.capacity === "1") prepareStatus.textContent = "";
         prepareStatus.dataset.capacity = overLimit ? "1" : "0";
-        const ready = !!plan && (positioning ? form.elements.confirm_empty.checked : selected.length > 0 && !overLimit);
+        const ready = !!plan && (positioning ? form.elements.confirm_empty.checked : (selected.length > 0 || choices.unified_persistent_cargo) && !overLimit);
         sb.querySelector("[data-generate]").disabled = !ready;
         sb.querySelectorAll("[data-import]").forEach(button => {
           button.disabled = !ready || (button.dataset.import === "generated" && !generatedId);
@@ -565,9 +566,27 @@ async function staffOtto() {
         const usable = method() === "simbrief" ? !!committedPlan : !plan?.estimated_error && choices.zone?.level !== "restricted";
         preview.disabled = !ready || !usable || committing || (!!zoneConfirmation && !form.elements.zone_ack.checked);
       }
+      const automatic = cargo.querySelector("[data-auto-cargo]");
+      if (automatic) automatic.onclick = async () => {
+        const snapshot = edit, registration = form.elements.registration.value;
+        automatic.disabled = true;
+        try {
+          const departure = releaseInput().departure;
+          const result = await api(optionURL({registration, automatic: "1", ...(departure ? {departure} : {})}));
+          if (!form.isConnected || snapshot !== edit) return;
+          const ids = new Set(result.automatic_cargo_ids || []);
+          inputs.forEach(input => { input.checked = ids.has(input.value); });
+          form.elements.registration.dispatchEvent(new Event("change", {bubbles: true}));
+        } catch (error) {
+          if (form.isConnected && snapshot === edit) prepareStatus.textContent = error.message;
+        } finally {
+          if (form.isConnected) automatic.disabled = !form.elements.registration.value;
+        }
+      };
       async function planTail() {
         const requested = ++planRequest, registration = form.elements.registration.value;
         plan = null;
+        if (automatic) automatic.disabled = !registration;
         const target = form.querySelector("[data-plan]");
         target.textContent = registration ? "Calculating aircraft limits…" : "";
         prepareStatus.textContent = "";

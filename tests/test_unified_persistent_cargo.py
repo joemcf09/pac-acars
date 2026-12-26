@@ -1,0 +1,206 @@
+"""Staging acceptance for the existing scheduler, booking, Otto and PIREP entry points."""
+from contextlib import closing
+from datetime import datetime, timezone
+import json
+import time
+from unittest.mock import patch
+
+from otto_fixtures import policy, stock, submit
+from test_soc_operations import publish, setup, switch
+from test_staff_schedules import URL, json_ok
+
+
+def test_unified_persistent_cargo():
+    import analysis
+    import app as A
+    import cargo_orders
+    import cargo_revenue
+    import company
+    import otto
+    import warehouses
+    from flightgen import fly
+    from tracker import FlightRecorder
+
+    staff, pilot, ceo, observer, _ = setup(A)
+    with closing(A.db()) as con, con:
+        company.assign(con, "PAC0003", "ceo")
+    feature = "/api/staff/features"
+    key = cargo_orders.SETTING
+    assert observer.get(feature).status_code == 403
+    assert pilot.post("/api/settings", json={key: True}).status_code == 403
+
+    def setting(client, enabled):
+        data = json_ok(client.get(feature))
+        control = next(entry for entry in data["features"] if entry["id"] == key)
+        assert control["default"] is False
+        response = client.post(feature, headers={"X-Staff-Feature-Confirmation": data["confirmation"]},
+                               json={"id": key, "enabled": enabled, "confirmed": True,
+                                     "revision": control["revision"], "reason": "Isolated staging acceptance"})
+        assert json_ok(response)["feature"]["effective"] is enabled
+
+    def count():
+        with closing(A.db()) as con:
+            return con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
+
+    route, onward = "PAC7001", "PAC7008"
+    code = "B77F"
+    base = {"mission_id": route, "aircraft": code}
+    previous = json_ok(pilot.post("/api/booking", json=base))
+    assert previous["dispatch"]["totals"]["weight_lbs"] > 0
+    setting(ceo, True)
+    assert json_ok(pilot.get("/api/bootstrap"))["booking"]["requested_at"] == previous["requested_at"]
+    assert json_ok(pilot.get("/api/dispatch"))["totals"]["weight_lbs"] == previous["dispatch"]["totals"]["weight_lbs"]
+    json_ok(pilot.delete("/api/booking"))
+    initial = count()
+    routes = json_ok(pilot.get("/api/bootstrap"))["routes"]
+    assert next(r for r in routes if r["id"] == route)["payload_lbs"] == 0
+    for _ in range(2):
+        plan = json_ok(pilot.post("/api/plan/loadsheet", json=base))
+        assert plan["totals"]["weight_lbs"] == 0
+    assert count() == initial
+    empty = json_ok(pilot.post("/api/booking", json={**base, "cargo_transfer_ids": []}))
+    assert not empty["dispatch"]["shipments"] and empty["dispatch"]["totals"]["weight_lbs"] == 0
+    json_ok(pilot.delete("/api/booking"))
+
+    now = time.time()
+    # Include every network origin in this small fixture. The worker owns the stock transaction.
+    with patch.object(A, "ROUTES", {r: A.ROUTES[r] for r in (route, onward)}), patch.object(cargo_orders, "TRUCK_SHARE", 0):
+        for hours in range(12):
+            with patch.object(A.time, "time", return_value=now + hours * 3600):
+                result = A.stock_cargo_orders(background=True)
+                assert result is not None
+                assert A.stock_cargo_orders(background=True)["created"] == 0
+            with closing(A.db()) as con:
+                rows = [dict(row) for row in con.execute("""SELECT * FROM cargo_shipments
+                    WHERE status='AT_STATION' AND json_extract(data,'$.unified_persistent_cargo')=1""")]
+            connect = next((r for r in rows if (r["origin"], r["destination"]) == ("VHHH", "KCVG")), None)
+            direct = next((r for r in rows if (r["origin"], r["destination"]) == ("PANC", "KCVG")), None)
+            if connect and direct:
+                break
+            # Replenish the fixture with a different market draw next tick.
+            with closing(A.db()) as con, con:
+                con.execute("""UPDATE cargo_shipments SET status='WITHDRAWN'
+                    WHERE origin='VHHH' AND destination!='KCVG' AND status='AT_STATION'""")
+    assert connect and direct and connect["id"] != direct["id"], [(r["origin"], r["destination"]) for r in rows]
+    assert count() > initial
+    selected = json_ok(pilot.post("/api/plan/loadsheet", json={**base, "cargo_transfer_ids": [connect["id"]]}))
+    assert 0 < selected["totals"]["weight_lbs"] == connect["gross_weight_lbs"] < selected["cargo_room_lbs"]
+    assert selected["shipments"][0]["awb"] == connect["awb"]
+    assert connect["id"] in json_ok(pilot.post("/api/plan/loadsheet", json=base))["cargo_transfer_ids"]
+    assert pilot.post("/api/booking", json={**base, "cargo_transfer_ids": [connect["id"]],
+                                           "ofp": {"payload_lbs": 0}}).status_code == 409
+    tail = stock(A, 1, now=now, origin="PANC", destination="KCVG")[0][0]
+    booked = json_ok(pilot.post("/api/booking", json={**base, "cargo_transfer_ids": [connect["id"]],
+                                                    "ofp": {"payload_lbs": connect["gross_weight_lbs"]}}))
+    assert staff.post("/api/booking", json={**base, "cargo_transfer_ids": [connect["id"]]}).status_code == 409
+    # Rollback while reserved keeps the manifest. Re-activation also preserves the existing booking.
+    setting(staff, False)
+    assert json_ok(pilot.get("/api/dispatch"))["totals"]["weight_lbs"] == connect["gross_weight_lbs"]
+    hello = json_ok(pilot.get("/api/acars/app/hello"))
+    assert hello["booking"]["dispatch"]["totals"]["weight_lbs"] == connect["gross_weight_lbs"]
+    setting(staff, True)
+    json_ok(pilot.delete("/api/booking"))
+    with closing(A.db()) as con:
+        assert con.execute("SELECT status FROM cargo_shipments WHERE id=?", (connect["id"],)).fetchone()[0] == "AT_STATION"
+    booked = json_ok(pilot.post("/api/booking", json={**base, "cargo_transfer_ids": [connect["id"]]}))
+    json_ok(pilot.post("/api/acars/app/start", json={"source": "MSFS", "requested_at": booked["requested_at"]}))
+    recorder = FlightRecorder(booked)
+    runways = analysis.runways(A.DATA)
+    for sample in fly("VHHH", runways["VHHH"][0][0], "PANC", runways["PANC"][0][0],
+                      zfw=round(A.FLEET[code]["mtow_lbs"] * .55), fuel0=120_000):
+        recorder.update(sample)
+    json_ok(pilot.post("/api/acars/app/complete", json={"source": "MSFS", "record": recorder.export(),
+                                                        "requested_at": booked["requested_at"]}))
+    report = json_ok(pilot.post("/api/pirep", json={}))
+    if report["review_status"] == "Pending":
+        json_ok(staff.post(f"/api/staff/reviews/{report['id']}", json={"action": "accept"}))
+    assert report["payload_lbs"] == connect["gross_weight_lbs"]
+    with closing(A.db()) as con:
+        first = cargo_revenue.diagnostic(con, connect["id"])
+        assert (first["status"], first["station"], first["awb"]) == ("AT_STATION", "PANC", connect["awb"])
+        assert 0 < first["recognized_cents"] < first["terms"]["maximum_cents"]
+
+    confirmation = policy(staff, True, 10)
+    operation, _, review = submit(staff, confirmation, dict(network="legacy", source_id=onward,
+        registration=tail, cargo_ids=[connect["id"], direct["id"]]))
+    assert review["payload_lbs"] == connect["gross_weight_lbs"] + direct["gross_weight_lbs"]
+    assert otto.advance(A.db, A.app.logger) == (1, 0)
+    headers = {"X-Otto-Confirmation": confirmation}
+    json_ok(staff.post(f"/api/staff/otto/{operation}/expedite", headers=headers,
+                       json={"reason": "Isolated staging acceptance", "confirmed": True}), 202)
+    assert otto.advance(A.db, A.app.logger, limit=1) == (1, 0)
+    with closing(A.db()) as con:
+        occupancy = warehouses.admission_inventory(con)
+        assert occupancy["KCVG"][1] >= review["payload_lbs"]
+    assert otto.advance(A.db, A.app.logger) == (1, 0)
+    assert otto.advance(A.db, A.app.logger) == (0, 0)
+    with closing(A.db()) as con:
+        for item, sectors in ((connect, 2), (direct, 1)):
+            final = cargo_revenue.diagnostic(con, item["id"])
+            assert (final["status"], final["station"], final["awb"]) == ("DELIVERED", "KCVG", item["awb"])
+            assert final["remaining_cents"] == 0 and len(final["effects"]) == sectors
+            row = con.execute("SELECT data,pieces,gross_weight_lbs FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
+            assert (row["pieces"], row["gross_weight_lbs"], row["data"]) == (
+                item["pieces"], item["gross_weight_lbs"], item["data"])
+
+    # Explicit empty Otto commercial releases keep their scheduled identity.
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE airframes SET location='PANC' WHERE reg=?", (tail,))
+    empty_id, _, review = submit(staff, confirmation, dict(network="legacy", source_id=onward,
+                                                          registration=tail, cargo_ids=[]))
+    assert review["payload_lbs"] == 0 and review["revenue"] == 0 and review["loading_mode"] == "commercial"
+    with closing(A.db()) as con:
+        detail = json.loads(con.execute("SELECT detail FROM otto_flights WHERE id=?", (empty_id,)).fetchone()[0])
+        assert detail["booking"]["mission"]["category"] == "Scheduled"
+
+    # Fit an aircraft all the way to its planned weight limit and leave an extra AWB in stock.
+    full_plan = dict(mission_id=onward, aircraft=code, cargo_transfer_ids=[])
+    room = json_ok(pilot.post("/api/plan/loadsheet", json=full_plan))["cargo_room_lbs"]
+    share, balance = divmod(room, 20)
+    load = stock(A, 20, now=now, origin="PANC", destination="KCVG", weight_lbs=share)
+    with closing(A.db()) as con, con:
+        sid = load[-1][1]
+        con.execute("""UPDATE cargo_shipments SET gross_weight_lbs=gross_weight_lbs+?,
+            data=json_set(data,'$.weight_lbs',gross_weight_lbs+?,
+                                 '$.unit_details[0].weight_lbs',gross_weight_lbs+?) WHERE id=?""",
+            (balance, balance, balance, sid))
+    full_plan["cargo_transfer_ids"] = [item[1] for item in load]
+    overflow = stock(A, 1, now=now, origin="PANC", destination="KCVG", weight_lbs=1000)[0][1]
+    assert pilot.post("/api/plan/loadsheet", json={**full_plan,
+        "cargo_transfer_ids": [*full_plan["cargo_transfer_ids"], overflow]}).status_code == 409
+    full = json_ok(pilot.post("/api/booking", json=full_plan))
+    assert full["dispatch"]["totals"]["weight_lbs"] == room
+    with closing(A.db()) as con:
+        assert con.execute("SELECT status FROM cargo_shipments WHERE id=?", (overflow,)).fetchone()[0] == "AT_STATION"
+    json_ok(pilot.delete("/api/booking"))
+
+    # A reserved-on-hand load fills the shed even though it is unavailable in the picker.
+    blocker = stock(A, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B738F", weight_lbs=764_900)[0]
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE cargo_shipments SET status='BOOKED', reserved_booking_key='synthetic' WHERE id=?", (blocker[1],))
+    previous_total = count()
+    with patch.object(A, "ROUTES", {"PAC1022": A.ROUTES["PAC1022"]}), patch.object(A.time, "time", return_value=now + 2*86400):
+        result = A.stock_cargo_orders(background=True)
+        assert result["created"] == 0, result
+    assert count() == previous_total
+
+    # Both SOC projections read the warehouse mode and publication issues no AWBs.
+    day = datetime.now(timezone.utc).date()
+    publish(staff, day, numbers={str(i): 1702 for i in range(7)})
+    schedule_headers = {"X-Schedule-CSRF": json_ok(staff.get(URL + "/workspace"))["csrf"]}
+    basic = dict(scheduling_model="basic", name="Dedicated catalogue customer", namespace="SOC",
+                 customer_ref="charter:dhl", category="Mainline", numbers={"basic": 412},
+                 legs=[dict(origin="KCVG", destination="KCLT", block=95, types=["B733F"])])
+    draft = json_ok(staff.post(URL + "/drafts", headers=schedule_headers, json={"terms": basic}), 201)
+    payload = dict(selection=[draft], effective=day.isoformat())
+    preview = json_ok(staff.post(URL + "/publication-preview", headers=schedule_headers, json=payload))
+    json_ok(staff.post(URL + "/publish", headers=schedule_headers, json=dict(payload, token=preview["token"])))
+    assert count() == previous_total
+    switch(staff, "soc", source=["PAC1022"])
+    basic_flight = next(f for f in json_ok(pilot.get("/api/scheduled-network?scheduling_model=basic"))["flights"]
+                        if f.get("soc_basic"))
+    flights = json_ok(pilot.get("/api/scheduled-network?scheduling_model=advanced"))["flights"]
+    assert basic_flight[key] and basic_flight["payload_lbs"] == 0
+    assert any(f.get("soc") and f.get(key) and f["payload_lbs"] == 0 for f in flights)
+    with closing(A.db()) as con:
+        assert any(r.get("customer_ref") == "charter:dhl" for r in A.commercial_connectivity(con, time.time()))

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 import json
+import math
 import time
 
 import volume
@@ -56,6 +57,13 @@ def _distance(distance, dep, arr):
 
 def tariff_basis(distance_nm):
     return 1.20 + 0.00057 * distance_nm + 0.00040 * max(0, distance_nm - 2500)
+
+
+def service_tariff(service, distance_nm):
+    import shipments
+
+    low, high, _ = shipments.RATE.get(service, shipments.DEFAULT_RATE)
+    return round(tariff_basis(distance_nm) * math.sqrt((low + high) / sum(shipments.DEFAULT_RATE[:2])), 4)
 
 
 def chargeable_kg(shipment, mission):
@@ -209,6 +217,13 @@ def prepare(con, booking, distance, *, road_delivery=None):
             kind = classification(row, shipment, history[sid], review) if row else "unresolved"
             if old and old["model"] == "tariff" and kind in ("unpaid", "unpaid_legacy_onward"):
                 terms = old
+            elif shipment.get("unified_persistent_cargo") and kind in ("unpaid", "unpaid_legacy_onward"):
+                origin, final = row["origin"], row["destination"]
+                basis = _distance(distance, origin, final) or 0
+                rate = service_tariff(shipment.get("service"), basis)
+                kg = chargeable_kg(shipment, mission)
+                terms = _terms(sid, sid, "tariff", origin, final, basis, rate, kg, weight,
+                               round(kg * rate * 100), "native_order")
             elif tariff is not None and kind in ("unpaid", "unpaid_legacy_onward"):
                 origin, final = row["origin"], row["destination"]
                 flown_nm = _distance(distance, dep, arr)
@@ -242,6 +257,7 @@ def prepare(con, booking, distance, *, road_delivery=None):
         if terms and terms["model"] in ("tariff", "agreed"):
             line["lower"] = _fraction(distance, dep, terms)
             line["upper"] = SCALE if arr == terms["destination"] or (
+                shipment.get("truck_from") == arr or
                 road_delivery and road_delivery(arr, terms["destination"])) else _fraction(distance, arr, terms)
             line["coverage"] = coverage[sid]
         lines.append(line)

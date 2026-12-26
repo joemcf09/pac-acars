@@ -452,8 +452,8 @@ async function staffCargoStock() {
   const P = d.policy;
   const when = d.last_stocked ? new Date(d.last_stocked * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "not yet";
   body.innerHTML = `<div class="notice" style="margin:0 0 12px">
-    <b>Customer orders ${P.enabled ? "on" : "off"}</b>
-    <p>${P.enabled ? "PAC tops up eligible stations at most every 30 minutes." : "Scheduled stocking is paused. Existing freight remains bookable."}</p></div>
+    <b>${d.unified_persistent_cargo ? "Unified Persistent Cargo active" : "Customer orders " + (P.enabled ? "on" : "off")}</b>
+    <p>${d.unified_persistent_cargo ? "PAC generates warehouse AWBs automatically across the active commercial network." : P.enabled ? "PAC tops up eligible stations at most every 30 minutes." : "Scheduled stocking is paused. Existing freight remains bookable."}</p></div>
     <div class="notice" style="margin-bottom:12px">
       <b>Onward rollover ${d.intermediate_rollover_enabled ? "on" : "off"}</b>
       ${S.me?.staff ? '<p><a href="#staff/features">Manage cargo features</a></p>' : ""}
@@ -462,10 +462,11 @@ async function staffCargoStock() {
     <form id="stockForm" class="row" style="gap:14px;align-items:flex-end;margin-bottom:10px">
       <label>Shipments waiting at each hub<br><input name="hub" type="number" min="0" max="40" value="${P.hub_target}" style="width:90px"></label>
       <label>At each other station<br><input name="station" type="number" min="0" max="20" value="${P.station_target}" style="width:90px"></label>
-      <label>How many other stations<br><input name="stations" type="number" min="0" max="60" value="${P.stations}" style="width:90px"></label>
+      <label ${d.unified_persistent_cargo ? "hidden" : ""}>How many other stations<br><input name="stations" type="number" min="0" max="60" value="${P.stations}" style="width:90px"></label>
       <button class="btn small" type="submit">Save</button>
-      <button class="btn ghost small" type="button" id="stockNow">Restock now</button></form>
-    <p class="muted" style="max-width:90ch;font-size:14px">Hubs: ${d.hubs.map(esc).join(", ")}. The other stations are the ones with the most scheduled departures. A target is a minimum: freight pilots leave behind adds to it. About ${Math.round(d.truck_share * 100)}% of new orders go to a town near a PAC destination with the last leg by truck. Freight on a booking left unflown for ${d.idle_release_h / 24} days goes back on the shelf. Last restocked: ${esc(when)}.</p>
+      <button class="btn ghost small" type="button" id="stockNow" ${d.unified_persistent_cargo ? "hidden" : ""}>Restock now</button></form>
+    <p class="muted" style="max-width:90ch;font-size:14px">${d.unified_persistent_cargo ?
+      "Stocking accounts for market demand, service and warehouse occupancy, including reservations." : `Hubs: ${d.hubs.map(esc).join(", ")}. The other stations are the ones with the most scheduled departures. A target is a minimum: freight pilots leave behind adds to it. About ${Math.round(d.truck_share * 100)}% of new orders go to a town near a PAC destination with the last leg by truck.`} Freight on a booking left unflown for ${d.idle_release_h / 24} days goes back on the shelf. Last restocked: ${esc(when)}.</p>
     <div class="aar-wrap"><table class="aar-table"><thead><tr><th>Station</th><th class="r">Target</th><th class="r">Waiting now</th><th class="r">Of which customer orders</th><th class="r">Weight</th><th>Shed</th></tr></thead><tbody>
     ${d.stations.map(x => `<tr><td><b class="mono">${esc(x.icao)}</b> ${esc(x.city || "")} ${x.hub ? '<span class="tag dark">Hub</span>' : ""}</td><td class="r">${x.target}</td><td class="r ${x.waiting < x.target ? "aar-bad" : ""}">${x.waiting}</td><td class="r">${x.orders}</td><td class="r mono">${fmt(x.weight_lbs)} lb</td><td>${x.shed_pct}% <small class="muted">${esc(x.shed_level)} · room for ${fmt(x.shed_capacity)} lb</small></td></tr>`).join("")}
     </tbody></table></div>`;

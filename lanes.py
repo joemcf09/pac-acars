@@ -22,16 +22,22 @@ def tier(score):
     return next(name for floor, name in TIERS if score >= floor)
 
 
-def compute(con, now=None):
+def compute(con, now=None, *, include_otto=False):
     """{(origin, destination): {...}} for lanes with at least one recent accepted cargo flight."""
     now = now or time.time()
-    rows = con.execute("""SELECT m.pirep_id, m.from_station, m.to_station, m.status, m.details, m.event_time
+    rows = con.execute("""SELECT m.pirep_id AS flight, m.from_station, m.to_station, m.status, m.details, m.event_time
         FROM cargo_movements m JOIN pireps p ON p.id=m.pirep_id
         WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND COALESCE(p.demo,0)=0
           AND COALESCE(p.review_status,'') != 'Rejected'""", (now - WINDOW_S,)).fetchall()
+    if include_otto and con.execute("SELECT 1 FROM sqlite_master WHERE name='otto_flights'").fetchone():
+        rows += con.execute("""SELECT 'OTTO:' || o.id AS flight, m.from_station, m.to_station,
+                m.status, m.details, m.event_time
+            FROM cargo_movements m JOIN otto_flights o ON o.id=substr(m.event_key,6,instr(substr(m.event_key,6),':')-1)
+            WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND m.pirep_id IS NULL
+              AND m.event_key LIKE 'OTTO:%' AND o.status='Completed'""", (now - WINDOW_S,)).fetchall()
     flights = {}
     for r in rows:
-        f = flights.setdefault(r["pirep_id"], {"lane": (r["from_station"], r["to_station"]), "t": r["event_time"],
+        f = flights.setdefault(r["flight"], {"lane": (r["from_station"], r["to_station"]), "t": r["event_time"],
                                                "late": False, "delivered": False, "exception": False, "bad": 0, "watch": 0})
         st = r["status"] or ""
         f["late"] |= st == "DELIVERED_LATE"

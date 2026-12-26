@@ -52,7 +52,8 @@ def mission(row, fleet, airports, distance, *, allow_undesignated=False):
                 distance_nm=round(distance(origin["lat"], origin["lon"], destination["lat"], destination["lon"])),
                 target_block_min=leg["block"], scheduling_model="basic",
                 soc_basic=dict(service=row["service"], rev=row["rev"], number=number, category=doc["category"],
-                               legacy_route=leg["route"], baseline_payload=legacy.get("payload_lbs", 0)))
+                               legacy_route=leg["route"], baseline_payload=legacy.get("payload_lbs", 0),
+                               customer_ref=doc.get("customer_ref")))
 
 
 def find(con, identity, now):
@@ -279,15 +280,16 @@ def confirm_mapping(con, context, now, actor, key, service, reason):
                     dict(source=key, fingerprint=fingerprint, previous=dict(prior) if prior else None, reason=reason))
 
 
-def connectivity(con, day, routes, fleet, airports, distance):
+def connectivity(con, day, routes, fleet, airports, distance, *, equipment=None):
     """Project current SOC releases to the shared route shape for connectivity readers."""
     if dated.mode(con)["mode"] == "legacy":
         return list(routes.values())
     result = [r for r in routes.values() if not dated.ordinary_route(r)]
     for row in active(con, day):
-        offer = mission(row, fleet, airports, distance)
+        offer = equipment(row) if equipment else mission(row, fleet, airports, distance)
         if offer:
-            result.append(dict(offer, id=offer["soc_basic"]["legacy_route"] or offer["id"]))
+            result.append(dict(offer, id=offer["soc_basic"]["legacy_route"] or offer["id"],
+                               customer_ref=row["terms"].get("customer_ref")))
     for row in con.execute("""SELECT r.* FROM soc_revision r WHERE r.effective<=?
         AND r.rev=(SELECT MAX(p.rev) FROM soc_revision p WHERE p.service=r.service AND p.effective<=?)
         AND r.state='published' AND COALESCE(json_extract(r.terms,'$.scheduling_model'),'advanced')='advanced'
@@ -300,12 +302,16 @@ def connectivity(con, day, routes, fleet, airports, distance):
         for index, (leg, eligible) in enumerate(zip(terms["legs"], release["eligible"]), 1):
             origin, destination = (airports.get(leg[key]) for key in ("origin", "destination"))
             types = [code for code in eligible if code in fleet and not fleet[code].get("retired")]
-            if not origin or not destination or not types:
+            if not origin or not destination or (not types and not equipment):
                 continue
             source = routes.get(leg["route"], {})
-            result.append(dict(source, id=leg["route"] or f"SOC-LANE:{row['service']}:{index}", origin=origin,
+            offer = dict(source, id=leg["route"] or f"SOC-LANE:{row['service']}:{index}", origin=origin,
                                destination=destination, title=terms["name"], category="Scheduled",
                                aircraft=types, target_block_min=leg["block"],
                                distance_nm=round(distance(origin["lat"], origin["lon"],
-                                                          destination["lat"], destination["lon"]))))
+                                                          destination["lat"], destination["lon"])),
+                               customer_ref=terms.get("customer_ref"))
+            offer = equipment(offer, leg, terms) if equipment else offer
+            if offer:
+                result.append(offer)
     return result
