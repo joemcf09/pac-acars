@@ -151,6 +151,13 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   filterRows();
   return {
     selected, update,
+    setSelection(ids) {
+      const wanted = new Set(ids);
+      picked.clear();
+      for (const item of items) if (wanted.has(item.id)) picked.add(item.id);
+      syncChecks();
+      update();
+    },
     measure:() => ({count:selected().length, ...totals(selected())}),
     input:() => {
       const items = selected();

@@ -548,8 +548,6 @@ def prepare_database(con, *, legacy_checkpoint=None):
         transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
-        import interline_commercial
-        interline_commercial.backfill(con, _airport_nm)
         acmi.migrate(con)
         acmi_fleet.migrate(con)
         import schedules
@@ -558,6 +556,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acmi_numbers.migrate(con)
         acmi_operations.migrate(con)
         _hoppie_inbox_init(con)
+        import interline_commercial
+        interline_commercial.backfill(con, _airport_nm)
 
 
 
@@ -7317,7 +7317,9 @@ def _airport_nm(a, b):
     return gc_distance_nm(pa["lat"], pa["lon"], pb["lat"], pb["lon"])
 
 
-cargo_network.set_context(near=_airport_nm, routes=scheduled_connectivity)
+import interline_handoffs
+cargo_network.set_context(near=_airport_nm, routes=scheduled_connectivity,
+                          partner=interline_handoffs.partner_for, handoff=interline_handoffs.enqueue)
 
 
 def release_idle_cargo():
@@ -8124,6 +8126,8 @@ speedup.init(app, bootstrap_stamp=bootstrap_cargo_stamp, principal=auth.current)
 import pilot_dashboard
 pilot_dashboard.register(app, globals())
 import staff_features
+otto_cargo_consolidation = True
+va.C["otto_cargo_consolidation"] = otto_cargo_consolidation
 otto.register(app, globals())
 staff_features.register(app, db, lambda: settings(strict=True),
                         lambda s: save_json(SETTINGS_PATH, s), DEFAULT_SETTINGS)
