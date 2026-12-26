@@ -1,6 +1,8 @@
 """Chromium acceptance of Staff Roles, scoped navigation and authorization refresh."""
 from staff_navigation import open_staff_group, open_staff_page
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -206,13 +208,24 @@ try:
         # Exercise the real Downloads controls, including the browser's signed
         # multipart upload and the use of the new release by ordinary pilots.
         page.evaluate("show('downloads')")
-        expect(page.get_by_text("Upload a PAC ACARS build…", exact=True)).to_be_visible()
+        publish = page.get_by_role("button", name="Publish build")
+        expect(publish).to_be_visible()
         name = "PAC-ACARS-Setup-9.9.9.exe"
+        contents = b"MZ-synthetic-release"
+        checksum = hashlib.sha256(contents).hexdigest()
+        manifest = {"version": "9.9.9", "platform": "windows", "arch": "x86_64",
+                    "revision": "a" * 40, "release_date": "2026-12-01", "sha256": checksum}
         page.locator("#acarsUp").set_input_files({"name": name, "mimeType": "application/octet-stream",
-                                                "buffer": b"MZ-synthetic-release"})
+                                                "buffer": contents})
+        page.locator("#acarsProof").set_input_files({"name": name + ".json", "mimeType": "application/json",
+                                                   "buffer": json.dumps(manifest).encode()})
+        expect(page.get_by_role("button", name="Remove " + name)).to_have_count(0)
+        publish.click()
         expect(page.get_by_role("button", name="Remove " + name)).to_be_visible(timeout=15000)
         pilot.evaluate("show('downloads')")
-        expect(pilot.get_by_role("link", name="Installer (0 MB)")).to_be_visible()
+        expect(pilot.get_by_role("link", name="Download Installer")).to_be_visible()
+        pilot.get_by_text("SHA-256 checksum and source revision").click()
+        expect(pilot.get_by_text(checksum, exact=True)).to_be_visible()
         expect(pilot.locator("#acarsUp, [data-acars-del]")).to_have_count(0)
         expect(pilot.locator("#dlForm")).to_be_visible()  # ordinary staff uploads are independent
         assert pilot_context.request.get("/api/acars/build/" + name).body() == b"MZ-synthetic-release"

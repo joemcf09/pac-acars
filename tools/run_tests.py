@@ -25,7 +25,7 @@ ACARS_UI = {"test_acars_app", "test_acars_window"}
 SERIAL_UI = ACARS_UI | {"test_training_board", "test_directional_board", "test_automated_operations_browser", "test_network_dashboard_browser", "test_staff_hoppie_browser", "test_staff_observer_browser", "test_staff_roles_browser", "test_fuel_browser", "test_tablet_release_browser", "test_operational_programmes_browser", "test_frontend_lifecycle_browser", "test_staff_schedules_browser", "test_soc_operations_browser", "test_soc_basic_browser", "test_soc_03a_browser", "test_acmi_admin_browser", "test_staff_finance_browser", "test_directional_board_cargo_market"}
 # stop and kill process groups (os.killpg, SIGKILL, SIGSTOP): Linux and macOS only. GitHub runs them on every pull request.
 POSIX_ONLY = ACARS_UI | {"test_acars_handoff"}
-SERIAL_UI |= {"test_acmi_admin_browser_settings"}
+SERIAL_UI |= {"test_acmi_admin_browser_settings", "test_acars_download_browser"}
 # need a package that is only installed where it's used (discord.py runs on the server, not on Windows PCs)
 NEEDS = {"test_discord_bot": "discord"}
 TIMEOUT = 600

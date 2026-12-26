@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import io
 import json
+import tarfile
+import zlib
 import math
 import threading
 import os
@@ -61,6 +63,7 @@ import schedule_calendar
 import scheduled_aircraft
 import schedule_operations as dated
 import release_view  # the release as the paperwork and the cockpit tablet both read it
+import acars_artifacts
 import acars_checkpoints
 import discord_post  # noqa: E402  (flights to a Discord channel)
 import mailer  # noqa: E402  (letters by email)
@@ -5774,34 +5777,44 @@ ACARS_RELEASE_LOCK = threading.Lock()
 
 
 def acars_downloads():
-    """The newest PAC ACARS build: uploaded through Staff (data/acars-builds), or placed in static/downloads by
-    build_acars.bat when PAC runs on the same PC you build on."""
+    """Latest usable artifact per format. The legacy version remains Windows-only."""
     found = {}
-    for folder, url_for in ((ACARS_BUILD_DIR, lambda n: f"/api/acars/build/{n}"),
-                            (Path(app.static_folder) / "downloads", lambda n: f"/static/downloads/{n}")):
-        for f in folder.glob("PAC-ACARS-*"):
-            m = re.fullmatch(r"PAC-ACARS-(?:Setup-)?(\d+\.\d+\.\d+(?:\.\d+)?)(-portable)?\.(exe|zip)", f.name)
-            if not m:
+    for folder, base in ((ACARS_BUILD_DIR, "/api/acars/build/"),
+                         (Path(app.static_folder) / "downloads", "/static/downloads/")):
+        for path in folder.glob("PAC-ACARS-*"):
+            if not (identity := acars_artifacts.identity(path.name)):
+                continue
+            version, platform, kind = identity
+            if platform == "linux" and folder != ACARS_BUILD_DIR:
+                continue  # Linux candidates use the verified Staff release path.
+            rank = tuple(map(int, version.split(".")))
+            if kind in found and found[kind][0] >= rank:
                 continue
             try:
-                stat = f.stat()
-            except FileNotFoundError:
-                continue  # a release can be removed while a pilot checks for updates
-            v = tuple(int(x) for x in m.group(1).split("."))
-            kind = "portable" if m.group(2) else "installer"
-            found.setdefault(v, {}).setdefault(kind, {"url": url_for(f.name), "size_mb": round(stat.st_size / 1_048_576, 1),
-                                                      "file": f.name, "uploaded": stat.st_mtime})
+                info = acars_artifacts.metadata(path)
+                if platform == "linux" and not linux_build_verified(path, info):
+                    continue
+            except (OSError, ValueError, EOFError, tarfile.TarError, zlib.error):
+                continue
+            found[kind] = rank, {"url": base + path.name, **info}
     if not found:
         return None
-    v = max(found)
-    return {"version": ".".join(map(str, v)), **found[v]}
+    windows_versions = [rank for kind, (rank, _) in found.items() if kind != "linux"]
+    return {"version": ".".join(map(str, max(windows_versions))) if windows_versions else None,
+            **{kind: info for kind, (_, info) in found.items()}}
 
 
-def acars_installer_info():
+def linux_build_verified(path, info):
+    with acars_artifacts.sidecar(path).open("rb") as stream:
+        proof = acars_artifacts.read_manifest(stream)
+    return isinstance(proof, dict) and proof.get("sha256") == info["sha256"]
+
+
+def acars_installer_info(downloads=None):
     """The newest installer, for PAC ACARS's built-in update (1.1+). None when only a portable zip is published."""
-    d = acars_downloads() or {}
+    d = downloads if downloads is not None else (acars_downloads() or {})
     inst = d.get("installer")
-    if not inst:
+    if not inst or inst["version"] != d.get("version"):
         return None
     url = inst["url"]
     # Staff can serve installers from a host that skips Cloudflare (data/site.json "download_host", e.g.
@@ -5809,14 +5822,22 @@ def acars_installer_info():
     host = str(va.site().get("download_host") or "").strip().rstrip("/")
     if host.startswith("https://") and url.startswith("/api/acars/build/"):
         url = host + url
-    return {"version": d.get("version"), "url": url, "size_mb": inst["size_mb"], "file": inst["file"]}
+    return {**inst, "url": url}
 
 
 @app.get("/api/acars/build/<path:name>")
 def acars_build_file(name):
     """Download the PAC ACARS build. Members only, like the rest of the Downloads page."""
-    if not re.fullmatch(r"PAC-ACARS-(?:Setup-)?\d+\.\d+\.\d+(?:\.\d+)?(-portable)?\.(exe|zip)", name):
+    identity = acars_artifacts.identity(name)
+    if not identity:
         return jsonify({"error": "No such build."}), 404
+    if identity[1] == "linux":
+        try:
+            path = ACARS_BUILD_DIR / name
+            if not linux_build_verified(path, acars_artifacts.metadata(path)):
+                return jsonify(error="No verified build."), 404
+        except (OSError, ValueError, EOFError, tarfile.TarError, zlib.error):
+            return jsonify(error="No verified build."), 404
     return send_from_directory(ACARS_BUILD_DIR, name, as_attachment=True)
 
 
@@ -5827,6 +5848,10 @@ def acars_build_name(filename, head=b""):
     """Work out the proper name for an uploaded PAC ACARS build, forgiving the renaming browsers and Windows do
     ("PAC-ACARS-Setup-1.0.0 (1).exe", "pac-acars-1.0.0-portable - Copy.zip"). Returns (name, None) or (None, why)."""
     base = Path(filename or "").name.strip()
+    if acars_artifacts.LINUX_NAME.fullmatch(base):
+        if head[:2] != b"\x1f\x8b":
+            return None, "Choose the Linux .tar.gz produced by build_linux.py."
+        return base, None
     low = base.lower()
     if low in ("pac acars.exe", "pac_acars.exe", "pac-acars.exe"):
         return None, ("That's the program itself from the dist folder, which can't run without the files beside it. "
@@ -5907,12 +5932,14 @@ def check_acars_release_request():
             return jsonify(error="Refresh Downloads and submit from the PAC website."), 403
 
 
-def change_acars_release(name, staging, upload=None):
+def change_acars_release(name, staging, upload=None, manifest=None):
     """Serialize publication with authority changes and keep the old build until the audit commits."""
     import staff_roles
 
     target = ACARS_BUILD_DIR / name
     previous = staging / "previous"
+    metadata = acars_artifacts.sidecar(target)
+    previous_metadata = staging / "previous.json"
     with ACARS_RELEASE_LOCK, closing(db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
         actor = acars_release_actor(con)
@@ -5931,13 +5958,19 @@ def change_acars_release(name, staging, upload=None):
                 os.link(target, previous)
             except OSError:
                 shutil.copy2(target, previous)
-        if upload:
-            upload.replace(target)
-            action = "replace_acars_build" if existed else "publish_acars_build"
-        else:
-            target.replace(previous)
-            action = "remove_acars_build"
+        if metadata.is_file():
+            shutil.copy2(metadata, previous_metadata)
         try:
+            if upload:
+                upload.replace(target)
+                action = "replace_acars_build" if existed else "publish_acars_build"
+            else:
+                target.replace(previous)
+                action = "remove_acars_build"
+            if manifest:
+                manifest.replace(metadata)
+            else:
+                metadata.unlink(missing_ok=True)
             acars = acars_downloads()
             after = {"file": name, "bytes": target.stat().st_size if upload else None, "active": acars}
             staff_roles.audit(con, actor, action, ACARS_RELEASE_AUDIT, before, after)
@@ -5946,31 +5979,61 @@ def change_acars_release(name, staging, upload=None):
             if existed:
                 previous.replace(target)
             else:
-                target.unlink()
+                target.unlink(missing_ok=True)
+            if previous_metadata.is_file():
+                previous_metadata.replace(metadata)
+            else:
+                metadata.unlink(missing_ok=True)
             raise
     return jsonify(ok=True, file=name, acars=acars)
 
 
 @app.post("/api/staff/acars/build")
 def acars_build_upload():
-    """Publish a PAC ACARS installer or portable release."""
+    """Publish a Windows build or a verified Linux ACARS release."""
     import tempfile
 
     if denied := check_acars_release_request():
         return denied
     f = request.files.get("file")
     if not f or not f.filename:
-        return jsonify({"error": "Choose the PAC ACARS installer or portable zip."}), 400
+        return jsonify({"error": "Choose a PAC ACARS package."}), 400
     head = f.stream.read(4)
     f.stream.seek(0)
     name, why = acars_build_name(f.filename, head)
     if not name:
         return jsonify({"error": why}), 400
+    version, platform, _ = acars_artifacts.identity(name)
+    proof = request.files.get("proof")
+    if platform == "linux" and not proof:
+        return jsonify(error="Choose the SHA-256 file produced with the Linux package."), 400
     with tempfile.TemporaryDirectory(prefix=".release-", dir=DATA) as folder:
         staging = Path(folder)
         upload = staging / "upload"
         f.save(upload)
-        return change_acars_release(name, staging, upload)
+        manifest = None
+        if proof:
+            manifest = staging / "upload.json"
+            try:
+                if platform == "linux":
+                    if upload.stat().st_size > acars_artifacts.LINUX_LIMIT:
+                        raise ValueError("The Linux release is too large.")
+                    checksum, filename = proof.read(512).decode("ascii").strip().split(maxsplit=1)
+                    if filename != name:
+                        raise ValueError("The checksum file must name the selected Linux archive.")
+                    build = acars_artifacts.linux_manifest(upload, name, verify=True)
+                else:
+                    build = acars_artifacts.read_manifest(proof)
+                    if not isinstance(build, dict):
+                        raise ValueError("Choose the Windows build's JSON manifest.")
+                    acars_artifacts.checked_manifest(build, version, platform, "x86_64")
+                    checksum = build.get("sha256")
+                if not isinstance(checksum, str) or not acars_artifacts.SHA256.fullmatch(checksum) or checksum != acars_artifacts.digest(upload):
+                    raise ValueError("The SHA-256 checksum does not match the package.")
+                manifest.write_text(json.dumps({**build, "sha256": checksum}), encoding="utf-8")
+            except (OSError, ValueError, EOFError, tarfile.TarError, zlib.error) as exc:
+                return jsonify(error=f"Invalid ACARS release evidence. {exc}"), 400
+        return change_acars_release(name, staging, upload, manifest)
 
 
 @app.delete("/api/staff/acars/build/<path:name>")
@@ -5979,7 +6042,7 @@ def acars_build_delete(name):
 
     if denied := check_acars_release_request():
         return denied
-    if not re.fullmatch(r"PAC-ACARS-(?:Setup-)?\d+\.\d+\.\d+(?:\.\d+)?(-portable)?\.(exe|zip)", name):
+    if not acars_artifacts.identity(name):
         return jsonify({"error": "No such build."}), 404
     with tempfile.TemporaryDirectory(prefix=".release-", dir=DATA) as folder:
         return change_acars_release(name, Path(folder))
@@ -6003,6 +6066,9 @@ def acars_app_hello():
         with closing(db()) as con:
             departure_window = booked_departure_window(con, va.current_pilot_id(), booking, time.time())
     ac = FLEET.get((booking or {}).get("aircraft"), {})
+    downloads = acars_downloads() or {}
+    linux = request.args.get("platform") == "linux-x86_64"
+    installer = None if linux else acars_installer_info(downloads)
     return jsonify({"airline": "Pagani Air Cargo", "pilot": dispatch_pilot(), "booking": booking,
                     "departure_window": departure_window,
                     "aircraft": {"name": ac.get("name"), "sim": ac.get("sim"), "icao": ac.get("icao"),
@@ -6013,7 +6079,8 @@ def acars_app_hello():
                                  "engines": int(m.group(1)) if (m := re.match(r"\s*(\d)\s*[×x]", str(ac.get("engines") or ""))) else None} if booking else None,
                     "settings": {k: s.get(k) for k in ACARS_APP_SETTINGS}, "notams": [n["title"] for n in va.active_notams()[:3]],
                     "remote": state.get("remote"),
-                    "latest_app": (acars_downloads() or {}).get("version"), "latest_installer": acars_installer_info(),
+                    "latest_app": None if linux else downloads.get("version"),
+                    "latest_installer": installer, "latest_linux": (downloads.get("linux") or {}).get("version") if linux else None,
                     "discord_app_id": str(va.site().get("discord_app_id") or "").strip() or None,
                     "checkpoint": checkpoint_meta(booking), "communications_sync": True,
                     "conflict": flight_zone(booking["mission"], booking.get("ofp")) if booking and booking.get("mission") else None,
