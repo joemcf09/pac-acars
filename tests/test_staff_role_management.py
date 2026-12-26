@@ -234,13 +234,14 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert mode_routes <= staff_routes
     demand_routes = {(method, "/api/staff/cargo-demand" + suffix) for method, suffix in (
         ("GET", ""), ("POST", ""), ("GET", "/management"), ("POST", "/management"),
-        ("GET", "/airport/<code>"), ("GET", "/preview"), ("POST", "/preview"), ("GET", "/performance"))}
+        ("GET", "/airport/<code>"), ("GET", "/preview"), ("POST", "/preview"), ("GET", "/performance"),
+        ("GET", "/recommendations"), ("GET", "/recommendations/forecast"))}
     assert demand_routes <= staff_routes
-    assert observer_access.observer_read_allowed("/api/staff/cargo-demand", "GET")
+    assert all(observer_access.observer_read_allowed(rule, method) == (method == "GET") for method, rule in demand_routes)
     assert not observer_access.observer_read_allowed("/api/staff/cargo-demand", "POST")
     assert all(company.capability_for(rule, method) == "cargo.demand.manage" for method, rule in demand_routes)
     staff_routes -= demand_routes
-    otto_reads = {("GET", "/api/staff/otto"), ("GET", "/api/staff/otto/<flight_id>")}
+    otto_reads = {("GET", "/api/staff/otto"), ("GET", "/api/staff/otto/<flight_id>"), ("GET", "/api/staff/otto/priorities")}
     otto_dispatch = {("GET", "/api/staff/otto/options"), ("GET", "/api/staff/otto/schedules"),
                      ("POST", "/api/staff/otto/dispatch"), ("POST", "/api/staff/otto/plan"), ("POST", "/api/staff/otto/<flight_id>/recovery")}
     otto_config = {(method, "/api/staff/otto-policy") for method in ("GET", "POST")}
