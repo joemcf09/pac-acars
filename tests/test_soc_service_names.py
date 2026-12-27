@@ -92,6 +92,7 @@ def exercise(app):
     custom = post("/edits", dict(selection=[changed], terms=dict(base, name="Local network", name_mode="custom")))["schedules"][0]
     edited = post("/edits", dict(selection=[custom], terms=dict(detail(custom)["draft"], notes="Review")))["schedules"][0]
     assert detail(edited)["draft"]["name"] == "Local network"
+    assert detail(edited)["draft"]["notes"] == "Review"
     ordinary_copy = post("/copy", dict(selection=[edited], mode="copy"), 201)
     assert detail(ordinary_copy)["draft"]["name"] == "Local network"
     reset = post("/edits", dict(selection=[edited], terms=dict(detail(edited)["draft"], name_mode="auto")))["schedules"][0]

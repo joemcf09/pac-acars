@@ -346,7 +346,7 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
         commercial["customer_ref"] = text(data["customer_ref"], 160, "Customer reference", True)
     if mode == "indefinite" or (mode == "seasonal" and start == end):
         commercial["validity"] = mode
-    for key, limit in (("group", 60), ("category", 48)):
+    for key, limit in (("group", 60), ("category", 48), ("notes", 500)):
         if label := text(data.get(key, ""), limit, key.title()):
             commercial[key] = label
     return dict(aircraft_assignment=editable_assignment(data),
