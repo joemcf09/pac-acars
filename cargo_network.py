@@ -157,6 +157,21 @@ def eligible_sector(routes, origin, destination, final, data):
         # changes, another eligible onward flight or the road feeder can take it.
         routes = [r for r in routes if not r.get("contract_id")
                   and r.get("customer_ref") in (None, data.get("customer_ref"))]
+        export_path = data.get("organic_export_path")
+        if isinstance(export_path, list) and export_path and export_path[-1] == final:
+            itinerary = [(data.get("origin") or {}).get("icao"), *export_path]
+            if origin in itinerary:
+                remaining = itinerary[itinerary.index(origin)+1:]
+
+                def connected(stops):
+                    return all(has_route(routes, a, b) for a, b in zip(stops, stops[1:]))
+
+                # A planned unloading gateway may be reached via technical stops
+                # on a verified Otto itinerary. The release still validates every leg.
+                if destination in remaining and connected(remaining[remaining.index(destination):]):
+                    return True, False
+                if connected([origin, *remaining]):
+                    return False, False
         if origin == (data.get("origin") or {}).get("icao") and destination != final:
             via = data.get("connection")
             if via and has_route(routes, origin, via) and has_route(routes, via, final):

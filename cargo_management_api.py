@@ -342,6 +342,12 @@ def register(app, context):
                 if request_data.get("revision") != revision:
                     return jsonify(error="Cargo demand changed. Reload the saved profile before applying changes."), 409
                 updated, reason = management.change(saved, request_data, context["AIRPORTS"])
+                if not auth.scheduling_administrator(con, pilot) and any(
+                    (target := management.organic_export_target(override))
+                    and target != management.organic_export_target(saved["overrides"].get(code, {}))
+                    for code, override in updated["overrides"].items()
+                ):
+                    return jsonify(error="A Site Administrator or CEO must approve enabling or changing an active export target."), 403
                 if request_data.get("confirm_capacity") is not True:
                     warnings = warehouses.capacity_reductions(con, saved, updated, unified=cargo_orders.enabled(st))
                     if warnings:

@@ -20,6 +20,8 @@ PROFILE_TENDER_SCALE = 2.60
 CONNECTION_FACTOR = .25
 RECURRING_CONNECTION_FACTOR = .60
 MAX_CONNECTING_MARKETS = 24
+MAX_EXPORT_MARKETS = 32
+EXPORT_GATEWAYS = {"PANC", "KLAX", "KCVG", "KMIA"}
 ROAD_FACTOR = .12
 MAX_DETOUR = 1.45
 SERVICE_DAYS = 14
@@ -37,9 +39,16 @@ class Market:
     truck: bool
     customer_ref: str | None
     profile: dict
+    distribution: dict | None = None
+
+    @property
+    def legs(self):
+        return tuple(route for route in (self.first, self.onward, self.distribution) if route is not None)
 
     @property
     def path(self):
+        if self.distribution:
+            return tuple(route["destination"]["icao"] for route in self.legs)
         via = self.first["destination"]["icao"]
         return (via, self.final) if via != self.final else (via,)
 
@@ -97,6 +106,7 @@ class Network:
                     self.road[a].append(b)
                     self.road[b].append(a)
         self._markets = {}
+        self._export_markets = {}
         self.gateways = shipments.PAC_HUBS | {
             code for code in self.airports if len(self.edges.get(code, ())) >= 12
         }
@@ -159,6 +169,36 @@ class Network:
         self._markets[origin] = result
         return result
 
+    def export_markets(self, origin):
+        """One public path per overseas destination, with up to two gateway stops."""
+        if origin in self._export_markets:
+            return self._export_markets[origin]
+        selected = {}
+        gateways = self.gateways | EXPORT_GATEWAYS
+        origin_region = self.regions.get(origin)
+
+        def follow(station, legs, visited, distance):
+            for (final, customer), route in self.edges.get(station, {}).items():
+                if customer or final in visited or any(route.get(key) for key in ("contract", "campaign_id", "fixed_consignment")):
+                    continue
+                path = (*legs, route)
+                cost = distance + route["distance_nm"]
+                region = self.regions.get(final)
+                if region and region != origin_region and (not legs or cost <= self.distance(origin, final)*MAX_DETOUR):
+                    rank = len(path), cost, tuple(leg["id"] for leg in path)
+                    if final not in selected or rank < selected[final][0]:
+                        first, onward, distribution = (*path, None, None)[:3]
+                        selected[final] = rank, Market(final, first, onward, False, None,
+                                                       self._profile(origin, final, first, None), distribution)
+                if len(path) < 3 and final in gateways:
+                    follow(final, path, visited | {final}, cost)
+
+        if origin_region:
+            follow(origin, (), {origin}, 0)
+        result = tuple(selected[final][1] for final in sorted(selected))
+        self._export_markets[origin] = result
+        return result
+
 
 @lru_cache(maxsize=6)
 def _network(fingerprint, reference_revision, recurring):
@@ -174,7 +214,8 @@ def network(routes, *, recurring=frozenset()):
 def score(model, market):
     """Only origin and final delivery point contribute to the commercial score."""
     origin = market.first["origin"]["icao"]
-    final = market.onward["destination"] if market.onward else {"icao": market.final}
+    last = market.distribution or market.onward
+    final = last["destination"] if last else {"icao": market.final}
     return model.lane(origin, market.final, None if market.customer_ref else dict(market.profile, destination=final))
 
 
@@ -239,6 +280,8 @@ def typical_weight(market, fleet):
     ceiling = capacity(market.first)
     if market.onward:
         ceiling = min(ceiling, capacity(market.onward))
+    if market.distribution:
+        ceiling = min(ceiling, capacity(market.distribution))
     nominal = market.profile.get("payload_lbs") or ceiling * .4
     return min(9_000, ceiling * .25, max(650, nominal * .085))
 
@@ -278,6 +321,13 @@ def queue_pressure(route, waiting, fleet, frequency, fields=None):
     return (reference / max(reference, waiting)) ** (fields["queue_power"] if fields else 2)
 
 
+def transfer_pressure(station, occupied, config):
+    original = pressure(station, occupied.get(station, (0, 0))[1], config)
+    influence = cargo_management.intermediate_influence(station, config)
+    adjusted = original if influence == 100 else 1 - influence / 100 * (1-original)
+    return original, influence, adjusted
+
+
 def tender_rate(model, market, reputations, occupied, now, scale, fleet, published, waiting=0, config=None, *, explain=False):
     """Expected local pounds/day. Optionally explain the exact inputs and factors."""
     demand = score(model, market)
@@ -304,11 +354,8 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
                                  reputation_factor=sector_quality))
         dep = destination
     intermediate = market.path[0] if market.onward else None
-    original_handling, pressure_pct = 1, 100
-    if intermediate:
-        original_handling = pressure(intermediate, occupied.get(intermediate, (0, 0))[1], config)
-        pressure_pct = cargo_management.intermediate_influence(intermediate, config)
-    handling = original_handling if pressure_pct == 100 else 1 - pressure_pct / 100 * (1-original_handling)
+    original_handling, pressure_pct, handling = (
+        transfer_pressure(intermediate, occupied, config) if intermediate else (1, 100, 1))
     significance = math.sqrt(demand.origin.weight * demand.destination.weight / .45)
     commercial = significance * demand.trade_factor * demand.participation * demand.seasonal_factor
     baseline_rate = fields["baseline"] if fields else LB_PER_SCORE_DAY
@@ -348,6 +395,49 @@ def tender_choices(graph, model, origin, reputations, occupied, now, fleet, publ
             (connecting if market.onward else direct).append((market, demand, target, rate))
     connecting.sort(key=lambda item: (-item[3], item[0].final))
     return direct + connecting[:MAX_CONNECTING_MARKETS]
+
+
+def export_target(config, origin, hubs):
+    row = config["overrides"].get(origin, {})
+    fields = config["fields"]
+    group = fields["hub_pct"] if origin in hubs else fields["station_pct"]
+    # Pounds entered in Staff already represent the airport-wide target.
+    return cargo_management.organic_export_target(row) * min(100, fields["global_pct"], group, row.get("origin_pct", 100)) / 100
+
+
+def export_choices(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, feasible):
+    """Allocate a single origin target and offer only the shortfall on each final market."""
+    if not target or model.excluded:
+        return []
+    normal = defaultdict(float)
+    for market, _, _, rate in ordinary:
+        normal[market.final] = max(normal[market.final], rate)
+    markets = []
+    for market in graph.export_markets(origin):
+        demand = score(model, market)
+        routing = 1.4 if market.onward and not market.distribution else .8 if market.distribution else 1
+        weight = demand.destination.weight * demand.trade_factor * demand.seasonal_factor * routing
+        final_pct = config["overrides"].get(market.final, {}).get("dest_pct", 100)
+        markets.append((market, demand, weight, final_pct / 100))
+    portfolio = sorted(markets, key=lambda row: (-row[2], row[0].final))[:MAX_EXPORT_MARKETS]
+    denominator = max(math.fsum(weight for _, _, weight, _ in portfolio),
+                      math.fsum(weight * dst for _, _, weight, dst in portfolio))
+    if not denominator:
+        return []
+    fields = config["fields"]
+    choices = []
+    for market, demand, weight, destination_scale in portfolio:
+        if not demand.participation or not destination_scale:
+            continue
+        handling = math.prod(transfer_pressure(stop, occupied, config)[2] for stop in market.path[:-1])
+        queued = waiting.get((origin, market.path[0]), 0)
+        queue = queue_pressure(market.first, queued, fleet, 0, fields)
+        local = local_factor(origin, market.final, fields["anchorage_pct"] / 100)
+        offered = target * weight / denominator * destination_scale * demand.participation * handling * queue * local
+        residual = offered - normal[market.final]
+        if residual > 0 and all(feasible(leg) for leg in market.legs):
+            choices.append((market, demand, typical_weight(market, fleet), residual))
+    return choices
 
 
 def shared_frequencies(choices):

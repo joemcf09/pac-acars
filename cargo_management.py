@@ -14,6 +14,7 @@ VERSION = 1
 MAX_OVERRIDES = 250
 AIRPORT_MAX = 300
 HARD_ADMISSION = 85
+MAX_ORGANIC_EXPORT_LBS_DAY = 100_000
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,8 @@ def metadata():
             "presets": {name: dict(info, fields=preset_fields(name), version=VERSION)
                         for name, info in PRESETS.items()},
             "regions": cargo_markets.REGION_NAMES, "airport_max": AIRPORT_MAX, "airport_limit": MAX_OVERRIDES,
-            "capacity_min_lbs": CAPACITY_MIN_LBS, "capacity_max_lbs": CAPACITY_MAX_LBS}
+            "capacity_min_lbs": CAPACITY_MIN_LBS, "capacity_max_lbs": CAPACITY_MAX_LBS,
+            "organic_export_max_lbs_day": MAX_ORGANIC_EXPORT_LBS_DAY}
 
 
 def number(value, low, high, label, *, whole=False):
@@ -111,11 +113,20 @@ def overrides(raw, airports):
         raise ValueError(f"Enter up to {MAX_OVERRIDES} explicit ICAO overrides.")
     result = {}
     for code, row in raw.items():
-        if code not in airports or not isinstance(row, dict) or set(row) - {"origin_pct", "dest_pct", "reason", "admission_pct", "capacity_lbs", "intermediate_pressure_pct"}:
+        if code not in airports or not isinstance(row, dict) or set(row) - {
+                "origin_pct", "dest_pct", "reason", "admission_pct", "capacity_lbs", "intermediate_pressure_pct",
+                "organic_export_enabled", "organic_export_lbs_day"}:
             raise ValueError("Use an airport's canonical ICAO code and supported override fields.")
         origin = number(row.get("origin_pct", 100), 0, AIRPORT_MAX, "airport origin demand")
         dest = number(row.get("dest_pct", 100), 0, AIRPORT_MAX, "airport destination demand")
         reason = staff_roles.text(row.get("reason", ""), 240, "Override reason")
+        export_enabled = row.get("organic_export_enabled", False)
+        if type(export_enabled) is not bool:
+            raise ValueError("Choose whether independent export demand is enabled.")
+        export_target = number(row.get("organic_export_lbs_day", 0), 0, MAX_ORGANIC_EXPORT_LBS_DAY,
+                               "organic outbound demand (lb/day)", whole=True)
+        if export_enabled and (not export_target or not reason.strip()):
+            raise ValueError("Enter a positive organic outbound demand target and a commercial reason to enable exports.")
         cap = row.get("admission_pct")
         if cap is not None:
             cap = number(cap, 30, HARD_ADMISSION, "airport native admission ceiling")
@@ -125,12 +136,14 @@ def overrides(raw, airports):
             capacity = number(capacity, CAPACITY_MIN_LBS, CAPACITY_MAX_LBS, "physical warehouse capacity (lb)", whole=True)
         if influence is not None:
             influence = number(influence, 0, 100, "intermediate warehouse pressure influence")
-        if origin != 100 or dest != 100 or any(value is not None for value in (cap, capacity, influence)):
+        if origin != 100 or dest != 100 or export_target or any(value is not None for value in (cap, capacity, influence)):
             result[code] = {"origin_pct": origin, "dest_pct": dest, "reason": reason, "admission_pct": cap}
             if capacity is not None:
                 result[code]["capacity_lbs"] = capacity
             if influence is not None:
                 result[code]["intermediate_pressure_pct"] = influence
+            if export_target:
+                result[code].update(organic_export_enabled=export_enabled, organic_export_lbs_day=export_target)
     return result
 
 
@@ -198,6 +211,10 @@ def admission(station, config):
 
 def intermediate_influence(station, config):
     return config["overrides"].get(station, {}).get("intermediate_pressure_pct", 100) if config else 100
+
+
+def organic_export_target(override):
+    return override.get("organic_export_lbs_day", 0) if override.get("organic_export_enabled") is True else 0
 
 
 def market_adjustments(config, origin, destination, hubs):

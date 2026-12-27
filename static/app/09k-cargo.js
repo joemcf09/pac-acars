@@ -289,7 +289,7 @@ async function staffCargoStock() {
           const cap = override.capacity_lbs ?? a.inherited_capacity_lbs;
           const admission = Math.min(draft.fields.admission_pct, override.admission_pct ?? 85);
           return [`<strong>${esc(code + " " + (a.name || ""))}</strong><br><small>${esc(snapshot.regions[a.region] || "—")} · ${a.hub ? "Hub" : "Other"}</small>`,
-            `Local ${cargoPct(override.origin_pct)} · Effective ${cargoNumber(effective)}%<br>Final destination ${cargoPct(override.dest_pct)}`,
+            `Local ${cargoPct(override.origin_pct)} · Effective ${cargoNumber(effective)}%<br>Final destination ${cargoPct(override.dest_pct)}${override.organic_export_lbs_day ? `<br>Independent export ${override.organic_export_enabled ? `${cargoLb(override.organic_export_lbs_day)}/day` : "disabled"}` : ""}`,
             `${cargoLb(cap)}${override.capacity_lbs == null ? " inherited" : ""}<br>Native ceiling ${cargoPct(admission)} · Intermediate influence ${cargoPct(override.intermediate_pressure_pct ?? 100)}`,
             esc(override.reason || "—"), snapshot.can_edit ? `<button type="button" class="btn ghost small" data-override-edit="${esc(code)}">Edit</button>
             <button type="button" class="btn ghost small" data-override-remove="${esc(code)}">Remove</button>` : "—"];
@@ -318,8 +318,11 @@ async function staffCargoStock() {
           <label>Physical warehouse capacity override (lb) <input type="number" min="${snapshot.capacity_min_lbs}" max="${snapshot.capacity_max_lbs}" step="1" name="capacity_lbs" placeholder="Inherit" value="${override.capacity_lbs ?? ""}"></label>
           <label>Local admission cap % <input type="number" min="30" max="85" step="any" name="admission_pct" placeholder="Inherit" value="${override.admission_pct ?? ""}"></label>
           <label>Intermediate warehouse pressure influence (%) <input type="number" min="0" max="100" step="any" name="intermediate_pressure_pct" placeholder="Inherit (100%)" value="${override.intermediate_pressure_pct ?? ""}"></label>
-          <label>Reason <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
+          <label><input type="checkbox" name="organic_export_enabled" ${override.organic_export_enabled ? "checked" : ""} ${snapshot.can_manage_features ? "" : "disabled"}> Independent export demand</label>
+          <label>Organic outbound demand target (lb/day) <input type="number" min="0" max="${snapshot.organic_export_max_lbs_day}" step="1" name="organic_export_lbs_day" value="${override.organic_export_lbs_day ?? ""}" ${snapshot.can_manage_features ? "" : "disabled"}></label>
+          <label>Reason or commercial justification <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
         </div>
+        <p class="muted">The airport shares one daily export target. Lower demand percentages can reduce it. Higher percentages leave the target at the entered weight. Independent exports use Unified stock mode.</p>
         <p data-override-summary class="muted" aria-live="polite"></p>
         <div class="row cargo-inline"><button class="btn small">${draft.overrides[code] ? "Update override draft" : "Add override draft"}</button>
           <button type="button" class="btn ghost small" data-inherit="capacity_lbs">Inherit capacity</button>
@@ -330,6 +333,9 @@ async function staffCargoStock() {
       const nullable = field => field.value === "" ? null : field.valueAsNumber;
       const summary = form.querySelector("[data-override-summary]");
       const project = () => {
+        f.reason.required = f.organic_export_enabled.checked;
+        f.organic_export_lbs_day.required = f.organic_export_enabled.checked;
+        f.organic_export_lbs_day.min = f.organic_export_enabled.checked ? 1 : 0;
         const capacity = nullable(f.capacity_lbs) ?? airport.inherited_capacity_lbs;
         const limit = snapshot.modes.unified ? Math.min(draft.fields.admission_pct, nullable(f.admission_pct) ?? 85) : 85;
         const occupancy = capacity > 0 && airport.physical_lbs != null ? 100*airport.physical_lbs/capacity : null;
@@ -356,8 +362,13 @@ async function staffCargoStock() {
         for (const key of ["capacity_lbs","intermediate_pressure_pct"]) {
           if (nullable(f[key]) != null) next[key] = nullable(f[key]);
         }
+        if (f.organic_export_enabled.checked || nullable(f.organic_export_lbs_day) > 0) {
+          next.organic_export_enabled = f.organic_export_enabled.checked;
+          next.organic_export_lbs_day = nullable(f.organic_export_lbs_day) ?? 0;
+        }
         if (next.origin_pct === 100 && next.dest_pct === 100 && next.admission_pct === null
-            && next.capacity_lbs == null && next.intermediate_pressure_pct == null) delete draft.overrides[code];
+            && next.capacity_lbs == null && next.intermediate_pressure_pct == null
+            && next.organic_export_lbs_day == null) delete draft.overrides[code];
         else draft.overrides[code] = next;
         editor.replaceChildren();
         redraw();
