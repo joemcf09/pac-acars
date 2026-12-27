@@ -8,6 +8,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 import acmi_fleet
 import conflict_zones
+import economics
 import ferry_routes
 import fuel_pricing
 import heavy_check
@@ -230,7 +231,15 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
                  stop_policy=technical_stops.snapshot(stop_policy, stops, context["AIRPORTS"]))
     if ferry_offer:
         route["ferry_offer"] = ferry_offer
-    return dict(route=route, token=serializer().dumps(route))
+    token = serializer().dumps(route)
+    for sector, leg in zip(sectors, legs):
+        estimate = leg["estimate"]
+        sector["finance"] = economics.expense_view(
+            {**estimate, "total_cost": estimate["cost"], "revenue": 0 if loading_mode == "positioning" else None},
+            sector["block_min"], incomplete=sector["requires_ofp"])
+    route["block_min"] = sum(sector["block_min"] for sector in sectors)
+    route["finance"] = economics.combined_expense_view([sector["finance"] for sector in sectors], route["block_min"])
+    return dict(route=route, token=token)
 
 
 def route_for(con, token, actor, context, now):

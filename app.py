@@ -1973,6 +1973,7 @@ def staff_fleet_economics():
         revision, state = fleet_economics.current(con)
         return jsonify(revision=revision, edition=state["edition"], reference=fleet_economics.REFERENCE["edition"],
                        fields=fleet_economics.FIELDS, history=fleet_economics.history(con),
+                       coverage=fleet_economics.coverage(con, state, fleet, custom),
                        owner=auth.current_id() == company.OWNER,
                        types={code: fleet_economics.profile(state, code, aircraft, custom.get(code, {}))
                               for code, aircraft in fleet.items()})
@@ -2027,18 +2028,26 @@ def staff_fleet_economics_change():
                     new = fleet_economics.profile(proposed, item, aircraft, custom.get(item, {}))
                     if old["rates"] != new["rates"] or old["active"] != new["active"] or old["sources"] != new["sources"]:
                         changes[item] = {key: [old["rates"][key], new["rates"][key]] for key in fleet_economics.FIELDS}
-            fingerprint = hashlib.sha256(json.dumps([revision, actor, action, reason, proposed, before, after, changes, revenue],
+            coverage = fleet_economics.coverage(con, proposed, fleet, custom) if action in ("reference", "restore") else None
+            activating = bool(coverage and proposed["edition"])
+            fingerprint = hashlib.sha256(json.dumps([revision, actor, action, reason, proposed, before, after, changes, revenue, coverage],
                                                     sort_keys=True, allow_nan=False).encode()).hexdigest()
             if body.get("apply") is True:
                 if action == "flight" or state == proposed or not reason.strip():
                     raise ValueError("Preview a configuration change and enter a reason before applying.")
                 if body.get("preview") != fingerprint:
                     return jsonify(error="The preview is stale. Review the current estimates before applying."), 409
+                if activating and not coverage["eligible"]:
+                    raise ValueError("Classify at least one eligible aircraft before activating fleet economics.")
+                if activating and (coverage["legacy"] or coverage["unresolved"]) and body.get("accept_coverage") is not True:
+                    raise ValueError("Explicitly accept the reviewed legacy fallback and unresolved fleet coverage before activating.")
                 staff_roles.audit(con, actor, fleet_economics.ACTION, fleet_economics.ROLE,
-                                  {"configuration": state}, {"configuration": proposed, "reason": reason.strip()})
+                                  {"configuration": state}, {"configuration": proposed, "reason": reason.strip(),
+                                  "coverage": coverage, "accepted_coverage": activating and body.get("accept_coverage") is True})
                 revision, _ = fleet_economics.current(con)
             return jsonify(revision=revision, edition=proposed["edition"], before=before, after=after,
-                           changed=state != proposed, preview=fingerprint, changes=changes, revenue=revenue)
+                           changed=state != proposed, preview=fingerprint, changes=changes, revenue=revenue,
+                           coverage=coverage, activating=activating)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
 
@@ -7329,12 +7338,15 @@ def finance():
         mine = con.execute("SELECT COALESCE(SUM(amount),0) FROM wallet WHERE kind='profit_share' AND pilot_id=?", (pid,)).fetchone()[0]
         my_flights = con.execute("SELECT COUNT(*) FROM pireps WHERE pilot_id=? AND demo=0 AND review_status='Accepted'", (pid,)).fetchone()[0]
     cash, timeline, by_type, by_route, by_cat, cost_split, months = start, [], {}, {}, {}, {}, {}
+    covered = 0
     for r in rows:
         if staff:
             for k, v in company.operating_cost_lines(r).items():
                 cost_split[k] = cost_split.get(k, 0) + v
             r.pop("cost_json")
         profit = r["profit"] or 0
+        fin03 = r["aircraft_allocation"] is not None
+        covered += fin03
         cash += profit
         history.flight(r["filed_at"], profit)
         timeline.append([r["filed_at"], round(cash)])
@@ -7346,8 +7358,10 @@ def finance():
             mo = _dt.datetime.fromtimestamp(r["filed_at"], _dt.timezone.utc).strftime("%Y-%m")
         except (TypeError, ValueError, OSError, OverflowError):
             continue  # Keep the result in the legacy all-time totals. Its month is unknown.
-        mb = months.setdefault(mo, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0})
+        mb = months.setdefault(mo, {"revenue": 0, "cost": 0, "profit": 0, "flights": 0, "ferries": 0, "ferry_cost": 0,
+                                    "fin03_flights": 0, "legacy_flights": 0})
         mb["revenue"] += r["revenue"]; mb["cost"] += r["cost"]; mb["profit"] += r["profit"]; mb["flights"] += 1
+        mb["fin03_flights" if fin03 else "legacy_flights"] += 1
         if r["source"] == "system":
             mb["ferries"] += 1
             mb["ferry_cost"] += r["cost"]
@@ -7358,6 +7372,7 @@ def finance():
     tot = {"revenue": sum(r["revenue"] for r in rows), "cost": sum(r["cost"] for r in rows), "profit": sum(r["profit"] for r in rows)}
     routes = sorted(({"route": k, **v} for k, v in by_route.items()), key=lambda x: -x["profit"])
     additional = {"treasury_history": history.report(cash), "profit_share_pct": va.PROFIT_SHARE * 100,
+                  "economics_coverage": {"fin03_flights": covered, "legacy_flights": len(rows) - covered},
                   "cash_exact": round(cash, 2), "profit_share_paid_exact": round(shares, 2),
                   "my_share_exact": round(mine, 2)}
     if not staff:

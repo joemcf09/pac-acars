@@ -290,6 +290,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
         ("GET", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "privileged_read"),
         ("POST", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "mutation"),
         ("POST", "/api/staff/airframes/economics"): ("fleet.airframes.manage", "mutation"),
+        ("POST", "/api/staff/airframes/ownership"): ("fleet.airframes.manage", "mutation"),
     }
     assert fleet_economics_routes.keys() <= staff_routes
     for (method, rule), (capability, classification) in fleet_economics_routes.items():

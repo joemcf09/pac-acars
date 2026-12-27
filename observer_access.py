@@ -233,6 +233,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/acars/build'),
     ('POST', '/api/staff/airframes'),
     ('POST', '/api/staff/airframes/economics'),
+    ('POST', '/api/staff/airframes/ownership'),
     ('POST', '/api/staff/airframes/<reg>/rename'),
     ('POST', '/api/staff/applications/<int:aid>'),
     ('POST', '/api/staff/applications/clear-old'),

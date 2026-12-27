@@ -28,6 +28,8 @@ with closing(app.db()) as con, con:
                 "('FIN-03', 'B763F','KCVG','Available','leased',350000)")
     con.execute("INSERT INTO airframes(reg,type,location,status,ownership) VALUES "
                 "('FIN-04', 'B738F','KCVG','Available','owned')")
+    con.execute("INSERT INTO airframes(reg,type,location,status) VALUES "
+                "('FIN-05', 'B738F','KCVG','Available')")
 
 server = make_server("127.0.0.1", 0, app.app, threaded=True)
 Thread(target=server.serve_forever, daemon=True).start()
@@ -75,6 +77,7 @@ try:
             expect(panel.get_by_text("Changed profiles (13)")).to_be_visible()
             page.locator("[data-econ-preview]").evaluate("(node) => node.scrollIntoView({block:'center'})")
             capture(page, "fleet-reference-preview")
+            panel.get_by_text("I accept the reviewed fallback and unresolved fleet coverage.").click()
             panel.get_by_role("button", name="Apply to future releases").click()
             expect(panel.get_by_text("Active profile 2025-usd-r1", exact=False)).to_be_visible()
             page.evaluate("window.scrollTo(0, 0)")
@@ -91,6 +94,17 @@ try:
             expect(row).to_contain_text("Airframe override")
             expect(row).to_contain_text("$350,000/month contracted")
             capture(page, "airframes-after")
+            page.get_by_label("Ownership status").select_option("unclassified")
+            page.get_by_role("checkbox", name="Select FIN-05").check()
+            page.get_by_role("button", name="Classify selected").click()
+            form = page.locator("[data-airframe-economics]")
+            form.get_by_label("Ownership", exact=True).select_option("owned")
+            form.get_by_label("Reason and source").fill("Synthetic register")
+            form.get_by_role("button", name="Preview ownership changes").click()
+            expect(form.get_by_text("FIN-05 · Unclassified → Owned")).to_be_visible()
+            capture(page, "airframe-ownership-review")
+            form.get_by_role("button", name="Confirm ownership changes").click()
+            expect(page.locator("[data-reg='FIN-05']")).to_contain_text("Owned")
         assert not page_errors, page_errors
         browser.close()
 finally:

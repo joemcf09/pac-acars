@@ -296,7 +296,7 @@ def simulate(app, edits, preset, seed, start, source, *, experiment=None):
         with con:
             departures = stage_timetable(con, app, datetime.fromtimestamp(begin, timezone.utc),
                                          datetime.fromtimestamp(end + 14*DAY, timezone.utc), rng,
-                                         experiment.rotations if experiment else ROTATIONS)
+                                         rotations=experiment.rotations if experiment else ROTATIONS)
         routes = app.commercial_connectivity(con, begin)
         by_id = {(r["id"], r.get("customer_ref")): r for r in routes}
         if experiment:

@@ -272,6 +272,7 @@ DELETE fleet-types/<code>
 GET airframes
 POST airframes
 POST airframes/economics
+POST airframes/ownership
 POST airframes/<reg>/rename
 DELETE airframes/<reg>
 """),

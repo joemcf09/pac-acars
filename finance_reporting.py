@@ -172,23 +172,46 @@ def ops_cte(detail=False):
                                   "'expedited_at',expedited_at)" if detail else "")
 
 
-def flight_summary(con, period):
+EXPENSE_DETAIL = """CASE WHEN json_valid(detail) THEN
+        CASE WHEN source='system' THEN json_extract(detail,'$.aircraft_allocation')
+             ELSE json_extract(detail,'$.economics.aircraft_allocation') END END aircraft_allocation,
+    CASE WHEN json_valid(detail) AND source!='system' THEN
+        COALESCE(json_extract(detail,'$.economics.cargo_revenue.unresolved_awbs'),0)>0
+        OR COALESCE(json_extract(detail,'$.economics.cargo_revenue.exceptions.external_unresolved'),0)>0
+        OR COALESCE(json_extract(detail,'$.economics.cargo_revenue.exceptions.unresolved'),0)>0
+    ELSE 0 END unresolved_commercial"""
+
+ALLOCATED_COMPLETE = f"({PRICED}) AND cost IS NOT NULL AND aircraft_allocation IS NOT NULL AND NOT unresolved_commercial"
+EXPENSE_TOTALS = f"""COUNT(aircraft_allocation) fin03_flights,
+    COUNT(*)-COUNT(aircraft_allocation) legacy_flights,
+    COUNT(CASE WHEN unresolved_commercial THEN 1 END) unresolved_commercial_flights,
+    COUNT(CASE WHEN {ALLOCATED_COMPLETE} THEN 1 END) allocation_covered,
+    SUM(CASE WHEN {ALLOCATED_COMPLETE} THEN aircraft_allocation END) aircraft_allocation,
+    SUM(CASE WHEN {ALLOCATED_COMPLETE} THEN cost END) direct_expenses,
+    SUM(CASE WHEN {ALLOCATED_COMPLETE} THEN {CONTRIBUTION} END) direct_contribution"""
+
+
+def expense_summary(con, args, *, scheduled=False):
+    where = "WHERE category='Scheduled'" if scheduled else ""
     return con.execute(f"""WITH ops AS ({ops_cte(True)}), amounts AS (
-        SELECT *, CASE WHEN json_valid(detail) THEN
-            CASE WHEN source='system' THEN json_extract(detail,'$.aircraft_allocation')
-                 ELSE json_extract(detail,'$.economics.aircraft_allocation') END
-        END aircraft_allocation FROM ops)
-        SELECT source,{SCALARS}, COUNT(CASE WHEN {PRICED} THEN aircraft_allocation END) allocation_covered,
-            SUM(CASE WHEN {PRICED} THEN aircraft_allocation END) aircraft_allocation,
-            SUM(CASE WHEN {PRICED} AND aircraft_allocation IS NOT NULL THEN {CONTRIBUTION} END) direct_contribution
-        FROM amounts GROUP BY source""",
-                       parameters(period)).fetchall()
+        SELECT *,{EXPENSE_DETAIL} FROM ops {where})
+        SELECT source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
+        FROM amounts GROUP BY source""", args).fetchall()
+
+
+def flight_summary(con, period):
+    return expense_summary(con, parameters(period))
 
 
 def allocation_metrics(ops):
     total = aggregate(ops, "aircraft_allocation")
     direct = aggregate(ops, "direct_contribution")
-    return {"allocation_covered": aggregate(ops, "allocation_covered") or 0,
+    fin03, legacy = (aggregate(ops, key) or 0 for key in ("fin03_flights", "legacy_flights"))
+    return {"expense_basis": "mixed" if fin03 and legacy else "fin03" if fin03 else "legacy" if legacy else "unavailable",
+            "fin03_flights": fin03, "legacy_flights": legacy,
+            "unresolved_commercial_flights": aggregate(ops, "unresolved_commercial_flights") or 0,
+            "allocation_covered": aggregate(ops, "allocation_covered") or 0,
+            "direct_expenses": money(aggregate(ops, "direct_expenses")),
             "aircraft_allocation": money(total), "direct_contribution": money(direct),
             "fully_allocated_profit": money(direct - total) if direct is not None and total is not None else None}
 
@@ -272,8 +295,11 @@ def treasury(con, period, capital, as_of, metrics):
 
 def changes(current, previous):
     values = {}
+    same_basis = current["expense_basis"] == previous["expense_basis"] and current["expense_basis"] != "mixed"
     for key in ("revenue", "operating_expense", "operating_result", "operating_margin", "treasury_movement",
                 "block_hours", "flights", "cost_per_bh", "profit_per_bh"):
+        if not same_basis and key in ("operating_expense", "operating_result", "operating_margin", "cost_per_bh", "profit_per_bh"):
+            continue
         a, b = current[key], previous[key]
         if a is not None and b is not None:
             delta = money(a - b)
@@ -303,7 +329,7 @@ def detail_cte():
     # track and is never fetched by Python or written to a report.
     return f"""ops AS ({ops_cte(True)}), details AS MATERIALIZED (
         SELECT source,id,ts,asset_id,registration,aircraft,dep,arr,category,mission_id,block_min,distance_nm,
-            fuel_used_lbs,payload_lbs,revenue,cost,profit,status,operation_id,
+            fuel_used_lbs,payload_lbs,revenue,cost,profit,status,operation_id,{EXPENSE_DETAIL},
             CASE WHEN json_valid(detail) THEN
                 CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
                 ELSE json_extract(detail,'$.economics.costs') END END costs_blob,
@@ -403,16 +429,16 @@ def grouped(con, period, filters, *, group, sort="contribution", direction="desc
     projected = [f"{conditions[name]}=:{name}" for name in ("service", "ownership", "activity") if name in filters]
     detailed = cargo or group in ("activity", "service", "ownership") or bool(projected)
     cte = detail_cte().format(filter=where) if detailed else (
-        f"ops AS ({ops_cte()}), classified AS (SELECT * FROM ops {where})")
+        f"ops AS ({ops_cte(True)}), classified AS (SELECT *,{EXPENSE_DETAIL} FROM ops {where})")
     query = f"""WITH {cte}
-        SELECT {key}, {labels},{SCALARS}{',' + CARGO if cargo else ''}
+        SELECT {key}, {labels},{SCALARS},{EXPENSE_TOTALS}{',' + CARGO if cargo else ''}
         FROM classified {'WHERE ' + ' AND '.join(projected) if projected else ''} GROUP BY {fields}
         ORDER BY {GROUP_SORTS[sort]} {direction}, key LIMIT :limit"""
     rows = con.execute(query, parameters(period, **filters, limit=limit + 1)).fetchall()
     data = []
     for row in rows[:limit]:
         item = {"key": row["key"], **{k: row[k] for k in ("registration", "aircraft", "dep", "arr") if k in row.keys()},
-                **report_metrics([row])}
+                **report_metrics([row]), **allocation_metrics([row])}
         if cargo:
             item.update(cargo_metrics(row))
         data.append(item)

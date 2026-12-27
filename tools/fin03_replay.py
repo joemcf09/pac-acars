@@ -2,6 +2,7 @@
 """Isolated tariff/expense comparisons using PAC's stock, movement and settlement paths."""
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
+from contextlib import ExitStack
 from datetime import date, datetime, time, timezone
 from hashlib import sha256
 import json
@@ -9,15 +10,19 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import cargo_demand
+import cargo_orders
+import cargo_supply
 import economics
 import fleet_economics
 import fleet_market
 import staff_roles
+import volume
 from tools import cargo_calibrate as replay
 
 ASIAN_EXPORTS = ("VHHH", "RJAA", "RKSI", "RCTP")
@@ -44,6 +49,8 @@ class Experiment:
         self.mode, self.profile, self.case = args.mode, args.demand, args.case
         self.schedule, self.market = args.schedule, args.market
         self.legacy_seeded_tenure = args.legacy_seeded_tenure
+        self.expiry_scale, self.organic = args.expiry_scale, args.organic
+        self.organic_telemetry = Counter()
         self.rotations = tuple(row for row in replay.ROTATIONS if args.schedule == "full" or row[0] in CORE)
         self.discretionary = args.discretionary
         self.failures = Counter()
@@ -62,6 +69,7 @@ class Experiment:
         return "owned"
 
     def initialize(self, con, app, routes, departures, begin):
+        self.cube_room = {code: volume.effective_capacity_m3(frame) for code, frame in app.FLEET.items()}
         state = fleet_economics.initial()
         self.reference = fleet_economics.amend(con, state, {"action": "reference"}, app.FLEET)
         if self.case != "A":
@@ -76,8 +84,9 @@ class Experiment:
         for serial, frame in enumerate(seed_frames, 1):
             owner = self.ownership(frame["type"], serial)
             monthly = (fleet_market.PRICES[frame["type"]]["lease"] or 70_000) if owner == "leased" else None
-            con.execute("UPDATE airframes SET ownership=?,lease_rate=?,next_payment=? WHERE asset_id=?",
-                        (owner, monthly, begin + 30 * replay.DAY if monthly else None, frame["asset_id"]))
+            con.execute("UPDATE airframes SET ownership=?,lease_rate=?,next_payment=?,owner_company=? WHERE asset_id=?",
+                        (owner, monthly, begin + 30 * replay.DAY if monthly else None,
+                         "Synthetic lessor" if monthly else None, frame["asset_id"]))
         initial = set()
         for flights in departures.values():
             for route, code, customer in flights:
@@ -86,9 +95,10 @@ class Experiment:
         for serial, (code, station) in enumerate(sorted(initial), len(seed_frames) + 1):
             owner = self.ownership(code, serial)
             monthly = (fleet_market.PRICES[code]["lease"] or 70_000) if owner == "leased" else None
-            con.execute("""INSERT INTO airframes (reg,type,location,status,ownership,lease_rate,next_payment,updated)
-                VALUES (?,?,?,'Available',?,?,?,?)""",
-                        (f"RC{serial:04d}", code, station, owner, monthly, begin + 30 * replay.DAY if monthly else None, begin))
+            con.execute("""INSERT INTO airframes (reg,type,location,status,ownership,lease_rate,next_payment,updated,owner_company)
+                VALUES (?,?,?,'Available',?,?,?,?,?)""",
+                        (f"RC{serial:04d}", code, station, owner, monthly, begin + 30 * replay.DAY if monthly else None,
+                         begin, "Synthetic lessor" if monthly else None))
 
     def airframe(self, con, code, dep, now):
         if self.mode == "matched":
@@ -123,7 +133,10 @@ class Experiment:
         arrived, _, booking, report, _, _, _, departed = flight
         dep, arr = report["dep"], report["arr"]
         terms = booking["operating_terms"]
-        manifest = sorted((item.get("shipment_id") or "", item["weight_lbs"]) for item in booking["dispatch"]["shipments"])
+        dispatch = booking["dispatch"]
+        manifest = sorted((item.get("shipment_id") or "", item["weight_lbs"]) for item in dispatch["shipments"])
+        _, loaded_cube = volume.consignment(dispatch)
+        cube_room = self.cube_room[booking["aircraft"]]
         row.update(flight_number=booking["flight_number"], tail=booking["airframe"], out=departed, arrival=arrived,
                    direction=f"{cargo_demand.market_region(dep)}>{cargo_demand.market_region(arr)}",
                    ownership=terms["ownership"], expense_policy=terms["version"],
@@ -131,6 +144,7 @@ class Experiment:
                    category=booking["mission"]["category"], expenses=value["costs"],
                    block_min=report["block_min"], fuel_used_lbs=report["fuel_used_lbs"],
                    direct=value.get("direct_contribution", value["profit"] + value["costs"].get("ownership", 0)),
+                   cargo_cube_m3=round(loaded_cube, 3), cube_room_m3=cube_room,
                    fully_allocated=economics.profit_share_basis(value),
                    aircraft_allocation=value.get("aircraft_allocation", 0))
 
@@ -139,8 +153,15 @@ class Experiment:
             revenue = sum(x["revenue"] for x in rows)
             profit = sum(x["fully_allocated"] for x in rows)
             capacity = sum(x["payload_limit_lbs"] for x in rows)
+            cube_rows = [x for x in rows if x["cube_room_m3"]]
+            cube = sum(x["cube_room_m3"] for x in cube_rows)
+            direct = sum(x["direct"] for x in rows)
             return dict(flights=len(rows), profitable=sum(x["fully_allocated"] > 0 for x in rows), revenue=revenue,
-                        direct=sum(x["direct"] for x in rows), allocated_profit=profit,
+                        direct=direct, direct_expenses=revenue-direct, allocated_profit=profit,
+                        allocation=sum(x["aircraft_allocation"] for x in rows), loaded_lbs=sum(x["payload_lbs"] for x in rows),
+                        empty_flights=sum(not x["payload_lbs"] for x in rows),
+                        eligible_left_lbs=sum(max(0, x["available_lbs"]-x["payload_lbs"]) for x in rows),
+                        volume_covered=len(cube_rows), volume_pct=round(100*sum(x["cargo_cube_m3"] for x in cube_rows)/cube, 2) if cube else None,
                         margin_pct=round(100*profit/revenue, 2) if revenue else None,
                         payload_pct=round(100*sum(x["payload_lbs"] for x in rows)/capacity, 2) if capacity else None)
 
@@ -156,10 +177,14 @@ class Experiment:
         a, b = (datetime.fromtimestamp(ts, timezone.utc) for ts in (start, end))
         period = Period(a, b, b, "Isolated operating replay")
         summary = finance_reporting.summary(con, period, None, economics.DEFAULT_START_CAPITAL, end)
+        revision, state = fleet_economics.current(con)
+        expense_coverage = fleet_economics.coverage(con, state, app.programme_fleet(), app.load_json_file(app.FLEET_CUSTOM_PATH, {}))
         return dict(experiment=self.case, mode=self.mode, daily_profile=self.profile, measured_days=self.days,
                     result=totals(flights), breakdown=groups, cash=summary["treasury"],
                     commercial_state=self.market, schedule_profile=self.schedule,
                     legacy_seeded_tenure=self.legacy_seeded_tenure,
+                    finance_revision=revision, coverage=expense_coverage,
+                    expiry_scale=self.expiry_scale, organic=self.organic, organic_telemetry=dict(self.organic_telemetry),
                     company_postings=summary["company_ledger"],
                     delay_counts=dict(self.failures), tail_status=dict(con.execute("SELECT status,count(*) FROM airframes GROUP BY status")),
                     rotations=completed_rotations(flights, self.rotations),
@@ -170,7 +195,7 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices="ABCDEF", required=True)
     parser.add_argument("--mode", choices=("matched","operating"), required=True)
-    parser.add_argument("--demand", choices=("balanced","outstation","expanded"), default="balanced")
+    parser.add_argument("--demand", choices=("balanced","outstation","other-stations-150","expanded"), default="balanced")
     parser.add_argument("--market", choices=("legacy","mix","tariff","both"), default="legacy")
     parser.add_argument("--schedule", choices=("full","core"), default="full")
     parser.add_argument("--seed", type=int, required=True)
@@ -178,6 +203,8 @@ def main():
     parser.add_argument("--warmup", type=int, default=7)
     parser.add_argument("--start", type=date.fromisoformat, default=date(2026,11,10))
     parser.add_argument("--discretionary", action="store_true")
+    parser.add_argument("--organic", action="store_true", help="Use the isolated DC-04 Model E candidate generation.")
+    parser.add_argument("--expiry-scale", type=float, default=1, help="Scale the native service hours in this isolated fixture.")
     parser.add_argument("--legacy-seeded-tenure", action="store_true",
                         help="Keep unclassified seed airframes for reproducing the initial operating evidence.")
     parser.add_argument("--scratch", type=Path, default=ROOT)
@@ -187,21 +214,35 @@ def main():
         parser.error("Use positive measured days, nonnegative warm-up and a new output path.")
     if args.market != "legacy" and not (ROOT / "cargo_tariffs.py").is_file():
         parser.error("Use an isolated checkout with DC-04 to replay its commercial feature states.")
+    if not 0.25 <= args.expiry_scale <= 1:
+        parser.error("Choose an expiry scale from 0.25 to 1.")
+    if args.organic and not (ROOT / "tools" / "cargo_demand_study.py").is_file():
+        parser.error("Use an isolated checkout with the DC-04 demand study to replay its Model E candidate generation.")
     edits = {"fields": {}, "overrides": {}}
     if args.demand == "outstation":
         edits["overrides"] = {icao: {"origin_pct":150} for icao in ASIAN_EXPORTS}
+    if args.demand == "other-stations-150":
+        edits["fields"]["station_pct"] = 150
     if args.demand == "expanded":
         edits["fields"]["global_pct"] = 125
     if args.case == "F":
         edits["fields"]["global_pct"] = edits["fields"].get("global_pct", 100) * .75
         edits["overrides"].update({icao: {"origin_pct":75} for icao in ("PANC", "KCVG")})
-    with TemporaryDirectory(prefix="fin03-replay-", dir=args.scratch) as data:
+    with TemporaryDirectory(prefix="fin03-replay-", dir=args.scratch) as data, ExitStack() as scope:
         os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1")
         import app
 
         start = datetime.combine(args.start, time(), timezone.utc).timestamp()
         source = replay.Inputs.load(None, ROOT / "data")
-        result = replay.simulate(app, edits, "balanced", args.seed, start, source, experiment=Experiment(args))
+        experiment = Experiment(args)
+        if args.expiry_scale != 1:
+            scope.enter_context(patch.dict(cargo_orders.SERVICE_HOURS, {service: round(hours*args.expiry_scale)
+                                                                      for service, hours in cargo_orders.SERVICE_HOURS.items()}))
+        if args.organic:
+            from tools import cargo_demand_study
+            scope.enter_context(patch.object(cargo_supply, "tender_choices", cargo_demand_study.alternative_choices(
+                cargo_supply.tender_choices, "E", 1, set(), experiment.organic_telemetry)))
+        result = replay.simulate(app, edits, "balanced", args.seed, start, source, experiment=experiment)
     with args.output.open("x", encoding="utf-8") as out:
         json.dump(result, out, indent=2, sort_keys=True)
         out.write("\n")

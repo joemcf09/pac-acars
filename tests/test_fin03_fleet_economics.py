@@ -118,7 +118,7 @@ def test_prospective_release_rollback_and_ledger():
     json_ok(manager.post("/api/auth/login", json={"pilot_id":"PAC0311","password":PASSWORD}))
     assert json_ok(manager.get(PATH))["revision"] == 0
     assert manager.post(PATH, json={"action":"reference", "apply":True, "revision":0}).status_code == 403
-    activation = {"revision":0, "action":"reference", "code":"B77F", "reason":"Synthetic acceptance"}
+    activation = {"revision":0, "action":"reference", "code":"B77F", "reason":"Synthetic acceptance", "accept_coverage":True}
     assert owner.post(PATH, json={**activation, "apply":True, "preview":"stale"}).status_code == 409
     before = json_ok(owner.get(PATH))
     assert before["edition"] is None
@@ -206,5 +206,20 @@ def test_prospective_release_rollback_and_ledger():
         assert ledger.keys() <= {"aircraft_purchase", "lease", "insurance", "hub_station"}, ledger
         assert statement["treasury"]["period_movement"] == sum(x["profit"] for x in amounts) + sum(ledger.values())
         assert statement["metrics"]["allocation_covered"] == 1
+        assert statement["metrics"]["expense_basis"] == "mixed"
+        assert statement["metrics"]["fin03_flights"] == statement["metrics"]["legacy_flights"] == 1
         assert statement["metrics"]["aircraft_allocation"] == reviewed["aircraft_allocation"]
         assert fleet_economics.current(con)[1]["edition"] is None
+
+
+def test_reviewed_financial_sensitivities():
+    import economics
+    b777 = economics.expense_view({"total_cost":136867, "revenue":152932, "aircraft_allocation":32130}, 612)
+    assert (b777["direct_contribution"], b777["fully_allocated_expenses"], b777["fully_allocated_contribution"]) == (16065, 168997, -16065)
+    sectors = [economics.expense_view({"total_cost":cost, "revenue":0, "aircraft_allocation":allocation}, minute)
+               for cost, allocation, minute in ((95633,4850,388), (47917,2425,194))]
+    itinerary = economics.combined_expense_view(sectors, 582)
+    assert (itinerary["direct_expenses"], itinerary["aircraft_allocation"], itinerary["fully_allocated_expenses"]) == (143550,7275,150825)
+    partial = economics.expense_view({"total_cost":1000, "revenue":0, "aircraft_allocation":50}, 60, incomplete=True)
+    assert partial["recognized_revenue"] == 0 and partial["fully_allocated_contribution"] is None
+    assert economics.combined_expense_view([b777, partial], 672)["fully_allocated_contribution"] is None

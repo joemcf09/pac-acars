@@ -185,12 +185,11 @@ function ottoReview(r, showTimes = true) {
       ["Planned block fuel", ottoPounds(r.fuel.block)], ["Modeled fuel consumption", ottoPounds(r.fuel_used_lbs)]])}
     ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}
     <h4>Financial estimate</h4>
-    ${ottoDefinition([["Calculation", r.pricing], ["Estimated freight revenue", ottoMoney(r.revenue)],
+    ${ottoDefinition([["Calculation", r.pricing], ...ottoFinancialRows(r.finance),
       ...(r.cargo_revenue?.interline_revenue_cents == null ? [] :
         [["Internal Interline revenue", ottoMoney(r.cargo_revenue.interline_revenue_cents / 100, 2)]]),
-      ["Recorded expense basis", ottoMoney(r.cost)],
-      ...(r.aircraft_allocation == null ? [] : [["Aircraft allocation", ottoMoney(r.aircraft_allocation)]]),
       ...ottoBreakEvenRows(r.break_even)])}
+    ${r.finance?.incomplete ? '<p class="notice">Commercial entitlement is incomplete. Contribution is unavailable until it is resolved.</p>' : ""}
     ${r.break_even ? `<p class="muted">${esc(r.break_even.payload_reason)} Allocation basis: ${esc(r.break_even.allocation_basis)}.</p>` : ""}
     <details><summary>Itemized operating expenses</summary>
       ${ottoDefinition(Object.entries(r.costs || {}).map(([key, value]) =>
@@ -204,10 +203,7 @@ function ottoReview(r, showTimes = true) {
 function ottoBreakEvenRows(estimate) {
   if (!estimate) return [["Break-even estimate", "Unavailable"]];
   const display = value => value == null ? "Unavailable" : ottoMoney(value);
-  return [["Direct operating contribution", display(estimate.direct_contribution)],
-    ["Fully allocated profit / loss", display(estimate.fully_allocated_profit)],
-    ["Break-even revenue at selected load", display(estimate.revenue_required)],
-    ["Additional cargo revenue needed", display(estimate.additional_revenue)],
+  return [["Additional cargo revenue needed", display(estimate.additional_revenue)],
     ["Break-even payload", estimate.payload_lbs == null ? "Unavailable" :
       `${ottoPounds(estimate.payload_lbs)} · ${estimate.utilization_pct}% of payload room`]];
 }
@@ -233,7 +229,7 @@ async function staffOtto() {
   const policy = root.querySelector("[data-policy]"), dialog = root.querySelector("dialog");
   let version = 0, data, clockOffset = 0, lastUpdated = 0, operationTable, catalog, catalogNetwork;
   const query = new URLSearchParams(location.hash.split("?")[1]);
-  state.priorities = {dep:query.get("dep") || "", arr:query.get("arr") || "", type:"", mode:"", hours:"48", outcome:"positive", sort:"contribution", page:1, grouped:1};
+  state.priorities = {dep:query.get("dep") || "", arr:query.get("arr") || "", type:"", mode:"", hours:"48", outcome:"all", sort:"contribution", page:1, grouped:1};
   let dispatchMode = query.get("tab") === "positioning" ? "positioning" : "scheduled";
   let updatePriorities;
   const airportCache = new Map();
@@ -400,8 +396,11 @@ async function staffOtto() {
       work.querySelector("[data-history-summary]").innerHTML = `<p class="muted">${range} · UTC completion, or commitment when no completion was recorded.</p>
         <div class="cargo-summary otto-period-summary">${[["Completed flights", fmt(h.completed)],
           ["Sector throughput", ottoPounds(h.freight_lbs)], ["Block hours", cargoNumber(h.block_min/60,1)],
-          ["Recognized revenue", ottoMoney(h.revenue)], ["Operating expenses", ottoMoney(h.cost)],
-          ["Net contribution", ottoMoney(h.net)]].map(([label,value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join("")}</div>
+          ["Recorded revenue", ottoMoney(h.revenue)], ["Recorded expenses", ottoMoney(h.cost)],
+          ["Contribution on recorded basis", ottoMoney(h.net)],
+          ...(h.fin03_flights ? [["FIN-03 direct contribution", ottoMoney(h.direct_contribution)], ["FIN-03 aircraft allocation", ottoMoney(h.aircraft_allocation)],
+            ["FIN-03 fully allocated contribution", ottoMoney(h.fully_allocated_profit)]] : [])].map(([label,value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join("")}</div>
+        ${financeCoverageNote(h)}
         ${h.priced < h.completed ? `<p class="muted">${fmt(h.completed-h.priced)} completed flights lack a full financial result.</p>` : ""}`;
       const exportArgs = {...filters, tab:"history", format:"csv"};
       delete exportArgs.page;
@@ -436,7 +435,9 @@ async function staffOtto() {
           <td><span class="otto-status ${color}">${esc(status)}</span>${flight.expedited_at ? "<small>Expedited</small>" : ""}
             ${flight.had_recovery ? `<small>${flight.status === "Cancelled" ? "Failed attempt recorded" : "Recovery recorded"}</small>` : ""}</td>
           <td>${isActive ? `<div data-progress="${esc(flight.id)}"><progress max="100" value="0" aria-label="Modeled flight progress"></progress><small></small></div>`
-            : `${ottoMoney(flight.contribution)}${flight.status === "Completed" && flight.contribution == null ? "<small>Financial result unavailable</small>" : ""}`}</td>`;
+            : flight.unresolved_commercial ? "Incomplete commercial entitlement" : flight.expense_basis === "fin03" ?
+              `${ottoMoney(flight.fully_allocated_contribution)}<small>Fully allocated · ${ottoMoney(flight.direct_contribution)} direct</small>` :
+              `${ottoMoney(flight.contribution)}${flight.expense_basis === "legacy" ? "<small>Legacy expense basis</small>" : ""}`}</td>`;
       }
       if (tbody.rows[index] !== row) tbody.insertBefore(row, tbody.rows[index] || null);
     }
@@ -493,13 +494,10 @@ async function staffOtto() {
           <ul>${record.movements.map(item => `<li>${trackAwb(item.awb)} · ${esc(item.from_station)} → ${esc(item.to_station)} ·
             ${esc(item.status.replaceAll("_", " ").toLowerCase())} · ${esc(stamp(item.event_time))}</li>`).join("")}</ul></details>` : ""}
         <h4>Settlement</h4>${record.settlement ? ottoDefinition([
-          ["Final revenue", ottoMoney(record.settlement.revenue)], ["Final expenses", ottoMoney(record.settlement.total_cost)],
+          ...ottoFinancialRows(record.settlement.finance, "Recognized"),
           ...(record.settlement.cargo_revenue?.interline_revenue_cents == null ? [] :
             [["Internal Interline revenue", ottoMoney(record.settlement.cargo_revenue.interline_revenue_cents / 100, 2)]]),
-          ...(record.settlement.aircraft_allocation == null ? [] :
-            [["Aircraft allocation", ottoMoney(record.settlement.aircraft_allocation)],
-             ["Fully allocated profit / loss", ottoMoney(record.settlement.fully_allocated_profit)]]),
-          ["Final contribution", ottoMoney(record.settlement.profit)], ["Fuel method", record.settlement.fuel_settlement?.method],
+          ["Fuel method", record.settlement.fuel_settlement?.method],
           ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
         ]) : `<p>${record.status === "Cancelled" ? "Release cancelled."
           : record.status === "Completed" ? "No retained settlement breakdown for this flight." : "Settlement pending."}</p>`}

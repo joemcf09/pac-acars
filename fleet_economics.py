@@ -1,6 +1,7 @@
 """Prospective fleet economics configuration and frozen operating terms."""
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -10,6 +11,9 @@ from volume import LB_PER_KG
 
 ACTION = "fleet_economics_configuration"
 ROLE = "fleet.types.manage"
+OWNERSHIP_ACTION = "fleet_airframe_ownership"
+OWNERSHIP_ROLE = "fleet.airframes.manage"
+OWNERSHIP_FIELDS = ("ownership", "owner_company", "lease_rate", "next_payment", "lease_until")
 REFERENCE = json.loads((Path(__file__).resolve().parent / "data" / "fleet_economics.json").read_text(encoding="utf-8"))
 FIELDS = ("owned", "leased", "maintenance", "crew")
 TYPE_FIELDS = {"owned": "ownership_per_bh", "maintenance": "maint_per_bh", "crew": "crew_per_bh"}
@@ -115,6 +119,78 @@ def profile(state, code, aircraft, custom):
     return {"active": active, "rates": rates, "sources": sources, "previous": legacy,
             "fuel_burn_pph": aircraft.get("fuel_burn_pph"),
             "reference": REFERENCE["profiles"].get(code), "overrides": saved}
+
+
+def documented_lease(frame):
+    return bool(frame["owner_company"] and (frame["lease_rate"] or 0) > 0 and (frame["next_payment"] or 0) > 0)
+
+
+def coverage(con, state, fleet, custom):
+    profiles = {code: profile(state, code, aircraft, custom.get(code, {}))["active"]
+                for code, aircraft in fleet.items()}
+    counts = dict(total=0, owned=0, leased=0, unclassified=0, historical=0, retired=0, eligible=0, legacy=0, unresolved=0)
+    fallback = []
+    for frame in con.execute("SELECT * FROM airframes ORDER BY reg"):
+        owner = frame["ownership"]
+        counts["total"] += 1
+        counts[owner if owner in ("owned", "leased") else "unclassified" if not owner else "historical"] += 1
+        if frame["status"] == "Retired":
+            counts["retired"] += 1
+            continue
+        active_type = profiles.get(frame["type"], False)
+        unresolved = not owner or owner in ("owned", "leased") and (
+            not active_type or owner == "leased" and not documented_lease(frame))
+        eligible = owner in ("owned", "leased") and active_type
+        counts["unresolved"] += unresolved
+        counts["eligible" if eligible else "legacy"] += 1
+        if not eligible or unresolved:
+            fallback.append(dict(reg=frame["reg"], asset_id=frame["asset_id"], type=frame["type"],
+                                 ownership=owner, eligible=eligible, unresolved=unresolved))
+    return {**counts, "exceptions": fallback}
+
+
+def ownership_change(con, frame, choice, agreement, now, *, owner):
+    before = {key: frame[key] for key in OWNERSHIP_FIELDS} if frame else {}
+    if choice not in ("owned", "leased"):
+        raise ValueError("Select Owned or Dry lease.")
+    if before.get("ownership") == choice:
+        return before, before, None
+    retained_lease = bool(frame and not before.get("ownership") and documented_lease(frame)
+                          and frame["next_payment"] >= now and choice == "leased")
+    if before.get("ownership") not in (None, "", "owned") or (
+            not retained_lease and (before.get("next_payment") or before.get("lease_until"))):
+        raise ValueError("Use the existing fleet contract workflow for an aircraft with recorded lease terms or historical ownership.")
+    after = {**before, "ownership": choice}
+    if choice == "owned":
+        return before, after, None
+    if not owner or not isinstance(agreement, dict) or agreement.get("confirmed") is not True:
+        raise ValueError("The airline owner must confirm the existing dry-lease agreement before adding its payments.")
+    reference = staff_roles.text(agreement.get("reference", ""), 80, "Agreement reference").casefold()
+    if not reference:
+        raise ValueError("Enter the existing agreement reference.")
+    if con.execute("""SELECT 1 FROM staff_role_audit WHERE action=?
+        AND json_extract(after_state,'$.agreement_reference')=? LIMIT 1""", (OWNERSHIP_ACTION, reference)).fetchone():
+        raise ValueError("That airframe agreement is already recorded. Use a distinct reference for each contract and tail.")
+    if not retained_lease:
+        lessor = staff_roles.text(agreement.get("lessor", ""), 80, "Lessor")
+        payment, next_due = agreement.get("monthly"), agreement.get("next_payment")
+        if (not lessor or type(payment) not in (float, int) or not 0.01 <= payment <= 10_000_000
+                or type(next_due) is not int or not now <= next_due <= now + 366 * 86400):
+            raise ValueError("Enter the lessor, monthly rent and next future unpaid due date.")
+        after.update(owner_company=lessor, lease_rate=round(payment, 2), next_payment=next_due)
+    return before, after, reference
+
+
+def ownership_fingerprint(actor, reason, changes):
+    return sha256(json.dumps([actor, reason, changes], sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def record_ownership(con, frame, before, after, agreement_reference, actor, reason):
+    con.execute("""UPDATE airframes SET ownership=?,owner_company=?,lease_rate=?,next_payment=?,lease_until=?
+        WHERE asset_id=?""", (*[after.get(key) for key in OWNERSHIP_FIELDS], frame["asset_id"]))
+    identity = {"asset_id": frame["asset_id"], "reg": frame["reg"], "type": frame["type"]}
+    staff_roles.audit(con, actor, OWNERSHIP_ACTION, OWNERSHIP_ROLE, {**identity, **before},
+                      {**identity, **after, "reason": reason, "agreement_reference": agreement_reference})
 
 
 def terms(state, rev, code, aircraft, frame=None, *, custom=()):

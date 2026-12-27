@@ -803,6 +803,16 @@ function fleetRate(value) {
     maximumFractionDigits:2, minimumFractionDigits:0}).format(value);
 }
 
+function fleetCoverage(coverage) {
+  if (!coverage) return "";
+  return `<p><b>Fleet coverage</b> · ${coverage.total} aircraft · ${coverage.owned} owned · ${coverage.leased} dry-leased ·
+    ${coverage.unclassified} unclassified${coverage.historical ? ` · ${coverage.historical} historical ownership` : ""}</p>
+    <p>${coverage.eligible} eligible · ${coverage.legacy} using legacy economics · ${coverage.unresolved} unresolved ·
+    ${coverage.retired} retired. Eligibility and fallback exclude retired airframes.</p>
+    ${coverage.exceptions.length ? `<details><summary>Review fallback and unresolved aircraft</summary><ul>${coverage.exceptions.map(a =>
+      `<li>${esc(a.reg)} · ${esc(a.type)} · ${a.eligible ? "Eligible, review financial configuration" : "Legacy economics"}</li>`).join("")}</ul></details>` : ""}`;
+}
+
 function fleetEconomicsPreview(root, path, revision, fields, requestBody, refresh, canApply) {
   root.innerHTML = `<form class="form-card">
     ${fields}
@@ -816,7 +826,7 @@ function fleetEconomicsPreview(root, path, revision, fields, requestBody, refres
   </form>`;
   const form = root.querySelector("form");
   const output = root.querySelector("[data-econ-preview]");
-  form.oninput = () => { output.innerHTML = ""; };
+  form.oninput = event => { if (!output.contains(event.target)) output.innerHTML = ""; };
   form.onsubmit = async e => {
     e.preventDefault();
     const values = Object.fromEntries(new FormData(form));
@@ -837,6 +847,8 @@ function fleetEconomicsPreview(root, path, revision, fields, requestBody, refres
           <td>${esc(next.allocation_source || "Existing basis")}</td></tr>`;
       }).join("");
       const affected = Object.entries(data.changes);
+      const acknowledge = data.activating && (data.coverage.legacy || data.coverage.unresolved);
+      const blocked = data.activating && !data.coverage.eligible;
       output.innerHTML = `<p>${fmt(data.after.distance_nm)} nm · ${aviation.block(data.after.block_min)} ·
         ${fmt(data.after.payload_lbs)} lb cargo · ${fmt(data.after.fuel_lbs)} lb modeled fuel</p>
         ${data.after.beyond_range ? '<p class="notice">This distance exceeds the type’s modeled single-leg range. Review a shorter sector for an operationally representative preview.</p>' : ""}
@@ -848,13 +860,17 @@ function fleetEconomicsPreview(root, path, revision, fields, requestBody, refres
           ${Object.values(FLEET_RATE_LABELS).map(x=>`<th>${x} / h</th>`).join("")}</tr></thead><tbody>
           ${affected.map(([code, rates]) => `<tr><th scope="row">${esc(code)}</th>${Object.values(rates).map(([a,b]) =>
             `<td>${fleetRate(a)} → ${fleetRate(b)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>` : ""}
-        ${data.changed && canApply ? (body.reason.trim() ? '<p><button class="btn" type="button" data-econ-apply>Apply to future releases</button></p>' :
+        ${fleetCoverage(data.coverage)}
+        ${blocked ? '<p class="notice">Classify at least one eligible aircraft in Airframes before activating.</p>' : ""}
+        ${acknowledge && !blocked ? '<p><label><input type="checkbox" data-econ-accept> I accept the reviewed fallback and unresolved fleet coverage.</label></p>' : ""}
+        ${data.changed && canApply && !blocked ? (body.reason.trim() ? '<p><button class="btn" type="button" data-econ-apply>Apply to future releases</button></p>' :
           '<p class="muted">Enter a reason and preview again to apply.</p>') : ""}`;
       const apply = output.querySelector("[data-econ-apply]");
       if (apply) apply.onclick = async () => {
         apply.disabled = true;
         try {
-          await api(path, {method:"POST", body:{...body, preview:data.preview, apply:true}});
+          await api(path, {method:"POST", body:{...body, preview:data.preview, apply:true,
+            accept_coverage:output.querySelector("[data-econ-accept]")?.checked === true}});
           toast("Fleet economics revision saved.");
           await refresh();
         } catch (err) { toast(err.message); apply.disabled = false; }
@@ -870,6 +886,7 @@ async function staffFleetEconomics(root, host) {
     const data = await api(path);
     root.innerHTML = `<p class="muted">${data.edition ? `Active profile ${esc(data.edition)} · revision ${data.revision}` :
       "Existing flight rates apply. The reference profile awaits owner activation."} All rates use USD per block hour.</p>
+      ${fleetCoverage(data.coverage)}
       <div class="row">
         <input type="search" aria-label="Filter economic profiles" placeholder="Search aircraft types">
         <label>Sort <select aria-label="Sort economic profiles"><option value="">Aircraft type</option>
@@ -935,10 +952,59 @@ async function staffFleetEconomics(root, host) {
 }
 
 const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged", "Stored"];
+const fleetLeaseFields = () => `<label>Agreement and tail reference <input name="reference" maxlength="80" required></label>
+  <label>Lessor <input name="lessor" maxlength="80" required></label>
+  <label>Monthly rent (USD) <input name="monthly" type="number" min=".01" step=".01" required></label>
+  <label>Next unpaid due date (UTC) <input name="next_payment" type="date" required></label>
+  <label><input name="confirmed" type="checkbox" required> Confirm the existing agreement and start its scheduled payments.</label>`;
+
+function fleetLeaseValues(fields) {
+  return {reference:fields.querySelector('[name="reference"]').value, lessor:fields.querySelector('[name="lessor"]').value,
+    monthly:Number(fields.querySelector('[name="monthly"]').value),
+    next_payment:Math.floor(Date.parse(fields.querySelector('[name="next_payment"]').value) / 1000),
+    confirmed:fields.querySelector('[name="confirmed"]').checked};
+}
+
+function staffOwnershipEditor(editor, selected, contracts, refresh) {
+  editor.innerHTML = `<form class="form-card"><h3 class="full">Classify ${selected.length === 1 ? esc(selected[0].reg) : `${selected.length} airframes`}</h3>
+    <label>Ownership <select name="ownership" required><option value="">Choose ownership</option><option value="owned">Owned</option>
+    ${contracts ? '<option value="leased">Dry lease</option>' : ""}</select></label>
+    <label>Reason and source <input name="reason" maxlength="240" required></label>
+    <div class="full" data-lease-forms></div><div class="full"><button type="submit" class="btn">Preview ownership changes</button></div>
+    <div class="full" data-ownership-preview aria-live="polite"></div></form>`;
+  const form = editor.querySelector("form"), leases = form.querySelector("[data-lease-forms]"), out = form.querySelector("[data-ownership-preview]");
+  form.oninput = () => { out.innerHTML = ""; };
+  form.elements.ownership.onchange = () => {
+    leases.innerHTML = form.elements.ownership.value === "leased" ? selected.map(a =>
+      `<fieldset><legend>${esc(a.reg)} existing dry lease</legend>${fleetLeaseFields()}</fieldset>`).join("") : "";
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const path = "/api/staff/airframes/ownership";
+    const fields = leases.querySelectorAll("fieldset");
+    const body = {ownership:form.elements.ownership.value, reason:form.elements.reason.value,
+      airframes:selected.map((a, index) => ({reg:a.reg, asset_id:a.asset_id, agreement:fields[index] ? fleetLeaseValues(fields[index]) : null}))};
+    try {
+      const result = await api(path, {method:"POST", body});
+      out.innerHTML = `<ul>${result.changes.map(change => `<li>${esc(change.reg)} ·
+        ${esc(FLEET_RATE_LABELS[change.before.ownership] || "Unclassified")} → ${FLEET_RATE_LABELS[change.after.ownership]}
+        ${change.after.lease_rate ? ` · ${fleetRate(change.after.lease_rate)}/month from ${new Date(change.after.next_payment * 1000).toISOString().slice(0, 10)}` : ""}</li>`).join("")}</ul>
+        <button type="button" class="btn" data-ownership-apply>Confirm ownership changes</button>`;
+      const apply = out.querySelector("[data-ownership-apply]");
+      apply.onclick = async () => {
+        apply.disabled = true;
+        try { await api(path, {method:"POST", body:{...body, preview:result.preview, apply:true}}); await refresh(); }
+        catch (err) { toast(err.message); apply.disabled = false; }
+      };
+    } catch (err) { out.textContent = err.message; }
+  };
+  editor.scrollIntoView({block:"nearest"});
+}
+
 async function staffAirframes(host = $("#staffBody")) {
   const types = fleetCodes();
-  let frames;
-  try { frames = (await api("/api/staff/airframes")).airframes || []; }
+  let frames, contracts;
+  try { const data = await api("/api/staff/airframes"); frames = data.airframes || []; contracts = data.ownership_contracts; }
   catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   const setFrames = fr => { frames = fr; if (S.staff) S.staff.airframes = fr; };
   S.afSort ??= { key: "reg", dir: "asc" };
@@ -986,12 +1052,18 @@ async function staffAirframes(host = $("#staffBody")) {
   host.innerHTML = `<form class="form-card" id="afAdd"><div class="field"><label for="af_reg">Registration</label><input id="af_reg" name="reg" placeholder="N805PC" required></div>
     <div class="field"><label for="af_type">Type</label><select id="af_type" name="type">${types.map(t => `<option value="${t}">${esc(S.fleet[t].name)}</option>`).join("")}</select></div>
     <div class="field"><label for="af_loc">Location (ICAO)</label><input id="af_loc" name="location" value="KCVG" required></div>
+    <label class="field">Ownership <select name="ownership" required><option value="">Choose ownership</option><option value="owned">Owned</option>
+      ${contracts ? '<option value="leased">Dry lease</option>' : ""}</select></label>
+    <div class="full" data-new-lease></div>
     <div class="field" style="align-self:end"><button class="btn" type="submit">Add airframe</button></div></form>
     <p class="muted">Observed and estimated fuel inventory may be used for weighted-average fuel settlement when enabled.</p>
     <div data-airframe-economics></div>
     <div class="row airframe-filters">
       <input type="search" aria-label="Search aircraft" placeholder="Search aircraft..." value="${esc(S.afSearch)}">
       <label><input type="checkbox" ${S.afShowRetired ? "checked" : ""}> Show retired aircraft</label>
+      ${frames.some(a => a.economics) ? `<label>Ownership status <select data-af-ownership><option value="">All ownership</option>
+        <option value="unclassified">Unclassified</option><option value="owned">Owned</option><option value="leased">Dry lease</option>
+        <option value="historical">Historical</option></select></label><button class="btn ghost small" data-af-classify>Classify selected</button>` : ""}
       <span class="muted">Includes retired types and individual airframes. Existing commitments stay visible.</span>
     </div>
     <p class="muted airframe-count" role="status"></p>
@@ -999,7 +1071,7 @@ async function staffAirframes(host = $("#staffBody")) {
     <table class="staff-table"><thead><tr>${columns.map(([key, label]) =>
       `<th scope="col"><button type="button" data-afsort="${key}">${label} <span aria-hidden="true"></span></button></th>`).join("")}
       <th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
-    ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
+    ${frames.map(a => `<tr data-reg="${a.reg}"><td>${a.economics && (!a.ownership || a.ownership === "owned" && contracts) ? `<input type="checkbox" data-af-select aria-label="Select ${esc(a.reg)}"> ` : ""}<a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
       <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.physical_status || a.status) ? `<option selected disabled>${esc(a.physical_status || a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === (a.physical_status || a.status) ? "selected" : ""}>${o}</option>`).join("")}</select>`}${airframeCost(a)}</td>
@@ -1014,6 +1086,7 @@ async function staffAirframes(host = $("#staffBody")) {
   const count = host.querySelector(".airframe-count");
   const search = host.querySelector(".airframe-filters input[type=search]");
   const showRetired = host.querySelector(".airframe-filters input[type=checkbox]");
+  const ownership = host.querySelector("[data-af-ownership]");
   const headers = host.querySelectorAll("[data-afsort]");
   const updateTable = () => {
     const query = search.value.trim().toLowerCase();
@@ -1025,7 +1098,9 @@ async function staffAirframes(host = $("#staffBody")) {
       return numeric ? (Number.isFinite(Number(value)) ? Number(value) : null) : value;
     };
     const compareRegistration = (a, b) => registrations.compare(a.reg, b.reg) || a.reg.localeCompare(b.reg);
-    const visible = frames.filter(a => (showRetired.checked || committed(a) || (a.status !== "Retired" && !retiredType(a))) &&
+    const group = a => !a.ownership ? "unclassified" : FLEET_RATE_LABELS[a.ownership] ? a.ownership : "historical";
+    const visible = frames.filter(a => (!ownership?.value || group(a) === ownership.value) &&
+      (showRetired.checked || committed(a) || (a.status !== "Retired" && !retiredType(a))) &&
       (!query || [a.reg, a.type, typeLabel(a), S.fleet[a.type]?.name, a.location, displayStatus(a), a.commercial_assignment?.name]
         .some(value => String(value ?? "").toLowerCase().includes(query))))
       .map(a => ({ a, value: sortValue(a) }))
@@ -1050,6 +1125,13 @@ async function staffAirframes(host = $("#staffBody")) {
   };
   search.oninput = () => { S.afSearch = search.value; updateTable(); };
   showRetired.onchange = () => { S.afShowRetired = showRetired.checked; updateTable(); };
+  if (ownership) ownership.onchange = updateTable;
+  const classify = host.querySelector("[data-af-classify]");
+  if (classify) classify.onclick = () => {
+    const selected = frames.filter(a => rows.get(a.reg).querySelector("[data-af-select]")?.checked);
+    if (!selected.length) { toast("Select one or more airframes to classify."); return; }
+    staffOwnershipEditor(host.querySelector("[data-airframe-economics]"), selected, contracts, () => staffAirframes(host));
+  };
   headers.forEach(button => button.onclick = () => {
     const key = button.dataset.afsort;
     S.afSort = { key, dir: S.afSort.key === key && S.afSort.dir === "asc" ? "desc" : "asc" };
@@ -1096,8 +1178,14 @@ async function staffAirframes(host = $("#staffBody")) {
     if (!confirm(`Remove ${b.dataset.afDel} from the fleet?`)) return;
     try { setFrames(await api("/api/staff/airframes/" + b.dataset.afDel, { method: "DELETE" })); staffAirframes(host); refreshCore(); } catch (e) { toast(e.message); }
   });
-  host.querySelector("#afAdd").onsubmit = async e => {
+  const add = host.querySelector("#afAdd"), newLease = add.querySelector("[data-new-lease]");
+  add.elements.ownership.onchange = () => { newLease.innerHTML = add.elements.ownership.value === "leased" ? fleetLeaseFields() : ""; };
+  add.onsubmit = async e => {
     e.preventDefault(); const body = Object.fromEntries(new FormData(e.target).entries()); body.location = body.location.toUpperCase();
+    if (body.ownership === "leased") {
+      body.agreement = fleetLeaseValues(newLease);
+      for (const field of Object.keys(body.agreement)) delete body[field];
+    }
     if (frames.some(a => a.reg === body.reg.toUpperCase())) { toast("That registration already exists."); return; }
     try { setFrames(await api("/api/staff/airframes", { method: "POST", body })); toast(`${body.reg.toUpperCase()} added.`); staffAirframes(host); refreshCore(); } catch (err) { toast(err.message); }
   };

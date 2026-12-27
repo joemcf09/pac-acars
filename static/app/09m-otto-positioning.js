@@ -153,8 +153,8 @@ function ottoItinerary(summary, zones = null) {
       ${aviation.stamp(s.planned_out)}–${aviation.stamp(s.planned_in)} · ${aviation.block(s.block_min)}
        ${s.block_fuel_lbs == null ? "" : " · " + ottoPounds(s.block_fuel_lbs) + " block fuel"}
       ${s.fuel_used_lbs == null ? "" : " · " + ottoPounds(s.fuel_used_lbs) + " burn"}
-      ${s.cost == null ? "" : " · " + ottoMoney(s.cost) + " expenses"}
-      ${cargo && s.revenue != null ? " · " + ottoMoney(s.revenue) + " revenue" : ""}
+      ${s.finance ? `<details><summary>Sector economics · ${ottoMoney(s.finance.fully_allocated_expenses ?? s.finance.recorded_cost)} expenses</summary>
+        ${ottoDefinition(ottoFinancialRows(s.finance))}</details>` : s.cost == null ? "" : ` · ${ottoMoney(s.cost)} recorded expenses`}
       ${zones ? `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
         <br>${esc(s.destination)} · ${esc(ottoLocalTime(s.planned_in, zones[s.destination],
           aviation.zoned(s.planned_out, zones[s.origin])?.day))}</small>` : ""}
@@ -164,9 +164,8 @@ function ottoItinerary(summary, zones = null) {
       </li>`).join("")}</ol>
     ${summary.stops?.length ? `<p>Technical stops · ${summary.stops.map(s => esc(s.icao + " (" + s.classification.replaceAll("_"," ") + ")")).join(", ")}</p>` : ""}
     ${cargo && summary.sectors.length > 1 ? "<p>AWBs continue through each technical stop until their planned unloading airport.</p>" : ""}
-    ${summary.cost == null ? "" : `<p><b>Estimated total operating expenses ${ottoMoney(summary.cost)}</b> ·
-      ${cargo ? `Freight revenue ${ottoMoney(summary.revenue)} · Contribution ${ottoMoney(summary.revenue-summary.cost)}`
-        : "Zero freight revenue"}</p>`}`;
+    ${summary.finance ? `<h5>Itinerary totals · ${aviation.block(summary.block_min)}</h5>${ottoDefinition(ottoFinancialRows(summary.finance))}` :
+      summary.cost == null ? "" : `<p>Retained itinerary expenses · ${ottoMoney(summary.cost)}</p>`}`;
 }
 
 function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
@@ -206,7 +205,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
       room:quote?.room_lbs ?? first?.room_lbs ?? (picker ? cargoLimits?.room : null),
       volume:quote?.available_volume_m3 ?? (picker ? cargoLimits?.volume : null),
       fuel:quote?.fuel?.block ?? first?.block_fuel_lbs, fob:quote?.onboard_fuel_lbs, uplift:quote?.uplift_lbs,
-      block:quote?.block_min ?? first?.block_min, arrival:itinerary?.sectors.at(-1)?.planned_in ?? last?.planned_in,
+      block:itinerary?.block_min ?? first?.block_min, arrival:itinerary?.sectors.at(-1)?.planned_in ?? last?.planned_in,
       review:itinerary, stale});
   }
   function invalidate() {
@@ -347,12 +346,13 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       const block_min = plan?.block_min ?? sector.block_min;
       const time = {...sector, block_min, planned_out:out, planned_in:out+block_min*60};
       if (plan) Object.assign(time, {room_lbs:plan.room_lbs, block_fuel_lbs:plan.fuel.block,
-        range_advisory:plan.range_advisory, ofp_validated:true, requires_ofp:false});
+        range_advisory:plan.range_advisory, ofp_validated:true, requires_ofp:false, finance:null});
       if (index + 1 < original.length) out = time.planned_in + original[index+1].planned_out - sector.planned_in;
       return time;
     });
     host.querySelector("[data-draft-itinerary]").innerHTML = ottoItinerary(
-      {...planned.route, sectors, stops:planned.route.stop_policy.stops}, planned.airport_zones);
+      {...planned.route, sectors, finance:sectors.every(sector => sector.finance) ? planned.route.finance : null,
+        stops:planned.route.stop_policy.stops}, planned.airport_zones);
     setEstimate(sectors);
   }
   updateTiming();

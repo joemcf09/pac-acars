@@ -257,7 +257,7 @@ check("dispatcher can reach send action", dispatcher.post("/api/staff/hoppie/sen
 check("dispatcher cannot configure Hoppie", dispatcher.post("/api/staff/hoppie", json={"logon": "fake"}).status_code == 403)
 check("dispatcher cannot write unrelated airline data", dispatcher.post("/api/staff/market/order", json={}).status_code == 403)
 check("observer + Fleet Manager sees full Staff", fleet.get("/api/staff/overview").status_code == 200)
-fleet_add = fleet.post("/api/staff/airframes", json={"reg": "NOBS1", "type": "B738F", "location": "KCVG"})
+fleet_add = fleet.post("/api/staff/airframes", json={"reg": "NOBS1", "type": "B738F", "location": "KCVG", "ownership": "owned"})
 check("Fleet Manager retains fleet authority", fleet_add.status_code == 200, (fleet_add.status_code, fleet_add.get_json()))
 check("Fleet Manager cannot purchase", fleet.post("/api/staff/market/order", json={}).status_code == 403)
 check("multi-role permissions combine", assign("PAC0004", "fleet_mgr").status_code == 200

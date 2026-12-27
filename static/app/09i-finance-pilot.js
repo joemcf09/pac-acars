@@ -17,10 +17,11 @@ function pilotFinanceSummary(f) {
       <a class="finance-button finance-secondary" href="/investor-relations/">Investor Relations ↗</a></div>
       ${financeCards({current_legacy_treasury: f.cash_exact ?? f.cash, pilot_capital: f.starting_capital, pilot_month: f.this_month.profit,
         pilot_profit: f.totals.profit}, ["current_legacy_treasury", "pilot_capital", "pilot_month", "pilot_profit"],
-      {captions: {current_legacy_treasury: "Authoritative simulated treasury", pilot_month: "Legacy flight-profit basis",
+      {captions: {current_legacy_treasury: "Authoritative simulated treasury", pilot_month: "Recorded flight-profit basis",
         pilot_profit: "Stored flight profit before company postings"}})}
       <p class="finance-caption">${fmt(f.this_month.flights)} recorded operations this month${f.this_month.ferries ? `, including ${fmt(f.this_month.ferries)} modeled ferry legs` : ""}.
         ${f.summary ? "" : `Revenue this month ${esc(financeMoney.format(f.this_month.revenue))}. Lifetime revenue ${esc(financeMoney.format(f.totals.revenue))} and flight costs ${esc(financeMoney.format(f.totals.cost))}.`}</p>
+      ${financeCoverageNote(f.economics_coverage)}
     </section>
     <section class="finance-panel"><h3>Your profit sharing</h3>
       ${financeCards({pilot_share: ownShare, pilot_accepted: f.my_flights, pilot_rate: rate,
@@ -28,6 +29,7 @@ function pilotFinanceSummary(f) {
         ["pilot_share", "pilot_accepted", "pilot_rate", "pilot_shared"])}
       <p class="finance-caption">${rate == null ? "Eligible pilots earn a share of positive flight profit" :
         `Eligible pilots earn ${esc(financeNumber.format(rate))}% of positive flight profit`} in addition to flight pay.
+        For FIN-03 releases this uses fully allocated contribution. Earlier flights keep their recorded basis.
         Automatic ferries earn zero revenue.
         ${f.best_type ? `The highest recorded contribution by aircraft type is from the <strong>${esc(S.fleet[f.best_type.aircraft]?.name || f.best_type.aircraft)}</strong>.` : ""}</p>
     </section>

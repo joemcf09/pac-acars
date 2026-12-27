@@ -153,6 +153,43 @@ def profit_share_basis(economy, fallback=None):
     return economy.get("fully_allocated_profit", economy.get("profit", fallback))
 
 
+def expense_view(economy, block_min, *, incomplete=False):
+    """Present retained economics without changing recorded flight costs or ledger entries."""
+    allocation = economy.get("aircraft_allocation")
+    cost, revenue = economy["total_cost"], economy.get("revenue")
+    legacy_ownership = (economy.get("costs") or {}).get("ownership")
+    direct = cost if allocation is not None else cost - legacy_ownership if legacy_ownership is not None else None
+    fully = cost + allocation if allocation is not None else None
+    incomplete = incomplete or revenue is None
+    direct_result = None if incomplete or direct is None else revenue - direct
+    allocated_result = None if incomplete or fully is None else revenue - fully
+    return dict(basis="fin03" if allocation is not None else "legacy", incomplete=incomplete,
+                recognized_revenue=revenue, recorded_cost=cost, direct_expenses=direct,
+                direct_contribution=direct_result, aircraft_allocation=allocation, fully_allocated_expenses=fully,
+                fully_allocated_contribution=allocated_result, recorded_contribution=None if incomplete else revenue - cost,
+                break_even_revenue=fully if fully is not None else cost,
+                direct_per_block_hour=round(60 * direct_result / block_min) if block_min and direct_result is not None else None,
+                allocated_per_block_hour=round(60 * allocated_result / block_min) if block_min and allocated_result is not None else None)
+
+
+def combined_expense_view(sectors, block_min):
+    """Aggregate measured sector amounts, retaining any missing commercial evidence."""
+    fields = ("recognized_revenue", "recorded_cost", "direct_expenses", "direct_contribution", "aircraft_allocation",
+              "fully_allocated_expenses", "fully_allocated_contribution", "recorded_contribution", "break_even_revenue")
+    result = {}
+    for key in fields:
+        amounts = [row[key] for row in sectors]
+        known = [amount for amount in amounts if amount is not None]
+        result[key] = sum(known) if known and (key == "recognized_revenue" or len(known) == len(amounts)) else None
+    bases = {row["basis"] for row in sectors}
+    result.update(basis=next(iter(bases)) if len(bases) == 1 else "mixed",
+                  incomplete=any(row["incomplete"] for row in sectors))
+    for key, contribution in (("direct_per_block_hour", "direct_contribution"),
+                              ("allocated_per_block_hour", "fully_allocated_contribution")):
+        result[key] = round(60 * result[contribution] / block_min) if block_min and result[contribution] is not None else None
+    return result
+
+
 def break_even(economy, *, commercial=False, incomplete=False, shipments=(), room=0):
     """Break-even at the reviewed load. An extra AWB may change both cost and yield."""
     total = economy.get("fully_allocated_cost", economy["total_cost"])

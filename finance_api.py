@@ -37,15 +37,17 @@ LEDGER_SOURCES = {"human", "system", "otto", "wallet", "company"}
 SOURCES = {"human", "system", "otto"}
 LEDGER_CLASSES = {"operating", "investing", "payroll", "flight", "unclassified", "memo"}
 BASICS = {"overview", "statements"}
+EXPENSE_COLUMNS = ("expense_basis", "legacy_flights", "fin03_flights", "unresolved_commercial_flights", "allocation_covered",
+                   "direct_expenses", "direct_contribution", "aircraft_allocation", "fully_allocated_profit")
 EXPORT_COLUMNS = {
     "fleet": ("key", "registration", "aircraft", "flights", "priced", "cost_covered", "block_hours",
               "revenue", "flight_cost", "contribution", "flight_margin", "revenue_per_bh", "cost_per_bh",
-              "profit_per_bh", "fuel_burn_lbs", "fuel_lbs_per_bh", "ferry_legs", "ferry_cost"),
+              "profit_per_bh", "fuel_burn_lbs", "fuel_lbs_per_bh", "ferry_legs", "ferry_cost", *EXPENSE_COLUMNS),
     "network": ("key", "dep", "arr", "flights", "priced", "block_hours", "revenue", "flight_cost", "contribution",
                 "flight_margin", "revenue_per_bh", "cost_per_bh", "profit_per_bh", "cargo_lbs", "capacity_lbs",
                 "cargo_legs", "capacity_legs", "distance_legs", "load_factor", "cargo_ton_nm", "cargo_tonne_km",
                 "available_ton_nm", "cargo_revenue", "yield_per_kg", "yield_per_ton_nm", "cost_per_ton_nm",
-                "cost_per_available_ton_nm"),
+                "cost_per_available_ton_nm", *EXPENSE_COLUMNS),
     "commercial": ("contract_id", "contract", "customer", "customer_code", "status", "starts_at", "ends_at", "base",
                    "approved_aircraft_count", "eligible_types", "service_model", "aircraft_commitment",
                    "tier", "target_hours", "hourly_rate", "planned_target_value", "cost_policy"),
@@ -54,7 +56,7 @@ EXPORT_COLUMNS = {
                "revenue", "flight_cost", "operating_expense", "operating_result", "operating_margin",
                 "cost_per_bh", "profit_per_bh", "treasury_movement", "treasury", "fuel", "maintenance",
                "cargo_lbs", "capacity_lbs", "cargo_legs", "capacity_legs", "cargo_ton_nm", "load_factor",
-               "yield_per_ton_nm", "cost_per_ton_nm"),
+               "yield_per_ton_nm", "cost_per_ton_nm", *EXPENSE_COLUMNS),
 }
 
 NOTES = {
