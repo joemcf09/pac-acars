@@ -774,6 +774,7 @@ def main():
                 missing.update(x for x in (o, d) if x not in airports)
                 continue
             seen.add((o, d))
+            n += 1
             A, B = airports[o], airports[d]
             dist = gc(A, B)
             shortest_rwy = min(A["rwy_ft"] or 99999, B["rwy_ft"] or 99999)
@@ -798,7 +799,6 @@ def main():
             payload = min(int(round(lead["max_payload_lbs"] * lf / 500) * 500), capacities[fits[0]] // 500 * 500)
             block = round(25 + 20 + dist / lead["cruise_ktas"] * 60 * 1.05)
             reward = int(round((dist * 0.14 + payload / 1000 * 1.2) * (1.15 if prio == "High" else 1.0) / 10) * 10)
-            n += 1
             ca, cb = CITY.get(o, A["city"]), CITY.get(d, B["city"])
             routes.append({
                 "id": f"PAC{n}", "title": f"{ca} to {cb}", "category": "Scheduled", "region": region, "priority": prio,

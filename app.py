@@ -818,8 +818,8 @@ OFP_FUEL = ("block_fuel_lbs", "trip_fuel_lbs", "taxi_fuel_lbs", "reserve_fuel_lb
 def complete_ofp(ofp):
     return (ofp.get("origin") and ofp.get("destination") and ofp.get("aircraft_icao")
             and all((aircraft_performance.number(ofp.get(key)) or 0) > 0 for key in
-                    ("distance_nm", "block_fuel_lbs", "trip_fuel_lbs", "reserve_fuel_lbs", "zfw_lbs", "tow_lbs", "ldw_lbs"))
-            and all(aircraft_performance.number(ofp.get(key)) is not None for key in ("taxi_fuel_lbs", "payload_lbs")))
+                    ("distance_nm", "zfw_lbs", "tow_lbs", "ldw_lbs"))
+            and all(aircraft_performance.number(ofp.get(key)) is not None for key in (*OFP_FUEL, "payload_lbs")))
 
 
 def ofp_performance_problem(ofp, code):
@@ -832,6 +832,8 @@ def ofp_performance_problem(ofp, code):
     if not complete_ofp(ofp):
         return None
     block, trip, taxi, reserve = (aircraft_performance.number(ofp[key]) for key in OFP_FUEL)
+    if reserve <= 0:
+        return "The OFP must include planned reserve fuel."
     if problem := aircraft_performance.fuel_problem(profile, block, trip, taxi, reserve, tolerance=2):
         return problem
     zfw, tow, ldw, payload = (aircraft_performance.number(ofp[key]) for key in ("zfw_lbs", "tow_lbs", "ldw_lbs", "payload_lbs"))

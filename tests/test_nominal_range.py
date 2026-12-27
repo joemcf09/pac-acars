@@ -110,6 +110,7 @@ def exercise(app):
         assert 0 < approved["dispatch"]["totals"]["weight_lbs"] <= payload
         json_ok(pilot.delete(booking_url, json={"requested_at": approved["requested_at"]}))
         assert "tank capacity" in json_ok(pilot.post(booking_url, json=dict(request, ofp=dict(ofp, block_fuel_lbs=block+201))), 409)["error"]
+    assert "reserve fuel" in json_ok(pilot.post(booking_url, json=dict(request, ofp=dict(ofp, reserve_fuel_lbs=0))), 409)["error"]
 
     candidate = dict(basic, id="PACK7890", payload_lbs=b763["max_payload_lbs"], aircraft=["B763F"], cargo="General freight")
     market = cargo_demand.parse_policy(dict(version="synthetic", seed_version=1, multipliers={}))

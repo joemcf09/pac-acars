@@ -1129,8 +1129,12 @@ def _contract_job(rng, partner, regions, used, con, origin_icao=None, expires=No
         if dist < 150 or not types:
             continue
         ac_code = types[0]
-        payload = int(round(F[ac_code]["max_payload_lbs"] * rng.uniform(0.55, 0.9) / 500) * 500)
-        types = _fit_types(o, d, payload, dist, allowed=partner["types"]) or [ac_code]
+        room = aircraft_performance.estimated_payload(ac_code, F[ac_code], dist)
+        wanted = int(round(F[ac_code]["max_payload_lbs"] * rng.uniform(0.55, 0.9) / 500) * 500)
+        payload = min(wanted, room // 500 * 500)
+        if not payload:
+            continue
+        types = _fit_types(o, d, payload, dist, allowed=partner["types"])
         lo, hi = partner.get("flight_range", [100, 9899])
         num = rng.randint(lo, hi)
         jid = f"{partner['code']}{num:03d}" if hi < 1000 else f"{partner['code']}{num}"
@@ -1723,6 +1727,7 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None, *, d
             continue
         ferry = bool(scen.get("ferry"))
         max_payload = F[lead]["max_payload_lbs"]
+        room = aircraft_performance.estimated_payload(lead, F[lead], dist)
         shipment_limit = scen.get("max_lbs", 10 ** 9)
         capacity = volume.effective_capacity_m3(F[lead]) if by_volume else None
         if capacity:
@@ -1738,7 +1743,7 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None, *, d
                 target_factor = demand["adjusted_target_volume_factor"]
             target_payload = capacity * target_factor * density * volume.LB_PER_KG
             binding_limit, payload_limit = min(
-                (("volume", target_payload), ("weight", max_payload), ("consignment", consignment_limit)),
+                (("volume", target_payload), ("weight", room), ("consignment", consignment_limit)),
                 key=lambda limit: limit[1])
             payload = int(payload_limit // 500 * 500)
             if not payload:
@@ -1746,6 +1751,10 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None, *, d
         else:
             payload = 0 if ferry else max(2000, int(round(min(max_payload * rng.uniform(*scen["load"]),
                                                               shipment_limit * rng.uniform(0.6, 1.0)) / 500) * 500))
+            if not ferry:
+                payload = min(payload, room // 500 * 500)
+                if not payload:
+                    continue
         types = _fit_types(o, d, payload, dist, allowed)
         if capacity:
             types = [code for code in types if (cap := volume.volume_cap_lbs(F[code], density)) is None or cap >= payload]
