@@ -43,7 +43,7 @@ The current migration adds audit display tables and an append-only repair journa
 
 ## Interline handling reviews
 
-A unit too heavy for the remaining positions is an aircraft loading constraint. It can occur on a valid manifest. The audit flags a single heavy Interline piece for handling review and retains the partner-declared count. Bridge intake only normalizes that count automatically when the incoming receipt explicitly declares an aggregate.
+A unit too heavy for the remaining positions is an aircraft loading constraint. It can occur on a valid manifest. The audit flags a single heavy Interline piece with unresolved handling evidence for review and retains the partner-declared count. The intake policy below governs new Bridge receipts.
 
 An administrator can preview an evidence-backed handling correction through the same repair endpoint by supplying `handling_evidence` keyed by the selected AWB. Each entry contains a `reference` to retained partner breakdown documentation and a `units` array with independently measured `weight_lbs` and `pieces` for each unit. Example quantities for a verified 11,023 lb aggregate are 6,000 lb across three handling pieces and 5,023 lb across three handling pieces. Approval uses the returned comparison exactly. The original Bridge and receipt values and frozen terms remain intact. The journal separately records the approved evidence and unit quantities.
 

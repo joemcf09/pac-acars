@@ -49,7 +49,7 @@ Allocation remained within the previous observed range. Writer waits and publica
 
 ## DC-04 squash sequence
 
-After acceptance, squash #237 first, reconcile #238 against that main, and then proceed with FIN-03. The rehearsal used the #238 head `36a2fa6` and a local synthetic #237 squash. The content conflicts remain in `cargo_orders.py` and `dispatch.py`. The candidate also combines the automatically merged paths below.
+After acceptance, squash #237 first, reconcile #238 against that main, and then proceed with FIN-03. The rehearsal used the #238 head `e50c090` and a local synthetic #237 squash. The content conflicts remain in `cargo_orders.py` and `dispatch.py`. The candidate also combines the automatically merged paths below.
 
 | Shared path | Reconciliation after the #237 squash |
 | --- | --- |
