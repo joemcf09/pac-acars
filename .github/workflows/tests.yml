@@ -89,6 +89,7 @@ jobs:
         env:
           PAC_EXPORT_SCREENSHOTS: ${{ runner.temp }}/pac-dc04f-screenshots
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: PAC-strategic-export-staff-workflow
           path: ${{ runner.temp }}/pac-dc04f-screenshots/

@@ -126,6 +126,6 @@ Keep all strategic sources disabled in production. Start any further isolated tr
 
 The combined worktree passed 13 targeted backend suites and five Chromium suites after reconciling DC-03B, FLEET-01 and FIN-03. Draft PR #238 retains the owner-controlled activation and rollback. Production activation remains pending owner acceptance and credible complete-rotation economics. The proposed private project update is recorded in the [PAC Roadmap proposal](roadmap.md).
 
-The four hosted checks run on the PR head. The Chromium job publishes the desktop editor, mobile editor and Demand Explorer comparison. [PAC tests and screenshots](https://github.com/joemcf09/pac-acars/actions/runs/52171164948).
+The four hosted checks run on the PR head. The Chromium job retains the desktop editor, mobile editor and Demand Explorer captures after the browser suite finishes, including captures from a run with a failure elsewhere. [Staff workflow captures](https://github.com/joemcf09/pac-acars/actions/runs/52171164948).
 
 [Machine-readable observations](strategic-export-observations.json) · [Hosted case records and source snapshot](https://github.com/joemcf09/pac-acars/actions/runs/52174604852)
