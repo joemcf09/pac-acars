@@ -7588,10 +7588,12 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
     try:
         rules = settings()
         unified = cargo_orders.enabled(rules)
-        if (unified != background and not force) or (not unified and not cargo_orders.policy(rules)["enabled"]):
+        if unified != background and not force:
             return {"created": 0, "withdrawn": 0}
         if release_reservations:
             release_idle_cargo()
+        if not unified and not cargo_orders.policy(rules)["enabled"]:
+            return {"created": 0, "withdrawn": 0}
         with closing(db()) as con, con:
             identity = database_identity(Path(DB_PATH))
             con.execute("PRAGMA busy_timeout=500")

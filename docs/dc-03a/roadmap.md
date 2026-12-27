@@ -8,3 +8,9 @@ Target the existing DC-03A item in the [private PAC Roadmap](https://github.com/
 - **Staging acceptance** — Pending Joe's acceptance against an authorized staging snapshot.
 - **Production** — Awaiting owner decision and any later activation. No production inventory, wallet, settlement or feature switches changed during implementation.
 - **Dependencies** — INT-02 queue merged upstream by its owner. PR #177 stays deferred and is outside DC-03A.
+
+## Consolidated addendum and worker health
+
+- **Implementation** — The same DC-03A draft now includes prospective airport capacity and connecting-pressure controls, verified Otto through-cargo reporting, and autonomous stocking health.
+- **Verification** — Link the exact-head checks, comparative demand data and the unattended worker acceptance evidence. Keep historical flight analysis open where source records are unavailable.
+- **Staging acceptance** — Evaluate the proposed simulated PANC, PHNL and VHHH values in isolation. Verify occupancy, capacity-reduction confirmations, through-cargo custody and stocking status after a service restart. Keep production defaults inherited until the owner approves changes.
