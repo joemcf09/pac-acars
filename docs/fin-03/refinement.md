@@ -50,7 +50,11 @@ The first owned-versus-dry comparison matched 415 completed sectors, including t
 
 The 30-day Other Stations 150% mixed case used 48.86% of weight capacity and 39.77% of covered volume. Its $42.42m revenue, $26.03m direct expense, and $4.39m management allocation yielded $12.00m fully allocated contribution. The synthetic treasury increased $10.22m after $5.65m rent. The $4.89 fuel and weaker-demand case with shorter commercial service windows earned $1.11m after allocation and lost $0.36m in treasury. Its combined changes mean its withdrawal count cannot isolate the effect of the shorter windows.
 
+The preliminary integrated 90-day Balanced mixed run completed 1,236 sectors, all using FIN-03. Payload utilization was 49.35% and 325 of 382 complete rotations were profitable. It recorded $128.21m of revenue, $50.01m in direct contribution, and $36.79m after allocation. Treasury increased $31.44m after $16.95m of synthetic contractual rent and reconciled without a residual. It delivered 7,874 AWBs and withdrew 1,098. These are synthetic results on the core timetable.
+
 The offline DC-04 Organic Model E candidate served a different set of AWBs on the same core capacity. It carried 10.50m lb and filled 19.24% of weight capacity across 415 sectors, with 66 empty flights, 910 delivered AWBs and 2,514 withdrawals. The selected core schedule recorded −$15.95m fully allocated contribution and −$17.31m treasury movement. The experiment changes freight selection and service evidence. Its result gives a reason to test where generated freight can reach a viable service before promoting any broad demand adjustment.
+
+A representative DC-04 fixture at `7dcb6ba421bd4e3bd1e815015de6e5bde975e99d` exercised the Anchorage technical stop under the integrated commercial rules. Five VHHH–PANC departures carried 413,231 lb in 46 retained AWB legs and recognized **$0** before continuation. Their five PANC–KCVG sectors carried the same weight and recognized **$1,802,950.59** at the eligible continuation. The paired sectors jointly earned $303,290 in fully allocated contribution. The replay tied the recorded cents to the commercial ledger and checked each shipment's entitlement limit. No revenue was attributed a second time for the stop.
 
 For a reproducible combined operating case from the disposable integration checkout:
 
@@ -61,9 +65,15 @@ python tools/fin03_replay.py --case D --mode operating --market both --demand ba
 
 The organic run adds `--organic`. A short-window sensitivity uses `--expiry-scale` with the native freight duration multiplier. The replays write no partner or production records. Eligible weight left at departure is measured per flight, so the same freight can be counted again on a later departure. This is unsatisfied lift on observed departures. Unserviced market evidence comes from the separate DC-04 demand model and warehouse results.
 
+[Replay summary and source hashes](refinement-replay.json) · [Aircraft, route, region and operator details](refinement-routes.csv)
+
 ## Integration and owner acceptance
 
-The integration rehearsal uses disposable worktrees. DC-03B takes precedence for earned-interval accounting, unresolved commercial evidence and technical stops. DC-04's assortment and tariff behavior, timetable and shipped reference files are retained. FIN-03 contributes the expense math, controls and presentation. FLEET-01 #240 relocates the Airframes UI and alters the existing save route. Its ownership changes should use this single authorized workflow in the relocated UI while retaining its fleet lifecycle actions. FIN-03 can operate against current upstream with its existing Fleet workspace.
+The disposable integration rehearsal starts at upstream `71f4e3754c64ac3b5e35b89e852f06f690a64dfc`, adds DC-03B `b7ff7f7350267b4940b638dbb542add7d28fa63a`, then DC-04. The core replays use DC-04 `e50c09008366a7ef95fc7dfe04e638c6cfced84c`. The subsequent `7dcb6ba` update was integrated and exercised in the published technical-stop fixture. It changes the study's technical-stop routing evidence and documentation. DC-03B provides earned-interval accounting, unresolved commercial evidence and verified movement. The integration keeps DC-04 assortment and freezing behavior, timetable and packaged reference files. FIN-03 supplies expense math, controls and presentation.
+
+FLEET-01 #240 relocates the Airframes UI and alters the existing save route. The dry merge isolated overlaps to `va.py` and `static/app/09-staff.js`. Carry this single classification endpoint and the activation coverage preview into the relocated Fleet workspace and retain the scheduling and lifecycle actions from #240. FIN-03 can operate against current upstream with its existing Fleet workspace.
+
+The isolated release-layout harness passed 18 of 19 checks, including failed-release auto-rollback, explicit rollback and preservation of pilot data. The pre-addendum head reproduced the same two-second post-migration health timeout. A separate isolated restart became healthy after four seconds with the additive database column and retained pilot data verified. Representative owner staging remains outstanding.
 
 | Decision | Recommendation |
 | --- | --- |
