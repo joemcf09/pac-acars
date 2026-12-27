@@ -19,7 +19,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   host.innerHTML = `<div class="staff-page-bar"><h4>Cargo Transfer</h4>
     <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
       <option value="all">All available cargo</option></select></label></div>
-    <div class="staff-filters">
+    <p class="muted" data-cargo-selection></p>
+    <div class="staff-filters ops-filters">
       <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB or cargo description"></label>
       <label>Final destination <select data-cargo-destination>${options([["","All destinations"], ...destinations.map(d => [d,d])])}</select></label>
       <label>Cargo source <select data-cargo-source><option value="">All cargo</option>
@@ -32,8 +33,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     </div>
     <div class="staff-table-scroll otto-cargo-scroll" tabindex="0" aria-label="Cargo Transfer inventory">
       <table class="staff-table otto-table otto-cargo-table"><thead><tr>
-      <th scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"></th><th>AWB</th><th>Cargo</th>
-      <th>Weight</th><th>Pieces</th><th>Final destination</th><th>Onward movement</th><th>Deadline</th></tr></thead><tbody>
+      <th scope="col"><input type="checkbox" data-bulk aria-label="Select filtered AWBs"></th><th>AWB / cargo</th>
+      <th>Weight / pieces</th><th>Final destination</th><th>Onward movement</th><th>Deadline</th></tr></thead><tbody>
       </tbody></table></div>
     <div class="staff-table-pages">
       <button type="button" class="btn ghost small" data-cargo-page="-1">Previous cargo page</button>
@@ -60,6 +61,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     cubic:items.reduce((total,item) => total + (Number(item.volume_m3) || 0), 0),
     knownVolume:items.every(item => item.volume_m3 != null)
   });
+  const stationStock = totals(items);
   const limitMessage = (count, pounds, cubic, limits) => count > 100 ? "Select at most 100 AWBs." :
     limits.room != null && pounds > limits.room ? "Selected freight exceeds the payload limit." :
     limits.volume && cubic > limits.volume + .01 ? "Selected freight exceeds the volume limit." : "";
@@ -67,6 +69,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
   function update() {
     const load = selected(), limits = getLimits();
     const {pounds, cubic} = totals(load);
+    get("[data-cargo-selection]").textContent = `${fmt(load.length)} selected AWBs · ${ottoPounds(pounds)} selected · ${fmt(items.length)} eligible at station · ${ottoPounds(stationStock.pounds)}`;
     const matchingSelected = matches.reduce((sum, item) => sum + Number(picked.has(item.id)), 0);
     const hidden = load.length - matchingSelected;
     const hint = get("[data-cargo-hidden]");
@@ -84,13 +87,12 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     const subset = matches.slice((page-1)*pageSize, page*pageSize);
     body.innerHTML = subset.map(item => `<tr><td><input type="checkbox" name="cargo" value="${esc(item.id)}"
       aria-label="Select AWB ${esc(item.awb)}" ${picked.has(item.id) ? "checked" : ""}></td>
-      <td>${esc(item.awb)}</td><td>${esc(item.commodity)}
+      <td><b>${esc(item.awb)}</b><small>${esc(item.commodity)}</small>
         ${item.interline ? `<small>Interline · ${esc(item.interline.from_name || item.interline.from_va || "Partner")}</small>` : ""}
         ${item.commercial ? `<small>${esc(ottoMoney(item.commercial.amount_cents / 100, 2))} · ${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
-      </td><td>${ottoPounds(item.gross_weight_lbs)}</td>
-      <td>${esc(item.pieces ?? "—")}</td><td>${esc(item.destination)}</td><td>${ottoCargoRouting(item.routing)}</td>
+      </td><td>${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td><td>${esc(item.destination)}</td><td>${ottoCargoRouting(item.routing)}</td>
       <td>${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
-      || '<tr><td colspan="8">No eligible freight matches this view.</td></tr>';
+      || '<tr><td colspan="6">No eligible freight matches this view.</td></tr>';
     previous.disabled = page === 1;
     next.disabled = page === count;
     get("[data-cargo-pages]").textContent = `Cargo page ${page} of ${count} · ${fmt(matches.length)} shipments`;

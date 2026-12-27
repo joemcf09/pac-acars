@@ -55,10 +55,11 @@ def known_inbound(con):
             if row["requested_at"] is not None and cargo_network.station_code(row["station"])]
     return {r["station"]:dict(r) for r in con.execute("""WITH loads AS (
         SELECT json_extract(b.value,'$[1]') AS station,'human' AS source,s.gross_weight_lbs AS lbs FROM json_each(?) b
-        JOIN cargo_shipments s ON s.reserved_booking_key=json_extract(b.value,'$[0]') WHERE s.status='BOOKED'
+        JOIN cargo_shipments s ON s.reserved_booking_key=json_extract(b.value,'$[0]') WHERE s.status='BOOKED' AND s.current_station!=json_extract(b.value,'$[1]')
         UNION ALL
         SELECT f.arr,'otto' AS source,s.gross_weight_lbs FROM otto_flights f
-        JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id WHERE f.status='Committed')
+        JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id WHERE f.status='Committed' AND s.current_station!=f.arr
+        AND s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED'))
         SELECT station,SUM(CASE WHEN source='human' THEN lbs ELSE 0 END) human_committed_lbs,
         SUM(CASE WHEN source='otto' THEN lbs ELSE 0 END) otto_committed_lbs FROM loads GROUP BY station""",
         (json.dumps(refs),))}

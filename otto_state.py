@@ -1,6 +1,7 @@
 """Durable Staff-directed system flight records shared by dispatch and reporting."""
 
 ACTIVE = "status IN ('Committed','Enroute','Settling')"
+HISTORY_TIME = "COALESCE(completed_at,committed_at)"
 SOC_HELD = "network='soc' AND status!='Cancelled'"
 
 
@@ -26,6 +27,8 @@ def migrate(con):
     con.execute(f"""CREATE INDEX IF NOT EXISTS otto_due ON otto_flights(next_at,id) WHERE {ACTIVE}""")
     con.execute("""CREATE INDEX IF NOT EXISTS otto_history ON otto_flights(completed_at,id)
         WHERE status='Completed'""")
+    con.execute(f"""CREATE INDEX IF NOT EXISTS otto_history_period ON otto_flights({HISTORY_TIME} DESC,id DESC)
+        WHERE NOT ({ACTIVE})""")
     con.execute("""CREATE INDEX IF NOT EXISTS otto_recent ON otto_flights(committed_at DESC,id)""")
     con.execute("""CREATE TABLE IF NOT EXISTS otto_policy (
         id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),

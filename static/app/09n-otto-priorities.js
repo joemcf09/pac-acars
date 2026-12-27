@@ -33,12 +33,20 @@ function renderOttoPriorities(host, filters, reload, plan) {
     }
     const shed = s => `${cargoPct(s.capacity_lbs ? Math.round(1000*s.occupied_lbs/s.capacity_lbs)/10 : null)} · ${cargoPct(s.admission_pct)} admission limit`;
     const root = host.querySelector("[data-priority-results]");
-    root.innerHTML = data.rows.map((r,i) => `<article class="staff-panel cargo-opportunity">
-      <div class="staff-page-bar"><h4>${esc(r.flight_number)} · ${esc(r.origin)} → ${esc(r.destination)}</h4>
-        ${data.can_plan ? `<button type="button" class="btn small" data-plan-priority="${i}">Plan Flight</button>` : ""}</div>
-      <p>${esc(r.mode === "advanced" ? "Advanced SOC" : r.mode === "basic" ? "Basic SOC" : "Legacy")}
-        · ${r.schedule.out ? "Published " : "Proposed "}${aviation.stamp(r.planned_out)} · ${esc(r.registration)} · ${esc(r.aircraft)}
-        ${r.competing ? ' · <strong>Competing tail or AWBs</strong>' : ""}</p>
+    const options = (data.groups || []).flat();
+    const indexes = new Map(options.map((row, index) => [row, index]));
+    const alternative = (r, index) => `<div class="otto-alternative">
+      <div class="otto-alternative-head"><strong>${esc(r.registration)} · ${esc(r.aircraft)}</strong>
+        ${index === 0 ? '<span class="otto-status otto-good">Top ranked</span>' : ""}
+        ${data.can_plan ? `<button type="button" class="btn ${index ? "ghost " : ""}small" data-plan-priority="${indexes.get(r)}">Plan Flight</button>` : ""}</div>
+      <div class="otto-alternative-metrics">
+        <div><small>Selected load</small><b>${ottoPounds(r.payload_lbs)} · ${cargoPct(r.utilization)}</b>
+          <progress aria-label="Payload utilization" value="${Math.min(100,r.utilization || 0)}" max="100"></progress></div>
+        <div><small>Overdue / due within 24h</small><b>${ottoPounds(r.overdue_lbs)} / ${ottoPounds(r.due_soon_lbs)}</b></div>
+        ${data.money ? `<div><small>Estimated contribution / block hour</small><b>${r.estimate === "uncertain" ? "Incomplete" : `${ottoMoney(r.profit)} / ${ottoMoney(r.contribution_hour)}`}</b></div>` : ""}
+        <div><small>Relief at origin</small><b>${ottoPounds(r.payload_lbs)}</b></div>
+      </div>
+      <details class="ops-details"><summary>Load, connection and estimate details</summary>
       ${ottoDefinition([["Modeled block", aviation.block(r.block_min)], ["Selected payload", `${ottoPounds(r.payload_lbs)} · ${cargoPct(r.utilization)} · ${fmt(r.awbs)} AWBs`],
         ["Eligible / left at origin", `${ottoPounds(r.eligible_lbs)} / ${ottoPounds(r.unallocated_lbs)}`],
         ["Local / transfer payload", `${ottoPounds(r.local_lbs)} / ${ottoPounds(r.transfer_lbs)}`],
@@ -61,8 +69,16 @@ function renderOttoPriorities(host, filters, reload, plan) {
         ${data.money && r.revenue===0 ? " No new recognized revenue in this estimate." : ""}</p>
       ${data.money ? `<details><summary>Expense and sector recognition detail</summary>
         ${ottoDefinition([...Object.entries(r.costs).map(([k,v]) => [ottoCostNames[k] || k,ottoMoney(v)]),
-          ...Object.entries(r.revenue_reasons).map(([k,v]) => [ottoRevenueReasons[k] || k,`${v} AWBs`])])}</details>` : ""}</article>`).join("") ||
-      '<p>No opportunities match these filters. Try all estimates or a specific origin.</p>';
+          ...Object.entries(r.revenue_reasons).map(([k,v]) => [ottoRevenueReasons[k] || k,`${v} AWBs`])])}</details>` : ""}</details></div>`;
+    root.innerHTML = (data.groups || []).map(group => {
+      const r = group[0];
+      return `<article class="staff-panel cargo-opportunity">
+        <div class="staff-page-bar"><h4>${esc(r.flight_number)} · ${esc(r.origin)} → ${esc(r.destination)}</h4>
+          ${group.some(row => row.competing) ? '<span class="otto-status">Shared tail or freight</span>' : ""}</div>
+        <p class="muted">${r.schedule.out ? "Published" : "Proposed"} ${aviation.stamp(r.planned_out)}
+          · Origin shed ${shed(r.origin_shed)} · ${group.length} aircraft estimate${group.length === 1 ? "" : "s"}</p>
+        ${group.map(alternative).join("")}</article>`;
+    }).join("") || '<p>No opportunities match these filters. Try all estimates or a specific origin.</p>';
     root.insertAdjacentHTML("beforeend", `<div class="staff-actions">
       <button type="button" class="btn ghost small" data-priority-page="${data.page-1}" ${data.page<=1 ? "disabled" : ""}>Previous</button>
       <span>Page ${data.page} · ${data.total} results</span>
@@ -70,7 +86,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
       ${data.blocked.length ? `<details><summary>Blocked or positioning-dependent</summary><ul>${data.blocked.map(r =>
         `<li>${esc(r.flight)} · ${esc(r.dep)} → ${esc(r.arr)} · ${esc(r.reason)} ${r.positioning_dependent ?
           'Compatible equipment may be elsewhere. <a href="#staff/otto?tab=positioning">Review positioning and costs</a>.' : ""}</li>`).join("")}</ul></details>` : ""}`);
-    root.querySelectorAll("[data-plan-priority]").forEach(button => button.onclick = () => plan(data.rows[Number(button.dataset.planPriority)]));
+    root.querySelectorAll("[data-plan-priority]").forEach(button => button.onclick = () => plan(options[Number(button.dataset.planPriority)]));
     root.querySelectorAll("[data-priority-page]").forEach(button => button.onclick = () => { filters.page=button.dataset.priorityPage; reload(); });
   };
 }

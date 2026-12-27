@@ -96,40 +96,14 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
 
 
 def inventory(con, config, *, now=None, days=7):
-    physical = warehouses.admission_inventory(con)
-    rows = con.execute("""SELECT current_station,
-        SUM(CASE WHEN reserved_booking_key IS NULL AND current_station=origin THEN gross_weight_lbs ELSE 0 END) local,
-        SUM(CASE WHEN reserved_booking_key IS NULL AND current_station!=origin THEN gross_weight_lbs ELSE 0 END) transfer,
-        COUNT(CASE WHEN booking_key LIKE 'INTERLINE:%' THEN 1 WHEN json_valid(data) THEN CASE WHEN
-              json_extract(data,'$.interline') OR json_extract(data,'$.recovery') OR
-              json_extract(data,'$.contract') OR NULLIF(json_extract(data,'$.contract_id'),'') IS NOT NULL THEN 1 END END) protected_awbs
-        FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION') GROUP BY current_station""").fetchall()
-    waiting = {row["current_station"]: row for row in rows}
-    inbound = {(row["arr"], row["status"]): row["lbs"] for row in con.execute("""SELECT f.arr,f.status,
-        COALESCE(SUM(s.gross_weight_lbs),0) lbs
-        FROM otto_flights f JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
-        WHERE f.status IN ('Enroute','Settling') GROUP BY f.arr,f.status""")}
+    rows = warehouses.station_inventory(con, config, now=now if now is not None else time.time())
     activity = intelligence.warehouse_activity(con, now, now-days*86400) if now is not None else {}
-    commitments = intelligence.known_inbound(con) if now is not None else {}
-    result = []
-    for code in physical.keys() | commitments.keys() | {code for code, _ in inbound}:
-        count, pounds = physical.get(code, (0, 0))
-        local = waiting[code]["local"] if code in waiting else 0
-        transfer = waiting[code]["transfer"] if code in waiting else 0
-        settling = inbound.get((code, "Settling"), 0)
-        capacity = warehouses.capacity(code)
+    for code, row in rows.items():
         turnaround = activity.get(code, {})
-        turnover = round(days*(local+transfer)/turnaround["moved_lbs"], 1) if (
+        row.update({k: v for k, v in turnaround.items() if k != "station"})
+        row["turnover_days"] = round(days*row["waiting_lbs"]/turnaround["moved_lbs"], 1) if (
             days >= 7 and turnaround.get("days", 0) >= 4 and turnaround.get("moved_lbs", 0) > 0) else None
-        result.append(dict(icao=code, physical_awbs=count, physical_lbs=round(pounds), capacity_lbs=capacity,
-                           turnover_days=turnover, **{k:v for k,v in turnaround.items() if k != "station"},
-                           **{k:v for k,v in commitments.get(code, {}).items() if k != "station"},
-                           occupancy_pct=round(100*pounds/capacity, 1), admission_pct=100*management.admission(code, config),
-                           local_lbs=round(local), transfer_lbs=round(transfer), settling_lbs=round(settling),
-                           protected_awbs=waiting[code]["protected_awbs"] if code in waiting else 0,
-                           airborne_inbound_lbs=round(inbound.get((code, "Enroute"), 0)),
-                           reserved_lbs=round(max(0, pounds-local-transfer-settling))))
-    return sorted(result, key=lambda row: (-row["physical_lbs"], row["icao"]))
+    return sorted(rows.values(), key=lambda row: (-row["physical_lbs"], row["icao"]))
 
 
 def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None, region=None):

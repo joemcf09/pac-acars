@@ -112,7 +112,7 @@ async function staffCargoStock() {
       ${snapshot.can_edit ? `<button type="button" class="btn ghost small" data-preset="${id}">Preview ${esc(preset.label)}</button>` : ""}
       </article>`).join("")}</div>
       <div data-preset-preview></div><div data-stock></div>
-      <div class="staff-actions">${cargoPriorityLink()}<a href="#cargo">Cargo Inventory</a></div>`;
+      <div class="staff-actions">${cargoPriorityLink()}<a href="#cargo">Cargo Operations</a></div>`;
     panel.querySelectorAll("[data-preset]").forEach(button => button.onclick = () => {
       const id = button.dataset.preset;
       const preset = snapshot.presets[id];
@@ -135,7 +135,7 @@ async function staffCargoStock() {
     }
     const container = panel.querySelector("[data-stock]");
     try {
-      const stock = await api("/api/staff/cargo-stock");
+      const stock = await api("/api/staff/cargo-stock?page=1");
       if (!container.isConnected) return;
       container.innerHTML = `<h3>Warehouse stock</h3>
         <p class="muted">${fmt(stock.intermediate_rollover?.intermediate?.shipments || 0)} overdue transfer AWBs eligible under the onward rule.
@@ -146,8 +146,8 @@ async function staffCargoStock() {
           <label>Legacy other stations <input name="stations" type="number" min="0" max="60" value="${stock.policy.stations}" ${snapshot.can_edit_legacy ? "" : "disabled"}></label>
           ${snapshot.can_edit_legacy ? '<button class="btn small">Save legacy targets</button>' : ""}
           ${S.me?.staff ? '<button type="button" data-restock class="btn ghost small">Restock now</button>' : ""}</form>` : ""}
-        ${cargoTable(["Station", "Waiting AWBs", "Native orders", "Waiting", "Shed"], stock.stations.map(row =>
-          [esc(row.icao + " " + (row.city || "")), fmt(row.waiting), fmt(row.orders), cargoLb(row.weight_lbs), cargoPct(row.shed_pct)]))}`;
+        <div data-warehouse-stock></div>`;
+      wireWarehouseStock(container.querySelector("[data-warehouse-stock]"), "/api/staff/cargo-stock", stock);
       const legacy = container.querySelector("[data-legacy]");
       if (legacy && snapshot.can_edit_legacy) {
         legacy.onsubmit = async event => {
@@ -376,7 +376,7 @@ async function staffCargoStock() {
       <button class="btn ghost small">Refresh report</button>
       <button type="button" class="btn ghost small" data-general>Regional participation</button>
       ${typeof financeSections === "function" && financeSections().length ? '<a href="#staff/finance">Open Staff Finance</a>' : ""}
-      <a href="#cargo">Cargo Inventory</a></form><div data-cargo-financial>Loading retained operations…</div>`;
+      <a href="#cargo">Cargo Operations</a></form><div data-cargo-financial>Loading retained operations…</div>`;
     const form = panel.querySelector("form"), target = panel.querySelector("[data-cargo-financial]");
     form.querySelector("[data-general]").onclick = () => { section = "general"; render(); };
     let request = 0;

@@ -323,9 +323,9 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       <div class="staff-actions"><button type="button" class="btn ghost" data-generate>Generate SimBrief OFP</button>
         <button type="button" class="btn ghost" data-import="generated" disabled>Import generated OFP</button>
         <button type="button" class="btn ghost" data-import="latest">Import my latest OFP</button></div>
-      <label class="field">SimBrief OFP ID <input data-position-ofp-id maxlength="32"></label>
+      <details class="ops-details"><summary>Manual OFP import</summary><label class="field">SimBrief OFP ID <input data-position-ofp-id maxlength="32"></label>
       <label class="field">SimBrief JSON or XML <textarea data-position-ofp rows="3"></textarea></label>
-      <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button>
+      <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button></details>
       <p role="status" data-ofp-status></p></section>` : ""}
     ${commercial ? `<p>${ottoPounds(planned.route.payload_lbs)} of selected cargo</p>` :
       '<label class="otto-check"><input type="checkbox" data-confirm-empty> Confirm empty positioning with zero cargo</label>'}

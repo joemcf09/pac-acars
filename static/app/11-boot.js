@@ -32,12 +32,13 @@ function gcnm(a, b) {
   const careerRoute = /^career\/(overview|qualifications|wallet|activities|awards)$/.test(location.hash.slice(1));
   if (careerRoute) S.careerSection = location.hash.slice(1).split('/')[1];
   const staffRoute = staffPageRoute(location.hash.slice(1)) ? location.hash.slice(1) : null;
-  const v = pm ? "pilots" : careerRoute ? "career" : staffRoute ? "staff" : location.hash.slice(1);
+  const cargoRoute = location.hash.startsWith("#cargo?") ? location.hash.slice(1) : null;
+  const v = cargoRoute ? "cargo" : pm ? "pilots" : careerRoute ? "career" : staffRoute ? "staff" : location.hash.slice(1);
   initialCoreNavigation = true;
   try {
   if (!S.me && VIEWS.includes(v) && !PUBLIC_VIEWS.includes(v)) {  // a bookmark to a members' page: sign in, then go there
-    show("home"); openSignIn(null, staffRoute || v);
-  } else show(VIEWS.includes(v) && (S.me || PUBLIC_VIEWS.includes(v)) ? staffRoute || v : (S.me ? "dashboard" : "home"));
+    show("home"); openSignIn(null, staffRoute || cargoRoute || v);
+  } else show(VIEWS.includes(v) && (S.me || PUBLIC_VIEWS.includes(v)) ? staffRoute || cargoRoute || v : (S.me ? "dashboard" : "home"));
   } finally { initialCoreNavigation = false; }
 })();
 
