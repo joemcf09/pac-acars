@@ -47,6 +47,7 @@ import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_network
 import cargo_revenue
+import relief
 import acmi
 import acmi_fleet
 import acmi_numbers
@@ -544,8 +545,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         rotation_planner.migrate(con)
         import cargo_programs
         cargo_programs.migrate(con)
-        import relief
         relief.migrate(con)
+        relief.migrate_recognition(con)
         import staff_flight_ops
         staff_flight_ops.migrate(con)
         import ops_exception_desk
@@ -2350,12 +2351,13 @@ def profile_stats(pid=None, recent_n=5):
     for a in by_ac.values():
         a["block_hours"] = round(a["block_hours"], 1)
     ok = [r for r in rows if r["status"] != "Failed"]
+    scores = [r["score"] for r in rows if r["score"] is not None]
     totals = {
         "flights": len(rows), "block_hours": round(sum(r["block_min"] or 0 for r in rows) / 60, 1),
         "distance_nm": round(sum(r["distance_nm"] or 0 for r in rows)),
         "cargo_lbs": sum(r["payload_lbs"] or 0 for r in ok), "points": sum(r["points"] or 0 for r in rows),
         "avg_landing": round(sum(r["landing_rate"] or 0 for r in rows) / len(rows)) if rows else None,
-        "avg_score": round(sum(r["score"] for r in rows) / len(rows)) if rows else None,
+        "avg_score": round(sum(scores) / len(scores)) if scores else None,
         "on_time": sum(1 for r in rows if r["status"] == "Delivered"),
         "best_landing": max((r["landing_rate"] for r in rows if r["landing_rate"] is not None), default=None),
     }
@@ -2459,7 +2461,8 @@ def pilot_page(pid):
         "stats": profile_stats(pid, recent_n=10),
         "map": {"routes": st["routes"], "airports": st["airports"]},
         "collection": {k: st["collection"][k] for k in ("airports", "countries", "continents")},
-        "awards": [b for b in va.badges(pid, include_art=True) if b.get("earned")],
+        "awards": [b for b in va.badges(pid, include_art=True, operation_patches=(prof.get("flair") or {}).get("relief_patches"))
+                   if b.get("earned")],
         "status": row["status"] or "Active", "staff": bool(row["staff"]), "country": row["country"] or "",
         "location": row["location"] or va.pilot_location(pid), "joined": row["joined"],
         "you": pid == va.current_pilot_id(),
@@ -4474,8 +4477,11 @@ def commit_booking(booking, frame, rules, offer=None):
                 elif current_offer.get("ferry_instance") is not None or va.reposition_ferry_kind(current_offer) == "regular":
                     current_offer["ferry_instance"] = uuid4().hex
                     data = json.dumps(current_offer)
-            con.execute(f"UPDATE {table} SET status='booked', pilot_id=?, data=? WHERE id=?",
-                        (pid, data, mission["id"]))
+            # Relief operations stay available for additional lifts. Each pilot
+            # still has an exclusive booking and reserved aircraft/cargo.
+            if table != "urgent" or not relief.event_key(current_offer):
+                con.execute(f"UPDATE {table} SET status='booked', pilot_id=?, data=? WHERE id=?",
+                            (pid, data, mission["id"]))
         persist_booking(con, booking, pid, new=True)
     if "SI" in globals():
         SI.notify(pid, "flight booked or changed")
@@ -4572,8 +4578,12 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, 
         if table:
             status = "'open'" if table == "jobs" else "CASE WHEN expires>? THEN 'open' ELSE 'expired' END"
             args = (mission["id"], pid) if table == "jobs" else (time.time(), mission["id"], pid)
+            scope = ""
+            if table == "urgent" and (event_id := relief.event_key(mission)):
+                scope = " AND json_extract(data,'$.relief.draft')=?"
+                args += (event_id,)
             con.execute(f"""UPDATE {table} SET status={status}, pilot_id=NULL
-                            WHERE id=? AND status='booked' AND (pilot_id=? OR pilot_id IS NULL)""", args)
+                            WHERE id=? AND status='booked' AND (pilot_id=? OR pilot_id IS NULL){scope}""", args)
         va.release_airframe(con, booking.get("airframe"))
 
 
@@ -6958,11 +6968,7 @@ def file_pirep():
     except Exception as e:
         app.logger.exception("trips: %s", e)
     car = va.career(pid_)
-    new_badges = [b for b in va.badges(pid_) if b["earned"] and b["id"] not in before_badges]
-    unlocked_art = va.badge_artwork({badge["id"] for badge in new_badges})
-    for badge in new_badges:
-        if badge["id"] in unlocked_art:
-            badge["artwork"] = unlocked_art[badge["id"]]
+    new_badges = [b for b in va.badges(pid_, include_art=True) if b["earned"] and b["id"] not in before_badges]
     ranks = [r["name"] for r in va.RANKS]
     p["unlocked"] = {"rank": {"from": before_rank, "to": car["rank"], "insignia": va.RANKS[ranks.index(car["rank"])]["insignia"],
                               "unlocks": va.ranks_effective()[ranks.index(car["rank"])]["unlocks"]}
@@ -8465,7 +8471,6 @@ import network_dashboard
 network_dashboard.register(app, globals())
 import usage
 usage.register(app, globals())
-import relief
 relief.register(app, globals())
 import trips
 trips.register(app, globals())

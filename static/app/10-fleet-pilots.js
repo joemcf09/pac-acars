@@ -297,7 +297,7 @@ async function renderPilotPage(pid, current) {
     </section>
     <section class="panel">
       <h2>Awards</h2>
-      ${d.awards.length ? `<ul class="pilot-awards">${d.awards.map(a => `<li>${a.artwork ? earnedBadgeArtwork(a) : ""}<div><b>${esc(a.name)}</b><span>${esc(a.description)}</span></div></li>`).join("")}</ul>`
+      ${d.awards.length ? `<ul class="pilot-awards">${d.awards.map(a => `<li>${a.artwork ? earnedBadgeArtwork(a) : ""}<div><b>${esc(a.name)}</b><span>${esc(a.description)}</span>${a.kind === "relief" ? reliefPatchDetails(a) : ""}</div></li>`).join("")}</ul>`
         : `<p class="panel-sub" style="padding-bottom:16px">No awards yet.</p>`}
     </section>
   </div>
@@ -491,7 +491,7 @@ function renderProfile() {
       <h2 class="crew-name">${esc(displayName(p))}</h2>
       <div class="crew-title">${esc(p.title)}</div>
       ${(p.roles || []).length ? `<div class="crew-roles">${p.roles.map(r => `<span class="role-chip">${esc(r)}</span>`).join("")}</div>` : ""}
-      ${patchStrip(p.flair, 44)}${campaignPatchShelf(p.flair)}${publicShelf(p.flair)}
+      ${patchStrip(p.flair, 44)}${campaignPatchShelf(p.flair)}${reliefPatchShelf(p.flair?.relief_patches, true)}${publicShelf(p.flair)}
       <p class="crew-bio">${esc(p.bio)}</p>
       <div class="crew-facts">
         <div><span>Callsign</span><b>${esc(p.callsign) || "–"}</b></div>

@@ -45,6 +45,9 @@ function drawShopImage(context, image, left, top, width, height) {
 }
 
 async function badgePatchImage(patch) {
+  if (patch.kind === "relief") {
+    return await loadImg(patch.artwork) || await loadImg(patch.artwork.replace(/\/current$/, "/generated"));
+  }
   const art = patch.artwork ? await loadImg(patch.artwork + "/small") : null;
   if (art) return art;
   const svg = generatedPatch(patch, 104).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ');
