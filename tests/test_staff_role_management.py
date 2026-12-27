@@ -261,6 +261,19 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(expedite_grant not in grants for grants in staff_capabilities.DEFAULT_GRANTS_V1.values())
     assert all(company.capability_for(rule, method) is None for method, rule in otto_config)
     staff_routes -= otto_routes
+    mx_routes = {(method, "/api/staff/mx" + path) for method, path in [
+        ("GET", ""), ("GET", "/aircraft/<asset>"), ("GET", "/history"), ("GET", "/planning"),
+        ("GET", "/programs"), ("GET", "/recommend"), ("POST", "/programs"), ("POST", "/providers"),
+        ("POST", "/facilities"), ("POST", "/orders"), ("POST", "/orders/<identity>/plan"),
+        ("POST", "/orders/<identity>/work"), ("POST", "/orders/<identity>/approve"),
+        ("POST", "/aircraft/<asset>/adjust"),
+    ]}
+    mx_activation = {(method, "/api/staff/mx/activation") for method in ("GET", "POST")}
+    assert mx_routes | mx_activation <= staff_routes
+    assert all(not observer_access.observer_read_allowed(rule, method) for method, rule in mx_routes | mx_activation)
+    assert all(company.capability_for(rule, method) is None for method, rule in mx_activation)
+    staff_routes -= mx_routes | mx_activation
+    reviewed_extensions.update(mx_routes)
     notifications = ("GET", "/api/staff/notifications")
     assert notifications in staff_routes
     assert observer_access.classification(*notifications) == "read"

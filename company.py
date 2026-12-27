@@ -91,6 +91,7 @@ def migrate(con):
         description TEXT, ref TEXT, by_pilot TEXT)""")
     staff_roles.migrate(con, ROLES, ROLE_PLAYBOOK, payroll.ROLE_STIPEND, OWNER)
     staff_roles.migrate_scheduler(con)
+    staff_roles.migrate_maintenance(con)
 
 
 def roles_of(con, pid):

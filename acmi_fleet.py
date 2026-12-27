@@ -191,7 +191,7 @@ def _fleet(con, terms, now, asset=None):
         EXISTS (SELECT 1 FROM maint m WHERE m.asset_id=f.asset_id AND m.status='open'
           AND (m.severity='grounding' OR m.due<?)) AS grounding,
         EXISTS (SELECT 1 FROM aog_cases g WHERE g.reg=f.reg AND g.status IN ('awaiting_parts','repairing')) AS aog,
-        f.hours_since_check, f.hours_since_heavy, {ordinary_sql('f.asset_id')} AS ordinary
+        f.hours, f.cycles, f.hours_since_check, f.hours_since_heavy, {ordinary_sql('f.asset_id')} AS ordinary
         FROM airframes f WHERE {"f.asset_id=?" if asset else "f.type IN (SELECT value FROM json_each(?))"}
         ORDER BY type,reg""", (now, asset or json.dumps(terms["types"])))
 
@@ -207,26 +207,25 @@ def _lease_problem(frame, contract, now, *, shared):
     return None
 
 
-def _readiness(frame):
-    import heavy_check
-    import va
+def _readiness(con, frame, now):
+    import maintenance as mx
     if frame["aog"]:
         return "Open AOG case."
     if frame["grounding"]:
         return "Grounding or overdue maintenance write-up."
     if frame["status"] != "Available":
         return frame["status"] + "."
-    if ((frame["hours_since_check"] or 0) >= va.A_CHECK_HOURS
-            or (frame["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS):
-        return "A maintenance check is due."
+    reasons = mx.restrictions(con, frame, now, legacy_limits=("A", "C"))
+    if reasons:
+        return reasons[0]
     return None
 
 
-def _candidate(frame, contract, terms, fleet, dependencies, now):
+def _candidate(con, frame, contract, terms, fleet, dependencies, now):
     frame = dict(frame)
     shared = terms["model"] == "shared_fleet"
     aircraft = fleet.get(frame["type"])
-    readiness = _readiness(frame)
+    readiness = _readiness(con, frame, now)
     reason = _lifecycle_problem(contract, now)
     if not reason:
         if not frame["ordinary"]:
@@ -251,7 +250,7 @@ def shared_eligibility(con, contract, fleet, now):
     if terms["model"] != "shared_fleet":
         return []
     dependencies = _dependencies(con, now)
-    return [_candidate(f, contract, terms, fleet, dependencies, now) for f in _fleet(con, terms, now)]
+    return [_candidate(con, f, contract, terms, fleet, dependencies, now) for f in _fleet(con, terms, now)]
 
 
 def inspect(con, contract, fleet, now, *, history_offset=0, page_size=25):
@@ -272,7 +271,7 @@ def inspect(con, contract, fleet, now, *, history_offset=0, page_size=25):
     dependencies = _dependencies(con, now)
     active = {r["asset_id"]: dict(r) for r in con.execute("""SELECT * FROM acmi_aircraft_commitments
         WHERE contract_id=? AND released_at IS NULL ORDER BY assigned_at,id""", (contract["id"],))}
-    frames = {f["asset_id"]: _candidate(f, contract, terms, fleet, dependencies, now)
+    frames = {f["asset_id"]: _candidate(con, f, contract, terms, fleet, dependencies, now)
               for f in _fleet(con, terms, now)}
     # An established commitment remains visible even if later fleet or terms
     # metadata makes the type ineligible.
@@ -280,7 +279,7 @@ def inspect(con, contract, fleet, now, *, history_offset=0, page_size=25):
         frame = frames.get(asset)
         if frame is None:
             raw = next(iter(_fleet(con, terms, now, asset)), None)
-            frame = _candidate(raw, contract, terms, fleet, dependencies, now) if raw else None
+            frame = _candidate(con, raw, contract, terms, fleet, dependencies, now) if raw else None
         if frame:
             frame = dict(frame, restriction=_operation_problem(frame, dependencies, acquiring=False)
                          or _lease_problem(frame, contract, now, shared=False))
@@ -322,7 +321,7 @@ def change(con, contract, action, asset, assignment_id, reason, actor, now, flee
         frame = next(iter(_fleet(con, terms, now, asset)), None)
         if not frame:
             raise ValueError("Choose an aircraft from the PAC fleet.")
-        candidate = _candidate(frame, contract, terms, fleet, dependencies, now)
+        candidate = _candidate(con, frame, contract, terms, fleet, dependencies, now)
         if not candidate["eligible"]:
             raise ValueError(candidate["restriction"])
     old_id = previous["id"] if previous else None

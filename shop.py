@@ -20,6 +20,8 @@ from uuid import uuid4
 import auth
 import conflict_zones
 import heavy_check
+import maintenance as mx
+import maintenance_planning
 import economics
 import ferry_routes
 import fuel_pricing
@@ -502,12 +504,13 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
             raise ValueError(QUOTE_CHANGED)
         ac = {**ac, **locked_costing["aircraft"]}
     withdrawal = _reposition_mission(con, tail, now)
-    if con.execute("""SELECT 1 FROM aog_cases WHERE reg=? AND status IN ('awaiting_parts','repairing')""", (reg,)).fetchone():
-        raise ValueError(f"{reg} has an open AOG case. Contact Maintenance before repositioning it.")
-    if (tail["hours_since_check"] or 0) >= va.A_CHECK_HOURS or (tail["hours_since_heavy"] or 0) >= heavy_check.HEAVY_CHECK_HOURS:
-        raise ValueError(f"{reg} has a maintenance check due. Contact Maintenance before repositioning it.")
-    if va.blocking_airframe_writeup(con, tail["asset_id"], now):
-        raise ValueError(f"{reg} has a grounding or overdue maintenance item. Contact Maintenance to clear the restriction.")
+    restrictions = mx.restrictions(con, tail, now, legacy_limits=("A", "C"))
+    if restrictions:
+        if "Active AOG case." in restrictions:
+            raise ValueError(f"{reg} has an open AOG case. Contact Maintenance before repositioning it.")
+        if "Grounding or overdue maintenance write-up." in restrictions:
+            raise ValueError(f"{reg} has a grounding or overdue maintenance item.")
+        raise ValueError(f"{reg}: {restrictions[0]}")
     if tail["status"] != "Available":
         raise ValueError(f"{reg} is not available to move ({tail['status']}). Contact Staff if this status is unexpected.")
     if tail["location"] == destination:
@@ -550,12 +553,11 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
 
     def project(state, airport, candidate):
         estimate = candidate["estimate"]
-        problem = heavy_check.dispatch_problem(state, {"destination": airport, "target_block_min": estimate["block_min"]},
-                                               va.C["FLEET"], va.C["airport_obj"], va.C["gc_distance_nm"])
+        problem = maintenance_planning.dispatch_problem(con, state, {"destination": airport,
+                                                        "target_block_min": estimate["block_min"]}, va.C, rules, now)
         if problem:
             raise ValueError(problem)
-        return {**state, **va.movement_projection(state, airport["icao"], estimate["flight_min"], now),
-                "location": airport["icao"]}
+        return va.projected_airframe(state, airport["icao"], estimate["flight_min"], now, expanded=mx.enabled(con))
 
     max_legs = rules.get("auto_ferry_max_legs", ferry_routes.DEFAULT_LEGS)
     stop_policy = rules["technical_stop_policy"]

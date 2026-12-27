@@ -88,21 +88,36 @@ def may_book(row, mission):
             and (mission.get("destination") or {}).get("icao") in MX_BASES)
 
 
+def authorized_ferry(row, mission):
+    return bool(mission.get("heavy_check") is True and mission.get("fixed_airframe") == row.get("reg")
+                and mission.get("job_kind") == "ferry" and may_book(row, mission))
+
+
 def tick(con, now=None):
     """Returns airframes whose heavy check has finished to service, as fresh as after any check."""
     now = now or time.time()
-    done = [r[0] for r in con.execute("SELECT reg FROM airframes WHERE status=? AND heavy_until IS NOT NULL AND heavy_until<=?", (IN_CHECK, now))]
-    for reg in done:
-        con.execute("""UPDATE airframes SET status='Available', note=NULL, hours_since_heavy=0, hours_since_check=0, heavy_until=NULL, updated=?
-            WHERE reg=?""", (now, reg))
-    # checks booked under the old three-week rule finish within the new 3-5 days
-    con.execute("UPDATE airframes SET heavy_until=? WHERE status=? AND heavy_until>?", (now + HEAVY_CHECK_DAYS[1] * 86400, IN_CHECK, now + HEAVY_CHECK_DAYS[1] * 86400))
+    import maintenance as mx
+    import va
+    done = []
+    for frame in con.execute("SELECT * FROM airframes WHERE status=? AND heavy_until<=?", (IN_CHECK, now)).fetchall():
+        reg = frame["reg"]
+        mx.legacy_complete(con, frame, ["C", "A"], now, "PAC Maintenance Control",
+                           "Legacy heavy check timer elapsed.", reference=f"C-{frame['asset_id']}-{frame['heavy_until']}")
+        fresh = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+        status, note = mx.available_status(con, dict(fresh) | {"status": "Available"}, now)
+        con.execute("UPDATE airframes SET status=?,note=?,heavy_until=NULL,updated=? WHERE reg=?", (status, note, now, reg))
+        done.append(reg)
     # an airframe already waiting at one of the new bases goes straight into the hangar
-    for r in con.execute(f"SELECT reg, location, hours_since_heavy FROM airframes WHERE status=? AND location IN ({','.join('?' * len(MX_BASES))})",
+    for r in con.execute(f"SELECT * FROM airframes WHERE status=? AND location IN ({','.join('?' * len(MX_BASES))})",
                          (DUE, *MX_BASES)).fetchall():
-        until = now + check_days(r[0]) * 86400
+        if va.airframe_has_booking(con, r["reg"]) or mx.restrictions(
+                con, dict(r) | {"status": "Available"}, expanded=False):
+            continue
+        until = now + check_days(r["reg"]) * 86400
         con.execute("UPDATE airframes SET status=?, note=?, heavy_until=?, updated=? WHERE reg=?",
-                    (IN_CHECK, f"Heavy (C) check at {r[1]} until {time.strftime('%b %d', time.gmtime(until))}", until, now, r[0]))
+                    (IN_CHECK, f"Heavy (C) check at {r['location']} until {time.strftime('%b %d', time.gmtime(until))}", until, now, r["reg"]))
+    if mx.enabled(con):
+        return done
     # an airframe that is due but came back to Available (a cancelled booking, a staff edit) is marked again
     for r in con.execute("SELECT reg, location, hours_since_heavy FROM airframes WHERE status='Available' AND hours_since_heavy>=?",
                          (HEAVY_CHECK_HOURS,)).fetchall():

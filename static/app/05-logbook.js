@@ -109,7 +109,7 @@ async function openAirframe(reg, page = 1) {
             <small>${a.commercial_assignment ? "Dedicated Aircraft · Base " + esc(a.commercial_assignment.base) + " · " : ""}Ordinary fleet restricted</small>
           </div>` : ""}
           <div><span>Hours / cycles</span><b>${esch(a.hours || 0)} / ${a.cycles || 0}</b></div>
-          <div><span>A-check due in</span><b>${esch(Math.max(0, a.check_due_in))} h</b></div>
+          <div><span>A-check due in</span><b>${a.check_due_in == null ? "—" : esch(Math.max(0, a.check_due_in)) + " h"}</b></div>
           <div><span>C-check due in</span><b>${a.heavy_due_in == null ? "–" : esch(Math.max(0, a.heavy_due_in)) + " h"}</b></div>
           <div><span>Recorded operations</span><b>${t.operations}</b><small>${t.human} human · ${t.automatic} auto ferry · ${t.human_ferry} pilot ferry${t.pending || t.rejected ? ` · ${t.pending} pending · ${t.rejected} rejected` : ""}</small></div>
           <div><span>Recognized operating result</span><b class="${moneyCls(h.profit)}">${money(h.profit)}</b><small>${money(t.revenue || 0)} revenue · ${money(t.cost || 0)} costs</small></div>
@@ -150,6 +150,18 @@ async function openAirframe(reg, page = 1) {
       } catch (e) { toast(e.message); relBtn.disabled = false; relBtn.textContent = "Cancel booking & free this aircraft"; }
     };
     const mx = $("#afMx");
+    if (canMaintain("view") && a.asset_id) {
+      const control = document.createElement("button");
+      control.type = "button";
+      control.className = "btn ghost small";
+      control.textContent = "Check progress and maintenance history";
+      control.onclick = async () => {
+        const data = await api(maintenanceApi);
+        maintenanceConfirmation = data.confirmation;
+        mxAirframe(a.asset_id, a.reg);
+      };
+      mx.before(control);
+    }
     api(`/api/maintenance?reg=${encodeURIComponent(a.reg)}&all=1`).then(r => { if (mx && current() && detailDialog.open) mx.innerHTML = mxItems(r.items); }).catch(() => {});
     if (!HAS_MAP) return;
     detailMap = makeBaseMap($("#detailMap"), { theme: "light", style: "light" }).map;

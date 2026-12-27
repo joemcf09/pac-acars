@@ -31,6 +31,8 @@ import schedules
 from staff_capabilities import OTTO_DISPATCH, OTTO_EXPEDITE, OTTO_POLICY_PATH, OTTO_VIEW
 import staff_roles
 import va
+import maintenance as mx
+import maintenance_planning
 import volume
 
 BATCH = 24
@@ -159,7 +161,7 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
         raise ValueError("The planned block time cannot accommodate the PAC taxi and airborne estimate.")
     if network != positioning.MODE:
         problem = va.booking_airframe_problem(dict(frame), dict(fitted, target_block_min=block),
-                                              code, frame["reg"], rules)
+                                              code, frame["reg"], rules, con=con)
         if problem:
             raise ValueError(problem)
     fuel_inputs = dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"], trip_fuel_lbs=fuel["trip"])
@@ -632,8 +634,11 @@ def transition(con, row, now):
             if frame["status"] == "Available" and frame["asset_id"] == row["asset_id"] and frame["location"] == row["dep"]:
                 con.execute("UPDATE airframes SET status='Booked' WHERE asset_id=?", (row["asset_id"],))
         frame = owned_tail(con, row)
-        if va.blocking_airframe_writeup(con, frame["asset_id"], now):
-            raise ValueError("The committed aircraft has a blocking maintenance write-up.")
+        plan = json.loads(row["detail"])["booking"]["mission"]
+        problem = maintenance_planning.dispatch_problem(con, dict(frame), dict(plan, target_block_min=row["block_min"]),
+                                                       va.C, va.C["settings"](), now, held=True)
+        if problem:
+            raise ValueError(problem)
         con.execute("""UPDATE otto_flights SET status='Enroute',departed_at=?,next_at=in_at,
                        issue=NULL,attempts=0 WHERE id=?""", (row["out_at"], flight_id))
         audit(con, flight_id, None, "departed", row["out_at"], now)

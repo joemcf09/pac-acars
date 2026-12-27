@@ -15,10 +15,19 @@ async function staffFeatureManagement() {
       }
     });
   };
+  const maintenanceWorkflow = `<details class="staff-maintenance-feature" data-maintenance-workflow>
+    <summary>Expanded aircraft maintenance</summary><div data-maintenance-activation></div></details>`;
+  const wireMaintenanceWorkflow = () => {
+    root.querySelector("#staffFeatureSchedule").parentElement.insertAdjacentHTML("afterend", maintenanceWorkflow);
+    const section = root.querySelector("[data-maintenance-workflow]");
+    section.addEventListener("toggle", () => {
+      if (section.open) renderMaintenanceActivation(section.querySelector("[data-maintenance-activation]"));
+    });
+  };
   const scheduleWorkflow = `<details class="staff-feature-workflow"><summary>Scheduled flight booking and policy</summary>
     <div id="staffFeatureSchedule"></div></details>`;
   const wireScheduleWorkflow = () => {
-    const workflow = root.querySelector(".staff-feature-workflow");
+    const workflow = root.querySelector("#staffFeatureSchedule").parentElement;
     workflow.addEventListener("toggle", () => {
       if (workflow.open && !workflow.dataset.loaded) {
         workflow.dataset.loaded = "true";
@@ -29,6 +38,13 @@ async function staffFeatureManagement() {
   let data;
   try { data = await api(endpoint); }
   catch (error) {
+    if (active() && !S.me?.staff && S.me?.staff_ceo) {
+      root.innerHTML = `<div class="staff-page-bar"><h2>Feature Management</h2></div>${scheduleWorkflow}${ottoWorkflow}`;
+      wireOttoWorkflow();
+      wireScheduleWorkflow();
+      wireMaintenanceWorkflow();
+      return;
+    }
     if (active()) {
       root.innerHTML = '<p class="notice err" role="alert"></p>';
       root.firstElementChild.textContent = error.message;
@@ -76,6 +92,7 @@ async function staffFeatureManagement() {
       <dialog class="staff-feature-dialog" aria-labelledby="staffFeatureDialogTitle"></dialog>
     </div>`;
     wireScheduleWorkflow();
+    wireMaintenanceWorkflow();
     wireOttoWorkflow();
     root.querySelectorAll("[data-feature-change]").forEach(button => {
       button.onclick = () => confirmChange(data.features.find(f => f.id === button.dataset.featureChange));

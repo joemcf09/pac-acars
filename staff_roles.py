@@ -76,6 +76,19 @@ def migrate_scheduler(con):
     con.execute("INSERT INTO staff_role_migrations VALUES (2)")
 
 
+def migrate_maintenance(con):
+    """Seed operations grants on the built-in Fleet Manager definition once."""
+    if con.execute("SELECT 1 FROM staff_role_migrations WHERE version=3").fetchone():
+        return
+    con.execute("""INSERT OR IGNORE INTO staff_role_permissions
+        SELECT role_id,capability FROM staff_role_definitions CROSS JOIN
+        (SELECT 'fleet.mx.view' AS capability UNION ALL SELECT 'fleet.mx.program'
+         UNION ALL SELECT 'fleet.mx.registry' UNION ALL SELECT 'fleet.mx.plan'
+         UNION ALL SELECT 'fleet.mx.work' UNION ALL SELECT 'fleet.mx.approve')
+        WHERE role_id='fleet_mgr' AND built_in=1 AND status='active'""")
+    con.execute("INSERT INTO staff_role_migrations VALUES (3)")
+
+
 def assigned_roles(con, pid):
     cursor = con.execute("""SELECT d.*, r.note, r.since FROM roles r JOIN staff_role_definitions d ON d.role_id=r.role
         WHERE r.pilot_id=? AND d.status='active' ORDER BY d.role_id""", (pid,))
