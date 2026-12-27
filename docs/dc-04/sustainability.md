@@ -199,7 +199,19 @@ E had 17 of 40 meaningful sectors at day 30, compared with A's 15. Actual payloa
 
 The broad mixed seed-231 roster completed 774 sectors per model. Its larger aircraft and route mix resulted in lower measured margins. A recorded a 4.26% margin, B 4.62%, and C 5.02%. A delivered 3,749 AWBs with 1,262 expiries. B delivered 3,830 with 1,435 expiries, and C delivered 3,853 with 1,656 expiries. D and E lost $34.39M and $26.23M in flight contribution, respectively. E increased day-30 meaningful availability from A's 31 to 36 of 82 probed sectors, while actual payload utilization fell from 42.20% to 22.93%.
 
-The three-seed opening screen and the longer seed-231 runs support retaining A. The tested floors and airport pools lack the combination of lived availability, delivery share and cost coverage needed for production selection. Keep the existing service-profile term in a future hybrid trial and compare a smaller independent component against it without counting the same origin-to-final opportunity twice.
+The representative mixed-service study completed 14 warm-up and 30 measured days for every model at seeds 231, 946 and 1619. Each model completed 1,265 sectors across the three seeds. The combined margins and payload percentages use summed revenues, expenses, payload and aircraft allowance.
+
+| Model | Day-three meaningful sectors | Delivered AWBs | Expiries | Payload utilization | Flight margin |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 57/124 | 7,170 | 1,840 | 44.02% | 13.21% |
+| B | 59/124 | 7,191 | 2,029 | 44.30% | 13.65% |
+| C | 72/124 | 7,293 | 3,315 | 44.05% | 13.34% |
+| D | 54/124 | 2,555 | 2,996 | 16.27% | −145.42% |
+| E | 63/124 | 4,015 | 3,167 | 25.34% | −56.13% |
+
+At seed 1619, expiries while awaiting onward carriage at an intermediate station numbered 52 in A, 58 in B, 68 in C, 19 in D and 20 in E. The warehouse stock checkpoint separately records freight still in intermediate custody at the end of the window.
+
+B delivered 21 additional AWBs at the cost of 189 additional expiries in the combined mixed-service runs. Its margin gain there was 0.44 percentage points. C delivered 123 more AWBs and added 1,475 expiries. Between the matched cold and mixed results, A remains the production recommendation. A future hybrid trial can compare a smaller independent component while retaining the existing service-profile term and the single origin-to-final opportunity budget.
 
 ## Financial reporting definitions
 
