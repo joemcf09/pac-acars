@@ -1,0 +1,203 @@
+name: PAC-INT-03 strategic export replay
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Assemble PAC-INT-03
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 238
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Merge pinned siblings in the runner
+        run: |
+          git config user.name "PAC integration test"
+          git config user.email "pac-integration-test@users.noreply.github.com"
+          git config merge.conflictStyle merge
+          git fetch --no-tags origin \
+            refs/pull/237/head:refs/remotes/origin/pac-int03/237 \
+            refs/pull/240/head:refs/remotes/origin/pac-int03/240 \
+            refs/pull/241/head:refs/remotes/origin/pac-int03/241
+          for sibling in 237:b7ff7f7350267b4940b638dbb542add7d28fa63a 240:e45d1efe3adb0b9a183356bdc531b7e09309cb3b 241:357cf1ae1bb946b267c6989ad59896b366b72cc1; do
+            if ! git merge --no-ff --no-commit "${sibling#*:}"; then
+              python3 tools/resolve_pac_int03_replay.py "${sibling%%:*}"
+            fi
+            git diff --cached --check
+            git commit --no-edit
+          done
+          mkdir -p /tmp/pac-int03
+          git log -4 --format='%H %s' > /tmp/pac-int03/revisions.txt
+          git archive --format=tar.gz -o /tmp/pac-int03/source.tar.gz HEAD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pac-int03-integration
+          path: /tmp/pac-int03/
+          if-no-files-found: error
+
+  replay:
+    name: "${{ matrix.label }}"
+    if: needs.integration.result == 'success'
+    needs: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include:
+          - {label: "Balanced weekly, 30 days, seed 231", band: baseline, days: 30, seed: 231, frequency: 1, market: diversified, stress: reference}
+          - {label: "Low weekly, 30 days, seed 231", band: low, days: 30, seed: 231, frequency: 1, market: diversified, stress: reference}
+          - {label: "Moderate weekly, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 1, market: diversified, stress: reference}
+          - {label: "High weekly, 30 days, seed 231", band: high, days: 30, seed: 231, frequency: 1, market: diversified, stress: reference}
+          - {label: "Moderate North America only, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 1, market: north-america, stress: reference}
+          - {label: "Empty returns, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 1, market: diversified, stress: empty-return}
+          - {label: "Lower yields, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 1, market: diversified, stress: lower-yield}
+          - {label: "Light feeder service, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 1, market: diversified, stress: light-feeders}
+          - {label: "Otto service interruption, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 1, market: diversified, stress: otto-outage}
+          - {label: "Extra feeder service, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 1, market: diversified, stress: more-feeders}
+          - {label: "Balanced weekly, 30 days, seed 946", band: baseline, days: 30, seed: 946, frequency: 1, market: diversified, stress: reference}
+          - {label: "Moderate weekly, 30 days, seed 946", band: moderate, days: 30, seed: 946, frequency: 1, market: diversified, stress: reference}
+          - {label: "Balanced twice weekly, 90 days, seed 231", band: baseline, days: 90, seed: 231, frequency: 2, market: diversified, stress: reference}
+          - {label: "Moderate twice weekly, 90 days, seed 231", band: moderate, days: 90, seed: 231, frequency: 2, market: diversified, stress: reference}
+          - {label: "High twice weekly, 90 days, seed 231", band: high, days: 90, seed: 231, frequency: 2, market: diversified, stress: reference}
+          - {label: "High twice weekly, 90 days, seed 946", band: high, days: 90, seed: 946, frequency: 2, market: diversified, stress: reference}
+          - {label: "Balanced twice weekly, 30 days, seed 231", band: baseline, days: 30, seed: 231, frequency: 2, market: diversified, stress: reference}
+          - {label: "Moderate twice weekly, 30 days, seed 231", band: moderate, days: 30, seed: 231, frequency: 2, market: diversified, stress: reference}
+          - {label: "High North America only, 30 days, seed 231", band: high, days: 30, seed: 231, frequency: 1, market: north-america, stress: reference}
+          - {label: "Balanced twice weekly, 90 days, seed 946", band: baseline, days: 90, seed: 946, frequency: 2, market: diversified, stress: reference}
+          - {label: "Moderate twice weekly, 90 days, seed 946", band: moderate, days: 90, seed: 946, frequency: 2, market: diversified, stress: reference}
+    env:
+      BAND: ${{ matrix.band }}
+      DAYS: ${{ matrix.days }}
+      TRIAL_SEED: ${{ matrix.seed }}
+      FREQUENCY: ${{ matrix.frequency }}
+      MARKET: ${{ matrix.market }}
+      STRESS: ${{ matrix.stress }}
+      INTEGRATION: ${{ needs.integration.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: needs.integration.result == 'success'
+        with:
+          name: pac-int03-integration
+          path: /tmp/pac-int03
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Replay the isolated network
+        run: |
+          flags=()
+          if [[ "$INTEGRATION" = "success" ]]; then
+            mkdir -p /tmp/pac-int03/source
+            tar -xzf /tmp/pac-int03/source.tar.gz -C /tmp/pac-int03/source
+            cd /tmp/pac-int03/source
+            flags+=(--require-fin03)
+          else
+            echo "The combined snapshot did not assemble. This result uses the exact DC-04F PR head."
+          fi
+          mkdir -p /tmp/pac-export
+          python -m pip install -r requirements.txt
+          python tools/cargo_sustainability.py --control D --roster representative \
+            --strategic-export "$BAND" --measured-days "$DAYS" --seed "$TRIAL_SEED" \
+            --export-distribution "$MARKET" --export-frequency "$FREQUENCY" --export-stress "$STRESS" \
+            --scratch /tmp/pac-export --output /tmp/pac-export/result.json "${flags[@]}"
+      - name: Summarize retained results
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          from collections import defaultdict
+          from pathlib import Path
+
+          report = json.loads(Path("/tmp/pac-export/result.json").read_text())
+          study = report["strategic_export"]
+          totals = report["totals"]
+          outbound = {"PAC7001","PAC7003","PAC7005","PAC7006","PAC1474"}
+          inbound = {"PAC7014","PAC7017","PAC7019","PAC1468","PAC7015"}
+          gateways = {"PANC","KCVG","KLAX"}
+          sources = {"VHHH","ZSPD","ZGGG","RKSI"}
+          rotations = [r for r in study["trunk_rotations"] if r["closed"]]
+          allocated = [r["allocated_contribution"] for r in rotations if r["allocated_contribution"] is not None]
+          group = defaultdict(list)
+          feeder = defaultdict(lambda: {"flights": 0, "gross_sector_lbs": 0, "known_recognized_export_usd": 0,
+                                        "allocated_export_expense_usd": 0, "unresolved_export_awb_legs": 0})
+          trunk_ids = {r["rotation"] for r in study["trunk_rotations"]}
+
+          def side(rows):
+              load = sum(r["payload_lbs"] for r in rows)
+              capacity = sum(r["room_lbs"] for r in rows)
+              return dict(flights=len(rows), empty=sum(not r["payload_lbs"] for r in rows), room_lbs=capacity,
+                          util_pct=100*load/capacity if capacity else None, offered_lbs=sum(r["available_lbs"] for r in rows),
+                          highest_util_pct=max((100*r["payload_lbs"]/r["room_lbs"] for r in rows if r["room_lbs"]>0),default=None),
+                          above_95=sum(r["room_lbs"]>0 and r["payload_lbs"]/r["room_lbs"]>=.95 for r in rows),
+                          known_allocated_usd=sum((r["allocated_economics"] or {}).get("fully_allocated_contribution") or 0 for r in rows))
+
+          for row in report["flights"]:
+              if row["route"] in outbound | inbound:
+                  group[row["sector"]+" "+row["code"]].append(row)
+              if row["origin"] not in gateways or row["region"]!="NA>NA" or row["rotation"] in trunk_ids:
+                  continue
+              awbs = [a for a in row["shipments"] if a["kind"]=="native" and a["origin"] in sources]
+              if not awbs:
+                  continue
+              weight = sum(a["gross_lbs"] for a in awbs)
+              part = feeder[row["operator"]]
+              part["flights"]+=1
+              part["gross_sector_lbs"]+=weight
+              part["known_recognized_export_usd"]+=sum(a["recognized_cents"] or 0 for a in awbs)/100
+              part["unresolved_export_awb_legs"]+=sum(a["recognized_cents"] is None for a in awbs)
+              expense=(row["allocated_economics"] or {}).get("fully_allocated_expenses")
+              manifest=sum(a["gross_lbs"] for a in row["shipments"])
+              if expense is not None and manifest:
+                  part["allocated_export_expense_usd"]+=expense*weight/manifest
+          regional = defaultdict(lambda: defaultdict(float))
+          for markets in study["sources"].values():
+              for code, weights in markets.items():
+                  for key, pounds in weights.items():
+                      regional[code][key]+=pounds
+          finance = [r["allocated_economics"] for r in report["flights"] if r["allocated_economics"]
+                     and r["allocated_economics"]["fully_allocated_contribution"] is not None]
+          covered_revenue=sum(r["recognized_revenue"] for r in finance)
+          times=sorted(report["timing"]["stock_seconds"])
+          result = dict(band=study["band"], distribution=study["distribution"], weeks=study["rotations_per_week"],
+              stress=study["stress"], seed=report["seed"], days=report["measured_days"],
+              fin03_revision=study["fin03_revision"], outbound=side([r for r in report["flights"] if r["route"] in outbound]),
+              return_side=side([r for r in report["flights"] if r["route"] in inbound]),
+              route_aircraft={key:side(value) for key,value in group.items()},
+              closed_rotations=len(rotations), allocated_rotations=len(allocated),
+              positive_allocated_rotations=sum(v>0 for v in allocated), closed_allocated_profit_usd=sum(allocated),
+              treasury=study["treasury"], company_postings=study["company_postings"], generated_by_source=study["sources"],
+              regional_source_weights_lbs=regional, warehouse_peaks={port:100*max(row["stations"].get(port,{}).get("occupancy",0)
+                        for row in report["stock"]["daily"]) for port in sorted(gateways)},
+              feeder_operations=feeder, recognized_freight_usd=totals["known_freight_usd"],
+              recognized_yield_usd_kg=totals["usd_per_recognized_chargeable_kg"], freight_usd_per_tonne_km=totals["freight_usd_per_tonne_km"],
+              avg_flight_revenue_usd=totals["recorded_revenue"]/totals["flights"],
+              allocated_known_margin_pct=100*sum(r["fully_allocated_contribution"] for r in finance)/covered_revenue if covered_revenue else None,
+              human_pay_usd=totals["human_pay"], otto_contribution_usd=report["groups"]["operator"].get("otto",{}).get("known_contribution"),
+              flights=totals["flights"], deferred_awb_legs=totals["deferred_awb_legs"], unresolved_awb_legs=totals["unresolved_awb_legs"],
+              interline=report["cargo_groups"]["kind"].get("interline",{}), warehouse_stock_p95_ms=1000*times[int(len(times)*.95)])
+          compact=json.dumps(result,separators=(",",":"),allow_nan=False)
+          print("DC04F_RESULT "+compact)
+          Path("/tmp/pac-export/summary.json").write_text(compact)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: "dc04f-${{ matrix.band }}-${{ matrix.days }}-${{ matrix.seed }}-${{ matrix.frequency }}-${{ matrix.market }}-${{ matrix.stress }}"
+          path: |
+            /tmp/pac-export/result.json
+            /tmp/pac-export/summary.json
+          if-no-files-found: error
