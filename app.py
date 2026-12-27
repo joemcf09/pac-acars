@@ -7469,6 +7469,13 @@ def cargo_commercial_review(shipment_id):
     return response
 
 
+def cargo_warehouse_stations(routes):
+    """PAC stations with a shed, including empty stops on the scheduled network."""
+    return warehouses.HUBS.keys() | {
+        route[side]["icao"] for route in routes if cargo_orders.scheduled(route)
+        for side in ("origin", "destination")}
+
+
 @app.get("/api/cargo/stations")
 def cargo_stations():
     if request.args.get("warehouse") == "1":
@@ -7477,7 +7484,7 @@ def cargo_stations():
             st = settings()
             config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
             rows = warehouses.station_inventory(con, config, now=time.time(), unified=cargo_orders.enabled(st),
-                                                 stations=AIRPORTS)
+                                                 stations=cargo_warehouse_stations(scheduled_connectivity(con)))
         return jsonify(warehouses.station_page(rows, AIRPORTS, request.args))
     with db() as con:
         rows = con.execute("""SELECT current_station AS icao, COUNT(*) AS shipments
@@ -7655,7 +7662,8 @@ def staff_cargo_stock():
         routes = scheduled_connectivity(con)
         names = sorted({r["origin"]["icao"] for r in routes if cargo_orders.scheduled(r)}) if unified else (
             cargo_orders.stations(routes, pol["stations"]))
-        inventory = warehouses.station_inventory(con, config, now=time.time(), unified=unified, stations=AIRPORTS)
+        inventory = warehouses.station_inventory(con, config, now=time.time(), unified=unified,
+                                                 stations=cargo_warehouse_stations(routes) | set(names))
         rollover = cargo_orders.intermediate_rollover_report(con, time.time())
         last = None
         try:

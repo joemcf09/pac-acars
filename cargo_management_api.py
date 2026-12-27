@@ -95,8 +95,8 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
                 dc02=asdict(model.lane(origin, destination)))
 
 
-def inventory(con, config, *, now=None, days=7):
-    rows = warehouses.station_inventory(con, config, now=now if now is not None else time.time())
+def inventory(con, config, *, now=None, days=7, unified=True):
+    rows = warehouses.station_inventory(con, config, now=now if now is not None else time.time(), unified=unified)
     activity = intelligence.warehouse_activity(con, now, now-days*86400) if now is not None else {}
     for code, row in rows.items():
         turnaround = activity.get(code, {})
@@ -106,7 +106,7 @@ def inventory(con, config, *, now=None, days=7):
     return sorted(rows.values(), key=lambda row: (-row["physical_lbs"], row["icao"]))
 
 
-def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None, region=None):
+def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None, region=None, unified=True):
     args = dict(start=now-days*86400, end=now)
     endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
         FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
@@ -168,7 +168,7 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
                 utilization_covered=capacity["covered"] or 0, utilization_total=capacity["flights"],
                 regions=regions, airports=[dict(metadata(airports[code]), **stats)
                     for code, stats in sorted(cities.items(), key=lambda item: -sum(item[1].values()))[:25] if code in airports],
-                inventory=inventory(con, config, now=now if detail else None, days=days))
+                inventory=inventory(con, config, now=now if detail else None, days=days, unified=unified))
     if not money:
         report["scheduled"] = {"flights": financial["flights"], "flown_lbs": financial["flown_lbs"]}
         report.pop("forfeited_quote_usd")
@@ -384,11 +384,12 @@ def register(app, context):
                 pilot = auth.session_pilot(con)
                 if not pilot:
                     return jsonify(error="Sign in on the PAC website."), 403
-                _, _, (config, _, _) = read(con)
+                settings, _, (config, _, _) = read(con)
                 return jsonify(retained(con,context["AIRPORTS"],config,time.time(),int(days),
                     money=otto_priorities.can_see_finance(con,pilot),
                     executive=otto_priorities.can_see_finance(con,pilot,"overview"),
-                    detail=request.args.get("detail")=="1",station=station or None,region=region or None)), 200, PRIVATE
+                    detail=request.args.get("detail")=="1",station=station or None,region=region or None,
+                    unified=cargo_orders.enabled(settings))), 200, PRIVATE
         except (finance_reporting.Unavailable, sqlite3.Error, OSError):
             return jsonify(error="The retained report is temporarily unavailable. Try again."), 503
 

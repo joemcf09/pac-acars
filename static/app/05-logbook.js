@@ -524,6 +524,8 @@ function wireWarehouseStock(host, endpoint, initial) {
     <label>Sort by<select name="sort"><option value="occupancy_pct">Occupancy</option><option value="icao">Station</option>
       <option value="waiting_awbs">Waiting AWBs</option><option value="native_orders">Native orders</option>
       <option value="waiting_lbs">Waiting weight</option></select></label>
+    <label>Direction<select name="dir"><option value="">Default</option><option value="desc">Descending</option>
+      <option value="asc">Ascending</option></select></label>
     <button class="btn ghost small">Apply filters</button><button type="reset" class="btn ghost small">Clear filters</button></form>
     <p role="status" data-warehouse-status></p><div data-warehouse-results></div>`;
   const form = host.querySelector("form"), status = host.querySelector("[role=status]"), results = host.querySelector("[data-warehouse-results]");

@@ -10,7 +10,7 @@ Network Status pairs warehouse space with waiting freight and deadline exposure.
 
 ## Staff Cargo Demand Management
 
-The Overview warehouse table defaults to occupancy descending and 25 rows per page. The station count reflects the current matching filters. The network physical and waiting totals include all stations in the snapshot. Use the hub, waiting freight, capacity or overdue filters to narrow the queue. Legacy stocking controls remain available in Legacy mode. General demand, airport overrides, calibration, recommendations, Demand Explorer, financial views and feature controls use the established save and discard workflow.
+The Overview warehouse table defaults to occupancy descending and 25 rows per page. The station count reflects the current matching filters. The network physical and waiting totals include PAC hubs, scheduled stations and any additional station with recorded cargo or inbound commitments. Use the hub, waiting freight, capacity or overdue filters to narrow the queue. Legacy stocking controls remain available in Legacy mode. General demand, airport overrides, calibration, recommendations, Demand Explorer, financial views and feature controls use the established save and discard workflow.
 
 ## Staff Otto Operations
 

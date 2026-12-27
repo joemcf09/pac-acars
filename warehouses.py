@@ -127,7 +127,7 @@ def station_page(rows, airports, args):
     sort = args.get("sort", "occupancy_pct")
     if sort not in ("icao", "waiting_awbs", "native_orders", "waiting_lbs", "occupancy_pct"):
         sort = "occupancy_pct"
-    descending = args.get("dir", "asc" if sort == "icao" else "desc") == "desc"
+    descending = (args.get("dir") or ("asc" if sort == "icao" else "desc")) == "desc"
     size = args.get("per_page", 25, type=int)
     size = size if size in (10, 25, 50, 100) else 25
     result = []
