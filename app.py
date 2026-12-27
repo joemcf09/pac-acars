@@ -7648,6 +7648,14 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
         with closing(db()) as con, con:
             identity = database_identity(Path(DB_PATH))
             con.execute("PRAGMA busy_timeout=500")
+            if not force:
+                # A routine poll before the next stock cycle needs only a read snapshot.
+                # Recheck the clock after obtaining the writer when a cycle may be due.
+                con.execute("BEGIN")
+                due = cargo_orders.due(con, time.time(), unified=unified)
+                con.rollback()
+                if not due:
+                    return {"created": 0, "withdrawn": 0}
             con.execute("BEGIN IMMEDIATE")
             rules = settings()
             unified = cargo_orders.enabled(rules)

@@ -70,3 +70,22 @@ DC-04 `cargo_tariffs.freeze` already uses `cargo_revenue.frozen_terms` and `reme
 | Owner staging acceptance | CONDITIONAL GO | Owner sign-off and a representative isolated staging replay remain required, including concurrent writes during the large audit. |
 | Production deployment | NO-GO | Owner staging acceptance and a production snapshot audit of the outstanding cargo cases are required. |
 | Production data remediation | NO-GO | Individual retained evidence, an approved dry-run comparison and explicit owner authorization are required. Historical financial changes require separate reconciliation. |
+
+## PAC-INT-03 follow-up
+
+Routine stock polls now read the committed stock clock before attempting to
+acquire SQLite's writer. A poll with no work due exits from that snapshot. A
+due poll still obtains the writer and rechecks configuration and time before
+touching stock. Forced refreshes use the existing guarded transaction. The
+reader does not change the stock clock, reservations, or commercial terms.
+
+In a disposable comparison with an unrelated writer held open, the previous
+integrated revision returned a busy result on all 15 idle polls. Its median
+and p95 were 523 ms and 544 ms. The revised code returned the ordinary
+zero-work result on all 15 polls, with a 3.18 ms median and 15.01 ms p95.
+These measurements cover idle polls. The large, due stocking and audit
+workload remains a staging acceptance gate.
+
+The focused standalone run passed the background worker, revenue settlement,
+manifest, follow-up, and independent reconciliation test files. The new
+background check keeps an unrelated writer open while exercising the idle poll.
