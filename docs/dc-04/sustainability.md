@@ -1,6 +1,6 @@
 # DC-04 operational sustainability and DC-04E demand study
 
-The original matched-load analysis is in [Tariff impact](impact.md). This study uses repeated real PAC operating transactions to measure whether freight reaches an aircraft and earns recognized revenue. It uses a clean offline SQLite database and bundled inputs, a seeded roster, deterministic stock ticks, a synthetic pilot and a synthetic Interline agreement. The [machine-readable results](sustainability-results.json) identify each finished run by window, scenario, roster, seed and controls.
+The original matched-load analysis is in [Tariff impact](impact.md). This study uses repeated real PAC operating transactions to measure whether freight reaches an aircraft and earns recognized revenue. It uses a clean offline SQLite database and bundled inputs, a seeded roster, deterministic stock ticks, a synthetic pilot and a synthetic Interline agreement. All 30 long representative organic cases completed across two service environments, five models and three seeds. The [machine-readable results](sustainability-results.json) identify each finished run by window, scenario, roster, seed and controls.
 
 ## Reproduce and rerun under FIN-03
 

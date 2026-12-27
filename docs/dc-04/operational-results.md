@@ -1,6 +1,8 @@
 # DC-04 matched operating results
 
-The first full Balanced quartet uses seed 231, 14 warm-up days and 30 measured days. Each run completed 1,084 sectors. All four controls used the same timetable and aircraft assignment. The tariff-only pairs A–C and B–D produced identical carried manifests and operating costs within each pair.
+The primary comparison completed all 32 representative runs across seeds 231 and 946, with four feature settings for each of four demand configurations. It also completed the same four demand configurations and feature settings on the broad seed-231 roster. Every primary run in these comparisons uses 14 warm-up days and 30 measured days. The two tariff-only pairs match the carried manifests and flight expenses within each scenario, roster and seed.
+
+On the broad Balanced roster at seed 231, each control completed 1,084 sectors using the same timetable and aircraft assignment.
 
 | Measured outcome | A · Existing | B · Assortment | C · Tariffs | D · Both |
 | --- | ---: | ---: | ---: | ---: |
@@ -85,6 +87,8 @@ The matched tariff-only comparisons reduce recorded revenue by $1.153M in A–C 
 
 The broad roster completed 1,084 sectors per control over the same dates. Margins were 14.46% in A, 18.64% in B, 12.56% in C and 16.61% in D. Price alone cut recorded revenue by $1.769M in A–C and $2.082M in B–D. B delivered 59 more AWBs and expired 24 more than A, with payload utilization rising from 46.75% to 47.57%. The assortment's effect on delivered volume differed between the broad and representative rosters.
 
+On the 569-sector representative roster at seed 946, A, B, C and D recorded margins of 20.51%, 23.01%, 18.44% and 21.10%, respectively. The tariff-only revenue reductions were $1.298M in A–C and $1.278M in B–D. B used 47.68% of available payload capacity compared with A's 47.30%, and delivered 50 fewer AWBs. Changes in cargo mix, lift and contribution therefore warrant separate review during staging.
+
 ## Sparse-service operating window
 
 The representative seed-231 sparse roster completed only 165 sectors in each 14+30-day case. The timetable retains actual gaps in the catalogue routes.
@@ -116,7 +120,7 @@ These shorter comparisons use three warm-up days and seven measured days. The fo
 | Expanded proxy | 231 | 133 | 21.63% | 20.11% | 19.81% | 18.31% |
 | Sparse service | 231 | 39 | 5.00% | 10.38% | 2.06% | 7.58% |
 
-The shorter results corroborate the direction of the tariff effect, with about 1.8–2.9 percentage points less margin in the matched price-only comparisons. They also show sensitivity to the sampled connections and schedule. In the Expanded proxy, the assortment lowers margin in the seven-day screen and raises it over 30 measured days. The full figures above cover all four demand settings at seed 231 and also cover Balanced, Other stations 150% and Sparse service at seed 946. The final seed-946 Expanded proxy both-controls case is awaiting verification. Use the same roster and seed when attributing changes to either control.
+The shorter results corroborate the direction of the tariff effect, with about 1.8–2.9 percentage points less margin in the matched price-only comparisons. They also show sensitivity to the sampled connections and schedule. In the Expanded proxy, the assortment lowers margin in the seven-day screen and raises it over 30 measured days. Use the same roster and seed when attributing changes to either control.
 
 The extra 200% other-station screen with both controls disabled reached a 19.05% flight margin, 46.35% payload utilization, 803 deliveries and 50 expiries across 133 sectors. The matching Balanced screen recorded 17.71%, 45.68%, 764 deliveries and 34 expiries. This short, single-seed sensitivity yielded both more deliveries and more expiries.
 
