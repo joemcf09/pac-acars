@@ -79,9 +79,19 @@ The 3-day screen starts with empty warehouses and no published signal. Each run 
 
 D and E produce earlier opportunities on more routes, including Asian export gateways. Their added freight also goes to many places other than the routes actually flown. B carried the most payload and delivered the most AWBs on this roster, with a smaller increase in compatible sectors. E fared better than D in each of the three seeds on payload and contribution, but both trailed B. The initial schedule was expensive under all five models. The three-day screen is too short to assess expiry, warehouse turnover or mature margins. It supports retaining the existing production demand architecture while testing an airport pool targeted at realistic dispatchable opportunities and demonstrably useful destinations.
 
-On the 30-day zero-warm-up seed-231 cold runs, A and B each completed 1,081 sectors. B increased the day-30 count of meaningful sectors from 28 to 35 of 82 and lifted operating margin from 2.27% to 3.11%. Delivery count moved from 4,947 to 4,934 and expiries rose from 486 to 710. B's improved availability needs to be weighed against that extra expiry and its small margin lift. Both runs are well below the proposed 10–20% operating margin and 55–70% payload utilization ranges.
+### Thirty-day cold starts
 
-The corresponding full Model D run completed those same 1,081 sectors. It admitted 3,979 AWBs, delivered 1,210 and recorded 2,344 expiries. Day-30 availability was meaningful on 33 of 82 sampled sectors, while actual payload utilization was 13.65% and flight contribution was −$48.28M. Its 33 profitable financially complete rotations out of 528 illustrate the gap between available freight and useful freight on the operated network. The test rules out that midpoint airport-only allocation for the recorded roster.
+The full seed-231 cold comparison starts with zero warm-up and completes 1,081 sectors in each model. Each availability observation assesses 82 sectors.
+
+| Model | Meaningful sectors on days 1 / 3 / 7 / 14 / 30 | Delivered AWBs | Expiries | Actual payload utilization | Flight contribution | Margin |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A | 7 / 20 / 32 / 33 / 28 | 4,947 | 486 | 41.37% | +$1.60M | 2.27% |
+| B | 12 / 30 / 37 / 37 / 35 | 4,934 | 710 | 42.07% | +$2.20M | 3.11% |
+| C | 8 / 35 / 40 / 41 / 38 | 4,918 | 1,066 | 41.48% | +$1.67M | 2.37% |
+| D | 14 / 35 / 37 / 30 / 33 | 1,210 | 2,344 | 13.65% | −$48.28M | −261.09% |
+| E | 15 / 37 / 42 / 39 / 34 | 2,045 | 2,351 | 21.79% | −$36.74M | −120.08% |
+
+B improved availability and margin with nearly the same deliveries and 224 extra expiries. A through C all fell below the proposed margin and payload utilization ranges. D and E had stronger apparent opening availability but filled a much smaller share of the aircraft actually dispatched. E improved substantially on D and still lost $36.74M. The evidence rules out both tested midpoint airport pools on this roster. D and E illustrate the difference between freight available somewhere in the supported network and freight that can be transported on the sectors actually flown.
 
 The seven-day, seed-231 sparse-service sensitivity applied an effective floor only to feasible reused Anchorage–Bethel and Seoul–Hong Kong sectors. Baseline produced 202 deliveries, 183 expiries, 39.33% utilization and a 5.00% margin. A half departure per week produced 207 deliveries, 184 expiries, 40.08% utilization and a 6.20% margin. One departure per week produced 218 deliveries, 186 expiries, 39.67% utilization and a 5.20% margin. Financially complete profitable rotations were 9 of 13 at baseline and at a half departure, and 8 of 13 with one departure. This short sensitivity suggests tapering the effect of additional synthetic evidence. A production floor is premature.
 
@@ -93,15 +103,29 @@ The seven-day, seed-231 sparse-service sensitivity applied an effective floor on
 | Unserviced availability | Lowest in cold screen | Improves from A | Improves on eligible reusable lanes | Early availability improved | Highest day 1 and 3 coverage in cold screen |
 | Established growth | Observed and dated service | Existing incentive retained | Offers a head start in reusable lanes | Reputation affects capture | Bounded value from established service |
 | Human and Otto usability | Most early releases empty or light | Fewer empty or light released flights | More options with limited early delivered gain | Wider choice, more light releases | Fewer empty releases and lower loads on the roster than B |
-| Financial sustainability | Mature cold margin below objective | Highest cold opening contribution, mature margin below objective | Mixed rotation results in floor sensitivity | Lowest opening contribution | Better opening contribution than D, below A–C |
+| Financial sustainability | Mature cold margin below objective | Highest cold operating contribution, mature margin below objective | Higher mature availability with little gain in contribution | Lowest opening and mature contribution | Better than D and still negative in the mature cold and mixed cases |
 | Directional consistency | Existing controls | Existing controls | Retains controls | One bounded pool with directional allocation | Same pool, cap on service uplift |
 | Warehouse stability | Existing demand and shed controls | Higher observed expiry pressure | Sensitivity depends on floor level | Bounded pool, high latent opportunity | Bounded pool and uplift, high latent opportunity |
-| Expiry and turnover | 486 expiries in the 30-day seed-231 comparison | 710 expiries in that comparison | 183–186 in the sparse floor screen | 2,344 expiries and much lower delivery in the 30-day case | Opening screen insufficient for expiry |
+| Expiry and turnover | 486 expiries in the 30-day seed-231 comparison | 710 expiries in that comparison | 1,066 expiries in the 30-day seed-231 Model C case | 2,344 expiries and much lower delivery in the 30-day case | 1,173 expiries versus A's 653 in the mixed fixture |
 | Computation | Fastest full inventory comparison | Same demand operations | One bounded synthetic map | Full-network bounded portfolio | Small additional CPU in the 50,000-AWB benchmark |
 | Administration | Existing controls | Existing baseline control | Would need eligibility and floor policy | Inherited tier plus global scale | Tier scale plus optional uplift setting |
 | Architecture | Existing worker, SQLite and terms | Same architecture | No runtime model required for the experiment | Trial reuses worker and exact admission | Trial reuses worker and exact admission |
 
 Retain A in production. B is the most useful near-term control comparison because it improved realized cold-start lift without a new mechanism. Its higher expiry limits the case for changing the default. If the owner opens DC-05, keep the pooled origin-to-final design as an experimental candidate and require an improvement in both actual dispatched loads and dormant availability. Test lower pool multipliers, verify whether useful freight is leaving on the rostered aircraft, and retain positive service incentives within the shared cap. Use the existing market participation, queue and warehouse controls first. A global organic scale and optional capped uplift are sufficient proposed configuration surfaces for any later implementation.
+
+### Reduced service and recovery
+
+The representative seed-231 mixed fixture ran 14 warm-up and 30 measured days, with a 72% admission ceiling and tighter warehouse capacities at Santiago, Auckland and Liège. A and E completed the same 413 sectors. The interval from day 9 to 20 contained the seeded schedule reductions. The recovery interval included three Honolulu–Auckland round trips on the restored reusable service.
+
+| Measured phase | A contribution | E contribution | A delivered / expired | E delivered / expired |
+| --- | ---: | ---: | ---: | ---: |
+| Days 1–8 | +$1.880M | −$3.919M | 868 / 58 | 463 / 252 |
+| Days 9–20 | +$1.117M | −$1.903M | 395 / 521 | 218 / 603 |
+| Days 21–30 | +$1.726M | −$5.162M | 1,072 / 74 | 669 / 318 |
+
+E had 17 of 40 meaningful sectors at day 30, compared with A's 15. Actual payload utilization fell from 43.63% in A to 25.19% in E, and the observed flight margin moved from 13.25% to −56.65%. The three Honolulu–Auckland recovery rotations lost $632,053 in A and $506,265 in E. Both airports had route-compatible freight during parts of the dormant period. The scheduled 777F out-and-back plan needed substantially more compatible freight. The small availability gain and narrower loss on one recovery route were outweighed by wider operating losses.
+
+The three-seed opening screen and the longer seed-231 runs support retaining A. The tested floors and airport pools lack the combination of lived availability, delivery share and cost coverage needed for production selection. Keep the existing service-profile term in a future hybrid trial and compare a smaller independent component against it without counting the same origin-to-final opportunity twice.
 
 ## Financial reporting definitions
 

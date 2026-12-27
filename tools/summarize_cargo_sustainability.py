@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from cargo_sustainability import INPUT, expense_case, rollup
+from cargo_sustainability import DAY, INPUT, expense_case, rollup
 
 
 def percent(count, total):
@@ -59,6 +59,32 @@ def checkpoints(result):
     return rows
 
 
+def first_observed_loads(result):
+    lanes = {}
+    for probe in result.get("probes",()):
+        for row in probe["sectors"]:
+            lane = f"{row['origin']}>{row['destination']}"
+            if lane not in lanes or lanes[lane] is None and row["meaningful"]:
+                lanes[lane] = probe["day"] if row["meaningful"] else None
+    return lanes
+
+
+def mixed_phases(result):
+    if result["experiment"].get("environment")!="mixed":
+        return {}
+    flights, daily = result["flights"], result["stock"]["daily"]
+    start = daily[0]["start"]
+    output = {}
+    for name, first, stop in (("regular",0,8),("reduced",8,20),("recovery",20,len(daily))):
+        if first>=len(daily):
+            continue
+        subset = [r for r in flights if start+first*DAY<=r["arrived_at"]<start+stop*DAY]
+        output[name] = dict(first_day=first+1,last_day=min(stop,len(daily)),**rollup(subset),
+                            delivered=sum(row["delivered"] for row in daily[first:stop]),
+                            expired=sum(row["expired"] for row in daily[first:stop]))
+    return output
+
+
 def summary(result, source, expense_assumptions):
     stock = result["stock"]
     flights = result["flights"]
@@ -106,7 +132,8 @@ def summary(result, source, expense_assumptions):
                     if stock["delivered"] else None,
                     daily_turnover_pct=stock["daily_turnover_pct"],peak_occupancy_fraction=stock["peak_shed"]),
                 costs={name:expense_case(flights,factors) for name,factors in expense_assumptions.items()},
-                availability=checkpoints(result),
+                availability=checkpoints(result),first_meaningful_by_probe_lane=first_observed_loads(result),
+                mixed_phases=mixed_phases(result),
                 timing=dict(median_stock_ms=(median(timing["stock_seconds"])*1000 if timing.get("stock_seconds") else None),
                             retained_awbs=timing.get("retained_awbs")),
                 by_aircraft=result["groups"]["code"], by_direction=result["groups"]["region"],

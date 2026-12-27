@@ -21,7 +21,6 @@ sys.path.insert(0, str(ROOT))
 import bridge
 import cargo_management
 import cargo_markets
-import cargo_demand_study
 import cargo_network
 import cargo_orders
 import cargo_revenue
@@ -37,6 +36,7 @@ import va
 import volume
 import warehouses
 from tools import cargo_calibrate as calibration
+from tools import cargo_demand_study
 from tools.cargo_capacity_replay import seeded_uuid
 
 INPUT = ROOT / "docs/dc-04/sustainability-inputs.json"
