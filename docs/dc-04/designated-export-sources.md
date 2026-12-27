@@ -34,7 +34,7 @@ Demand Explorer compares saved and proposed profiles and shows effective opportu
 | ZGSZ | Pending connectivity | 1,000,000 lb | 80% | 10% | 10% |
 | ZHCC | Pending connectivity | 1,000,000 lb | 90% | 10% | 0% |
 
-Other region shares are zero. These are PAC trial settings. Keep them disabled pending a matched integrated replay and owner review. The catalogue carries Shenzhen departures to OMDW (PAC6014) and ZSNJ (PAC1409). It has no direct Shenzhen–North America service and no Zhengzhou outbound service. Confirm feasible, regularly usable connections in SOC before proposing either source.
+Other region shares are zero. These are PAC trial settings. Keep them disabled pending owner review of the integrated results. The isolated FLEET-01 catalogue has Shenzhen departures to OMDW (PAC6014) and ZSNJ (PAC1409), plus seven feasible North American commercial finals via OMDW and LIMC or EBLG. It has no direct Shenzhen–North America service and no Zhengzhou outbound service. Both sources need regularly usable SOC connectivity for the proposed operation before activation.
 
 ## Isolated replay and Staff captures
 
@@ -55,4 +55,4 @@ Download `PAC-strategic-export-staff-workflow` from the PR’s PAC tests workflo
 
 Include PR #238 with DC-03B #237, FLEET-01 #240 and FIN-03 #241 when testing a combined snapshot. Replay the previously documented Balanced case and match the seeds across low, moderate and higher export opportunities, weekly and twice-weekly service, concentrated and diversified destinations, and empty-return, yield, feeder and Otto interruption cases. Compare weight landed at a distribution gateway with final deliveries. Use accepted operations, recognized and deferred AWB effects, feeder and return expenses, actual lease obligations and treasury reconciliation before selecting an activation profile.
 
-Proposed Roadmap entry: validate DC-04F against the combined manifest, release and aircraft economics snapshot. Record 30-day and 90-day comparisons across multiple seeds, source connectivity, the recommended profile, Staff screenshots and the exact PR workflow run. The profile remains an isolated trial until that evidence and owner approval are recorded.
+The [strategic export verification report](strategic-export-results.md) records the 30-day and 90-day comparisons, source connectivity, recommended staging profile, Staff screenshots and hosted evidence. The private project proposal is in the [PAC Roadmap update](roadmap.md).
