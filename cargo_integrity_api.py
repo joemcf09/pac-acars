@@ -1,0 +1,119 @@
+"""Staff Cargo Demand Management integration for retained integrity findings."""
+
+from contextlib import closing
+import io
+import sqlite3
+import json
+from threading import Lock
+import time
+from uuid import UUID
+
+from flask import Response, jsonify, request, session
+
+import auth
+import cargo_reconciliation as reconciliation
+from cargo_management_api import can_manage
+
+AUDIT = Lock()
+PAGE_SIZE = 25
+SORT = {"awb": "awb", "station": "station", "source": "source",
+        "classification": "classification", "weight": "gross_weight_lbs DESC"}
+PRIVATE = {"Cache-Control": "private, no-store"}
+
+
+def register(app, database, endpoint):
+    @app.get(endpoint)
+    def cargo_integrity_findings():
+        filters, args = [], []
+        for name in ("classification", "station", "source"):
+            if value := request.args.get(name, "").strip()[:80]:
+                filters.append(f"{name}=?")
+                args.append(value)
+        if text := request.args.get("q", "").strip()[:80]:
+            filters.append("(instr(upper(awb), upper(?)) OR instr(upper(station), upper(?)))")
+            args.extend((text, text))
+        where = " WHERE " + " AND ".join(filters) if filters else ""
+        order = SORT.get(request.args.get("sort"), SORT["awb"])
+        with closing(database()) as con, con:
+            con.execute("BEGIN")
+            pilot = auth.session_pilot(con)
+            if not pilot:
+                return jsonify(error="Sign in on the PAC website."), 403, PRIVATE
+            audit = con.execute("SELECT summary FROM cargo_integrity_snapshot WHERE id=1").fetchone()
+            summary = json.loads(audit[0]) if audit else None
+            query = "SELECT data FROM cargo_integrity_findings" + where + f" ORDER BY {order}, awb"
+            if request.args.get("format") == "csv":
+                output = io.StringIO()
+                reconciliation.write_csv(output, (json.loads(row[0]) for row in con.execute(query, args)))
+                return Response(output.getvalue(), mimetype="text/csv",
+                                headers=PRIVATE | {"Content-Disposition": "attachment; filename=awb-integrity.csv"})
+            count = con.execute("SELECT COUNT(*) FROM cargo_integrity_findings" + where, args).fetchone()[0]
+            pages = max(1, (count + PAGE_SIZE - 1) // PAGE_SIZE)
+            page = min(max(request.args.get("page", 1, type=int), 1), pages)
+            shown = []
+            for row in con.execute(query + " LIMIT ? OFFSET ?", (*args, PAGE_SIZE, (page - 1) * PAGE_SIZE)):
+                finding = json.loads(row[0])
+                shown.append({key: finding[key] for key in ("shipment_id", "awb", "station", "source", "classification",
+                             "gross_weight_lbs", "findings", "action", "commercial_disposition")})
+            return jsonify(summary=summary, findings=shown, page=page, pages=pages, count=count,
+                           can_repair=auth.scheduling_administrator(con, pilot),
+                           confirmation=auth.ensure_website_csrf_scope() if can_manage(con, pilot) else None), 200, PRIVATE
+
+    def confirmed():
+        scope = session.get("hoppie_csrf_scope")
+        return scope and auth.same_origin_browser_request(app) and request.headers.get("X-Cargo-Confirmation") == scope
+
+    @app.post(endpoint + "/scan")
+    def cargo_integrity_scan():
+        if not confirmed():
+            return jsonify(error="Confirm this audit from the PAC website."), 403, PRIVATE
+        if not AUDIT.acquire(blocking=False):
+            return jsonify(error="A cargo integrity audit is already running."), 409, PRIVATE
+        try:
+            with closing(database()) as con, con:
+                con.execute("BEGIN")
+                pilot = auth.session_pilot(con)
+                if not pilot or not can_manage(con, pilot):
+                    return jsonify(error="Cargo demand management is required to run this audit."), 403, PRIVATE
+                report = reconciliation.inspect(con, time.time(), affected_only=True)
+            report["summary"]["completed_at"] = time.time()
+            with closing(database()) as con, con:
+                con.execute("BEGIN IMMEDIATE")
+                reconciliation.publish(con, report)
+            return jsonify(summary=report["summary"]), 200, PRIVATE
+        finally:
+            AUDIT.release()
+
+    @app.post(endpoint + "/repair")
+    def cargo_integrity_repair():
+        if not confirmed():
+            return jsonify(error="Confirm the remediation from the PAC website."), 403, PRIVATE
+        if (request.content_length or 0) > 32_000:
+            return jsonify(error="The remediation request is too large."), 400, PRIVATE
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error="Supply a remediation request."), 400, PRIVATE
+        execute = body.get("apply") is True
+        reverse = body.get("reverse")
+        try:
+            if reverse is not None:
+                reverse = str(UUID(reverse))
+            with closing(database()) as con, con:
+                con.execute("BEGIN IMMEDIATE" if execute else "BEGIN")
+                actor = auth.session_pilot(con)
+                if not auth.scheduling_administrator(con, actor):
+                    return jsonify(error="The CEO or a Site Administrator must approve remediation."), 403, PRIVATE
+                now = time.time()
+                if not execute:
+                    plan = (reconciliation.reversal_plan(con, reverse, now) if reverse else
+                            reconciliation.repair_plan(con, body.get("awbs"), now))
+                    return jsonify(dry_run=True, comparison=plan), 200, PRIVATE
+                operation = str(UUID(body.get("operation", "")))
+                changes = reconciliation.apply(con, operation, actor["id"], body.get("approved"), now, reverse=reverse)
+                return jsonify(operation=operation, changes=changes), 200, PRIVATE
+        except sqlite3.Error:
+            app.logger.exception("Cargo manifest remediation rolled back")
+            return jsonify(error="The repair was rolled back. Refresh the audit and retry."), 409, PRIVATE
+        except (ValueError, AttributeError, TypeError) as exc:
+            error = str(exc) if isinstance(exc, ValueError) else "Supply a valid remediation request."
+            return jsonify(error=error), 409, PRIVATE

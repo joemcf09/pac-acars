@@ -23,6 +23,7 @@ import uuid
 import cargo_demand
 import cargo_markets
 import cargo_management
+import cargo_manifest
 import cargo_network
 import cargo_supply
 import companies
@@ -190,8 +191,9 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                     **({"connection": dest} if onward else {}),
                     **({"truck_from": dest} if final else {}),
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
-        if admission:
-            cargo_network._rewrite_awbs(data, {s["awb"]: awb})
+        cargo_network._rewrite_awbs(data, {s["awb"]: awb})
+        if problem := cargo_manifest.problem({"id": sid, "awb": awb, "data": data}):
+            raise ValueError(problem)
         a = s.get("awb_doc") or {}
         con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination, current_station, status,
             shipper, consignee, commodity, pieces, gross_weight_lbs, chargeable_weight_kg, priority, handling, security_status,
@@ -205,6 +207,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin, ORDER_PILOT, None, "AT_STATION",
              json.dumps({"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
+                         "weight_lbs": s["weight_lbs"], "pieces": s["pieces"],
                          **({"truck_from": dest} if final else {}),
                          **({"season": season["name"]} if season else {})}, separators=(",", ":"))))
         made.append(awb)

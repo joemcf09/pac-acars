@@ -168,6 +168,13 @@ def classification(row, shipment, history, review=None):
     return "unresolved"
 
 
+def _approved_terms(row, shipment, mission, review, distance):
+    origin, final, sid = row["current_station"], row["destination"], row["id"]
+    return frozen_terms(sid, sid, "agreed", origin, final, _distance(distance, origin, final) or 0,
+                        None, chargeable_kg(shipment, mission), shipment["weight_lbs"], review["eligible_cents"],
+                        "staff_verified_remaining")
+
+
 def _eligibility(booking):
     mission = booking["mission"]
     return not (mission.get("contract") or mission.get("training") or mission.get("category") == "Ferry")
@@ -235,11 +242,7 @@ def prepare(con, booking, distance, *, road_delivery=None, ground_delivery_ids=N
                 terms = frozen_terms(sid, sid, "tariff", origin, final, basis or 0, rate, kg, weight,
                                round(kg * rate * 100), "native_order")
             elif kind in ("approved_charge", "partially_recognized") and review and review["eligible_cents"] is not None:
-                origin = row["current_station"]
-                final = row["destination"]
-                terms = frozen_terms(sid, sid, "agreed", origin, final, _distance(distance, origin, final) or 0,
-                               None, chargeable_kg(shipment, mission), weight, review["eligible_cents"],
-                               "staff_verified_remaining")
+                terms = _approved_terms(row, shipment, mission, review, distance)
         if not shipment.get("transfer") and tariff is not None and not found:
             kg = chargeable_kg(shipment, mission)
             root = sid or source
@@ -278,6 +281,14 @@ def interline_treatment(terms):
     return provenance.split(":", 1)[0]
 
 
+def display_estimate(estimate):
+    """Represent unresolved entitlement as unknown without changing settlement arithmetic."""
+    result = {key: estimate[key] for key in ("amount_cents", "reason", "treatment") if key in estimate}
+    if result["reason"] in ("external_unresolved", "unresolved", "unpaid"):
+        result["amount_cents"] = None
+    return result
+
+
 def interline_estimates(con, items, dep, arr, distance):
     """Use the same immutable terms, distance intervals and overlap calculation as release review."""
     ids = [item["id"] for item in items if str(item["booking_key"]).startswith("INTERLINE:") or item["data"].get("interline")]
@@ -285,20 +296,28 @@ def interline_estimates(con, items, dep, arr, distance):
         return {}
     rows = {row["shipment_id"]: dict(row) for row in con.execute("""SELECT * FROM cargo_commercial_terms
         WHERE shipment_id IN (SELECT value FROM json_each(?))""", (json.dumps(ids),))}
-    coverage = _coverage(con, tuple(rows))
+    reviews = {row["shipment_id"]: row for row in con.execute(
+        "SELECT * FROM cargo_commercial_reviews WHERE shipment_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(ids),))}
     lines = []
     for item in items:
-        if item["id"] in rows:
-            terms = rows[item["id"]]
-            upper = SCALE if item["truck"] and item["destination"] == terms["destination"] else _fraction(distance, arr, terms)
-            lines.append(dict(id=item["id"], awb=item["awb"], weight_lbs=item["gross_weight_lbs"],
-                              kind=terms["model"], terms=terms, lower=_fraction(distance, dep, terms),
-                              upper=upper, coverage=coverage[item["id"]]))
-    by_id = {row["shipment_id"]: row for row in project({"lines": lines})["shipments"]}
-    reviews = {row["shipment_id"]: row["disposition"] for row in con.execute(
-        "SELECT shipment_id,disposition FROM cargo_commercial_reviews WHERE shipment_id IN (SELECT value FROM json_each(?))",
-        (json.dumps(ids),))}
-    return {sid: by_id.get(sid, {"amount_cents": 0, "reason": reviews.get(sid, "external_unresolved")}) for sid in ids}
+        sid = item["id"]
+        if sid not in ids:
+            continue
+        terms = rows.get(sid)
+        review = reviews.get(sid)
+        if not terms and review and review["disposition"] in ("approved_charge", "partially_recognized"):
+            terms = _approved_terms(item, item["data"], {}, review, distance)
+        if terms:
+            upper = SCALE if arr == terms["destination"] or item["truck"] and item["destination"] == terms["destination"] else _fraction(distance, arr, terms)
+            lines.append(dict(id=sid, awb=item["awb"], weight_lbs=item["gross_weight_lbs"],
+                              kind=terms["model"], terms=terms, lower=_fraction(distance, dep, terms), upper=upper))
+        else:
+            lines.append(dict(id=sid, awb=item["awb"], weight_lbs=item["gross_weight_lbs"],
+                              kind=review["disposition"] if review else "external_unresolved", terms=None))
+    coverage = _coverage(con, tuple(ids))
+    projected = project({"lines": lines}, current_coverage=coverage)["shipments"]
+    return {line["shipment_id"]: display_estimate(line) for line in projected}
 
 
 def actual(plan, movements, distance):
@@ -453,11 +472,18 @@ def record_review(con, sid, disposition, cents, reference, reviewer):
     charge = disposition in ("approved_charge", "partially_recognized")
     if (charge and (type(cents) is not int or not 0 <= cents <= 10_000_000_000)) or (not charge and cents is not None):
         raise ValueError("Supply verified remaining USD cents only for a charge or partial recognition.")
-    row = con.execute("SELECT status,reserved_booking_key FROM cargo_shipments WHERE id=?", (sid,)).fetchone()
+    row = con.execute("SELECT id,awb,status,reserved_booking_key,claimed_by,claimed_until FROM cargo_shipments WHERE id=?", (sid,)).fetchone()
     if not row or row["reserved_booking_key"] or row["status"] not in ("AT_STATION", "HELD_AT_STATION"):
         raise ValueError("Only unreserved warehouse freight can be reconciled here.")
+    from cargo_network import current_manifest_refs
+
+    ids, awbs = current_manifest_refs(con)
+    if sid in ids or row["awb"] in awbs or row["claimed_by"] and (row["claimed_until"] or 0) >= time.time():
+        raise ValueError("The AWB is held on another commitment.")
     if con.execute("SELECT 1 FROM cargo_commercial_terms WHERE shipment_id=?", (sid,)).fetchone():
         raise ValueError("This AWB already has frozen commercial terms.")
+    if con.execute("SELECT 1 FROM cargo_commercial_effects WHERE shipment_id=?", (sid,)).fetchone():
+        raise ValueError("This AWB has retained settlement effects. Reconcile it separately.")
     if con.execute("SELECT 1 FROM cargo_commercial_reviews WHERE shipment_id=?", (sid,)).fetchone():
         raise ValueError("This AWB already has a recorded reconciliation decision.")
     con.execute("INSERT INTO cargo_commercial_reviews VALUES (?,?,?,?,?,?)",
@@ -553,6 +579,8 @@ def diagnostic(con, sid):
     if terms:
         if terms["model"] == "sector_contract":
             disposition = "sector_contract"
+        elif terms["maximum_cents"] == 0:
+            disposition = "no_charge"
         elif not covered:
             disposition = "unpaid"
         elif covered < terms["maximum_cents"]:

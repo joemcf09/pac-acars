@@ -860,6 +860,7 @@ const CARGO_COMMERCIAL_STATUS = {
   recognized: "Recognized", recognized_legacy: "Recognized under legacy terms",
   partially_recognized: "Partially recognized", prepaid_recovery: "Prepaid recovery",
   external_unresolved: "Partner terms need review", externally_settled: "Settled externally",
+  no_charge: "No charge under frozen terms",
   unresolved: "Unresolved", approved_charge: "Verified PAC charge", sector_contract: "Flight contract",
 };
 
@@ -869,7 +870,7 @@ async function openCargoCommercial(box, shipment) {
   function show(result) {
     const treatment = result.terms && ottoInterlineTreatment[result.terms.provenance.split(":")[0]];
     const label = [treatment, CARGO_COMMERCIAL_STATUS[result.disposition] || result.disposition].filter(Boolean).join(" · ");
-    const editable = !result.terms && !result.review && ["AT_STATION", "HELD_AT_STATION"].includes(result.status);
+    const editable = !result.terms && !result.review && !result.effects?.length && ["AT_STATION", "HELD_AT_STATION"].includes(result.status);
     const options = ["unpaid", "recognized_legacy", "partially_recognized", "prepaid_recovery",
       "externally_settled", "approved_charge", "unresolved"];
     box.innerHTML = `<h4>Commercial accounting</h4><p>${esc(label)}${result.terms && result.remaining_cents != null

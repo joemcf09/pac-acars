@@ -45,6 +45,8 @@ import analysis
 import dispatch
 import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
+import cargo_manifest
+import cargo_reconciliation
 import cargo_network
 import cargo_revenue
 import acmi
@@ -556,6 +558,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
+        cargo_reconciliation.migrate(con)
         con.execute("""CREATE INDEX IF NOT EXISTS idx_staff_cargo_configuration ON staff_role_audit(audit_id)
             WHERE action='cargo_demand_configuration' AND role_id='cargo_demand_management'""")
         con.execute("CREATE INDEX IF NOT EXISTS idx_cargo_shipments_created ON cargo_shipments(created_at)")
@@ -567,8 +570,6 @@ def prepare_database(con, *, legacy_checkpoint=None):
         acmi_numbers.migrate(con)
         acmi_operations.migrate(con)
         _hoppie_inbox_init(con)
-        import interline_commercial
-        interline_commercial.backfill(con, _airport_nm)
 
 
 
@@ -5509,10 +5510,10 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                                                  item["destination"] != dest, item["awb"]))
     booking = {"mission": cargo_orders.empty_offer(mission), "aircraft": aircraft, "ofp": None,
                "flight_number": mission["id"], "requested_at": now or time.time(), "manifest_seed": "allocation"}
-    selected, remaining = [], room
-    for item in options[:100]:
-        weight = item["gross_weight_lbs"]
-        if weight <= 0 or weight > remaining:
+    selected, remaining = [], cargo_manifest.weight(room)
+    for item in options:
+        weight = cargo_manifest.positive(item["gross_weight_lbs"])
+        if weight is None or weight > remaining:
             continue
         try:
             build_dispatch_with_transfers(booking, [*selected, item], room_lbs=room,
@@ -5541,11 +5542,11 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
         else:
             selected = cargo_network.selected_transfers(con, ids, origin, destination, scheduled_connectivity(con),
                 booking_key, va.current_pilot_id(), mission=mission if unified else None)
-    weight = sum(float(item.get("gross_weight_lbs") or 0) for item in selected)
+    weight = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if weight > room:
         raise ValueError(f"Selected transfer cargo weighs {round(weight):,} lb, more than this aircraft can lift on this leg "
                          f"({room:,} lb with the fuel planned).")
-    return selected, round(weight)
+    return selected, weight
 
 
 def offload_ids(body):
@@ -5556,7 +5557,10 @@ def offload_ids(body):
 
 def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
-    booking["cargo_transfer_weight_lbs"] = sum(float(item.get("gross_weight_lbs") or 0) for item in selected)
+    for item in selected:
+        if problem := cargo_manifest.problem(item):
+            raise ValueError(problem)
+    booking["cargo_transfer_weight_lbs"] = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     booking["cargo_transfer_unit_count"] = dispatch.transfer_positions_needed(booking["aircraft"], FLEET, selected)
     unified = booking["mission"].get(cargo_orders.SETTING) is True
     if unified or selected:
@@ -5571,10 +5575,14 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
     dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
     if unified:
-        if (len(manifest["shipments"]) != len(selected)
-                or manifest["totals"]["weight_lbs"] != booking["cargo_transfer_weight_lbs"]
-                or any(not s.get("transfer") for s in manifest["shipments"])):
-            raise ValueError("The load sheet does not match the exact selected AWBs.")
+        loaded = {s["shipment_id"]: s for s in manifest["shipments"] if s.get("transfer")}
+        for item in selected:
+            packed = loaded.get(item["id"])
+            if not packed or packed["awb"] != item["awb"]:
+                raise ValueError(f"AWB {item['awb']} is missing from the generated load sheet.")
+        if (len(loaded) != len(manifest["shipments"]) or len(loaded) != len(selected)
+                or manifest["totals"]["weight_lbs"] != booking["cargo_transfer_weight_lbs"]):
+            raise ValueError("The generated load sheet contains unexpected cargo or payload.")
         ofp = booking.get("ofp")
         if ofp and abs((ofp.get("payload_lbs") or 0) - manifest["totals"]["weight_lbs"]) > 2:
             raise ValueError("The SimBrief payload must match the selected AWBs. Generate a new OFP from this load sheet.")
@@ -5649,9 +5657,10 @@ def plan_loadsheet():
                                           routes=scheduled_connectivity(con), config=config)
     except Exception as e:      # freight for this leg must never break the load sheet
         app.logger.exception("cargo orders (route): %s", e)
+    blocked = []
     with db() as con:
         transfer_options = cargo_network.transfer_options(con, m["origin"]["icao"], m["destination"]["icao"], scheduled_connectivity(con), va.current_pilot_id(),
-            mission=m if m.get(cargo_orders.SETTING) else None)
+            mission=m if m.get(cargo_orders.SETTING) else None, blocked=blocked)
         transfer_notes = cargo_network.notes(con, [x["id"] for x in transfer_options])
     fake = {"mission": m, "aircraft": ac_code, "ofp": None, "flight_number": (m.get("soc") or m.get("soc_basic") or {}).get("number", m["id"]), "requested_at": time.time(),
             "airframe": airframe, "manifest_seed": seed, "offload_units": offload_ids(b)}
@@ -5702,6 +5711,7 @@ def plan_loadsheet():
                                       "notes": [{"text": n["text"], "pilot": n.get("pilot_name") or n["pilot_id"], "station": n["station"]}
                                                 for n in transfer_notes.get(item["id"], [])][-2:]}
                                      for item in transfer_options],
+                "cargo_manifest_exclusions": blocked,
                 "cargo_transfer_ids": [item["id"] for item in transfer_rows],
                 "cargo_transfer_weight_lbs": transfer_weight, "cargo_room_lbs": transfer_room(m, ac_code),
                 cargo_orders.SETTING: m.get(cargo_orders.SETTING) is True,
@@ -8475,6 +8485,8 @@ import company
 company.register(app, globals())
 import cargo_management_api
 cargo_management_api.register(app, globals())
+import cargo_integrity_api
+cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity")
 import finance_api
 finance_api.register(app, lambda: DB_PATH, settings)
 import investor_relations

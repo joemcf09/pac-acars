@@ -14,6 +14,7 @@ from flask import jsonify, request, session
 
 import aircraft_fuel
 import auth
+import cargo_manifest
 import cargo_management
 import cargo_network
 import cargo_orders
@@ -200,7 +201,7 @@ def selected_cargo(con, body, context, now, origin, destination, mode, *, missio
         raise ValueError("Select at least one shipment or explicitly choose empty positioning.")
     selected = otto_cargo.shipments(con, origin, destination, context["scheduled_connectivity"](con), now,
                                     cargo_scope, shipment_ids=ids, mission=mission)
-    payload = sum(item["gross_weight_lbs"] for item in selected)
+    payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if not math.isfinite(payload):
         raise ValueError("The selected cargo has an invalid payload.")
     return selected, payload
@@ -223,7 +224,7 @@ def release_inputs(con, body, context, now):
             stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
             item.update(dict(stored), routing=otto_cargo.classification(
                 context["scheduled_connectivity"](con), mission["origin"]["icao"], mission["destination"]["icao"], item["destination"], item["data"]))
-        payload = sum(item["gross_weight_lbs"] for item in selected)
+        payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     else:
         selected, payload = selected_cargo(con, body, context, now, mission["origin"]["icao"], mission["destination"]["icao"],
                                           mode, mission=mission if unified else None)
@@ -487,7 +488,7 @@ def shipment_projection(booking, estimate):
         if sid in flight_contract:
             line["sector_revenue"] = dict(amount_cents=None, reason="flight_contract")
         elif sid in quoted:
-            line["sector_revenue"] = {key: quoted[sid][key] for key in ("amount_cents", "reason")}
+            line["sector_revenue"] = cargo_revenue.display_estimate(quoted[sid])
         shipments.append(line)
     return shipments
 
@@ -1176,10 +1177,12 @@ def register(app, context, clock=None):
                         destination = positioning.airport(context, arrival, profile)
                         if origin["icao"] == destination["icao"]:
                             raise ValueError("The aircraft is already at the destination.")
+                        blocked = []
                         freight = otto_cargo.shipments(con, origin["icao"], destination["icao"],
-                                                       context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args))
+                            context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args), blocked=blocked)
                         distance = positioning.route_distance(context, origin, destination)
                         return jsonify(cargo=otto_cargo.cargo_rows(con, freight, origin["icao"], destination["icao"]), now=now,
+                                       cargo_manifest_exclusions=blocked,
                                        warehouses=warehouse_planning(con, context["settings"](), origin["icao"], destination["icao"]),
                                        range_advisory=otto_planning.range_advisory(profile, distance),
                                        max_payload_lbs=profile["max_payload_lbs"],
@@ -1248,13 +1251,15 @@ def register(app, context, clock=None):
                                       if rejected else f"No aircraft at {origin} is marked Available for dispatch.")
                 cargo_scope = (otto_cargo.scope(request.args) if context.get("otto_cargo_consolidation")
                                else otto_cargo.ROUTE_COMPATIBLE)
+                blocked = []
                 freight = otto_cargo.shipments(con, origin, mission["destination"]["icao"],
-                    context["scheduled_connectivity"](con), now, cargo_scope, mission=mission if unified else None)
+                    context["scheduled_connectivity"](con), now, cargo_scope, mission=mission if unified else None, blocked=blocked)
                 eligible = otto_cargo.cargo_rows(con, freight, origin, mission["destination"]["icao"])
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
             return jsonify(flight=flight, scheduled_out=out, scheduled_in=arrive, aircraft=frames,
                            aircraft_issue=aircraft_issue, cargo=eligible, zone=zone, now=now,
+                           cargo_manifest_exclusions=blocked,
                            unified_persistent_cargo=unified, **option_details)
 
     def zone_error(exc, actor):

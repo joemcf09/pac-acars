@@ -28,6 +28,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, current_app, jsonify, request, session
 
+import cargo_manifest
 import cargo_network
 import cargo_revenue
 import group
@@ -220,32 +221,21 @@ def handling_pieces(lb, pcs):
     """The pieces PAC handles a member's consignment as. Members often send a whole load as 1 piece; one piece can't be
     split between positions, so a 33,069 lb "piece" fits no PAC aircraft. Broken into pieces of at most 2,000 lb it
     loads like PAC's own freight."""
-    return max(int(pcs or 1), -(-int(lb or 0) // INBOUND_PIECE_LB), 1)
+    return max(pcs, int((cargo_manifest.weight(lb) / INBOUND_PIECE_LB).to_integral_value(rounding="ROUND_CEILING")))
 
 
-def fix_inbound_pieces(con):
-    """Partner freight already in PAC's warehouses as one huge piece (taken before handling_pieces): break it down."""
-    for r in con.execute("""SELECT s.id, s.pieces, s.gross_weight_lbs, s.data FROM bridge_inbound i JOIN cargo_shipments s ON s.id = i.shipment_id
-                            WHERE i.status='taken' AND s.status IN ('AT_STATION','HELD_AT_STATION')""").fetchall():
-        want = handling_pieces(r["gross_weight_lbs"], r["pieces"])
-        if want == int(r["pieces"] or 0):
-            continue
-        try:
-            data = json.loads(r["data"] or "{}")
-        except (TypeError, ValueError):
-            continue
-        data["pieces"] = want
-        for u in data.get("unit_details") or []:
-            u["pieces"] = max(int(u.get("pieces") or 1), handling_pieces(u.get("weight_lbs"), u.get("pieces")))
-        con.execute("UPDATE cargo_shipments SET pieces=?, data=?, updated_at=? WHERE id=?", (want, json.dumps(data), time.time(), r["id"]))
+def _intake_quantities(piece):
+    lb, pcs = cargo_manifest.positive(piece.get("lb")), piece.get("pcs")
+    if lb is None or not cargo_manifest.piece_count(pcs):
+        raise ValueError(f"Interline shipment {piece.get('id')} has invalid weight or piece count.")
+    return cargo_manifest.pounds(lb), pcs
 
 
 def _record_intake(con, x, now):
     gw, dest = x["gateway"], x["dest"]
+    lb, original_pieces = _intake_quantities(x)
     sid, awb = uuid.uuid4().hex, cargo_network._next_awb(con, set())
-    lb, pcs = max(1, int(x.get("lb") or 1)), max(1, int(x.get("pcs") or 1))
-    original_pieces = pcs
-    pcs = handling_pieces(lb, pcs)
+    pcs = handling_pieces(lb, original_pieces)
     shc = list(x.get("shc") or []) or ["GEN"]
     source = x.get("from_va")
     from_name = next((m.get("name") for m in group.PARTNERS.get("members") or [] if m.get("code") == source), source)
@@ -268,9 +258,10 @@ def _record_intake(con, x, now):
         if cargo_network.valid_deadline(due):
             data["deadline"] = due
             break
-    frozen = interline_commercial.terms(data, x["id"], gw, dest, cargo_network.station_distance,
-                                         interline_commercial.policy(con))
-    chargeable = frozen["chargeable_kg"] if frozen else round(lb / 2.20462, 1)
+    config = interline_commercial.policy(con)
+    frozen = interline_commercial.terms(data, x["id"], gw, dest, cargo_network.station_distance, config)
+    chargeable = frozen["chargeable_kg"] if frozen else cargo_revenue.chargeable_kg(data, {})
+    data["awb_doc"]["chg_kg"] = chargeable
     con.execute("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,current_station,status,
         shipper,consignee,commodity,pieces,gross_weight_lbs,chargeable_weight_kg,priority,handling,data,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,'AT_STATION',?,?,?,?,?,?,'GENERAL','[]',?,?,?)""",
@@ -279,7 +270,9 @@ def _record_intake(con, x, now):
     con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,to_station,flight_number,status,details)
         VALUES (?,?,'INTERLINE_RECEIVED',?,?,?,'AT_STATION',?)""",
         (sid, f"interline:{x['id']}", now, gw, x.get("arrived_flight") or None,
-         json.dumps({"bridge_id": x["id"], "from_va": source, "deadline": data.get("deadline")})))
+         json.dumps({"bridge_id": x["id"], "from_va": source, "deadline": data.get("deadline"),
+                     "weight_lbs": lb, "original_pieces": original_pieces, "pieces": pcs,
+                     "intake_policy": config})))
     con.execute("""INSERT INTO bridge_inbound (bridge_id,shipment_id,awb,from_va,gateway,dest,description,lb,status,taken_at)
         VALUES (?,?,?,?,?,?,?,?,'taken',?)""", (x["id"], sid, awb, source, gw, dest, data["contents"], lb, now))
     cargo_revenue.remember(con, frozen)
@@ -287,8 +280,6 @@ def _record_intake(con, x, now):
 
 def take_inbound(con):
     """Persist eligible intake before contacting the Bridge so a successful claim can be retried."""
-    fix_inbound_pieces(con)
-    con.commit()
     routes = C["routes"]()
     stations = {(r.get("origin") or {}).get("icao") for r in routes if r.get("category") == "Scheduled"}
     village = {k for g in group.GATEWAYS.values() for k in g["strips"]}
@@ -306,10 +297,28 @@ def take_inbound(con):
                 continue
             if _members_for(gw, dest) and now - _iso(piece.get("handed_at")) < INBOUND_TAKE_AFTER_H * 3600:
                 continue
-            con.execute("""INSERT OR IGNORE INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
-                (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)""", (piece["id"], json.dumps(piece), piece["id"]))
+            try:
+                _intake_quantities(piece)
+            except ValueError:
+                continue
+            con.execute("""INSERT INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
+                (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)
+                ON CONFLICT(id) DO UPDATE SET payload=excluded.payload
+                WHERE CASE WHEN json_valid(bridge_intake.payload) THEN NOT COALESCE(
+                    json_type(bridge_intake.payload,'$.lb') IN ('integer','real')
+                    AND json_extract(bridge_intake.payload,'$.lb')>0 AND json_type(bridge_intake.payload,'$.pcs')='integer'
+                    AND json_extract(bridge_intake.payload,'$.pcs')>0,0) ELSE 1 END""",
+                (piece["id"], json.dumps(piece), piece["id"]))
     taken = 0
-    for row in con.execute("SELECT * FROM bridge_intake ORDER BY rowid LIMIT ?", (BATCH,)).fetchall():
+    for row in con.execute("""SELECT * FROM bridge_intake WHERE CASE WHEN json_valid(payload) THEN
+        json_type(payload,'$.lb') IN ('integer','real') AND json_extract(payload,'$.lb')>0
+        AND json_type(payload,'$.pcs')='integer' AND json_extract(payload,'$.pcs')>0 END
+        ORDER BY rowid LIMIT ?""", (BATCH,)).fetchall():
+        piece = cargo_network.shipment_data(row["payload"])
+        try:
+            _intake_quantities(piece)
+        except ValueError:
+            continue
         try:
             _call("POST", f"/api/v1/shipments/{quote(row['id'], safe='')}/claim", {"pilot": "PAC OCC", "flight": ""})
         except BridgeError as exc:
@@ -321,7 +330,7 @@ def take_inbound(con):
         with con:
             con.execute("BEGIN IMMEDIATE")
             if not con.execute("SELECT 1 FROM bridge_inbound WHERE bridge_id=?", (row["id"],)).fetchone():
-                _record_intake(con, json.loads(row["payload"]), time.time())
+                _record_intake(con, piece, time.time())
                 taken += 1
             con.execute("DELETE FROM bridge_intake WHERE id=?", (row["id"],))
     return taken
@@ -514,7 +523,7 @@ def _commercial_view(con):
 
     if not _commercial_administrator(con):
         return {}
-    saved = _meta(con, interline_commercial.BACKFILL, {})
+    saved = _meta(con, "commercial_inventory_v1", {})
     ids = con.execute("""SELECT b.shipment_id,b.from_va FROM bridge_inbound b
         JOIN cargo_shipments s ON s.id=b.shipment_id ORDER BY b.taken_at DESC LIMIT 12""").fetchall()
     return {"commercial": interline_commercial.policy(con), "commercial_backfill": saved,

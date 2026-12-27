@@ -155,7 +155,7 @@ def test_unattended_workers_recover_and_preserve_commits(tmp_path):
         return result
 
     partner_piece = dict(id="TEST-PARTNER-1",gateway="KCVG",dest="KCLT",from_va="TEST",
-                         lb=300,pieces=1,description="Synthetic Partner Cargo",handed_at="2020-01-01")
+                         lb=300,pcs=1,description="Synthetic Partner Cargo",handed_at="2020-01-01")
 
     def partner(method, route, body=None):
         if route == "/api/v1/shipments/waiting":

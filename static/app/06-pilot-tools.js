@@ -232,8 +232,7 @@ async function renderBridgeBox(g) {
         `<option value="${key}" ${g.commercial.model === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       <label class="field">Tariff multiplier (%) <input name="multiplier" type="number" min="0" max="500" value="${g.commercial.multiplier}" required></label>
       <button class="btn small">Save commercial policy</button><p role="status"></p></form>
-      <p class="muted">Existing inventory · ${g.commercial_backfill?.initialized || 0} initialized ·
-        ${g.commercial_backfill?.review_required || 0} to review · ${g.commercial_backfill?.committed || 0} commitments preserved.</p>
+      <p class="muted">Tariff changes apply when freight is accepted. Review missing historical terms under Manifest integrity in Cargo Demand Management.</p>
       ${g.commercial_awbs?.length ? `<div class="table-wrap"><table class="staff-table">
         <thead><tr><th>AWB</th><th>Internal treatment</th><th>Entitlement</th><th>Recognized</th><th>Remaining</th></tr></thead>
         <tbody>${g.commercial_awbs.map(a => `<tr><td>${esc(a.awb)} · ${esc(a.partner)}</td>

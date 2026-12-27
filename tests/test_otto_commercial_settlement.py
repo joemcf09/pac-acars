@@ -217,7 +217,7 @@ def test_operating_parity_and_handoffs():
     assert by_awb[approved[2]] == {"amount_cents": 12_345, "reason": "sector_revenue"}
     for fixture, reason in ((prepaid, "prepaid_recovery"), (recognized, "recognized_legacy"),
                             (external, "external_unresolved")):
-        assert by_awb[fixture[2]] == {"amount_cents": 0, "reason": reason}
+        assert by_awb[fixture[2]] == {"amount_cents": None if reason == "external_unresolved" else 0, "reason": reason}
     with closing(A.db()) as con:
         audit = cargo_revenue.diagnostic(con, native[1])
         assert (audit["station"], audit["status"], audit["remaining_cents"]) == ("KRDU", "DELIVERED", 0)
