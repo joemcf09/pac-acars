@@ -35,6 +35,8 @@ def test_fin03_ownership_readiness_and_contracts():
     assert A.app.test_client().post(path, json=owned).status_code in (401, 403)
     assert manager.post(path, json={**owned, "preview":"stale", "apply":True}).status_code == 409
     change(manager, owned, path)
+    dormant = json_ok(owner.get(PATH))["coverage"]
+    assert dormant["owned"] == 2 and dormant["unresolved"] == dormant["unclassified"]
     pending = json_ok(owner.post(PATH, json=action))
     assert pending["coverage"]["eligible"] == 2 and pending["coverage"]["legacy"] > 0
     assert owner.post(PATH,json={**action, "preview":pending["preview"], "apply":True}).status_code == 400

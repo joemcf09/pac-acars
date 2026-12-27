@@ -145,7 +145,7 @@ def coverage(con, state, fleet, custom):
             continue
         active_type = profiles.get(frame["type"], False)
         unresolved = not owner or owner in ("owned", "leased") and (
-            not active_type or owner == "leased" and not documented_lease(frame))
+            bool(state["edition"]) and not active_type or owner == "leased" and not documented_lease(frame))
         eligible = owner in ("owned", "leased") and active_type
         counts["unresolved"] += unresolved
         counts["eligible" if eligible else "legacy"] += 1
