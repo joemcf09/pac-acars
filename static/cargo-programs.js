@@ -356,11 +356,13 @@ function campaignAnalytics(data) {
 async function fillCampaignAnalytics(panel, current) {
   const body = panel.querySelector('.campaign-report');
   const path = `/api/staff/cargo-campaigns/${panel.dataset.campaignAnalytics}/analytics`;
-  let sort = 'cargo_lbs', order = 'desc', page = 1;
+  const state = personnelState('campaign:' + panel.dataset.campaignAnalytics, {sort:'cargo_lbs',order:'desc',page:1});
+  let {sort, order, page} = state;
   let requestVersion = 0;
   const headings = [['name','Pilot'],['flights','Deliveries'],['cargo_lbs','Cargo (lb)'],['share','Share'],['avg','Average (lb)'],
     ['eligible','Qualified'],['reward','Bonus']];
   async function render(reload = false) {
+    Object.assign(state, {sort, order, page});
     const version = ++requestVersion;
     const container = reload ? body : body.querySelector('[data-campaign-contributor-list]');
     container.setAttribute('aria-busy','true');
@@ -376,7 +378,7 @@ async function fillCampaignAnalytics(panel, current) {
       const headers = headings.map(([key,label]) => `<button type="button" class="btn ghost small" data-campaign-read data-sort="${key}"
         aria-label="Sort by ${label}${sort === key ? `, currently ${order === 'asc' ? 'ascending' : 'descending'}` : ''}">${label}${sort === key ? (order === 'asc' ? ' ↑' : ' ↓') : ''}</button>`);
       list.innerHTML = campaignTable(headers, data.contributors.map(p => [
-          `${esc(p.name)} <small>${esc(p.id)}</small>`,fmt(p.flights),fmt(p.cargo_lbs),p.share.toFixed(1)+'%',
+          `${esc(p.name)} <small>${staffPilotLink(p.id)}</small>`,fmt(p.flights),fmt(p.cargo_lbs),p.share.toFixed(1)+'%',
           fmt(p.avg),p.eligible ? 'Yes' : 'No',campaignMoney(p.reward)
         ]), 'Campaign contributors')
         + (data.pages > 1 ? campaignPager(page, page < data.pages) : '');
@@ -450,8 +452,16 @@ async function staffCargoCampaigns(root = $('#staffBody')) {
     root.querySelectorAll('details[data-campaign-analytics], details[data-campaign-history]').forEach(panel => panel.ontoggle = () => {
       if (!panel.open) return;
       if (panel.hasAttribute('data-campaign-history')) fillCampaignHistory(panel, current);
-      else fillCampaignAnalytics(panel, current);
+      else {
+        if (staffPageRoute(location.hash.slice(1)) === 'campaigns') history.replaceState(null, '', '#staff/campaigns?report=' + encodeURIComponent(panel.dataset.campaignAnalytics));
+        fillCampaignAnalytics(panel, current);
+      }
     });
+    const report = new URLSearchParams(location.hash.split('?')[1]).get('report');
+    if (report) {
+      const selected = [...root.querySelectorAll('details[data-campaign-analytics]')].find(panel => panel.dataset.campaignAnalytics === report);
+      if (selected) selected.open = true;
+    }
     root.querySelectorAll('[data-campaign-form]').forEach(form => {
       form.addEventListener('click', event => {
         const add = event.target.closest('[data-campaign-add]');

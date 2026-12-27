@@ -431,7 +431,7 @@ async function staffOtto() {
           ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
         ]) : `<p>${record.status === "Cancelled" ? "Release cancelled." : "Settlement pending."}</p>`}
         <h4>Operational events</h4><ol>${record.events.map(item => `<li>${stamp(item.occurred_at)} · ${esc(item.event.replaceAll("_"," "))}
-          ${item.actor ? " · " + esc(item.actor) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
+          ${item.actor ? " · " + staffPilotLink(item.actor, {at:item.occurred_at}) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
         <details><summary>Release identifiers</summary><p>${esc(record.id)} · ${esc(r.schedule.id)}</p></details>`;
       dialog.querySelector("[data-close]").onclick = () => dialog.close();
       dialog.querySelectorAll("[data-flight-action]").forEach(button => button.onclick = () => {
@@ -916,6 +916,7 @@ async function staffOtto() {
       if (tab === "dispatch") showSearch();
       else if (tab === "priorities") showPriorities();
       else showOperations();
+      if (tab === "active" || tab === "history") linkLegacyOttoDispatchers(operationTable, data.flights);
     } catch (error) { if (attempt === version) viewError(error); }
   }
 

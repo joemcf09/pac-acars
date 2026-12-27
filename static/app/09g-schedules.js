@@ -780,7 +780,7 @@ async function staffSchedules(host = $("#staffBody")) {
         ${item.operations?.length ? `<h3>Completed service operations</h3>${table(["Source","Reported flight number","Flights"],item.operations.map(r =>
           [r.source === "otto" ? "Otto" : "Pilot",esc(r.flight_number),r.flights]))}` : ""}
         ${item.revisions.length ? `<h3>Revision history</h3>${table(["Revision", "Effective UTC", "Flight numbers", "Status", "Published UTC", "Staff", "Reason"], item.revisions.map(r =>
-          [r.rev, esc(aviation.date(r.effective)), esc(flightDays(r.terms)), esc(r.state), esc(utc(r.at)), esc(r.actor || ""), esc(r.reason || "")]))}` : ""}
+          [r.rev, esc(aviation.date(r.effective)), esc(flightDays(r.terms)), esc(r.state), esc(utc(r.at)), staffPilotLink(r.actor, {at:r.at}), esc(r.reason || "")]))}` : ""}
         ${item.cancellations?.length ? `<h3>Cancelled departures</h3>${table(["Flight","Sector","Scheduled departure","Cancelled","Reason"],
           item.cancellations.map(r => [esc(r.flight),esc(route(r)),esc(utc(r.dep)),esc(utc(r.cancelled_at)),esc(cancellationReason(r.reason))]))}` : ""}
         ${item.history.length ? `<h3>Audit</h3>${table(

@@ -1,0 +1,16 @@
+{
+  "Content-Type": "text/csv; charset=utf-8",
+  "Content-Disposition": "attachment; filename=\"pac-roster.csv\"",
+  "Content-Length": "250",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+  "X-Robots-Tag": "noindex, nofollow",
+  "Vary": "Cookie",
+  "Session cookie attributes": [
+    "HttpOnly",
+    "Path=/",
+    "SameSite=Lax"
+  ]
+}

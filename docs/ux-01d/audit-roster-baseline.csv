@@ -1,0 +1,5 @@
+pilot_id,name,vatsim_cid,ivao_vid,status,joined
+PAC0001,Synthetic  Founder,1234567,654321,Active,2024-01-01
+PAC0002,Renée "R"  Jr.,,473929,Active,2024-06-01
+PAC0003,Synthetic Inactive,,,Inactive,
+PAC0004,Synthetic Leave,2345678,,On leave,2024-08-01

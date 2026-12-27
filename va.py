@@ -2012,6 +2012,32 @@ def pilot_record(pilot_id, con=None):
     return dict(r) if r else {"id": pilot_id, "name": pilot_id, "checkride": "Pending", "transfer_hours": 0}
 
 
+def career_rank(hours, avg, checkride, rank_override):
+    """Calculate earned and appointed rank from the career aggregates."""
+    ck = checkride in ("Passed", "Waived")
+
+    def meets(rank):
+        if rank["checkride"] and not ck:
+            return False
+        if hours < rank["hours"]:
+            return False
+        if rank["avg"] and (avg is None or avg < rank["avg"]):
+            return False
+        return True
+
+    idx = 0
+    for i, rk in enumerate(RANKS):
+        if meets(rk):
+            idx = i
+        else:
+            break
+    earned = RANKS[idx]["name"]
+    appointed = rank_override if rank_override in [r["name"] for r in RANKS] else None
+    if appointed:
+        idx = [r["name"] for r in RANKS].index(appointed)
+    return idx, earned, appointed
+
+
 def career(pilot_id, con=None, *, ratings=None):
     own = con is None
     con = con or C["db"]()
@@ -2035,26 +2061,7 @@ def career(pilot_id, con=None, *, ratings=None):
     recent = [r for r in rows if r["score"] is not None][:AVG_WINDOW]
     avg = round(sum(r["score"] for r in recent) / len(recent), 1) if len(recent) >= AVG_MIN_FLIGHTS else None
     ck = p.get("checkride") in ("Passed", "Waived")
-
-    def meets(rank):
-        if rank["checkride"] and not ck:
-            return False
-        if hours < rank["hours"]:
-            return False
-        if rank["avg"] and (avg is None or avg < rank["avg"]):
-            return False
-        return True
-
-    idx = 0
-    for i, rk in enumerate(RANKS):
-        if meets(rk):
-            idx = i
-        else:
-            break
-    earned = RANKS[idx]["name"]
-    appointed = p.get("rank_override") if p.get("rank_override") in [r["name"] for r in RANKS] else None
-    if appointed:
-        idx = [r["name"] for r in RANKS].index(appointed)
+    idx, earned, appointed = career_rank(hours, avg, p.get("checkride"), p.get("rank_override"))
     names = [r["name"] for r in RANKS]
     unlocked = [k for k, v in C["FLEET"].items() if not v.get("retired") and names.index(type_unlock_rank(k)) <= idx]
     if direct:
@@ -2923,13 +2930,20 @@ def ratings_api():
 
 @bp.post("/api/staff/ratings/<pid>")
 def staff_ratings(pid):
+    import auth
     b = request.json or {}
     if b.get("action") == "list":
+        with C["db"]() as con:
+            if not auth.matches_pilot_record(con, pid):
+                return jsonify(error="Pilot Record unavailable."), 404
         return jsonify({"ok": True, "ratings": ratings_overview(pid)})
     fam = str(b.get("family") or "")
     if fam not in {rating_family(k) for k in C["FLEET"]}:
         return jsonify({"error": "Unknown rating."}), 400
     with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if not auth.matches_pilot_record(con, pid):
+            return jsonify(error="Pilot Record unavailable."), 404
         if b.get("action") == "remove":
             con.execute("DELETE FROM type_ratings WHERE pilot_id=? AND family=?", (pid, fam))
         else:
@@ -3416,7 +3430,7 @@ def staff_overview():
     with C["db"]() as con:
         reviews = [dict(r) for r in con.execute(
             """SELECT p.id, p.filed_at, p.flight_number, p.mission_title, p.dep, p.arr, p.planned_arr, p.aircraft, p.airframe,
-               p.landing_rate, p.landing_g, p.score, p.grade, p.status, p.points, p.flags, p.review_status, p.review_note, r.name pilot,
+               p.landing_rate, p.landing_g, p.score, p.grade, p.status, p.points, p.flags, p.review_status, p.review_note, r.name pilot, p.pilot_id,
                p.detail
                FROM pireps p LEFT JOIN pilots r ON r.id=p.pilot_id WHERE p.demo=0 ORDER BY
                CASE p.review_status WHEN 'Pending' THEN 0 ELSE 1 END, p.filed_at DESC LIMIT 60""")]
@@ -3734,8 +3748,9 @@ def staff_applications_clear_old():
 @bp.get("/api/staff/pilots/<pid>/footprint")
 def staff_pilot_footprint(pid):
     """What removing this pilot would affect, so staff can see before they decide."""
+    import auth
     with C["db"]() as con:
-        if not con.execute("SELECT 1 FROM pilots WHERE id=?", (pid,)).fetchone():
+        if not auth.matches_pilot_record(con, pid) or not con.execute("SELECT 1 FROM pilots WHERE id=?", (pid,)).fetchone():
             return jsonify({"error": "Pilot not found."}), 404
         n = lambda q: con.execute(q, (pid,)).fetchone()[0]
         return jsonify({"pilot_id": pid,
@@ -3763,6 +3778,8 @@ def staff_pilot_delete(pid):
     me = auth.current_id()
     with C["db"]() as con:
         con.execute("BEGIN IMMEDIATE")
+        if not auth.matches_pilot_record(con, pid):
+            return jsonify(error="Pilot Record unavailable."), 404
         r = con.execute("SELECT id, name, staff FROM pilots WHERE id=?", (pid,)).fetchone()
         if not r:
             return jsonify({"error": "Pilot not found."}), 404
@@ -3805,12 +3822,13 @@ def staff_pilot_delete(pid):
 
 @bp.post("/api/staff/roster/<pid>")
 def staff_roster(pid):
+    import auth
     import staff_roles
 
     b = request.json or {}
     with C["db"]() as con:
         con.execute("BEGIN IMMEDIATE")
-        if not con.execute("SELECT 1 FROM pilots WHERE id=?", (pid,)).fetchone():
+        if not auth.matches_pilot_record(con, pid) or not con.execute("SELECT 1 FROM pilots WHERE id=?", (pid,)).fetchone():
             return jsonify({"error": "Pilot not found."}), 404
         if b.get("status") in ("Suspended", "Removed") and staff_roles.is_last_administrator(con, pid):
             return jsonify(error=staff_roles.LAST_ADMINISTRATOR), 400
@@ -4212,14 +4230,19 @@ def gallery_delete(gid):
 
 @bp.post("/api/staff/wallet/<pid>")
 def staff_wallet(pid):
+    import auth
     b = request.json or {}
     amt = C["num"](b.get("amount"))
     if not amt:
         return jsonify({"error": "Enter an amount (negative to deduct)."}), 400
-    add_tx(pid, "adjustment", amt, C["clean_text"](b.get("note"), 200) or "Staff adjustment")
-    if b.get("location") and C["airport_obj"](b["location"]):
-        set_location(pid, b["location"].upper())
-    return jsonify({"ok": True, "balance": balance(pid)})
+    with C["db"]() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if not auth.matches_pilot_record(con, pid):
+            return jsonify(error="Pilot Record unavailable."), 404
+        add_tx(pid, "adjustment", amt, C["clean_text"](b.get("note"), 200) or "Staff adjustment", con=con)
+        if b.get("location") and C["airport_obj"](b["location"]):
+            con.execute("UPDATE pilots SET location=? WHERE id=?", (b["location"].upper(), pid))
+        return jsonify({"ok": True, "balance": balance(pid, con)})
 
 
 @bp.get("/api/pilot/me")

@@ -266,6 +266,13 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert observer_access.classification(*notifications) == "read"
     assert company.capability_for(notifications[1], notifications[0]) is None
     staff_routes.remove(notifications)
+    personnel_reads = {("GET", "/api/staff/personnel/" + rule) for rule in
+                       ("directory", "links", "record/<subject>", "record/<subject>/<section>", "record/<subject>/flights/<int:report_id>")}
+    assert personnel_reads <= staff_routes
+    assert all(observer_access.classification(*route) == "read" for route in personnel_reads)
+    assert all(company.capability_for(rule, method) == staff_capabilities.PERSONNEL_AUDIT for method, rule in personnel_reads)
+    staff_routes -= personnel_reads
+    reviewed_extensions.update(personnel_reads)
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")

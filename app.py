@@ -2520,8 +2520,8 @@ STAGING = __import__("site_mode").staging()
 
 @app.after_request
 def no_stale_app_files(resp):
-    if request.path in ("/static/app.js", "/static/app.css") and resp.status_code == 200:
-        resp.headers["Cache-Control"] = "no-cache"  # revalidate these entry files when the page loads
+    if request.path in ("/static/app.js", "/static/app.css", "/static/problem-reports.js") and resp.status_code == 200:
+        resp.headers["Cache-Control"] = "no-cache"  # revalidate scripts and styles shared by Staff changes
     elif request.path.startswith("/static/") and request.args.get("v") and resp.status_code == 200:
         # Other versioned static assets keep their long lifetime; app.js and app.css revalidate above.
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -8366,6 +8366,13 @@ problem_reports.register(app, globals())
 
 import staff_notifications
 staff_notifications.register(app, db, settings, lambda: DB_PATH)
+import staff_personnel
+def personnel_secondary_base(pid):
+    path, default = (PROFILE_PATH, DEFAULT_PROFILE) if pid == founder_pid() else (PROFILES_DIR / f"{pid}.json", {})
+    return (load_json(path, default) or {}).get("secondary_base")
+
+
+staff_personnel.register(app, db, personnel_secondary_base)
 
 
 import manual_pireps

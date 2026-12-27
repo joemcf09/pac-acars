@@ -109,7 +109,7 @@ function staffHoppieCenter(host = $("#staffBody")) {
   occConversationLaunch = null;
   let composeOnLoad = launch?.compose;
   let listPage = 1, conversation = "", flightInfoKey = "", flightInfoRequest;
-  let page = 1, controller, closed = false, timer, stations = [], canConfigure = false, csrf, selected, records = [];
+  let page = state.page || 1, controller, closed = false, timer, stations = [], canConfigure = false, csrf, selected, records = [];
   const valid = () => !closed && root.isConnected && !view.hidden && (hasCap("hoppie_comms") || S.me?.staff_observer);
   const lookup = record => record.direction === "in" ? `${record.callsign || "—"} → ${record.station}` : `${record.station} → ${record.callsign || "—"}`;
   const status = record => HCC_LABELS[record.status] || record.status || "Unavailable";
@@ -177,16 +177,16 @@ function staffHoppieCenter(host = $("#staffBody")) {
       <div class="row">${hccTransport(item.transport)}${statusMarkup(item, true)}<span class="muted">${esc(item.classification || item.kind || "Unavailable")}</span></div>
       ${item.body == null ? '<p class="muted">Message content unavailable in this journal.</p>' : item.body === "" ? '<p class="muted">Empty message.</p>' : `<pre>${esc(item.body)}</pre>`}
       <dl class="hcc-facts"><dt>Recorded UTC</dt><dd>${hccUtc(item.at)}</dd><dt>Attempt UTC</dt><dd>${hccUtc(item.attempt_at)}</dd>
-      <dt>Pilot</dt><dd>${esc(item.pilot_id || "Unavailable")}</dd><dt>Booking UTC</dt><dd>${hccUtc(item.booking_at)}</dd>
+      <dt>Pilot</dt><dd>${item.pilot_id ? staffPilotLink(item.pilot_id, {at:item.booking_at || item.at}) : "Unavailable"}</dd><dt>Booking UTC</dt><dd>${hccUtc(item.booking_at)}</dd>
       <dt>Source</dt><dd>${esc(HCC_ORIGINS[item.origin])}</dd>
       ${item.flight_number ? `<dt>Flight</dt><dd>${esc(item.flight_number)}${item.registration ? " · " + esc(item.registration) : ""}</dd>` : ""}
       ${item.sector_id ? `<dt>Dated sector</dt><dd>${esc(item.sector_id)}</dd>` : ""}
       ${item.contract_id ? `<dt>Contract</dt><dd>${esc(item.contract_id)}</dd>` : ""}
-      <dt>Staff sender</dt><dd>${esc(item.actor || "Unavailable")}</dd><dt>Reference</dt><dd>${esc(item.ref)}</dd>
+      <dt>Staff sender</dt><dd>${item.actor ? staffPilotLink(item.actor, {at:item.at}) : "Unavailable"}</dd><dt>Reference</dt><dd>${esc(item.ref)}</dd>
       ${item.native_reply_to || item.reply_to ? `<dt>In reply to</dt><dd>${esc(item.native_reply_to || item.reply_to)}</dd>` : ""}
       ${item.printer_status && item.transport === "hoppie" ? "<dt>Native printer</dt><dd>Available to native client</dd>" : ""}
       ${item.detail ? `<dt>Diagnostic</dt><dd>${esc(item.detail)}</dd>` : ""}
-      ${item.reviewed_at != null ? `<dt>Reviewed</dt><dd>${esc(item.reviewed_by)} · ${hccUtc(item.reviewed_at)}</dd><dt>Resolution</dt><dd>${esc(item.resolution || "No note")}</dd>` : ""}</dl>
+      ${item.reviewed_at != null ? `<dt>Reviewed</dt><dd>${staffPilotLink(item.reviewed_by, {at:item.reviewed_at})} · ${hccUtc(item.reviewed_at)}</dd><dt>Resolution</dt><dd>${esc(item.resolution || "No note")}</dd>` : ""}</dl>
       <div class="row">${replyable ? '<button class="btn small" type="button" id="hccReply">Reply</button>' : ""}
       ${offerNative ? '<button class="btn small ghost" type="button" id="hccAlternative">Review native alternative</button>' : ""}
       ${reviewable ? '<button class="btn small ghost" type="button" id="hccReview">Mark reviewed</button>' : ""}
@@ -325,9 +325,13 @@ function staffHoppieCenter(host = $("#staffBody")) {
     }
   }
 
-  function switchView(mode, booking = "") {
+  function switchView(mode, booking = "", restore = false) {
     if (!canConverse && mode === "conversations") mode = "all";
-    state.mode = mode; page = listPage = 1; selected = null; conversation = booking;
+    state.mode = mode;
+    page = restore ? state.page || 1 : 1;
+    listPage = restore ? state.listPage || 1 : 1;
+    selected = restore ? state.selected : null;
+    conversation = restore && mode === "conversations" ? state.conversation || "" : booking;
     root.querySelectorAll("[data-hcc-view]").forEach(button => button.setAttribute("aria-pressed", button.dataset.hccView === mode));
     el("hccDescription").textContent = HCC_COPY[mode];
     const inConversation = mode === "conversations";
@@ -528,11 +532,12 @@ function staffHoppieCenter(host = $("#staffBody")) {
   const leavePage = () => closeStaffHoppie();
   window.addEventListener("pagehide", leavePage);
   activeStaffHoppie = { close() {
+    Object.assign(state, {page, listPage, selected, conversation});
     closed = true; clearInterval(timer); controller?.abort(); flightInfoRequest?.abort(); lifetime.abort(); document.removeEventListener("visibilitychange", schedule);
     window.removeEventListener("pagehide", leavePage);
     csrf = selected = null; records = []; stations = [];
     if (dialog.open) dialog.close(); root.remove();
   } };
-  switchView(launch ? "conversations" : state.mode, launch?.booking);
+  switchView(launch ? "conversations" : state.mode, launch?.booking, !launch);
   schedule();
 }
