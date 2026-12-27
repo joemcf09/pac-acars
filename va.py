@@ -1992,9 +1992,9 @@ def set_urgent_status(mid, status):
 
 
 # ---------------------------------------------------------------- ranks
-def type_unlock_rank(code):
+def type_unlock_rank(code, fleet=None):
     """The rank that unlocks an aircraft type: set by admins per type, otherwise the built-in ladder."""
-    ac = C["FLEET"].get(code, {})
+    ac = (C["FLEET"] if fleet is None else fleet).get(code, {})
     if ac.get("unlock_rank") in [r["name"] for r in RANKS]:
         return ac["unlock_rank"]
     return next((r["name"] for r in RANKS if code in r["unlocks"]), "Second Officer")
@@ -2128,14 +2128,15 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
         print("AOG list:", e)
     commitments = acmi_fleet.fleet_projection(con, staff=staff)
     expanded_maintenance = mx.enabled(con)
+    now = time.time()
+    if expanded_maintenance or staff:
+        held = {r[0] for r in con.execute("SELECT asset_id FROM mx_orders WHERE state IN ('in_maintenance','awaiting_approval')")}
     if expanded_maintenance:
-        now = time.time()
         programs = {code: mx.program(con, code) for code in {r["type"] for r in rows}}
         baselines = {}
         query = """SELECT b.* FROM mx_baselines b JOIN airframes a ON a.asset_id=b.asset_id"""
         for row in con.execute(query + (" WHERE a.reg=?" if reg else ""), args):
             baselines.setdefault(row["asset_id"], {})[row["check_code"]] = row
-        held = {r[0] for r in con.execute("SELECT asset_id FROM mx_orders WHERE state IN ('in_maintenance','awaiting_approval')")}
     for r in rows:
         commitment = commitments.get(r["asset_id"])
         if commitment:
@@ -2148,6 +2149,9 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
                 r.pop(key, None)
         r["open_items"] = items.get(r["reg"], [])
         r["aog"] = aog_open.get(r["reg"])
+        if staff:
+            r["recorded_status"] = r["status"]
+            r["maintenance_hold"] = r["asset_id"] in held
         if expanded_maintenance:
             if staff:
                 r["physical_status"] = r["status"]
@@ -2162,6 +2166,15 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
                     r["status"] = "Maintenance"
                     r["note"] = flags[0]
             r["maintenance_hours"] = {c["code"]: c["hours_left"] for c in checks}
+            if staff:
+                r["maintenance_intervals"] = [{k: c[k] for k in ("code", "status", "hours_left", "cycles_left", "calendar_due")}
+                                              for c in checks if c["code"] != "UNSCHEDULED"]
+        elif staff:
+            evidence = (any(it["severity"] == "grounding" or it["overdue"] for it in r["open_items"]),
+                        bool(r["aog"]), r["maintenance_hold"])
+            flags = mx.restrictions(con, r, now, expanded=False, evidence=evidence)
+            if flags:
+                r["maintenance_restriction"] = flags[0]
         if r.get("named_by"):
             r["named_by_name"] = namers.get(r["named_by"], r["named_by"])
     if own:
@@ -4461,28 +4474,50 @@ def jumpseat_go():
 @bp.get("/api/staff/airframes")
 def staff_airframes_list():
     """The fleet roster for the Fleet section, so a scoped Fleet Manager doesn't need the admin overview feed."""
-    return jsonify({"airframes": airframes(include_fuel=True, staff=True)})
+    fleet = C["programme_fleet"]()
+    types = {code: {"name": aircraft.get("name", code), "icao": aircraft.get("icao"),
+                    "retired": bool(aircraft.get("retired"))} for code, aircraft in fleet.items()}
+    return jsonify({"airframes": airframes(include_fuel=True, staff=True), "types": types})
 
 
 @bp.post("/api/staff/airframes")
 def staff_airframe_save():
+    import auth
+    import company
+
     b = request.json or {}
     reg = "".join(ch for ch in str(b.get("reg") or "").upper() if ch.isalnum() or ch == "-")[:10]
     typ, loc = b.get("type"), str(b.get("location") or "").upper()
-    if not reg or typ not in C["FLEET"]:
+    lifecycle = b.get("lifecycle")
+    if lifecycle not in (None, "retire", "restore") or (lifecycle and b.get("reset_check")):
+        return jsonify(error="Choose retire or restore."), 400
+    if not reg or (lifecycle is None and typ not in C["programme_fleet"]()):
         return jsonify({"error": "Enter a registration and pick an aircraft type."}), 400
-    if loc not in C["AIRPORTS"]:
+    if lifecycle is None and loc not in C["AIRPORTS"]:
         return jsonify({"error": f"{loc or 'That location'} isn't a known airport."}), 400
     status = b.get("status") if b.get("status") in ("Available", "Maintenance", "Inspection", "A-check due", "Damaged", "Stored") else "Available"
     with C["db"]() as con:
         con.execute("BEGIN IMMEDIATE")
         old = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+        reset = b.get("reset_check")
+        if reset and not (auth.is_staff() or "fleet.maintenance.manage" in company.grants_of(con, current_pilot_id())):
+            return jsonify(error="Maintenance authority is required to sign off a check."), 403
+        if old and b.get("create_only"):
+            return jsonify(error="That registration already exists."), 409
+        if (lifecycle or reset) and not old:
+            return jsonify(error="Unknown airframe."), 404
         if old and (old["status"] == "Booked" or airframe_has_booking(con, reg)):
             return jsonify({"error": f"{reg} is booked on a flight. Finish or cancel that flight first."}), 409
         if old:
-            if old["status"] == "Retired" and b.get("status") == "Retired":
-                status = "Retired"
-            reset = b.get("reset_check")
+            if b.get("status") == old["status"]:
+                status = old["status"]
+            if lifecycle:
+                expected, status = ("Available", "Retired") if lifecycle == "retire" else ("Retired", "Available")
+                if old["status"] != expected:
+                    return jsonify(error=f"Only an airframe recorded as {expected.lower()} can be changed this way."), 409
+                typ, loc = old["type"], old["location"]
+                if mx.restrictions(con, dict(old, status="Available")):
+                    return jsonify(error="Resolve aircraft maintenance restrictions before changing its retirement status."), 409
             if mx.occupied(con, old["asset_id"]) and (reset or (typ, loc, status) != (old["type"], old["location"], old["status"])):
                 return jsonify(error="An inducted work order holds this aircraft."), 409
             if mx.enabled(con):
@@ -4490,7 +4525,8 @@ def staff_airframe_save():
                     return jsonify(error="Use a maintenance work order or protected counter adjustment."), 409
                 if (typ, loc, status) != (old["type"], old["location"], old["status"]):
                     if status == "Available" and (
-                            old["status"] in ("Inspection", "Damaged", "Maintenance") or mx.restrictions(con, old)):
+                            old["status"] in ("Inspection", "Damaged", "Maintenance") or
+                            mx.restrictions(con, dict(old, status="Available") if lifecycle == "restore" else old)):
                         return jsonify(error="Resolve aircraft maintenance restrictions before editing its status."), 409
                     if (typ, loc) != (old["type"], old["location"]) and (mx.restrictions(con, old) or con.execute(
                             "SELECT 1 FROM mx_orders WHERE asset_id=? AND state='reserved'", (old["asset_id"],)).fetchone()):
@@ -4502,6 +4538,9 @@ def staff_airframe_save():
                         (typ, loc, status, None if status == "Available" else old["note"], time.time(), 1 if reset else 0, reg))
             if (typ, loc) != (old["type"], old["location"]):
                 aircraft_fuel.invalidate(con, old["asset_id"], time.time(), "Staff location or type change")
+            if lifecycle:
+                mx.event(con, uuid4().hex, "airframe_" + lifecycle, current_pilot_id(), time.time(),
+                         {"previous_status": old["status"], "status": status}, old)
         else:
             con.execute("INSERT INTO airframes (reg, type, location, status, updated) VALUES (?,?,?,?,?)", (reg, typ, loc, status, time.time()))
     return jsonify(airframes(include_fuel=True, staff=True))

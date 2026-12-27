@@ -167,7 +167,7 @@ FLEET_TEXT = ("role", "division", "description", "engines", "crew", "main_deck",
               "unlock_rank", "simbrief_airframe", "simbrief_airframe_xp", "volume_source")
 FLEET_NUM = ("max_payload_lbs", "mtow_lbs", "range_nm", "min_rwy_ft", "cruise_ktas", "mach", "tailstrike_pitch", "fuel_burn_pph",
              "maint_per_bh", "ownership_per_bh", "entered_service", "cargo_volume_ft3")
-FLEET_EDITABLE = FLEET_TEXT + FLEET_NUM + ("registrations", "photo", "thumb", "retired", "volume_provisional")
+FLEET_EDITABLE = FLEET_TEXT + FLEET_NUM + ("registrations", "photo", "thumb", "retired", "heritage_for", "volume_provisional")
 FLEET_BASE_CODES = set(_BASE_FLEET)
 TYPE_DEFAULTS = {"sim": "MSFS", "sim_model": "", "role": "", "division": "PAC", "description": "", "engines": "", "crew": "2 (Captain, First Officer)",
                  "main_deck": "", "mach": 0.8, "entered_service": None, "registrations": [], "photo": "/static/pac-logo.png",
@@ -1921,17 +1921,18 @@ def serialize_fleet():
 def save_fleet_custom(code, edits):
     global _local_fleet_stamp
     with _programme_fleet_lock:
+        previous_stamp = _fleet_file_stamp()
+        current = programme_fleet().get(code)
         custom = load_json(FLEET_CUSTOM_PATH, {})
         saved = custom.setdefault(code, {})
-        if code in economics.REPRESENTATIVE and code in FLEET:
+        if code in economics.REPRESENTATIVE and current:
             # Carry forward the commercial inputs separately from future operating overrides.
-            saved.setdefault("_legacy_costs", FLEET[code]["_legacy_costs"])
+            saved.setdefault("_legacy_costs", current["_legacy_costs"])
             edits = {key: value for key, value in edits.items()
-                     if key not in economics.TYPE_COST_FIELDS or value != FLEET[code].get(key)}
+                     if key not in economics.TYPE_COST_FIELDS or value != current.get(key)}
         saved.update(edits)
-        previous_stamp = _fleet_file_stamp()
         save_json(FLEET_CUSTOM_PATH, custom)
-        FLEET.setdefault(code, dict(TYPE_DEFAULTS)).update(edits)
+        FLEET[code] = {**(current or TYPE_DEFAULTS), **edits}
         apply_divisions()
         if _local_fleet_stamp == previous_stamp:
             _local_fleet_stamp = _fleet_file_stamp()
@@ -1947,8 +1948,10 @@ def _type_counts():
 @app.get("/api/staff/fleet-types")
 def staff_fleet_types():
     af, pr = _type_counts()
+    fleet = programme_fleet()
     return jsonify({"types": [{"code": k, **serialize_aircraft(v), "airframes": af.get(k, 0), "pireps": pr.get(k, 0), "base": k in FLEET_BASE_CODES,
-                               "unlock_rank_effective": va.type_unlock_rank(k)} for k, v in FLEET.items()],
+                               "division": fleet_division(k, fleet),
+                               "unlock_rank_effective": va.type_unlock_rank(k, fleet)} for k, v in fleet.items()],
                     "ranks": [r["name"] for r in va.RANKS], "text_fields": FLEET_TEXT, "num_fields": FLEET_NUM})
 
 
@@ -1956,7 +1959,7 @@ def staff_fleet_types():
 def staff_fleet_type_save():
     b = request.json or {}
     code = str(b.get("code") or "").strip().upper()
-    is_new = code not in FLEET
+    is_new = code not in programme_fleet()
     if not re.fullmatch(r"[A-Z0-9]{3,6}", code):
         return jsonify({"error": "The type code needs 3 to 6 letters or digits, for example B744F."}), 400
     edits = {}
@@ -1990,11 +1993,11 @@ def staff_fleet_type_save():
 
 @app.post("/api/staff/fleet-types/<code>/retire")
 def staff_fleet_type_retire(code):
-    if code not in FLEET:
-        return jsonify({"error": "Unknown aircraft type."}), 404
     retired = bool((request.json or {}).get("retired", True))
     with closing(db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
+        if code not in programme_fleet():
+            return jsonify({"error": "Unknown aircraft type."}), 404
         if retired and acmi_fleet.type_committed(con, code):
             return jsonify(error=acmi_fleet.RESTRICTED), 409
         save_fleet_custom(code, {"retired": retired, **({} if retired else {"heritage_for": []})})
@@ -2007,17 +2010,18 @@ def staff_fleet_type_heritage(code):
     They book a real tail of the modern type (it gets the hours, wear and new position), and the flight is planned,
     loaded and logged as the heritage aircraft, within its own payload, range and runway limits. An empty list makes it
     an ordinary retired type again."""
-    if code not in FLEET:
-        return jsonify({"error": "Unknown aircraft type."}), 404
     raw = (request.json or {}).get("heritage_for") or []
     if not isinstance(raw, list):
         return jsonify({"error": "List the types it stands in for."}), 400
     want = list(dict.fromkeys(str(t).strip().upper() for t in raw if str(t).strip()))
-    bad = [t for t in want if t == code or t not in FLEET or FLEET[t].get("retired")]
-    if bad:
-        return jsonify({"error": f"A heritage type stands in for active fleet types only: {', '.join(bad)}."}), 400
     with closing(db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
+        fleet = programme_fleet()
+        if code not in fleet:
+            return jsonify({"error": "Unknown aircraft type."}), 404
+        bad = [t for t in want if t == code or t not in fleet or fleet[t].get("retired")]
+        if bad:
+            return jsonify({"error": f"A heritage type stands in for active fleet types only: {', '.join(bad)}."}), 400
         if acmi_fleet.type_committed(con, code):
             return jsonify(error=acmi_fleet.RESTRICTED), 409
         save_fleet_custom(code, {"retired": True, "heritage_for": want})
@@ -2066,7 +2070,7 @@ def heritage_problem(m, code, tail):
 
 @app.delete("/api/staff/fleet-types/<code>")
 def staff_fleet_type_delete(code):
-    if code not in FLEET:
+    if code not in programme_fleet():
         return jsonify({"error": "Unknown aircraft type."}), 404
     af, pr = _type_counts()
     if af.get(code):
