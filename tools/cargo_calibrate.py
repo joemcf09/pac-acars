@@ -168,9 +168,9 @@ def received(con, lo, hi):
         FROM cargo_shipments s WHERE booking_key LIKE 'ORDER:%' AND created_at>=? AND created_at<?""", (lo, hi))]
 
 
-def report_day(con, cubes, loaded):
+def report_day(con, cubes, loaded, config=None):
     # Committed freight is reported separately from unreserved warehouse stock.
-    physical = warehouses.admission_inventory(con)
+    physical = warehouses.physical_inventory(con)
     inventory = con.execute("""SELECT SUM(CASE WHEN current_station=origin THEN gross_weight_lbs ELSE 0 END),
         SUM(CASE WHEN current_station!=origin THEN gross_weight_lbs ELSE 0 END)
         FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')""").fetchone()
@@ -178,7 +178,7 @@ def report_day(con, cubes, loaded):
                 flown_lbs=sum(lb for lb, _ in loaded),
                 utilization=round(sum(lb for lb, _ in loaded)/sum(room for _, room in loaded), 4) if loaded else None,
                 local_waiting_lbs=round(inventory[0] or 0), transfer_waiting_lbs=round(inventory[1] or 0),
-                max_shed_fraction=round(max((lb/warehouses.capacity(code) for code, (_, lb) in physical.items()), default=0), 4))
+                max_shed_fraction=round(max((lb/warehouses.capacity(code, config) for code, (_, lb) in physical.items()), default=0), 4))
 
 
 def stage_timetable(con, app, first, last, rng):
@@ -347,9 +347,9 @@ def simulate(app, edits, preset, seed, start, source):
             if measured:
                 rows = received(con, day_start, day_start+DAY)
                 totals.extend(rows)
-                daily.append(report_day(con, rows, loaded))
+                daily.append(report_day(con, rows, loaded, config))
             elif day == WARMUP_DAYS - 1:
-                warmup_backlog = report_day(con, [], [])
+                warmup_backlog = report_day(con, [], [], config)
         grouped = defaultdict(list)
         directions = defaultdict(list)
         stations = defaultdict(list)

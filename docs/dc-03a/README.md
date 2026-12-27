@@ -6,3 +6,6 @@ The implementation starts from upstream `fb3ec7e9593f9afb59b49491becc588091a5df2
 - [Otto revenue recognition investigation](otto-revenue.md)
 - [Operator guide and acceptance checks](operations.md)
 - [Proposed private Roadmap update](roadmap.md)
+- [Configurable infrastructure and verified through cargo](infrastructure.md)
+- [Unattended stocking and worker health](background-stock.md)
+- [Warehouse and demand sensitivity](sensitivity.md)

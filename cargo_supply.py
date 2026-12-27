@@ -226,9 +226,9 @@ def recurring_legs(reputations, published, now, fields=None):
 def pressure(station, pounds, config=None):
     # Keep routine staging space usable while tapering tenders more sharply
     # as the shed approaches the existing 85% embargo.
-    ceiling = cargo_management.admission(station, config) if config else .85
+    ceiling = warehouses.admission_fraction(station, config)
     power = config["fields"]["shed_power"] if config else 1.6
-    fraction = max(0, pounds) / (warehouses.capacity(station) * ceiling)
+    fraction = max(0, pounds) / (warehouses.capacity(station, config) * ceiling)
     return max(0, 1 - fraction ** power)
 
 
@@ -303,7 +303,12 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
                                  effective_per_day=observed_frequency, reputation=observed.get("score"),
                                  reputation_factor=sector_quality))
         dep = destination
-    handling = pressure(market.path[0], occupied.get(market.path[0], (0, 0))[1], config) if market.onward else 1
+    intermediate = market.path[0] if market.onward else None
+    original_handling, pressure_pct = 1, 100
+    if intermediate:
+        original_handling = pressure(intermediate, occupied.get(intermediate, (0, 0))[1], config)
+        pressure_pct = cargo_management.intermediate_influence(intermediate, config)
+    handling = original_handling if pressure_pct == 100 else 1 - pressure_pct / 100 * (1-original_handling)
     significance = math.sqrt(demand.origin.weight * demand.destination.weight / .45)
     commercial = significance * demand.trade_factor * demand.participation * demand.seasonal_factor
     baseline_rate = fields["baseline"] if fields else LB_PER_SCORE_DAY
@@ -324,6 +329,8 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
     if explain:
         return demand, rate, dict(baseline_lbs_day=baseline, profiled_lbs_day=profiled,
                                   queue_factor=queue, queue_lbs=waiting, transfer_shed_factor=handling,
+                                  intermediate=intermediate, intermediate_pressure_pct=pressure_pct,
+                                  original_transfer_shed_factor=original_handling,
                                   reputation_factor=quality, local_endpoint_factor=local, evidence=evidence,
                                   baseline_transport=baseline_transport, profile_transport=profile_transport)
     return demand, rate

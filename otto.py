@@ -1153,9 +1153,14 @@ def register(app, context, clock=None):
             network = dated.mode(con)["mode"]
             return jsonify(network=network, **schedules_for(con, context, network, request.args, clock()))
 
+    def warehouse_planning(con, rules, origin, destination):
+        config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+        return warehouses.airport_capacities(con, config, (origin, destination), unified=cargo_orders.enabled(rules))
+
     @app.get("/api/staff/otto/options")
     def staff_otto_options():
-        with closing(db()) as con:
+        with closing(db()) as con, con:
+            con.execute("BEGIN")
             actor, _ = access(con, OTTO_DISPATCH)
             if not actor:
                 return jsonify(error="Otto dispatch permission is required."), 403
@@ -1175,6 +1180,7 @@ def register(app, context, clock=None):
                                                        context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args))
                         distance = positioning.route_distance(context, origin, destination)
                         return jsonify(cargo=otto_cargo.cargo_rows(con, freight, origin["icao"], destination["icao"]), now=now,
+                                       warehouses=warehouse_planning(con, context["settings"](), origin["icao"], destination["icao"]),
                                        range_advisory=otto_planning.range_advisory(profile, distance),
                                        max_payload_lbs=profile["max_payload_lbs"],
                                        volume_m3=volume.effective_capacity_m3(profile) if volume.enabled(context["settings"]()) else None)
@@ -1220,7 +1226,9 @@ def register(app, context, clock=None):
                                    volume_m3=volume_m3, **option_details)
                 frames, rejected = [], []
                 origin = mission["origin"]["icao"]
-                option_details["airport_zones"] = airport_zones(con, (origin, mission["destination"]["icao"]))
+                destination = mission["destination"]["icao"]
+                option_details["airport_zones"] = airport_zones(con, (origin, destination))
+                option_details["warehouses"] = warehouse_planning(con, rules, origin, destination)
                 fleet = context["schedule_fleet"]()
                 estimate = scheduled_aircraft.estimator(context, fleet)
                 for row in con.execute("""SELECT * FROM airframes WHERE location=? AND status='Available'

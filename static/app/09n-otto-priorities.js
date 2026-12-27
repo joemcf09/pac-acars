@@ -31,7 +31,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
       for (const option of form.elements.sort.options) option.hidden = ["contribution","hour"].includes(option.value);
       if (["contribution","hour"].includes(form.elements.sort.value)) form.elements.sort.value = "weight";
     }
-    const shed = s => `${cargoPct(s.capacity_lbs ? Math.round(1000*s.occupied_lbs/s.capacity_lbs)/10 : null)} · ${cargoPct(s.admission_pct)} admission limit`;
+    const shed = s => `${cargoPct(s.capacity_lbs ? Math.round(1000*s.occupied_lbs/s.capacity_lbs)/10 : null)} occupied · ${ottoPounds(s.capacity_lbs)} capacity · ${cargoPct(s.admission_pct)} admission limit`;
     const root = host.querySelector("[data-priority-results]");
     const options = (data.groups || []).flat();
     const indexes = new Map(options.map((row, index) => [row, index]));
@@ -56,6 +56,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
         ["Overdue / due within 24h", `${ottoPounds(r.overdue_lbs)} / ${ottoPounds(r.due_soon_lbs)}`],
         ["Projected late final delivery", ottoPounds(r.direct_late_lbs)], ["Origin shed / relief", `${shed(r.origin_shed)} · ${ottoPounds(r.payload_lbs)} off shed`],
         ["Destination shed / known inbound", `${shed(r.destination_shed)} · ${ottoPounds(r.destination_shed.inbound_lbs)}`],
+        ["Destination admission inventory / retained aboard", `${ottoPounds(r.destination_shed.admission_used_lbs)} / ${ottoPounds(r.destination_shed.onboard_lbs)}`],
         ["Connecting AWBs with onward evidence", `${r.onward_covered_awbs}/${r.onward_awbs}`],
         ...(data.money ? [["Estimated freight revenue", ottoMoney(r.revenue)], ["Expenses", ottoMoney(r.cost)],
           ["Flight contribution", r.estimate === "uncertain" ? "Incomplete" : ottoMoney(r.profit)],

@@ -21,6 +21,7 @@ def test_consolidation_and_unscheduled_cargo():
     import cargo_network
     import cargo_revenue
     import otto
+    import warehouses
     from finance_periods import Period
     from finance_reporting import transaction_ledger
 
@@ -205,6 +206,10 @@ def test_consolidation_and_unscheduled_cargo():
                 assert inventory(first_tail[1])["current_station"] == row["dep"]
                 assert inventory(first_tail[1])["reserved_booking_key"] == "OTTO:" + original
                 assert not movement(first_tail[1])
+                with closing(A.db()) as con:
+                    assert warehouses.onboard_cargo(con)[first_tail[1]]["station"] == row["arr"]
+                    assert unloaded[1] not in warehouses.onboard_cargo(con)
+                    assert warehouses.admission_inventory(con)[row["arr"]][1] - warehouses.physical_inventory(con)[row["arr"]][1] == 4000
                 due(row["in_at"] + 61, 1)
             else:
                 due(row["in_at"]+1, 2)
@@ -217,6 +222,24 @@ def test_consolidation_and_unscheduled_cargo():
             if next_sector:
                 assert current["status"] == "BOOKED" and current["reserved_booking_key"] == "OTTO:" + next_sector[0]
                 assert movement(first_tail[1])[-1]["details"]["otto_routing"]["technical_stop"]
+                with closing(A.db()) as con, con:
+                    onboard = warehouses.onboard_cargo(con)
+                    assert onboard[first_tail[1]]["registration"] == first_tail[0]
+                    assert onboard[first_tail[1]]["next_station"] == stored(next_sector[0])["arr"]
+                    assert unloaded[1] not in onboard
+                    config = A.cargo_management.current(con, A.settings(), A.cargo_orders.policy(A.settings()))[0]
+                    snapshot = warehouses.station_inventory(con, config, now=clock.time())[row["arr"]]
+                    assert snapshot["onboard_lbs"] == 4000
+                    assert snapshot["admission_used_lbs"] - snapshot["physical_lbs"] == 4000
+                    assert first_tail[1] not in {item["id"] for item in A.cargo_network.waiting_transfers(con, row["arr"], clock.time())}
+                    con.execute("SAVEPOINT tail_reconciliation")
+                    con.execute("UPDATE airframes SET location='KCVG' WHERE reg=?", (first_tail[0],))
+                    assert first_tail[1] not in warehouses.onboard_cargo(con)
+                    assert warehouses.admission_inventory(con) == warehouses.physical_inventory(con)
+                    con.execute("ROLLBACK TO tail_reconciliation")
+                    con.execute("RELEASE tail_reconciliation")
+                tracking = json_ok(staff.get("/api/cargo/shipments", query_string={"q":first_tail[2]}))["shipments"][0]
+                assert tracking["onboard"]["station"] == row["arr"] and tracking["reserved"]
                 if prior_id == original:
                     stock_at_stop = inventory(unloaded[1])
                     assert stock_at_stop["status"] == "AT_STATION" and stock_at_stop["reserved_booking_key"] is None
@@ -238,6 +261,25 @@ def test_consolidation_and_unscheduled_cargo():
             period = Period(period_date, period_date + timedelta(days=1), period_date + timedelta(days=1), "Synthetic")
             tx = transaction_ledger(con, period, {}, detail=("otto",original))["transaction"]
             assert tx["kind"] == "otto_unscheduled_cargo" and tx["treasury_amount"] == stored(original)["revenue"]-stored(original)["cost"]
+
+        interrupted = stock(A, 1, now=now, origin="YBBN", destination="VHHH", aircraft="MD11F")[0]
+        with patch.dict(A.FLEET["MD11F"], usable_fuel_lbs=150_000):
+            _, interrupted_plan = commercial_route(interrupted, "VHHH")
+        first, _, _ = dispatch(interrupted_plan)
+        row = stored(first)
+        due(row["out_at"], 1)
+        due(row["in_at"]+1, 2)
+        with closing(A.db()) as con:
+            continuation = con.execute("SELECT id FROM otto_flights WHERE source_id=? AND status='Committed'",
+                                       (row["source_id"],)).fetchone()[0]
+            assert interrupted[1] in warehouses.onboard_cargo(con)
+        json_ok(staff.post(f"{API}/{continuation}/recovery", headers=auth,
+                           json={"action":"cancel","reason":"Test warehouse offload after interrupted continuation"}))
+        assert inventory(interrupted[1])["status"] == "AT_STATION"
+        assert inventory(interrupted[1])["current_station"] == row["arr"]
+        with closing(A.db()) as con:
+            assert interrupted[1] not in warehouses.onboard_cargo(con)
+            assert warehouses.physical_inventory(con)[row["arr"]][1] >= 4000
 
         # Optional SimBrief uses the same checked physical cargo on an off-network direct flight.
         airframe = stock(A, 1, now=now, origin="YPAD", destination="YSCB", aircraft="MD11F")[0]

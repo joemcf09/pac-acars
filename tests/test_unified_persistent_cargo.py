@@ -192,12 +192,13 @@ def test_unified_persistent_cargo():
     departure = (current + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
     schedule_headers = {"X-Schedule-CSRF": json_ok(staff.get(URL + "/workspace"))["csrf"]}
     advanced_terms = dict(name="Scheduled warehouse cargo", namespace="SOC", basis="utc",
-                          start=departure.date().isoformat(), validity="indefinite", aircraft_assignment="restricted",
-                          numbers={str(i): 1702 for i in range(7)}, legs=[dict(origin="KCVG",destination="KCLT",
+                          start=departure.date().isoformat(), validity="once", aircraft_assignment="restricted",
+                          numbers={str(departure.weekday()): 1702}, legs=[dict(origin="KCVG",destination="KCLT",
                           departure=departure.strftime("%H:%M"),block=90,types=["B733F"],route="PAC1022")])
     issued = json_ok(staff.post(URL + "/drafts",headers=schedule_headers,json={"terms":advanced_terms}),201)
     issue = dict(selection=[issued],effective=departure.date().isoformat())
     review = json_ok(staff.post(URL + "/publication-preview",headers=schedule_headers,json=issue))
+    assert review["token"], review.get("errors")
     json_ok(staff.post(URL + "/publish",headers=schedule_headers,json=dict(issue,token=review["token"])))
     basic = dict(scheduling_model="basic", name="Dedicated catalogue customer", namespace="SOC",
                  customer_ref="charter:dhl", category="Mainline", numbers={"basic": 412},

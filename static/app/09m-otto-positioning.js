@@ -176,6 +176,8 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   const departure = fields.departure.closest("label");
   const tail = form.querySelector("[data-positioning-aircraft]");
   const cargo = form.querySelector("[data-positioning-cargo]");
+  const warehouse = document.createElement("div");
+  cargo.before(warehouse);
   const summary = form.querySelector("[data-release-summary]");
   let revision = 0, inventory = 0, picker = null, cargoLimits, estimate, quote = null, stale = false;
   const rangeAdvisory = form.querySelector("[data-range-advisory]");
@@ -221,6 +223,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
     picker = null;
     cargo.hidden = !commercial();
     updateSummary();
+    warehouse.replaceChildren();
     if (!commercial()) { cargo.replaceChildren(); return; }
     cargo.innerHTML = '<div class="staff-actions"><button class="btn ghost" type="button">Load available cargo</button></div><div></div>';
     const button = cargo.querySelector("button"), table = cargo.lastElementChild;
@@ -236,6 +239,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
           destination:fields.destination.value, cargo_scope:"all_available"});
         const choices = await api(OTTO_API + "/options?" + query);
         if (!form.isConnected || request !== inventory) return;
+        warehouse.innerHTML = ottoWarehouseSpace(choices.warehouses);
         cargoLimits = {room:choices.max_payload_lbs, volume:choices.volume_m3, range_advisory:choices.range_advisory};
         picker = wireOttoCargo(table, choices, () => cargoLimits, invalidate);
         button.closest("div").hidden = true;

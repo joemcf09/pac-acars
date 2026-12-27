@@ -152,6 +152,13 @@ function ottoShipmentRevenue(shipments) {
       }).join("")}</tbody></table></div>`;
 }
 
+function ottoWarehouseSpace(warehouses) {
+  if (!warehouses) return "";
+  return `<details class="ops-details"><summary>Warehouse space by airport</summary>
+    ${ottoDefinition(Object.entries(warehouses).map(([code,row]) => [code,
+      `${ottoPounds(row.capacity_lbs)} capacity · ${row.occupancy_pct}% occupied · ${ottoPounds(row.admission_headroom_lbs)} native headroom`]))}</details>`;
+}
+
 function ottoReview(r, showTimes = true) {
   const stamp = aviation.stamp;
   const planning = r.planning_method === "simbrief" ? "SimBrief OFP" : "PAC Estimated Flight Plan";
@@ -698,6 +705,7 @@ async function staffOtto() {
           </select></label>
         </div>
         <dl class="otto-airport-times" data-airport-times></dl>
+        ${ottoWarehouseSpace(choices.warehouses)}
         ${choices.aircraft_issue ? `<p class="notice">${esc(choices.aircraft_issue)}</p>` : ""}
         <p role="status" data-plan></p>
         <div data-range-advisory></div>

@@ -18,6 +18,7 @@ from __future__ import annotations
 import calendar
 from contextlib import closing
 import json
+import logging
 import threading
 import uuid
 import time
@@ -479,10 +480,15 @@ def sync():
         _lock.release()
 
 
-def watcher():
+def watcher(*, sleep=None):
+    sleep = sleep or time.sleep
     while True:
-        time.sleep(SYNC_EVERY_S)
-        sync()
+        sleep(SYNC_EVERY_S)
+        try:
+            sync()
+        except Exception:
+            STATUS.update(last_try=time.time(), last_error="Interline synchronization could not start.")
+            logging.getLogger(__name__).exception("Interline background synchronization failed")
 
 
 def piece_status(con, pirep_id):

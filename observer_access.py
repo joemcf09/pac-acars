@@ -26,7 +26,7 @@ SAFE_READ = _rules("""
 /api/staff/accounts /api/staff/activity /api/staff/airframes
 /api/staff/automated-operations /api/staff/automated-operations/analytics
 /api/staff/cargo-campaigns /api/staff/cargo-campaigns/history /api/staff/cargo-campaigns/<int:cid>/analytics
-/api/staff/cargo-demand /api/staff/cargo-demand/management /api/staff/cargo-demand/preview
+/api/staff/cargo-demand /api/staff/cargo-demand/management /api/staff/cargo-demand/status /api/staff/cargo-demand/preview
 /api/staff/cargo-demand/performance /api/staff/cargo-demand/recommendations /api/staff/cargo-demand/recommendations/forecast /api/staff/cargo-demand/airport/<code> /api/staff/cargo-stock /api/staff/ceo
 /api/staff/ceo/travel /api/staff/complaints /api/staff/conflict-zones
 /api/staff/discord-bot /api/staff/engagement/roster /api/staff/events

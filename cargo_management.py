@@ -6,6 +6,7 @@ import math
 
 import cargo_markets
 import staff_roles
+from warehouses import CAPACITY_MAX_LBS, CAPACITY_MIN_LBS
 
 ACTION = "cargo_demand_configuration"
 KEY = "cargo_demand_management"
@@ -94,7 +95,8 @@ def metadata():
     return {"fields": {key: asdict(field) for key, field in FIELDS.items()},
             "presets": {name: dict(info, fields=preset_fields(name), version=VERSION)
                         for name, info in PRESETS.items()},
-            "regions": cargo_markets.REGION_NAMES, "airport_max": AIRPORT_MAX, "airport_limit": MAX_OVERRIDES}
+            "regions": cargo_markets.REGION_NAMES, "airport_max": AIRPORT_MAX, "airport_limit": MAX_OVERRIDES,
+            "capacity_min_lbs": CAPACITY_MIN_LBS, "capacity_max_lbs": CAPACITY_MAX_LBS}
 
 
 def number(value, low, high, label, *, whole=False):
@@ -109,7 +111,7 @@ def overrides(raw, airports):
         raise ValueError(f"Enter up to {MAX_OVERRIDES} explicit ICAO overrides.")
     result = {}
     for code, row in raw.items():
-        if code not in airports or not isinstance(row, dict) or set(row) - {"origin_pct", "dest_pct", "reason", "admission_pct"}:
+        if code not in airports or not isinstance(row, dict) or set(row) - {"origin_pct", "dest_pct", "reason", "admission_pct", "capacity_lbs", "intermediate_pressure_pct"}:
             raise ValueError("Use an airport's canonical ICAO code and supported override fields.")
         origin = number(row.get("origin_pct", 100), 0, AIRPORT_MAX, "airport origin demand")
         dest = number(row.get("dest_pct", 100), 0, AIRPORT_MAX, "airport destination demand")
@@ -117,8 +119,18 @@ def overrides(raw, airports):
         cap = row.get("admission_pct")
         if cap is not None:
             cap = number(cap, 30, HARD_ADMISSION, "airport native admission ceiling")
-        if origin != 100 or dest != 100 or cap is not None:
+        capacity = row.get("capacity_lbs")
+        influence = row.get("intermediate_pressure_pct")
+        if capacity is not None:
+            capacity = number(capacity, CAPACITY_MIN_LBS, CAPACITY_MAX_LBS, "physical warehouse capacity (lb)", whole=True)
+        if influence is not None:
+            influence = number(influence, 0, 100, "intermediate warehouse pressure influence")
+        if origin != 100 or dest != 100 or any(value is not None for value in (cap, capacity, influence)):
             result[code] = {"origin_pct": origin, "dest_pct": dest, "reason": reason, "admission_pct": cap}
+            if capacity is not None:
+                result[code]["capacity_lbs"] = capacity
+            if influence is not None:
+                result[code]["intermediate_pressure_pct"] = influence
     return result
 
 
@@ -141,7 +153,7 @@ def proposed(state, edits, airports):
 
 
 def change(state, body, airports):
-    common = {"action", "revision", "reason", "confirmed"}
+    common = {"action", "revision", "reason", "confirmed", "confirm_capacity"}
     additional = {"save": {"edits"}, "legacy": {"edits"}, "preset": {"preset"},
                   "reset_regions": set(), "reset_overrides": set()}
     action = body.get("action") if isinstance(body, dict) else None
@@ -182,6 +194,10 @@ def admission(station, config):
     network_limit = config["fields"]["admission_pct"]
     airport_limit = config["overrides"].get(station, {}).get("admission_pct")
     return min(network_limit, airport_limit if airport_limit is not None else HARD_ADMISSION) / 100
+
+
+def intermediate_influence(station, config):
+    return config["overrides"].get(station, {}).get("intermediate_pressure_pct", 100) if config else 100
 
 
 def market_adjustments(config, origin, destination, hubs):

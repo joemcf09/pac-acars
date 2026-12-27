@@ -7560,38 +7560,73 @@ def stock_payload_limit(route, code):
     }, pilot_id="")
 
 
+_stock_attempt_lock = threading.Lock()
+_last_stock_attempt = {}
+
+
+def stock_attempt():
+    with _stock_attempt_lock:
+        try:
+            identity = database_identity(Path(DB_PATH))
+        except OSError:
+            return {}
+        if _last_stock_attempt.get("database") != identity:
+            return {}
+        return {key: value for key, value in _last_stock_attempt.items() if key != "database"}
+
+
+def _report_stock_attempt(identity, attempt, result):
+    global _last_stock_attempt
+    with _stock_attempt_lock:
+        if identity != _last_stock_attempt.get("database") or attempt >= _last_stock_attempt.get("at", 0):
+            _last_stock_attempt = dict(database=identity, at=attempt, result=result)
+
+
 def stock_cargo_orders(*, background=False, force=False, release_reservations=True):
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
-    rules = settings()
-    if cargo_orders.enabled(rules) != background and not force:
-        return {"created": 0, "withdrawn": 0}
-    if release_reservations:
-        release_idle_cargo()
+    attempt, identity = time.time(), None
     try:
+        rules = settings()
+        unified = cargo_orders.enabled(rules)
+        if (unified != background and not force) or (not unified and not cargo_orders.policy(rules)["enabled"]):
+            return {"created": 0, "withdrawn": 0}
+        if release_reservations:
+            release_idle_cargo()
         with closing(db()) as con, con:
+            identity = database_identity(Path(DB_PATH))
+            con.execute("PRAGMA busy_timeout=500")
             con.execute("BEGIN IMMEDIATE")
             rules = settings()
             unified = cargo_orders.enabled(rules)
             if unified != background and not force:
                 return {"created": 0, "withdrawn": 0}
             now = time.time()
+            config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
+            if (not unified and not cargo_orders.policy(rules, config)["enabled"]
+                    or not cargo_orders.due(con, now, unified=unified, force=force)):
+                return {"created": 0, "withdrawn": 0}
+            _report_stock_attempt(identity, attempt, "running")
             if unified:
-                # The inexpensive cadence check precedes the network/equipment projection.
-                if not cargo_orders.due(con, now, unified=True):
-                    return {"created": 0, "withdrawn": 0}
-                config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
                 routes = commercial_connectivity(con, now)
                 published = (cargo_supply.published_frequencies(con, now, config["fields"]["history_days"])
                              if dated.mode(con)["mode"] == "soc" else None)
                 pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
-                config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
                 published = None
-            return cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                     payload_limit=stock_payload_limit if unified else None, published=published, config=config)
-    except Exception as e:      # stocking freight must never break a page
-        app.logger.exception("cargo orders: %s", e)
+            result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
+                                       payload_limit=stock_payload_limit if unified else None, published=published, config=config)
+        _report_stock_attempt(identity, attempt, "success")
+        return result
+    except Exception:
+        if identity is None:
+            try:
+                identity = database_identity(Path(DB_PATH))
+            except OSError:
+                pass
+        if identity is not None:
+            _report_stock_attempt(identity, attempt, "error")
+        app.logger.exception("Cargo stocking failed and will be retried at the next eligible pass")
         return None
 
 
@@ -7599,8 +7634,12 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
 def sheds_api():
     if not auth.current():
         return jsonify({"error": "Sign in to see the warehouses."}), 401
-    with db() as con:
-        return jsonify({"sheds": [x for x in warehouses.fill(con, physical=cargo_orders.enabled(settings())).values() if x["pct"] >= 60]})
+    st = settings()
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+        sheds = warehouses.fill(con, physical=cargo_orders.enabled(st), config=config)
+        return jsonify(sheds=[x for x in sheds.values() if x["pct"] >= 60])
 
 
 @app.get("/api/lanes")
@@ -7830,7 +7869,10 @@ def cargo_overview():
     sheds = []
     if request.args.get("workspace") != "1":
         with db() as con:
-            sheds = sorted(warehouses.fill(con, physical=True).values(), key=lambda x: -x["pct"])
+            con.execute("BEGIN")
+            st = settings()
+            config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+            sheds = sorted(warehouses.fill(con, physical=True, config=config).values(), key=lambda x: -x["pct"])
     for x in sheds:
         x["city"] = (AIRPORTS.get(x["station"]) or {}).get("city")
     coming = [{"id": s["id"], "name": s["name"], "blurb": s["blurb"], "cargo": s["cargo"], "starts": d.isoformat()} for d, s in seasons.upcoming()]
@@ -7929,6 +7971,7 @@ def cargo_shipments_api():
             )""" + clause + f" ORDER BY {order},s.awb,s.id LIMIT ? OFFSET ?",
             (time.time(), auth.current_id(), time.time(), auth.current_id(), *params, size, (page-1)*size)).fetchall()
         observed = cargo_airborne_shipments(con, time.time()) if view != "opportunities" else set()
+        retained = warehouses.onboard_cargo(con) if any(row["otto_status"] in ("Committed","Settling") for row in rows) else {}
         lanes = scheduled_connectivity(con) if view == "opportunities" and rows else []
         routes_by_origin = {}
         for route in lanes:
@@ -7963,7 +8006,10 @@ def cargo_shipments_api():
         x.pop("custody_key")
         otto_status, otto_arrival = x.pop("otto_status"), x.pop("otto_arrival")
         x["in_transit"] = otto_status == "Enroute" or x["id"] in observed
-        x["custody_station"] = None if x["in_transit"] else otto_arrival if otto_status == "Settling" else x["current_station"]
+        onboard = retained.get(x["id"])
+        x["onboard"] = {key: onboard[key] for key in ("station","registration","flight_number","next_station")} if onboard else None
+        x["custody_station"] = (onboard["station"] if onboard else None if x["in_transit"]
+                                else otto_arrival if otto_status == "Settling" else x["current_station"])
         if view == "opportunities":
             x["sectors"] = routing.get(x["id"], {})
         # what's left to fly: from where the shipment is now to its destination, with a typical jet's block time
@@ -8488,6 +8534,33 @@ import acmi_settings  # noqa: E402
 acmi_settings.register(app, db, lambda: load_json(SETTINGS_PATH, None) if SETTINGS_PATH.exists() else {},
                        lambda stored: save_json(SETTINGS_PATH, stored))
 
+_background_lock = threading.Lock()
+_background_started = False
+
+
+def start_background_workers():
+    """Launch the existing service workers once from the standalone entry point."""
+    global _background_started
+    with _background_lock:
+        if _background_started:
+            return
+        _background_started = True
+    threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
+    threading.Thread(target=ofp_watcher, daemon=True).start()
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
+                                                                    lambda: otto.advance(db, app.logger, clock=time.time)),
+                     kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger, now=time.time()),
+                             "maintain_cargo": lambda: stock_cargo_orders(background=True)},
+                     daemon=True).start()
+    for station in staff_hoppie.STATIONS:
+        threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
+    try:
+        bridge.load_partners()
+    except Exception:
+        app.logger.exception("Could not load the saved Interline partner network")
+    threading.Thread(target=bridge.watcher, daemon=True).start()
+
+
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
     db().close()
@@ -8503,17 +8576,7 @@ if __name__ == "__main__":
     if paid:
         print(f"  Paid {len(paid)} earlier flights into your pilot wallet (${sum(x['total'] for x in paid):,.0f}).")
     restore_flight_state()
-    threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
-    threading.Thread(target=ofp_watcher, daemon=True).start()
-    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
-                                                                    lambda: otto.advance(db, app.logger)),
-                     kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger),
-                             "maintain_cargo": lambda: stock_cargo_orders(background=True)},
-                     daemon=True).start()
-    for station in staff_hoppie.STATIONS:
-        threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
-    bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once
-    threading.Thread(target=bridge.watcher, daemon=True).start()
+    start_background_workers()
     port = int(os.environ.get("PAC_PORT", "5050"))
     host = os.environ.get("PAC_HOST", "127.0.0.1")
     if PUBLIC_MODE:

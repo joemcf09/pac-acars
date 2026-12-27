@@ -544,9 +544,9 @@ function wireWarehouseStock(host, endpoint, initial) {
             <small>${esc(row.city || row.name || "")}${row.hub ? " · PAC hub" : ""}</small></td>
           <td>${fmt(row.waiting_awbs)}${row.overdue_awbs ? `<small class="cgo-late">${fmt(row.overdue_awbs)} overdue</small>` : ""}</td>
           <td>${fmt(row.native_orders)}</td><td>${fmt(row.waiting_lbs)} lb<small>${fmt(row.available_lbs)} lb unclaimed</small></td>
-          <td><strong>${row.occupancy_pct}%</strong> · ${esc(row.level)}<small>${fmt(row.physical_lbs)} / ${fmt(row.capacity_lbs)} lb</small></td>
+          <td><strong>${row.occupancy_pct}%</strong> · ${esc(row.level)}<small>${fmt(row.physical_lbs)} / ${fmt(row.capacity_lbs)} lb</small>${row.onboard_lbs ? `<small>${fmt(row.onboard_lbs)} lb retained aboard</small>` : ""}</td>
           <td>${row.projected_pct}%<small>${fmt(row.inbound_lbs)} lb inbound</small></td>
-          <td>${fmt(row.admission_headroom_lbs)} lb<small>${row.admission_pct}% ceiling</small></td></tr>`).join("") ||
+          <td>${fmt(row.admission_headroom_lbs)} lb<small>${row.admission_pct}% ceiling · ${fmt(row.admission_used_lbs)} lb counted</small></td></tr>`).join("") ||
           '<tr><td colspan="7">No stations match the current filters.</td></tr>'}</tbody></table></div>
         ${operationsPagination(data.page, data.pages, data.per_page)}`;
       for (const button of results.querySelectorAll("[data-step]")) button.onclick = () => {
@@ -743,9 +743,9 @@ async function loadCargo(route = location.hash.slice(1)) {
           : `<b>${esc(x.origin)}</b> → ${via || x.status === "AT_STATION" || x.status === "HELD_AT_STATION" ? `<b class="cgo-now" title="Where it is now">${esc(x.current_station)}</b> → ` : ""}<b>${esc(x.destination)}</b>`;
         const sectors = Object.entries(x.sectors || {});
         const where = x.custody_station || x.current_station;
-        const state = x.in_transit ? "In transit" : x.reserved ? "Reserved" : x.claimed_by_me ? "Claimed by you" : x.held ? "Claimed" : statusWord[x.status] || x.status;
+        const state = x.in_transit ? "In transit" : x.onboard ? "Retained aboard" : x.reserved ? "Reserved" : x.claimed_by_me ? "Claimed by you" : x.held ? "Claimed" : statusWord[x.status] || x.status;
         return `<tr class="cgo-row" data-cargo-id="${esc(x.id)}" tabindex="0" aria-expanded="false">
-          <td class="mono cgo-awb">${trackAwb(x.awb)}</td><td class="mono">${journey}<small>${x.in_transit ? "In transit" : `Recorded at ${esc(where)}`}</small>${x.leg_nm ? `<small class="muted cgo-leg" title="Great-circle distance from where it is now, and a typical jet's block time">${fmt(x.leg_nm)} nm · about ${Math.floor(x.leg_block_min / 60)}h ${String(x.leg_block_min % 60).padStart(2, "0")}m</small>` : ""}</td>
+          <td class="mono cgo-awb">${trackAwb(x.awb)}</td><td class="mono">${journey}<small>${x.in_transit ? "In transit" : x.onboard ? `${esc(where)} · ${esc(x.onboard.registration)} → ${esc(x.onboard.next_station)}` : `Recorded at ${esc(where)}`}</small>${x.leg_nm ? `<small class="muted cgo-leg" title="Great-circle distance from where it is now, and a typical jet's block time">${fmt(x.leg_nm)} nm · about ${Math.floor(x.leg_block_min / 60)}h ${String(x.leg_block_min % 60).padStart(2, "0")}m</small>` : ""}</td>
           <td><span class="cgo-com">${esc(x.commodity || "—")}</span>${x.season_name ? ` <span class="tag cgo-season">${esc(x.season_name)}</span>` : ""}${x.recovery_for ? ` <span class="tag grey">Split load · ${esc(x.recovery_for)}</span>` : ""}<small class="muted">${esc(x.shipper || "")} → ${esc(x.consignee || "")}</small></td>
           <td class="r mono">${fmt(x.pieces)} · ${fmt(x.gross_weight_lbs)} lb</td>
           <td><span class="cargo-status ${esc((x.status || "").toLowerCase())}">${esc(state)}</span></td>

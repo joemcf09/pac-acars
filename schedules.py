@@ -24,6 +24,11 @@ HISTORY_LIMIT = 100
 PREVIEW_LIMIT = 100
 MAX_ROTATION_WARNINGS = 90 * cal.MAX_LEGS
 _maintenance_failed = False
+TIMETABLE_INTERVAL_S = 300
+MAINTENANCE_RETRY_S = 60
+OTTO_INTERVAL_S = 15
+WORKER_STALE_S = 120
+WORKER_HEALTH = {}
 
 
 def encode(value):
@@ -1118,31 +1123,46 @@ def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
     return False
 
 
-def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=None, *, maintain_campaigns=None, maintain_cargo=None):
+def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=None, *,
+                      maintain_campaigns=None, maintain_cargo=None, monotonic=None, sleep=None):
+    """Run each existing task on its own deadline, isolating failures and retries."""
     global _maintenance_failed
-    next_maintenance = 0
-    while True:
-        if advance_operations:
-            advance_operations()
-        if time.monotonic() < next_maintenance:
-            time.sleep(15)
-            continue
+    monotonic = monotonic or time.monotonic
+    sleep = sleep or time.sleep
+    WORKER_HEALTH.clear()
+    WORKER_HEALTH["started_at"] = time.time()
+
+    def execute(name, fn):
         try:
-            complete = maintain_timetable(db, logger=logger)
-            if maintain_bookings:
-                complete = maintain_bookings() is not False and complete
-        except (ValueError, sqlite3.Error):
-            _maintenance_failed = True
-            logger.exception("Scheduled timetable maintenance failed")
-            complete = False
-        if maintain_campaigns:
-            complete = maintain_campaigns() and complete
-        if maintain_cargo:
-            complete = maintain_cargo() is not None and complete
-        # Check during the day as well, including after a concurrent publish or backup restore.
-        interval = 300 if complete else 60
-        next_maintenance = time.monotonic() + interval
-        time.sleep(15 if advance_operations else interval)
+            result = fn()
+        except Exception:
+            logger.exception("%s background task failed", name)
+            return False, None
+        return True, result
+
+    tasks = (
+        ("Timetable", lambda: maintain_timetable(db, clock=time.time, logger=logger)),
+        ("Dated booking", maintain_bookings),
+        ("Cargo campaign", maintain_campaigns),
+        ("Cargo stocking", maintain_cargo),
+    )
+    deadlines = {name: monotonic() for name, fn in tasks if fn is not None}
+    while True:
+        WORKER_HEALTH["heartbeat_at"] = time.time()
+        if advance_operations:
+            success, result = execute("Otto progression", advance_operations)
+            WORKER_HEALTH["otto_checked_at"] = time.time()
+            WORKER_HEALTH["otto_error"] = not success or (isinstance(result, tuple) and result[1] > 0)
+        for name, fn in tasks:
+            if fn is None or monotonic() < deadlines[name]:
+                continue
+            success, result = execute(name, fn)
+            complete = success and result is not False and (name != "Cargo stocking" or result is not None)
+            if name == "Timetable":
+                _maintenance_failed = not success
+            deadlines[name] = monotonic() + (TIMETABLE_INTERVAL_S if complete else MAINTENANCE_RETRY_S)
+        WORKER_HEALTH["heartbeat_at"] = time.time()
+        sleep(OTTO_INTERVAL_S if advance_operations else max(0, min(deadlines.values())-monotonic()))
 
 
 def visible_terms(terms):

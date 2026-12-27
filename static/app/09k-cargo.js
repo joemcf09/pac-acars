@@ -34,10 +34,47 @@ async function staffCargoStock() {
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
     </div><nav class="row cargo-navigation" aria-label="Cargo management sections">
     ${Object.entries(navigation).map(([id, label]) => `<button type="button" class="btn ghost small" data-cargo-section="${id}">${label}</button>`).join("")}</nav>
+    <section data-stock-health aria-label="Cargo stocking status"><p role="status">Loading cargo worker status…</p></section>
     <div class="cargo-panel"></div>
     <div class="cargo-actions row">
     ${snapshot.can_edit ? '<button type="button" class="btn small" data-cargo-save>Save changes</button><button type="button" class="btn ghost small" data-cargo-discard>Discard draft</button>' : ""}
     <span role="status" aria-live="polite" data-cargo-status></span></div>`;
+
+  const stockHealth = root.querySelector("[data-stock-health]");
+  let stockHealthPending = false;
+  const refreshStockHealth = async () => {
+    if (!current() || !root.isConnected || document.hidden || stockHealthPending) return;
+    stockHealthPending = true;
+    try {
+      const data = await api(CARGO_STAFF + "/status");
+      if (!current() || !root.isConnected) return;
+      const states = {legacy:"Legacy · On demand", disabled:"Stocking disabled", error:"Last attempt failed",
+        paused:"New freight paused", overdue:"Background stock overdue", running:"Stocking", ready:"Waiting for worker pass",
+        waiting:"Waiting for next eligibility window"};
+      const worker = {healthy:"Reporting", stale:"Heartbeat overdue", unavailable:"No heartbeat yet"}[data.worker.state];
+      const attempt = data.last_attempt;
+      const cycle = data.last_cycle;
+      const stamp = value => esc(cargoClock(value));
+      const check = [attempt?.at ? `Last attempt ${stamp(attempt.at)} · ${esc({running:"Running",success:"Completed",error:"Failed"}[attempt.result] || "")}` : "",
+        data.worker.otto_checked_at ? `Otto ${data.worker.otto_error ? "reported an error" : "checked"} ${stamp(data.worker.otto_checked_at)}` : "",
+        data.interline.last_attempt ? `Interline ${data.interline.error ? "reported an error · attempted " : "synchronized "}${stamp(data.interline.error ? data.interline.last_attempt : data.interline.last_sync)}` : ""
+      ].filter(Boolean);
+      stockHealth.innerHTML = `<div class="cargo-summary">
+        <div><span>Cargo stocking</span><strong class="${["error","overdue"].includes(data.state) ? "cgo-late" : ""}">${esc(states[data.state] || "Unavailable")}</strong></div>
+        <div><span>Maintenance worker</span><strong>${esc(worker)}</strong><small>${stamp(data.worker.heartbeat_at)}</small></div>
+        <div><span>Last successful stock</span><strong>${stamp(data.last_stocked)}</strong>
+          ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}</div>
+        <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong></div>
+        </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}`;
+    } catch (error) {
+      if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;
+    } finally { stockHealthPending = false; }
+  };
+  const healthTimer = setInterval(() => {
+    if (!current() || !root.isConnected) clearInterval(healthTimer);
+    else refreshStockHealth();
+  }, 60_000);
+  refreshStockHealth();
 
   const panel = root.querySelector(".cargo-panel");
   const status = message => { root.querySelector("[data-cargo-status]").textContent = message; };
@@ -59,8 +96,19 @@ async function staffCargoStock() {
     busy = true;
     refreshChrome();
     try {
-      const change = await api(CARGO_STAFF + "/management", {method:"POST",
-        headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":snapshot.confirmation}, body:{revision:snapshot.revision, ...operation}});
+      const submit = (confirmedCapacity = false) => api(CARGO_STAFF + "/management", {method:"POST",
+        headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":snapshot.confirmation},
+        body:{revision:snapshot.revision, ...operation, ...(confirmedCapacity ? {confirm_capacity:true} : {})}});
+      let change;
+      try {
+        change = await submit();
+      } catch (error) {
+        const warnings = error.data?.capacity_warnings;
+        if (!warnings?.length || !root.isConnected) throw error;
+        const details = warnings.map(row => `${row.icao} · ${cargoPct(row.occupancy_pct)} physical occupancy · ${cargoLb(row.admission_used_lbs)} counted against a ${cargoLb(row.admission_lbs)} native ceiling`).join("\n");
+        if (!window.confirm(`Review the proposed capacity reduction. New native admission will pause where the ceiling is reached. Existing cargo and commitments stay in place.\n\n${details}`)) return;
+        change = await submit(true);
+      }
       if (!root.isConnected) return;
       saved = change.configuration;
       snapshot.revision = change.revision;
@@ -95,9 +143,6 @@ async function staffCargoStock() {
 
   async function overview() {
     panel.innerHTML = `<div class="cargo-summary">
-      <div><span>Last successful stock</span><strong>${esc(cargoClock(snapshot.last_stocked))}</strong></div>
-      <div><span>Next eligible stock</span><strong>${esc(!snapshot.modes.unified && !snapshot.legacy.enabled ? "Paused"
-        : snapshot.next_eligible && snapshot.next_eligible * 1000 > Date.now() ? cargoClock(snapshot.next_eligible) : "Eligible now")}</strong></div>
       <div><span>Onward rollover</span><strong>${snapshot.modes.rollover ? "On" : "Off"}</strong></div>
       <div><span>Saved global / hub / other</span><strong>${cargoPct(saved.fields.global_pct)} / ${cargoPct(saved.fields.hub_pct)} / ${cargoPct(saved.fields.station_pct)}</strong></div>
       </div>
@@ -214,8 +259,8 @@ async function staffCargoStock() {
   }
 
   function airportOverrides() {
-    panel.innerHTML = `<h3>Airport overrides</h3><p class="muted">100% inherits demand. Zero suppresses new native tenders in the selected role.
-      Transfer airports retain their physical limits. Regional exclusions still apply.</p>
+    panel.innerHTML = `<h3>Airport overrides</h3><p class="muted">Endpoint percentages control new commercial demand. Regional participation still applies.</p>
+      <p class="muted">Physical warehouse capacity is PAC’s modeled storage at the station. Intermediate pressure influence controls how strongly congestion affects new connecting demand. Physical admission and operating safeguards apply at every setting.</p>
       <form data-airport-search class="row cargo-inline">
         <label>Find airport by ICAO, IATA or name <input required minlength="2" maxlength="60" name="query"></label>
         <button class="btn small">Search airports</button></form>
@@ -236,18 +281,25 @@ async function staffCargoStock() {
         return `${code} ${a.iata || ""} ${a.name || ""}`.toLowerCase().includes(query)
           && (!region || a.region === region) && (!hub || Boolean(a.hub) === (hub === "hub"));
       });
-      table.innerHTML = cargoTable(["Airport", "Region / type", "Local origin", "Final destination", "Admission ceiling", "Reason", "Actions"],
+      table.innerHTML = cargoTable(["Airport", "Commercial participation", "Warehouse controls", "Reason", "Actions"],
         rows.map(([code, override]) => {
           const a = airports[code] || {};
           const group = draft.fields[a.hub ? "hub_pct" : "station_pct"];
           const effective = draft.fields.global_pct * group * override.origin_pct / 10000;
-          return [esc(code + " " + (a.name || "")), esc(`${snapshot.regions[a.region] || "—"} · ${a.hub ? "Hub" : "Other"}`),
-            `${cargoPct(override.origin_pct)} of inherited · ${cargoNumber(effective)}% with global and station`,
-            `${cargoPct(override.dest_pct)} of inherited`, `${cargoPct(Math.min(draft.fields.admission_pct, override.admission_pct ?? 85))}`,
+          const cap = override.capacity_lbs ?? a.inherited_capacity_lbs;
+          const admission = Math.min(draft.fields.admission_pct, override.admission_pct ?? 85);
+          return [`<strong>${esc(code + " " + (a.name || ""))}</strong><br><small>${esc(snapshot.regions[a.region] || "—")} · ${a.hub ? "Hub" : "Other"}</small>`,
+            `Local ${cargoPct(override.origin_pct)} · Effective ${cargoNumber(effective)}%<br>Final destination ${cargoPct(override.dest_pct)}`,
+            `${cargoLb(cap)}${override.capacity_lbs == null ? " inherited" : ""}<br>Native ceiling ${cargoPct(admission)} · Intermediate influence ${cargoPct(override.intermediate_pressure_pct ?? 100)}`,
             esc(override.reason || "—"), snapshot.can_edit ? `<button type="button" class="btn ghost small" data-override-edit="${esc(code)}">Edit</button>
             <button type="button" class="btn ghost small" data-override-remove="${esc(code)}">Remove</button>` : "—"];
         }));
-      table.querySelectorAll("[data-override-edit]").forEach(button => button.onclick = () => showEditor(button.dataset.overrideEdit));
+      table.querySelectorAll("[data-override-edit]").forEach(button => button.onclick = async () => {
+        const code = button.dataset.overrideEdit;
+        try { airports[code] = await api(CARGO_STAFF + "/airport/" + encodeURIComponent(code)); }
+        catch (error) { status(error.message); return; }
+        if (editor.isConnected) showEditor(code);
+      });
       table.querySelectorAll("[data-override-remove]").forEach(button => button.onclick = () => {
         delete draft.overrides[button.dataset.overrideRemove];
         redraw();
@@ -257,19 +309,55 @@ async function staffCargoStock() {
     function showEditor(code, suggestion = null) {
       const override = draft.overrides[code] || {origin_pct:100, dest_pct:100, admission_pct:null, reason:""};
       const values = suggestion ? {...override,[suggestion.setting]:suggestion.proposed} : override;
-      editor.innerHTML = `<h4>${esc(code)} · ${esc(airports[code]?.name || "")}</h4>
-        <form class="row cargo-inline"><label>Local origin % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="origin_pct" value="${values.origin_pct}"></label>
-        <label>Final destination % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="dest_pct" value="${values.dest_pct}"></label>
-        <label>Local admission cap % <input type="number" min="30" max="85" step="any" name="admission_pct" placeholder="Inherit" value="${override.admission_pct ?? ""}"></label>
-        <label>Reason <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
-        <button class="btn small">${draft.overrides[code] ? "Update override draft" : "Add override draft"}</button></form>
+      const airport = airports[code] || {};
+      editor.innerHTML = `<h4>${esc(code)} · ${esc(airport.name || "")}</h4>
+        <form class="cargo-override-form">
+        <div class="staff-filters ops-filters">
+          <label>Local origin % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="origin_pct" value="${values.origin_pct}"></label>
+          <label>Final destination % <input required type="number" min="0" max="${snapshot.airport_max}" step="any" name="dest_pct" value="${values.dest_pct}"></label>
+          <label>Physical warehouse capacity override (lb) <input type="number" min="${snapshot.capacity_min_lbs}" max="${snapshot.capacity_max_lbs}" step="1" name="capacity_lbs" placeholder="Inherit" value="${override.capacity_lbs ?? ""}"></label>
+          <label>Local admission cap % <input type="number" min="30" max="85" step="any" name="admission_pct" placeholder="Inherit" value="${override.admission_pct ?? ""}"></label>
+          <label>Intermediate warehouse pressure influence (%) <input type="number" min="0" max="100" step="any" name="intermediate_pressure_pct" placeholder="Inherit (100%)" value="${override.intermediate_pressure_pct ?? ""}"></label>
+          <label>Reason <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
+        </div>
+        <p data-override-summary class="muted" aria-live="polite"></p>
+        <div class="row cargo-inline"><button class="btn small">${draft.overrides[code] ? "Update override draft" : "Add override draft"}</button>
+          <button type="button" class="btn ghost small" data-inherit="capacity_lbs">Inherit capacity</button>
+          <button type="button" class="btn ghost small" data-inherit="intermediate_pressure_pct">Inherit pressure</button></div></form>
         ${suggestion?.result ? cargoProjection(suggestion.result) : ""}`;
-      editor.querySelector("form").onsubmit = event => {
+      const form = editor.querySelector("form");
+      const f = form.elements;
+      const nullable = field => field.value === "" ? null : field.valueAsNumber;
+      const summary = form.querySelector("[data-override-summary]");
+      const project = () => {
+        const capacity = nullable(f.capacity_lbs) ?? airport.inherited_capacity_lbs;
+        const limit = snapshot.modes.unified ? Math.min(draft.fields.admission_pct, nullable(f.admission_pct) ?? 85) : 85;
+        const occupancy = capacity > 0 && airport.physical_lbs != null ? 100*airport.physical_lbs/capacity : null;
+        const proposedAdmission = capacity > 0 ? capacity*limit/100 : null;
+        const reduction = capacity > 0 && capacity < airport.capacity_lbs;
+        const blocked = reduction && (occupancy >= 100 || airport.admission_used_lbs >= proposedAdmission);
+        summary.classList.toggle("cgo-late", blocked);
+        summary.textContent = `Inherited ${cargoLb(airport.inherited_capacity_lbs)} · Saved ${cargoLb(airport.capacity_lbs)} · Draft ${cargoLb(capacity)}
+          · On hand ${cargoLb(airport.physical_lbs)} · Current occupancy ${cargoPct(airport.occupancy_pct)}
+          · Projected occupancy ${cargoPct(occupancy == null ? null : Math.round(occupancy*10)/10)}
+          · Native ceiling ${cargoPct(limit)} (${cargoLb(proposedAdmission == null ? null : Math.round(proposedAdmission))})${snapshot.modes.unified ? "" : " in Legacy"}
+          · Intermediate influence ${cargoPct(nullable(f.intermediate_pressure_pct) ?? 100)}.${blocked ? " Saving this reduction requires confirmation." : ""}`;
+      };
+      form.addEventListener("input", project);
+      form.querySelectorAll("[data-inherit]").forEach(button => button.onclick = () => {
+        f[button.dataset.inherit].value = "";
+        project();
+      });
+      project();
+      form.onsubmit = event => {
         event.preventDefault();
-        const f = event.currentTarget.elements;
         const next = {origin_pct:f.origin_pct.valueAsNumber, dest_pct:f.dest_pct.valueAsNumber,
-          admission_pct:f.admission_pct.value ? f.admission_pct.valueAsNumber : null, reason:f.reason.value};
-        if (next.origin_pct === 100 && next.dest_pct === 100 && next.admission_pct === null) delete draft.overrides[code];
+          admission_pct:nullable(f.admission_pct), reason:f.reason.value};
+        for (const key of ["capacity_lbs","intermediate_pressure_pct"]) {
+          if (nullable(f[key]) != null) next[key] = nullable(f[key]);
+        }
+        if (next.origin_pct === 100 && next.dest_pct === 100 && next.admission_pct === null
+            && next.capacity_lbs == null && next.intermediate_pressure_pct == null) delete draft.overrides[code];
         else draft.overrides[code] = next;
         editor.replaceChildren();
         redraw();
@@ -343,9 +431,11 @@ async function staffCargoStock() {
         if (!target.isConnected) return;
         const describe = (heading, view) => {
           const entries = view.routes;
+          const stock = row => `${cargoLb(row.capacity_lbs)} capacity · ${cargoPct(row.occupancy_pct)} occupied (${cargoLb(row.physical_lbs)} on hand) · ${cargoLb(row.admission_used_lbs)} counted for admission · ${cargoPct(row.admission_pct)} native ceiling · ${cargoLb(row.admission_headroom_lbs)} headroom`;
           return `<h4>${heading} · ${esc(view.origin)} → ${esc(view.destination)}</h4>
             <p>Expected ${cargoLb(Math.round(view.tender_lbs_day))} per day · ${cargoLb(Math.round(view.tender_lbs_week))} per week.
             Origin shed factor ${cargoNumber(view.origin_shed_factor)}× · Worker visit factor ${cargoNumber(view.worker_limit_factor)}× · Native admission ${cargoPct(view.origin_admission_pct)}.</p>
+            ${view.origin_inventory ? `<p class="muted">${esc(view.origin)} · ${stock(view.origin_inventory)}</p>` : ""}
             <p class="muted">Global ${cargoNumber(view.factors.global)}× · Origin group ${cargoNumber(view.factors.group)}× ·
               Local origin ${cargoNumber(view.factors.origin)}× · Final destination ${cargoNumber(view.factors.destination)}× ·
               Combined ${cargoNumber(view.combined_adjustment)}× · DC-02 regional participation ${cargoNumber(view.dc02.participation)}×.
@@ -356,9 +446,13 @@ async function staffCargoStock() {
                 `${cargoNumber(r.baseline_lbs_day,0)} / ${cargoNumber(r.profiled_lbs_day,0)}`,
                 `${cargoLb(r.queue_lbs)} queued · ${cargoNumber(r.queue_factor)}× / ${cargoNumber(r.transfer_shed_factor)}×`,
                 r.in_worker_portfolio ? (r.weight_ceiling_available ? cargoNumber(r.shared_lbs_day,0) : "No eligible payload room") : "Outside current tender portfolio"]))}
-            ${entries.map(r => `<p class="muted">${r.evidence.map(s =>
-              esc(`${s.origin}–${s.destination} · ${cargoNumber(s.published_per_day)}/day published · ${s.completed} completions ·
-                ${cargoNumber(s.effective_per_day)}/day effective · reputation ${s.reputation ?? "unavailable"} (${cargoNumber(s.reputation_factor)}×)`)).join(" / ")}</p>`).join("")}`;
+            ${entries.length ? "" : '<p>No compatible scheduled market is present in this network snapshot.</p>'}
+            ${entries.map(r => `<details class="ops-details" ${r.intermediate_inventory ? "open" : ""}><summary>${esc(r.path.join(" → "))} demand evidence</summary>
+              ${r.intermediate_inventory ? `<p>${esc(r.intermediate)} · ${stock(r.intermediate_inventory)}</p>
+                <p>Original pressure factor ${cargoNumber(r.original_transfer_shed_factor,3)}× · Influence ${cargoPct(r.intermediate_pressure_pct)} · Adjusted factor ${cargoNumber(r.transfer_shed_factor,3)}×</p>` : ""}
+              ${r.constraints?.length ? `<p class="muted">${esc(r.constraints.join(" · "))}</p>` : ""}
+              <p class="muted">${r.evidence.map(s => esc(`${s.origin}–${s.destination} · ${cargoNumber(s.published_per_day)}/day published · ${s.completed} completions ·
+                ${cargoNumber(s.effective_per_day)}/day effective · reputation ${s.reputation ?? "unavailable"} (${cargoNumber(s.reputation_factor)}×)`)).join(" / ")}</p></details>`).join("")}`;
         };
         target.innerHTML = describe("Saved", compared.current) +
           (snapshot.can_edit ? describe("Proposed", compared.proposed) : "");

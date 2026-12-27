@@ -119,7 +119,7 @@ def _truck_final(route, rng):
     return rng.choice(sorted(near)) if near else None
 
 
-def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None):
+def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     ac = [a for a in route.get("aircraft") or [] if a in fleet]
     if not ac:
@@ -138,6 +138,10 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
     origin, dest = route["origin"]["icao"], route["destination"]["icao"]
     final = truck_final if admission else None if season else _truck_final(route, rng)
     terminal = onward["destination"] if onward else {"icao": final, "city": None} if final else route["destination"]
+    legacy_lbs = None
+    if not admission and config and config["overrides"].get(origin, {}).get("capacity_lbs") is not None:
+        legacy_lbs = warehouses.legacy_shelf_inventory(con, origin).get(origin, (0, 0))[1]
+        legacy_limit = warehouses.capacity(origin, config)*warehouses.LEGACY_ADMISSION
     small_cap = min((fleet.get(a) or {}).get("max_payload_lbs") or 1e9 for a in ac)
     pool = [s for s in d["shipments"] if (s.get("weight_lbs") or 0) <= small_cap * 0.5 and (s.get("destination") or {}).get("icao") in (None, dest)]
     rng.shuffle(pool)
@@ -169,6 +173,11 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             continue        # an unhappy account booked this one with another carrier
         if admission and not admission(s, units, onward):
             continue
+        if legacy_lbs is not None:
+            weight = s.get("weight_lbs") or 0
+            if legacy_lbs+weight >= legacy_limit:
+                continue
+            legacy_lbs += weight
         awb = cargo_network._next_awb(con, set())
         sid = uuid.uuid4().hex
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
@@ -396,7 +405,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], datetime.fromtimestamp(now, timezone.utc).date(),
                                      season_factor=1 + fields["season_pct"] / 100)
-    result = {"created": 0, "embargoed": [], "season": 0}
+    result = {"created": 0, "embargoed": [], "season": 0, "stations_visited": 0}
     if model.excluded or not fields["global_pct"]:
         return result
     network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields))
@@ -406,12 +415,13 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     occupied = warehouses.admission_inventory(con)
     waiting = cargo_supply.waiting_by_sector(con)
     visits = min(STATIONS_PER_TICK, len(stations))
+    result["stations_visited"] = visits
     visit_days = len(stations) / visits * TICK_S / 86400
     offset = (int(now // TICK_S) * visits) % len(stations)
     customers = {}
     for origin in (stations[offset:] + stations[:offset])[:visits]:
         count, lbs = occupied.get(origin, (0, 0))
-        cap = warehouses.capacity(origin) * cargo_management.admission(origin, config)
+        cap = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
         pressure = cargo_supply.pressure(origin, lbs, config)
         if not pressure:
             result["embargoed"].append(origin)
@@ -459,6 +469,29 @@ def _stock_clock(con):
     return (row[0], bool(row[1])) if row else (0, False)
 
 
+def last_stock_result(con):
+    if not _table(con, "cargo_orders_state"):
+        return None
+    if "last_result" not in {row[1] for row in con.execute("PRAGMA table_info(cargo_orders_state)")}:
+        return None
+    row = con.execute("SELECT last_result FROM cargo_orders_state WHERE id=1").fetchone()
+    return json.loads(row[0]) if row and row[0] else None
+
+
+def _record_stock(con, now, unified, result):
+    con.execute("""CREATE TABLE IF NOT EXISTS cargo_orders_state
+        (id INTEGER PRIMARY KEY CHECK(id=1), last REAL NOT NULL, unified INTEGER NOT NULL DEFAULT 0,
+         last_result TEXT)""")
+    columns = {row[1] for row in con.execute("PRAGMA table_info(cargo_orders_state)")}
+    if "unified" not in columns:
+        con.execute("ALTER TABLE cargo_orders_state ADD COLUMN unified INTEGER NOT NULL DEFAULT 0")
+    if "last_result" not in columns:
+        con.execute("ALTER TABLE cargo_orders_state ADD COLUMN last_result TEXT")
+    con.execute("""INSERT INTO cargo_orders_state (id,last,unified,last_result) VALUES (1,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET last=excluded.last, unified=excluded.unified,last_result=excluded.last_result""",
+        (now, unified, json.dumps(result)))
+
+
 def _recent_mode_change(con, now, last=0):
     # The Staff control writes its existing audit within the same SQLite writer
     # transaction used by stock and route top-ups.
@@ -489,17 +522,11 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         con.execute("BEGIN IMMEDIATE")
     if not due(con, now, unified=unified, force=force):
         return out
-    con.execute("""CREATE TABLE IF NOT EXISTS cargo_orders_state
-        (id INTEGER PRIMARY KEY CHECK(id=1), last REAL NOT NULL, unified INTEGER NOT NULL DEFAULT 0)""")
-    if "unified" not in {row[1] for row in con.execute("PRAGMA table_info(cargo_orders_state)")}:
-        con.execute("ALTER TABLE cargo_orders_state ADD COLUMN unified INTEGER NOT NULL DEFAULT 0")
-    con.execute("""INSERT INTO cargo_orders_state (id,last,unified) VALUES (1,?,?)
-        ON CONFLICT(id) DO UPDATE SET last=excluded.last, unified=excluded.unified""", (now, unified))
     out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=st.get("cargo_intermediate_rollover_enabled", True) is True)
     routes = list(routes)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")
-    if unified and config is None:
+    if config is None:
         config, _ = cargo_management.inherited(st, pol)
     try:
         reps = lane_rep.compute(con, now, include_otto=unified,
@@ -510,12 +537,15 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         reps = {}
     if unified:
         out.update(unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published or {}))
+        _record_stock(con, now, unified, out)
         return out
     out["embargoed"] = []
-    for station in stations(routes, pol["stations"]):
+    visited = stations(routes, pol["stations"])
+    out["stations_visited"] = len(visited)
+    for station in visited:
         target = pol["hub_target"] if station in HUBS else pol["station_target"]
         need = target - _waiting(con, station)
-        if need > 0 and warehouses.embargoed(con, station):
+        if need > 0 and warehouses.embargoed(con, station, config=config):
             out["embargoed"].append(station)      # the shed is congested: no new orders until pilots fly some out
             continue
         out_routes = [r for r in routes if r.get("category") == "Scheduled" and (r.get("origin") or {}).get("icao") == station
@@ -523,31 +553,28 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         tries = 0
         while need > 0 and out_routes and tries < target * 3:
             tries += 1
-            if warehouses.embargoed(con, station):
+            if warehouses.embargoed(con, station, config=config):
                 out["embargoed"].append(station)
                 break
-            try:
-                pick = rng.choices(out_routes, weights=[lane_rep.weight(reps, station, (r.get("destination") or {}).get("icao"))
-                                                        for r in out_routes])[0]
-                made = make_order(con, pick, fleet, pilot, rng, now)
-            except Exception as e:      # one bad route must never stop stocking the rest
-                print("cargo order:", station, e)
-                made = []
+            pick = rng.choices(out_routes, weights=[lane_rep.weight(reps, station, (r.get("destination") or {}).get("icao"))
+                                                    for r in out_routes])[0]
+            made = make_order(con, pick, fleet, pilot, rng, now, config=config)
             need -= len(made)
             out["created"] += len(made)
-    out["season"] = stock_seasons(con, routes, fleet, pilot, rng, now, pol)
+    out["season"] = stock_seasons(con, routes, fleet, pilot, rng, now, pol, config=config)
+    _record_stock(con, now, unified, out)
     return out
 
 
 SEASON_TARGET = 6          # waiting orders per active season, across its lanes
 
 
-def stock_seasons(con, routes, fleet, pilot, rng, now, pol):
+def stock_seasons(con, routes, fleet, pilot, rng, now, pol, *, config=None):
     """While a real cargo season runs, forwarders book its freight on PAC's matching routes."""
     made = 0
     day = __import__("datetime").datetime.utcfromtimestamp(now).date()
     for season in seasons.active(day):
-        lanes = [r for r in seasons.routes_for(season, routes) if not warehouses.embargoed(con, (r.get("origin") or {}).get("icao"))]
+        lanes = [r for r in seasons.routes_for(season, routes) if not warehouses.embargoed(con, (r.get("origin") or {}).get("icao"), config=config)]
         if not lanes:
             continue
         have = con.execute("""SELECT COUNT(*) FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND status='AT_STATION'
@@ -556,13 +583,9 @@ def stock_seasons(con, routes, fleet, pilot, rng, now, pol):
         while have < SEASON_TARGET and tries < SEASON_TARGET * 3:
             tries += 1
             lane = rng.choice(lanes)
-            if warehouses.embargoed(con, (lane.get("origin") or {}).get("icao")):
+            if warehouses.embargoed(con, (lane.get("origin") or {}).get("icao"), config=config):
                 continue
-            try:
-                n = len(make_order(con, lane, fleet, pilot, rng, now, season=season))
-            except Exception as e:
-                print("season order:", season["id"], e)
-                n = 0
+            n = len(make_order(con, lane, fleet, pilot, rng, now, season=season, config=config))
             have += n
             made += n
         announce(con, season, day, now)
@@ -606,7 +629,7 @@ def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, 
         return 0
     if routes is not None and not _net["routes"]:
         learn(routes)
-    if warehouses.embargoed(con, origin):
+    if warehouses.embargoed(con, origin, config=config):
         return 0
     con.execute("CREATE TABLE IF NOT EXISTS cargo_orders_route (route_id TEXT PRIMARY KEY, last REAL NOT NULL)")
     last = con.execute("SELECT last FROM cargo_orders_route WHERE route_id=?", (route["id"],)).fetchone()
@@ -623,7 +646,7 @@ def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, 
     while (n < 2 and (not cap or w < cap * 0.2)) and tries < 4:
         tries += 1
         try:
-            new = make_order(con, route, fleet, pilot, rng, now)
+            new = make_order(con, route, fleet, pilot, rng, now, config=config)
         except Exception as e:
             print("cargo order (route):", route.get("id"), e)
             break
