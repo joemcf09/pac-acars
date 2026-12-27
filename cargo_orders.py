@@ -234,7 +234,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin, ORDER_PILOT, None, "AT_STATION",
              json.dumps({"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
-                         **({"organic_export_lbs": s["weight_lbs"]} if organic_export else {}),
+                         **({"organic_export_lbs": s["weight_lbs"],
+                             "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
                          **({"truck_from": dest} if final else {}),
                          **({"season": season["name"]} if season else {})}, separators=(",", ":"))))
         made.append(awb)
@@ -469,31 +470,34 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     offset = (int(now // TICK_S) * visits) % len(stations)
     customers = {}
 
-    def visit(origin, choices, pressure, randomizer, *, budget=None):
+    def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None):
         count, lbs = occupied.get(origin, (0, 0))
         cap = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
         organic = budget is not None
         maximum = EXPORT_TENDERS_PER_VISIT if organic else TENDERS_PER_ORIGIN
-        frequencies = cargo_supply.shared_frequencies(choices)
+        if frequencies is None:
+            frequencies = cargo_supply.shared_frequencies(choices)
         expected = min(maximum, math.fsum(frequencies) * visit_days * pressure)
         attempts = int(expected) + (randomizer.random() < expected % 1)
         if not attempts:
             return budget
         for market, demand, target, _ in randomizer.choices(choices, weights=frequencies, k=attempts):
             ref = market.customer_ref
+            region = demand.destination.region
             if ref and ref not in customers:
                 customers[ref] = schedule_planning.customer(con, ref)
 
             def admit(shipment, units, onward):
                 nonlocal count, lbs, budget
                 weight = shipment["weight_lbs"]
-                if organic and (shipment.get("non_commercial") or weight > budget):
+                if organic and (shipment.get("non_commercial") or weight > budget or weight > regional.get(region, 0)):
                     return False
                 if lbs + weight >= cap or not all(can_load_order(leg, fleet, pilot, now, shipment, units, payload_limit)
                                                   for leg in market.legs):
                     return False
                 if organic:
                     budget -= weight
+                    regional[region] -= weight
                 lbs += weight
                 count += 1
                 occupied[origin] = count, lbs
@@ -505,31 +509,6 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             result["season"] += len(made) if seasonal else 0
         return budget
 
-    sources = {}
-    for origin in (stations[offset:] + stations[:offset])[:visits]:
-        pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
-        if not pressure:
-            result["embargoed"].append(origin)
-            continue
-        choices = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
-                                              fleet, published, waiting, config, HUBS)
-        visit(origin, choices, pressure, rng)
-        target = cargo_supply.export_target(config, origin, HUBS)
-        if target:
-            sources[origin] = target, choices
-    if not sources:
-        return result
-
-    # The ordinary worker completes its draws first. A separate random stream
-    # and the existing durable intake events keep this supplement local and restart-safe.
-    day = int(now // cargo_supply.DAY) * cargo_supply.DAY
-    credited = {row["origin"]: row["pounds"] for row in con.execute("""SELECT to_station origin,
-            SUM(json_extract(details,'$.organic_export_lbs')) pounds FROM cargo_movements
-        WHERE event_type='ORDER_RECEIVED' AND event_time>=? AND event_time<?
-          AND to_station IN (SELECT value FROM json_each(?))
-          AND CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL END
-        GROUP BY to_station""", (day, day+cargo_supply.DAY, json.dumps(list(sources))))}
-    waiting = cargo_supply.waiting_by_sector(con)
     feasible_routes = {}
 
     def feasible(route):
@@ -539,17 +518,52 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                 fleet[code]["max_payload_lbs"]) > 0 for code in route["aircraft"])
         return feasible_routes[key]
 
-    result["organic_export_lbs"] = {}
-    for origin, (target, ordinary) in sources.items():
+    sources = {}
+    for origin in (stations[offset:] + stations[:offset])[:visits]:
         pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
-        budget = target - credited.get(origin, 0)
+        if not pressure:
+            result["embargoed"].append(origin)
+            continue
+        choices = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
+                                              fleet, published, waiting, config, HUBS)
+        target = cargo_supply.export_target(config, origin, HUBS)
+        rates = None
+        if target:
+            reference = cargo_supply.tender_choices(network, model, origin, reps, {}, now, fleet, published, {}, config, HUBS)
+            sources[origin] = target, choices, reference
+            strategy = config["overrides"][origin]
+            if strategy.get("organic_export_apply_standard"):
+                rates, _, _ = cargo_supply.standard_export_rates(network, choices, reference, strategy, feasible)
+        visit(origin, choices, pressure, rng, frequencies=rates)
+    if not sources:
+        return result
+
+    # The ordinary worker completes its draws first. A separate random stream
+    # and the existing durable intake events keep this supplement local and restart-safe.
+    day = int(now // cargo_supply.DAY) * cargo_supply.DAY
+    credited = {origin: {} for origin in sources}
+    for row in con.execute("""SELECT to_station origin, json_extract(details,'$.organic_export_region') region,
+            SUM(json_extract(details,'$.organic_export_lbs')) pounds FROM cargo_movements
+        WHERE event_type='ORDER_RECEIVED' AND event_time>=? AND event_time<?
+          AND to_station IN (SELECT value FROM json_each(?))
+          AND CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL END
+        GROUP BY to_station,region""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
+        credited[row["origin"]][row["region"]] = row["pounds"]
+    waiting = cargo_supply.waiting_by_sector(con)
+
+    result["organic_export_lbs"] = {}
+    for origin, (target, ordinary, reference) in sources.items():
+        pressure = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
+        budget = target - sum(credited[origin].values())
         if pressure <= 0 or budget <= 0:
             continue
-        choices = cargo_supply.export_choices(network, model, origin, occupied, waiting, config,
-                                               fleet, target, ordinary, feasible)
-        if choices:
+        plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
+                                            target, ordinary, reference, feasible)
+        regional = {region: share - credited[origin].get(region, 0) for region, share in plan.budgets.items()}
+        eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
+        if eligible:
             randomizer = random.Random(f"organic-export|{origin}|{int(now // TICK_S)}")
-            available = visit(origin, choices, pressure, randomizer, budget=budget)
+            available = visit(origin, eligible, pressure, randomizer, budget=budget, regional=regional)
             result["organic_export_lbs"][origin] = round(budget - available)
     return result
 

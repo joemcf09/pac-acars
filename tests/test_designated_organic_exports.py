@@ -16,25 +16,38 @@ def test_export_portfolio_and_verified_distribution():
     graph = cargo_supply.network(routes)
     model = cargo_markets.DemandModel(cargo_markets.NEUTRAL, datetime(2026, 11, 10).date())
     config, _ = cargo_management.inherited(app.DEFAULT_SETTINGS, cargo_orders.policy(app.DEFAULT_SETTINGS))
-    settings = {"organic_export_enabled": True, "organic_export_lbs_day": 30_000, "reason": "Pacific export trial"}
+    distribution = dict.fromkeys(cargo_markets.REGION_NAMES, 0) | {"NA": 85, "EU": 10, "ME": 5}
+    settings = {"organic_export_enabled": True, "organic_export_lbs_day": 30_000, "reason": "Pacific export trial",
+                "organic_export_distribution": distribution, "organic_export_gateways": ["PANC"]}
     origin = "VHHH"
     config = cargo_management.proposed(config, {"overrides": {origin: settings | {"origin_pct": 175}}}, app.AIRPORTS)
     target = cargo_supply.export_target(config, origin, cargo_orders.HUBS)
     assert target == 30_000
 
-    def choices(current, ordinary=()):
-        return cargo_supply.export_choices(graph, model, origin, {}, {}, current, app.FLEET,
-                                           target, ordinary, lambda leg: True)
+    def plan(current, ordinary=()):
+        return cargo_supply.strategic_plan(graph, model, origin, {}, {}, current, app.FLEET,
+                                           target, ordinary, ordinary, lambda leg: True)
 
-    exports = choices(config)
+    strategic = plan(config)
+    exports = strategic.choices
+    assert strategic.report["distribution"]["EU"]["uncaptured_lbs_day"] == 3000
+    assert strategic.report["distribution"]["ME"]["uncaptured_lbs_day"] == 1500
+    assert strategic.report["distribution"]["AS"]["supplemental_lbs_day"] == 0
+    assert strategic.report["feasible_gateways"] == ["KCVG", "PANC"]
     by_final = {market.final: (market, demand, weight, rate) for market, demand, weight, rate in exports}
     regional = by_final["KMIA"][0]
     assert regional.path == ("PANC", "KCVG", "KMIA")
     assert len(by_final) == len(exports)
     assert 0 < sum(row[3] for row in exports) <= target
-    assert not choices(config, [(market, demand, weight, target) for market, demand, weight, _ in exports])
+    stronger = [(market, demand, weight, target) for market, demand, weight, _ in exports]
+    assert not plan(config, stronger).choices
+    reassigned = cargo_management.proposed(config, {"overrides": {
+        origin: settings | {"organic_export_redistribute": True}
+    }}, app.AIRPORTS)
+    assert plan(reassigned).report["distribution"]["NA"]["allocated_lbs_day"] == target
+    assert not graph.export_markets(origin, preferred=["PANC"], feasible=lambda leg: leg["destination"]["icao"] != "PANC")
     blocked = cargo_management.proposed(config, {"overrides": {origin: settings, "KMIA": {"dest_pct": 0}}}, app.AIRPORTS)
-    assert "KMIA" not in {market.final for market, _, _, _ in choices(blocked)}
+    assert "KMIA" not in {market.final for market, _, _, _ in plan(blocked).choices}
     paused = cargo_management.proposed(config, {"overrides": {origin: settings | {"origin_pct": 0}}}, app.AIRPORTS)
     assert cargo_supply.export_target(paused, origin, cargo_orders.HUBS) == 0
     assert not graph.export_markets("ZHCC")
@@ -50,12 +63,21 @@ def test_export_portfolio_and_verified_distribution():
 def test_unattended_export_ceiling_and_restart():
     import app
     import cargo_management
+    import cargo_management_api
+    import cargo_markets
     import cargo_orders
 
     settings = dict(app.DEFAULT_SETTINGS, unified_persistent_cargo=True, volumetric_loading=True)
     config, _ = cargo_management.inherited(settings, cargo_orders.policy(settings))
-    origins = {"VHHH": {"organic_export_enabled": True, "organic_export_lbs_day": 12_000, "reason": "Pacific trial"},
-               "ZHCC": {"organic_export_enabled": True, "organic_export_lbs_day": 12_000, "reason": "Connectivity check"}}
+    distribution = dict.fromkeys(cargo_markets.REGION_NAMES, 0) | {"NA": 100}
+    source = dict(organic_export_enabled=True, organic_export_lbs_day=12_000, organic_export_distribution=distribution)
+    origins = {"VHHH": source | {"reason": "Pacific trial"}, "ZHCC": source | {"reason": "Connectivity check"}}
+    for invalid in ({}, distribution | {"NA": 99.99}, distribution | {"NA": 99.999, "EU": .001},
+                    distribution | {"NA": -1}, distribution | {"NA": "100"}, distribution | {"NA": True}):
+        with pytest.raises(ValueError):
+            cargo_management.proposed(config, {"overrides": {
+                "VHHH": origins["VHHH"] | {"organic_export_distribution": invalid}
+            }}, app.AIRPORTS)
     with pytest.raises(ValueError):
         cargo_management.proposed(config, {"overrides": {"VHHH": origins["VHHH"] | {"reason": ""}}}, app.AIRPORTS)
     with pytest.raises(ValueError):
@@ -85,6 +107,12 @@ def test_unattended_export_ceiling_and_restart():
              WHERE json_type(data,'$.organic_export_path')='array' GROUP BY origin""").fetchall()
         assert len(stock) == 1 and stock[0]["origin"] == "VHHH"
         assert stock[0]["n"] >= 1 and 0 < stock[0]["lbs"] <= 12_000
+        report = cargo_management_api.strategic_export_performance(con, enabled, start, start+86400)
+        origin = next(row for row in report if row["source"] == "VHHH")
+        north_america = next(row for row in origin["regions"] if row["region"] == "NA")
+        assert north_america["generated_lbs"] == north_america["outstanding_lbs"] == stock[0]["lbs"]
+        assert north_america["realized_pct"] == 100
+        assert north_america["transported_lbs"] == north_america["delivered_lbs"] == 0
         assert con.execute("SELECT COUNT(*) FROM pireps").fetchone()[0] == 0
         assert con.execute("SELECT COUNT(*) FROM otto_flights").fetchone()[0] == 0
         con.commit()
