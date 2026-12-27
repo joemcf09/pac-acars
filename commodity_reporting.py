@@ -112,7 +112,7 @@ def report(con, start, end, *, station=None, region=None, money=False):
                 if native and row["kg"] > 0:
                     result["native_kg"] += row["kg"]
                     result["native_usd"] += row["cents"] / 100
-                    if cargo_tariffs.benchmark(market[1], market[2]) and row["basis_nm"] > 0:
+                    if cargo_tariffs.market_for_route(row["origin"], row["destination"]) and row["basis_nm"] > 0:
                         rate, _ = cargo_tariffs.quote(data.get("service") or row["priority"],
                                                      row["origin"], row["destination"], row["basis_nm"])
                         result["benchmark_kg"] += row["kg"]

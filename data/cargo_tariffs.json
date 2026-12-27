@@ -4,7 +4,7 @@
   "unit": "USD per chargeable kg",
   "market_basis": "Published spot or blended transaction rates including charges. They do not identify PAC-equivalent net line-haul.",
   "lanes": {
-    "AS:NA": {"anchor_nm": 6298, "sample_lane": "Hong Kong/China to US", "confidence": "regional proxy",
+    "AS:NA": {"anchor_nm": 6298, "sample_lane": "Hong Kong/China to US", "confidence": "East Asian origin proxy", "origin_countries": ["CN", "HK"],
       "observations": [
         {"source": "worldacd_june", "period": "2025-06", "usd_kg": 4.29},
         {"source": "worldacd_dec", "period": "2025-11", "usd_kg": 5.77},
@@ -12,7 +12,7 @@
         {"source": "fax_july", "period": "2025-07-16", "usd_kg": 4.34},
         {"source": "fax_sept", "period": "2025-09-16", "usd_kg": 5.24}
       ]},
-    "AS:EU": {"anchor_nm": 4783, "sample_lane": "Shanghai to Germany and China to North Europe", "confidence": "regional proxy",
+    "AS:EU": {"anchor_nm": 4783, "sample_lane": "Shanghai to Germany and China to North Europe", "confidence": "East Asian origin proxy", "origin_countries": ["CN", "HK"],
       "observations": [
         {"source": "worldacd_dec", "period": "2025-11", "usd_kg": 5.08},
         {"source": "worldacd_dec", "period": "2025-12", "usd_kg": 4.78},
@@ -25,7 +25,7 @@
         {"source": "worldacd_dec", "period": "2025-12", "usd_kg": 2.79},
         {"source": "fax_jan", "period": "2025-01-28", "usd_kg": 2.33}
       ]},
-    "EU:AS": {"anchor_nm": 4783, "sample_lane": "Frankfurt to China", "confidence": "narrow backhaul proxy",
+    "EU:AS": {"anchor_nm": 4783, "sample_lane": "Frankfurt to China", "confidence": "narrow backhaul proxy", "destination_countries": ["CN", "HK"],
       "observations": [
         {"source": "worldacd_dec", "period": "2024-11", "usd_kg": 0.79},
         {"source": "worldacd_dec", "period": "2025-11", "usd_kg": 0.63},

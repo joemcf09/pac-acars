@@ -34,10 +34,21 @@ def benchmark(origin_region, destination_region):
                 factor=math.sqrt(center / cargo_revenue.tariff_basis(lane["anchor_nm"])))
 
 
+def market_for_route(origin, destination):
+    origin_region, destination_region = (cargo_demand.market_region(code) for code in (origin, destination))
+    lane = reference()["lanes"].get(f"{origin_region}:{destination_region}")
+    if not lane:
+        return None
+    for field, code in (("origin_countries", origin), ("destination_countries", destination)):
+        if field in lane and (shipments.airports().get(code) or {}).get("country") not in lane[field]:
+            return None
+    return benchmark(origin_region, destination_region)
+
+
 def quote(service, origin, destination, distance_nm):
     """Apply a directional market factor after the existing service premium."""
     rate = cargo_revenue.service_tariff(service, distance_nm)
-    market = benchmark(cargo_demand.market_region(origin), cargo_demand.market_region(destination))
+    market = market_for_route(origin, destination)
     if market:
         return round(rate * market["factor"], 4), reference()["version"]
     return rate, "native_order"

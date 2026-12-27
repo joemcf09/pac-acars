@@ -90,8 +90,10 @@ def test_trade_measures_keep_distinct_bases(tmp_path):
     assert measures[("import", "2025-02", "5700", "851713")] == [300000, 5000, 20000]
     assert cargo_tariffs.quote("GENERAL", "EDDF", "ZSPD", 4783)[0] < cargo_tariffs.quote(
         "GENERAL", "ZSPD", "EDDF", 4783)[0]
-    assert cargo_tariffs.quote("PRIORITY", "KCVG", "KLAX", 1600) == (
-        cargo_revenue.service_tariff("PRIORITY", 1600), "native_order")
+    for dep, arr in (("KCVG", "KLAX"), ("EDDF", "VIDP"), ("EDDF", "VGHS"), ("RJAA", "KLAX")):
+        nm = cargo_tariffs.distance_nm(dep, arr)
+        assert cargo_tariffs.quote("PRIORITY", dep, arr, nm) == (
+            cargo_revenue.service_tariff("PRIORITY", nm), "native_order")
 
 
 def test_native_terms_and_equipment_are_prospective():

@@ -2,7 +2,7 @@
 """Seeded isolated warehouse replay and matched-load PAC financial scenarios."""
 import argparse
 from collections import Counter, defaultdict
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from datetime import date, datetime, time, timezone
 import json
 import os
@@ -131,9 +131,12 @@ def model_flight(route, code, aircraft, fleet, payload_limit, *, proxy=False):
                              margin_pct=econ["margin"], revenue_per_chargeable_kg=round(econ["revenue"]/kg,4),
                              revenue_per_tonne_km=round(econ["revenue"]/(physical_kg/1000*distance*1.852),4),
                              interline_revenue=econ["cargo_revenue"].get("interline_revenue_cents",0)/100)
-    return dict(route=route["id"], origin=dep, destination=arr, direction=f"{cargo_demand.market_region(dep)}:{cargo_demand.market_region(arr)}",
-                aircraft=code, service=service, market=market, chargeable_kg=kg, tonne_km=physical_kg/1000*distance*1.852,
-                **results)
+    commodity = commodity_catalog.classify(route.get("cargo"))
+    group = commodity_catalog.PROFILES[commodity]["group"] if commodity else "unclassified"
+    return dict(route=route["id"], origin=dep, destination=arr,
+                direction=f"{cargo_demand.market_region(dep)}:{cargo_demand.market_region(arr)}",
+                aircraft=code, service=service, commodity_group=group, market=market,
+                chargeable_kg=kg, tonne_km=physical_kg/1000*distance*1.852, **results)
 
 
 def aggregate(rows):
@@ -164,7 +167,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dc04-replay-",dir=args.scratch) as directory:
         os.environ["PAC_DATA_DIR"] = directory
         shutil.copyfile(ROOT/"data"/"runways.json",Path(directory)/"runways.json")
-        import app as A
+        with redirect_stdout(sys.stderr):
+            import app as A
 
         routes = list(A.ROUTES.values())
         eligible = [route for route in routes if route["category"] == "Scheduled" and cargo_demand.market_freight(route)]
@@ -187,16 +191,20 @@ def main():
         flights = [result for r in eligible for code in r["aircraft"]
                    if code in A.FLEET and not A.FLEET[code].get("retired")
                    and (result:=model_flight(r,code,A.FLEET[code],A.FLEET,limit))]
-        directions, aircraft = defaultdict(list), defaultdict(list)
+        directions, aircraft, groups = defaultdict(list), defaultdict(list), defaultdict(list)
         for row in flights:
             directions[row["direction"]].append(row)
             aircraft[row["aircraft"]].append(row)
+            groups[row["commodity_group"]].append(row)
         interline = next((case for r in eligible if r["origin"]["icao"] == "VHHH" and "B77F" in r["aircraft"]
+                          and cargo_tariffs.market_for_route(r["origin"]["icao"], r["destination"]["icao"])
                           and (case := model_flight(r, "B77F", A.FLEET["B77F"], A.FLEET, limit, proxy=True))), None)
         result = dict(start=str(args.start),days=args.days,network=dict(routes=len(routes), stations=len(graph.edges),
             service_edges=sum(len(edges) for edges in graph.edges.values())),warehouse=warehouse,
             financial=dict(network=aggregate(flights),directions={k:aggregate(v) for k,v in sorted(directions.items())},
-                           aircraft={k:aggregate(v) for k,v in sorted(aircraft.items())},flights=flights,interline=interline))
+                           aircraft={k:aggregate(v) for k,v in sorted(aircraft.items())},
+                           commodity_groups={k:aggregate(v) for k,v in sorted(groups.items())},
+                           flights=flights,interline=interline))
         print(json.dumps(result,indent=2))
 
 
