@@ -111,7 +111,15 @@ The day-three checkpoint shows where that availability appeared. The fractions b
 
 Over 30 days, 184 of A's actual sectors departed below 20% payload, including empty releases. B fell to 161 and C to 173. D and E rose to 696 and 499, respectively. The opening checkpoint exposes real dispatch choices that can exist alongside substantial weak utilization on the actual timetable.
 
-The narrower 30-day cold comparison also tested A and B at seeds 231 and 946. B increased day-three meaningful sectors from 8 to 13 of 40 at seed 231 and from 9 to 13 of 43 at seed 946. The corresponding margins moved from 10.50% to 10.18% and from 7.67% to 7.31%. Expiries rose by 77 and 79. At seed 946, C lifted margin from A's 7.67% to 7.84% and raised expiries from 192 to 745. The availability gain and the realized financial effect depend on the roster.
+The narrower 30-day cold comparison matched A and B across three seeds. B improved day-three opportunities in each case. It also lowered flight margin and increased expiries in each case. The broad seed-231 comparison showed a margin gain for B, which illustrates how the financial result depends on the operating roster.
+
+| Seed | Day-three meaningful sectors A / B | Flight margin A / B | Additional expiries in B |
+| --- | ---: | ---: | ---: |
+| 231 | 8 / 13 of 40 | 10.50% / 10.18% | 77 |
+| 946 | 9 / 13 of 43 | 7.67% / 7.31% | 79 |
+| 1619 | 11 / 12 of 41 | 8.29% / 7.84% | 71 |
+
+At seed 946, C lifted margin from A's 7.67% to 7.84% and raised expiries from 192 to 745.
 
 The seven-day, seed-231 sparse-service sensitivity applied an effective floor only to feasible reused Anchorage–Bethel and Seoul–Hong Kong sectors. Baseline produced 202 deliveries, 183 expiries, 39.33% utilization and a 5.00% margin. A half departure per week produced 207 deliveries, 184 expiries, 40.08% utilization and a 6.20% margin. One departure per week produced 218 deliveries, 186 expiries, 39.67% utilization and a 5.20% margin. Financially complete profitable rotations were 9 of 13 at baseline and at a half departure, and 8 of 13 with one departure. This short sensitivity suggests tapering the effect of additional synthetic evidence. A production floor is premature.
 
@@ -232,6 +240,6 @@ On upstream `71f4e37`, the latest trial squashed [DC-03B #237](https://github.co
 2. Keep both `cargo_manifest` and `commodity_catalog` imports in Dispatch. Keep #237's exact packing, manifest reconstruction and approved repair paths and DC-04's prospective commodity and equipment handling.
 3. Keep #237's unresolved and deferred dispositions in the retained settlement and existing authorization. The Staff lane report reads the authoritative unresolved count when present and uses older retained dispositions for earlier operation rows. The original flight receipt remains the source of recorded cost.
 
-The combined trial revision `bdc257efe4d50866365a178c523605a19edaa30e` passed ten focused backend and real Chromium suites covering DC-03B, DC-FIN-01, consolidation, and DC-04. It includes the updated outsized Bridge freight approval gate. These are local trial commits. #238 remains independently reviewable against its current upstream base.
+The combined trial of DC-04 head `e87c3b5`, at local revision `3bf92a4ff7bb6be1f53efa3a76ae7ac00432e1c2`, passed nine focused test files with the repository runner. They covered the updated outsized Bridge freight approval gate, DC-FIN-01, consolidation, and both DC-03B and DC-04 Chromium checks. #238 remains independently reviewable against its current upstream base.
 
-The seven-day combined-branch replay records Otto's itinerary sequence, source and tail across the verified Anchorage technical stop. Under both feature controls, the original measured technical sectors booked $296,224 at Anchorage and $186,541 on the onward movement. With #237, the retained-aboard sector defers freight recognition at Anchorage and the verified onward arrival recognizes $482,765. Aggregate recognized freight revenue across the 133-flight case remains $11,316,634.65. This isolates the recognition timing change while preserving the full-journey charge and the Interline agreement.
+The seven-day combined-branch replay records Otto's itinerary sequence, source and tail across the verified Anchorage technical stop. Under both feature controls, the original measured technical sectors booked $296,224 at Anchorage and $186,541 on the onward movement. With #237, 11 AWB legs defer freight recognition at Anchorage and the verified onward arrival recognizes $482,765. The latest combined trial reproduced identical flight records and $11,316,634.65 in recognized freight across 133 flights. This isolates the recognition timing change while preserving the full-journey charge and the Interline agreement.
