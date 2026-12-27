@@ -315,8 +315,15 @@ def profile_weight(market, fleet):
 def waiting_by_sector(con):
     """Count native orders waiting for the same physical outbound sector."""
     rows = con.execute("""SELECT current_station AS origin,
-            CASE WHEN current_station=origin AND json_valid(data) THEN COALESCE(
-                json_extract(data,'$.connection'),json_extract(data,'$.truck_from'),destination)
+            CASE WHEN json_valid(data) THEN CASE
+                WHEN current_station=origin THEN COALESCE(
+                    json_extract(data,'$.connection'),json_extract(data,'$.truck_from'),destination)
+                WHEN json_type(data,'$.organic_export_path')='array' THEN COALESCE((
+                    SELECT next.value FROM json_each(data,'$.organic_export_path') previous
+                    JOIN json_each(data,'$.organic_export_path') next ON next.key=previous.key+1
+                    WHERE previous.value=current_station LIMIT 1
+                ),destination)
+                ELSE destination END
             ELSE destination END AS onward,
             SUM(gross_weight_lbs) AS pounds
         FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
@@ -506,8 +513,8 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
             if not share or not gap:
                 continue
             handling = math.prod(transfer_pressure(stop, occupied, config)[2] for stop in market.path[:-1])
-            queued = waiting.get((origin, market.path[0]), 0)
-            queue = queue_pressure(market.first, queued, fleet, 0, fields)
+            queue = math.prod(queue_pressure(leg, waiting.get((
+                leg["origin"]["icao"], leg["destination"]["icao"]), 0), fleet, 0, fields) for leg in market.legs)
             rate = gap * share * handling * queue
             if rate:
                 choices.append((market, demand, typical_weight(market, fleet), rate))

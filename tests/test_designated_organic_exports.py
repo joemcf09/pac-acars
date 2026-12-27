@@ -118,3 +118,24 @@ def test_unattended_export_ceiling_and_restart():
         con.commit()
     with closing(app.db()) as con, con:
         assert tick(con, enabled, start+cargo_orders.TICK_S*47) == {"created": 0, "withdrawn": 0}
+
+
+def test_strategic_replay_uses_the_integrated_stock_worker(tmp_path):
+    import json
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    result_path = tmp_path/"strategic-smoke.json"
+    replay = subprocess.run([sys.executable, "tools/cargo_sustainability.py", "--control", "D",
+        "--roster", "representative", "--strategic-export", "moderate", "--seed", "231",
+        "--warmup-days", "1", "--measured-days", "2", "--scratch", str(tmp_path), "--output", str(result_path)],
+        cwd=root, capture_output=True, text=True, timeout=180)
+    assert replay.returncode == 0, replay.stderr
+    result = json.loads(result_path.read_text())
+    assert result["strategic_export"]["band"] == "moderate"
+    assert result["timing"]["measured_ticks"] > 0
+    assert result["totals"]["flights"] > 0
+    assert sum(region["supplemental_lbs"] for markets in result["strategic_export"]["sources"].values()
+               for region in markets.values()) > 0

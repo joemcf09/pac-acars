@@ -223,8 +223,10 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         if external and mission is None and not local_bridge_custody(con, row["id"]):
             continue
         # Route compatibility is market-level. Custody and ownership still validate each AWB.
+        path = data.get("organic_export_path")
+        routing = tuple(path) if isinstance(path, list) and all(isinstance(code, str) for code in path) else ()
         key = (row["destination"], external, bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
-               (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"))
+               (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"), routing)
         if key not in itinerary:
             ok, truck = eligible_sector(routes, origin, destination, row["destination"], data)
             partner = (gateway_partner(destination, row["destination"])

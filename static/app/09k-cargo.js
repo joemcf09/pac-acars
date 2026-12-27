@@ -312,7 +312,7 @@ async function staffCargoStock() {
       const override = draft.overrides[code] || {origin_pct:100, dest_pct:100, admission_pct:null, reason:""};
       const values = suggestion ? {...override,[suggestion.setting]:suggestion.proposed} : override;
       const airport = airports[code] || {};
-      const savedExport = snapshot.configuration.overrides[code] || {};
+      const savedExport = saved.overrides[code] || {};
       const regions = snapshot.organic_export_regions;
       const colors = ["#447cbd","#458971","#bd791e","#7564a8","#af5969","#53747c","#9a7c4d"];
       const activationLocked = snapshot.can_manage_features ? "" : "disabled";

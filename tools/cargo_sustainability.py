@@ -36,7 +36,7 @@ import va
 import volume
 import warehouses
 from tools import cargo_calibrate as calibration
-from tools import cargo_demand_study
+from tools import cargo_demand_study, cargo_export_study
 from tools.cargo_capacity_replay import seeded_uuid
 
 INPUT = ROOT / "docs/dc-04/sustainability-inputs.json"
@@ -145,7 +145,7 @@ def stamp(day, clock):
     return int(schedule_calendar.resolve_clock(day, clock, "UTC"))
 
 
-def roster(departures, rotation_pairs, begin, end, seed):
+def roster(departures, rotation_pairs, begin, end, seed, *, export_trial=None):
     """Bind occurrences to repeatable tails before any cargo exists."""
     planned = {}
     first = datetime.fromtimestamp(begin, UTC).date()
@@ -158,7 +158,8 @@ def roster(departures, rotation_pairs, begin, end, seed):
             tail = f"CAL{index:02d}{day.toordinal()%2}"
             rotation = f"{tail}/{day}"
             for number, (route, when) in enumerate(((forward, out), (back, out+turn*60))):
-                operator = "otto" if (day.toordinal()+index+number+seed) % 5 == 0 else "human"
+                trunk = export_trial and route in export_trial.trunks
+                operator = "otto" if trunk or (day.toordinal()+index+number+seed) % 5 == 0 else "human"
                 if begin <= when < end:
                     planned[when, route, code, None] = (tail, rotation, operator, "commercial")
     for day in schedule_calendar.dates(first-timedelta(days=1), last):
@@ -190,7 +191,7 @@ def plan_limits(app, route, code):
     return app.stock_payload_limit(route, code), app.plan_estimate(route, code)["fuel"]
 
 
-def options(con, app, route, code, room, now, routes, *, final=None, next_room=None):
+def options(con, app, route, code, room, now, routes, *, final=None, next_room=None, onward_exports=False):
     dep, arr = market(route)
     mission = cargo_orders.empty_offer(route)
     if route.get("customer_ref"):
@@ -198,7 +199,9 @@ def options(con, app, route, code, room, now, routes, *, final=None, next_room=N
     eligible = cargo_network.transfer_options(con, dep, arr, routes, now=now,
                                               release_fields=True, mission=mission)
     if final:
-        eligible = [item for item in eligible if item["destination"] == final]
+        eligible = [item for item in eligible if item["destination"] == final or (onward_exports
+            and item["data"].get("organic_export_path")
+            and cargo_network.eligible_sector(routes, dep, final, item["destination"], item["data"])[0])]
     selected = app.automatic_cargo(con, mission, code, room=min(room, next_room) if final else room,
                                    now=now, eligible=eligible)
     return selected, sum(item["gross_weight_lbs"] for item in eligible)
@@ -224,7 +227,7 @@ def observe_admission(original, counters, is_measured):
 
 
 def release(con, app, departure, route, frame, room, fuel, selected, settings, *,
-            technical=None, previous=None):
+            technical=None, previous=None, export_trial=None):
     code, now = departure.code, departure.time
     ferry = departure.activity == "positioning"
     dep, arr = market(route)
@@ -236,11 +239,13 @@ def release(con, app, departure, route, frame, room, fuel, selected, settings, *
                    manifest_seed=f"sustainability-{departure.tail}-{now}", cargo_accounting_version=cargo_revenue.VERSION)
     booking["dispatch"] = app.build_dispatch_with_transfers(booking, selected, room_lbs=room, captain=calibration.PILOT)
     booking.update(economics.booking_freight_terms(mission, code, app.FLEET, settings, route["distance_nm"]))
+    if export_trial:
+        export_trial.operating_terms(app, booking, frame)
     if technical:
         final, remains = technical
         itinerary_origin = previous["positioning"]["origin"] if previous else dep
         booking["otto_cargo_routing"] = {item["id"]: dict(
-            classification="onward" if remains else "direct", unload_station=final,
+            classification="onward" if remains or item["destination"] != final else "direct", unload_station=final,
             itinerary_origin=itinerary_origin, technical_stop=remains) for item in selected}
     app.prepare_cargo_commercial(con, booking)
     if previous:
@@ -321,7 +326,10 @@ def flight_result(departure, detail, settled, offered, identity):
     settled_cost = settled["total_cost"]
     payload = report["payload_lbs"]
     block = report["block_min"]
+    expense_view = getattr(economics, "expense_view", None)
+    allocated = expense_view(settled, block, incomplete=bool(unresolved)) if expense_view else None
     return dict(**asdict(departure), arrived_at=detail["schedule"]["in"], origin=report["dep"], destination=report["arr"],
+                allocated_economics=allocated,
                 pirep_id=identity, payload_lbs=payload, available_lbs=offered, room_lbs=detail["room_lbs"],
                 distance_nm=detail["distance_nm"], cost=settled_cost, block_min=block, costs=settled["costs"],
                 revenue=settled["revenue"], contribution=settled["profit"],
@@ -588,7 +596,7 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
 
 
 def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
-             experiment=None, parameter=1, environment="recurring", roster_scope="broad"):
+             experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None):
     from contextlib import ExitStack
     mix, tariff = CONTROLS[control]
     start = int(datetime.fromisoformat(inputs["measured_start_utc"]).replace(tzinfo=UTC).timestamp())
@@ -597,7 +605,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                     fuel_price_gal=inputs["fuel_usd_per_gallon"],
                     **{commodity_catalog.SETTING:mix,cargo_tariffs.SETTING:tariff})
     config, _ = cargo_management.inherited(settings, cargo_orders.policy(settings))
-    edits = {"fields":inputs["demand"][demand],"overrides":inputs["overrides"]}
+    overrides = export_trial.overrides(inputs["overrides"]) if export_trial else inputs["overrides"]
+    edits = {"fields":inputs["demand"][demand],"overrides":overrides}
     if experiment and environment=="mixed":
         edits = {"fields":edits["fields"] | {"admission_pct":72},
                  "overrides":edits["overrides"] | {"SCEL":{"capacity_lbs":55_000},
@@ -612,6 +621,11 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
     if demand == "sparse":
         active_rotations = tuple((a,b,c,days[:2 if i%3==0 else 1],time,turn)
                                  for i,(a,b,c,days,time,turn) in enumerate(active_rotations))
+    if export_trial:
+        active_rotations = export_trial.rotations(app, active_rotations)
+    extra_basic = DORMANT if experiment else ()
+    if export_trial:
+        extra_basic = (*extra_basic, *cargo_export_study.CONNECTIONS)
     with closing(app.db()) as con, ExitStack() as stack:
         stack.enter_context(patch.object(app.time,"time",lambda: now))
         stack.enter_context(patch.object(app,"settings",return_value=settings))
@@ -620,10 +634,14 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         with con:
             published = calibration.stage_timetable(con,app,datetime.fromtimestamp(begin,UTC),
                          datetime.fromtimestamp(end+14*DAY,UTC),random.Random(seed),rotations=active_rotations,extra=EXTRA,
-                         extra_basic=DORMANT if experiment else (),
+                         extra_basic=extra_basic,
                          sampled_basic=12 if roster_scope=="representative" else 80)
             con.execute("INSERT INTO pilots (id,name,status) VALUES ('CAL','Calibration Captain','Active')")
-        schedule = roster(published,active_rotations,begin,end,seed)
+        schedule = roster(published,active_rotations,begin,end,seed,export_trial=export_trial)
+        if export_trial:
+            schedule = export_trial.operational(schedule, start, seed)
+            if export_trial.stress == "lower-yield":
+                stack.enter_context(patch.object(cargo_tariffs, "quote", export_trial.quote(cargo_tariffs.quote)))
         routes = app.commercial_connectivity(con,begin)
         by_route = {(row["id"],row.get("customer_ref")):row for row in routes}
         if experiment:
@@ -667,6 +685,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         with con:
             con.executemany("INSERT INTO airframes(reg,type,location,status,updated) VALUES(?,?,?,'Available',?)",
                             [(tail,code,dep,begin) for tail,(code,dep) in sorted(tail_types.items())])
+            if export_trial:
+                export_trial.initialize_finance(con, app, tail_types, begin)
         for day in range(warmup+measure):
             lo = begin+day*DAY
             for tick in range(DAY//cargo_orders.TICK_S):
@@ -685,6 +705,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                             flights.append(result)
                     if tick==0:
                         receipt(con,now,day)
+                        if export_trial:
+                            export_trial.start_day(con, now)
                     ahead=({} if experiment and environment=="cold" else
                            cargo_supply.published_frequencies(con,now,config["fields"]["history_days"]))
                     # Convert an effective frequency into its equivalent published
@@ -725,15 +747,19 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                             next_route=by_route[future.route,None]
                             next_room=payload_limit(next_route,future.code)
                             selected,offered = options(con,app,route,item.code,room,now,fixed_routes,
-                                                       final=market(next_route)[1],next_room=next_room)
-                        elif item.activity!="positioning":
+                                                       final=market(next_route)[1],next_room=next_room,
+                                                       onward_exports=bool(export_trial))
+                        elif item.activity!="positioning" and not (
+                                export_trial and export_trial.stress == "empty-return" and item.route in export_trial.returns):
                             selected,offered=options(con,app,route,item.code,room,now,fixed_routes)
                         first_technical=(market(next_route)[1],True) if future and selected else None
                         owner=f"{item.tail}-{now}"
-                        detail=release(con,app,item,route,tail,room,burn,selected,settings,technical=first_technical)
+                        detail=release(con,app,item,route,tail,room,burn,selected,settings,technical=first_technical,
+                                       export_trial=export_trial)
                         if first_technical:
                             following=release(con,app,future,next_route,tail,next_room,fuel(future.route,None,future.code),
-                                              selected,settings,technical=(first_technical[0],False),previous=detail)
+                                              selected,settings,technical=(first_technical[0],False),previous=detail,
+                                              export_trial=export_trial)
                             detail["remaining"]=[following]
                         if item.operator=="otto":
                             otto.save_sector(con,detail,owner,owner,"CAL",now)
@@ -770,7 +796,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         if daily:
             daily[-1] = warehouse_day(con,config,end-DAY,end,supported_origins)
         sizing=con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
-        return dict(scenario=demand,control=control,seed=seed,warmup_days=warmup,measured_days=measure,
+        result = dict(scenario=demand,control=control,seed=seed,warmup_days=warmup,measured_days=measure,
                     configuration=config,roster_scope=roster_scope,experiment=dict(effective_published_floor_per_week=floor,
                     bounded_lanes=sorted(f"{a}>{b}" for a,b,_ in floor_map), model=experiment,
                     parameter=parameter, environment=environment, telemetry=dict(telemetry)),
@@ -778,6 +804,9 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                               measured_ticks=len(timings),admitted=dict(accepted)),
                     **analysis(con,flights,inputs,start,end,daily,missed,
                                [asdict(d) for rows in schedule.values() for d in rows],rotation_count))
+        if export_trial:
+            result["strategic_export"] = export_trial.result(con, flights, start, end)
+        return result
 
 
 def main():
@@ -793,6 +822,11 @@ def main():
     parser.add_argument("--parameter",type=float,default=1)
     parser.add_argument("--environment",choices=("recurring","mixed","cold"),default="recurring")
     parser.add_argument("--roster",choices=("broad","representative"),default="broad")
+    parser.add_argument("--strategic-export", choices=cargo_export_study.BANDS)
+    parser.add_argument("--export-distribution", choices=cargo_export_study.DISTRIBUTION, default="diversified")
+    parser.add_argument("--export-frequency", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--export-stress", choices=cargo_export_study.STRESSES, default="reference")
+    parser.add_argument("--require-fin03", action="store_true")
     parser.add_argument("--scratch",type=Path,default=ROOT)
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
@@ -805,6 +839,14 @@ def main():
     measure=inputs["measured_days"] if args.measured_days is None else args.measured_days
     if not 0<=warmup<=90 or not 0<measure<=90:
         parser.error("Choose a supported warm-up and measurement window.")
+    export_trial = None
+    if args.strategic_export:
+        if args.experiment or args.floor:
+            parser.error("Strategic export trials use the integrated worker without an alternative pool or service floor.")
+        export_trial = cargo_export_study.Trial(args.strategic_export, args.export_distribution,
+                                                args.export_frequency, args.export_stress, args.require_fin03)
+    elif args.require_fin03:
+        parser.error("Choose a strategic export study with --require-fin03.")
     alternatives={"B":cargo_demand_study.THIN_BASELINES,"C":cargo_demand_study.FREQUENCY_FLOORS,
                   "D":cargo_demand_study.POOL_SCALES,"E":cargo_demand_study.POOL_SCALES}
     if args.experiment in alternatives and args.parameter not in alternatives[args.experiment]:
@@ -815,7 +857,7 @@ def main():
             import app
             result=simulate(app,inputs,args.demand,args.control,args.seed,warmup,measure,args.floor,
                             experiment=args.experiment,parameter=args.parameter,environment=args.environment,
-                            roster_scope=args.roster)
+                            roster_scope=args.roster,export_trial=export_trial)
     with TemporaryDirectory(prefix="cargo-result-",dir=args.output.resolve().parent) as staging:
         complete=Path(staging)/"result.json"
         with complete.open("w",encoding="utf-8") as file:
