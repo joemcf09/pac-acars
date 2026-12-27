@@ -107,7 +107,7 @@ def quote(con, context, source, network, frame, eligible, pressure, onward, now,
            for shipment in result["shipments"]):
         qualifications.append("May carry reciprocal Interline freight without an internal tariff.")
     unverified = {"external_unresolved", "unresolved"}
-    incomplete = (result["pricing"] != "Tariff" or any(
+    incomplete = (result["pricing"] not in ("Tariff", "Shipment terms") or any(
         s["sector_revenue"] is None or s["sector_revenue"]["reason"] in unverified for s in result["shipments"])
         or any(not isinstance(result[k], (int, float)) or not math.isfinite(result[k]) for k in ("revenue", "cost", "profit")))
     if incomplete:

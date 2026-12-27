@@ -174,7 +174,8 @@ def break_even(economy, *, commercial=False, incomplete=False, shipments=(), roo
                 cents_total += cents
                 if weight <= room and round(cents_total / 100) >= fixed + round(weight / volume.LB_PER_KG * HANDLING_USD_PER_KG):
                     payload, utilization = weight, round(100 * weight / room, 1)
-                    reason = "One feasible subset of the reviewed whole AWBs, at their quoted sector yields and the same fuel plan."
+                    reason = ("One priced subset of the reviewed whole AWBs at the same fuel plan. "
+                              "Confirm packing and balance on the final release.")
                     break
     return {"direct_contribution": None if incomplete else direct,
             "fully_allocated_profit": None if incomplete else economy["revenue"] - total,

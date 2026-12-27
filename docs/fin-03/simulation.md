@@ -19,6 +19,8 @@ Run `python tools/fin03_dc04.py --scratch /path/to/isolated-workspace --output /
 
 The rented aircraft scenario compares management allocation before company rent postings. The original existing series assumes the DC-04 model's standard owned benchmark. An inference about actual fleet tenure would require authorized records. The detailed [route and aircraft comparisons](dc04-matched-routes.csv) and [source totals, directional and commodity aggregates](dc04-evidence.json) are included. Approximately 72–75% of the illustrated cases are non-loss-making across these combinations. Scenario margins above the indicative network target reflect this selected fixed-load case mix. They do not establish realistic network load factors or frequency.
 
+The scheduled DC-04 catalogue cases cover 11 types. B744F and A332F were exercised through separate unscheduled commercial release reviews carrying frozen, synthetic whole-AWB entitlements under the existing native tariff. This preserves published DC-04 eligibility while covering every shipped type.
+
 ## Recovered DC-03A-style comparison
 
 The published dates and network rotations in the tracked `tools/cargo_calibrate.py` supplied an explicit substitute timetable and November 10, 2026 start. Seed 231 uses seven warm-up and seven measured days. The tracked source needed a local-only replay context fix for missing partner and handoff hooks. The replacement disables outward transport by those hooks and uses the production packing, movement and settlement paths.
@@ -49,6 +51,8 @@ Reported weight utilization is **47.0%** (111,150 / 236,400 lb) and reported los
 
 The reference's $100/BH crew increase relative to the current shipped B744F band would subtract $845 at 8.45 hours if that same crew basis was used in the historical quote. The known time and expense assumptions are enough for the sensitivity. They do not recover missing historical fuel, route choice or entitlement.
 
+A new unscheduled Otto release carried the same 111,150 lb in 15 documented synthetic AWBs. The current B744F planning path modeled 249,100 lb available and 507 block minutes, with $185,892 of attributable revenue. Under identical planning and revenue, its old result was +$11,003, the owned reference result was +$16,496 and the dry reference result was +$8,046. The owned break-even subset included 14 of 15 AWBs, totaling 103,740 lb. The current payload ceiling, synthetic entitlement and fuel plan differ from the reported historical release.
+
 ### PANC → VHHH → PANC, B77F
 
 Five reported rotations have $1,416,358 revenue and $1,722,916 expense. The $306,558 loss requires a 17.79% cost reduction or $306,558 additional revenue. With ten 612-minute sectors as a proxy, the required savings are about $3,005/BH. Against the verified upstream hourly inputs, FIN-03 owned crew/maintenance/ownership saves only $83/BH, or $8,466 over 102 BH. Holding all other inputs to the quoted case yields a loss of $298,092. The FIN-03 dry reference raises the equivalent flight charge by $1,267/BH against that old owned basis. These sensitivities cannot recover the original ten flight manifests, fuel or any unpublished pricing override.
@@ -66,6 +70,7 @@ Five comparable PANC–VHHH–PANC scheduled round trips from the Balanced seed-
 | PAC1001, B763F mainline | $38,832 | $40,384 | $37,281 |
 | PAC2005, B77F alternative eligible type | $59,691 | $60,393 | $48,985 |
 | PAC7001, B77F heavy long haul | $158,605 | $159,452 | $145,682 |
+| KLAX → KCVG, A332F unscheduled synthetic 59,280 lb | −$193 | −$1,341 | −$4,666 |
 | Empty positioning | Revenue $0, direct operating expenses and any historical ownership line | Revenue $0, direct expenses plus management allocation | Revenue $0, direct expenses plus dry capacity allocation |
 | External crew placement | Partner bears aircraft, airport, fuel and fees under current assignment | Existing placement fee and terms | Existing placement fee and terms |
 

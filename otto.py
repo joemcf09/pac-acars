@@ -498,11 +498,15 @@ def projection(detail):
     mode = detail.get("loading_mode", "commercial")
     pricing = "Positioning" if mode == "positioning" else "Tariff" if "freight_rate" in booking else "Cost-plus"
     shipments = shipment_projection(booking, estimate)
-    incomplete = mode == "commercial" and (pricing != "Tariff" or any(
+    # Unscheduled cargo can earn only frozen AWB entitlements without a flight tariff.
+    if (pricing == "Cost-plus" and estimate.get("non_shipment_revenue") == 0 and shipments
+            and all(type((item.get("sector_revenue") or {}).get("amount_cents")) is int for item in shipments)):
+        pricing = "Shipment terms"
+    incomplete = mode == "commercial" and (pricing == "Cost-plus" or any(
         (item.get("sector_revenue") or {}).get("reason") in (None, "external_unresolved", "unresolved")
         for item in shipments))
     zero_reason = ("Empty positioning earns no freight revenue." if mode == "positioning" else
-                   "No eligible shipment revenue is attributable to this sector." if pricing == "Tariff" else
+                   "No eligible shipment revenue is attributable to this sector." if pricing in ("Tariff", "Shipment terms") else
                    "The configured flight calculation returned zero revenue.") if not estimate["revenue"] else None
     schedule = detail["schedule"]
     out = schedule["out"] if schedule["out"] is not None else booking["requested_at"]

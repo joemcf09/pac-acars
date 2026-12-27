@@ -85,6 +85,7 @@ def test_profiles_and_accounting():
 def test_prospective_release_rollback_and_ledger():
     import app as A
     import auth
+    import cargo_revenue
     import company
     import economics
     import finance_reporting
@@ -130,6 +131,21 @@ def test_prospective_release_rollback_and_ledger():
     assert booked["operating_terms"]["revision"] == activated["revision"]
     human = json_ok(owner.post("/api/economics/estimate", json=human_body))
     assert human["aircraft_allocation"] > 0 and "ownership" not in human["costs"]
+    specialist, = stock(A, 1, now=n, origin="KLAX", destination="KCVG", aircraft="A332F", weight_lbs=6000)
+    with A.db() as con:
+        con.execute("UPDATE airframes SET ownership='owned' WHERE reg=?", (specialist[0],))
+        freight_kg = 6000 / economics.volume.LB_PER_KG
+        cargo_revenue.remember(con, cargo_revenue.frozen_terms(
+            specialist[1], specialist[2], "tariff", "KLAX", "KCVG", A._airport_nm("KLAX", "KCVG"),
+            2, freight_kg, 6000, round(200 * freight_kg), "native_order"))
+    load = {"network":"positioning", "registration":specialist[0], "destination":"KCVG",
+            "loading_mode":"commercial", "cargo_ids":[specialist[1]]}
+    itinerary = json_ok(owner.post("/api/staff/otto/plan", json={**load, "action":"route"},
+                                  headers={"X-Otto-Confirmation":policy_token}))
+    _, special_review = submit(owner, policy_token, {**load, "route_token":itinerary["token"]}, commit=False)
+    assert special_review["pricing"] == "Shipment terms"
+    assert special_review["break_even"]["fully_allocated_profit"] == special_review["profit"] - special_review["aircraft_allocation"]
+    assert special_review["break_even"]["additional_revenue"] > 0 and special_review["break_even"]["payload_lbs"] is None
     tail = next(f for f in json_ok(manager.get("/api/staff/airframes"))["airframes"] if f["reg"] == leased[0])
     override = {"action":"tail", "reg":tail["reg"], "asset_id":tail["asset_id"], "rate":5123,
                 "revision":activated["revision"], "reason":"Synthetic dry agreement"}
