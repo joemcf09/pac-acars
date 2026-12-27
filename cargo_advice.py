@@ -292,7 +292,7 @@ def forecast(con, context, config, card, now, actor, measure):
     known = ci.known_inbound(con).get(origin,{})
     airborne = con.execute("SELECT COALESCE(SUM(payload_lbs),0) FROM otto_flights WHERE arr=? AND status='Enroute'",(origin,)).fetchone()[0]
     incoming = known.get("human_committed_lbs",0)+known.get("otto_committed_lbs",0)+airborne
-    room = max(0,warehouses.capacity(origin)*management.admission(origin,config)-current_od["origin_occupied_lbs"]-incoming)
+    room = max(0,warehouses.capacity(origin, config)*management.admission(origin,config)-current_od["origin_occupied_lbs"]-incoming)
     backlog = con.execute("""SELECT COALESCE(SUM(gross_weight_lbs),0) FROM cargo_shipments
         WHERE origin=? AND current_station=? AND destination=? AND booking_key LIKE 'ORDER:%'
         AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL

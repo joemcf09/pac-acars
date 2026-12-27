@@ -7469,8 +7469,23 @@ def cargo_commercial_review(shipment_id):
     return response
 
 
+def cargo_warehouse_stations(routes):
+    """PAC stations with a shed, including empty stops on the scheduled network."""
+    return warehouses.HUBS.keys() | {
+        route[side]["icao"] for route in routes if cargo_orders.scheduled(route)
+        for side in ("origin", "destination")}
+
+
 @app.get("/api/cargo/stations")
 def cargo_stations():
+    if request.args.get("warehouse") == "1":
+        with closing(db()) as con:
+            con.execute("BEGIN")
+            st = settings()
+            config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+            rows = warehouses.station_inventory(con, config, now=time.time(), unified=cargo_orders.enabled(st),
+                                                 stations=cargo_warehouse_stations(scheduled_connectivity(con)))
+        return jsonify(warehouses.station_page(rows, AIRPORTS, request.args))
     with db() as con:
         rows = con.execute("""SELECT current_station AS icao, COUNT(*) AS shipments
             FROM cargo_shipments WHERE status!='WITHDRAWN' GROUP BY current_station ORDER BY current_station""").fetchall()
@@ -7545,38 +7560,75 @@ def stock_payload_limit(route, code):
     }, pilot_id="")
 
 
+_stock_attempt_lock = threading.Lock()
+_last_stock_attempt = {}
+
+
+def stock_attempt():
+    with _stock_attempt_lock:
+        try:
+            identity = database_identity(Path(DB_PATH))
+        except OSError:
+            return {}
+        if _last_stock_attempt.get("database") != identity:
+            return {}
+        return {key: value for key, value in _last_stock_attempt.items() if key != "database"}
+
+
+def _report_stock_attempt(identity, attempt, result):
+    global _last_stock_attempt
+    with _stock_attempt_lock:
+        if identity != _last_stock_attempt.get("database") or attempt >= _last_stock_attempt.get("at", 0):
+            _last_stock_attempt = dict(database=identity, at=attempt, result=result)
+
+
 def stock_cargo_orders(*, background=False, force=False, release_reservations=True):
     """Top up waiting customer freight at the hubs and busy stations (at most every 30 minutes)."""
-    rules = settings()
-    if cargo_orders.enabled(rules) != background and not force:
-        return {"created": 0, "withdrawn": 0}
-    if release_reservations:
-        release_idle_cargo()
+    attempt, identity = time.time(), None
     try:
+        rules = settings()
+        unified = cargo_orders.enabled(rules)
+        if unified != background and not force:
+            return {"created": 0, "withdrawn": 0}
+        if release_reservations:
+            release_idle_cargo()
+        if not unified and not cargo_orders.policy(rules)["enabled"]:
+            return {"created": 0, "withdrawn": 0}
         with closing(db()) as con, con:
+            identity = database_identity(Path(DB_PATH))
+            con.execute("PRAGMA busy_timeout=500")
             con.execute("BEGIN IMMEDIATE")
             rules = settings()
             unified = cargo_orders.enabled(rules)
             if unified != background and not force:
                 return {"created": 0, "withdrawn": 0}
             now = time.time()
+            config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
+            if (not unified and not cargo_orders.policy(rules, config)["enabled"]
+                    or not cargo_orders.due(con, now, unified=unified, force=force)):
+                return {"created": 0, "withdrawn": 0}
+            _report_stock_attempt(identity, attempt, "running")
             if unified:
-                # The inexpensive cadence check precedes the network/equipment projection.
-                if not cargo_orders.due(con, now, unified=True):
-                    return {"created": 0, "withdrawn": 0}
-                config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
                 routes = commercial_connectivity(con, now)
                 published = (cargo_supply.published_frequencies(con, now, config["fields"]["history_days"])
                              if dated.mode(con)["mode"] == "soc" else None)
                 pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations", "rank": "Dispatch"}
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
-                config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
                 published = None
-            return cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                     payload_limit=stock_payload_limit if unified else None, published=published, config=config)
-    except Exception as e:      # stocking freight must never break a page
-        app.logger.exception("cargo orders: %s", e)
+            result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
+                                       payload_limit=stock_payload_limit if unified else None, published=published, config=config)
+        _report_stock_attempt(identity, attempt, "success")
+        return result
+    except Exception:
+        if identity is None:
+            try:
+                identity = database_identity(Path(DB_PATH))
+            except OSError:
+                pass
+        if identity is not None:
+            _report_stock_attempt(identity, attempt, "error")
+        app.logger.exception("Cargo stocking failed and will be retried at the next eligible pass")
         return None
 
 
@@ -7584,8 +7636,12 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
 def sheds_api():
     if not auth.current():
         return jsonify({"error": "Sign in to see the warehouses."}), 401
-    with db() as con:
-        return jsonify({"sheds": [x for x in warehouses.fill(con, physical=cargo_orders.enabled(settings())).values() if x["pct"] >= 60]})
+    st = settings()
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+        sheds = warehouses.fill(con, physical=cargo_orders.enabled(st), config=config)
+        return jsonify(sheds=[x for x in sheds.values() if x["pct"] >= 60])
 
 
 @app.get("/api/lanes")
@@ -7641,31 +7697,31 @@ def staff_cargo_stock():
     st = settings()
     unified = cargo_orders.enabled(st)
     with closing(db()) as con:
+        con.execute("BEGIN")
         config, _, _ = cargo_management.current(con, st, cargo_orders.policy(st))
         pol = cargo_orders.policy(st, config)
         routes = scheduled_connectivity(con)
         names = sorted({r["origin"]["icao"] for r in routes if cargo_orders.scheduled(r)}) if unified else (
             cargo_orders.stations(routes, pol["stations"]))
-        sheds = warehouses.fill(con, physical=unified)
+        inventory = warehouses.station_inventory(con, config, now=time.time(), unified=unified,
+                                                 stations=cargo_warehouse_stations(routes) | set(names))
         rollover = cargo_orders.intermediate_rollover_report(con, time.time())
-        rows = {r["s"]: dict(r) for r in con.execute("""SELECT current_station AS s, COUNT(*) AS n, COALESCE(SUM(gross_weight_lbs),0) AS lbs,
-            SUM(booking_key LIKE 'ORDER:%') AS orders FROM cargo_shipments WHERE status IN ('AT_STATION','HELD_AT_STATION')
-            AND reserved_booking_key IS NULL GROUP BY current_station""")}
         last = None
         try:
             r = con.execute("SELECT last FROM cargo_orders_state WHERE id=1").fetchone()
             last = r[0] if r else None
         except Exception:
             pass
-    out = []
-    for name in names:
-        r = rows.get(name, {})
-        shed = sheds.get(name) or {"pct": 0, "level": "Normal", "capacity": warehouses.capacity(name)}
-        out.append({"icao": name, "city": (AIRPORTS.get(name) or {}).get("city"), "hub": name in cargo_orders.HUBS,
-                    "shed_pct": shed["pct"], "shed_level": shed["level"], "shed_capacity": shed["capacity"],
-                    "target": pol["hub_target"] if name in cargo_orders.HUBS else pol["station_target"],
-                    "waiting": r.get("n", 0), "orders": r.get("orders", 0) or 0, "weight_lbs": round(r.get("lbs", 0))})
-    return jsonify({"policy": pol, cargo_orders.SETTING: unified, "stations": out, "last_stocked": last, "hubs": list(cargo_orders.HUBS),
+    page = warehouses.station_page(inventory, AIRPORTS, request.args)
+    if request.args.get("page") is None:
+        page["stations"] = [dict(inventory[name], city=(AIRPORTS.get(name) or {}).get("city"),
+                            hub=name in cargo_orders.HUBS, shed_pct=inventory[name]["occupancy_pct"],
+                            shed_level=inventory[name]["level"], shed_capacity=inventory[name]["capacity_lbs"],
+                            target=pol["hub_target"] if name in cargo_orders.HUBS else pol["station_target"],
+                            waiting=inventory[name]["waiting_awbs"], orders=inventory[name]["native_orders"],
+                            weight_lbs=round(inventory[name]["waiting_lbs"])) for name in names if name in inventory]
+    return jsonify({**page, "policy": pol, cargo_orders.SETTING: unified, "last_stocked": last,
+                    "hubs": list(cargo_orders.HUBS),
                     "truck_share": cargo_orders.TRUCK_SHARE, "idle_release_h": cargo_network.IDLE_RELEASE_S // 3600,
                     "intermediate_rollover_enabled": st.get("cargo_intermediate_rollover_enabled", True) is True,
                     "intermediate_rollover": rollover})
@@ -7709,9 +7765,9 @@ def staff_cargo_restock():
     return jsonify(ok=True, **r) if r is not None else (jsonify(error="Cargo stocking is temporarily unavailable."), 503)
 
 
-def cargo_airborne_rows(con, now):
-    """Count booked rows only for exact, currently observed airborne bookings."""
-    airborne = 0
+def cargo_airborne_shipments(con, now):
+    """Identify booked AWBs for exact, currently observed airborne bookings."""
+    airborne = set()
     for pid, tracker_state in list(SESSIONS.items()):
         remote = tracker_state.get("remote") or {}
         live = (tracker_state.get("remote_status") or {}).get("live") or {}
@@ -7727,10 +7783,10 @@ def cargo_airborne_rows(con, now):
             released = set(booking.get("cargo_released_ids") or [])
             manifested = {s["shipment_id"] for s in (booking.get("dispatch") or {}).get("shipments") or []
                           if s.get("shipment_id")} - released
-            airborne += sum(r["id"] in manifested for r in con.execute("""
+            airborne.update(r["id"] for r in con.execute("""
                 SELECT id FROM cargo_shipments WHERE status='BOOKED' AND reserved_booking_key=?
                 UNION ALL SELECT id FROM cargo_shipments WHERE status='BOOKED' AND booking_key=?
-                    AND reserved_booking_key IS NULL""", (key, key)))
+                    AND reserved_booking_key IS NULL""", (key, key)) if r["id"] in manifested)
     return airborne
 
 
@@ -7770,7 +7826,7 @@ def cargo_overview():
         counts = {
             "waiting": sum(w["shipments"] for w in waiting),
             "transit": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status='BOOKED'").fetchone()[0],
-            "active_airborne": cargo_airborne_rows(con, now),
+            "active_airborne": len(cargo_airborne_shipments(con, now)),
             "delivered": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status IN ('DELIVERED','DELIVERED_LATE') AND updated_at>=?",
                                      (week,)).fetchone()[0],
             "exceptions": con.execute("SELECT COUNT(*) FROM cargo_shipments WHERE status='EXCEPTION'").fetchone()[0],
@@ -7790,8 +7846,9 @@ def cargo_overview():
             WHERE m.event_time>? AND m.event_type IN ('ORDER_WITHDRAWN','FLIGHT_ARRIVAL','TRANSFER_RELEASED')
             ORDER BY m.event_time DESC,m.id DESC LIMIT 8""", (since,)).fetchall()]
     groups = []
-    for w in waiting:
-        lanes = scheduled_connectivity()
+    overview_waiting = waiting if request.args.get("workspace") != "1" else []
+    lanes = scheduled_connectivity() if len(overview_waiting) else ()
+    for w in overview_waiting:
         direct = cargo_network.has_route(lanes, w["station"], w["destination"])
         fly_to = sorted({
             (r.get("destination") or {}).get("icao") for r in lanes
@@ -7811,8 +7868,13 @@ def cargo_overview():
             end = f"{['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][b[0]]} {b[1]}"
             in_season.append({"id": x["id"], "name": x["name"], "blurb": x["blurb"], "cargo": x["cargo"], "until": end,
                               "waiting": sum(r["n"] for r in rows), "lanes": [{"station": r["s"], "destination": r["d"], "n": r["n"]} for r in rows[:6]]})
-    with db() as con:
-        sheds = sorted(warehouses.fill(con, physical=cargo_orders.enabled(settings())).values(), key=lambda x: -x["pct"])
+    sheds = []
+    if request.args.get("workspace") != "1":
+        with db() as con:
+            con.execute("BEGIN")
+            st = settings()
+            config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
+            sheds = sorted(warehouses.fill(con, physical=True, config=config).values(), key=lambda x: -x["pct"])
     for x in sheds:
         x["city"] = (AIRPORTS.get(x["station"]) or {}).get("city")
     coming = [{"id": s["id"], "name": s["name"], "blurb": s["blurb"], "cargo": s["cargo"], "starts": d.isoformat()} for d, s in seasons.upcoming()]
@@ -7834,8 +7896,13 @@ def cargo_shipments_api():
 
     where, params = [], []
     view = (request.args.get("view") or "").strip().lower()
-    if view == "waiting":
+    if view in ("waiting", "opportunities"):
         where.append("s.status IN ('AT_STATION','HELD_AT_STATION')")
+    if view == "opportunities" and request.args.get("availability") != "all":
+        where.append("""s.reserved_booking_key IS NULL AND (s.claimed_by IS NULL OR s.claimed_until < ? OR s.claimed_by=?)
+            AND (s.security_status IS NULL OR s.security_status IN ('','SPX','SCO','SHR'))
+            AND s.gross_weight_lbs>0 AND s.pieces>0""")
+        params.extend((time.time(), auth.current_id()))
     elif view == "transit":
         where.append("s.status='BOOKED'")
     elif view == "delivered":
@@ -7861,33 +7928,100 @@ def cargo_shipments_api():
         like = f"%{query}%"
         where.append("(s.awb LIKE ? OR s.shipper LIKE ? OR s.consignee LIKE ? OR s.commodity LIKE ?)")
         params.extend([like] * 4)
+    size = request.args.get("size", 25, type=int)
+    size = size if size in (10, 25, 50, 100) else 25
+    if "page" not in request.args:
+        size = 300
+    page = max(1, request.args.get("page", 1, type=int))
+    sort = {"deadline": "deadline IS NULL, deadline ASC", "weight": "s.gross_weight_lbs DESC",
+            "station": "s.current_station ASC", "recent": "s.updated_at DESC"}
+    order = sort.get(request.args.get("sort"), sort["deadline" if view == "opportunities" else "recent"])
     clause = " WHERE " + " AND ".join(where) if where else ""
     with db() as con:
         con.execute("BEGIN")
         total, total_lbs = con.execute(
             "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0) FROM cargo_shipments s" + clause, params).fetchone()
+        page = min(page, max(1, (total+size-1)//size))
         rows = con.execute("""SELECT s.id, s.awb, s.origin, s.destination, s.current_station, s.status,
             s.shipper, s.consignee, s.commodity, s.pieces, s.gross_weight_lbs, s.chargeable_weight_kg,
             s.priority, s.handling, s.security_status, s.created_at, s.updated_at,
+            s.data AS routing_data, s.booking_key AS custody_key,
+            s.reserved_booking_key IS NOT NULL AS reserved,
+            (s.claimed_by IS NOT NULL AND COALESCE(s.claimed_until,0)>=? AND s.claimed_by IS NOT ?) AS held,
+            (s.claimed_by IS NOT NULL AND COALESCE(s.claimed_until,0)>=? AND s.claimed_by IS ?) AS claimed_by_me,
+            f.status AS otto_status, f.arr AS otto_arrival,
             m.event_type AS last_event, m.event_time AS last_event_time, m.flight_number AS last_flight,
-            m.pirep_id AS last_pirep, m.pilot_id AS last_pilot, CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.deadline') END AS deadline,
+            m.pirep_id AS last_pirep, m.pilot_id AS last_pilot,
+            COALESCE((SELECT CASE WHEN json_valid(receipt.details)
+                      AND typeof(json_extract(receipt.details,'$.deadline')) IN ('integer','real')
+                      AND json_extract(receipt.details,'$.deadline') BETWEEN 1 AND 253402300799
+                    THEN json_extract(receipt.details,'$.deadline') END
+                FROM cargo_movements receipt WHERE s.booking_key LIKE 'ORDER:%'
+                AND receipt.shipment_id=s.id AND receipt.event_type='ORDER_RECEIVED'
+                ORDER BY receipt.event_time,receipt.id LIMIT 1),
+                CASE WHEN json_valid(s.data)
+                     AND typeof(json_extract(s.data,'$.deadline')) IN ('integer','real')
+                THEN json_extract(s.data,'$.deadline') END) AS deadline,
             (s.booking_key LIKE 'ORDER:%') AS is_order,
             CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.season_name') END AS season_name,
             CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.recovery_for') END AS recovery_for
             FROM cargo_shipments s
+            LEFT JOIN otto_flights f ON f.id=substr(s.reserved_booking_key,6)
+                AND s.reserved_booking_key LIKE 'OTTO:%'
             LEFT JOIN cargo_movements m ON m.id=(
                 SELECT m2.id FROM cargo_movements m2 WHERE m2.shipment_id=s.id ORDER BY m2.event_time DESC,m2.id DESC LIMIT 1
-            )""" + clause + " ORDER BY s.updated_at DESC,s.awb LIMIT 300", params).fetchall()
+            )""" + clause + f" ORDER BY {order},s.awb,s.id LIMIT ? OFFSET ?",
+            (time.time(), auth.current_id(), time.time(), auth.current_id(), *params, size, (page-1)*size)).fetchall()
+        observed = cargo_airborne_shipments(con, time.time()) if view != "opportunities" else set()
+        retained = warehouses.onboard_cargo(con) if any(row["otto_status"] in ("Committed","Settling") for row in rows) else {}
+        lanes = scheduled_connectivity(con) if view == "opportunities" and rows else []
+        routes_by_origin = {}
+        for route in lanes:
+            if route.get("category") == "Scheduled":
+                routes_by_origin.setdefault(route["origin"]["icao"], []).append(route)
+        routing = {}
+        for row in rows if view == "opportunities" else ():
+            if row["reserved"] or row["held"]:
+                continue
+            item = dict(row)
+            try:
+                data = json.loads(item.pop("routing_data") or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            item.update(data=data, booking_key=item.pop("custody_key"))
+            sectors = {}
+            for route in routes_by_origin.get(item["current_station"], ()):
+                target = route["destination"]["icao"]
+                if target in sectors or cargo_network.allocation_problem(con, item, route):
+                    continue
+                eligible, truck = cargo_network.eligible_sector(lanes, item["current_station"], target,
+                                                                 item["destination"], data)
+                if eligible:
+                    sectors[target] = "Direct" if target == item["destination"] else "Road feeder" if truck else "Onward"
+            routing[item["id"]] = sectors
     out = []
     for row in rows:
         x = dict(row)
+        x.pop("routing_data")
+        x.pop("custody_key")
+        otto_status, otto_arrival = x.pop("otto_status"), x.pop("otto_arrival")
+        x["in_transit"] = otto_status == "Enroute" or x["id"] in observed
+        onboard = retained.get(x["id"])
+        x["onboard"] = {key: onboard[key] for key in ("station","registration","flight_number","next_station")} if onboard else None
+        x["custody_station"] = (onboard["station"] if onboard else None if x["in_transit"]
+                                else otto_arrival if otto_status == "Settling" else x["current_station"])
+        if view == "opportunities":
+            x["sectors"] = routing.get(x["id"], {})
         # what's left to fly: from where the shipment is now to its destination, with a typical jet's block time
         here = x.get("current_station") or x.get("origin")
         nm = _airport_nm(here, x.get("destination")) if here and here != x.get("destination") else None
         x["leg_from"], x["leg_nm"] = here, round(nm) if nm else None
         x["leg_block_min"] = round(25 + nm / 440 * 60) if nm else None
         out.append(x)
-    return jsonify({"shipments": out, "total": total, "limit": 300, "total_weight_lbs": total_lbs, "truncated": total > 300})
+    return jsonify(shipments=out, total=total, limit=size, total_weight_lbs=total_lbs, truncated=total > size,
+                   page=page, pages=max(1, (total+size-1)//size))
 
 
 @app.get("/api/cargo/shipments/<shipment_id>")
@@ -8402,6 +8536,33 @@ import acmi_settings  # noqa: E402
 acmi_settings.register(app, db, lambda: load_json(SETTINGS_PATH, None) if SETTINGS_PATH.exists() else {},
                        lambda stored: save_json(SETTINGS_PATH, stored))
 
+_background_lock = threading.Lock()
+_background_started = False
+
+
+def start_background_workers():
+    """Launch the existing service workers once from the standalone entry point."""
+    global _background_started
+    with _background_lock:
+        if _background_started:
+            return
+        _background_started = True
+    threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
+    threading.Thread(target=ofp_watcher, daemon=True).start()
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
+                                                                    lambda: otto.advance(db, app.logger, clock=time.time)),
+                     kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger, now=time.time()),
+                             "maintain_cargo": lambda: stock_cargo_orders(background=True)},
+                     daemon=True).start()
+    for station in staff_hoppie.STATIONS:
+        threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
+    try:
+        bridge.load_partners()
+    except Exception:
+        app.logger.exception("Could not load the saved Interline partner network")
+    threading.Thread(target=bridge.watcher, daemon=True).start()
+
+
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
     db().close()
@@ -8417,17 +8578,7 @@ if __name__ == "__main__":
     if paid:
         print(f"  Paid {len(paid)} earlier flights into your pilot wallet (${sum(x['total'] for x in paid):,.0f}).")
     restore_flight_state()
-    threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
-    threading.Thread(target=ofp_watcher, daemon=True).start()
-    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
-                                                                    lambda: otto.advance(db, app.logger)),
-                     kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger),
-                             "maintain_cargo": lambda: stock_cargo_orders(background=True)},
-                     daemon=True).start()
-    for station in staff_hoppie.STATIONS:
-        threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
-    bridge.load_partners()          # members' networks from the last sync, so dispatch can add their freight at once
-    threading.Thread(target=bridge.watcher, daemon=True).start()
+    start_background_workers()
     port = int(os.environ.get("PAC_PORT", "5050"))
     host = os.environ.get("PAC_HOST", "127.0.0.1")
     if PUBLIC_MODE:

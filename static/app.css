@@ -3046,3 +3046,65 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .cargo-panel h3,.cargo-panel h4 {margin-top:1.1rem}
 .cargo-actions {justify-content:flex-start;margin:1rem 0;padding-top:.8rem;border-top:1px solid var(--line)}
 .cargo-management [hidden] {display:none!important}
+
+/* Cargo Operations and Otto share the existing operations table and filter treatments. */
+.otto-workspace .btn.ghost { border-color: var(--line); color: var(--ink); }
+.otto-workspace .btn.ghost:focus-visible, .otto-workspace .btn.ghost:hover { border-color: currentColor; }
+.ops-filters { margin-block: .7rem; gap: .65rem; align-items: end; }
+.ops-filters input, .ops-filters select { min-width: 0; max-width: 100%; }
+.ops-table th { white-space: normal; }
+.ops-table td, .ops-table th { vertical-align: top; }
+.ops-table td small { display: block; color: var(--muted); }
+.ops-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; padding-block: .65rem; }
+.ops-pagination label { font-size: .85rem; }
+.ops-details { margin-block: .45rem; }
+.ops-details > summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+.ops-details[open] > summary { margin-bottom: .5rem; }
+[data-pane="list"] .cgo-table-wrap { min-height: 3rem; }
+.cgo-table button.linkish { text-align: left; }
+.otto-operation-filters { display: block; }
+.otto-period-summary { grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); }
+.otto-workspace .otto-alternative { border-top: 1px solid var(--line); padding-block: .55rem; }
+.otto-alternative-head, .otto-alternative-metrics { display: flex; align-items: start; gap: .5rem 1rem; flex-wrap: wrap; }
+.otto-alternative-head { align-items: center; margin-bottom: .45rem; }
+.otto-alternative-head button { margin-inline-start: auto; }
+.otto-alternative-metrics > div { flex: 1 1 9.5rem; }
+.otto-alternative-metrics small, .otto-alternative-metrics b { display: block; }
+.otto-alternative-metrics progress { width: min(9rem,100%); }
+.otto-operation-table:not(.otto-board) .otto-utc > small { display: none; }
+.otto-workspace .otto-board { display: block; min-width: 0; }
+.otto-workspace .otto-board thead {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.otto-board thead:focus-within { position: static; width: auto; height: auto; clip-path: none; }
+.otto-board tbody { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 20rem),1fr)); gap: .65rem; }
+.otto-board tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .6rem; padding: .65rem; border: 1px solid var(--line); }
+.otto-board tbody td { display: block; padding: .15rem; border: 0; }
+.otto-board tbody td:last-child { grid-column: 1 / -1; }
+.otto-board tbody td progress { width: 100%; }
+[data-warehouse-stock], .otto-workspace { min-width: 0; }
+.otto-workspace :is(button,input,select,textarea,summary,a) { scroll-margin-block: 5.5rem 4rem; }
+@media (max-width: 600px) {
+  .ops-filters > label { flex: 1 1 8rem; }
+  .otto-alternative-head button { margin-inline-start: 0; }
+  .otto-workspace .otto-release-summary { position: static; }
+  .otto-workspace .staff-filters { gap: .45rem; }
+  .otto-workspace [data-work] { scroll-margin-block-start: 5.5rem; }
+}
+
+.cargo-management [data-airport-result] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem;
+}
+.cargo-management [data-airport-result] label {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.cargo-management [data-airport-result] select {
+  min-width: 0;
+  max-width: 100%;
+}

@@ -234,7 +234,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(observer_access.classification(method, rule) is not None for method, rule in finance_routes)
     assert mode_routes <= staff_routes
     demand_routes = {(method, "/api/staff/cargo-demand" + suffix) for method, suffix in (
-        ("GET", ""), ("POST", ""), ("GET", "/management"), ("POST", "/management"),
+        ("GET", ""), ("POST", ""), ("GET", "/management"), ("GET", "/status"), ("POST", "/management"),
         ("GET", "/airport/<code>"), ("GET", "/preview"), ("POST", "/preview"), ("GET", "/performance"),
         ("GET", "/recommendations"), ("GET", "/recommendations/forecast"))}
     assert demand_routes <= staff_routes

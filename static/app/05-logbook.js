@@ -505,85 +505,162 @@ async function loadStations() {
 }
 
 /* ================= Persistent cargo inventory ================= */
-async function loadCargo() {
+function operationsPagination(page, pages, size) {
+  return `<div class="ops-pagination">
+    <button type="button" class="btn ghost small" data-step="-1" ${page <= 1 ? "disabled" : ""}>Previous</button>
+    <span>Page ${page} of ${pages}</span>
+    <button type="button" class="btn ghost small" data-step="1" ${page >= pages ? "disabled" : ""}>Next</button>
+    <label>Rows per page <select data-page-size>${[10,25,50,100].map(n => `<option ${size === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>`;
+}
+
+function wireWarehouseStock(host, endpoint, initial) {
+  const query = new URLSearchParams({page:1});
+  host.innerHTML = `<form class="staff-filters ops-filters" aria-label="Warehouse filters">
+    <label>Airport<input type="search" maxlength="80" name="q" placeholder="ICAO, IATA, name or city"></label>
+    <label>Show<select name="scope"><option value="">All stations</option><option value="hub">PAC hubs</option>
+      <option value="station">Non-hub stations</option><option value="waiting">Waiting freight</option>
+      <option value="approaching">Approaching capacity</option><option value="full">At or above capacity</option>
+      <option value="recovery">Past delivery deadline</option></select></label>
+    <label>Sort by<select name="sort"><option value="occupancy_pct">Occupancy</option><option value="icao">Station</option>
+      <option value="waiting_awbs">Waiting AWBs</option><option value="native_orders">Native orders</option>
+      <option value="waiting_lbs">Waiting weight</option></select></label>
+    <label>Direction<select name="dir"><option value="">Default</option><option value="desc">Descending</option>
+      <option value="asc">Ascending</option></select></label>
+    <button class="btn ghost small">Apply filters</button><button type="reset" class="btn ghost small">Clear filters</button></form>
+    <p role="status" data-warehouse-status></p><div data-warehouse-results></div>`;
+  const form = host.querySelector("form"), status = host.querySelector("[role=status]"), results = host.querySelector("[data-warehouse-results]");
+  let request = 0;
+  async function draw(snapshot) {
+    const id = ++request;
+    status.textContent = "Loading warehouse stock…";
+    try {
+      const data = snapshot || await api(`${endpoint}${endpoint.includes("?") ? "&" : "?"}${query}`);
+      if (id !== request || !host.isConnected) return;
+      status.textContent = `${fmt(data.total)} matching of ${fmt(data.network_stations)} stations · ${fmt(data.network_waiting_awbs)} waiting AWBs · ${fmt(data.network_physical_lbs)} lb on hand network-wide`;
+      results.innerHTML = `<div class="aar-wrap" tabindex="0" aria-label="Warehouse stock table">
+        <table class="aar-table ops-table"><thead><tr>${["Station","Waiting AWBs","Native orders","Waiting weight","Physical occupancy","Projected","Native headroom"].map(title => `<th scope="col">${title}</th>`).join("")}</tr></thead>
+        <tbody>${data.stations.map(row => `<tr>
+          <td><a href="#cargo?station=${encodeURIComponent(row.icao)}">${esc(row.icao)}</a>
+            <small>${esc(row.city || row.name || "")}${row.hub ? " · PAC hub" : ""}</small></td>
+          <td>${fmt(row.waiting_awbs)}${row.overdue_awbs ? `<small class="cgo-late">${fmt(row.overdue_awbs)} overdue</small>` : ""}</td>
+          <td>${fmt(row.native_orders)}</td><td>${fmt(row.waiting_lbs)} lb<small>${fmt(row.available_lbs)} lb unclaimed</small></td>
+          <td><strong>${row.occupancy_pct}%</strong> · ${esc(row.level)}<small>${fmt(row.physical_lbs)} / ${fmt(row.capacity_lbs)} lb</small>${row.onboard_lbs ? `<small>${fmt(row.onboard_lbs)} lb retained aboard</small>` : ""}</td>
+          <td>${row.projected_pct}%<small>${fmt(row.inbound_lbs)} lb inbound</small></td>
+          <td>${fmt(row.admission_headroom_lbs)} lb<small>${row.admission_pct}% ceiling · ${fmt(row.admission_used_lbs)} lb counted</small></td></tr>`).join("") ||
+          '<tr><td colspan="7">No stations match the current filters.</td></tr>'}</tbody></table></div>
+        ${operationsPagination(data.page, data.pages, data.per_page)}`;
+      for (const button of results.querySelectorAll("[data-step]")) button.onclick = () => {
+        query.set("page", data.page + Number(button.dataset.step));
+        draw();
+      };
+      results.querySelector("[data-page-size]").onchange = event => {
+        query.set("per_page", event.target.value);
+        query.set("page", 1);
+        draw();
+      };
+    } catch (error) { if (id === request && host.isConnected) status.textContent = error.message; }
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    for (const [key,value] of new FormData(form)) query.set(key, value);
+    query.set("page", 1);
+    draw();
+  };
+  form.onreset = () => queueMicrotask(() => form.requestSubmit());
+  draw(initial);
+}
+
+async function loadCargo(route = location.hash.slice(1)) {
   const root = $("#cargoRoot");
   if (!root) return;
   const current = currentView("cargo");
-  S.cargoView = S.cargoView || "waiting";
-  root.innerHTML = `<div class="profile-bar"><h1>Cargo inventory</h1><span class="muted">Every PAC shipment keeps its air waybill from first pickup to final delivery, across pilots and flights. <a href="#cargoguide" onclick="show('cargoguide');return false">How cargo works →</a></span></div>
-    <div class="cgo-tabs" role="tablist" aria-label="Cargo inventory sections">
-      <button type="button" role="tab" data-cgo-tab="waiting">Freight waiting</button>
-      <button type="button" role="tab" data-cgo-tab="shipments">All shipments</button>
-      <button type="button" role="tab" data-cgo-tab="network">Warehouses and lanes</button>
-    </div>
-    <div class="cgo-pane" data-pane="waiting">
-      <section id="cgoActivity" class="cgo-activity" aria-label="Cargo network activity"></section>
-      <section id="cgoSeasons" class="cgo-seasons" aria-label="Cargo seasons running now"></section>
-      <section id="cgoWaiting" class="cgo-waiting" aria-label="Freight waiting at stations"></section>
+  S.cargoView = S.cargoView || "all";
+  const link = new URLSearchParams(route.split("?")[1]);
+  root.innerHTML = `<div class="profile-bar"><h1>Cargo Operations</h1><span class="muted"><a href="#cargoguide" onclick="show('cargoguide');return false">How cargo works →</a></span></div>
+    <div class="cgo-tabs" role="tablist" aria-label="Cargo operations sections">
+      <button type="button" role="tab" data-cgo-tab="waiting">Freight Opportunities</button>
+      <button type="button" role="tab" data-cgo-tab="shipments">Shipment Tracking</button>
+      <button type="button" role="tab" data-cgo-tab="network">Network Status</button>
     </div>
     <div class="cgo-pane" data-pane="network">
       <section id="cgoSheds" class="cgo-sheds" aria-label="Warehouses"></section>
       <section id="cgoLanes" class="cgo-lanes" aria-label="Lane reputation"></section>
     </div>
-    <div class="cgo-pane" data-pane="shipments">
-    <div class="cgo-strip" id="cgoStrip" role="tablist" aria-label="Cargo views"></div>
-    <div class="cargo-filters">
-      <label>Station<select id="cargoStation"><option value="ALL">All stations</option></select></label>
-      <label class="cargo-search">Search<input id="cargoSearch" type="search" maxlength="80" placeholder="AWB, shipper, consignee or commodity"></label>
-      <label class="cgo-all" id="cgoAllWrap" hidden><input type="checkbox" id="cgoAll"> Older deliveries too</label>
-    </div>
-    <p class="muted cargo-results" id="cargoResults" role="status">Loading cargo…</p>
-    <div class="cgo-table-wrap"><table class="cgo-table"><thead><tr><th>Air waybill</th><th>Journey</th><th>Commodity</th><th class="r">Pieces · weight</th><th>Status</th><th>Due / since</th></tr></thead>
-      <tbody id="cargoList"></tbody></table></div>
+    <div class="cgo-pane" data-pane="list">
+      <div class="cgo-strip" id="cgoStrip" role="tablist" aria-label="Shipment status"></div>
+      <form class="staff-filters ops-filters" id="cargoFilters">
+        <label>Current station<select id="cargoStation"><option value="ALL">All stations</option></select></label>
+        <label>Final destination<input id="cargoDestination" type="search" maxlength="4" placeholder="ICAO"></label>
+        <label>Search<input id="cargoSearch" type="search" maxlength="80" placeholder="AWB, customer or commodity"></label>
+        <label>Sort by<select id="cargoSort"><option value="deadline">Delivery deadline</option><option value="weight">Heaviest</option>
+          <option value="station">Station</option><option value="recent">Most recent</option></select></label>
+        <label id="cgoAvailability">Availability<select id="cargoAvailability"><option value="">Available</option><option value="all">Include reservations</option></select></label>
+        <label class="cgo-all" id="cgoAllWrap" hidden><input type="checkbox" id="cgoAll"> Older deliveries too</label>
+        <button class="btn ghost small">Apply filters</button>
+        <button class="btn ghost small" type="reset">Clear filters</button>
+      </form>
+      <p class="muted cargo-results" id="cargoResults" role="status">Loading cargo…</p>
+      <div class="cgo-table-wrap" tabindex="0" aria-label="Air waybill records"><table class="cgo-table ops-table"><thead><tr><th>Air waybill</th><th>Shipment journey</th><th>Commodity</th><th>Pieces · weight</th><th>Status</th><th>Customer deadline</th><th id="cargoSectorHeader">Eligible next sector</th></tr></thead>
+        <tbody id="cargoList"></tbody></table></div>
+      <div id="cargoPages"></div>
+      <details class="ops-details" id="cargoBulletin"><summary>Recent activity and seasonal freight</summary>
+        <section id="cgoActivity" class="cgo-activity" aria-label="Cargo network activity"></section>
+        <section id="cgoSeasons" class="cgo-seasons" aria-label="Cargo seasons running now"></section>
+      </details>
     </div>
     <p class="muted cargo-note">Movements are recorded when a PIREP is filed. Shippers and consignees are real companies chosen to fit the route; the shipments are fictional.</p>`;
-  const station = $("#cargoStation"), search = $("#cargoSearch");
+  const station = $("#cargoStation"), search = $("#cargoSearch"), destination = $("#cargoDestination");
   const active = () => current() && search.isConnected;
-  const cargoTab = t => {
-    S.cargoTab = t; try { localStorage.setItem("pac-cargo-tab", t); } catch (e) { /* private window */ }
-    root.querySelectorAll("[data-cgo-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.cgoTab === t)));
-    root.querySelectorAll(".cgo-pane").forEach(p => { p.hidden = p.dataset.pane !== t; });
-  };
-  let savedTab = S.cargoTab; if (!savedTab) { try { savedTab = localStorage.getItem("pac-cargo-tab"); } catch (e) { savedTab = null; } }
-  cargoTab(["waiting", "shipments", "network"].includes(savedTab) ? savedTab : "waiting");
-  root.querySelectorAll("[data-cgo-tab]").forEach(b => b.onclick = () => cargoTab(b.dataset.cgoTab));
+  let tab = "waiting", page = 1, size = 25, requestNo = 0;
+  let warehouseLoaded = false;
+  function cargoTab(value) {
+    tab = value;
+    page = 1;
+    root.querySelectorAll("[data-cgo-tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.cgoTab === tab)));
+    root.querySelectorAll(".cgo-pane").forEach(p => { p.hidden = p.dataset.pane !== (tab === "network" ? "network" : "list"); });
+    $("#cgoStrip").hidden = tab !== "shipments";
+    $("#cargoBulletin").hidden = tab !== "waiting";
+    $("#cgoAvailability").hidden = tab !== "waiting";
+    $("#cargoSectorHeader").hidden = tab !== "waiting";
+    $("#cargoSort").value = tab === "waiting" ? "deadline" : "recent";
+    if (tab === "network" && !warehouseLoaded) {
+      warehouseLoaded = true;
+      wireWarehouseStock($("#cgoSheds"), "/api/cargo/stations?warehouse=1");
+    }
+  }
+  cargoTab("waiting");
   let overview;
   try {
     const seenKey = `pac-cargo-seen-${S.me?.id || "pilot"}`;
     let lastSeen = 0;
     try { lastSeen = Number(localStorage.getItem(seenKey)) || 0; } catch (e) { /* private window */ }
     if (!Number.isFinite(lastSeen)) lastSeen = 0;
-    const [stations, ov] = await Promise.all([api("/api/cargo/stations"), api("/api/cargo/overview" + (lastSeen ? `?since=${encodeURIComponent(lastSeen)}` : ""))]);
+    const [stations, ov] = await Promise.all([api("/api/cargo/stations"), api("/api/cargo/overview?workspace=1" + (lastSeen ? `&since=${encodeURIComponent(lastSeen)}` : ""))]);
     if (!active()) return;
     overview = ov;
     renderCargoActivity(ov, lastSeen);
     try { localStorage.setItem(seenKey, String(ov.activity_at)); } catch (e) { /* private window */ }
     station.innerHTML = `<option value="ALL">All stations</option>` + stations.map(x => `<option value="${esc(x.icao)}">${esc(x.icao)} · ${fmt(x.shipments)}</option>`).join("");
-    if (stations.some(x => x.icao === S.cargoStation)) station.value = S.cargoStation;
+    const linked = link.get("station");
+    if (linked && /^[A-Z0-9]{3,4}$/.test(linked)) {
+      if (!stations.some(x => x.icao === linked)) station.add(new Option(linked, linked));
+      station.value = linked;
+    }
   } catch (e) { if (active()) $("#cargoResults").textContent = e.message; return; }
-  if (S.cargoSearch) search.value = S.cargoSearch;
+  search.value = link.get("q") || "";
   const c = overview.counts;
-  const views = [["waiting", "Waiting for onward flight", c.waiting, c.dwell_over_72h ? `${fmt(c.dwell_over_72h)} at station over ${overview.overdue_hours} h` : "at PAC stations"],
+  const views = [["all", "All AWBs", null, ""], ["waiting", "Waiting for onward flight", c.waiting, c.dwell_over_72h ? `${fmt(c.dwell_over_72h)} at station over ${overview.overdue_hours} h` : "at PAC stations"],
     ["transit", "On a booked flight", c.transit, c.active_airborne ? `${fmt(c.active_airborne)} observed airborne` : "includes reserved cargo"], ["delivered", "Delivered", c.delivered, "last 7 days"],
     ...(c.external_dispositions ? [["external", "External dispositions", c.external_dispositions, "competing carrier or partner return"]] : []),
     ...(c.exceptions ? [["exceptions", "Exceptions", c.exceptions, "need a look"]] : [])];
-  const drawStrip = () => { $("#cgoStrip").innerHTML = views.map(([k, l, n, sub]) => `<button type="button" role="tab" data-cgo-view="${k}" aria-selected="${S.cargoView === k}" class="${k === "waiting" && (c.dwell_over_72h || c.deadline_overdue) ? "warn" : ""}"><small>${l}</small><b>${fmt(n)}</b><span>${esc(sub)}</span></button>`).join(""); };
+  const drawStrip = () => { $("#cgoStrip").innerHTML = views.map(([k, l, n, sub]) => `<button type="button" role="tab" data-cgo-view="${k}" aria-selected="${S.cargoView === k}" class="${k === "waiting" && (c.dwell_over_72h || c.deadline_overdue) ? "warn" : ""}"><small>${l}</small>${n == null ? "" : `<b>${fmt(n)}</b><span>${esc(sub)}</span>`}</button>`).join(""); };
   drawStrip();
-  const dueSummary = document.createElement("p");
-  dueSummary.className = "muted";
-  dueSummary.textContent = `${fmt(c.deadline_overdue || 0)} past customer deadline · ${fmt(c.missing_deadline || 0)} without a recorded deadline · ${fmt(c.unknown_dwell || 0)} without station-entry evidence`;
-  $("#cgoStrip").after(dueSummary);
-  const sheds = overview.sheds || [];
-  $("#cgoSheds").innerHTML = sheds.length ? `<h2>Warehouses</h2>${sheds.some(x => x.pct >= 85) ? `<p class="notice" style="margin:0 0 10px">${sheds.filter(x => x.pct >= 85).map(x => `<b>${esc(x.station)} shed ${x.pct}% full</b>`).join(", ")}: no new customer orders there until freight flies out. Every shipment you carry from there helps.</p>` : ""}
-    <div class="shed-grid">${sheds.map(x => `<div class="shed shed-${esc(x.level.toLowerCase())}"><div class="shed-top"><b class="mono">${esc(x.station)}</b><span>${esc(x.level)}</span></div>
-      <div class="shed-bar" role="img" aria-label="${esc(x.station)} shed ${x.pct}% full"><i style="width:${Math.min(100, x.pct)}%"></i></div>
-      <small class="muted">${fmt(x.lbs)} of ${fmt(x.capacity)} lb · ${fmt(x.shipments)} shipment${x.shipments === 1 ? "" : "s"}</small></div>`).join("")}</div>` : "";
   loadLanes(true).then(list => {
     const el = $("#cgoLanes"); if (!el) return;
     const weak = list.filter(L => L.tier === "Under review" || L.tier === "At risk"), strong = list.filter(L => L.tier === "Preferred" || L.tier === "Good").slice(0, 6);
     const row = L => `<tr><td class="mono"><b>${esc(L.origin)}</b> → <b>${esc(L.destination)}</b> <small class="muted">${esc(L.city_from || "")} to ${esc(L.city_to || "")}</small></td>
       <td><span class="tag ${({ Preferred: "lane-pref", Good: "lane-good", "Under review": "lane-review", "At risk": "lane-risk" })[L.tier]}">${esc(L.tier)}</span></td><td class="r mono">${L.score}</td>
-      <td class="r">${L.flights}</td><td class="r">${L.on_time}</td><td class="r">${L.late}</td><td class="r">${L.care_issues}</td></tr>`;
+      <td class="r">${L.flights}${L.flights < 5 ? '<small>Limited sample</small>' : ""}</td><td class="r">${L.on_time}</td><td class="r">${L.late}</td><td class="r">${L.care_issues}</td></tr>`;
     el.innerHTML = list.length ? `<h2>Lane reputation</h2><p class="muted" style="max-width:90ch">Shippers remember how PAC performs on each route. On-time, careful deliveries raise a lane's score; late flights, damaged or spoiled freight and failed flights lower it. Strong lanes get more customer orders. Scores start at 70 and cover the last 90 days.</p>
       <div class="aar-wrap"><table class="aar-table"><thead><tr><th>Lane</th><th>Standing</th><th class="r">Score</th><th class="r">Flights</th><th class="r">On time</th><th class="r">Late</th><th class="r">Freight issues</th></tr></thead><tbody>
       ${weak.length ? `<tr><td colspan="7"><b>Needs attention</b></td></tr>${weak.map(row).join("")}` : ""}${strong.length ? `<tr><td colspan="7"><b>Strongest lanes</b></td></tr>${strong.map(row).join("")}` : ""}</tbody></table></div>` : "";
@@ -609,7 +686,11 @@ async function loadCargo() {
     }
     el.querySelectorAll("[data-acct-fly]").forEach(b => b.onclick = async () => {
       b.disabled = true;
-      try { await findAccountFreight(b.dataset.acctShipper, b.dataset.acctFly); } finally { b.disabled = false; }
+      station.value = b.dataset.acctFly;
+      search.value = b.dataset.acctShipper;
+      cargoTab("waiting");
+      await refresh();
+      b.disabled = false;
     });
     el.querySelectorAll("[data-acct-filter]").forEach(btn => btn.onclick = () => {
       const f = btn.dataset.acctFilter;
@@ -628,62 +709,81 @@ async function loadCargo() {
     </article>`).join("")}</div>` : "";
   if ((overview.coming || []).length) $("#cgoSeasons").insertAdjacentHTML("beforeend", `<h2>Coming up on the cargo calendar</h2><div class="cgo-coming">${overview.coming.map(x => `<article>
       <div class="kicker">From ${esc(new Date(x.starts + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric" }))}</div><h3>${esc(x.name)}</h3><p>${esc(x.blurb)}</p></article>`).join("")}</div>`);
-  $("#cgoWaiting").innerHTML = overview.waiting.length ? `<h2>Freight waiting</h2><p class="muted">Cargo sitting at a station for its next leg. Fly it there and it's yours to deliver.</p>
-    <div class="cgo-wait-grid">${overview.waiting.slice(0, 12).map(w => `<article class="cgo-wait ${w.deadline_overdue ? "overdue" : ""}">
-      <div class="cgo-wait-route"><b>${esc(w.station)}</b><span aria-hidden="true">→</span><b>${esc(w.destination)}</b></div>
-      <p>${fmt(w.shipments)} shipment${w.shipments === 1 ? "" : "s"} · ${fmt(w.weight_lbs)} lb</p>
-      <p class="muted">${w.customer_deadline ? `Earliest due ${cargoInventoryDate(w.customer_deadline)}` : "No recorded deadline"}${w.deadline_overdue ? ` · <b>${fmt(w.deadline_overdue)} past deadline</b>` : ""}${w.dwell_over_72h ? ` · ${fmt(w.dwell_over_72h)} over 72 h at station` : ""}</p>
-      ${(w.fly_to || []).length ? `<button type="button" class="btn small" data-cgo-fly="${esc(w.station)}|${esc(w.destination)}|${esc(w.fly_to.join(","))}">Find a flight →</button>${w.direct_route ? "" : `<small class="muted" style="display:block;margin-top:4px">Fly to ${esc(w.fly_to.slice(0, 3).join(", "))}${w.fly_to.length > 3 ? "…" : ""}</small>`}` : `<span class="muted cgo-nodirect">No PAC flight reaches ${esc(w.destination)} from ${esc(w.station)} yet</span>`}
-      <button type="button" class="linkish" data-cgo-show="${esc(w.station)}|${esc(w.destination)}">See the shipments</button></article>`).join("")}</div>` : "";
-  document.querySelectorAll("#cgoWaiting [data-cgo-fly], #cgoSeasons [data-cgo-fly]").forEach(b => b.onclick = () => {
-    const [from, to, via] = b.dataset.cgoFly.split("|");
-    resetMissionFilters(); Object.assign(S, { board: "all", parkedOrigin: from, shipmentDestinations: (via || to).split(","), shipmentFilterTitle: `Freight waiting at ${from} for ${to}` });
-    show("missions");
+  root.querySelectorAll("#cgoSeasons [data-cgo-fly]").forEach(b => b.onclick = () => {
+    const [from, to] = b.dataset.cgoFly.split("|");
+    station.value = from;
+    destination.value = to;
+    page = 1;
+    refresh();
   });
-  let dest = "";
-  $("#cgoWaiting").querySelectorAll("[data-cgo-show]").forEach(b => b.onclick = () => {
-    const [from, to] = b.dataset.cgoShow.split("|"); S.cargoView = "waiting"; station.value = from; dest = to; drawStrip(); refresh(); cargoTab("shipments");
-  });
-  let requestNo = 0, searchTimer;
-  const statusWord = { AT_STATION: "Waiting", HELD_AT_STATION: "Held (diversion)", BOOKED: "On a booked flight", WITHDRAWN: "Withdrawn", DELIVERED: "Delivered", DELIVERED_LATE: "Delivered late", EXCEPTION: "Exception" };
+  const statusWord = { AT_STATION: "Waiting", HELD_AT_STATION: "Held (diversion)", BOOKED: "Booked", WITHDRAWN: "Withdrawn", DELIVERED: "Delivered", DELIVERED_LATE: "Delivered late", EXCEPTION: "Exception" };
   const refresh = async () => {
-    if (!active()) return;
+    if (!active() || tab === "network") return;
     const request = ++requestNo;
-    S.cargoStation = station.value; S.cargoSearch = search.value.trim();
-    $("#cgoAllWrap").hidden = S.cargoView !== "delivered";
-    const params = new URLSearchParams({ view: S.cargoView, station: S.cargoStation, q: S.cargoSearch, ...(dest ? { destination: dest } : {}), ...($("#cgoAll").checked ? { all: "1" } : {}) });
+    $("#cgoAllWrap").hidden = tab !== "shipments" || S.cargoView !== "delivered";
+    const params = new URLSearchParams({view:tab === "waiting" ? "opportunities" : S.cargoView,
+      station:station.value, q:search.value.trim(), destination:destination.value,
+      sort:$("#cargoSort").value, availability:$("#cargoAvailability").value, page, size});
+    if ($("#cgoAll").checked) params.set("all", "1");
     $("#cargoResults").textContent = "Loading cargo…";
     try {
       const result = await api(`/api/cargo/shipments?${params}`);
       if (request !== requestNo || !active()) return;
       const shown = result.shipments || [];
-      $("#cargoResults").innerHTML = (result.total ? `${fmt(result.total)} shipment${result.total === 1 ? "" : "s"}${result.total_weight_lbs != null ? ` · ${fmt(result.total_weight_lbs)} lb total` : ""}${(result.truncated ?? (result.total > result.limit)) ? ` (showing the first ${result.limit})` : ""}` : "No shipments here right now.")
-        + (dest ? ` going to <b>${esc(dest)}</b> · <button type="button" class="linkish" id="cgoClearDest">show all destinations</button>` : "");
-      $("#cgoClearDest")?.addEventListener("click", () => { dest = ""; refresh(); });
+      page = result.page;
+      $("#cargoResults").textContent = result.total ? `${fmt(result.total)} shipments · ${fmt(result.total_weight_lbs)} lb` : "No shipments match these filters.";
+      const pages = $("#cargoPages");
+      pages.innerHTML = operationsPagination(page, result.pages, size);
+      pages.querySelectorAll("[data-step]").forEach(button => button.onclick = () => { page += Number(button.dataset.step); refresh(); });
+      pages.querySelector("[data-page-size]").onchange = event => { size = Number(event.target.value); page = 1; refresh(); };
       $("#cargoList").innerHTML = shown.map(x => {
         const via = x.current_station !== x.origin && x.current_station !== x.destination;
         const atOrigin = x.current_station === x.origin;
         const journey = atOrigin ? `<b class="cgo-now" title="Where it is now">${esc(x.origin)}</b> → <b>${esc(x.destination)}</b>`
           : `<b>${esc(x.origin)}</b> → ${via || x.status === "AT_STATION" || x.status === "HELD_AT_STATION" ? `<b class="cgo-now" title="Where it is now">${esc(x.current_station)}</b> → ` : ""}<b>${esc(x.destination)}</b>`;
+        const sectors = Object.entries(x.sectors || {});
+        const where = x.custody_station || x.current_station;
+        const state = x.in_transit ? "In transit" : x.onboard ? "Retained aboard" : x.reserved ? "Reserved" : x.claimed_by_me ? "Claimed by you" : x.held ? "Claimed" : statusWord[x.status] || x.status;
         return `<tr class="cgo-row" data-cargo-id="${esc(x.id)}" tabindex="0" aria-expanded="false">
-          <td class="mono cgo-awb">${trackAwb(x.awb)}</td><td class="mono">${journey}${x.leg_nm ? `<small class="muted cgo-leg" title="Great-circle distance from where it is now, and a typical jet's block time">${fmt(x.leg_nm)} nm · about ${Math.floor(x.leg_block_min / 60)}h ${String(x.leg_block_min % 60).padStart(2, "0")}m</small>` : ""}</td>
+          <td class="mono cgo-awb">${trackAwb(x.awb)}</td><td class="mono">${journey}<small>${x.in_transit ? "In transit" : x.onboard ? `${esc(where)} · ${esc(x.onboard.registration)} → ${esc(x.onboard.next_station)}` : `Recorded at ${esc(where)}`}</small>${x.leg_nm ? `<small class="muted cgo-leg" title="Great-circle distance from where it is now, and a typical jet's block time">${fmt(x.leg_nm)} nm · about ${Math.floor(x.leg_block_min / 60)}h ${String(x.leg_block_min % 60).padStart(2, "0")}m</small>` : ""}</td>
           <td><span class="cgo-com">${esc(x.commodity || "—")}</span>${x.season_name ? ` <span class="tag cgo-season">${esc(x.season_name)}</span>` : ""}${x.recovery_for ? ` <span class="tag grey">Split load · ${esc(x.recovery_for)}</span>` : ""}<small class="muted">${esc(x.shipper || "")} → ${esc(x.consignee || "")}</small></td>
           <td class="r mono">${fmt(x.pieces)} · ${fmt(x.gross_weight_lbs)} lb</td>
-          <td><span class="cargo-status ${esc((x.status || "").toLowerCase())}">${esc(statusWord[x.status] || x.status)}</span></td>
-          <td class="cgo-when">${x.deadline && (x.status === "AT_STATION" || x.status === "HELD_AT_STATION") ? `<span class="${x.deadline * 1000 < Date.now() ? "cgo-late" : ""}">Due ${cargoInventoryDate(x.deadline)}</span>` : cargoInventoryDate(x.updated_at)}${x.last_flight ? `<small class="muted">${esc(x.last_flight)}</small>` : x.is_order ? `<small class="muted">Customer order</small>` : ""}</td></tr>`;
+          <td><span class="cargo-status ${esc((x.status || "").toLowerCase())}">${esc(state)}</span></td>
+          <td class="cgo-when">${x.deadline ? `<span class="${x.deadline * 1000 < Date.now() && tab === "waiting" ? "cgo-late" : ""}">${cargoInventoryDate(x.deadline)}</span>` : "—"}
+          ${x.last_flight ? `<small>${esc(x.last_flight)}</small>` : ""}</td>
+          ${tab === "waiting" ? `<td>${sectors.length ? `<button type="button" class="linkish" data-cgo-plan="${esc(x.current_station)}|${esc(x.destination)}|${esc(sectors.map(([code]) => code).join(","))}">${esc(sectors[0][0])} · ${esc(sectors[0][1])}</button>
+            ${sectors.length > 1 ? `<small>${sectors.length} eligible options</small>` : ""}` : "—"}</td>` : ""}</tr>`;
       }).join("") || "";
       $("#cargoList").querySelectorAll(".cgo-row").forEach(tr => {
         const toggle = () => toggleCargoHistory(tr);
-        tr.onclick = e => { if (!e.target.closest("a")) toggle(); }; tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+        tr.onclick = e => { if (!e.target.closest("a, button")) toggle(); }; tr.onkeydown = e => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } };
+      });
+      root.querySelectorAll("[data-cgo-plan]").forEach(button => button.onclick = () => {
+        const [from, to, via] = button.dataset.cgoPlan.split("|");
+        resetMissionFilters();
+        Object.assign(S, {board:"all", parkedOrigin:from, shipmentDestinations:via.split(","), shipmentFilterTitle:`Freight waiting at ${from} for ${to}`});
+        show("missions");
       });
     } catch (e) {
-      if (request === requestNo && active()) { $("#cargoResults").textContent = "Cargo inventory could not be loaded."; $("#cargoList").innerHTML = `<tr><td colspan="6"><p class="notice err">${esc(e.message)}</p></td></tr>`; }
+      if (request === requestNo && active()) { $("#cargoResults").textContent = "Cargo inventory could not be loaded."; $("#cargoList").innerHTML = `<tr><td colspan="${tab === "waiting" ? 7 : 6}"><p class="notice err">${esc(e.message)}</p></td></tr>`; }
     }
   };
-  $("#cgoStrip").onclick = e => { const b = e.target.closest("[data-cgo-view]"); if (!b) return; S.cargoView = b.dataset.cgoView; dest = ""; drawStrip(); refresh(); };
-  station.onchange = () => { dest = ""; refresh(); };
-  $("#cgoAll").onchange = refresh;
-  search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(refresh, 250); };
+  root.querySelectorAll("[data-cgo-tab]").forEach(button => button.onclick = () => { cargoTab(button.dataset.cgoTab); refresh(); });
+  $("#cgoStrip").onclick = e => {
+    const button = e.target.closest("[data-cgo-view]");
+    if (!button) return;
+    S.cargoView = button.dataset.cgoView;
+    page = 1;
+    drawStrip();
+    refresh();
+  };
+  const form = $("#cargoFilters");
+  form.onsubmit = event => { event.preventDefault(); page = 1; refresh(); };
+  form.onreset = () => queueMicrotask(() => {
+    $("#cargoSort").value = tab === "waiting" ? "deadline" : "recent";
+    form.requestSubmit();
+  });
+  for (const field of [station, $("#cargoSort"), $("#cargoAvailability"), $("#cgoAll")]) field.onchange = () => form.requestSubmit();
   await refresh();
 }
 
@@ -812,7 +912,7 @@ async function toggleCargoHistory(tr) {
   if (open) { tr.nextElementSibling.remove(); tr.setAttribute("aria-expanded", "false"); return; }
   tr.setAttribute("aria-expanded", "true");
   const row = document.createElement("tr"); row.className = "cgo-hist";
-  row.innerHTML = `<td colspan="6"><p class="muted">Loading history…</p></td>`;
+  row.innerHTML = `<td colspan="${tr.cells.length}"><p class="muted">Loading history…</p></td>`;
   tr.after(row);
   try {
     const { shipment, movements, notes = [], can_note, claim = {} } = await api(`/api/cargo/shipments/${encodeURIComponent(tr.dataset.cargoId)}`);
@@ -820,9 +920,14 @@ async function toggleCargoHistory(tr) {
     row.firstElementChild.innerHTML = `<div class="cgo-hist-grid">
       <ol class="cgo-events">${(movements || []).map(e => `<li><span class="cargo-event-time">${cargoInventoryDate(e.event_time)}</span>
         <span><b>${esc((CARGO_EVENT[e.event_type] || (x => (x.event_type || "").replaceAll("_", " ").toLowerCase()))(e))}</b>
+        ${e.from_station && e.to_station && e.from_station !== e.to_station ? `<small>${esc(e.from_station)} → ${esc(e.to_station)}</small>` : ""}
         ${e.pilot_id ? `<small class="muted">${esc(e.pilot_name || "")} ${esc(e.pilot_id)}</small>` : ""}
+        ${e.flight_number ? `<small>${esc(e.flight_number)}${e.details?.otto_id ? " · Otto" : ""}</small>` : ""}
         ${e.pirep_id ? `<button type="button" class="linkish" data-pirep="${e.pirep_id}">PIREP</button>` : ""}</span></li>`).join("") || "<li class='muted'>No movements yet.</li>"}</ol>
-      <dl class="cgo-facts"><dt>Tracking</dt><dd>${trackAwb(shipment.awb)}</dd><dt>Shipper</dt><dd>${esc(shipment.shipper)}</dd><dt>Consignee</dt><dd>${esc(shipment.consignee)}</dd>
+      <dl class="cgo-facts"><dt>Tracking</dt><dd>${trackAwb(shipment.awb)}</dd>
+        <dt>Recorded AWB weight</dt><dd>${fmt(shipment.gross_weight_lbs)} lb</dd>
+        ${["AT_STATION","HELD_AT_STATION","BOOKED","DELIVERED","DELIVERED_LATE"].includes(shipment.status)
+          ? `<dt>Weight still in custody</dt><dd>${fmt(shipment.status.startsWith("DELIVERED") ? 0 : shipment.gross_weight_lbs)} lb</dd>` : ""}<dt>Shipper</dt><dd>${esc(shipment.shipper)}</dd><dt>Consignee</dt><dd>${esc(shipment.consignee)}</dd>
         ${d.recovery_for ? `<dt>Split load</dt><dd>Left after ${esc(d.recovery_for)} · ${d.recovery_prepaid_lbs ? "prepaid on the original charter" : "original shipment terms"} <button type="button" class="linkish" data-pirep="${Number(d.recovery_pirep_id) || 0}">Original PIREP</button></dd>` : ""}
         ${d.recovery_awbs?.length ? `<dt>Follow-up freight</dt><dd>${d.recovery_awbs.map(trackAwb).join(" · ")}</dd>` : ""}
         ${d.agent ? `<dt>Forwarder</dt><dd>${esc(d.agent)}</dd>` : ""}<dt>Handling</dt><dd>${esc((shipment.handling || []).join(" · ") || (d.shc || []).join(" ") || "General")}</dd>

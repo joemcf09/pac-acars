@@ -1,0 +1,15 @@
+# Unattended stocking and worker health
+
+The supported production and staging services execute the standalone app.py entry point. Startup launches the existing timetable and maintenance thread, its Otto callback, and the existing Interline watcher. Importing the Flask app for a test or WSGI tooling does not start a second set of workers. The standalone launcher guards against duplicate startup in its own process.
+
+Unified cargo is eligible every 30 minutes. The existing worker checks eligibility on approximately five-minute passes, and Otto continues at approximately 15 seconds. Interline keeps its five-minute synchronization interval. The timetable, dated booking maintenance, campaign maintenance and stocking have separate retry deadlines within the same thread. A recoverable failure backs off that task for 60 seconds while independent successful tasks keep their previous cadence. Otto errors are logged and retried on its existing cadence.
+
+The writer transaction rechecks eligibility after acquiring the SQLite lock. The persisted successful-cycle timestamp, result and cargo mutations commit together. A failed dispatch, packing or database operation rolls back the cycle and leaves the prior successful-stock timestamp. A completed attempt can admit zero shipments. The last result gives admitted and withdrawn AWBs and the number of origins visited by the stock pass. Existing Legacy stocking remains request-driven. Unified page refreshes do not trigger stocking. A permitted explicit restock uses the same lock and eligibility clock.
+
+## Cargo Demand Management
+
+The status panel refreshes every 60 seconds while the page is visible. It reads the successful-cycle clock, worker heartbeat and last attempt, existing Interline activity and the last Otto worker check. The poll updates just the status panel and preserves the warehouse table and unsaved inputs. An overdue cycle and a stale or unavailable heartbeat are visible separately.
+
+The heartbeat and most recent attempt are local to the running service. They are rebuilt after restart. The successful clock and result live in the existing stocking table and travel with the database backup. An older database can report its last successful timestamp without newer result counts. On restore, the process disregards attempt state tied to the replaced database file.
+
+The isolated acceptance test steps the production worker callbacks over at least 110 minutes of simulated elapsed time without opening cargo pages. It exercises real packing and stock transactions, one real Otto release and settlement, and the real Interline intake path with a mocked partner. It injects a database writer lock and an exception after AWB generation, checks separate recoverable timetable, campaign and Otto failures, restores a SQLite backup during a simulated service restart, and verifies the recorded results after the window. The public-entry smoke test starts the production Waitress entry point on loopback and waits for a stock result without sending page requests.

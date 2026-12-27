@@ -176,6 +176,8 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   const departure = fields.departure.closest("label");
   const tail = form.querySelector("[data-positioning-aircraft]");
   const cargo = form.querySelector("[data-positioning-cargo]");
+  const warehouse = document.createElement("div");
+  cargo.before(warehouse);
   const summary = form.querySelector("[data-release-summary]");
   let revision = 0, inventory = 0, picker = null, cargoLimits, estimate, quote = null, stale = false;
   const rangeAdvisory = form.querySelector("[data-range-advisory]");
@@ -221,6 +223,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
     picker = null;
     cargo.hidden = !commercial();
     updateSummary();
+    warehouse.replaceChildren();
     if (!commercial()) { cargo.replaceChildren(); return; }
     cargo.innerHTML = '<div class="staff-actions"><button class="btn ghost" type="button">Load available cargo</button></div><div></div>';
     const button = cargo.querySelector("button"), table = cargo.lastElementChild;
@@ -236,6 +239,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
           destination:fields.destination.value, cargo_scope:"all_available"});
         const choices = await api(OTTO_API + "/options?" + query);
         if (!form.isConnected || request !== inventory) return;
+        warehouse.innerHTML = ottoWarehouseSpace(choices.warehouses);
         cargoLimits = {room:choices.max_payload_lbs, volume:choices.volume_m3, range_advisory:choices.range_advisory};
         picker = wireOttoCargo(table, choices, () => cargoLimits, invalidate);
         button.closest("div").hidden = true;
@@ -323,9 +327,9 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       <div class="staff-actions"><button type="button" class="btn ghost" data-generate>Generate SimBrief OFP</button>
         <button type="button" class="btn ghost" data-import="generated" disabled>Import generated OFP</button>
         <button type="button" class="btn ghost" data-import="latest">Import my latest OFP</button></div>
-      <label class="field">SimBrief OFP ID <input data-position-ofp-id maxlength="32"></label>
+      <details class="ops-details"><summary>Manual OFP import</summary><label class="field">SimBrief OFP ID <input data-position-ofp-id maxlength="32"></label>
       <label class="field">SimBrief JSON or XML <textarea data-position-ofp rows="3"></textarea></label>
-      <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button>
+      <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button></details>
       <p role="status" data-ofp-status></p></section>` : ""}
     ${commercial ? `<p>${ottoPounds(planned.route.payload_lbs)} of selected cargo</p>` :
       '<label class="otto-check"><input type="checkbox" data-confirm-empty> Confirm empty positioning with zero cargo</label>'}

@@ -62,6 +62,7 @@ function show(view) {
   }
   const staffPage = staffPageRoute(view);
   const route = view;
+  if (view.startsWith("cargo?")) view = "cargo";
   if (staffPage) view = "staff";
   if (view === "reports" && location.hash !== "#reports") captureReportContext();
   if (/^career\/(overview|qualifications|wallet|activities|awards)$/.test(view)) {
@@ -126,7 +127,7 @@ function show(view) {
   if (view === "stats") loadStats();
   if (view === "pilots") loadPilots(S.pilotOpen);
   if (view === "stations") loadStations();
-  if (view === "cargo") loadCargo();
+  if (view === "cargo") loadCargo(route);
   if (view === "interline") loadInterline();
   if (view === "downloads") loadDownloads();
   if (view === "handbook") loadHandbook();
@@ -169,7 +170,7 @@ function show(view) {
     const destination = "#" + (staffPage ? route : "staff");
     if (location.hash !== destination) history.pushState(null, "", destination);
   } else {
-    location.hash = view === "career" ? "career/" + (S.careerSection || "overview") : view === "pilots" && S.pilotOpen ? "pilots/" + S.pilotOpen : view;
+    location.hash = view === "cargo" && route.startsWith("cargo?") ? route : view === "career" ? "career/" + (S.careerSection || "overview") : view === "pilots" && S.pilotOpen ? "pilots/" + S.pilotOpen : view;
   }
   usageView(view);
 }
@@ -226,6 +227,7 @@ addEventListener("hashchange", () => {
   const pm = location.hash.match(/^#pilots\/(PAC\d{4})$/i);       // a pilot's profile: #pilots/PAC0002
   if (pm) { if (S.pilotOpen !== pm[1].toUpperCase() || $("#view-pilots").hidden) openPilot(pm[1].toUpperCase()); return; }
   const v = location.hash.slice(1);
+  if (v.startsWith("cargo?")) { show(v); return; }
   if (/^career\/(overview|qualifications|wallet|activities|awards)$/.test(v)) {
     const section = v.split('/')[1];
     if (!$('#view-career').hidden) setCareerSection(section, false);

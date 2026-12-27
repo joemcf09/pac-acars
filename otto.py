@@ -14,15 +14,17 @@ from flask import jsonify, request, session
 
 import aircraft_fuel
 import auth
+import cargo_management
 import cargo_network
 import cargo_orders
 import cargo_revenue
 import company
 import economics
 import otto_cargo
+import otto_history
 import otto_planning
 import otto_positioning as positioning
-from otto_state import ACTIVE
+from otto_state import ACTIVE, HISTORY_TIME
 import schedule_basic
 import schedule_calendar
 import schedule_operations as dated
@@ -34,6 +36,7 @@ import va
 import maintenance as mx
 import maintenance_planning
 import volume
+import warehouses
 
 BATCH = 24
 MAX_ATTEMPTS = 6
@@ -788,7 +791,7 @@ def recover(con, row, actor, body, now):
 
 def page_args(args):
     size = args.get("size", 25, type=int)
-    return max(1, args.get("page", 1, type=int)), size if size in (25, 50, 100) else 25
+    return max(1, args.get("page", 1, type=int)), size if size in (10, 25, 50, 100) else 25
 
 
 def schedule_row(mission, flight, *, source_id=None, **timing):
@@ -850,8 +853,9 @@ def schedules_for(con, context, network, args, now):
                 r["mission"], search["type"], context, estimate, fleet=fleet, enforce_nominal_range=False))
             and (not date or network == "legacy" or r.get("scheduling_model") == "basic" or datetime.fromtimestamp(r["out"], timezone.utc).date().isoformat() == date)]
     page, size = page_args(args)
-    sort = args.get("sort", "flight")
-    if sort not in ("flight", "dep", "arr", "out", "aircraft_count", "freight_lbs"):
+    default_sort = "freight_lbs" if network == "legacy" else "out"
+    sort = args.get("sort") or default_sort
+    if sort not in ("flight", "dep", "arr", "out", "block_min", "aircraft_count", "freight_lbs"):
         sort = "flight"
     ready = args.get("ready") == "1"
     freight = args.get("freight") in ("1", "all")
@@ -860,7 +864,8 @@ def schedules_for(con, context, network, args, now):
     if all_availability:
         add_availability(con, context, rows, now, search["type"], estimate, fleet)
         rows = [r for r in rows if (not ready or r["aircraft_count"]) and (not freight or r[freight_field])]
-    rows.sort(key=lambda r: (r.get(sort, 0), r["id"]), reverse=args.get("dir") == "desc")
+    rows.sort(key=lambda r: (r["flight"], r["dep"], r["arr"], r["id"]))
+    rows.sort(key=lambda r: r.get(sort) or 0, reverse=args.get("dir", "desc" if sort == "freight_lbs" else "asc") == "desc")
     total = len(rows)
     page = min(page, max(1, math.ceil(total / size)))
     rows = rows[(page - 1) * size:page * size]
@@ -868,7 +873,14 @@ def schedules_for(con, context, network, args, now):
         add_availability(con, context, rows, now, search["type"], estimate, fleet)
     for row in rows:
         row.pop("mission")
-    return dict(schedules=rows, page=page, size=size, total=total)
+    origin = None
+    if search["dep"] in context["AIRPORTS"]:
+        rules = context["settings"]()
+        config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+        stock = warehouses.station_inventory(con, config, now=now, unified=cargo_orders.enabled(rules),
+                                             stations=(search["dep"],))
+        origin = dict(stock[search["dep"]], name=context["AIRPORTS"][search["dep"]].get("name"))
+    return dict(schedules=rows, page=page, size=size, total=total, origin=origin)
 
 
 def add_availability(con, context, rows, now, code_filter, estimate, fleet):
@@ -1023,6 +1035,7 @@ def register(app, context, clock=None):
                 airports = positioning.airport_search(context["AIRPORTS"], request.args["airport_search"])
                 zones = airport_zones(con, (airport["icao"] for airport in airports))
                 return jsonify(airports=[dict(airport, time_zone=zones[airport["icao"]]) for airport in airports])
+            con.execute("BEGIN")
             network = dated.mode(con)["mode"]
             config = policy(con)
             count = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE}").fetchone()[0]
@@ -1054,34 +1067,44 @@ def register(app, context, clock=None):
                 if completion in ("normal", "expedited"):
                     terms.extend(("status='Completed'", "expedited_at IS NULL" if completion == "normal"
                                   else "expedited_at IS NOT NULL"))
-                for key, op, days in (("date_start", ">=", 0), ("date_end", "<", 1)):
-                    if value := request.args.get(key):
-                        try:
-                            date = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                            boundary = date.timestamp() + days * 86400
-                        except (ValueError, OverflowError):
-                            return jsonify(error="Choose valid UTC dates for Flight History."), 400
-                        terms.append(f"COALESCE(completed_at,committed_at){op}?")
-                        values.append(boundary)
+                try:
+                    history_terms, history_values, period = otto_history.filters(request.args, clock())
+                except (ValueError, OverflowError):
+                    return jsonify(error="Choose a valid UTC period and dates for Flight History."), 400
+                terms.extend(history_terms)
+                values.extend(history_values)
+            historical_fields = f""", {otto_history.RECOVERY} AS had_recovery,
+                CASE WHEN json_valid(detail) THEN json_array_length(detail,'$.booking.dispatch.shipments') END AS manifest_awbs,
+                CASE WHEN json_valid(settlement) THEN json_extract(settlement,'$.costs') END AS settled_costs,
+                expedite_reason""" if tab == "history" else ""
             listing = f"""SELECT id,actor,CASE WHEN source_id LIKE '{positioning.PREFIX}%' THEN 'positioning'
                 ELSE network END AS network,source_id,flight_number,registration,aircraft,dep,arr,
-                out_at,in_at,status,departed_at,arrived_at,completed_at,issue,revenue,cost,payload_lbs,
-                loading_mode,expedited_at,block_min
+                committed_at,out_at,in_at,status,departed_at,arrived_at,completed_at,issue,revenue,cost,payload_lbs,
+                loading_mode,expedited_at,expedited_by,block_min, {otto_history.NET} AS contribution,
+                (settlement IS NOT NULL) AS has_settlement,planning_method,attempts{historical_fields}
                 FROM otto_flights WHERE {' AND '.join(terms)}"""
             summary = {r["status"]: r["total"] for r in con.execute(f"""SELECT status, COUNT(*) total
                        FROM otto_flights WHERE {ACTIVE} AND issue IS NULL GROUP BY status""")}
             summary["Recovery"] = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE} AND issue IS NOT NULL").fetchone()[0]
             sort = request.args.get("sort", "in_at" if tab == "active" else "completed_at")
-            if sort not in ("committed_at", "completed_at", "out_at", "in_at", "flight_number", "registration", "status", "payload_lbs"):
+            if sort not in ("committed_at", "completed_at", "out_at", "in_at", "flight_number", "registration", "status", "payload_lbs", "contribution"):
                 sort = "committed_at"
             direction = "ASC" if request.args.get("dir", "asc" if tab == "active" else "desc") == "asc" else "DESC"
             urgent = "(issue IS NOT NULL) DESC, " if tab == "active" else ""
-            sort_expression = "COALESCE(completed_at,committed_at)" if sort == "completed_at" else sort
-            order = f" ORDER BY {urgent}{sort_expression} {direction},id LIMIT ? OFFSET ?"
+            sort_expression = HISTORY_TIME if sort == "completed_at" else sort
+            order = f" ORDER BY {urgent}{sort_expression} {direction},id {direction}"
+            history = None
+            if tab == "history":
+                where = ' AND '.join([*terms, f"NOT ({ACTIVE})"])
+                if request.args.get("format") == "csv":
+                    return otto_history.export(db, listing + f" AND NOT ({ACTIVE})", order, values)
+                history = dict(otto_history.summary(con, where, values), period=period)
+            order += " LIMIT ? OFFSET ?"
             page, size = page_args(request.args)
             if tab in ("active", "history"):
                 condition = ACTIVE if tab == "active" else f"NOT ({ACTIVE})"
-                total = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {' AND '.join(terms)} AND {condition}", values).fetchone()[0]
+                total = history["matched"] if history is not None else con.execute(
+                    f"SELECT COUNT(*) FROM otto_flights WHERE {' AND '.join(terms)} AND {condition}", values).fetchone()[0]
                 page = min(page, max(1, math.ceil(total / size)))
                 rows = con.execute(listing + f" AND {condition}" + order, (*values, size, (page-1)*size)).fetchall()
             else:
@@ -1090,7 +1113,7 @@ def register(app, context, clock=None):
                     rows += con.execute(listing + f" AND NOT ({ACTIVE})" + order, (*values, 100-len(rows), 0)).fetchall()
                 total = len(rows)
             return jsonify(network=network, config=config, count=count, summary=summary, page=page, size=size,
-                           total=total, flights=[dict(row) for row in rows], can_dispatch=OTTO_DISPATCH in grants, now=clock(),
+                           total=total, history=history, flights=[dict(row) for row in rows], can_dispatch=OTTO_DISPATCH in grants, now=clock(),
                            confirmation=auth.ensure_website_csrf_scope()
                            if grants & {OTTO_DISPATCH, OTTO_EXPEDITE} else None)
 
@@ -1107,7 +1130,14 @@ def register(app, context, clock=None):
                 WHERE flight_id=? ORDER BY id DESC LIMIT 50""", (flight_id,)).fetchall()
             timing = {key: row[key] for key in ("committed_at","out_at","in_at","departed_at","arrived_at",
                        "completed_at","expedited_at","expedited_by","expedite_reason","block_min","actor","issue")}
-            return jsonify(id=flight_id, status=row["status"], release=release_view(con, json.loads(row["detail"])),
+            detail = json.loads(row["detail"])
+            manifest_ids = [item["shipment_id"] for item in detail["booking"]["dispatch"].get("shipments", ())
+                            if item.get("shipment_id")]
+            movements = [dict(r) for r in con.execute("""SELECT s.awb,m.from_station,m.to_station,m.event_time,m.status
+                FROM json_each(?) item JOIN cargo_shipments s ON s.id=item.value
+                JOIN cargo_movements m ON m.event_key='OTTO:' || ? || ':arrival:' || s.id
+                ORDER BY m.event_time,s.awb""", (encode(manifest_ids), flight_id))]
+            return jsonify(id=flight_id, status=row["status"], release=release_view(con, detail), movements=movements,
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=json.loads(row["settlement"]) if row["settlement"] else None)
@@ -1123,9 +1153,14 @@ def register(app, context, clock=None):
             network = dated.mode(con)["mode"]
             return jsonify(network=network, **schedules_for(con, context, network, request.args, clock()))
 
+    def warehouse_planning(con, rules, origin, destination):
+        config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+        return warehouses.airport_capacities(con, config, (origin, destination), unified=cargo_orders.enabled(rules))
+
     @app.get("/api/staff/otto/options")
     def staff_otto_options():
-        with closing(db()) as con:
+        with closing(db()) as con, con:
+            con.execute("BEGIN")
             actor, _ = access(con, OTTO_DISPATCH)
             if not actor:
                 return jsonify(error="Otto dispatch permission is required."), 403
@@ -1145,6 +1180,7 @@ def register(app, context, clock=None):
                                                        context["scheduled_connectivity"](con), now, otto_cargo.scope(request.args))
                         distance = positioning.route_distance(context, origin, destination)
                         return jsonify(cargo=otto_cargo.cargo_rows(con, freight, origin["icao"], destination["icao"]), now=now,
+                                       warehouses=warehouse_planning(con, context["settings"](), origin["icao"], destination["icao"]),
                                        range_advisory=otto_planning.range_advisory(profile, distance),
                                        max_payload_lbs=profile["max_payload_lbs"],
                                        volume_m3=volume.effective_capacity_m3(profile) if volume.enabled(context["settings"]()) else None)
@@ -1190,7 +1226,9 @@ def register(app, context, clock=None):
                                    volume_m3=volume_m3, **option_details)
                 frames, rejected = [], []
                 origin = mission["origin"]["icao"]
-                option_details["airport_zones"] = airport_zones(con, (origin, mission["destination"]["icao"]))
+                destination = mission["destination"]["icao"]
+                option_details["airport_zones"] = airport_zones(con, (origin, destination))
+                option_details["warehouses"] = warehouse_planning(con, rules, origin, destination)
                 fleet = context["schedule_fleet"]()
                 estimate = scheduled_aircraft.estimator(context, fleet)
                 for row in con.execute("""SELECT * FROM airframes WHERE location=? AND status='Available'

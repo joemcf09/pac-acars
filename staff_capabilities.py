@@ -221,6 +221,7 @@ POST hoppie/review
                "Manage native commercial demand, presets and airport overrides. Feature activation retains separate authority.", "cargo_demand", """
 GET cargo-demand
 GET cargo-demand/management
+GET cargo-demand/status
 GET cargo-demand/airport/<code>
 POST cargo-demand/management
 POST cargo-demand

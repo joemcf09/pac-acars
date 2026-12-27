@@ -48,11 +48,13 @@ def station_stock(con, now, origin):
         (now, origin, origin, STATION_LIMIT + 1)).fetchall())
 
 
-def shed_pressure(code, occupancy, arrival, config):
-    capacity = warehouses.capacity(code)
-    return dict(occupied_lbs=round(occupancy.get(code, (0, 0))[1]), capacity_lbs=capacity,
-                admission_pct=100*cargo_management.admission(code, config), inbound_lbs=round(arrival.get(code, 0)))
-
+def shed_pressure(code, inventory, config, *, unified):
+    row = inventory.get(code)
+    if row is None:
+        row = warehouses.station_capacity(code, config, 0, 0, unified=unified)
+    return dict(occupied_lbs=round(row["physical_lbs"]), capacity_lbs=row["capacity_lbs"],
+                admission_pct=row["admission_pct"], admission_used_lbs=round(row["admission_used_lbs"]),
+                onboard_lbs=round(row.get("onboard_lbs", 0)), inbound_lbs=round(row.get("inbound_lbs", 0)))
 
 def load_details(selected, eligible, src, dst, now, arrival):
     def weight(items):
@@ -201,11 +203,8 @@ def search(con, context, args, now, actor, *, money=True):
             trimmed.append(r)
     legacy = cargo_orders.policy(rules)
     config = cargo_management.current(con, rules, legacy)[0]
-    occupied = warehouses.admission_inventory(con)
-    inbound = dict(con.execute("""SELECT arr,SUM(payload_lbs) FROM otto_flights
-        WHERE status='Enroute' GROUP BY arr"""))
-    for code, commitments in cargo_intelligence.known_inbound(con).items():
-        inbound[code] = inbound.get(code,0) + commitments["human_committed_lbs"] + commitments["otto_committed_lbs"]
+    unified = cargo_orders.enabled(rules)
+    inventory = warehouses.station_inventory(con, config, now=now, unified=unified)
     evaluated, blocked, quotes = [], [], 0
     coverage = dict(airports=len(top), airports_limited=len(stock) > STATION_LIMIT, in_scope=len(source_rows),
                     max_schedules=MAX_SCHEDULES, max_quotes=MAX_QUOTES, assessed=0, quoted=0, elapsed_limited=False)
@@ -238,7 +237,7 @@ def search(con, context, args, now, actor, *, money=True):
             eligible = eligible_by_market[market]
             if not eligible:
                 continue
-            pressure = {code: shed_pressure(code, occupied, inbound, config) for code in (src, dst)}
+            pressure = {code: shed_pressure(code, inventory, config, unified=unified) for code in (src, dst)}
             distinct = {f["type"]: f["reg"] for f in reversed(matching)}
             shortlist = sorted(matching, key=lambda f: (f["reg"] != distinct[f["type"]], f["type"] not in r["types"], f["reg"]))
             for frame in shortlist[:min(MAX_TAILS, MAX_QUOTES-quotes)]:
@@ -268,8 +267,19 @@ def search(con, context, args, now, actor, *, money=True):
             item["qualifications"] = [s for s in item["qualifications"] if not s.startswith("A material commercial")]
     page, size = otto.page_args(args)
     size = min(12, size)
-    total = len(candidates)
-    page = min(page, max(1, math.ceil(total/size)))
-    return dict(rows=candidates[(page-1)*size:page*size], blocked=blocked[:12] if args.get("ready")!="1" else [], network=network,
+    if args.get("grouped") == "1":
+        grouped = {}
+        for row in candidates:
+            schedule = row["schedule"]
+            grouped.setdefault((schedule["network"], schedule["id"]), []).append(row)
+        groups = list(grouped.values())
+        total = len(groups)
+        page = min(page, max(1, math.ceil(total/size)))
+        result = dict(groups=groups[(page-1)*size:page*size])
+    else:
+        total = len(candidates)
+        page = min(page, max(1, math.ceil(total/size)))
+        result = dict(rows=candidates[(page-1)*size:page*size])
+    return dict(**result, blocked=blocked[:12] if args.get("ready")!="1" else [], network=network,
                 horizon_hours=int(horizon), as_of=now, coverage=coverage, money=money,
                 page=page, size=size, total=total, dispatch_enabled=bool(otto.policy(con)["enabled"]))
