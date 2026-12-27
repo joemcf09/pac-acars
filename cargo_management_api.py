@@ -205,7 +205,11 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
     SELECT c.origin,c.destination,SUM(c.gross_weight_lbs) generated_lbs,
            SUM(c.gross_weight_lbs*c.supplement) supplemental_lbs,
            SUM(c.gross_weight_lbs*EXISTS(SELECT 1 FROM cargo_movements m WHERE m.shipment_id=c.id
-               AND m.event_type='FLIGHT_ARRIVAL' AND m.event_time<:end)) transported_lbs,
+               AND m.event_type='FLIGHT_ARRIVAL' AND m.event_time<:end AND (
+                   EXISTS(SELECT 1 FROM pireps p WHERE p.id=m.pirep_id AND p.review_status='Accepted' AND p.demo=0)
+                   OR (m.event_key LIKE 'OTTO:%' AND EXISTS(SELECT 1 FROM otto_flights o
+                       WHERE o.id=substr(m.event_key,6,instr(substr(m.event_key,6),':')-1) AND o.status='Completed')))
+               )) transported_lbs,
            SUM(c.gross_weight_lbs*(c.status LIKE 'DELIVERED%')) delivered_lbs,
            SUM(c.gross_weight_lbs*(c.status='WITHDRAWN')) expired_lbs,
            SUM(c.gross_weight_lbs*(c.status NOT LIKE 'DELIVERED%' AND c.status!='WITHDRAWN')) outstanding_lbs

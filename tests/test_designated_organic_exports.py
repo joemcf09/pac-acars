@@ -96,7 +96,8 @@ def test_unattended_export_ceiling_and_restart():
     config, _ = cargo_management.inherited(settings, cargo_orders.policy(settings))
     distribution = dict.fromkeys(cargo_markets.REGION_NAMES, 0) | {"NA": 100}
     source = dict(organic_export_enabled=True, organic_export_lbs_day=12_000, organic_export_distribution=distribution)
-    origins = {"VHHH": source | {"reason": "Pacific trial"}, "ZHCC": source | {"reason": "Connectivity check"}}
+    origins = {"VHHH": source | {"reason": "Pacific trial"}, "RKSI": source | {"reason": "Korea trial"},
+               "ZHCC": source | {"reason": "Connectivity check"}}
     for invalid in ({}, distribution | {"NA": 99.99}, distribution | {"NA": 99.999, "EU": .001},
                     distribution | {"NA": -1}, distribution | {"NA": "100"}, distribution | {"NA": True}):
         with pytest.raises(ValueError):
@@ -108,7 +109,7 @@ def test_unattended_export_ceiling_and_restart():
     with pytest.raises(ValueError):
         cargo_management.proposed(config, {"overrides": {"VHHH": origins["VHHH"] | {"organic_export_lbs_day": True}}}, app.AIRPORTS)
     enabled = cargo_management.proposed(config, {"overrides": origins}, app.AIRPORTS)
-    routes = [app.ROUTES[key] for key in ("PAC7001", "PAC7008", "PAC1024")]
+    routes = [app.ROUTES[key] for key in ("PAC7001", "PAC7003", "PAC7008", "PAC1024")]
     pilot = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations"}
     start = int(datetime(2026, 11, 10, tzinfo=timezone.utc).timestamp())
 
@@ -118,7 +119,7 @@ def test_unattended_export_ceiling_and_restart():
 
     def unrelated(con):
         return [tuple(r) for r in con.execute("""SELECT origin,destination,gross_weight_lbs,pieces,commodity
-            FROM cargo_shipments WHERE origin NOT IN ('VHHH','ZHCC') ORDER BY created_at,origin,destination,id""")]
+            FROM cargo_shipments WHERE origin NOT IN ('VHHH','RKSI','ZHCC') ORDER BY created_at,origin,destination,id""")]
 
     with closing(app.db()) as con:
         for tick_index in range(48):
@@ -130,12 +131,13 @@ def test_unattended_export_ceiling_and_restart():
         assert sorted(unrelated(con)) == ordinary
         stock = con.execute("""SELECT origin, COUNT(*) n, SUM(gross_weight_lbs) lbs FROM cargo_shipments
              WHERE json_type(data,'$.organic_export_path')='array' GROUP BY origin""").fetchall()
-        assert len(stock) == 1 and stock[0]["origin"] == "VHHH"
-        assert stock[0]["n"] >= 1 and 0 < stock[0]["lbs"] <= 12_000
+        assert {row["origin"] for row in stock} == {"VHHH", "RKSI"}
+        assert all(row["n"] >= 1 and 0 < row["lbs"] <= 12_000 for row in stock)
         report = cargo_management_api.strategic_export_performance(con, enabled, start, start+86400)
         origin = next(row for row in report if row["source"] == "VHHH")
         north_america = next(row for row in origin["regions"] if row["region"] == "NA")
-        assert north_america["generated_lbs"] == north_america["outstanding_lbs"] == stock[0]["lbs"]
+        hong_kong_lbs = next(row["lbs"] for row in stock if row["origin"] == "VHHH")
+        assert north_america["generated_lbs"] == north_america["outstanding_lbs"] == hong_kong_lbs
         assert north_america["realized_pct"] == 100
         assert north_america["transported_lbs"] == north_america["delivered_lbs"] == 0
         assert con.execute("SELECT COUNT(*) FROM pireps").fetchone()[0] == 0

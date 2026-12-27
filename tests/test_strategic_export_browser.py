@@ -43,6 +43,9 @@ def test_strategic_export_staff_workflow():
             expect(enabled).not_to_be_checked()
             enabled.check()
             editor.get_by_label("Daily organic export target", exact=False).fill("75000")
+            page.get_by_label("Physical warehouse capacity override (lb)").fill("1000000")
+            editor.get_by_text("Advanced export settings", exact=True).click()
+            editor.get_by_label("Preferred distribution gateways", exact=False).fill("PANC, KCVG")
             editor.get_by_label("North America percent", exact=True).fill("85")
             editor.get_by_label("Europe percent", exact=True).fill("10")
             editor.get_by_label("Middle East percent", exact=True).fill("6")
@@ -50,7 +53,7 @@ def test_strategic_export_staff_workflow():
             editor.get_by_label("South America percent", exact=True).fill("0")
             editor.get_by_label("Africa percent", exact=True).fill("0")
             editor.get_by_label("Oceania percent", exact=True).fill("0")
-            page.get_by_label("Reason or commercial justification").fill("Isolated Pacific trial")
+            page.get_by_label("Commercial justification", exact=True).fill("Isolated Pacific trial")
             add_draft = page.get_by_role("button", name="Add override draft", exact=True)
             add_draft.click()
             expect(page.locator("[data-cargo-status]")).to_contain_text("exactly 100%")
@@ -78,11 +81,18 @@ def test_strategic_export_staff_workflow():
             if screenshot_dir:
                 page.set_viewport_size({"width": 1200, "height": 1000})
                 page.locator("#cargoDemandResult").screenshot(path=location/"strategic-export-preview.png")
+            dialogs = []
+            def approve(dialog):
+                dialogs.append(dialog.message)
+                dialog.accept()
+            page.once("dialog", approve)
             page.get_by_role("button", name="Save changes").click()
             expect(page.locator("[data-cargo-status]")).to_contain_text("Saved.")
+            assert dialogs == ["Apply strategic export changes for VHHH?"]
             strategy = json_ok(admin.get(CARGO+"/management"))["configuration"]["overrides"]["VHHH"]
             assert strategy["organic_export_enabled"] and strategy["organic_export_lbs_day"] == 75_000
             assert strategy["organic_export_distribution"]["NA"] == 85
+            assert strategy["organic_export_gateways"] == ["PANC", "KCVG"] and strategy["capacity_lbs"] == 1_000_000
             assert not errors, errors
     finally:
         server.shutdown()

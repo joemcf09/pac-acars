@@ -127,7 +127,8 @@ def overrides(raw, airports):
         if code not in airports or not isinstance(row, dict) or set(row) - {
                 "origin_pct", "dest_pct", "reason", "admission_pct", "capacity_lbs", "intermediate_pressure_pct",
                 "organic_export_enabled", "organic_export_lbs_day", "organic_export_distribution",
-                "organic_export_apply_standard", "organic_export_gateways", "organic_export_redistribute"}:
+                "organic_export_apply_standard", "organic_export_gateways", "organic_export_redistribute",
+                "organic_export_justification"}:
             raise ValueError("Use an airport's canonical ICAO code and supported override fields.")
         origin = number(row.get("origin_pct", 100), 0, AIRPORT_MAX, "airport origin demand")
         dest = number(row.get("dest_pct", 100), 0, AIRPORT_MAX, "airport destination demand")
@@ -172,7 +173,9 @@ def export_configuration(code, row, airports, reason):
             or any(not isinstance(gateway, str) or gateway not in airports or gateway == code for gateway in gateways)
             or len(set(gateways)) != len(gateways)):
         raise ValueError(f"Enter up to {MAX_EXPORT_GATEWAYS} distinct catalogue gateways outside the source airport.")
-    if enabled and (not target or distribution is None or not reason.strip()):
+    justification = staff_roles.text(row.get("organic_export_justification", reason if enabled else ""), 240,
+                                     "Commercial justification")
+    if enabled and (not target or distribution is None or not justification.strip()):
         raise ValueError("Enter a positive daily target, a complete destination distribution and a commercial justification to enable exports.")
     if standard and distribution is None:
         raise ValueError("Enter a destination distribution before applying it to standard demand.")
@@ -180,7 +183,8 @@ def export_configuration(code, row, airports, reason):
         return {}
     return dict(organic_export_enabled=enabled, organic_export_lbs_day=target,
                 organic_export_distribution=distribution, organic_export_gateways=gateways,
-                organic_export_apply_standard=standard, organic_export_redistribute=redistribute)
+                organic_export_apply_standard=standard, organic_export_redistribute=redistribute,
+                organic_export_justification=justification)
 
 
 def proposed(state, edits, airports):

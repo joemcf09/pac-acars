@@ -562,7 +562,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             continue
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
                                             target, ordinary, reference, feasible)
-        regional = {region: share - credited[origin].get(region, 0) for region, share in plan.budgets.items()}
+        regional = {region: share - credited[origin].get(region, 0)
+                    for region, share in plan.supplemental_lbs_by_region.items()}
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
         if eligible:
             randomizer = random.Random(f"organic-export|{origin}|{int(now // TICK_S)}")

@@ -467,9 +467,8 @@ def standard_export_rates(graph, ordinary, reference, strategy, feasible):
 
 @dataclass
 class StrategicPlan:
-    standard_frequencies: list
     choices: list
-    budgets: dict
+    supplemental_lbs_by_region: dict
     report: dict
 
 
@@ -534,7 +533,7 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
                                expected_supplemental_lbs_day=expected,
                                queue_and_transfer_lbs_day=max(0, supplement-before_origin),
                                uncaptured_lbs_day=max(0, budgets[region]-normal_by_region[region]-expected))
-    return StrategicPlan(standard_rates, choices, shortfall, dict(
+    return StrategicPlan(choices, shortfall, dict(
         configured_lbs_day=strategy["organic_export_lbs_day"], airport_lbs_day=target, standard_lbs_day=standard,
         standard_after_pressure_lbs_day=sum(rate*row[2]*shed for rate,row in zip(standard_rates, ordinary)),
         origin_shed_factor=shed, distribution=details, feasible_gateways=sorted(gateways), preferred_gateways=preferred))

@@ -127,6 +127,16 @@ async function staffCargoStock() {
   root.querySelector("[data-cargo-save]")?.addEventListener("click", () => {
     const removing = Object.keys(saved.overrides).some(code => !(code in draft.overrides));
     if (removing && !window.confirm("Remove the selected airport overrides and use inherited values?")) return;
+    const strategyFields = ["organic_export_enabled", "organic_export_lbs_day",
+      "organic_export_gateways", "organic_export_apply_standard", "organic_export_redistribute"];
+    const changedSources = Object.entries(draft.overrides).filter(([code, proposed]) => {
+      const previous = saved.overrides[code] || {};
+      const changedShare = snapshot.organic_export_regions.some(region =>
+        previous.organic_export_distribution?.[region] !== proposed.organic_export_distribution?.[region]);
+      return (previous.organic_export_enabled || proposed.organic_export_enabled)
+        && (changedShare || strategyFields.some(key => JSON.stringify(previous[key]) !== JSON.stringify(proposed[key])));
+    }).map(([code]) => code);
+    if (changedSources.length && !window.confirm(`Apply strategic export changes for ${changedSources.join(", ")}?`)) return;
     save({action:"save", confirmed:removing, edits:{fields:draft.fields, participation:draft.participation, overrides:draft.overrides}});
   });
   root.querySelector("[data-cargo-discard]")?.addEventListener("click", () => {
@@ -329,27 +339,28 @@ async function staffCargoStock() {
           <label>Physical warehouse capacity override (lb) <input type="number" min="${snapshot.capacity_min_lbs}" max="${snapshot.capacity_max_lbs}" step="1" name="capacity_lbs" placeholder="Inherit" value="${override.capacity_lbs ?? ""}"></label>
           <label>Local admission cap % <input type="number" min="30" max="85" step="any" name="admission_pct" placeholder="Inherit" value="${override.admission_pct ?? ""}"></label>
           <label>Intermediate warehouse pressure influence (%) <input type="number" min="0" max="100" step="any" name="intermediate_pressure_pct" placeholder="Inherit (100%)" value="${override.intermediate_pressure_pct ?? ""}"></label>
-          <label>Reason or commercial justification <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
+          <label>Override reason <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
         </div>
-        <details data-export-editor ${values.organic_export_enabled ? "open" : ""}>
+        <details class="cargo-export-editor" data-export-editor ${values.organic_export_enabled ? "open" : ""}>
           <summary><strong>Strategic Export Source</strong>${help("A Site Administrator or CEO saves activation through the existing audit workflow.")}</summary>
           <p class="muted">Saved source ${savedExport.organic_export_enabled ? "enabled" : "disabled"} · Saved target ${cargoLb(savedExport.organic_export_lbs_day || null)}/day${savedShareList ? ` · ${esc(savedShareList)}` : ""}</p>
           <div class="staff-filters ops-filters">
-            <label><input type="checkbox" name="organic_export_enabled" ${values.organic_export_enabled ? "checked" : ""} ${activationLocked}> Enable strategic export source</label>
+            <label class="cargo-export-switch"><input type="checkbox" name="organic_export_enabled" ${values.organic_export_enabled ? "checked" : ""} ${activationLocked}> Enable strategic export source</label>
             <label>Daily organic export target (lb/day)${help("One airport-wide floor. Lower demand settings can reduce this figure. Higher percentages leave it at the entered weight.")}
               <input type="number" min="0" max="${snapshot.organic_export_max_lbs_day}" step="1" name="organic_export_lbs_day" value="${values.organic_export_lbs_day ?? ""}" ${locked}></label>
+            <label>Commercial justification <input name="organic_export_justification" maxlength="240" value="${esc(values.organic_export_justification || "")}" ${locked}></label>
             <label>Distribution template <select name="organic_export_preset" ${locked}><option value="">Choose a template</option>${Object.keys(snapshot.organic_export_presets).map(name=>`<option>${esc(name)}</option>`).join("")}</select></label>
             <button type="button" class="btn ghost small" data-export-reset ${locked}>Reset source to inherited</button>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.5rem">
+          <div class="cargo-export-grid">
           ${regions.map((region,i) => `<div data-export-region="${region}">
-            <label style="display:grid;gap:.15rem">${esc(snapshot.regions[region])}
+            <label><span class="cargo-export-swatch" aria-hidden="true" style="background:${colors[i]}"></span>${esc(snapshot.regions[region])}
               <input type="range" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} slider" value="${shares[region] ?? 0}" ${locked}>
             </label>
-            <label class="row cargo-inline"><input type="number" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} percent" style="width:5.25rem" value="${shares[region] ?? ""}" ${locked}> % <small data-export-weight></small></label>
+            <label class="row cargo-inline"><input type="number" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} percent" value="${shares[region] ?? ""}" ${locked}> % <small data-export-weight></small></label>
           </div>`).join("")}
           </div>
-          <div data-export-bar role="img" style="min-height:.6rem;border-radius:.4rem;display:flex;overflow:hidden"></div>
+          <div class="cargo-export-bar" data-export-bar role="img"></div>
           <p class="muted" data-export-total aria-live="polite"></p>
           <details><summary>Advanced export settings</summary>
             <div class="staff-filters ops-filters">
@@ -385,7 +396,7 @@ async function staffCargoStock() {
         regionEditors.forEach(row => {
           row.querySelector("[data-export-weight]").textContent = `${cargoLb(Math.round(target*(allocation[row.dataset.exportRegion] || 0)/100))}/day`;
         });
-        f.reason.required = f.organic_export_enabled.checked && !f.organic_export_enabled.disabled;
+        f.organic_export_justification.required = f.organic_export_enabled.checked && !f.organic_export_justification.disabled;
       };
       const setShares = allocation => {
         regionEditors.forEach(row => {
@@ -408,7 +419,7 @@ async function staffCargoStock() {
       };
       form.querySelector("[data-export-reset]").onclick = () => {
         for (const field of [f.organic_export_enabled, f.organic_export_apply_standard, f.organic_export_redistribute]) field.checked = false;
-        f.organic_export_lbs_day.value = f.organic_export_gateways.value = "";
+        f.organic_export_lbs_day.value = f.organic_export_gateways.value = f.organic_export_justification.value = "";
         setShares({});
       };
       f.organic_export_enabled.oninput = f.organic_export_lbs_day.oninput = paintExport;
@@ -458,7 +469,7 @@ async function staffCargoStock() {
           return;
         }
         const target = nullable(f.organic_export_lbs_day) ?? 0;
-        if (f.organic_export_enabled.checked && (target <= 0 || !f.reason.value.trim())) {
+        if (f.organic_export_enabled.checked && (target <= 0 || !f.organic_export_justification.value.trim())) {
           status("Enter a positive daily export target and a commercial justification.");
           return;
         }
@@ -466,6 +477,7 @@ async function staffCargoStock() {
             || f.organic_export_apply_standard.checked) {
           Object.assign(next,{organic_export_enabled:f.organic_export_enabled.checked, organic_export_lbs_day:target,
             organic_export_distribution:hasShares ? allocation : null, organic_export_gateways:gateways,
+            organic_export_justification:f.organic_export_justification.value,
             organic_export_apply_standard:f.organic_export_apply_standard.checked,
             organic_export_redistribute:f.organic_export_redistribute.checked});
         }

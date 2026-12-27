@@ -5,7 +5,7 @@ A strategic export source uses the existing Unified Persistent Cargo worker. An 
 ## Staff workflow
 
 1. Open Staff → Cargo & Commercial → Cargo Demand Management → Airport Overrides. Find the airport and expand Strategic Export Source.
-2. Enter the gross-pound daily opportunity and seven regional percentages. A preset fills only the percentages. Enter zeros explicitly for excluded regions. All shares must total exactly 100% before the draft can be saved.
+2. Enter the gross-pound daily opportunity, commercial justification and seven regional percentages. Use the separate override reason for warehouse or participation changes. A preset fills only the percentages. Enter zeros explicitly for excluded regions. All shares must total exactly 100% before the draft can be saved.
 3. Set optional gateway preferences and check the saved and draft values. Add the override to the draft, then compare it with the saved settings in Demand Explorer using any commercial destination for the source.
 4. Review the regional shortfall, warehouse and queue adjustments and feasible gateways. Save and confirm through the existing workflow only after owner approval.
 
@@ -21,7 +21,7 @@ By default regional shares apply only to the independent component. The optional
 
 The worker finds public, feasible air paths and scores the true final commercial endpoint. A preferred gateway ranks a feasible connecting path, subject to the detour limit and published catalogue equipment feasibility. A preference can fall back to another path. Anchorage retains its existing local-market adjustment when it is itself the commercial final destination. Individual AWBs carry their true endpoints and routing, and the existing Otto, human, warehouse, technical-stop and settlement paths handle movement, unloading and recognition.
 
-Demand Explorer compares saved and proposed profiles and shows effective opportunity, standard demand and eligible credits, the gross-weight shortfall and reduced intake after safeguards. Cargo Financial Performance follows the retained strategic AWB cohort by original source and commercial final region and reports generated, transported, delivered, outstanding and expired gross weight. The percentage comparison uses the current saved profile. Compare outbound and return sectors and receiving warehouses in the existing scheduled service and inventory sections.
+Demand Explorer compares saved and proposed profiles and shows effective opportunity, standard demand and eligible credits, the gross-weight shortfall and reduced intake after safeguards. Cargo Financial Performance follows new AWBs that used the strategic distribution. It separates supplemental gross weight and reports one generated, transported, delivered, outstanding or expired measure per AWB and commercial final region. The percentage comparison uses the current saved profile. Compare outbound and return sectors and receiving warehouses in the existing scheduled service and inventory sections. Complete rotations and feeder costs are measured in the isolated replay against its retained schedule and settlement records.
 
 ## Isolated previews
 
@@ -49,7 +49,7 @@ python tools/cargo_sustainability.py --demand balanced --control D --roster repr
 
 Use `baseline`, `low`, `moderate` and `high` for matching opportunity cases. Repeat with seeds 231 and 946, 30 and 90 measured days, weekly or twice-weekly service and diversified or North America-only shares. The stress options cover empty returns, a 20% reduction in covered Asia-to-North America native tariff quotes, reduced human feeder participation, an Otto trunk interruption and extra feeder service. Baseline and treatment share the same roster at each frequency and the same temporary shed capacity. The replay separately counts network intake, North America discharge and final commercial delivery. It retains measured settlement and treasury evidence and identifies whether FIN-03 allocation was available. Only a combined FIN-03 snapshot can run with `--require-fin03`.
 
-Run the Chromium test with `PAC_EXPORT_SCREENSHOTS` set to a temporary output directory to capture the desktop editor, mobile editor and Demand Explorer comparison from its isolated fixture.
+Download `PAC-strategic-export-staff-workflow` from the PR’s PAC tests workflow for the desktop editor, mobile editor and Demand Explorer comparison. To reproduce the captures locally, set `PAC_EXPORT_SCREENSHOTS` to a temporary output directory and run `python tools/run_tests.py test_strategic_export_browser`.
 
 ## PAC-INT-03 and owner acceptance
 
