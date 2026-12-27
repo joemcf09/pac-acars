@@ -149,6 +149,13 @@ def test_native_terms_and_equipment_are_prospective():
         money = commodity_reporting.report(con, NOW-100, NOW+100, station="KLAX", money=True)
         assert money["markets"][0]["published_proxy"]["label"]
         assert next(row for row in money["groups"] if row["key"] == "equipment")["quoted_usd"] == 0
+        flight_id = con.execute("""INSERT INTO pireps (filed_at,dep,arr,category,demo,review_status,revenue,cost)
+                      VALUES (?,'VHHH','KLAX','Scheduled',0,'Accepted',150,100)""", (NOW,)).lastrowid
+        operation = f"PIREP:{flight_id}"
+        settled = cargo_revenue.settle(con,operation,prepared)
+        report = commodity_reporting.report(con,NOW-100,NOW+100,station="KLAX",money=True)
+        assert sum(row["native_recognized_usd"] for row in report["groups"]) == settled["revenue_cents"]/100
+        assert sum(row["interline_usd"] for row in report["groups"]) == 0
 
 
 def test_financial_lanes_distinguish_unknown_from_zero():
@@ -164,6 +171,6 @@ def test_financial_lanes_distinguish_unknown_from_zero():
                 con.execute("INSERT INTO cargo_commercial_operations VALUES (?,'settled',?)",
                             (f"PIREP:{flight_id}", json.dumps({"shipments": [evidence]})))
         [lane] = commodity_reporting.financial_lanes(
-            con, dict(start=NOW-1, end=NOW+1, station="KLAX"), None)
+            con, dict(start=NOW-1, end=NOW+1, station="KCVG"), None)
         assert lane == dict(key="KCVG → KLAX", flights=3, complete=1, coverage_missing=1,
                             unresolved=1, complete_contribution=-100, profitable=0)

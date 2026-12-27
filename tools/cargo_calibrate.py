@@ -181,7 +181,7 @@ def report_day(con, cubes, loaded, config=None):
                 max_shed_fraction=round(max((lb/warehouses.capacity(code, config) for code, (_, lb) in physical.items()), default=0), 4))
 
 
-def stage_timetable(con, app, first, last, rng, *, rotations=ROTATIONS, extra=(), extra_basic=()):
+def stage_timetable(con, app, first, last, rng, *, rotations=ROTATIONS, extra=(), extra_basic=(), sampled_basic=80):
     """Populate isolated, published SOC revisions and materialize their UTC calendar."""
     legacy = app.commercial_connectivity(con, first.timestamp())
     eligible = {row["id"]: row for row in legacy if row["aircraft"]}
@@ -256,7 +256,7 @@ def stage_timetable(con, app, first, last, rng, *, rotations=ROTATIONS, extra=()
             active.add(key)
             publish(eligible[key], eligible[key]["aircraft"][0], ())
     pool = sorted(set(eligible)-active)
-    for key in rng.sample(pool, 80):
+    for key in rng.sample(pool, sampled_basic):
         r = eligible[key]
         publish(r, r["aircraft"][0], ())
     con.execute("UPDATE soc_operating_mode SET mode='soc',changed_at=? WHERE id=1", (first.timestamp(),))

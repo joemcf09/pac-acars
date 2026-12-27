@@ -46,7 +46,7 @@ CONTROLS = {"A": (False, False), "B": (True, False), "C": (False, True), "D": (T
 # A separately rostered tail crosses Anchorage with through cargo, returns to
 # Anchorage commercially, then positions empty to the start of its next duty.
 TECH = ("PAC7001", "PAC7008", "PAC1469", "PAC7014")
-UNRESOLVED = {"unresolved", "external_unresolved", "unpaid", "unpaid_legacy_onward"}
+UNRESOLVED = {"unresolved", "external_unresolved", "unpaid", "unpaid_legacy_onward", "unverified_progress"}
 EXTRA = (
     (TECH[0], "B77F", [2], "00:30"),
     (TECH[1], "B77F", [2], "13:00"),
@@ -111,7 +111,11 @@ def availability(con, app, routes, fixed, at, payload_limit, rotation_by_tail):
         trip=app.FLEET[code].get("fuel_burn_pph",8000)*(max(.25,(block-25)/60)*1.05+.08)
         report=dict(dep=origin,arr=destination,status="Delivered",payload_lbs=pounds,block_min=block,fuel_used_lbs=trip)
         estimate=economics.flight_economics(report,booking,app.FLEET,app.settings(),route["distance_nm"])
-        complete=not any(reason in UNRESOLVED for reason in estimate.get("cargo_revenue",{}).get("exceptions",{}))
+        covered=estimate.get("cargo_revenue") or {}
+        unknown=covered.get("unresolved_awbs")
+        if unknown is None:
+            unknown=sum(count for reason,count in covered.get("exceptions",{}).items() if reason in UNRESOLVED)
+        complete=not unknown
         ready=[item for item in rotation_by_tail.values() if item==(origin,code)]
         records.append(dict(origin=origin,destination=destination,code=code,available_lbs=offered,
                             feasible_lbs=pounds,room_lbs=room,meaningful=pounds>=.30*room,
@@ -197,6 +201,25 @@ def options(con, app, route, code, room, now, routes, *, final=None, next_room=N
     selected = app.automatic_cargo(con, mission, code, room=min(room, next_room) if final else room,
                                    now=now, eligible=eligible)
     return selected, sum(item["gross_weight_lbs"] for item in eligible)
+
+
+def observe_admission(original, counters, is_measured):
+    def make_order(con, route, *args, admission=None, **kwargs):
+        if admission is None or not is_measured():
+            return original(con, route, *args, admission=admission, **kwargs)
+
+        def observed(shipment, units, onward):
+            accepted = admission(shipment, units, onward)
+            if not shipment.get("non_commercial"):
+                counters["candidate_awbs"] += 1
+                counters["candidate_lbs"] += shipment["weight_lbs"]
+                if accepted:
+                    counters["accepted_commercial_awbs"] += 1
+                    counters["accepted_commercial_lbs"] += shipment["weight_lbs"]
+            return accepted
+
+        return original(con, route, *args, admission=observed, **kwargs)
+    return make_order
 
 
 def release(con, app, departure, route, frame, room, fuel, selected, settings, *,
@@ -288,6 +311,7 @@ def flight_result(departure, detail, settled, offered, identity):
                             recognized_cents=None if reason in UNRESOLVED else retained.get("amount_cents", 0),
                             chargeable_kg=cargo_revenue.chargeable_kg(shipment, booking["mission"]),
                             recognized_interval_kg=covered_kg[sid], entitlement=reason, document_quote_usd=declared_quote))
+    unresolved=result.get("unresolved_awbs",sum(line["entitlement"] in UNRESOLVED for line in carried))
     settled_cost = settled["total_cost"]
     payload = report["payload_lbs"]
     block = report["block_min"]
@@ -295,9 +319,10 @@ def flight_result(departure, detail, settled, offered, identity):
                 pirep_id=identity, payload_lbs=payload, available_lbs=offered, room_lbs=detail["room_lbs"],
                 distance_nm=detail["distance_nm"], cost=settled_cost, block_min=block, costs=settled["costs"],
                 revenue=settled["revenue"], contribution=settled["profit"],
-                known_awb_cents=result.get("revenue_cents", 0), shipments=carried,
+                known_awb_cents=result.get("revenue_cents", 0), shipments=carried, unresolved_awbs=unresolved,
+                deferred_awbs=result.get("deferred_awbs",0),
                 volume_room=volume.effective_capacity_m3(va.C["FLEET"][departure.code]),
-                cube=sum(row["cube_m3"] or 0 for row in carried), complete=all(row["entitlement"] not in UNRESOLVED for row in carried))
+                cube=sum(row["cube_m3"] or 0 for row in carried), complete=unresolved==0)
 
 
 def patch_replay(app, routes, rng, stack):
@@ -382,8 +407,21 @@ def warehouse_day(con, config, start, end):
         JOIN cargo_shipments s ON s.id=m.shipment_id
         WHERE m.event_type='ORDER_WITHDRAWN' AND m.event_time>=? AND m.event_time<?
         AND COALESCE(json_extract(s.data,'$.non_commercial'),0)=0""", (start, end)).fetchone()[0]
+    traffic = con.execute("""SELECT
+        SUM(CASE WHEN s.created_at>=:start AND s.created_at<:end THEN s.gross_weight_lbs END) admitted_lbs,
+        SUM(CASE WHEN s.created_at>=:start AND s.created_at<:end THEN s.pieces END) admitted_pieces,
+        SUM(CASE WHEN s.created_at>=:start AND s.created_at<:end THEN s.chargeable_weight_kg END) admitted_kg,
+        SUM(CASE WHEN s.created_at>=:start AND s.created_at<:end THEN json_extract(s.data,'$.awb_doc.vol_m3') END) admitted_cube,
+        SUM(CASE WHEN s.status IN ('HELD_AT_STATION','AT_STATION') AND s.current_station<>s.origin THEN 1 END) waiting_onward
+        FROM cargo_shipments s
+        WHERE COALESCE(json_extract(s.data,'$.non_commercial'),0)=0""", dict(start=start,end=end)).fetchone()
+    delivered_lbs = con.execute("""SELECT SUM(s.gross_weight_lbs) FROM cargo_movements m
+        JOIN cargo_shipments s ON m.shipment_id=s.id WHERE m.event_type='FLIGHT_ARRIVAL'
+        AND m.status LIKE 'DELIVERED%' AND m.event_time>=? AND m.event_time<?
+        AND COALESCE(json_extract(s.data,'$.non_commercial'),0)=0""", (start,end)).fetchone()[0]
     ordered = sorted(r["seconds"] / 3600 for r in dwell)
     return dict(start=int(start), delivered=len(ordered), expired=withdrawals,
+                delivered_lbs=delivered_lbs or 0, **{key:traffic[key] or 0 for key in traffic.keys()},
                 median_delivery_hours=ordered[len(ordered)//2] if ordered else None,
                 waiting_lbs=sum(lbs for _, lbs in physical.values()), waiting_awbs=sum(n for n, _ in physical.values()),
                 stations={code: dict(awbs=n,lbs=lbs,occupancy=lbs/warehouses.capacity(code,config))
@@ -393,6 +431,8 @@ def warehouse_day(con, config, start, end):
 def rollup(flights):
     revenue = sum(r["revenue"] for r in flights)
     expense = sum(r["cost"] for r in flights)
+    equipment_tonne_km = sum(s["gross_lbs"] / volume.LB_PER_KG / 1000 * r["distance_nm"] * 1.852
+                             for r in flights for s in r["shipments"] if s["kind"]=="equipment")
     tonnes_km = sum(r["payload_lbs"] / volume.LB_PER_KG / 1000 * r["distance_nm"] * 1.852 for r in flights)
     physical = sum(r["payload_lbs"] for r in flights)
     handled = sum(r["costs"].get("handling", 0) for r in flights)
@@ -403,7 +443,8 @@ def rollup(flights):
     complete = [r for r in flights if r["complete"]]
     commercial = [r for r in flights if r["activity"] != "positioning"]
     commercial_complete = [r for r in commercial if r["complete"]]
-    known_interval = sum(s["recognized_interval_kg"] for s in shipments)
+    known_interval = sum(s["recognized_interval_kg"] for s in shipments if s["kind"]!="equipment")
+    freight_tonne_km = tonnes_km-equipment_tonne_km
     awb_revenue = sum(r["known_awb_cents"] for r in flights)/100
     return dict(flights=len(flights), complete_flights=len(complete), profitable_complete=sum(r["contribution"]>0 for r in complete),
                 commercial_flights=len(commercial), complete_commercial=len(commercial_complete),
@@ -412,14 +453,17 @@ def rollup(flights):
                 total_cost=expense, known_contribution=revenue-expense, known_margin_pct=100*(revenue-expense)/revenue if revenue else None,
                 chargeable_kg=sum(s["chargeable_kg"] for s in shipments), recognized_interval_kg=known_interval,
                 usd_per_recognized_chargeable_kg=awb_revenue/known_interval if known_interval else None,
-                freight_usd_per_tonne_km=awb_revenue/tonnes_km if tonnes_km else None,
+                freight_usd_per_tonne_km=awb_revenue/freight_tonne_km if freight_tonne_km>0 else None,
+                physical_tonne_km=tonnes_km, commercial_tonne_km=freight_tonne_km,
                 payload_lbs=physical, allowance_lbs=capacity, utilization_pct=100*physical/capacity if capacity else None,
                 loaded_cube=moved_cube, volume_room=cube_capacity,
                 volume_utilization_pct=100*moved_cube/cube_capacity if cube_capacity else None,
                 break_even_revenue=expense, estimated_break_even_lbs=(
                     (expense-handled)*physical/(revenue-handled)/len(flights)
                     if len(complete)==len(flights) and physical and revenue>handled else None),
-                unresolved_awb_legs=sum(s["recognized_cents"] is None for s in shipments),
+                unresolved_awb_legs=sum(r.get("unresolved_awbs",sum(s["entitlement"] in UNRESOLVED
+                                      for s in r["shipments"])) for r in flights),
+                deferred_awb_legs=sum(r.get("deferred_awbs",0) for r in flights),
                 zero_cargo_flights=sum(not r["payload_lbs"] for r in flights),
                 light_flights=sum(r["payload_lbs"] < .2*r["room_lbs"] for r in flights),
                 empty_positioning_cost=sum(r["cost"] for r in flights if r["activity"]=="positioning"),
@@ -446,13 +490,16 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
     cargo = {field: defaultdict(list) for field in ("group", "commodity", "service", "kind", "commercial_lane")}
     for row in flights:
         rotations[row["rotation"]].append(row)
+        manifest_lbs=sum(item["gross_lbs"] for item in row["shipments"])
         for item in row["shipments"]:
+            allocation=row["cost"]*item["gross_lbs"]/manifest_lbs if manifest_lbs else 0
             for field, table in cargo.items():
                 label = f"{item['origin']}>{item['destination']}" if field=="commercial_lane" else item[field]
-                table[label].append(item)
+                table[label].append(dict(item,allocated_flight_cost=allocation))
     cargo_groups = {field: {key: dict(awb_legs=len(lines), awbs=len({r["awb"] for r in lines}),
                      unresolved=sum(r["recognized_cents"] is None for r in lines),
                      gross_lbs=sum(r["gross_lbs"] for r in lines),
+                     allocated_flight_cost=sum(r["allocated_flight_cost"] for r in lines),
                      kg=sum(r["recognized_interval_kg"] for r in lines),
                      known_revenue_usd=sum(r["recognized_cents"] or 0 for r in lines)/100)
                    for key, lines in sorted(table.items())} for field,table in cargo.items()}
@@ -495,8 +542,15 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
         AND e.voided_at IS NULL),0)),0) cents FROM cargo_commercial_terms t JOIN cargo_shipments s ON s.id=t.shipment_id
         WHERE s.created_at>=? AND s.created_at<? AND s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED')""",
         (begin,end)).fetchone()
+    document_quotes = con.execute("""SELECT COUNT(json_extract(s.data,'$.awb_doc.total')) n,
+        SUM(json_extract(s.data,'$.awb_doc.total')) usd FROM cargo_shipments s
+        LEFT JOIN cargo_commercial_terms t ON t.shipment_id=s.id
+        WHERE s.created_at>=? AND s.created_at<? AND s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED')
+        AND t.shipment_id IS NULL AND COALESCE(json_extract(s.data,'$.non_commercial'),0)=0""",
+        (begin,end)).fetchone()
     stock = dict(delivered=sum(d["delivered"] for d in daily),expired=sum(d["expired"] for d in daily),
                  pending_frozen_awbs=unsettled["n"],pending_frozen_usd=unsettled["cents"]/100,
+                 pending_document_estimates_awbs=document_quotes["n"],pending_document_estimates_usd=document_quotes["usd"],
                  verified_technical_awb_legs=excerpt, daily=daily,
                  peak_shed=max((s["occupancy"] for d in daily for s in d["stations"].values()), default=0),
                  average_daily_waiting_awbs=sum(d["waiting_awbs"] for d in daily)/len(daily))
@@ -511,7 +565,7 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
 
 
 def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
-             experiment=None, parameter=1, environment="recurring"):
+             experiment=None, parameter=1, environment="recurring", roster_scope="broad"):
     from contextlib import ExitStack
     mix, tariff = CONTROLS[control]
     start = int(datetime.fromisoformat(inputs["measured_start_utc"]).replace(tzinfo=UTC).timestamp())
@@ -528,6 +582,10 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
     config = cargo_management.proposed(config,edits,app.AIRPORTS)
     now = begin
     active_rotations = (*calibration.ROTATIONS, ("PAC1387","PAC6015","B77F","03","06:30",960))
+    if roster_scope == "representative":
+        selected = {"PAC1001","PAC1022","PAC1017","PAC1014","PAC1469","PAC7001","PAC1058",
+                    "PAC3019","PAC2016","PAC5001","PAC6005","PAC1387"}
+        active_rotations = tuple(row for row in active_rotations if row[0] in selected)
     if demand == "sparse":
         active_rotations = tuple((a,b,c,days[:2 if i%3==0 else 1],time,turn)
                                  for i,(a,b,c,days,time,turn) in enumerate(active_rotations))
@@ -539,7 +597,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         with con:
             published = calibration.stage_timetable(con,app,datetime.fromtimestamp(begin,UTC),
                          datetime.fromtimestamp(end+14*DAY,UTC),random.Random(seed),rotations=active_rotations,extra=EXTRA,
-                         extra_basic=DORMANT if experiment else ())
+                         extra_basic=DORMANT if experiment else (),
+                         sampled_basic=12 if roster_scope=="representative" else 80)
             con.execute("INSERT INTO pilots (id,name,status) VALUES ('CAL','Calibration Captain','Active')")
         schedule = roster(published,active_rotations,begin,end,seed)
         routes = app.commercial_connectivity(con,begin)
@@ -572,6 +631,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         probes=[]
         timings=[]
         accepted=Counter()
+        stack.enter_context(patch.object(cargo_orders,"make_order",observe_admission(
+            cargo_orders.make_order,accepted,lambda: now >= start)))
         rotation_count = Counter(d.rotation for values in schedule.values() for d in values)
         tail_types = {}
         expected = defaultdict(list)
@@ -687,7 +748,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
             daily[-1] = warehouse_day(con,config,end-DAY,end)
         sizing=con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
         return dict(scenario=demand,control=control,seed=seed,warmup_days=warmup,measured_days=measure,
-                    configuration=config,experiment=dict(effective_published_floor_per_week=floor,
+                    configuration=config,roster_scope=roster_scope,experiment=dict(effective_published_floor_per_week=floor,
                     bounded_lanes=sorted(f"{a}>{b}" for a,b,_ in floor_map), model=experiment,
                     parameter=parameter, environment=environment, telemetry=dict(telemetry)),
                     probes=probes,timing=dict(stock_seconds=timings,retained_awbs=sizing,
@@ -708,14 +769,17 @@ def main():
     parser.add_argument("--experiment",choices=("A","B","C","D","E"))
     parser.add_argument("--parameter",type=float,default=1)
     parser.add_argument("--environment",choices=("recurring","mixed","cold"),default="recurring")
+    parser.add_argument("--roster",choices=("broad","representative"),default="broad")
     parser.add_argument("--scratch",type=Path,default=ROOT)
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
     inputs=json.loads(args.input.read_text())
     if args.output.exists() or args.demand not in inputs["demand"]:
         parser.error("Choose a new result path and a configured demand scenario.")
-    warmup=0 if args.environment=="cold" else args.warmup_days or inputs["warmup_days"]
-    measure=args.measured_days or inputs["measured_days"]
+    warmup=inputs["warmup_days"] if args.warmup_days is None else args.warmup_days
+    if args.environment=="cold":
+        warmup=0
+    measure=inputs["measured_days"] if args.measured_days is None else args.measured_days
     if not 0<=warmup<=90 or not 0<measure<=90:
         parser.error("Choose a supported warm-up and measurement window.")
     alternatives={"B":cargo_demand_study.THIN_BASELINES,"C":cargo_demand_study.FREQUENCY_FLOORS,
@@ -727,7 +791,8 @@ def main():
         with redirect_stdout(sys.stderr):
             import app
             result=simulate(app,inputs,args.demand,args.control,args.seed,warmup,measure,args.floor,
-                            experiment=args.experiment,parameter=args.parameter,environment=args.environment)
+                            experiment=args.experiment,parameter=args.parameter,environment=args.environment,
+                            roster_scope=args.roster)
     with args.output.open("x",encoding="utf-8") as file:
         json.dump(result,file,indent=2,allow_nan=False)
         file.write("\n")
