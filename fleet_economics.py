@@ -153,11 +153,13 @@ def ownership_change(con, frame, choice, agreement, now, *, owner):
     before = {key: frame[key] for key in OWNERSHIP_FIELDS} if frame else {}
     if choice not in ("owned", "leased"):
         raise ValueError("Select Owned or Dry lease.")
-    if before.get("ownership") == choice:
+    if before.get("ownership") == choice and (choice == "owned" or documented_lease(frame)):
         return before, before, None
-    retained_lease = bool(frame and not before.get("ownership") and documented_lease(frame)
-                          and frame["next_payment"] >= now and choice == "leased")
-    if before.get("ownership") not in (None, "", "owned") or (
+    recorded_lease = before.get("ownership") == "leased"
+    retained_schedule = bool((before.get("lease_rate") or 0) > 0 and (before.get("next_payment") or 0) > 0)
+    retained_lease = choice == "leased" and retained_schedule and (recorded_lease or
+                      not before.get("ownership") and before["next_payment"] >= now)
+    if before.get("ownership") not in (None, "", "owned", "leased") or (recorded_lease and choice != "leased") or (
             not retained_lease and (before.get("next_payment") or before.get("lease_until"))):
         raise ValueError("Use the existing fleet contract workflow for an aircraft with recorded lease terms or historical ownership.")
     after = {**before, "ownership": choice}
@@ -165,19 +167,25 @@ def ownership_change(con, frame, choice, agreement, now, *, owner):
         return before, after, None
     if not owner or not isinstance(agreement, dict) or agreement.get("confirmed") is not True:
         raise ValueError("The airline owner must confirm the existing dry-lease agreement before adding its payments.")
+    if frame and frame["status"] == "Retired" and not retained_lease:
+        raise ValueError("Review any dry-lease payments for retired airframes in Fleet Market.")
     reference = staff_roles.text(agreement.get("reference", ""), 80, "Agreement reference").casefold()
     if not reference:
         raise ValueError("Enter the existing agreement reference.")
     if con.execute("""SELECT 1 FROM staff_role_audit WHERE action=?
         AND json_extract(after_state,'$.agreement_reference')=? LIMIT 1""", (OWNERSHIP_ACTION, reference)).fetchone():
         raise ValueError("That airframe agreement is already recorded. Use a distinct reference for each contract and tail.")
+    lessor = before.get("owner_company") if retained_lease else None
+    lessor = lessor or staff_roles.text(agreement.get("lessor", ""), 80, "Lessor")
+    if not lessor:
+        raise ValueError("Enter the lessor from the existing agreement.")
+    after["owner_company"] = lessor
     if not retained_lease:
-        lessor = staff_roles.text(agreement.get("lessor", ""), 80, "Lessor")
         payment, next_due = agreement.get("monthly"), agreement.get("next_payment")
-        if (not lessor or type(payment) not in (float, int) or not 0.01 <= payment <= 10_000_000
+        if (type(payment) not in (float, int) or not 0.01 <= payment <= 10_000_000
                 or type(next_due) is not int or not now <= next_due <= now + 366 * 86400):
             raise ValueError("Enter the lessor, monthly rent and next future unpaid due date.")
-        after.update(owner_company=lessor, lease_rate=round(payment, 2), next_payment=next_due)
+        after.update(lease_rate=round(payment, 2), next_payment=next_due)
     return before, after, reference
 
 

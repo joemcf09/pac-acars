@@ -1,0 +1,57 @@
+# FIN-03 corrective review
+
+This addendum updates the existing [draft PR #241](https://github.com/joemcf09/pac-acars/pull/241). The 13 published reference profiles and the existing fleet-performance model remain the calibration inputs. The work is tested in isolated databases. Production fleet designations, contracts and treasury were unavailable for verification.
+
+| Finding | Correction | Verification |
+| --- | --- | --- |
+| FIN03-R1 · Ownership coverage | Staff can classify one or multiple assets in Airframes. The owner can record a documented dry lease. The activation preview shows eligible, legacy, unresolved and retired aircraft. | A seeded unclassified fleet was rejected for activation. Focused checks exercise a reviewed bulk selection, restart persistence, stale previews, explicit acceptance of partial coverage, permission checks and a single due rent posting without any registration-time charge. |
+| FIN03-R2 · Otto review | Dispatch estimates, priorities, release review, summary and history distinguish direct contribution, aircraft allocation and fully allocated contribution. Unknown commercial entitlement suppresses definitive contribution figures. | The VHHH–PANC example's $152,932 recognized estimate and $136,867 direct expenses give **+$16,065 direct contribution**. Its $32,130 owned allocation yields $168,997 fully allocated expenses and **−$16,065 allocated contribution**. The expense-view regression fixes these inputs. |
+| FIN03-R3 · Technical stops | The itinerary has independently calculated sector block time, direct cost and allocation, and sums each column for the itinerary. The DC-03B settlement and movement rules govern retained, unloaded, transferred and deferred freight. | The supplied YBBN–RPMD–VHHH MD11F expense inputs give $143,550 direct expenses plus $7,275 allocation, for $150,825 fully allocated expenses. A separate normal Brisbane-to-Hong Kong multi-stop release regression verifies the sector and itinerary equations using the actual prepared route and cost inputs. |
+| FIN03-R4 · Historical basis | All retained amounts stay on their original basis. The finance reports identify FIN-03 and legacy flight coverage and show known entitlement gaps. Comparable FIN-03 results cover complete, approved operations. Published Investor Relations issues are retained. | The ledger bridge and mixed-period checks track the same company postings and wallet payouts while excluding new aircraft allocations from treasury. Mixed or differing recorded bases do not show cost and margin deltas as comparable. |
+
+## Commercial and accounting treatment
+
+The release keeps route revenue earned under existing terms, including verified zero, already-recognized intervals, deferred revenue and empty positioning. Each sector projects the freight applicable to its own movement. The itinerary adds sector results and marks the total incomplete when any sector has incomplete financial evidence. The prior release terms remain frozen when Staff change ownership or restore a cost revision. A draft itinerary with a replacement SimBrief plan has stale draft economics until the new release is reviewed.
+
+Dispatch Priorities opens with fully allocated contribution as the financial ranking. Staff can also rank by direct contribution, allocated contribution per block hour, payload utilization, freight urgency or warehouse relief. Legacy estimates retain their recorded basis. Unresolved financial results are kept out of financial ranking positions with verified values. Loss-making or empty releases can still be reviewed and dispatched through the ordinary authorized workflow.
+
+Staff Finance and Cargo Financial Performance report the count of legacy and activated operations, and exports include the expense basis and comparable coverage. Otto history separately shows known recorded amounts, legacy expense figures and FIN-03 totals. Pilot Finance discloses the retained flight basis and the existing rule that pays a share of positive eligible results. New public earnings projections disclose scope through the existing approved public coverage fields. The company ledger remains the source for acquisitions, disposals and calendar rent and the wallet remains the source for pilot pay. See [Expense accounting](accounting.md).
+
+## Targeted route economics
+
+The first table uses the documented screenshot basis of approximately 8.21 block hours. Revenue stays at $193,918 and simulated payload stays at 111,150 of 236,400 lb. The FIN-03 alternatives retain other charges and add the $100/BH modeled crew difference. This is a fixed-input sensitivity based on the screenshot, separate from the earlier [8.45-hour timetable sensitivity](simulation.md#pac2005-scel--kmia-b744f).
+
+| PAC2005 SCEL–KMIA B744F | Expense | Contribution |
+| --- | ---: | ---: |
+| Screenshot original | $216,704 | −$22,786 |
+| FIN-03 owned | $161,598 | +$32,320 |
+| FIN-03 dry lease | $169,808 | +$24,110 |
+
+The following fixed-load cases use the DC-04 tariff and the same reviewed manifest under both expense treatments. They test equipment and direction under representative loads. Actual loads and completion counts come from the operating studies.
+
+| Representative case | FIN-03 owned | FIN-03 dry lease |
+| --- | ---: | ---: |
+| VHHH–PANC B77F | $159,452 | $145,682 |
+| ZSPD–PANC B77F | $104,127 | $92,314 |
+| RKSI–PANC B77F | $146,722 | $136,192 |
+| PANC–PABE B732F | −$1,654 | −$1,816 |
+| KCVG–KLAX B738F | $5,412 | $3,638 |
+| KMIA–SBKP MD11F | $31,458 | $27,738 |
+| LIMC–EDDP B738F | $11,518 | $10,872 |
+| EDDP–LIMC B738F | $9,489 | $8,843 |
+
+The Alaska feeder result is consistent with scarce outbound freight, while covered European narrowbody lanes retain positive economics and Asia export results depend on securing the illustrated widebody payload. The PAC2005 numbers retain perishables route sensitivity. A weak direction with recurring spare lift is a DC-05 demand study candidate. See [matched route evidence](dc04-matched-routes.csv).
+
+## Integration and owner acceptance
+
+The integration rehearsal uses disposable worktrees. DC-03B takes precedence for earned-interval accounting, unresolved commercial evidence and technical stops. DC-04's assortment and tariff behavior, timetable and shipped reference files are retained. FIN-03 contributes the expense math, controls and presentation. FLEET-01 #240 relocates the Airframes UI and alters the existing save route. Its ownership changes should use this single authorized workflow in the relocated UI while retaining its fleet lifecycle actions. FIN-03 can operate against current upstream with its existing Fleet workspace.
+
+| Decision | Recommendation |
+| --- | --- |
+| Code-level merge | Conditional GO after the intended dependencies land, the combined resolution is applied to their merged revisions, and final checks pass. |
+| Integrated compatibility | Conditional GO for the rehearsed draft heads. Repeat the test against the merged upstream heads before leaving draft. |
+| Owner staging acceptance | NO-GO pending an authorized fleet, lease and ledger review in representative staging. |
+| Production deployment | NO-GO pending owner staging acceptance and a separate deployment decision. |
+| FIN-03 activation | NO-GO until the owner verifies coverage, contractual terms and treasury baselines and separately approves prospective activation. |
+
+Use [Staff activation and rollback](operations.md) to exercise the release layout and prospective restoration in staging. Deployment, production activation and any upstream merges remain owner decisions.

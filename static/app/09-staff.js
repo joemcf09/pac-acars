@@ -952,11 +952,15 @@ async function staffFleetEconomics(root, host) {
 }
 
 const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged", "Stored"];
-const fleetLeaseFields = () => `<label>Agreement and tail reference <input name="reference" maxlength="80" required></label>
-  <label>Lessor <input name="lessor" maxlength="80" required></label>
-  <label>Monthly rent (USD) <input name="monthly" type="number" min=".01" step=".01" required></label>
-  <label>Next unpaid due date (UTC) <input name="next_payment" type="date" required></label>
-  <label><input name="confirmed" type="checkbox" required> Confirm the existing agreement and start its scheduled payments.</label>`;
+function fleetLeaseFields(frame = null) {
+  const recorded = frame?.lease_rate > 0 && frame?.next_payment > 0;
+  const due = recorded ? new Date(frame.next_payment * 1000).toISOString().slice(0, 10) : "";
+  return `<label>Agreement and tail reference <input name="reference" maxlength="80" required></label>
+    <label>Lessor <input name="lessor" maxlength="80" value="${recorded ? esc(frame.owner_company || "") : ""}" required></label>
+    <label>Monthly rent (USD) <input name="monthly" type="number" min=".01" step=".01" value="${recorded ? frame.lease_rate : ""}" ${recorded ? "readonly" : "required"}></label>
+    <label>Next unpaid due date (UTC) <input name="next_payment" type="date" value="${due}" ${recorded ? "readonly" : "required"}></label>
+    <label><input name="confirmed" type="checkbox" required> Confirm the existing agreement ${recorded ? "and retain its payment schedule" : "and record its scheduled payments"}.</label>`;
+}
 
 function fleetLeaseValues(fields) {
   return {reference:fields.querySelector('[name="reference"]').value, lessor:fields.querySelector('[name="lessor"]').value,
@@ -967,7 +971,7 @@ function fleetLeaseValues(fields) {
 
 function staffOwnershipEditor(editor, selected, contracts, refresh) {
   editor.innerHTML = `<form class="form-card"><h3 class="full">Classify ${selected.length === 1 ? esc(selected[0].reg) : `${selected.length} airframes`}</h3>
-    <label>Ownership <select name="ownership" required><option value="">Choose ownership</option><option value="owned">Owned</option>
+    <label>Ownership <select name="ownership" aria-label="Ownership" required><option value="">Choose ownership</option><option value="owned">Owned</option>
     ${contracts ? '<option value="leased">Dry lease</option>' : ""}</select></label>
     <label>Reason and source <input name="reason" maxlength="240" required></label>
     <div class="full" data-lease-forms></div><div class="full"><button type="submit" class="btn">Preview ownership changes</button></div>
@@ -976,7 +980,7 @@ function staffOwnershipEditor(editor, selected, contracts, refresh) {
   form.oninput = () => { out.innerHTML = ""; };
   form.elements.ownership.onchange = () => {
     leases.innerHTML = form.elements.ownership.value === "leased" ? selected.map(a =>
-      `<fieldset><legend>${esc(a.reg)} existing dry lease</legend>${fleetLeaseFields()}</fieldset>`).join("") : "";
+      `<fieldset><legend>${esc(a.reg)} existing dry lease</legend>${fleetLeaseFields(a)}</fieldset>`).join("") : "";
   };
   form.onsubmit = async e => {
     e.preventDefault();
@@ -1029,6 +1033,7 @@ async function staffAirframes(host = $("#staffBody")) {
     const current = terms.active ? `${fleetRate(terms.allocation_rate)}/h · ${esc(terms.source)}` : "Existing expense basis";
     return `<div><small>${label} · ${current}</small>
       ${terms.ownership === "leased" && frame.lease_rate != null ? `<small> · ${fleetRate(frame.lease_rate)}/month contracted</small>` : ""}
+      ${terms.contract_unresolved ? '<small> · Review lease records</small>' : ""}
       ${FLEET_RATE_LABELS[terms.ownership] ? `<button type="button" class="btn ghost small" data-af-econ="${esc(frame.reg)}">Costs</button>` : ""}</div>`;
   };
   const lifecycleNote = a => retirement(a) ? `<div class="airframe-lifecycle">
@@ -1071,7 +1076,7 @@ async function staffAirframes(host = $("#staffBody")) {
     <table class="staff-table"><thead><tr>${columns.map(([key, label]) =>
       `<th scope="col"><button type="button" data-afsort="${key}">${label} <span aria-hidden="true"></span></button></th>`).join("")}
       <th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
-    ${frames.map(a => `<tr data-reg="${a.reg}"><td>${a.economics && (!a.ownership || a.ownership === "owned" && contracts) ? `<input type="checkbox" data-af-select aria-label="Select ${esc(a.reg)}"> ` : ""}<a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
+    ${frames.map(a => `<tr data-reg="${a.reg}"><td>${a.economics && (!a.ownership || contracts && (a.ownership === "owned" || a.economics.contract_unresolved)) ? `<input type="checkbox" data-af-select aria-label="Select ${esc(a.reg)}"> ` : ""}<a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
       <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.physical_status || a.status) ? `<option selected disabled>${esc(a.physical_status || a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === (a.physical_status || a.status) ? "selected" : ""}>${o}</option>`).join("")}</select>`}${airframeCost(a)}</td>

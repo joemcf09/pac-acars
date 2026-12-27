@@ -4482,6 +4482,7 @@ def staff_airframes_list():
             allocation = state["tails"].get(frame["asset_id"])
             frame["economics"] = dict(
                 ownership=ownership, active=terms["version"] == 2, revision=revision,
+                contract_unresolved=ownership == "leased" and not fleet_economics.documented_lease(frame),
                 allocation_rate=terms.get("allocation_rate"), source=terms.get("allocation_source"),
                 override=allocation["rate"] if allocation and allocation["ownership"] == ownership
                 and allocation["type"] == frame["type"] else None,

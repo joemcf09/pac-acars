@@ -20,6 +20,7 @@ if len(sys.argv) == 1:
 sys.path.insert(0, str(ROOT))
 
 import app
+from otto_fixtures import policy
 
 PASSWORD = "PAC-FIN03-Synthetic-Fixture"
 assert app.app.test_client().post("/api/auth/setup", json={"password":PASSWORD}).status_code == 200
@@ -30,6 +31,12 @@ with closing(app.db()) as con, con:
                 "('FIN-04', 'B738F','KCVG','Available','owned')")
     con.execute("INSERT INTO airframes(reg,type,location,status) VALUES "
                 "('FIN-05', 'B738F','KCVG','Available')")
+    con.execute("INSERT INTO airframes(reg,type,location,status,ownership) VALUES "
+                "('FIN-OTTO', 'MD11F','YBBN','Available','owned')")
+app.FLEET["MD11F"]["usable_fuel_lbs"] = 150_000
+owner = app.app.test_client()
+assert owner.post("/api/auth/login", json={"pilot_id":"PAC0001", "password":PASSWORD}).status_code == 200
+policy(owner, True, 10)
 
 server = make_server("127.0.0.1", 0, app.app, threaded=True)
 Thread(target=server.serve_forever, daemon=True).start()
@@ -41,6 +48,27 @@ def capture(page, name):
     if directory:
         page.screenshot(path=Path(directory) / (name + ".jpg"), type="jpeg", quality=82,
                         animations="disabled")
+
+
+def review_otto(page, earlier):
+    page.goto("/#staff/otto")
+    page.get_by_role("button", name="Dispatch Flight").click()
+    page.get_by_label("Dispatch mode").select_option("positioning")
+    page.get_by_label("Aircraft", exact=True).select_option("FIN-OTTO")
+    page.get_by_label("Destination airport").fill("VHHH")
+    page.get_by_role("button", name="Plan positioning route").click()
+    page.get_by_label("Confirm empty positioning with zero cargo").check()
+    page.get_by_role("button", name="Review release").click()
+    review = page.locator("[data-positioning-review]")
+    if earlier:
+        expect(review.get_by_text("Estimated total operating expenses", exact=False)).to_be_visible()
+    else:
+        expect(review.get_by_text("Fully allocated expenses", exact=True).last).to_be_visible()
+        summary = page.locator("[data-release-summary]")
+        expect(summary.get_by_text("Fully allocated contribution", exact=True)).to_be_visible()
+        expect(summary.get_by_text("Aircraft allocation", exact=True)).to_be_visible()
+    review.evaluate("node => node.scrollIntoView({block:'end'})")
+    capture(page, "otto-itinerary-before" if earlier else "otto-itinerary-after")
 
 
 try:
@@ -61,6 +89,7 @@ try:
             page.get_by_role("button", name="Airframes", exact=True).click()
             expect(page.locator("[data-reg='FIN-03']")).to_be_visible()
             capture(page, "airframes-before")
+            review_otto(page, True)
         else:
             page.get_by_text("Fleet economics", exact=True).click()
             panel = page.locator("#fleetEconomics")
@@ -105,6 +134,7 @@ try:
             capture(page, "airframe-ownership-review")
             form.get_by_role("button", name="Confirm ownership changes").click()
             expect(page.locator("[data-reg='FIN-05']")).to_contain_text("Owned")
+            review_otto(page, False)
         assert not page_errors, page_errors
         browser.close()
 finally:

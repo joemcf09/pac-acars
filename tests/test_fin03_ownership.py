@@ -51,12 +51,18 @@ def test_fin03_ownership_readiness_and_contracts():
     assert owner.post(path, json={**dry,"airframes":[select(roster[2])]}).status_code == 400
     change(owner, dry, path)
     assert owner.post(path, json={**dry,"airframes":[{**select(roster[3]),"agreement":agreement}]}).status_code == 400
+    with A.db() as con:
+        con.execute("UPDATE airframes SET ownership='leased',lease_rate=80500,next_payment=? WHERE asset_id=?",
+                    (due + 86400, roster[3]["asset_id"]))
+    repair = {**agreement, "reference":"TEST-AGREEMENT-002"}
+    retained = change(owner, {**dry, "airframes":[{**select(roster[3]), "agreement":repair}]}, path)["changes"][0]
+    assert retained["after"]["lease_rate"] == 80500 and retained["after"]["next_payment"] == due + 86400
     fresh = subprocess.check_output([sys.executable, "-c", "import app; print(app.db().execute("
         "'SELECT ownership FROM airframes WHERE reg=?', ('FIN-MANUAL',)).fetchone()[0])"], text=True)
     assert fresh.splitlines()[-1] == "owned"
     with A.db() as con:
         assert con.execute("SELECT COUNT(*) FROM company_ledger WHERE kind IN ('lease','aircraft_purchase')").fetchone()[0] == 0
-        assert con.execute("SELECT COUNT(*) FROM staff_role_audit WHERE action=?", (fleet_economics.OWNERSHIP_ACTION,)).fetchone()[0] == 4
+        assert con.execute("SELECT COUNT(*) FROM staff_role_audit WHERE action=?", (fleet_economics.OWNERSHIP_ACTION,)).fetchone()[0] == 5
         fleet_market.tick(con, lambda *_:None, due + 1)
         fleet_market.tick(con, lambda *_:None, due + 1)
         assert [r[0] for r in con.execute("SELECT amount FROM company_ledger WHERE kind='lease'")] == [-98765]
