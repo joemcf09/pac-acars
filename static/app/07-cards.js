@@ -548,10 +548,13 @@ function fuelLabel(p) {
 }
 function econBox(e, title = "PAC's flight economics", note = "", settled = false) {
   if (!e) return "";
+  const allocated = e.fully_allocated_profit != null;
   return `<div class="econ-box"><div class="econ-head">
       <div><span>${esc(title)}</span><b style="font-size:15px">${e.yield_per_kg != null ? `$${e.yield_per_kg}/kg` : ""}</b></div>
       <div><span>Revenue</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
-      <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
+      <div><span>${allocated ? "Direct contribution" : "Profit"}${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
+    ${allocated ? `<div class="econ-lines"><span>Aircraft allocation <b>${money(e.aircraft_allocation, true)}</b></span>
+      <span>Fully allocated profit <b class="${moneyCls(e.fully_allocated_profit)}">${money(e.fully_allocated_profit, true)}</b></span></div>` : ""}
     ${e.cargo_revenue ? `<div class="econ-lines" data-cargo-revenue><span>${settled && !e.cargo_provisional ? "Settled" : "Estimated"} AWB revenue for this sector <b>${money(e.cargo_revenue.revenue_cents / 100, true)}</b></span>
       ${e.cargo_revenue.interline_revenue_cents != null ?
         `<span>Internal Interline revenue <b>${money(e.cargo_revenue.interline_revenue_cents / 100, true)}</b></span>` : ""}

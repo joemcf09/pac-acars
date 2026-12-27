@@ -839,6 +839,7 @@ function fleetEconomicsPreview(root, path, revision, fields, requestBody, refres
       const affected = Object.entries(data.changes);
       output.innerHTML = `<p>${fmt(data.after.distance_nm)} nm · ${aviation.block(data.after.block_min)} ·
         ${fmt(data.after.payload_lbs)} lb cargo · ${fmt(data.after.fuel_lbs)} lb modeled fuel</p>
+        ${data.after.beyond_range ? '<p class="notice">This distance exceeds the type’s modeled single-leg range. Review a shorter sector for an operationally representative preview.</p>' : ""}
         <div class="table-wrap"><table class="staff-table"><thead><tr><th>Ownership</th><th>Current expense</th>
         <th>Proposed flight expense</th><th>Proposed allocated expense</th>${data.revenue == null ? "" : "<th>Allocated profit</th>"}
         <th>Rate source</th></tr></thead><tbody>${comparison}</tbody></table></div>

@@ -496,6 +496,9 @@ async function staffOtto() {
           ["Final revenue", ottoMoney(record.settlement.revenue)], ["Final expenses", ottoMoney(record.settlement.total_cost)],
           ...(record.settlement.cargo_revenue?.interline_revenue_cents == null ? [] :
             [["Internal Interline revenue", ottoMoney(record.settlement.cargo_revenue.interline_revenue_cents / 100, 2)]]),
+          ...(record.settlement.aircraft_allocation == null ? [] :
+            [["Aircraft allocation", ottoMoney(record.settlement.aircraft_allocation)],
+             ["Fully allocated profit / loss", ottoMoney(record.settlement.fully_allocated_profit)]]),
           ["Final contribution", ottoMoney(record.settlement.profit)], ["Fuel method", record.settlement.fuel_settlement?.method],
           ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
         ]) : `<p>${record.status === "Cancelled" ? "Release cancelled."

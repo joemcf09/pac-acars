@@ -120,7 +120,7 @@ def lot(con, app, route, room, fuel, rules, now, index, automated, experiment=No
     report = dict(dep=dep, arr=arr, status="Delivered", payload_lbs=payload, block_min=minutes,
                   fuel_used_lbs=round(fuel["trip"] + fuel["taxi"]), flight_min=max(1, minutes-25))
     report["economics"] = economics.flight_economics(report, booking, app.FLEET, rules, route["distance_nm"])
-    if experiment and not experiment.dispatch(route, automated, report["economics"], payload):
+    if experiment and not experiment.dispatch(automated, report["economics"], payload):
         return None
     if frame:
         con.execute("UPDATE airframes SET status='Booked',updated=? WHERE asset_id=?", (now, frame["asset_id"]))

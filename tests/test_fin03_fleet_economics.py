@@ -37,6 +37,7 @@ def test_profiles_and_accounting():
             terms = fleet_economics.terms(state, 10, code, ac, frame)
             assert terms["version"] == 2 and terms["allocation_rate"] == reference["profiles"][code][ownership]
             assert terms["allocation_source"] == "Reference"
+            assert economics.aircraft_allocation(terms, 6) == round(terms["allocation_rate"] / 10)
             assert terms["aircraft"]["fuel_burn_pph"] == previous["aircraft"]["fuel_burn_pph"]
             assert all(terms["aircraft"][key] == previous["aircraft"][key] for key in ("max_payload_lbs", "mtow_lbs"))
             for blocks in (60, 360):
@@ -47,6 +48,11 @@ def test_profiles_and_accounting():
                 assert economics.aircraft_allocation(terms, blocks) == terms["allocation_rate"] * blocks / 60
         for ownership in (None, "", "ambiguous", "wet_lease"):
             assert fleet_economics.terms(state, 10, code, ac, {"ownership": ownership}) == economics.operating_terms(ac, ownership)
+        terms = fleet_economics.terms(state, 10, code, ac, {"ownership": "leased"})
+        partner = economics.flight_economics({"block_min": 120}, {"aircraft": code, "operating_terms": terms,
+            "mission": {"contract": True, "operator": {"name": "Partner"}}}, {code: ac}, {}, 900)
+        assert partner["costs"] == {} and partner["revenue"] == economics.crew_fee(code, ac, 120)
+        assert "aircraft_allocation" not in partner
 
     ac = economics.calibrated_aircraft("B744F", base["B744F"], {})
     owned = fleet_economics.terms(state, 10, "B744F", ac | {"ownership_per_bh": 6500}, {"ownership": "owned"},
@@ -90,8 +96,10 @@ def test_prospective_release_rollback_and_ledger():
         "enforce_pilot_location": False, "require_type_ratings": False, "cargo_orders_enabled": True}))
     n = int(time.time())
     owned, leased = stock(A, 2, now=n, weight_lbs=6000)
+    human_tail, = stock(A, 1, now=n, destination="EDDP", weight_lbs=6000)
     with A.db() as con:
         con.execute("UPDATE airframes SET ownership='owned' WHERE reg=?", (owned[0],))
+        con.execute("UPDATE airframes SET ownership='owned' WHERE reg=?", (human_tail[0],))
         con.execute("UPDATE airframes SET ownership='leased',lease_rate=50000,next_payment=? WHERE reg=?", (n, leased[0]))
         con.execute("INSERT INTO pilots(id,name,status) VALUES ('PAC0311','Fleet Manager','Active')")
         company.assign(con, "PAC0311", "fleet_mgr")
@@ -111,6 +119,12 @@ def test_prospective_release_rollback_and_ledger():
     activated = change(owner, activation)
     assert len(activated["changes"]) == len(A._BASE_FLEET)
     assert activated["after"]["options"]["leased"]["allocation_rate"] > activated["after"]["options"]["owned"]["allocation_rate"]
+    human_body = {"mission_id":"PAC6004", "aircraft":"B77F", "airframe":human_tail[0],
+                  "cargo_transfer_ids":[human_tail[1]]}
+    booked = json_ok(owner.post("/api/booking", json=human_body))
+    assert booked["operating_terms"]["revision"] == activated["revision"]
+    human = json_ok(owner.post("/api/economics/estimate", json=human_body))
+    assert human["aircraft_allocation"] > 0 and "ownership" not in human["costs"]
     tail = next(f for f in json_ok(manager.get("/api/staff/airframes"))["airframes"] if f["reg"] == leased[0])
     override = {"action":"tail", "reg":tail["reg"], "asset_id":tail["asset_id"], "rate":5123,
                 "revision":activated["revision"], "reason":"Synthetic dry agreement"}
@@ -143,6 +157,7 @@ def test_prospective_release_rollback_and_ledger():
     assert int(fresh.splitlines()[-1]) == overridden["revision"]
     change(owner, {"action":"restore", "target":0, "revision":overridden["revision"], "reason":"Synthetic rollback"})
     assert json_ok(owner.get(PATH))["edition"] is None
+    assert json_ok(owner.post("/api/economics/estimate", json=human_body))["aircraft_allocation"] == human["aircraft_allocation"]
     assert json_ok(owner.post("/api/staff/otto/dispatch", headers={"X-Otto-Confirmation":policy_token}, json=release))["id"] == second
 
     with closing(A.db()) as con, con:

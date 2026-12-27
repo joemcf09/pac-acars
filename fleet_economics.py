@@ -6,6 +6,7 @@ from pathlib import Path
 
 import economics
 import staff_roles
+from volume import LB_PER_KG
 
 ACTION = "fleet_economics_configuration"
 ROLE = "fleet.types.manage"
@@ -134,11 +135,11 @@ def terms(state, rev, code, aircraft, frame=None, *, custom=()):
     return result
 
 
-def preview(state, rev, code, aircraft, custom, *, distance=1000, payload=None, fuel_price=3.49, frame=None):
-    block = round(economics.planned_block(aircraft, distance))
-    fuel = economics.planned_fuel(aircraft, block)
+def preview(state, rev, code, aircraft, custom, *, distance, plan, payload, fuel_price, frame=None):
+    block = plan["est_block_min"]
+    fuel = plan["trip"] + plan["taxi"]
     payload = round(aircraft.get("max_payload_lbs", 0) / 2) if payload is None else payload
-    kg = payload / economics.volume.LB_PER_KG
+    kg = payload / LB_PER_KG
     choices = ("owned", "leased") if frame is None else (frame.get("ownership"),)
     options = {}
     for ownership in choices:
@@ -152,5 +153,7 @@ def preview(state, rev, code, aircraft, custom, *, distance=1000, payload=None, 
                                                economics.aircraft_allocation(selected, block),
                                                allocation_rate=selected.get("allocation_rate"),
                                                allocation_source=selected.get("allocation_source"), costs=cost)
+    range_nm = aircraft.get("range_nm")
     return dict(distance_nm=distance, block_min=block, fuel_lbs=round(fuel), fuel_price=fuel_price,
+                beyond_range=bool(range_nm and distance * economics.PLANNED_ROUTE_FACTOR > range_nm),
                 payload_lbs=payload, options=options)

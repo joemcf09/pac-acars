@@ -134,7 +134,7 @@ def operation_costs(code, terms, distance_nm, block_min, fuel_lbs, payload_kg, f
 
 
 def aircraft_allocation(terms, block_min):
-    return round(max(0.25, block_min / 60) * terms.get("allocation_rate", 0))
+    return round(max(0, block_min / 60) * terms.get("allocation_rate", 0))
 
 
 def operating_result(economy, *, terms=None, block_min=None):

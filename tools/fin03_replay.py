@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timezone
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -17,12 +18,24 @@ import economics
 import fleet_economics
 import fleet_market
 import staff_roles
-import va
 from tools import cargo_calibrate as replay
 
 ASIAN_EXPORTS = ("VHHH", "RJAA", "RKSI", "RCTP")
 CORE = {"PAC1001", "PAC1022", "PAC1014", "PAC1058", "PAC7001", "PAC1469",
         "PAC2016", "PAC3023", "PAC4001", "PAC5001"}
+
+
+def completed_rotations(flights, rotations):
+    returns = {row[1]: row[0] for row in rotations}
+    last, complete = {}, []
+    for flight in sorted(flights, key=lambda row: row["out"]):
+        previous = last.get(flight["tail"])
+        last[flight["tail"]] = flight
+        if (previous and returns.get(flight["flight_number"]) == previous["flight_number"]
+                and 0 <= flight["out"] - previous["arrival"] <= 48 * 3600):
+            complete.append({"route": previous["sector"], "start": previous["out"],
+                             "profit": previous["fully_allocated"] + flight["fully_allocated"]})
+    return {"completed": len(complete), "profitable": sum(row["profit"] > 0 for row in complete), "rows": complete}
 
 
 class Experiment:
@@ -97,7 +110,7 @@ class Experiment:
     def participates(self, index, automated):
         return self.case != "E" or automated or index % 3 == 0
 
-    def dispatch(self, route, automated, value, payload):
+    def dispatch(self, automated, value, payload):
         # In this isolated variant only, defer discretionary, negative-profit automated cargo sectors.
         if self.discretionary and self.mode == "operating" and automated and payload and economics.profit_share_basis(value) < 0:
             self.failures["manual_economic_deferrals"] += 1
@@ -107,9 +120,12 @@ class Experiment:
     def capture(self, row, flight, value):
         arrived, _, booking, report, _, _, _, departed = flight
         dep, arr = report["dep"], report["arr"]
+        terms = booking["operating_terms"]
+        manifest = sorted((item.get("shipment_id") or "", item["weight_lbs"]) for item in booking["dispatch"]["shipments"])
         row.update(flight_number=booking["flight_number"], tail=booking["airframe"], out=departed, arrival=arrived,
                    direction=f"{cargo_demand.market_region(dep)}>{cargo_demand.market_region(arr)}",
-                   ownership=(booking.get("operating_terms") or {}).get("ownership"),
+                   ownership=terms["ownership"], expense_policy=terms["version"],
+                   manifest_signature=sha256(json.dumps(manifest).encode()).hexdigest(),
                    category=booking["mission"]["category"], expenses=value["costs"],
                    block_min=report["block_min"], fuel_used_lbs=report["fuel_used_lbs"],
                    direct=value.get("direct_contribution", value["profit"] + value["costs"].get("ownership", 0)),
@@ -132,18 +148,6 @@ class Experiment:
             for row in flights:
                 grouped[row[key]].append(row)
             groups[key] = {k: totals(v) for k,v in sorted(grouped.items())}
-        rotation = {leg: pair[:2] for pair in self.rotations for leg in pair[:2]}
-        waiting, complete = {}, []
-        for row in sorted(flights, key=lambda x: x["out"]):
-            pair = rotation.get(row["flight_number"])
-            if pair is None:
-                continue
-            identity = (row["tail"], pair)
-            if row["flight_number"] == pair[0]:
-                waiting[identity] = row
-            elif previous := waiting.pop(identity, None):
-                complete.append({"route": previous["sector"], "start": previous["out"],
-                                 "profit": previous["fully_allocated"] + row["fully_allocated"]})
         from finance_periods import Period
         import finance_reporting
 
@@ -155,7 +159,7 @@ class Experiment:
                     commercial_state=self.market, schedule_profile=self.schedule,
                     company_postings=summary["company_ledger"],
                     delay_counts=dict(self.failures), tail_status=dict(con.execute("SELECT status,count(*) FROM airframes GROUP BY status")),
-                    rotations={"completed":len(complete), "profitable":sum(r["profit"] > 0 for r in complete), "rows":complete},
+                    rotations=completed_rotations(flights, self.rotations),
                     flights=flights)
 
 

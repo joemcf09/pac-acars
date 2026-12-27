@@ -55,6 +55,8 @@ Five reported rotations have $1,416,358 revenue and $1,722,916 expense. The $306
 
 The independent DC-04 representative 55%-load case exposes a stronger export side. At the DC-04 tariff state, expected VHHH–PANC contribution is $158,605 existing, $159,452 owned and $145,682 dry. PANC–VHHH is $75,044 existing, $75,891 owned and $62,121 dry. Those results are the separate matched-load scenarios. They demonstrate how a stronger manifest could sustain a rotation while offering no evidence that the reported weak rotations can do so.
 
+Five comparable PANC–VHHH–PANC scheduled round trips from the Balanced seed-231 replay earned $2,044,246. Their aggregate contribution was $305,709 existing, $309,944 owned plus fallback, and $241,094 dry plus fallback. Each return followed arrival within 48 hours. Two of these five schedules used the same tail on both legs. The network rotation measure separately requires consecutive operation by the same tail. Across the 21-sector directional sample in the owned run, PANC exports lost $824,216 at 29.36% utilization while VHHH exports earned $2,106,307 at 40.63%.
+
 ### Representative DC-04 matched routes
 
 | Route and type | Existing | FIN-03 owned | FIN-03 dry |
@@ -80,6 +82,45 @@ python tools/fin03_replay.py --case D --mode operating --demand balanced --seed 
 ```
 
 An unrestricted matched mode repeats each departure regardless of synthetic tail continuity. Operating mode uses one existing synthetic tail per initially served station/type pair, readiness enforcement and sector-to-sector continuity. Case A uses existing owned flight economics. B uses owned reference rates. C is an all-dry synthetic fleet. D, E and F use a synthetic mixed fleet with leases on every fourth eligible seeded tail. This model can examine flight expense and recurring rental pressure, rather than actual PAC acquisition or refinancing needs. Opening capital is a synthetic $100m. A marked release separation is used for human runway/PIREP tests versus the accelerated human filing inside this replay.
+
+### Matched manifests actually transported
+
+The existing-economics Balanced replay delivered 5,364 AWBs and withdrew 636. A fixed-manifest reprice holds all 1,008 settled flight outcomes, recognized revenue, fuel, fees, timing and payload constant. This case includes 43 empty positioning flights. Applying the reference across every row gives:
+
+| Measure | Existing | Fully allocated owned | Fully allocated dry |
+| --- | ---: | ---: | ---: |
+| Recognized revenue | $78.34m | $78.34m | $78.34m |
+| Flight result | $18.40m | $18.90m | $15.35m |
+| Flight margin | 23.49% | 24.13% | 19.59% |
+| Profitable flights, including positioning in the denominator | 814 / 1,008 | 818 / 1,008 | 792 / 1,008 |
+| Positioning expense | $651,827 | $652,191 | $672,856 |
+
+The new direct contribution is $25.94m under either ownership mix. The $3.55m fully allocated owned-to-dry difference is the value of the chosen capacity basis. This repricing has no lease payment schedule. [Matched transported sectors](transported-manifests.csv)
+
+### Completed operating comparisons
+
+The first set of 30-day runs used the original seeded PAC registrations alongside the named synthetic tails. The 279 operations assigned to original fixture tails lacked a designation and retained the old basis. The C operating results are a 729-sector dry sensitivity with 279 fallback sectors. The matched-manifest table above applies the dry assumption to every sector. Future reruns explicitly assign the scenario's intended tenure to both groups.
+
+| Operating run | Flights | Payload | Alloc. margin | Positive commercial Otto | Positive rotations | Period treasury movement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · existing · Balanced · 30d | 1,008 | 48.16% | 23.49% | 171 / 195 | 177 / 215 | +$17.46m |
+| B · owned + fallback · Balanced · 30d | 1,008 | 48.16% | 23.97% | 172 / 195 | 176 / 215 | +$22.85m |
+| C · dry + fallback · Balanced · 30d | 1,008 | 48.16% | 20.68% | 169 / 195 | 174 / 215 | +$4.50m |
+| E · sparse-service mixed · Balanced · 30d | 371 | 50.12% | 26.84% | 147 / 168 | 49 / 54 | +$5.04m |
+| A · DC-04 both switches · core outstation · seed 487 · 7d | 99 | 48.07% | 27.87% | 13 / 16 | 23 / 26 | +$2.60m |
+| D · DC-04 both switches · core outstation · seed 487 · 7d | 99 | 48.07% | 27.26% | 13 / 16 | 23 / 26 | +$3.57m |
+
+The 30-day C case incurred $18.43m of recurring rent. The higher treasury result for B reflects the separate management treatment of hourly capital, the modeled expense differences and changes in the positive-profit share. A replacement acquisition could consume multiple months of cash flow. The seven-day DC-04 comparison finishes before the first synthetic monthly lease payment. It cannot establish liquidity. It moved 613 AWBs in each case, with 89 withdrawals. The identical freight result isolates the expense policy for the flown sectors.
+
+The allocated flight and rotation measures serve different purposes. On the full 30-day sample the near-48% network load is below the 55–70% objective. Commercial Otto positive-flight frequency falls inside the 80–90% objective, while about 81–82% positive rotations fall short of the 85–95% objective. Established lanes ranged from 65.09% at KCVG–KLAX to 82.44% at LIMC–EDDP, within the indicative 65–85% band. The sparse run retained stable rates while operating about 37% of the reference flight count, with $4.40m rent, 136 ready-aircraft skips and 2,016 withdrawals versus 1,978 deliveries. Its higher margin coexisted with much lower absolute cash generation.
+
+### DC-05 assessment
+
+- Route economics and local supply still differ materially by direction. For PANC–VHHH, the Balanced replay offered an average 71,369 eligible lb against approximately 224,900 lb of modeled room per departure. It carried about 66,500 lb. On the reverse sector, 164,489 lb were offered and about 91,400 lb flew. On the weak PANC export direction, the observed volume of eligible freight is a greater constraint than the roughly 7% gap between offered and carried weights. The stronger return warrants a separate look at volume, whole-AWB fit, onward service and the usable weight of the offered freight.
+- PANC–Bethel recorded zero eligible cargo on 22 departures despite 653,400 lb of aggregate physical lift. The reverse filled 74.73%. Reducing costs on an already small feeder cannot solve the outbound direction with no eligible cargo. Keep the required reposition expense visible. Bethel in the smaller second-seed DC-04 timetable produced no loaded sectors in either direction, so observed lane service and availability need review before assuming an across-the-board demand increase.
+- KMIA–SBKP, KCVG–PANC and KJFK–EDDF combined weak utilization and negative contribution. Equipment choice and rotation economics merit a review before changing commercial terms. Congestion can be material, with sampled daily maximum occupancy at 84.97% on a network using an 85% native admission ceiling. A network maximum does not establish congestion on any specific lane.
+
+Recommend a targeted DC-05 experiment on thin directional markets with recurring service, verified spare lift and persistently low eligible intake. Measure end-to-end delivered AWBs, withdrawals, shed headroom and return economics against matched controls before proposing any production demand floor.
 
 ## Acceptance recommendation
 

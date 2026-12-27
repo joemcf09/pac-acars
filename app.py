@@ -2016,7 +2016,8 @@ def staff_fleet_economics_change():
             if revenue is not None:
                 revenue = cargo_management.number(revenue, 0, 10_000_000, "representative revenue (USD)")
             reason = staff_roles.text(body.get("reason", ""), 240, "Reason")
-            options = dict(distance=distance, payload=payload, fuel_price=fuel, frame=frame)
+            options = dict(distance=distance, plan=planning_fuel(fleet[code], distance, 150),
+                           payload=payload, fuel_price=fuel, frame=frame)
             before = fleet_economics.preview(state, revision, code, fleet[code], custom.get(code, {}), **options)
             after = fleet_economics.preview(proposed, revision, code, fleet[code], custom.get(code, {}), **options)
             changes = {}
@@ -7273,8 +7274,8 @@ def estimate_mission(m, body):
     else:
         registration = str(body.get("airframe") or "").upper()
         with closing(db()) as con:
-            row = con.execute("SELECT * FROM airframes WHERE reg=? AND type=?", (registration, code)).fetchone()
-            frame = dict(row) if row else None
+            row = con.execute("SELECT * FROM airframes WHERE reg=?", (registration,)).fetchone()
+            frame = dict(row) if row and row["type"] in (code, *heritage_types(code)) else None
             terms = fleet_operating_terms(con, code, FLEET[code], frame)
         ownership = terms["ownership"]
         wet_lease = ownership == "wet_lease"
