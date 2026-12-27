@@ -77,11 +77,24 @@ class LogFile:
         return False
 
 
+# The installed Linux launcher opts in. Source runs without this flag retain the
+# existing development paths and simulator fixtures.
+LINUX = sys.platform.startswith("linux") and "--native-linux" in sys.argv
+if LINUX:
+    import linux_desktop
+
+    os.umask(0o077)
+    CONFIG_DIR, USER_DIR, CACHE_DIR, LOG_DIR = linux_desktop.directories(E["scheme"])
+    sys.stdout = sys.stderr = LogFile(LOG_DIR / "acars.log")
+    AUDIO_PLAYER = linux_desktop.audio_player()
+else:
+    CONFIG_DIR = CACHE_DIR = None
+
 if FROZEN:
     USER_DIR = Path(os.environ.get("APPDATA") or Path.home()) / E["user_dir"]
     USER_DIR.mkdir(parents=True, exist_ok=True)
     sys.stdout = sys.stderr = LogFile(USER_DIR / "acars.log")  # no console window in the exe
-else:
+elif not LINUX:
     USER_DIR = HERE
     if sys.stdout is None or sys.stderr is None:  # started windowless (pythonw) from a pacacars:// link
         sys.stdout = sys.stderr = LogFile(HERE / "acars.log")
@@ -94,7 +107,7 @@ from tracker import FlightRecorder, TrackerThread  # noqa: E402
 
 VERSION = "1.4.6"   # major.minor.patch, plus a fourth number for hotfixes (shown as "1.1.2 hotfix 1")
 PORT = int(os.environ.get("PAC_ACARS_PORT", str(E["port"])))  # not 5060: browsers block that port (SIP)
-CONFIG_PATH = USER_DIR / "config.json"
+CONFIG_PATH = (CONFIG_DIR or USER_DIR) / "config.json"
 STATE_PATH = USER_DIR / "flight_state.pkl"
 # The airline's website. A build made with PAC_SITE set (build_acars.bat reads it, or Staff > Downloads bakes it in)
 # points pilots at the real site, so they don't have to type it. Anyone can still change it in Settings.
@@ -110,8 +123,8 @@ OFFICIAL_SITE = E["site"]
 # Pilots' copies (the packaged exe) always know the real website, even if the build forgot to bake it in; run from
 # source on the PC that also runs the website, the app talks to that local copy.
 SITE = (os.environ.get("PAC_SITE", "").strip().rstrip("/") or _built_site()
-        or (OFFICIAL_SITE if FROZEN else "http://127.0.0.1:5050"))
-DEFAULTS = {"server": SITE, "source": "MSFS", "xplane_host": "127.0.0.1", "demo_speedup": 60, "always_on_top": True,
+        or (OFFICIAL_SITE if FROZEN or LINUX else "http://127.0.0.1:5050"))
+DEFAULTS = {"server": SITE, "source": "X-Plane" if LINUX else "MSFS", "xplane_host": "127.0.0.1", "demo_speedup": 60, "always_on_top": True,
             "win_w": 460, "win_h": 640, "chime": True, "chime_volume": 0.5, "close_to_tray": True,
             "sop_coach": True, "discord_status": True, "start_reminder": True, "auto_start": True, "theme": "dark", "layout": "deck"}
 # Discord Rich Presence: the PAC application's ID from discord.com/developers (public, not a secret).
@@ -158,7 +171,19 @@ def save_config(cfg):
     cfg = dict(cfg)
     if _norm_site(cfg.get("server")) == _norm_site(DEFAULTS["server"]):
         cfg.pop("server", None)       # only remember the address if the pilot chose a different one
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    if LINUX:
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(dir=CONFIG_PATH.parent, delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                f.write(json.dumps(cfg, indent=2).encode())
+                f.close()
+                tmp.replace(CONFIG_PATH)
+            finally:
+                tmp.unlink(missing_ok=True)
+    else:
+        CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
 
 def _norm_site(url):
@@ -173,6 +198,17 @@ def is_local_site(url):
     host = (urllib.parse.urlsplit(_norm_site(url)).hostname or "").lower()
     return (host in ("127.0.0.1", "::1", "localhost", "0.0.0.0") or host.startswith(("192.168.", "10.", "169.254."))
             or any(host.startswith(f"172.{n}.") for n in range(16, 32)))
+
+
+def secure_linux_site(url):
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return bool(parsed.hostname and parsed.username is None and (
+            parsed.scheme == "https" or
+            (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"})
+        ))
+    except ValueError:
+        return False
 
 
 class ServerError(Exception):
@@ -197,6 +233,8 @@ def server(method, path, body=None, timeout=10):
     base = server_url()
     url = base + path
     local = is_local_site(base)
+    if LINUX and not secure_linux_site(base):
+        raise ServerError("Use an HTTPS website address for PAC ACARS.")
     headers = {"Content-Type": "application/json", "User-Agent": f"{E['agent']}/{VERSION}"}
     token = load_config().get("token")
     if token:
@@ -306,6 +344,8 @@ SIM_PROCESSES = {"x-plane.exe": "X-Plane", "flightsimulator.exe": "MSFS", "fligh
 
 def detect_sims():
     """Which simulators are running right now (Windows): X-Plane, MSFS 2020 or MSFS 2024."""
+    if LINUX:
+        return ["X-Plane"] if linux_desktop.xplane_running() else []
     if sys.platform != "win32":
         return []
     try:
@@ -329,6 +369,8 @@ def suggested_source(booking=None):
     if len(running) == 1:
         return running[0], "detected"
     cfg = load_config()
+    if LINUX:
+        return ("X-Plane", "from the website") if state.get("link_sim") == "X-Plane" else (cfg.get("source") or "X-Plane", "default")
     ac = (booking or {}).get("aircraft")
     if ac and (cfg.get("sim_by_type") or {}).get(ac):
         return cfg["sim_by_type"][ac], "last used"
@@ -375,7 +417,10 @@ def fall_back_to_official():
 
 def refresh_hello(_retry=True):
     try:
-        state["hello"] = server("GET", "/api/acars/app/hello")
+        path = "/api/acars/app/hello"
+        if LINUX:
+            path += "?platform=linux-x86_64"
+        state["hello"] = server("GET", path)
         state.update(server_ok=True, server_error=None, server_detail=None, auth_needed=False)
     except ServerError as e:
         if e.status == 401:  # the website is there, but PAC ACARS needs to sign in
@@ -500,7 +545,8 @@ def pusher():
     """Keeps the website's live view up to date, and hands over the flight when it's on block."""
     while True:
         time.sleep(3)
-        si_sync()
+        if not LINUX:
+            si_sync()
         rec, th = state.get("rec"), state.get("thread")
         if not rec and time.time() - state.get("last_hello", 0) > 30:  # idle: pick up a plan attached on the website
             state["last_hello"] = time.time()
@@ -554,6 +600,17 @@ def pusher():
 
 # ---------------------------------------------------------------- the app's local interface
 ui = Flask(__name__, static_folder=None)
+
+
+@ui.before_request
+def linux_local_request():
+    if not LINUX:
+        return
+    host = f"127.0.0.1:{PORT}"
+    if request.host != host or (
+        request.method == "POST" and request.headers.get("Origin") not in (None, f"http://{host}")
+    ):
+        return jsonify(error="Open PAC ACARS on this computer."), 403
 
 
 @ui.get("/")
@@ -626,7 +683,11 @@ def api_state():
     resumable = bool(cands)
     saved_info = cands[0] if cands else None
     sug, why = suggested_source(bk)
-    return jsonify({"version": VERSION, "config": {**load_config(), "server": server_url()}, "server_ok": state["server_ok"],
+    cfg = {**load_config(), "server": server_url()}
+    if LINUX:
+        cfg.pop("token", None)
+    return jsonify({"version": VERSION, "config": cfg, "server_ok": state["server_ok"],
+                    "platform": "linux" if LINUX else "windows", "engine_audio": bool(AUDIO_PLAYER) if LINUX else bool(state.get("native")),
                     "server_error": state["server_error"], "server_detail": state.get("server_detail"),
                     "default_server": _norm_site(DEFAULTS["server"]), "site_notice": state.get("site_notice"),
                     "hello": hello, "status": status, "source": state.get("source"), "handed_over": state["handed_over"],
@@ -690,6 +751,8 @@ def api_practice_start():
     b = request.json or {}
     cfg = load_config()
     name = b.get("source") or cfg["source"]
+    if LINUX and name != "X-Plane":
+        return jsonify(error="Choose X-Plane for landing practice on Linux."), 400
     if name == "MSFS":
         src = MSFSSource()
     elif name == "X-Plane":
@@ -736,7 +799,7 @@ def _vt(v):
 
 def installed_copy():
     """True for the installed program (it can update itself); a portable copy or the source code can't."""
-    return FROZEN and any((Path(sys.executable).parent / n).exists() for n in ("unins000.exe", "unins001.exe"))
+    return not LINUX and FROZEN and any((Path(sys.executable).parent / n).exists() for n in ("unins000.exe", "unins001.exe"))
 
 
 def changelog_since(prev):
@@ -786,7 +849,7 @@ def api_whatsnew_seen():
 
 def update_info():
     h = state.get("hello") or {}
-    latest = h.get("latest_app")
+    latest = h.get("latest_linux") if LINUX else h.get("latest_app")
     inst = h.get("latest_installer") or {}
     newer = bool(latest) and _vt(latest) > _vt(VERSION)
     return {"current": VERSION, "latest": latest, "available": newer, "can_install": newer and installed_copy() and bool(inst.get("url")),
@@ -798,6 +861,9 @@ def update_info():
 def _download_update(inst):
     try:
         UPDATE.update(state="downloading", progress=0, error=None, mb_got=0, mb_total=0, eta_s=None)
+        import hashlib
+
+        digest = hashlib.sha256()
         folder = USER_DIR / "updates"
         folder.mkdir(exist_ok=True)
         for old in folder.glob(f"{E['agent']}-Setup-*.exe"):
@@ -822,6 +888,7 @@ def _download_update(inst):
                 if not chunk:
                     break
                 f.write(chunk)
+                digest.update(chunk)
                 got += len(chunk)
                 UPDATE["mb_got"] = round(got / 1_048_576, 1)
                 if total:
@@ -832,6 +899,8 @@ def _download_update(inst):
         with open(target, "rb") as f:
             if f.read(2) != b"MZ":
                 raise ValueError("The download isn't a Windows installer. Try again, or download it from the website.")
+        if (inst.get("sha256") and digest.hexdigest() != inst["sha256"]) or (inst.get("size_bytes") and got != inst["size_bytes"]):
+            raise ValueError("The Windows installer failed its integrity check. Download it again.")
         if got < 1_000_000:
             raise ValueError("The download was incomplete. Try again.")
         UPDATE.update(state="ready", progress=100, file=str(target), version=inst.get("version"))
@@ -857,6 +926,8 @@ def api_update_download():
 def api_update_install():
     """Runs the downloaded installer (Windows asks for permission), then starts the new PAC ACARS. A flight that's
     being tracked must be finished or saved first; a saved flight can be resumed in the new version."""
+    if LINUX:
+        return jsonify(error="Install Linux updates from the PAC website."), 400
     if state.get("thread") and state["thread"].is_alive():
         return jsonify({"error": "A flight is being tracked. Update after it's filed, or close PAC ACARS to save it first."}), 409
     if UPDATE["state"] != "ready" or not UPDATE["file"] or not Path(UPDATE["file"]).exists():
@@ -1015,7 +1086,7 @@ def apply_open_url(url):
     """pacacars://open?flight=PAC1022&sim=MSFS : load the booked flight and pick the simulator."""
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query) if url else {}
     sim = (q.get("sim") or [""])[0]
-    if sim in ("MSFS", "X-Plane"):
+    if sim == "X-Plane" or (sim == "MSFS" and not LINUX):
         state["link_sim"] = sim  # only a hint: a running simulator, or what you last flew the type in, comes first
     refresh_hello()
     state["opened_for"] = (q.get("flight") or [None])[0]
@@ -1024,8 +1095,14 @@ def apply_open_url(url):
 @ui.post("/api/open")
 def api_open():
     """A second launch (from a pacacars:// link) hands its link to this running copy."""
-    apply_open_url((request.json or {}).get("url"))
-    bring_to_front()
+    url = (request.json or {}).get("url")
+    if LINUX:
+        bring_to_front()
+        if url:
+            threading.Thread(target=apply_open_url, args=(url,), daemon=True).start()
+    else:
+        apply_open_url(url)
+        bring_to_front()
     return jsonify({"ok": True})
 
 
@@ -1279,6 +1356,8 @@ def api_config():
     b = request.json or {}
     if "server" in b:
         new = _norm_site(b["server"]) or _norm_site(DEFAULTS["server"])
+        if LINUX and not secure_linux_site(new):
+            return jsonify(error="Use an HTTPS website address for PAC ACARS."), 400
         if new != server_url():
             if state.get("thread") and state["thread"].is_alive():
                 return jsonify({"error": "A flight is being tracked. Change the website address after it's filed."}), 409
@@ -1293,9 +1372,14 @@ def api_config():
         cfg["theme"] = "dark"
     if cfg.get("layout") not in (None, "stacked", "wide", "deck"):
         cfg["layout"] = "deck"
+    if LINUX and cfg.get("source") not in {"X-Plane", "Demo"}:
+        cfg["source"] = "X-Plane"
     save_config(cfg)
     refresh_hello()
-    return jsonify({"ok": True, "config": {**load_config(), "server": server_url()}})
+    cfg = {**load_config(), "server": server_url()}
+    if LINUX:
+        cfg.pop("token", None)
+    return jsonify({"ok": True, "config": cfg})
 
 
 @ui.post("/api/start")
@@ -1319,6 +1403,8 @@ def start_tracking(b):
         return {"error": "No flight is booked. Book one on the PAC website, then press Refresh."}, 400
     cfg = load_config()
     name = b.get("source") or cfg["source"]
+    if LINUX and name not in {"X-Plane", "Demo"}:
+        return {"error": "Choose X-Plane or Demo on Linux."}, 400
     cfg["source"] = name
     save_config(cfg)
     ofp, m = booking.get("ofp") or {}, booking["mission"]
@@ -1488,7 +1574,7 @@ def chime_wav(volume):
                 env = min(1.0, tt / 0.02) * math.exp(-tt * 4.5)
                 v += math.sin(2 * math.pi * freq * tt) * env
         out += struct.pack("<h", int(max(-1.0, min(1.0, v * vol)) * 32767))
-    path = USER_DIR / "chime.wav"
+    path = (CACHE_DIR or USER_DIR) / "chime.wav"
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
@@ -1502,15 +1588,20 @@ def play_chime(force=False):
     cfg = load_config()
     if not force and cfg.get("chime") is False:
         return
-    if sys.platform != "win32":
+    if (LINUX and not AUDIO_PLAYER) or (not LINUX and sys.platform != "win32"):
         return
     try:
-        import winsound
+        path = (CACHE_DIR or USER_DIR) / "chime.wav"
         vol = float(cfg.get("chime_volume") or 0.5)
-        if state.get("chime_vol") != vol or not (USER_DIR / "chime.wav").exists():
+        if state.get("chime_vol") != vol or not path.exists():
             chime_wav(vol)
             state["chime_vol"] = vol
-        winsound.PlaySound(str(USER_DIR / "chime.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        if LINUX:
+            linux_desktop.play(path, AUDIO_PLAYER)
+        else:
+            import winsound
+
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
     except Exception as e:
         print("Chime:", e)
 
@@ -1522,7 +1613,7 @@ def chime_watch():
         time.sleep(1)
         try:
             n = uplinks() if state.get("rec") else None
-            if n is not None and last is not None and n > last and state.get("native"):
+            if n is not None and last is not None and n > last and (AUDIO_PLAYER if LINUX else state.get("native")):
                 play_chime()
             last = n
         except Exception as e:
@@ -1553,12 +1644,30 @@ def alarm_wav():
 _remind = {"src": None, "lock": threading.Lock(), "playing": False}
 
 
+def linux_alarm(stop):
+    while not stop.is_set():
+        with linux_desktop.play(ALARM_SRC, AUDIO_PLAYER) as player:
+            while player.poll() is None:
+                if stop.wait(0.2):
+                    player.terminate()
+                    return
+            if player.returncode or stop.wait(1):
+                return
+
+
 def alarm(on):
     """Loops the recorded call-out through Windows until tracking starts. Windows keeps looping it by itself,
     so it can never block the app; PlaySound(None) silences it."""
     if on == _remind["playing"]:
         return
     _remind["playing"] = on
+    if LINUX:
+        if on and AUDIO_PLAYER:
+            stop = _remind["alarm_stop"] = threading.Event()
+            threading.Thread(target=linux_alarm, args=(stop,), daemon=True).start()
+        elif stop := _remind.pop("alarm_stop", None):
+            stop.set()
+        return
     if sys.platform != "win32":
         print("Alarm", "on" if on else "off")
         return
@@ -1577,6 +1686,8 @@ def alarm(on):
 @ui.post("/api/alarm/test")
 def api_alarm_test():
     """Settings › Test alarm: plays the call-out once (not looped), unless the real alarm is sounding."""
+    if LINUX and AUDIO_PLAYER and not _remind["playing"]:
+        linux_desktop.play(ALARM_SRC, AUDIO_PLAYER)
     if sys.platform == "win32" and not _remind["playing"]:
         try:
             import winsound
@@ -1741,8 +1852,18 @@ def set_compact(on):
     window_cmd("compact", on=bool(on))
 
 
+_show_window_lock = threading.Lock()
+
 def show_window():
     """Brings the window forward, or opens a new one if it was closed."""
+    if LINUX:
+        with _show_window_lock:
+            if state.get("win_mode") == "browser":
+                if "--no-browser" not in sys.argv:
+                    webbrowser.open(f"http://127.0.0.1:{PORT}/")
+            elif not window_open():
+                launch_window()
+        return
     import winctl
     if state.get("native") and not window_open():
         launch_window()
@@ -1798,6 +1919,16 @@ def shutdown():
             pass
     PID_FILE.unlink(missing_ok=True)
     os._exit(0)
+
+
+@ui.post("/api/quit")
+def api_quit():
+    if not LINUX:
+        return jsonify(error="Quit from the system tray."), 404
+    if request.headers.get("Origin") != f"http://127.0.0.1:{PORT}":
+        return jsonify(error="Quit from the PAC ACARS window."), 403
+    threading.Timer(0.3, shutdown).start()
+    return jsonify(ok=True)
 
 
 def run_tray():
@@ -1932,6 +2063,8 @@ def choose_window_mode():
     if os.environ.get("PAC_ACARS_WINDOW_CMD"):
         return "test"
     want = load_config().get("window_mode", "auto")
+    if LINUX:
+        return "app" if want != "browser" and linux_desktop.app_browser() else "browser"
     if want in ("auto", "app") and winctl.find_browser():
         return "app"
     if want in ("auto", "app", "webview") and importlib.util.find_spec("webview"):
@@ -1948,10 +2081,15 @@ def window_command():
     if mode == "test":
         return os.environ["PAC_ACARS_WINDOW_CMD"].split("|") + [url]
     if mode == "app":
-        profile = USER_DIR / "window-profile"  # its own profile: a separate, sturdy window that remembers its size and place
+        profile = (CACHE_DIR or USER_DIR) / "window-profile"  # its own profile: a separate, sturdy window that remembers its size and place
         first = not profile.exists()
         cfg = load_config()
-        cmd = [winctl.find_browser(), f"--app={url}", f"--user-data-dir={profile}"] + APP_FLAGS
+        browser = linux_desktop.app_browser() if LINUX else winctl.find_browser()
+        if not browser:
+            raise FileNotFoundError("PAC ACARS app browser is unavailable.")
+        cmd = [browser, f"--app={url}", f"--user-data-dir={profile}"] + APP_FLAGS
+        if LINUX:
+            cmd += linux_desktop.app_flags()
         if first:
             cmd.append(f"--window-size={int(cfg.get('win_w') or 460)},{int(cfg.get('win_h') or 640)}")
         cmd += [a for a in os.environ.get("PAC_ACARS_BROWSER_ARGS", "").split() if a]
@@ -2009,11 +2147,17 @@ def launch_window():
     end_window(state.get("win_proc"))
     if state.get("win_detached"):
         end_detached_window()
-    if state.get("win_mode") == "app":
+    if state.get("win_mode") == "app" and not LINUX:
         clear_window_profile()
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" and state.get("win_mode") != "app" else 0
     extra = {} if sys.platform == "win32" else {"start_new_session": True}  # its own process group, so it can be ended as a whole
-    state["win_proc"] = subprocess.Popen(window_command(), creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **extra)
+    try:
+        state["win_proc"] = subprocess.Popen(window_command(), creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **extra)
+    except OSError:
+        if not LINUX:
+            raise
+        fall_back_to_browser("the app browser could not be started")
+        return
     state.update(win_started=time.time(), win_cmd=None, win_hwnd=None, win_pid=None, win_detached=False, hung_since=None,
                  compact_applied=False, top_applied=None)
     print(f"{time.strftime('%H:%M:%S')} Window opened ({state['win_mode']}, process {state['win_proc'].pid}).")
@@ -2041,6 +2185,9 @@ def adopt_window(why):
 
 def window_closed(where, tracking):
     state.update(win_proc=None, win_hwnd=None, win_pid=None, win_detached=False)
+    if LINUX:
+        print(f"Window closed ({where}). Start PAC ACARS again to reopen it.")
+        return
     if tracking:
         print(f"{time.strftime('%H:%M:%S')} Window closed mid-flight ({where}).")
         if not ask("PAC ACARS is tracking your flight.\n\nKeep tracking in the background?\n\n"
@@ -2098,6 +2245,12 @@ def window_supervisor():
 
             # the program started for the window has ended
             if p and p.poll() is not None:
+                if LINUX and window_connected() and p.returncode != 0:
+                    launch_window()
+                    continue
+                if LINUX and window_connected() and p.returncode == 0:
+                    window_closed(where, tracking)
+                    continue
                 if mode == "app" or time.time() - state.get("win_started", 0) < HANDOFF_S:
                     adopt_window(f"The window was handed to another {'Edge/Chrome' if mode == 'app' else 'window'} process "
                                  f"(process {p.pid} ended after {time.time() - state.get('win_started', 0):.0f} s).")
@@ -2310,10 +2463,54 @@ def run_window():
     os._exit(0)
 
 
+def linux_engine(open_url):
+    import signal
+    from werkzeug.serving import make_server
+
+    # Hold the kernel lock for the lifetime of this engine. The installer takes
+    # the same lock while replacing code. A crashed process releases it.
+    instance = linux_desktop.engine_lock(USER_DIR)
+    if instance is None:
+        for _ in range(40):
+            try:
+                with _DIRECT.open(f"http://127.0.0.1:{PORT}/api/ping", timeout=0.25) as reply:
+                    if json.load(reply).get("edition") == E["key"] and forward_to_running(open_url):
+                        return
+            except (OSError, ValueError):
+                time.sleep(0.1)
+        alert("PAC ACARS is locked or its engine is still starting.")
+        return
+
+    with instance:
+        if not port_free():
+            raise SystemExit(f"The PAC ACARS port {PORT} is already in use.")
+        quiet_request_log()
+        http = make_server("127.0.0.1", PORT, ui, threaded=True)
+        signal.signal(signal.SIGTERM, lambda *_: shutdown())
+        signal.signal(signal.SIGINT, lambda *_: shutdown())
+        mode = "browser" if {"--browser", "--no-browser"}.intersection(sys.argv) else choose_window_mode()
+        state.update(native=mode in {"app", "test"}, win_mode=mode)
+        def load_initial_flight():
+            apply_open_url(open_url)
+            try:
+                restore_finished()
+            except Exception as e:
+                print("Restore finished flight:", e)
+
+        state["last_hello"] = time.time()
+        for job in (load_initial_flight, pusher, sim_watch, chime_watch, window_supervisor, start_reminder_watch):
+            threading.Thread(target=job, daemon=True).start()
+        # Open only once the loopback socket is accepting connections.
+        threading.Timer(0.1, show_window).start()
+        http.serve_forever()
+
+
 def main():
     if "--window" in sys.argv:
         return run_window()
     open_url = next((a for a in sys.argv[1:] if a.lower().startswith(OPEN_PREFIX)), None)
+    if LINUX:
+        return linux_engine(open_url)
     if already_running():
         # the copy that's already open shows its window (from the tray, or behind other windows) and takes the link
         if not forward_to_running(open_url):

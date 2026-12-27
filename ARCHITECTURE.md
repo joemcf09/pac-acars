@@ -21,9 +21,17 @@ browser is the interface. Everything the airline knows lives in `data/`.
 | `online.py` | VATSIM/IVAO presence from the networks' public feeds. |
 
 | `acars_core.py` | ACARS logic shared by the website and the ACARS app: weather uplinks, loadsheet and stand, online checks, dispatch messages and OCC replies. |
-| `acars_client/build/` | Windows packaging: PyInstaller recipe, version details, Inno Setup installer script, `build_acars.bat`, `BUILD.md`. Builds land in `static/downloads/` for the website's download card. |
+| `acars_client/build/` | Desktop packaging and release instructions. Windows builds the installer and ZIP. Linux builds an x86-64 archive for the existing Staff release workflow. See [BUILD.md](acars_client/build/BUILD.md). |
 | `liveries.py` | Liveries on the Fleet page: staff add a file or a link per aircraft type with the painter's credit; listed under `/api/fleet/liveries` (public), files download for signed-in pilots only, new ones are announced through the Discord bot. Stored in `data/liveries.json` and `data/liveries/<id>/`. |
 | `acars_client/client.py`, `acars_client/ui.html` | The PAC ACARS app, in two processes. The **engine** (the program started normally) runs the local server on port 5070, the tracker, dispatch messages, website updates, saving, the chime and the tray icon (on its main thread). The **window** is, by preference, a Microsoft Edge (or Chrome) **app window** showing `ui.html` from the engine, with its own profile in `%APPDATA%\PAC ACARS\window-profile` and background throttling switched off; the built-in pywebview window (the same program with `--window`) is the fallback. The engine controls the window through the Windows API (`winctl.py`): showing, hiding to the tray, compact resizing, always-on-top. Every second it checks whether Windows reports the window as not responding (8 s) and whether the page still checks in (15 s); either way a frozen window is closed and a fresh one opened, and tracking never stops. The window is followed by its handle and its check-ins, not by the browser process the engine started, because Edge often hands a new app window to a copy of itself that is already running and exits at once (1.0.3 mistook that for the window closing). Before opening a window the engine ends any browser still running on the window profile, and on start-up it adopts a PAC ACARS window left open from before instead of opening a second. The app is: a local window (port 5070) that runs the tracker and simulator connection, talks to the website over HTTP, and hands over the finished flight record. |
+
+On Linux, the installed launcher uses the same engine and UI. `linux_desktop.py`
+provides XDG paths, a kernel-held instance lock, Chromium app-window selection
+and optional desktop sound. The tracking engine stays on loopback while the
+browser closes or restarts. The user can reopen the window from the application
+menu, or quit the engine in Settings. The installed desktop entry handles
+`pacacars://` links. Linux uses the existing X-Plane UDP source and the same
+checkpoint, record handoff and server-side filing paths as Windows.
 
 `va.init(...)` receives shared objects from `app.py` (database, fleet, missions,
 routes, airports, partners, helpers) so the two modules don't import each other.

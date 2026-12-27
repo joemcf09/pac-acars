@@ -12,6 +12,49 @@ permissions:
   contents: read
 
 jobs:
+  acars-linux-package:
+    name: ACARS Linux package (Arch x86-64)
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    timeout-minutes: 15
+    steps:
+      - run: pacman -Syu --noconfirm --needed git python python-pip xdg-utils
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build candidate
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 acars_client/build/build_linux.py --output /tmp/pac-candidate
+      - name: Test package as an unprivileged user
+        run: |
+          useradd --create-home pac-test
+          candidate=$(find /tmp/pac-candidate -name '*.tar.gz')
+          runuser -u pac-test -- bash "$GITHUB_WORKSPACE/tests/test_acars_linux_package.sh" "$candidate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PAC-ACARS-linux-x86_64-candidate
+          path: /tmp/pac-candidate/
+          if-no-files-found: error
+
+  acars-windows-package:
+    name: ACARS Windows installer and ZIP
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build and test both Windows packages
+        run: ./tests/test_acars_windows_package.ps1
+
   tests:
     name: All tests
     runs-on: ubuntu-latest

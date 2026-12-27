@@ -1,12 +1,14 @@
 """ACARS release authorization, audit, build naming and pilot compatibility."""
 from contextlib import closing
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from unittest.mock import patch
 import zipfile
@@ -80,9 +82,11 @@ def sign_in(pid):
     return session
 
 
-def upload(c, name, contents, *, headers=None, status=200):
-    return request(c, "POST", URL, status, headers=headers,
-                   data={"file": (io.BytesIO(contents), name)})
+def upload(c, name, contents, *, headers=None, status=200, proof=None):
+    data = {"file": (io.BytesIO(contents), name)}
+    if proof is not None:
+        data["proof"] = (io.BytesIO(proof), "build-proof")
+    return request(c, "POST", URL, status, headers=headers, data=data)
 
 
 def audit():
@@ -194,3 +198,58 @@ assert (A.ACARS_BUILD_DIR / NEW_BUILD).read_bytes() == EXE + b"replacement"
 assert audit()[0]["action"] == "restore_acars_release"
 assert not list(A.DATA.glob(".release-*"))
 print("  ok  publication, replacement, removal, restore, audit rollback, update checks and downloads")
+
+
+def linux_fixture(version, *, incomplete=False):
+    prefix = f"PAC-ACARS-{version}-linux-x86_64"
+    name = prefix + ".tar.gz"
+    files = {"release.json": json.dumps({
+        "version": version, "platform": "linux", "arch": "x86_64",
+        "revision": "a" * 40, "release_date": "2026-12-01",
+    }).encode()}
+    if not incomplete:
+        files.update({file: b"synthetic" for file in ("install.sh", "launch.sh", "requirements.txt", "acars_client/client.py")})
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        for file, contents in files.items():
+            entry = tarfile.TarInfo(f"{prefix}/{file}")
+            entry.size = len(contents)
+            tar.addfile(entry, io.BytesIO(contents))
+    blob = archive.getvalue()
+    checksum = hashlib.sha256(blob).hexdigest()
+    return name, blob, f"{checksum}  {name}\n".encode()
+
+
+# A full restore rotates the browser session's release token.
+good = {HEADER: request(owner, "GET", URL).json["csrf_token"]}
+linux, blob, proof = linux_fixture("1.0.0")
+upload(admin, linux, blob, proof=proof, headers=good, status=403)
+upload(owner, linux, blob, headers=good, status=400)
+upload(owner, linux, blob, proof=proof, headers=good)
+info = request(guest, "GET", PUBLIC).json
+assert info["version"] == "1.2.3" and info["linux"]["version"] == "1.0.0"
+assert info["linux"]["release_date"] == "2026-12-01" and info["linux"]["revision"] == "a" * 40
+assert info["linux"]["sha256"] == hashlib.sha256(blob).hexdigest() and info["linux"]["size_bytes"] == len(blob)
+assert request(pilot, "GET", info["linux"]["url"]).data == blob
+assert request(guest, "GET", info["linux"]["url"], 401)
+linux_hello = request(guest, "GET", "/api/acars/app/hello?platform=linux-x86_64", headers=bearer_headers).json
+assert linux_hello["latest_linux"] == "1.0.0" and linux_hello["latest_installer"] is None and linux_hello["latest_app"] is None
+assert request(guest, "GET", "/api/acars/app/hello", headers=bearer_headers).json["latest_installer"]["version"] == "1.2.3"
+
+previous = state()
+latest, new_blob, new_proof = linux_fixture("2.0.0")
+upload(owner, latest, new_blob, proof=b"0" * 64 + b"  " + latest.encode(), headers=good, status=400)
+bad, incomplete, valid_checksum = linux_fixture("3.0.0", incomplete=True)
+upload(owner, bad, incomplete, proof=valid_checksum, headers=good, status=400)
+assert previous == state()
+with patch.object(staff_roles, "audit", side_effect=RuntimeError("synthetic Linux audit failure")):
+    upload(owner, latest, new_blob, proof=new_proof, headers=good, status=500)
+assert previous == state()
+upload(owner, latest, new_blob, proof=new_proof, headers=good)
+assert request(guest, "GET", PUBLIC).json["linux"]["version"] == "2.0.0"
+request(owner, "DELETE", f"{URL}/{latest}", headers=good)
+assert request(guest, "GET", PUBLIC).json["linux"]["file"] == linux
+(A.ACARS_BUILD_DIR / linux).write_bytes(blob + b"corruption")
+assert request(guest, "GET", PUBLIC).json.get("linux") is None
+assert request(pilot, "GET", info["linux"]["url"], 404)
+print("  ok  Linux package integrity, source evidence, failed builds, retention and platform-specific updates")
