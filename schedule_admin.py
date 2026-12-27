@@ -2,7 +2,8 @@
 
 from contextlib import closing
 from datetime import timedelta
-from io import BytesIO
+from io import BytesIO, StringIO
+import csv
 import json
 import sqlite3
 import time
@@ -16,6 +17,7 @@ import acmi
 import auth
 import company
 import schedule_basic
+import schedule_bulk
 import schedule_calendar as cal
 import schedule_csv
 import schedule_planning as planning
@@ -146,14 +148,18 @@ def register(app, db, context):
     def listing():
         with closing(connect()) as con, con:
             con.execute("BEGIN")
-            loader = store.recurring if request.args.get("mode") == "recurring" else store.summary_query
             filters = dict(request.args)
-            if filters.get("customer_ref") or filters.get("contract_id"):
-                require(con)
-                full, grants = permissions(con)
-                if filters.get("contract_id") and not full and ACMI_VIEW not in grants:
-                    raise cal.Denied("ACMI inspection permission is required for contract filters.")
-            return jsonify(loader(con, filters, detailed(con), clock()))
+            require_filter_access(con, filters)
+            if filters.get("mode") == "recurring":
+                return jsonify(store.recurring(con, filters, detailed(con), clock()))
+            return jsonify(store.summary_query(con, filters, detailed(con), clock(), airports=context["airports"]))
+
+    def require_filter_access(con, filters):
+        if filters.get("customer_ref") or filters.get("contract_id"):
+            require(con)
+            full, grants = permissions(con)
+            if filters.get("contract_id") and not full and ACMI_VIEW not in grants:
+                raise cal.Denied("ACMI inspection permission is required for contract filters.")
 
     @bp.get("/service/<service>")
     def service_detail(service):
@@ -177,6 +183,12 @@ def register(app, db, context):
             return jsonify(**store.model_policy(con), csrf=seal("csrf", None) if scope()[1] else None,
                            zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False), epoch=store.generation(con)[0],
                            aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
+                           retired_aircraft={code: ac["name"] for code, ac in active.items() if ac.get("retired")},
+                           groups=list(store.schedule_labels(con, "group").values()),
+                           categories=sorted(set(store.schedule_labels(con, "category").values()) |
+                                             {"Mainline", "Feeder", "Scheduled"}, key=str.casefold),
+                           countries=sorted({airport["country"] for airport in context["airports"].values()
+                                             if airport.get("country")}, key=str.casefold),
                            divisions=sorted(context["divisions"]))
 
     @bp.post("/drafts")
@@ -197,6 +209,86 @@ def register(app, db, context):
         if len({row["id"] for row in result}) != len(result):
             raise ValueError("A schedule was selected twice.")
         return result
+
+    @bp.post("/bulk-selection")
+    def bulk_selection():
+        filters = dict(cal.record(g.schedule_body.get("filters", {}), "Schedule filters"), page=1)
+        filters.pop("ids", None)
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            require(con, EDIT)
+            require_filter_access(con, filters)
+            result = store.summary_query(con, filters, True, clock(), page_size=schedule_bulk.MAX_SELECTION,
+                                         airports=context["airports"])
+            if result["more"]:
+                raise ValueError("More than 5,000 services match. Refine the filters before selecting all.")
+            rows = [row for row in result["services"] if not row["terms"].get("contract_id")]
+            return jsonify(services=rows, matching=result["matching"], excluded=result["matching"] - len(rows))
+
+    def bulk_plan(con, body):
+        reason = cal.text(body.get("reason", ""), 300, "Bulk edit reason")
+        selected = selection(body, schedule_bulk.MAX_SELECTION)
+        report, proposed = schedule_bulk.preview(con, selected, body, context, fleet(), clock())
+        return reason, report, proposed
+
+    @bp.post("/bulk-preview")
+    def bulk_preview():
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            reason, report, proposed = bulk_plan(con, g.schedule_body)
+            claim = store.signature([reason, report, proposed])
+            return jsonify(**report, review=seal("bulk-export", claim),
+                           token=seal("bulk-edit", claim) if proposed and not report["counts"]["blocked"] else None)
+
+    @bp.post("/bulk-apply")
+    def bulk_apply():
+        body = g.schedule_body
+        if body.get("confirmed") is not True:
+            raise cal.Conflict("Explicitly confirm the reviewed bulk edits.")
+        claim = unseal(body.get("token"), "bulk-edit")
+        actor, command = auth.current_id(), store.signature(["bulk-edit", body])
+        with closing(connect()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            require(con, EDIT)
+            if prior := store.replay(con, actor, command):
+                return jsonify(prior)
+            reason, report, proposed = bulk_plan(con, body)
+            if claim != store.signature([reason, report, proposed]) or report["counts"]["blocked"] or not proposed:
+                raise cal.Conflict("The selection, allocation or operational state changed. Run the bulk preview again.")
+            now = clock()
+            saved = [store.save_draft(con, actor, now, terms, service, version, normalize_group=False)
+                     for service, (version, terms) in proposed.items()]
+            versions = {row["id"]: row["version"] for row in saved}
+            for row in report["rows"]:
+                if row["id"] in proposed:
+                    store.audit(con, row["id"], actor, now, "bulk_edit", dict(
+                        batch=command, draft_version=versions[row["id"]], reason=reason,
+                        effective=report["effective"], outcome="draft saved",
+                        previous={key: row["before"][key] for key in row["fields"]},
+                        new={key: row["after"][key] for key in row["fields"]}))
+            return jsonify(store.receipt(con, actor, command, dict(
+                schedules=saved, updated=len(saved), unchanged=report["counts"]["unchanged"],
+                excluded=report["counts"]["excluded"], failed=0, audit=command)))
+
+    @bp.post("/bulk-export")
+    def bulk_export():
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            require(con, EDIT, EXPORT)
+            reason, report, proposed = bulk_plan(con, g.schedule_body)
+            if "rows" not in report or unseal(g.schedule_body.get("review"), "bulk-export") != store.signature([reason, report, proposed]):
+                raise cal.Conflict("The change plan changed. Refresh the preview before exporting.")
+            source = StringIO()
+            writer = csv.writer(source)
+            writer.writerow(["Service ID", "Name", "Namespace", "Sectors", "Model", "Publication status", "Validation",
+                             "Old terms", "New terms", "Errors", "Notices", "Revision effective UTC"])
+            for row in report["rows"]:
+                cells = [row["id"], row["name"], row["namespace"], " / ".join("–".join(r) for r in row["route"]),
+                         row["model"], row["state"], row["status"], store.encode(row["before"]),
+                         store.encode(row["after"]), " | ".join(row["errors"]), " | ".join(row["notices"]),
+                         report["effective"]]
+                writer.writerow(["'" + cell if cell.lstrip().startswith(("=", "+", "-", "@")) else cell for cell in cells])
+            return jsonify(csv=source.getvalue())
 
     def shift(terms, delta):
         def move(value):
@@ -265,6 +357,17 @@ def register(app, db, context):
                 con.execute("BEGIN IMMEDIATE")
                 require(con, CREATE)
                 store.draft(con, choosing["id"], choosing["version"])
+                if mode == "reverse" and cal.model(terms) == "basic" and body.get("generate_number") is True:
+                    block = cal.bounded(body["block_id"], 1, 999999999, "Number block") if body.get("block_id") else None
+                    outbound = source_terms(con, choosing)["numbers"].get("basic")
+                    try:
+                        proposed = store.suggest_number(con, terms, "", 0, "any", context, block_id=block, paired_with=outbound)
+                        terms["numbers"] = {"basic": proposed["number"]}
+                    except ValueError:
+                        if block:
+                            raise
+                        saved = store.save_draft(con, auth.current_id(), clock(), terms)
+                        return jsonify(**saved, notice="No automatic number is available. Enter a return number before publication."), 201
                 return jsonify(store.save_draft(con, auth.current_id(), clock(), terms)), 201
 
     @bp.post("/edits")
@@ -311,11 +414,15 @@ def register(app, db, context):
         action = body.get("action", "publish")
         if action not in actions:
             raise ValueError("Choose an authorized publication action.")
-        selected = selection(body)
+        migration = body.get("migration") is True and action == "publish"
+        selected = selection(body, max(cal.MAX_BATCH, len(context["routes"])) if migration else cal.MAX_BATCH)
         effective = cal.local_date(body.get("effective"), "Effective date").isoformat()
         reason = cal.text(body.get("reason", ""), 300, "Publication reason", required=action in ("retire", "restore"))
         with closing(connect()) as con, con:
-            plan = store.publication(con, selected, action, effective, clock(), fleet(), context)
+            if migration:
+                require(con, IMPORT, EDIT if request.endpoint == "schedule_admin.validate_schedule" else PUBLISH)
+            plan = store.publication(con, selected, action, effective, clock(), fleet(), context,
+                                     legacy_batch=migration, review_errors=body.get("bulk_review") is True)
         if plan["renumbered"] and not reason:
             plan["errors"].append(dict(message="Enter the reason for changing the published flight number."))
         return plan, reason
@@ -367,6 +474,8 @@ def register(app, db, context):
         with closing(connect()) as con, con:
             con.execute("BEGIN IMMEDIATE")
             require(con, grant)
+            if plan["legacy_batch"]:
+                require(con, IMPORT)
             previous = store.replay(con, auth.current_id(), command)
             return jsonify(previous or store.commit_publication(con, plan, auth.current_id(), clock(), reason, command, context))
 
@@ -548,23 +657,41 @@ def register(app, db, context):
             return jsonify(previous)
         return jsonify(store.commit_publication(con, plan, actor, clock(), reason, command, context))
 
+    def retired_aircraft_remediation(con, body, actor, now, command):
+        require(con, IMPORT, EDIT, PUBLISH)
+        preview = body["action"] == "preview_remediation"
+        if not preview and (previous := store.replay(con, actor, command)):
+            return jsonify(previous)
+        reason = cal.text(body.get("reason", ""), 300, "Remediation reason", required=True)
+        report, changes = schedule_basic.retirement_remediation(con, context, fleet(), now)
+        claim = [store.signature([report, changes]), reason]
+        if preview:
+            return jsonify(**report, token=seal("legacy-retirement", claim) if changes else None)
+        if body.get("confirmed") is not True or unseal(body.get("token"), "legacy-retirement") != claim:
+            raise cal.Conflict("Review and explicitly confirm the current aircraft remediation preview.")
+        result = schedule_basic.apply_retirement_remediation(con, changes, actor, now, reason)
+        return jsonify(store.receipt(con, actor, command, result))
+
     @bp.post("/legacy-migration")
     def legacy_migration():
         body = g.schedule_body
         action = body.get("action")
-        if action not in ("preview", "apply", "repair", "confirm_mapping", "validate_publication", "publish_all"):
+        if action not in ("preview", "apply", "repair", "confirm_mapping", "validate_publication", "publish_all",
+                          "preview_remediation", "remediate"):
             raise ValueError("Choose a supported legacy migration action.")
         actor, now = auth.current_id(), clock()
-        aircraft = fleet()
         with closing(connect()) as con, con:
-            read_first = action in ("preview", "validate_publication", "publish_all")
+            read_first = action in ("preview", "validate_publication", "publish_all", "preview_remediation")
             con.execute("BEGIN" if read_first else "BEGIN IMMEDIATE")
+            command = store.signature(["legacy_basic", body])
+            if action in ("preview_remediation", "remediate"):
+                return retired_aircraft_remediation(con, body, actor, now, command)
             require(con, IMPORT, CREATE)
             if action in ("confirm_mapping", "validate_publication", "publish_all"):
                 require(con, PUBLISH)
-            command = store.signature(["legacy_basic", body])
             if action not in ("preview", "validate_publication") and (previous := store.replay(con, actor, command)):
                 return jsonify(previous)
+            aircraft = fleet()
             report, drafts = schedule_basic.migration(con, context, aircraft, now)
             if action in ("validate_publication", "publish_all"):
                 return legacy_publication(con, body, report, aircraft, actor, now, command)
@@ -754,7 +881,8 @@ def register(app, db, context):
                 return csv_response(schedule_csv.write_timetable(result["sectors"]), "pac-timetable.csv")
             full_filter = request.args.get("scope") == "filtered"
             filters = dict(request.args, page=1) if full_filter else request.args
-            result = store.summary_query(con, filters, True, clock(), page_size=2500 if full_filter else 25)
+            result = store.summary_query(con, filters, True, clock(), page_size=2500 if full_filter else 25,
+                                         airports=context["airports"])
             if full_filter and result["more"]:
                 raise ValueError("The filter matches more than 2,500 schedules. Refine the filter or export by page.")
             return csv_response(schedule_csv.write((row["id"], store.equipment_terms(con, row["id"], row["terms"]))

@@ -160,6 +160,9 @@ POST schedules/legacy-migration
     capability("schedules.flights.edit", "Edit and validate schedules", "Operations", "Edit",
                "Edit drafts, preview numbers, validate conflicts and manage advisory rotations.", "operations", """
 POST schedules/edits
+POST schedules/bulk-selection
+POST schedules/bulk-preview
+POST schedules/bulk-apply
 POST schedules/validate
 POST schedules/numbers
 POST schedules/rotation
@@ -187,6 +190,7 @@ POST schedules/import
     capability("schedules.flights.export", "Export schedules", "Operations", "Export",
                "Download a filtered schedule or timetable page.", "operations", """
 GET schedules/export
+POST schedules/bulk-export
 """, (SCHEDULE_VIEW,)),
     capability("schedules.policy.manage", "Manage scheduling policy", "Operations", "Manage",
                "Maintain IANA airport clock mappings and flight-number blocks.", "operations", """

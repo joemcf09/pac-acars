@@ -43,6 +43,22 @@ Review an approved simulator fleet performance reference or an eligible aircraft
 
 The renumbering tests cover immediate Basic and future-effective Advanced revisions. They exercised old dispatch and flight numbers through ACARS and PIREP filing, old Otto commitments through settlement, conflicting reuse of a held number, and completed-operation reporting by stable service ID. Restore retained the original migration ledger, source numbers and existing Advanced sectors.
 
+## SOC-03B retired aircraft
+
+With B722F and B733F marked retired in an isolated copy of the fleet configuration, the complete catalogue of 1,078 routes produced 734 eligible routes with retirement notices, 1,068 published Basic services, and the same ten unresolved range failures above. All 734 exclusions appear in the route-level audit. New terms retain the eligible source preferences. OTTO-01F permits additional suitable aircraft in Flexible releases. With the representative PAC1022 Advanced link used in the SOC-03A fixture, 733 affected Basic routes are published and that route remains covered by Advanced.
+
+The remediation regression exercises a previously migrated and renumbered service, an unrelated service, an open draft, and a route with no active eligible aircraft. It checks that confirmation and replay preserve prior revisions, route mappings, bookings, Otto flights, ACMI commitments, PIREPs, financial records, and the source catalogue. Separate tests distinguish an all-retired assignment from genuine runway, range, and missing-reference failures.
+
+## SOC-03C combined scheduling
+
+The consolidated SOC-03B/03C draft uses upstream main at `f2881fe42ff1dd1d06ddd6a094633ebcaaa65f3f`, including OTTO-01F. The number generator already accepted a block ID. The Basic editor was missing the shared block selector and omitted that ID from its request.
+
+The tests run the 1,078-route source with the supplied number blocks and B722F/B733F retired. Staff bulk-edited all 1,068 valid drafts, selectively renumbered a route, published the group, and reran migration without duplicates. Ten range failures remained blocked. The original JSON stayed byte-identical. A typical isolated run took about 0.8 seconds for the 1,068-service preview and 0.9 seconds for confirmation. A separate 1,800-service synthetic batch took about 2.3 seconds for preview and confirmation combined. These times include Flask and SQLite in the local test client.
+
+The backend tests check deterministic allocation, reciprocal pairing, priority and manual adjustments, fixed block parity, stale operational conflicts, transaction rollback, replay, established role grants, validity and aircraft edits, and explicit migration publication. A pilot booked a suitable Flexible substitute after bulk publication and retained that release through a future-effective renumber and switch to Restricted. The Advanced tests preserve operating days and prior published terms, and require individual review of multi-number patterns. Chromium exercises the Basic block and return generator, page and complete selections, paginated preview, complete CSV, and separate publication preview. The full suite covers existing ACARS, Otto and cargo settlement, ACMI, homepage and campaign paths.
+
+Owner staging still needs to compare the actual fleet flags and links with the migration report, resolve uncovered range restrictions, and exercise live booking, dispatch, completion, backup and rollback before authorizing cutover.
+
 ## Catalogue findings
 
 The local preview read 1,078 routes and prepared 1,068 Basic drafts. An identical command replay returned the original result. The published and discarded draft cases retain their migration history. Ten routes had no eligible active listed type under the current range or runway settings.

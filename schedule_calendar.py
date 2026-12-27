@@ -330,6 +330,9 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
         commercial["customer_ref"] = text(data["customer_ref"], 160, "Customer reference", True)
     if mode == "indefinite" or (mode == "seasonal" and start == end):
         commercial["validity"] = mode
+    for key, limit in (("group", 60), ("category", 48)):
+        if label := text(data.get(key, ""), limit, key.title()):
+            commercial[key] = label
     return dict(name=text(data.get("name"), 90, "Service name", required=True),
                 aircraft_assignment=editable_assignment(data),
                 namespace=namespace(data.get("namespace")), customer=text(data.get("customer", ""), 45, "Customer"),

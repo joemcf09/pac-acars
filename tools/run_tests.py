@@ -22,14 +22,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 ACARS_UI = {"test_acars_app", "test_acars_window"}
-SERIAL_UI = ACARS_UI | {"test_training_board", "test_directional_board", "test_automated_operations_browser", "test_network_dashboard_browser", "test_staff_hoppie_browser", "test_staff_observer_browser", "test_staff_roles_browser", "test_fuel_browser", "test_tablet_release_browser", "test_operational_programmes_browser", "test_frontend_lifecycle_browser", "test_staff_schedules_browser", "test_soc_operations_browser", "test_soc_basic_browser", "test_soc_03a_browser", "test_acmi_admin_browser", "test_staff_finance_browser", "test_directional_board_cargo_market"}
+SERIAL_UI = ACARS_UI | {"test_acars_handoff", "test_training_board", "test_directional_board",
+                        "test_directional_board_cargo_market"}
 # stop and kill process groups (os.killpg, SIGKILL, SIGSTOP): Linux and macOS only. GitHub runs them on every pull request.
 POSIX_ONLY = ACARS_UI | {"test_acars_handoff"}
-SERIAL_UI |= {"test_acmi_admin_browser_settings"}
 # need a package that is only installed where it's used (discord.py runs on the server, not on Windows PCs)
 NEEDS = {"test_discord_bot": "discord"}
 TIMEOUT = 600
-SERIAL_UI |= {"test_staff_finance_browser_fin02"}
 
 
 def skip_reason(name):
@@ -43,9 +42,8 @@ def skip_reason(name):
     return None
 
 
-SERIAL_UI |= {"test_staff_workspace_browser", "test_staff_amendments_browser", "test_achievement_art_browser",
-              "test_cargo_revenue_browser", "test_otto_browser", "test_advanced_campaigns_browser",
-              "test_staff_notifications_browser"}
+def is_browser_test(path):
+    return "_browser" in path.stem or path.stem in SERIAL_UI
 
 
 def is_pytest(path):
@@ -81,7 +79,9 @@ def why(out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("only", nargs="*", help="run only tests whose file name contains one of these words")
-    ap.add_argument("--no-ui", action="store_true", help="skip the tests that need a real browser")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--no-ui", action="store_true", help="skip the tests that need a real browser")
+    group.add_argument("--ui-only", action="store_true", help="run every real-browser test")
     ap.add_argument("-j", type=int, default=max(2, min(8, os.cpu_count() or 2)), help="tests to run side by side")
     a = ap.parse_args()
     tests = sorted(TESTS.glob("test_*.py"))
@@ -89,8 +89,8 @@ def main():
         tests = [t for t in tests if any(w in t.stem for w in a.only)]
     skipped = [(t.stem, skip_reason(t.stem)) for t in tests if skip_reason(t.stem)]
     tests = [t for t in tests if not skip_reason(t.stem)]
-    serial = [t for t in tests if t.stem in SERIAL_UI and not a.no_ui]
-    parallel = [t for t in tests if t.stem not in SERIAL_UI]
+    serial = [t for t in tests if is_browser_test(t) and not a.no_ui]
+    parallel = [t for t in tests if not is_browser_test(t) and not a.ui_only]
     print(f"Running {len(parallel) + len(serial)} test files ({a.j} at a time, then {len(serial)} on their own)\n", flush=True)
     for name, reason in skipped:
         print(f"  skip {name}: {reason}", flush=True)
