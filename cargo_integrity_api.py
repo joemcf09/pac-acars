@@ -107,7 +107,7 @@ def register(app, database, endpoint):
                 fields = ("shipment_id", "awb", "station", "source", "classification", "gross_weight_lbs",
                           "findings", "action")
                 if finance:
-                    fields += ("commercial_disposition", "recognized_cents", "financial_implication")
+                    fields += ("commercial_disposition", "commercial_movement", "recognized_cents", "remaining_cents", "financial_implication")
                 shown.append({key: finding.get(key) for key in fields})
             return jsonify(summary=summary, findings=shown, page=page, pages=pages, count=count, financial_access=finance,
                            can_repair=auth.scheduling_administrator(con, pilot),

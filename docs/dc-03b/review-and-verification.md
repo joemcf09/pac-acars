@@ -1,5 +1,15 @@
 # DC-03B independent review and acceptance
 
+## Final independent review reproduction
+
+| Finding | Reviewed `ebc6e508` | Remediation and regression coverage |
+| --- | --- | --- |
+| R1. Bridge v1 | The 11,023 lb Express Parcels response without `handling_form` became one operational unit. The B738F could load 0 lb. | The same v1 response produces six PAC handling pieces and loads all 11,023 lb. The tests exercise explicit aggregate and fractional inputs, true indivisibility, special-handling and unsafe hold decisions, a lost claim acknowledgement, mixed Human and Otto releases, and one settlement and delivery acknowledgement per operation. |
+| R2. Commercial review | Staff received HTTP 409, “This AWB already has a recorded reconciliation decision,” when dated entitlement followed an older `unpaid` review. | Approve a signed dry-run comparison and append a decision. Tests cover authorization, stale proposals, retries, original history, frozen and recognized records, human and Otto quotes, and a real Chromium preview and approval. |
+| R3. Model-specific census | A valid `legacy_flight_price` record with zero AWB chargeable weight was reported as `frozen_terms_conflict`. | The audit accepts the flight contract and shows AWB recognition unavailable. Tests also cover positive tariff and agreed charges, verified zero, prior and pending recognition, genuine contradictions, and byte-for-byte preservation of the source during a read-only audit. |
+
+Run `python tools/run_tests.py --no-ui dc03b_independent interline_network cargo_revenue dc03b_followup otto_cargo_consolidation finance_reporting staff_role_management` and `python tools/run_tests.py --ui-only dc03b_browser cargo_revenue_browser`. The legacy Bridge regression uses the protocol's actual `lb`, `pcs`, descriptions and handling codes. The worker and schema were checked against the upstream Bridge v1 repository and the phpVMS integration. [Bridge v1 worker and contract](https://github.com/joemcf09/interline-bridge/tree/4e03c090729cfc2dd78e449d500b37111dd432cc)
+
 | Requirement | Implementation and verification |
 | --- | --- |
 | Legacy AWB reservation continuity | Existing reservation reads and amendments retain `source_awb`. Only a retained native-order association accepts a provisional unit AWB. The focused fixture reconstructs the booked dispatch and exercises the ACARS OFP replacement handler. It also records the actual arrival and verifies idempotent legacy settlement. Cargo Folder, DC-FIN-01, and Otto suites provide human and Otto operating parity. |
@@ -27,9 +37,19 @@ All workflows completed at 50,000 AWBs. The measured run took 1.74 s for stockin
 
 Writer contention remains a **staging acceptance blocker**. Most timed-out probes in the 50,000-AWB audit started during inspection on the private copy, when the live database had no audit reader. The owner replay must measure production-shaped database size, capture and publication latency, and peak memory, and verify that normal human, Otto and Bridge operations stay within the agreed limits under load. The synthetic runs establish neither a production lock budget nor service throughput.
 
+The independent-review replay used the same 69 MiB, 50,000-AWB workload. All three successful runs selected the same 12 AWBs. Two additional baseline audits returned HTTP 503 after approximately 9 seconds while trying to publish.
+
+| Version | Allocation ms | Audit s | Inventory CSV ms | Stocking s | Otto settlement s | Otto dispatch s | Bridge s | Human booking s | PIREP ms | Timed-out writer probes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ebc6e508` | 386.0 | 4.19 | 85.2 | 1.55 | 0.10 | 1.63 | 1.56 | 1.55 | 148 | 2/82 |
+| Remediation | 317.3 | 4.00 | 93.6 | 1.24 | 1.27 | 0.07 | 1.83 | 1.35 | 129 | 2/87 |
+| Remediation repeat | 419.8 | 12.03 | 92.5 | 1.44 | 1.55 | 10.15 | 11.92 | 1.52 | 169 | 21/33 |
+
+Allocation remained within the previous observed range. Writer waits and publication still varied materially. In the remediation repeat, findings publication SQL took 5.05 seconds, and Bridge synchronization needed a retry. All named workflows completed in both remediation runs. The production-shaped staging concurrency gate remains open.
+
 ## DC-04 squash sequence
 
-After acceptance, squash #237 into main first. Update #238 against that main and resolve the two overlapping hunks below on the DC-04 branch. The sequence was exercised with a local synthetic squash commit and merge-tree inspection. The branches remain independent. No change was pushed to #238.
+After acceptance, squash #237 first, reconcile #238 against that main, and then proceed with FIN-03. The rehearsal used the #238 head `36a2fa6` and a local synthetic #237 squash. The content conflicts remain in `cargo_orders.py` and `dispatch.py`. The candidate also combines the automatically merged paths below.
 
 | Shared path | Reconciliation after the #237 squash |
 | --- | --- |
@@ -37,6 +57,8 @@ After acceptance, squash #237 into main first. Update #238 against that main and
 | `dispatch.py` | Keep both imports in the conflict hunk. Use `commodity_catalog` for new inventory and `cargo_manifest` for exact transfer-unit packing. Keep every source AWB, shipment ID, measured quantity and piece count across packing and offload. Apply equipment position metadata to newly generated equipment only. |
 | `app.py` | Keep DC-04's feature defaults and access checks alongside #237's shared cargo commercial preparation, existing authorization, and actual PIREP accounting. |
 | `shipments.py` | Keep new commodity profile and export-document features for newly generated shipments. For transfers, preserve original AWB and frozen commercial fields and use the verified packed quantity. |
+| `static/app/09k-cargo.js` | Preserve the DC-04 commercial lanes display and DC-03B’s per-AWB reconciliation statuses and Finance visibility. |
+| `tests/test_cargo_background.py`, `tools/cargo_capacity_replay.py` | Keep DC-04’s SQLite startup polling and replay context isolation alongside the existing cargo background and exact capacity checks. |
 
 DC-04 `cargo_tariffs.freeze` already uses `cargo_revenue.frozen_terms` and `remember`. Feed it the prospectively agreed inputs once at intake, including the explicit zero for verified internal equipment. Use `cargo_revenue` dispositions and amounts in all downstream previews, priorities, and reporting. An unresolved AWB remains unknown even when separately recorded flight-contract revenue is known. On the integrated candidate run both DC-03B and DC-04 backend and browser scenarios covering same-order rebooking, fractional transfers with offloads, a new commodity tariff unchanged after a policy edit, reciprocal and unknown Interline treatment, zero-charge equipment, and technical-stop recognition. Then run the full PR checks before accepting #238.
 

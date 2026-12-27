@@ -243,7 +243,8 @@ def may_staff_path(con, pilot, path, method):
                 and scheduling_administrator(con, pilot))
             or (website_session and otto_operation(rule, method) and staff_roles.has_ceo(con, pid))
             or (website_session and (rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules")
-                or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)) and scheduling_administrator(con, pilot))
+                or rule.startswith(("/api/staff/schedules/", "/api/staff/cargo-commercial/"))
+                or cargo_workspace_rule(rule)) and scheduling_administrator(con, pilot))
             or (website_session and company.is_observer(con, pid)
                 and observer_access.observer_read_allowed(rule, method)))
 

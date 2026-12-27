@@ -19,6 +19,7 @@ ALL = "all_available"
 def test_consolidation_and_unscheduled_cargo():
     import app as A
     import cargo_network
+    import cargo_reconciliation
     import cargo_revenue
     import otto
     import warehouses
@@ -227,6 +228,11 @@ def test_consolidation_and_unscheduled_cargo():
                 with closing(A.db()) as con, con:
                     deferred = cargo_revenue.diagnostic(con, first_tail[1])
                     assert not deferred["effects"] and deferred["terms"]["maximum_cents"] > 0
+                    tables = cargo_reconciliation.tables_in(con)
+                    stored_awb = dict(con.execute("SELECT * FROM cargo_shipments WHERE id=?", (first_tail[1],)).fetchone())
+                    census = cargo_reconciliation.describe(con, stored_awb, tables, cargo_reconciliation.held_manifests(con, tables), clock.time())
+                    assert census["commercial_movement"] == deferred["movement"] == "retained_aboard"
+                    assert census["remaining_cents"] == deferred["remaining_cents"]
                     onboard = warehouses.onboard_cargo(con)
                     assert onboard[first_tail[1]]["registration"] == first_tail[0]
                     assert onboard[first_tail[1]]["next_station"] == stored(next_sector[0])["arr"]

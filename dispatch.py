@@ -350,14 +350,20 @@ def transfer_positions_needed(code, fleet, items):
     return need + compact
 
 
+def deck_layout(code, pl_max):
+    deck = DECKS.get(code) or ({"main": max(8, min(40, round(pl_max / 9000))), "uld": "PMC", "cap": 13000, "lower": 8, "luld": "AKE", "lcap": 3500}
+                               if pl_max >= 90000 else
+                               {"main": max(4, min(16, round(pl_max / 4500))), "uld": "PAG", "cap": 7500, "lower": 2, "luld": "BULK", "lcap": 4000})
+    lower = ([f"L{i + 1}" for i in range(deck["lower"])] if deck["luld"] != "BULK" else ["FWD BULK", "AFT BULK"][:deck["lower"]])
+    return dict(deck, main=main_positions(code, deck), lower=lower, main_count=deck["main"])
+
+
 def generate(booking, fleet, pilot, now=None):
     m, ofp = booking["mission"], booking.get("ofp") or {}
     code = booking["aircraft"]
     ac = fleet.get(code, {})
     pl_max = ac.get("max_payload_lbs", 50000)
-    deck = DECKS.get(code) or ({"main": max(8, min(40, round(pl_max / 9000))), "uld": "PMC", "cap": 13000, "lower": 8, "luld": "AKE", "lcap": 3500}
-                               if pl_max >= 90000 else
-                               {"main": max(4, min(16, round(pl_max / 4500))), "uld": "PAG", "cap": 7500, "lower": 2, "luld": "BULK", "lcap": 4000})
+    deck = deck_layout(code, pl_max)
     # a preliminary load sheet hands its seed to the booking, so the release keeps the same units, positions and waybills
     seed = booking.get("manifest_seed") or f"{booking['flight_number']}|{booking.get('requested_at')}"
     rng = random.Random(seed)
@@ -379,16 +385,16 @@ def generate(booking, fleet, pilot, now=None):
         payload = 0 if ferry else max(0, payload_target - transfer)
 
     # positions
-    main = main_positions(code, deck)
-    lower = ([f"L{i + 1}" for i in range(deck["lower"])] if deck["luld"] != "BULK" else ["FWD BULK", "AFT BULK"][:deck["lower"]])
+    main, lower = deck["main"], deck["lower"]
     positions, dgs = [], []
     if payload > 0:
         aog = bool(m.get("aog_case"))
         pool = aog_pool(m.get("cargo")) if aog else pool_for(m.get("cargo", ""), m.get("category", ""), m)
-        cap_total = deck["main"] * deck["cap"] + len(lower) * deck["lcap"]
+        main_count = deck["main_count"]
+        cap_total = main_count * deck["cap"] + len(lower) * deck["lcap"]
         fill = min(1.0, payload / max(1, cap_total) * 1.6 + 0.12)
-        reserve_main = min(deck["main"], int(booking.get("cargo_transfer_unit_count") or 0))
-        n_main = max(1, min(deck["main"] - reserve_main, round(deck["main"] * fill)))
+        reserve_main = min(main_count, int(booking.get("cargo_transfer_unit_count") or 0))
+        n_main = max(1, min(main_count - reserve_main, round(main_count * fill)))
         n_low = min(len(lower), round(len(lower) * fill * 0.8))
         import wb  # documented per-position limits where PAC has the aircraft's weight-and-balance data
         caps = wb.position_limits_lbs(code)
@@ -425,7 +431,7 @@ def generate(booking, fleet, pilot, now=None):
         while sum(c for _, _, c in slots) < payload:
             if n_low < len(own_lower):
                 n_low += 1
-            elif n_main < deck["main"] - reserve_main:
+            elif n_main < main_count - reserve_main:
                 n_main += 1
             else:
                 break
@@ -704,7 +710,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                     chunk = Decimal(max(capacities, default=0))
                     if not chunk:
                         raise ValueError(f"The {d['aircraft_name']} has no free ULD position for AWB {item['awb']}.")
-                    if remaining_pieces <= 1:
+                    if remaining_pieces <= 1 or source.get("indivisible"):
                         raise ValueError(f"AWB {item['awb']} has a unit too heavy for this aircraft's free ULD positions.")
                     compatible = capacities.index(chunk)
                     unit_pieces = max(1, min(remaining_pieces - 1, round(remaining_pieces * chunk / remaining_weight)))
@@ -725,6 +731,8 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                     "pieces": unit_pieces, "weight_lbs": cargo_manifest.pounds(chunk), "dg": source.get("dg"),
                 }
                 d["positions"].append(position)
+                if source.get("indivisible"):
+                    position["indivisible"] = True
                 if dg_entry:
                     entry = dict(dg_entry)
                     entry.update({"pos": pos, "awb": item["awb"]})

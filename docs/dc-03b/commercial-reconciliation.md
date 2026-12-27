@@ -54,7 +54,7 @@ The historical audit uses both shipment ID and AWB, including retained native pr
 
 ## Proposed private PAC Roadmap update
 
-- DC-03B draft contains shared per-AWB recognition and manifest checks, exact transfer repacking, evidence-based deferral at technical stops, a read-only census and controlled metadata remediation, and explicit unknown Interline estimates.
+- DC-03B draft contains shared per-AWB recognition and manifest checks, exact transfer repacking, Bridge v1 legacy aggregate handling, append-only commercial review approvals, model-specific census checks, and evidence-based deferral at technical stops.
 - Keep the 50,000-AWB staging performance measurement and all production data gates open. Keep PAC1471, both Florida Air Express & Air Cargo AWBs, and all six historical Otto comparisons open until matched against retained source records.
 - Record staging and exact-head hosted test evidence. Keep production release gated on the authorized snapshot census and owner sign-off.
 - Projects access for the private PAC Roadmap returned a permission error. This update is proposed.

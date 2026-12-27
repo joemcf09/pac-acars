@@ -7475,26 +7475,45 @@ def logbook():
 
 @app.route("/api/staff/cargo-commercial/<shipment_id>", methods=["GET", "POST"])
 def cargo_commercial_review(shipment_id):
-    if not auth.is_staff():
-        return jsonify(error="Staff only."), 403
     if not re.fullmatch(r"[0-9a-f]{32}", shipment_id):
         return jsonify(error="Shipment unavailable."), 404
     with closing(db()) as con, con:
+        pilot = auth.session_pilot(con)
+        if not auth.scheduling_administrator(con, pilot):
+            return jsonify(error="The CEO or a Site Administrator is required for commercial review."), 403
         if request.method == "POST":
-            if not auth.same_origin_browser_request(app) or not request.is_json:
+            confirmation = flask_session.get("hoppie_csrf_scope")
+            if (not confirmation or request.headers.get("X-Cargo-Confirmation") != confirmation
+                    or not auth.same_origin_browser_request(app) or not request.is_json):
                 return jsonify(error="Submit reconciliation from the signed-in PAC site."), 403
             body = request.get_json(silent=True)
             if not isinstance(body, dict):
                 return jsonify(error="Supply a reconciliation decision."), 400
-            con.execute("BEGIN IMMEDIATE")
+            signer = URLSafeTimedSerializer(app.secret_key, salt="pac-cargo-commercial-review-v1")
             try:
-                cargo_revenue.record_review(con, shipment_id, body.get("disposition"), body.get("eligible_cents"),
-                                            body.get("reference"), auth.current_id())
+                if body.get("action") == "preview":
+                    con.execute("BEGIN")
+                    comparison = cargo_revenue.review_comparison(con, shipment_id, body.get("disposition"),
+                        body.get("eligible_cents"), body.get("reference"), body.get("reason"))
+                    token = signer.dumps(dict(shipment_id=shipment_id, reviewer=pilot["id"],
+                                              operation=uuid4().hex, comparison=comparison))
+                    return jsonify(comparison=comparison, approval=token), 200, {"Cache-Control": "private, no-store"}
+                if body.get("action") != "approve" or not isinstance(body.get("approval"), str):
+                    raise ValueError("Review the dry-run comparison before approving a commercial decision.")
+                try:
+                    approval = signer.loads(body["approval"])
+                except BadData:
+                    raise ValueError("The commercial approval is invalid. Review the decision again.") from None
+                if approval["shipment_id"] != shipment_id or approval["reviewer"] != pilot["id"]:
+                    return jsonify(error="The commercial approval belongs to another AWB or reviewer."), 403
+                con.execute("BEGIN IMMEDIATE")
+                cargo_revenue.approve_review(con, shipment_id, approval["operation"], approval["comparison"], pilot["id"])
             except ValueError as exc:
                 return jsonify(error=str(exc)), 409
         evidence = cargo_revenue.diagnostic(con, shipment_id)
     if not evidence:
         return jsonify(error="Shipment unavailable."), 404
+    evidence["confirmation"] = auth.ensure_website_csrf_scope()
     response = jsonify(evidence)
     response.cache_control.private = True
     response.cache_control.no_store = True

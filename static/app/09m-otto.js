@@ -160,7 +160,8 @@ function ottoShipmentRevenue(shipments, settled = false) {
         const reason = revenue ? ottoRevenueExplanation(revenue)
           : "No per-AWB estimate was saved with this release.";
         const unknown = ["external_unresolved", "unresolved", "unpaid", "unpaid_legacy_onward", "unverified_progress"].includes(revenue?.reason);
-        const amount = unknown ? "Unknown" : revenue?.amount_cents == null ? "—" : ottoMoney(revenue.amount_cents / 100, 2);
+        const unavailable = settled && ["sector_contract", "recognized_legacy", "prepaid_recovery", "externally_settled"].includes(revenue?.reason);
+        const amount = unknown ? "Unknown" : unavailable ? "Unavailable" : revenue?.amount_cents == null ? "—" : ottoMoney(revenue.amount_cents / 100, 2);
         return `<tr><th scope="row" class="mono">${trackAwb(awb)}</th><td>${esc(contents || "Cargo")}</td>
           ${settled ? "" : `<td>${ottoCargoRouting(routing)}</td>`}<td class="r">${esc(amount)}</td><td>${esc(reason)}</td></tr>`;
       }).join("")}</tbody></table></div>`;

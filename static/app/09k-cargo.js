@@ -572,8 +572,10 @@ async function renderCargoIntegrity(panel) {
         data.findings.map(row => [/^[a-f0-9]{32}$/.test(row.shipment_id)
           ? `<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`
           : esc(row.awb), esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
-          esc(row.classification), Object.keys(row.findings).map(key => esc(key.replaceAll("_", " "))).join(", "), esc(row.action), ...(data.financial_access ? [esc(row.commercial_disposition || "—"),
-            cargoMoney(row.recognized_cents == null ? null : row.recognized_cents / 100)] : [])]));
+          esc(row.classification), Object.keys(row.findings).map(key => esc(key.replaceAll("_", " "))).join(", "), esc(row.action), ...(data.financial_access ? [esc([
+            CARGO_COMMERCIAL_STATUS[row.commercial_disposition] || row.commercial_disposition,
+            ottoRevenueReasons[row.commercial_movement]].filter(Boolean).join(" · ") || "—"),
+            row.recognized_cents == null ? "Unavailable" : cargoMoney(row.recognized_cents / 100)] : [])]));
       section.querySelectorAll("[data-shipment]").forEach(button => button.onclick = async () => {
         const row = button.closest("tr");
         row.dataset.cargoId = button.dataset.shipment;

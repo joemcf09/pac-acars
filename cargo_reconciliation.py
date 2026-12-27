@@ -95,11 +95,13 @@ def flight_evidence(con, history, effects, tables, *, sid=None):
         state = con.execute("SELECT state,result FROM cargo_commercial_operations WHERE operation=?", (operation,)).fetchone() \
             if "cargo_commercial_operations" in tables else None
         flight = None
+        can_classify = False
         if mode == "OTTO" and "otto_flights" in tables:
             flight = con.execute("""SELECT flight_number,registration,dep,arr,status,revenue,cost,completed_at
                 FROM otto_flights WHERE id=?""", (key,)).fetchone()
         elif mode == "PIREP" and "pireps" in tables:
             columns = {column["name"] for column in con.execute("PRAGMA table_info(pireps)")}
+            can_classify = {"review_status", "demo", "revenue", "detail"} <= columns
             fields = [field for field in ("flight_number", "registration", "dep", "arr", "status", "review_status",
                                           "revenue", "total_cost", "filed_at", "demo") if field in columns]
             if fields:
@@ -109,8 +111,37 @@ def flight_evidence(con, history, effects, tables, *, sid=None):
         recorded = [{key: item.get(key) for key in ("awb", "start", "end", "amount_cents")}
                     for item in items if isinstance(item, dict) and item.get("shipment_id") == sid] if isinstance(items, list) else []
         result.append(dict(operation=operation, recognition_state=state["state"] if state else None,
-                           recorded_effects=recorded, flight=dict(flight) if flight else None))
+                           recorded_effects=recorded, flight=dict(flight) if flight else None, can_classify=can_classify))
     return result
+
+
+def recognition_findings(awb, history, active_effects, settled_flights):
+    findings = {}
+    if not active_effects:
+        return findings
+    if any(left["upper_bound"] > right["lower_bound"] for left, right in zip(active_effects, active_effects[1:])):
+        findings["overlapping_recognition"] = True
+    intervals = {(effect["operation"], effect["lower_bound"], effect["upper_bound"]) for effect in active_effects}
+    if len(intervals) != len(active_effects):
+        findings["duplicate_recognition"] = True
+    arrived_operations = set()
+    for event in history:
+        if event["event_type"] != "FLIGHT_ARRIVAL":
+            continue
+        if event["pirep_id"] is not None:
+            arrived_operations.add(f"PIREP:{event['pirep_id']}")
+        otto_id = safe_object(event["details"]).get("otto_id")
+        if isinstance(otto_id, str):
+            arrived_operations.add(f"OTTO:{otto_id}")
+    states = {record["operation"]: record["recognition_state"] for record in settled_flights}
+    recorded = {(record["operation"], item["start"], item["end"], item["amount_cents"])
+                for record in settled_flights for item in record["recorded_effects"]
+                if item["awb"] == awb and all(type(item[key]) is int for key in ("start", "end", "amount_cents"))}
+    if any(effect["operation"] not in arrived_operations or states.get(effect["operation"]) != "settled"
+           or (effect["operation"], effect["lower_bound"], effect["upper_bound"], effect["amount_cents"]) not in recorded
+           for effect in active_effects):
+        findings["unsupported_recognition"] = True
+    return findings
 
 
 def source_of(row, data, bridge, history):
@@ -161,7 +192,7 @@ def interline_handling_receipt(row, data, history, bridge, held, now):
             or row["booking_key"] != "INTERLINE:" + receipt["bridge_id"]
             or cargo_manifest.weight(receipt["lb"]) != cargo_manifest.weight(row["gross_weight_lbs"])
             or evidence.get("bridge_id") != receipt["bridge_id"]
-            or evidence.get("handling_form") == "indivisible"):
+            or evidence.get("handling_form") == "indivisible" or evidence.get("handling_method") == "intact"):
         return None
     original = evidence.get("original_pieces", partner.get("original_pieces"))
     return original if cargo_manifest.piece_count(original) else None
@@ -209,11 +240,7 @@ def receipt_supports(row, history, unit_lbs, unit_pieces):
             == cargo_manifest.weight(unit_lbs) and receipt.get("pieces") == row["pieces"] == unit_pieces)
 
 
-def key_is_prepaid(row, data):
-    return row["booking_key"].startswith("RECOVERY:") and bool(data.get("recovery_prepaid_lbs"))
-
-
-def describe(con, row, tables, held, now, *, effect_index=None):
+def describe(con, row, tables, held, now, *, effect_index=None, review_index=None, onboard=None):
     data = safe_object(row["data"])
     findings, unit_lbs, unit_pieces = cargo_manifest.inspect(dict(row, data=data))
     manifest_findings = bool(findings)
@@ -225,9 +252,10 @@ def describe(con, row, tables, held, now, *, effect_index=None):
     effects = []
     if "cargo_commercial_terms" in tables:
         terms = con.execute("SELECT * FROM cargo_commercial_terms WHERE shipment_id=?", (sid,)).fetchone()
-    if "cargo_commercial_reviews" in tables:
-        review = con.execute("""SELECT disposition,eligible_cents,reference,recorded_at
-            FROM cargo_commercial_reviews WHERE shipment_id=?""", (sid,)).fetchone()
+    if review_index is not None:
+        review = review_index.get(sid)
+    elif "cargo_commercial_reviews" in tables:
+        review = cargo_revenue.effective_review(con, sid, legacy="cargo_commercial_review_decisions" not in tables)
     if effect_index is not None:
         effects = effect_index.get(sid, [])
     elif "cargo_commercial_effects" in tables:
@@ -258,6 +286,7 @@ def describe(con, row, tables, held, now, *, effect_index=None):
         findings["missing_bridge_receipt"] = True
     if (source == "Interline inbound" and isinstance(data.get("unit_details"), list)
             and any(isinstance(unit, dict) and unit.get("pieces") == 1
+                    and not unit.get("indivisible")
                     and (cargo_manifest.positive(unit.get("weight_lbs")) or 0) > 2000 for unit in data["unit_details"])):
         findings["interline_handling_review"] = True
     if bridge.get("outbound"):
@@ -269,6 +298,8 @@ def describe(con, row, tables, held, now, *, effect_index=None):
     doc = doc if isinstance(doc, dict) else {}
     cube, db_kg, doc_kg = doc.get("vol_m3"), row.get("chargeable_weight_kg"), doc.get("chg_kg")
     for name, value in (("volume_m3", cube), ("database_chargeable_kg", db_kg), ("document_chargeable_kg", doc_kg)):
+        if terms and terms["model"] == "sector_contract" and name != "volume_m3" and value == 0:
+            continue
         if value is not None and cargo_manifest.positive(value) is None:
             findings[name] = {"expected": "positive quantity", "found": value}
     # Chargeable weight on a frozen commercial quote is distinct from AWB paperwork rounding.
@@ -278,52 +309,32 @@ def describe(con, row, tables, held, now, *, effect_index=None):
         findings["missing_database_chargeable_weight"] = True
     if doc_kg is not None and db_kg is not None and doc_kg != db_kg and not terms:
         findings["chargeable_weight"] = {"expected": db_kg, "found": doc_kg}
-    if terms:
-        if (cargo_manifest.weight(terms["weight_lbs"]) != cargo_manifest.weight(row["gross_weight_lbs"])
-                or terms["model"] == "tariff" and terms["origin"] != row["origin"]
-                or terms["destination"] != row["destination"]
-                or cargo_manifest.positive(terms["chargeable_kg"]) is None):
-            findings["frozen_terms_conflict"] = True
-        disposition = "sector_contract" if terms["model"] == "sector_contract" else (
-            "no_charge" if terms["maximum_cents"] == 0 else "frozen_terms")
-    elif review or source == "Interline inbound" or key_is_prepaid(row, data):
-        disposition = cargo_revenue.classification(row, data, (), review)
-    elif not any(event["event_type"] == "FLIGHT_ARRIVAL" for event in history):
-        disposition = cargo_revenue.classification(row, data, history)
-    else:
-        disposition = "unverified" if effects else "no_frozen_terms"
-    if source == "Interline inbound" and disposition in ("external_unresolved", "unresolved", "unverified"):
+    disposition = None
+    if terms and cargo_revenue.terms_conflict(row, terms, review):
+        findings["frozen_terms_conflict"] = True
+    if not terms:
+        arrivals = [event for event in history if event["event_type"] == "FLIGHT_ARRIVAL"]
+        classification_history = history if not arrivals else ()
+        if not review and source != "Interline inbound" and any(record["can_classify"] for record in settled_flights):
+            classification_history = cargo_revenue._history(con, (sid,))[sid]
+        disposition = cargo_revenue.classification(row, data, classification_history, review)
+    if source == "Interline inbound" and disposition in ("external_unresolved", "unresolved"):
         findings["missing_commercial_terms"] = True
     if effects and not terms:
         findings["recognition_without_terms"] = True
     active_effects = sorted((e for e in effects if e["voided_at"] is None), key=lambda e: e["lower_bound"])
-    if any(left["upper_bound"] > right["lower_bound"] for left, right in zip(active_effects, active_effects[1:])):
-        findings["overlapping_recognition"] = True
-    intervals = {(effect["operation"], effect["lower_bound"], effect["upper_bound"]) for effect in active_effects}
-    if len(intervals) != len(active_effects):
-        findings["duplicate_recognition"] = True
-    arrived_operations = set()
-    for event in history:
-        if event["event_type"] != "FLIGHT_ARRIVAL":
-            continue
-        if event["pirep_id"] is not None:
-            arrived_operations.add(f"PIREP:{event['pirep_id']}")
-        otto_id = safe_object(event["details"]).get("otto_id")
-        if isinstance(otto_id, str):
-            arrived_operations.add(f"OTTO:{otto_id}")
-    states = {record["operation"]: record["recognition_state"] for record in settled_flights}
-    recorded = {(record["operation"], item["start"], item["end"], item["amount_cents"])
-                for record in settled_flights for item in record["recorded_effects"]
-                if item["awb"] == row["awb"] and all(type(item[key]) is int for key in ("start", "end", "amount_cents"))}
-    if any(effect["operation"] not in arrived_operations or states.get(effect["operation"]) != "settled"
-           or (effect["operation"], effect["lower_bound"], effect["upper_bound"], effect["amount_cents"]) not in recorded
-           for effect in active_effects):
-        findings["unsupported_recognition"] = True
+    findings.update(recognition_findings(row["awb"], history, active_effects, settled_flights))
     recognition_conflict = findings.keys() & {"overlapping_recognition", "unsupported_recognition",
-                                              "duplicate_recognition", "recognition_without_terms"}
-    if recognition_conflict:
-        disposition = "awaiting_reconciliation"
-    unknown = disposition in ("unresolved", "external_unresolved", "unverified", "no_frozen_terms")
+        "duplicate_recognition", "recognition_without_terms", "frozen_terms_conflict"}
+    balance = cargo_revenue.commercial_balance(terms, active_effects, disposition, review, conflict=bool(recognition_conflict))
+    disposition = balance["disposition"]
+    unknown = disposition in ("unresolved", "external_unresolved")
+    if onboard is None and row["status"] == "BOOKED" and {"airframes", "otto_flights", "otto_audit"} <= tables:
+        from warehouses import onboard_cargo
+
+        onboard = onboard_cargo(con)
+    movement = "retained_aboard" if sid in (onboard or ()) else "pending_review" if any(
+        (record["flight"] or {}).get("review_status") == "Pending" for record in settled_flights) else None
 
     action = "No discrepancy found in retained records."
     classification = "Valid"
@@ -352,7 +363,8 @@ def describe(con, row, tables, held, now, *, effect_index=None):
                 volume_m3=cube, chargeable_kg=db_kg, document_chargeable_kg=doc_kg,
                 bridge=bridge, commercial_disposition=disposition, terms=dict(terms) if terms else None,
                 review=dict(review) if review else None, effects=effects, flights=settled_flights,
-                recognized_cents=None if unknown and not active_effects else sum(e["amount_cents"] for e in active_effects),
+                recognized_cents=balance["recognized_cents"], remaining_cents=balance["remaining_cents"],
+                commercial_movement=movement,
                 movements=[{key: event[key] for key in event if key != "details"}
                            | {"quantities": {k: v for k, v in safe_object(event["details"]).items()
                                               if k in ("weight_lbs", "pieces", "intake_policy", "source_awbs", "otto_id")}}
@@ -470,6 +482,9 @@ def inspect(con, now, *, affected_only=False):
     if not required <= tables:
         raise ValueError("Snapshot is missing cargo shipment or movement tables.")
     held = held_manifests(con, tables)
+    from warehouses import onboard_cargo
+
+    onboard = onboard_cargo(con) if {"airframes", "otto_flights", "otto_audit"} <= tables else {}
     counts, stations, sources, discrepancies, severity = (Counter() for _ in range(5))
     effect_index = defaultdict(list)
     if "cargo_commercial_effects" in tables:
@@ -478,6 +493,10 @@ def inspect(con, now, *, affected_only=False):
             evidence = dict(effect)
             effect_index[evidence.pop("shipment_id")].append(evidence)
     affected_weight = 0
+    reviews = {}
+    if "cargo_commercial_reviews" in tables:
+        source = "cargo_effective_commercial_reviews" if "cargo_commercial_review_decisions" in tables else "cargo_commercial_reviews"
+        reviews = {row["shipment_id"]: dict(row) for row in con.execute(f"SELECT * FROM {source}")}
     rows = []
     known_ids = {row["id"]: dict(row) for row in con.execute(
         "SELECT id,awb,source_awb,booking_key,gross_weight_lbs,pieces FROM cargo_shipments")}
@@ -487,7 +506,7 @@ def inspect(con, now, *, affected_only=False):
 
     def evidence():
         for stored in con.execute("SELECT * FROM cargo_shipments ORDER BY awb"):
-            row = describe(con, dict(stored), tables, held, now, effect_index=effect_index)
+            row = describe(con, dict(stored), tables, held, now, effect_index=effect_index, review_index=reviews, onboard=onboard)
             refs = []
             for ref in linked.get(stored["id"], ()):
                 checks = ref["checks"]
@@ -655,11 +674,12 @@ def apply(con, operation, actor, approved, now, *, reverse=None):
 
 CSV_FIELDS = ("awb", "shipment_id", "station", "source", "classification", "severity", "status",
               "gross_weight_lbs", "affected_weight_lbs", "metadata_weight_lbs", "unit_weight_lbs", "pieces", "metadata_pieces",
-              "unit_pieces", "volume_m3", "chargeable_kg", "commercial_disposition", "recognized_cents",
+              "unit_pieces", "volume_m3", "chargeable_kg", "commercial_disposition", "commercial_movement",
+              "recognized_cents", "remaining_cents",
               "findings", "operational_implication", "financial_implication", "action")
 
 
-FINANCIAL_FIELDS = {"commercial_disposition", "recognized_cents", "financial_implication"}
+FINANCIAL_FIELDS = {"commercial_disposition", "commercial_movement", "recognized_cents", "remaining_cents", "financial_implication"}
 FINANCIAL_FINDINGS = {"missing_commercial_terms", "frozen_terms_conflict", "recognition_without_terms",
                       "overlapping_recognition", "unsupported_recognition", "duplicate_recognition"}
 

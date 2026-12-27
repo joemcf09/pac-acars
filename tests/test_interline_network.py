@@ -119,7 +119,7 @@ check("one 33,069 lb piece is handled as pieces of at most 2,000 lb", bridge.han
 b738_hop = next((r for r in routes if "B738F" in r["aircraft"] and r["origin"]["icao"] not in group.GATEWAYS), None)
 saved_waiting = list(waiting)
 waiting[:] = [{"id": "FAE-H1", "from_va": "FAE", "gateway": b738_hop["origin"]["icao"], "dest": b738_hop["destination"]["icao"],
-               "description": "Express Parcels", "lb": 11023, "pcs": 1, "handling_form": "aggregate", "handed_at": iso(time.time())}]
+               "description": "Express Parcels", "lb": 11023, "pcs": 1, "handed_at": iso(time.time())}]
 with A.db() as con:
     bridge.take_inbound(con)
     heavy = con.execute("SELECT * FROM cargo_shipments WHERE booking_key='INTERLINE:FAE-H1'").fetchone()

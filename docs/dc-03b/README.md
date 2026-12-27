@@ -49,6 +49,20 @@ An administrator can preview an evidence-backed handling correction through the 
 
 The record must still be in confirmed local custody at its receipt station, with the original partner count supported, no intervening movements or claims, and no commercial review or recognized amounts. Special handling, known indivisibility, conflicting evidence and committed freight require separate review. Use a suitable aircraft when the retained single piece is valid. Finance authorization controls disclosure of recognized amounts and detailed commercial findings. Standard cargo access continues to provide operational findings and export. Restricted CSV fields require Finance ledger access and the Finance export grant, or authority already provided to the CEO and Site Administrators.
 
+## Bridge v1 handling at intake
+
+Bridge v1 supplies `lb`, `pcs`, `description`, `shc` and optional notes. Its worker rounds new postings to integer pounds. PAC preserves the exact received quantity when the source supports fractional pounds. The partner's reference, declared count and custody are retained independently from PAC's handling count.
+
+PAC can normalize a documented aggregate or a clearly labelled legacy parcel consolidation at intake. The legacy labels are Express parcels, Consolidated express parcels, Parcel consolidation and Consolidated parcels. Legacy normalization requires no handling note and only ordinary general, courier or e-commerce handling codes. Known indivisibility, outsized freight and other special handling take precedence and stay intact. Dangerous goods without supporting documentation require manual review. Cases in which no scheduled aircraft can carry the retained units on every leg are left available on the Bridge. In Staff → Interline Bridge, open **Inbound freight requiring handling review** to see the reference, lane and next action. Confirm the partner's unit breakdown and dimensions or arrange suitable equipment before carriage. The check evaluates the published fleet and load positions, so actual dispatch still checks aircraft and capacity for its release.
+
+An existing PAC receipt retains its recorded units. If a claim was sent and the acknowledgement was lost, PAC retries against the same Bridge reference and uses the returned custody record. If the Bridge returns different handling evidence that fails preflight after claim, the durable queue is retained for Staff custody review. That freight is unavailable for dispatch until reconciled.
+
+## Commercial review supersession
+
+The CEO or a Site Administrator opens **Commercial accounting** on an eligible warehouse AWB, selects the new disposition, and supplies the retained evidence reference and reason. Enter verified remaining USD only for a charge or partial recognition. Select **Preview decision** and compare the effective decision and evidence with the proposal, then choose **Approve decision**. The preview is bound to the same signed-in reviewer, AWB, custody state and version of the current decision. If evidence or a commitment changes, load a fresh comparison. Retrying the same approved comparison keeps a single decision. The effective decision and chronological history remain visible together.
+
+Claims, active manifests, customer commitments, pending PIREPs, frozen terms, and existing recognition effects stay protected. These decisions establish prospective handling of commercial entitlement. Historical financial adjustments require their separate case evidence and owner approval. Legacy flight contracts can have flight-level revenue with AWB recognition unavailable. Audit, shipment details and Staff Finance keep this allocation status separate from verified zero, unresolved entitlement and deferred recognition.
+
 ## Readiness
 
 See the [review and acceptance matrix](review-and-verification.md) for the separate code, staging, deployment and production remediation recommendations.
