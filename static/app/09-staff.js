@@ -911,7 +911,8 @@ async function staffFleetEconomics(root, host) {
         const code = button.dataset.econType, item = data.types[code];
         fleetEconomicsPreview(editor, path, data.revision, `<h3 class="full">${esc(code)} economics</h3>
           ${item.reference ? `<p class="full muted">${esc(item.reference.evidence)} Confidence: ${esc(item.reference.confidence)}.
-            <a href="https://github.com/joemcf09/pac-acars/blob/main/docs/fin-03/research.md">Research and sources</a></p>` : ""}
+            <a href="https://www.faa.gov/sites/faa.gov/files/regulations_policies/policy_guidance/benefit_cost/econ-value-section-4-op-costs.pdf#page=8">FAA cost benchmarks</a>
+            · <a href="https://cargofactsevents.com/wp-content/uploads/2026/03/Rancy_Zhang_Cargo-Facts-Asia-2026_Alton-Freighter-Value-Snapshot.pdf">Freighter market evidence</a></p>` : ""}
           <p class="full muted">Blank rates inherit the fleet profile. Use the reference values to reset this type.</p>
           ${Object.entries(FLEET_RATE_LABELS).map(([k,v]) => `<label class="field">${v} ($/h)
             <input name="${k}" type="number" min="0" step=".01" value="${item.overrides[k] ?? ""}"

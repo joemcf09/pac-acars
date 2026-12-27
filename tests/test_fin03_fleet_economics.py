@@ -28,9 +28,14 @@ def test_profiles_and_accounting():
     base = json.loads((Path(__file__).parents[1] / "data" / "fleet.json").read_text())
     reference = fleet_economics.REFERENCE
     assert set(base) == set(reference["profiles"]) == set(economics.REPRESENTATIVE)
+    retained = reference["retained_assumptions"]
+    assert retained["fuel_density_lb_per_us_gallon"] == economics.LB_PER_GAL
+    assert retained["physical_lb_per_kg"] == LB_PER_KG
+    assert retained["cargo_handling_usd_per_physical_kg"] == economics.HANDLING_USD_PER_KG
     state = fleet_economics.amend(None, fleet_economics.initial(), {"action": "reference"}, base)
     for code, data in base.items():
         ac = economics.calibrated_aircraft(code, data, {})
+        assert reference["profiles"][code]["modeled_burn_lb_per_hour"] == ac["fuel_burn_pph"]
         previous = economics.operating_terms(ac)
         for ownership in ("owned", "leased"):
             frame = {"ownership": ownership}

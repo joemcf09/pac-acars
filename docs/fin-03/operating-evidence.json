@@ -1,0 +1,2539 @@
+{
+  "A-operating-balanced-231-30": {
+    "aircraft_allocation_covered": 0,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 119995618.65,
+      "current_legacy_treasury": 119995618.65,
+      "opening": 102538998.65,
+      "outside_as_of": 0,
+      "period_movement": 17456620.0,
+      "reserve_months": 1.952,
+      "source_coverage": [
+        {
+          "all_time": 17077308.0,
+          "before": 2541423.0,
+          "first_at": 1793676660.0,
+          "last_at": 1796858760.0,
+          "movement": 14535885.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 4055916.0,
+          "before": 192810.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796853840.0,
+          "movement": 3863106.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -1137605.35,
+          "before": -195234.35,
+          "first_at": 1793692800.0,
+          "last_at": 1796859000.0,
+          "movement": -942371.0,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 195,
+      "profitable": 171
+    },
+    "commercial_state": "legacy",
+    "company_postings": [],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {},
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "balanced",
+    "delay_counts": {
+      "no_ready_airframe": 51
+    },
+    "delivered": 5364,
+    "delivered_lbs": 49062569.0,
+    "expense_lines": {
+      "crew": 6421755,
+      "fuel": 23900163,
+      "handling": 3141021,
+      "landing_fees": 2024604,
+      "maintenance": 14605980,
+      "navigation": 2538162,
+      "ownership": 7304805
+    },
+    "experiment": "A",
+    "measured_days": 30,
+    "operating_margin_pct": 22.2844,
+    "peak_daily_shed_fraction": 0.8497,
+    "result": {
+      "allocated_profit": 18398991,
+      "direct": 25703796,
+      "flights": 1008,
+      "margin_pct": 23.49,
+      "payload_pct": 48.16,
+      "profitable": 814,
+      "revenue": 78335481
+    },
+    "rotations": {
+      "completed": 215,
+      "profitable": 177
+    },
+    "schedule_profile": "full",
+    "seed": 231,
+    "source_json_sha256": "6f5cdaa65cedaf5f8152dad0dbb0f67c2e56c3ad0a0ad4c174acc93bf51ad552",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 78,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 4037027,
+        "day": 1,
+        "flights": 237,
+        "modeled_flight_result": 4037027,
+        "revenue": 18078795
+      },
+      {
+        "allocated_flight_result": 4611696,
+        "day": 8,
+        "flights": 234,
+        "modeled_flight_result": 4611696,
+        "revenue": 18643975
+      },
+      {
+        "allocated_flight_result": 4206127,
+        "day": 15,
+        "flights": 234,
+        "modeled_flight_result": 4206127,
+        "revenue": 18235699
+      },
+      {
+        "allocated_flight_result": 4336528,
+        "day": 22,
+        "flights": 234,
+        "modeled_flight_result": 4336528,
+        "revenue": 18359506
+      },
+      {
+        "allocated_flight_result": 1207613,
+        "day": 29,
+        "flights": 69,
+        "modeled_flight_result": 1207613,
+        "revenue": 5017506
+      }
+    ],
+    "withdrawn": 636
+  },
+  "A-operating-outstation-487-30": {
+    "aircraft_allocation_covered": 0,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 120599488.15,
+      "current_legacy_treasury": 120599488.15,
+      "opening": 102968694.0,
+      "outside_as_of": 0,
+      "period_movement": 17630794.15,
+      "reserve_months": 1.962,
+      "source_coverage": [
+        {
+          "all_time": 17697946.0,
+          "before": 2896408.0,
+          "first_at": 1793676660.0,
+          "last_at": 1796858760.0,
+          "movement": 14801538.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 4056997.0,
+          "before": 276793.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796853840.0,
+          "movement": 3780204.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -1155454.85,
+          "before": -204507.0,
+          "first_at": 1793687400.0,
+          "last_at": 1796859000.0,
+          "movement": -950947.85,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 194,
+      "profitable": 168
+    },
+    "commercial_state": "legacy",
+    "company_postings": [],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {
+        "RCTP": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RJAA": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RKSI": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "VHHH": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        }
+      },
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "outstation",
+    "delay_counts": {
+      "no_ready_airframe": 51
+    },
+    "delivered": 5422,
+    "delivered_lbs": 49350759.0,
+    "expense_lines": {
+      "crew": 6421755,
+      "fuel": 23900163,
+      "handling": 3125839,
+      "landing_fees": 2024604,
+      "maintenance": 14605980,
+      "navigation": 2538162,
+      "ownership": 7304805
+    },
+    "experiment": "A",
+    "measured_days": 30,
+    "operating_margin_pct": 22.4587,
+    "peak_daily_shed_fraction": 0.894,
+    "result": {
+      "allocated_profit": 18581742,
+      "direct": 25886547,
+      "flights": 1008,
+      "margin_pct": 23.67,
+      "payload_pct": 47.92,
+      "profitable": 824,
+      "revenue": 78503050
+    },
+    "rotations": {
+      "completed": 215,
+      "profitable": 168
+    },
+    "schedule_profile": "full",
+    "seed": 487,
+    "source_json_sha256": "b1f2db60a3a427d29d5b2ef859f8ac3e0cb7f817edc218fc19a3d63560f5bb27",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 78,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 3855610,
+        "day": 1,
+        "flights": 237,
+        "modeled_flight_result": 3855610,
+        "revenue": 17885470
+      },
+      {
+        "allocated_flight_result": 4577968,
+        "day": 8,
+        "flights": 234,
+        "modeled_flight_result": 4577968,
+        "revenue": 18603888
+      },
+      {
+        "allocated_flight_result": 4126691,
+        "day": 15,
+        "flights": 234,
+        "modeled_flight_result": 4126691,
+        "revenue": 18144395
+      },
+      {
+        "allocated_flight_result": 4516281,
+        "day": 22,
+        "flights": 234,
+        "modeled_flight_result": 4516281,
+        "revenue": 18543316
+      },
+      {
+        "allocated_flight_result": 1505192,
+        "day": 29,
+        "flights": 69,
+        "modeled_flight_result": 1505192,
+        "revenue": 5325981
+      }
+    ],
+    "withdrawn": 678
+  },
+  "B-operating-balanced-231-30": {
+    "aircraft_allocation_covered": 729,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 126591171.5,
+      "current_legacy_treasury": 126591171.5,
+      "opening": 103739956.85,
+      "outside_as_of": 0,
+      "period_movement": 22851214.65,
+      "reserve_months": 2.2595,
+      "source_coverage": [
+        {
+          "all_time": 22299385.0,
+          "before": 3476638.0,
+          "first_at": 1793676660.0,
+          "last_at": 1796858760.0,
+          "movement": 18822747.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 5446835.0,
+          "before": 461732.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796853840.0,
+          "movement": 4985103.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -1155048.5,
+          "before": -198413.15,
+          "first_at": 1793692800.0,
+          "last_at": 1796859000.0,
+          "movement": -956635.35,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 195,
+      "profitable": 172
+    },
+    "commercial_state": "legacy",
+    "company_postings": [],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {},
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "balanced",
+    "delay_counts": {
+      "no_ready_airframe": 51
+    },
+    "delivered": 5364,
+    "delivered_lbs": 49062569.0,
+    "expense_lines": {
+      "crew": 6787381,
+      "fuel": 23900163,
+      "handling": 3141021,
+      "landing_fees": 2024604,
+      "maintenance": 14130060,
+      "navigation": 2538162,
+      "ownership": 2006240
+    },
+    "experiment": "B",
+    "measured_days": 30,
+    "operating_margin_pct": 29.171,
+    "peak_daily_shed_fraction": 0.8497,
+    "result": {
+      "allocated_profit": 18778031,
+      "direct": 25814090,
+      "flights": 1008,
+      "margin_pct": 23.97,
+      "payload_pct": 48.16,
+      "profitable": 817,
+      "revenue": 78335481
+    },
+    "rotations": {
+      "completed": 215,
+      "profitable": 176
+    },
+    "schedule_profile": "full",
+    "seed": 231,
+    "source_json_sha256": "ce69d4514cb5412c049023b6897e8128cbb5b011eed21594ddf9dc6d74c258f9",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 78,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 4122911,
+        "day": 1,
+        "flights": 237,
+        "modeled_flight_result": 5307239,
+        "revenue": 18078795
+      },
+      {
+        "allocated_flight_result": 4698340,
+        "day": 8,
+        "flights": 234,
+        "modeled_flight_result": 5905549,
+        "revenue": 18643975
+      },
+      {
+        "allocated_flight_result": 4299210,
+        "day": 15,
+        "flights": 234,
+        "modeled_flight_result": 5430543,
+        "revenue": 18235699
+      },
+      {
+        "allocated_flight_result": 4422029,
+        "day": 22,
+        "flights": 234,
+        "modeled_flight_result": 5616455,
+        "revenue": 18359506
+      },
+      {
+        "allocated_flight_result": 1235541,
+        "day": 29,
+        "flights": 69,
+        "modeled_flight_result": 1548064,
+        "revenue": 5017506
+      }
+    ],
+    "withdrawn": 636
+  },
+  "C-operating-balanced-231-30": {
+    "aircraft_allocation_covered": 729,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 108255117.95,
+      "current_legacy_treasury": 108255117.95,
+      "opening": 103757025.5,
+      "outside_as_of": 0,
+      "period_movement": 4498092.45,
+      "reserve_months": 1.4519,
+      "source_coverage": [
+        {
+          "all_time": 22299385.0,
+          "before": 3476638.0,
+          "first_at": 1793676660.0,
+          "last_at": 1796858760.0,
+          "movement": 18822747.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 5446835.0,
+          "before": 461732.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796853840.0,
+          "movement": 4985103.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -1061102.05,
+          "before": -181344.5,
+          "first_at": 1793692800.0,
+          "last_at": 1796859000.0,
+          "movement": -879757.55,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -18430000.0,
+          "before": 0,
+          "first_at": 1796256000.0,
+          "last_at": 1796256000.0,
+          "movement": -18430000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 195,
+      "profitable": 169
+    },
+    "commercial_state": "legacy",
+    "company_postings": [
+      {
+        "amount": -18430000.0,
+        "amount_count": 47,
+        "class": "operating",
+        "count": 47,
+        "kind": "lease"
+      }
+    ],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {},
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "balanced",
+    "delay_counts": {
+      "no_ready_airframe": 51
+    },
+    "delivered": 5364,
+    "delivered_lbs": 49062569.0,
+    "expense_lines": {
+      "crew": 6787381,
+      "fuel": 23900163,
+      "handling": 3141021,
+      "landing_fees": 2024604,
+      "maintenance": 14130060,
+      "navigation": 2538162,
+      "ownership": 2006240
+    },
+    "experiment": "C",
+    "measured_days": 30,
+    "operating_margin_pct": 5.7421,
+    "peak_daily_shed_fraction": 0.8497,
+    "result": {
+      "allocated_profit": 16196865,
+      "direct": 25814090,
+      "flights": 1008,
+      "margin_pct": 20.68,
+      "payload_pct": 48.16,
+      "profitable": 799,
+      "revenue": 78335481
+    },
+    "rotations": {
+      "completed": 215,
+      "profitable": 174
+    },
+    "schedule_profile": "full",
+    "seed": 231,
+    "source_json_sha256": "9a56e03f65b6221a8f9edb711a54c8758dd95169946d3344174adf0dcb08cc10",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 78,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 3518804,
+        "day": 1,
+        "flights": 237,
+        "modeled_flight_result": 5307239,
+        "revenue": 18078795
+      },
+      {
+        "allocated_flight_result": 4080940,
+        "day": 8,
+        "flights": 234,
+        "modeled_flight_result": 5905549,
+        "revenue": 18643975
+      },
+      {
+        "allocated_flight_result": 3713624,
+        "day": 15,
+        "flights": 234,
+        "modeled_flight_result": 5430543,
+        "revenue": 18235699
+      },
+      {
+        "allocated_flight_result": 3813332,
+        "day": 22,
+        "flights": 234,
+        "modeled_flight_result": 5616455,
+        "revenue": 18359506
+      },
+      {
+        "allocated_flight_result": 1070165,
+        "day": 29,
+        "flights": 69,
+        "modeled_flight_result": 1548064,
+        "revenue": 5017506
+      }
+    ],
+    "withdrawn": 636
+  },
+  "D-core-487-90": {
+    "aircraft_allocation_covered": 759,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 135177016.85,
+      "current_legacy_treasury": 135177016.85,
+      "opening": 102543149.75,
+      "outside_as_of": 0,
+      "period_movement": 32633867.1,
+      "reserve_months": 4.2562,
+      "source_coverage": [
+        {
+          "all_time": 36568067.0,
+          "before": 2141832.0,
+          "first_at": 1793683020.0,
+          "last_at": 1802041260.0,
+          "movement": 34426235.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 9381839.0,
+          "before": 505976.0,
+          "first_at": 1793696820.0,
+          "last_at": 1802021160.0,
+          "movement": 8875863.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -1622889.15,
+          "before": -104658.25,
+          "first_at": 1793687400.0,
+          "last_at": 1802043000.0,
+          "movement": -1518230.9,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -9150000.0,
+          "before": 0,
+          "first_at": 1796256000.0,
+          "last_at": 1801440000.0,
+          "movement": -9150000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 228,
+      "profitable": 218
+    },
+    "commercial_state": "legacy",
+    "company_postings": [
+      {
+        "amount": -9150000.0,
+        "amount_count": 15,
+        "class": "operating",
+        "count": 15,
+        "kind": "lease"
+      }
+    ],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {},
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "balanced",
+    "delay_counts": {
+      "no_ready_airframe": 152
+    },
+    "delivered": 7890,
+    "delivered_lbs": 72120104.0,
+    "expense_lines": {
+      "crew": 9816653,
+      "fuel": 36902757,
+      "handling": 4407477,
+      "landing_fees": 2808974,
+      "maintenance": 20639532,
+      "navigation": 3891446,
+      "ownership": 4556526
+    },
+    "experiment": "D",
+    "measured_days": 90,
+    "operating_margin_pct": 25.8332,
+    "peak_daily_shed_fraction": 0.8491,
+    "result": {
+      "allocated_profit": 35135569,
+      "direct": 47858624,
+      "flights": 1236,
+      "margin_pct": 27.81,
+      "payload_pct": 49.5,
+      "profitable": 1082,
+      "revenue": 126325463
+    },
+    "rotations": {
+      "completed": 382,
+      "profitable": 327
+    },
+    "schedule_profile": "core",
+    "seed": 487,
+    "source_json_sha256": "9982157d3576768168c45e713ff9723d8e969671162bb9df81b0dfb6ccee7e33",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 54,
+      "Booked": 2
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 2311184,
+        "day": 1,
+        "flights": 99,
+        "modeled_flight_result": 2915612,
+        "revenue": 9448907
+      },
+      {
+        "allocated_flight_result": 2658047,
+        "day": 8,
+        "flights": 96,
+        "modeled_flight_result": 3335246,
+        "revenue": 9764407
+      },
+      {
+        "allocated_flight_result": 2576020,
+        "day": 15,
+        "flights": 96,
+        "modeled_flight_result": 3202933,
+        "revenue": 9671499
+      },
+      {
+        "allocated_flight_result": 2934076,
+        "day": 22,
+        "flights": 96,
+        "modeled_flight_result": 3537905,
+        "revenue": 10064579
+      },
+      {
+        "allocated_flight_result": 2769131,
+        "day": 29,
+        "flights": 96,
+        "modeled_flight_result": 3458693,
+        "revenue": 9893444
+      },
+      {
+        "allocated_flight_result": 2812234,
+        "day": 36,
+        "flights": 96,
+        "modeled_flight_result": 3439746,
+        "revenue": 9910989
+      },
+      {
+        "allocated_flight_result": 2686812,
+        "day": 43,
+        "flights": 96,
+        "modeled_flight_result": 3278278,
+        "revenue": 9793591
+      },
+      {
+        "allocated_flight_result": 2760694,
+        "day": 50,
+        "flights": 96,
+        "modeled_flight_result": 3449657,
+        "revenue": 9880626
+      },
+      {
+        "allocated_flight_result": 2787182,
+        "day": 57,
+        "flights": 96,
+        "modeled_flight_result": 3427057,
+        "revenue": 9900336
+      },
+      {
+        "allocated_flight_result": 2724068,
+        "day": 64,
+        "flights": 96,
+        "modeled_flight_result": 3316133,
+        "revenue": 9834915
+      },
+      {
+        "allocated_flight_result": 2702497,
+        "day": 71,
+        "flights": 96,
+        "modeled_flight_result": 3379097,
+        "revenue": 9811504
+      },
+      {
+        "allocated_flight_result": 3068460,
+        "day": 78,
+        "flights": 96,
+        "modeled_flight_result": 3707736,
+        "revenue": 10192731
+      },
+      {
+        "allocated_flight_result": 2345164,
+        "day": 85,
+        "flights": 81,
+        "modeled_flight_result": 2854005,
+        "revenue": 8157935
+      }
+    ],
+    "withdrawn": 1109
+  },
+  "D-operating-balanced-231-30": {
+    "aircraft_allocation_covered": 729,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 122214634.75,
+      "current_legacy_treasury": 122214634.75,
+      "opening": 103744247.65,
+      "outside_as_of": 0,
+      "period_movement": 18470387.1,
+      "reserve_months": 2.0217,
+      "source_coverage": [
+        {
+          "all_time": 22299385.0,
+          "before": 3476638.0,
+          "first_at": 1793676660.0,
+          "last_at": 1796858760.0,
+          "movement": 18822747.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 5446835.0,
+          "before": 461732.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796853840.0,
+          "movement": 4985103.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -1131585.25,
+          "before": -194122.35,
+          "first_at": 1793692800.0,
+          "last_at": 1796859000.0,
+          "movement": -937462.9,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -4400000.0,
+          "before": 0,
+          "first_at": 1796256000.0,
+          "last_at": 1796256000.0,
+          "movement": -4400000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 195,
+      "profitable": 172
+    },
+    "commercial_state": "legacy",
+    "company_postings": [
+      {
+        "amount": -4400000.0,
+        "amount_count": 11,
+        "class": "operating",
+        "count": 11,
+        "kind": "lease"
+      }
+    ],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {},
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "balanced",
+    "delay_counts": {
+      "no_ready_airframe": 51
+    },
+    "delivered": 5364,
+    "delivered_lbs": 49062569.0,
+    "expense_lines": {
+      "crew": 6787381,
+      "fuel": 23900163,
+      "handling": 3141021,
+      "landing_fees": 2024604,
+      "maintenance": 14130060,
+      "navigation": 2538162,
+      "ownership": 2006240
+    },
+    "experiment": "D",
+    "measured_days": 30,
+    "operating_margin_pct": 23.5786,
+    "peak_daily_shed_fraction": 0.8497,
+    "result": {
+      "allocated_profit": 18173859,
+      "direct": 25814090,
+      "flights": 1008,
+      "margin_pct": 23.2,
+      "payload_pct": 48.16,
+      "profitable": 815,
+      "revenue": 78335481
+    },
+    "rotations": {
+      "completed": 215,
+      "profitable": 176
+    },
+    "schedule_profile": "full",
+    "seed": 231,
+    "source_json_sha256": "a6e491967c09e2b4f34759aa08ef5d276909e480133d336613642952c11498cb",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 78,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 3985957,
+        "day": 1,
+        "flights": 237,
+        "modeled_flight_result": 5307239,
+        "revenue": 18078795
+      },
+      {
+        "allocated_flight_result": 4563868,
+        "day": 8,
+        "flights": 234,
+        "modeled_flight_result": 5905549,
+        "revenue": 18643975
+      },
+      {
+        "allocated_flight_result": 4145046,
+        "day": 15,
+        "flights": 234,
+        "modeled_flight_result": 5430543,
+        "revenue": 18235699
+      },
+      {
+        "allocated_flight_result": 4289760,
+        "day": 22,
+        "flights": 234,
+        "modeled_flight_result": 5616455,
+        "revenue": 18359506
+      },
+      {
+        "allocated_flight_result": 1189228,
+        "day": 29,
+        "flights": 69,
+        "modeled_flight_result": 1548064,
+        "revenue": 5017506
+      }
+    ],
+    "withdrawn": 636
+  },
+  "D-operating-outstation-487-30": {
+    "aircraft_allocation_covered": 1008,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 121707234.7,
+      "current_legacy_treasury": 121707234.7,
+      "opening": 104678542.85,
+      "outside_as_of": 0,
+      "period_movement": 17028691.85,
+      "reserve_months": 1.9606,
+      "source_coverage": [
+        {
+          "all_time": 25090619.0,
+          "before": 4305639.0,
+          "first_at": 1793676660.0,
+          "last_at": 1796858760.0,
+          "movement": 20784980.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 5909186.0,
+          "before": 575518.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796853840.0,
+          "movement": 5333668.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -1142570.3,
+          "before": -202614.15,
+          "first_at": 1793687400.0,
+          "last_at": 1796859000.0,
+          "movement": -939956.15,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -8150000.0,
+          "before": 0,
+          "first_at": 1796256000.0,
+          "last_at": 1796256000.0,
+          "movement": -8150000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 194,
+      "profitable": 166
+    },
+    "commercial_state": "legacy",
+    "company_postings": [
+      {
+        "amount": -8150000.0,
+        "amount_count": 17,
+        "class": "operating",
+        "count": 17,
+        "kind": "lease"
+      }
+    ],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {
+        "RCTP": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RJAA": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RKSI": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "VHHH": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        }
+      },
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "outstation",
+    "delay_counts": {
+      "no_ready_airframe": 51
+    },
+    "delivered": 5422,
+    "delivered_lbs": 49350759.0,
+    "expense_lines": {
+      "crew": 6908712,
+      "fuel": 23900163,
+      "handling": 3125839,
+      "landing_fees": 2024604,
+      "maintenance": 13886922,
+      "navigation": 2538162
+    },
+    "experiment": "D",
+    "measured_days": 30,
+    "operating_margin_pct": 21.6918,
+    "peak_daily_shed_fraction": 0.894,
+    "result": {
+      "allocated_profit": 18114652,
+      "direct": 26118648,
+      "flights": 1008,
+      "margin_pct": 23.08,
+      "payload_pct": 47.92,
+      "profitable": 819,
+      "revenue": 78503050
+    },
+    "rotations": {
+      "completed": 215,
+      "profitable": 167
+    },
+    "schedule_profile": "full",
+    "seed": 487,
+    "source_json_sha256": "a041ae1c43b0cf7edd8eff4fb621b6808cf24a8d83a2ee6787ad68a3d722feb6",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 78,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 3756187,
+        "day": 1,
+        "flights": 237,
+        "modeled_flight_result": 5624940,
+        "revenue": 17885470
+      },
+      {
+        "allocated_flight_result": 4456656,
+        "day": 8,
+        "flights": 234,
+        "modeled_flight_result": 6345898,
+        "revenue": 18603888
+      },
+      {
+        "allocated_flight_result": 4029272,
+        "day": 15,
+        "flights": 234,
+        "modeled_flight_result": 5894621,
+        "revenue": 18144395
+      },
+      {
+        "allocated_flight_result": 4392045,
+        "day": 22,
+        "flights": 234,
+        "modeled_flight_result": 6284211,
+        "revenue": 18543316
+      },
+      {
+        "allocated_flight_result": 1480492,
+        "day": 29,
+        "flights": 69,
+        "modeled_flight_result": 1968978,
+        "revenue": 5325981
+      }
+    ],
+    "withdrawn": 678
+  },
+  "DC04-A-operating-outstation-487-30": {
+    "aircraft_allocation_covered": 0,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 114756945.7,
+      "current_legacy_treasury": 114756945.7,
+      "opening": 102314959.05,
+      "outside_as_of": 0,
+      "period_movement": 12441986.65,
+      "reserve_months": 3.7879,
+      "source_coverage": [
+        {
+          "all_time": 12306186.0,
+          "before": 1935400.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796857260.0,
+          "movement": 10370786.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 3112794.0,
+          "before": 497297.0,
+          "first_at": 1793696820.0,
+          "last_at": 1796837820.0,
+          "movement": 2615497.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -662034.3,
+          "before": -117737.95,
+          "first_at": 1793691000.0,
+          "last_at": 1796859000.0,
+          "movement": -544296.35,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 73,
+      "profitable": 73
+    },
+    "commercial_state": "both",
+    "company_postings": [],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {
+        "RCTP": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RJAA": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RKSI": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "VHHH": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        }
+      },
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "outstation",
+    "delay_counts": {
+      "manual_economic_deferrals": 3,
+      "no_ready_airframe": 53
+    },
+    "delivered": 2598,
+    "delivered_lbs": 23654273.0,
+    "expense_lines": {
+      "crew": 3059776,
+      "fuel": 12001657,
+      "handling": 1446270,
+      "landing_fees": 920120,
+      "maintenance": 6935384,
+      "navigation": 1265786,
+      "ownership": 3829576
+    },
+    "experiment": "A",
+    "measured_days": 30,
+    "operating_margin_pct": 29.3133,
+    "peak_daily_shed_fraction": 0.8454,
+    "result": {
+      "allocated_profit": 12986283,
+      "direct": 16815859,
+      "flights": 410,
+      "margin_pct": 30.6,
+      "payload_pct": 49.66,
+      "profitable": 354,
+      "revenue": 42444852
+    },
+    "rotations": {
+      "completed": 98,
+      "profitable": 81
+    },
+    "schedule_profile": "core",
+    "seed": 487,
+    "source_json_sha256": "eca409cade818546518564ca7a5e24fd734a8c6255234852e559097e4f1beacf",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 53,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 2790888,
+        "day": 1,
+        "flights": 96,
+        "modeled_flight_result": 2790888,
+        "revenue": 9415801
+      },
+      {
+        "allocated_flight_result": 3014814,
+        "day": 8,
+        "flights": 94,
+        "modeled_flight_result": 3014814,
+        "revenue": 9858799
+      },
+      {
+        "allocated_flight_result": 3146836,
+        "day": 15,
+        "flights": 96,
+        "modeled_flight_result": 3146836,
+        "revenue": 10207901
+      },
+      {
+        "allocated_flight_result": 3137383,
+        "day": 22,
+        "flights": 96,
+        "modeled_flight_result": 3137383,
+        "revenue": 10198218
+      },
+      {
+        "allocated_flight_result": 896362,
+        "day": 29,
+        "flights": 28,
+        "modeled_flight_result": 896362,
+        "revenue": 2764133
+      }
+    ],
+    "withdrawn": 401
+  },
+  "DC04-A-operating-outstation-487-7": {
+    "aircraft_allocation_covered": 0,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 104919853.45,
+      "current_legacy_treasury": 104919853.45,
+      "opening": 102314959.05,
+      "outside_as_of": 0,
+      "period_movement": 2604894.4,
+      "reserve_months": 3.3985,
+      "source_coverage": [
+        {
+          "all_time": 4343463.0,
+          "before": 1935400.0,
+          "first_at": 1793683020.0,
+          "last_at": 1794868320.0,
+          "movement": 2408063.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 823143.0,
+          "before": 497297.0,
+          "first_at": 1793696820.0,
+          "last_at": 1794870060.0,
+          "movement": 325846.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -246752.55,
+          "before": -117737.95,
+          "first_at": 1793691000.0,
+          "last_at": 1794870000.0,
+          "movement": -129014.6,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 16,
+      "profitable": 13
+    },
+    "commercial_state": "both",
+    "company_postings": [],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {
+        "RCTP": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RJAA": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RKSI": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "VHHH": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        }
+      },
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "outstation",
+    "delay_counts": {
+      "no_ready_airframe": 10
+    },
+    "delivered": 613,
+    "delivered_lbs": 5508529.0,
+    "expense_lines": {
+      "crew": 735998,
+      "fuel": 2885846,
+      "handling": 336368,
+      "landing_fees": 220960,
+      "maintenance": 1671921,
+      "navigation": 304185,
+      "ownership": 919273
+    },
+    "experiment": "A",
+    "measured_days": 7,
+    "operating_margin_pct": 26.5576,
+    "peak_daily_shed_fraction": 0.8211,
+    "result": {
+      "allocated_profit": 2733909,
+      "direct": 3653182,
+      "flights": 99,
+      "margin_pct": 27.87,
+      "payload_pct": 48.07,
+      "profitable": 81,
+      "revenue": 9808460
+    },
+    "rotations": {
+      "completed": 26,
+      "profitable": 23
+    },
+    "schedule_profile": "core",
+    "seed": 487,
+    "source_json_sha256": "79b0f8c08ce4029e449c7ef30e1490c97d20b2e6f4558cce4705442381e08a64",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 53,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 2733909,
+        "day": 1,
+        "flights": 99,
+        "modeled_flight_result": 2733909,
+        "revenue": 9808460
+      }
+    ],
+    "withdrawn": 89
+  },
+  "DC04-D-operating-outstation-487-30": {
+    "aircraft_allocation_covered": 410,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 114027715.85,
+      "current_legacy_treasury": 114027715.85,
+      "opening": 103221846.85,
+      "outside_as_of": 0,
+      "period_movement": 10805869.0,
+      "reserve_months": 3.5691,
+      "source_coverage": [
+        {
+          "all_time": 16268718.0,
+          "before": 2688264.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796857260.0,
+          "movement": 13580454.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 4056365.0,
+          "before": 648647.0,
+          "first_at": 1793696820.0,
+          "last_at": 1796837820.0,
+          "movement": 3407718.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -647367.15,
+          "before": -115064.15,
+          "first_at": 1793691000.0,
+          "last_at": 1796859000.0,
+          "movement": -532303.0,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -5650000.0,
+          "before": 0,
+          "first_at": 1796256000.0,
+          "last_at": 1796256000.0,
+          "movement": -5650000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 73,
+      "profitable": 73
+    },
+    "commercial_state": "both",
+    "company_postings": [
+      {
+        "amount": -5650000.0,
+        "amount_count": 11,
+        "class": "operating",
+        "count": 11,
+        "kind": "lease"
+      }
+    ],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {
+        "RCTP": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RJAA": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RKSI": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "VHHH": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        }
+      },
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "outstation",
+    "delay_counts": {
+      "manual_economic_deferrals": 3,
+      "no_ready_airframe": 53
+    },
+    "delivered": 2598,
+    "delivered_lbs": 23654273.0,
+    "expense_lines": {
+      "crew": 3282565,
+      "fuel": 12001657,
+      "handling": 1446270,
+      "landing_fees": 920120,
+      "maintenance": 6540282,
+      "navigation": 1265786
+    },
+    "experiment": "D",
+    "measured_days": 30,
+    "operating_margin_pct": 25.4586,
+    "peak_daily_shed_fraction": 0.8454,
+    "result": {
+      "allocated_profit": 12682666,
+      "direct": 16988172,
+      "flights": 410,
+      "margin_pct": 29.88,
+      "payload_pct": 49.66,
+      "profitable": 353,
+      "revenue": 42444852
+    },
+    "rotations": {
+      "completed": 98,
+      "profitable": 81
+    },
+    "schedule_profile": "core",
+    "seed": 487,
+    "source_json_sha256": "d2c3db6b3a28cb51bf3869f85fe7f16b6e4bcea0cae0dc2ca7204d9f03566383",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 53,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 2733520,
+        "day": 1,
+        "flights": 96,
+        "modeled_flight_result": 3682249,
+        "revenue": 9415801
+      },
+      {
+        "allocated_flight_result": 2942960,
+        "day": 8,
+        "flights": 94,
+        "modeled_flight_result": 3967076,
+        "revenue": 9858799
+      },
+      {
+        "allocated_flight_result": 3084234,
+        "day": 15,
+        "flights": 96,
+        "modeled_flight_result": 4106404,
+        "revenue": 10207901
+      },
+      {
+        "allocated_flight_result": 3063951,
+        "day": 22,
+        "flights": 96,
+        "modeled_flight_result": 4096951,
+        "revenue": 10198218
+      },
+      {
+        "allocated_flight_result": 858001,
+        "day": 29,
+        "flights": 28,
+        "modeled_flight_result": 1135492,
+        "revenue": 2764133
+      }
+    ],
+    "withdrawn": 401
+  },
+  "DC04-D-operating-outstation-487-7": {
+    "aircraft_allocation_covered": 99,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 106790420.75,
+      "current_legacy_treasury": 106790420.75,
+      "opening": 103221846.85,
+      "outside_as_of": 0,
+      "period_movement": 3568573.9,
+      "reserve_months": 3.9933,
+      "source_coverage": [
+        {
+          "all_time": 5823230.0,
+          "before": 2688264.0,
+          "first_at": 1793683020.0,
+          "last_at": 1794868320.0,
+          "movement": 3134966.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 1208558.0,
+          "before": 648647.0,
+          "first_at": 1793696820.0,
+          "last_at": 1794870060.0,
+          "movement": 559911.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -241367.25,
+          "before": -115064.15,
+          "first_at": 1793691000.0,
+          "last_at": 1794870000.0,
+          "movement": -126303.1,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 16,
+      "profitable": 13
+    },
+    "commercial_state": "both",
+    "company_postings": [],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {
+        "RCTP": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RJAA": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "RKSI": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        },
+        "VHHH": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 150,
+          "reason": ""
+        }
+      },
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "outstation",
+    "delay_counts": {
+      "no_ready_airframe": 10
+    },
+    "delivered": 613,
+    "delivered_lbs": 5508529.0,
+    "expense_lines": {
+      "crew": 789597,
+      "fuel": 2885846,
+      "handling": 336368,
+      "landing_fees": 220960,
+      "maintenance": 1576627,
+      "navigation": 304185
+    },
+    "experiment": "D",
+    "measured_days": 7,
+    "operating_margin_pct": 36.3826,
+    "peak_daily_shed_fraction": 0.8211,
+    "result": {
+      "allocated_profit": 2674048,
+      "direct": 3694877,
+      "flights": 99,
+      "margin_pct": 27.26,
+      "payload_pct": 48.07,
+      "profitable": 81,
+      "revenue": 9808460
+    },
+    "rotations": {
+      "completed": 26,
+      "profitable": 23
+    },
+    "schedule_profile": "core",
+    "seed": 487,
+    "source_json_sha256": "e96488cde1243c3b718a516cadc7a2023e64c8480ec1f13bcb9209b909da2d6d",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 53,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 2674048,
+        "day": 1,
+        "flights": 99,
+        "modeled_flight_result": 3694877,
+        "revenue": 9808460
+      }
+    ],
+    "withdrawn": 89
+  },
+  "E-operating-balanced-231-30": {
+    "aircraft_allocation_covered": 264,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 106393678.95,
+      "current_legacy_treasury": 106393678.95,
+      "opening": 101349210.45,
+      "outside_as_of": 0,
+      "period_movement": 5044468.5,
+      "reserve_months": 4.3845,
+      "source_coverage": [
+        {
+          "all_time": 6133559.0,
+          "before": 870049.0,
+          "first_at": 1793684760.0,
+          "last_at": 1796845920.0,
+          "movement": 5263510.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 4950660.0,
+          "before": 530815.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796852220.0,
+          "movement": 4419845.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -290540.05,
+          "before": -51653.55,
+          "first_at": 1793714400.0,
+          "last_at": 1796846400.0,
+          "movement": -238886.5,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -4400000.0,
+          "before": 0,
+          "first_at": 1796256000.0,
+          "last_at": 1796256000.0,
+          "movement": -4400000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 168,
+      "profitable": 147
+    },
+    "commercial_state": "legacy",
+    "company_postings": [
+      {
+        "amount": -4400000.0,
+        "amount_count": 11,
+        "class": "operating",
+        "count": 11,
+        "kind": "lease"
+      }
+    ],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 100,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {},
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "balanced",
+      "version": 1
+    },
+    "daily_profile": "balanced",
+    "delay_counts": {
+      "no_ready_airframe": 136
+    },
+    "delivered": 1978,
+    "delivered_lbs": 18448786.0,
+    "expense_lines": {
+      "crew": 2402856,
+      "fuel": 8418083,
+      "handling": 1186689,
+      "landing_fees": 733998,
+      "maintenance": 4988731,
+      "navigation": 896239,
+      "ownership": 765317
+    },
+    "experiment": "E",
+    "measured_days": 30,
+    "operating_margin_pct": 17.3497,
+    "peak_daily_shed_fraction": 0.8489,
+    "result": {
+      "allocated_profit": 7804540,
+      "direct": 10448672,
+      "flights": 371,
+      "margin_pct": 26.84,
+      "payload_pct": 50.12,
+      "profitable": 319,
+      "revenue": 29075268
+    },
+    "rotations": {
+      "completed": 54,
+      "profitable": 49
+    },
+    "schedule_profile": "full",
+    "seed": 231,
+    "source_json_sha256": "80470540d4edcd557abe3804b25e9a362eb34f7eea16140061b27177b7105949",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 80,
+      "Booked": 1
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": 2125062,
+        "day": 1,
+        "flights": 98,
+        "modeled_flight_result": 2616807,
+        "revenue": 8016032
+      },
+      {
+        "allocated_flight_result": 1736136,
+        "day": 8,
+        "flights": 84,
+        "modeled_flight_result": 2182452,
+        "revenue": 6272456
+      },
+      {
+        "allocated_flight_result": 2014941,
+        "day": 15,
+        "flights": 82,
+        "modeled_flight_result": 2423688,
+        "revenue": 6716453
+      },
+      {
+        "allocated_flight_result": 1612536,
+        "day": 22,
+        "flights": 83,
+        "modeled_flight_result": 2065733,
+        "revenue": 6649502
+      },
+      {
+        "allocated_flight_result": 315865,
+        "day": 29,
+        "flights": 24,
+        "modeled_flight_result": 394675,
+        "revenue": 1420825
+      }
+    ],
+    "withdrawn": 2016
+  },
+  "F-operating-balanced-231-30": {
+    "aircraft_allocation_covered": 729,
+    "cash": {
+      "bridge_difference": 0.0,
+      "closing": 97859214.55,
+      "current_legacy_treasury": 97859214.55,
+      "opening": 99039666.45,
+      "outside_as_of": 0,
+      "period_movement": -1180451.9,
+      "reserve_months": 1.2679,
+      "source_coverage": [
+        {
+          "all_time": 2564248.0,
+          "before": -310535.0,
+          "first_at": 1793676660.0,
+          "last_at": 1796858760.0,
+          "movement": 2874783.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 250295.0,
+          "before": -554853.0,
+          "first_at": 1793683020.0,
+          "last_at": 1796853840.0,
+          "movement": 805148.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -555328.45,
+          "before": -94945.55,
+          "first_at": 1793692800.0,
+          "last_at": 1796859000.0,
+          "movement": -460382.9,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -4400000.0,
+          "before": 0,
+          "first_at": 1796256000.0,
+          "last_at": 1796256000.0,
+          "movement": -4400000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "commercial_otto": {
+      "flights": 196,
+      "profitable": 131
+    },
+    "commercial_state": "legacy",
+    "company_postings": [
+      {
+        "amount": -4400000.0,
+        "amount_count": 11,
+        "class": "operating",
+        "count": 11,
+        "kind": "lease"
+      }
+    ],
+    "configuration": {
+      "fields": {
+        "admission_pct": 85,
+        "anchorage_pct": 35,
+        "baseline": 1200,
+        "connect_baseline_pct": 25,
+        "connect_profile_pct": 60,
+        "decay_days": 12,
+        "global_pct": 75.0,
+        "grace_days": 2,
+        "history_days": 14,
+        "hub_pct": 100,
+        "observed_pct": 100,
+        "profile": 2.6,
+        "published_pct": 55,
+        "queue_power": 2,
+        "queue_tolerance": 1,
+        "reputation_pct": 100,
+        "road_pct": 12,
+        "season_pct": 20,
+        "service_ceiling": 3,
+        "shed_power": 1.6,
+        "station_pct": 100
+      },
+      "legacy": {
+        "hub_target": 6,
+        "station_target": 2,
+        "stations": 12
+      },
+      "overrides": {
+        "KCVG": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 75,
+          "reason": ""
+        },
+        "PANC": {
+          "admission_pct": null,
+          "dest_pct": 100,
+          "origin_pct": 75,
+          "reason": ""
+        }
+      },
+      "participation": {
+        "AF": 100,
+        "AS": 100,
+        "EU": 100,
+        "ME": 100,
+        "NA": 100,
+        "OC": 100,
+        "SA": 100
+      },
+      "profile": "custom",
+      "version": 1
+    },
+    "daily_profile": "balanced",
+    "delay_counts": {
+      "no_ready_airframe": 51
+    },
+    "delivered": 5088,
+    "delivered_lbs": 46636703.0,
+    "expense_lines": {
+      "crew": 6787381,
+      "fuel": 41007752,
+      "handling": 3078612,
+      "landing_fees": 2024604,
+      "maintenance": 14130060,
+      "navigation": 2538162,
+      "ownership": 2006240
+    },
+    "experiment": "F",
+    "measured_days": 30,
+    "operating_margin_pct": -1.5686,
+    "peak_daily_shed_fraction": 0.8446,
+    "result": {
+      "allocated_profit": -1954060,
+      "direct": 5686171,
+      "flights": 1008,
+      "margin_pct": -2.6,
+      "payload_pct": 47.2,
+      "profitable": 628,
+      "revenue": 75252742
+    },
+    "rotations": {
+      "completed": 215,
+      "profitable": 144
+    },
+    "schedule_profile": "full",
+    "seed": 231,
+    "source_json_sha256": "743a61ef6a9a29d3443fe85219c124f7e9222f216a92d13e45c992ec2633835d",
+    "start": "2026-11-10T00:00:00+00:00",
+    "tail_status": {
+      "Available": 78,
+      "Booked": 3
+    },
+    "warmup_days": 7,
+    "week_slices": [
+      {
+        "allocated_flight_result": -737301,
+        "day": 1,
+        "flights": 237,
+        "modeled_flight_result": 583981,
+        "revenue": 17353568
+      },
+      {
+        "allocated_flight_result": -368469,
+        "day": 8,
+        "flights": 234,
+        "modeled_flight_result": 973212,
+        "revenue": 17699061
+      },
+      {
+        "allocated_flight_result": -449746,
+        "day": 15,
+        "flights": 234,
+        "modeled_flight_result": 835751,
+        "revenue": 17625046
+      },
+      {
+        "allocated_flight_result": -656746,
+        "day": 22,
+        "flights": 234,
+        "modeled_flight_result": 669949,
+        "revenue": 17399500
+      },
+      {
+        "allocated_flight_result": 258202,
+        "day": 29,
+        "flights": 69,
+        "modeled_flight_result": 617038,
+        "revenue": 5175567
+      }
+    ],
+    "withdrawn": 595
+  }
+}

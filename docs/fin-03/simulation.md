@@ -76,9 +76,9 @@ Five comparable PANC–VHHH–PANC scheduled round trips from the Balanced seed-
 Examples:
 
 ```sh
-python tools/fin03_replay.py --case A --mode operating --demand balanced --seed 231 --days 30 --output existing.json
+python tools/fin03_replay.py --case A --mode operating --demand balanced --seed 231 --days 30 --legacy-seeded-tenure --output existing.json
 python tools/fin03_replay.py --case D --mode operating --demand outstation --seed 487 --days 30 --output mixed-outstation.json
-python tools/fin03_replay.py --case D --mode operating --demand balanced --seed 487 --days 90 --output mixed-90.json
+python tools/fin03_replay.py --case D --mode operating --demand balanced --schedule core --seed 487 --days 90 --legacy-seeded-tenure --output mixed-90.json
 ```
 
 An unrestricted matched mode repeats each departure regardless of synthetic tail continuity. Operating mode uses one existing synthetic tail per initially served station/type pair, readiness enforcement and sector-to-sector continuity. Case A uses existing owned flight economics. B uses owned reference rates. C is an all-dry synthetic fleet. D, E and F use a synthetic mixed fleet with leases on every fourth eligible seeded tail. This model can examine flight expense and recurring rental pressure, rather than actual PAC acquisition or refinancing needs. Opening capital is a synthetic $100m. A marked release separation is used for human runway/PIREP tests versus the accelerated human filing inside this replay.
@@ -99,20 +99,37 @@ The new direct contribution is $25.94m under either ownership mix. The $3.55m fu
 
 ### Completed operating comparisons
 
-The first set of 30-day runs used the original seeded PAC registrations alongside the named synthetic tails. The 279 operations assigned to original fixture tails lacked a designation and retained the old basis. The C operating results are a 729-sector dry sensitivity with 279 fallback sectors. The matched-manifest table above applies the dry assumption to every sector. Future reruns explicitly assign the scenario's intended tenure to both groups.
+The first set of 30-day runs used the original seeded PAC registrations alongside the named synthetic tails. The 279 operations assigned to original fixture tails lacked a designation and retained the old basis. The C operating results are a 729-sector dry sensitivity with 279 fallback sectors. The matched-manifest table above applies the dry assumption to every sector. The replay assigns the scenario's intended tenure to both groups by default. Use `--legacy-seeded-tenure` to reproduce the initial operating results with fallback.
 
 | Operating run | Flights | Payload | Alloc. margin | Positive commercial Otto | Positive rotations | Period treasury movement |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | A · existing · Balanced · 30d | 1,008 | 48.16% | 23.49% | 171 / 195 | 177 / 215 | +$17.46m |
 | B · owned + fallback · Balanced · 30d | 1,008 | 48.16% | 23.97% | 172 / 195 | 176 / 215 | +$22.85m |
 | C · dry + fallback · Balanced · 30d | 1,008 | 48.16% | 20.68% | 169 / 195 | 174 / 215 | +$4.50m |
+| D · mixed + fallback · Balanced · 30d | 1,008 | 48.16% | 23.20% | 172 / 195 | 176 / 215 | +$18.47m |
 | E · sparse-service mixed · Balanced · 30d | 371 | 50.12% | 26.84% | 147 / 168 | 49 / 54 | +$5.04m |
+| F · elevated fuel and weaker demand · Balanced · 30d | 1,008 | 47.20% | −2.60% | 131 / 196 | 144 / 215 | −$1.18m |
+| A · outstation · seed 487 · 30d | 1,008 | 47.92% | 23.67% | 168 / 194 | 168 / 215 | +$17.63m |
+| D · mixed · outstation · seed 487 · 30d | 1,008 | 47.92% | 23.08% | 166 / 194 | 167 / 215 | +$17.03m |
 | A · DC-04 both switches · core outstation · seed 487 · 7d | 99 | 48.07% | 27.87% | 13 / 16 | 23 / 26 | +$2.60m |
 | D · DC-04 both switches · core outstation · seed 487 · 7d | 99 | 48.07% | 27.26% | 13 / 16 | 23 / 26 | +$3.57m |
+| A · DC-04 both switches · core outstation · seed 487 · 30d | 410 | 49.66% | 30.60% | 73 / 73 | 81 / 98 | +$12.44m |
+| D · DC-04 both switches · core outstation · seed 487 · 30d | 410 | 49.66% | 29.88% | 73 / 73 | 81 / 98 | +$10.81m |
+| D · mixed + fallback · core Balanced · seed 487 · 90d | 1,236 | 49.50% | 27.81% | 218 / 228 | 327 / 382 | +$32.63m |
 
 The 30-day C case incurred $18.43m of recurring rent. The higher treasury result for B reflects the separate management treatment of hourly capital, the modeled expense differences and changes in the positive-profit share. A replacement acquisition could consume multiple months of cash flow. The seven-day DC-04 comparison finishes before the first synthetic monthly lease payment. It cannot establish liquidity. It moved 613 AWBs in each case, with 89 withdrawals. The identical freight result isolates the expense policy for the flown sectors.
 
 The allocated flight and rotation measures serve different purposes. On the full 30-day sample the near-48% network load is below the 55–70% objective. Commercial Otto positive-flight frequency falls inside the 80–90% objective, while about 81–82% positive rotations fall short of the 85–95% objective. Established lanes ranged from 65.09% at KCVG–KLAX to 82.44% at LIMC–EDDP, within the indicative 65–85% band. The sparse run retained stable rates while operating about 37% of the reference flight count, with $4.40m rent, 136 ready-aircraft skips and 2,016 withdrawals versus 1,978 deliveries. Its higher margin coexisted with much lower absolute cash generation.
+
+The adverse case uses $4.89 per US gallon, 25% lower global demand and reduced origin participation in Anchorage and Cincinnati. There were 5,088 delivered AWBs, down from 5,364. The fleet earned $5.69m of direct contribution, while the allocated flight result was a $1.95m loss and the company treasury lost $1.18m after rent and payroll. The $14.13m modeled routine-maintenance expenditure in the mixed and adverse cases is included in direct contribution. This design exposes capital, utilization and treasury risk without changing the base rates under stress.
+
+At seed 487 under the legacy tariffs, both 30-day outstation scenarios delivered 5,422 AWBs and withdrew 678. All 1,008 measured sectors in D used the proposed policy. The mixed fleet paid $8.15m in actual simulated rent, producing $17.03m of treasury movement. In the combined DC-04 core cases, trial staff rules in both scenarios deferred three planned discretionary Otto releases and logged 53 no-ready-aircraft skips. Each run delivered 2,598 AWBs with 401 withdrawals. The allocated result declined from $12.99m to $12.68m with the mixed rates, even as modeled direct contribution rose from $16.82m to $16.99m. The $5.65m calendar rent in D explains how the seven-day cash ordering reverses when the run includes recurring obligations. The discretionary rule is used only for the replay. The high Otto profitable fraction reflects the selected core schedule, readiness and the trial rule. These cases use `--market both --schedule core --discretionary` with outstation demand on the isolated DC-04 checkout.
+
+The 90-day core replay covers ten recurring route pairs and retained feeder services. It delivered 7,890 AWBs with 1,109 withdrawals. Of 1,236 completed sectors, 759 carried a reference allocation and the remainder retained the designation fallback in that earlier fixture. Cash moved from $102.54m after warm-up to $135.18m. The company booked $9.15m in 15 rent payments, and flight costs included $20.64m of routine-maintenance allowance. The recorded tail states were 54 Available and two Booked at the cutoff. The run did not generate a representative real maintenance invoice history. Its higher operating margin and 95.6% profitable commercial Otto flights should be read in the context of the smaller core timetable.
+
+[Operating results by aircraft, route, direction and operation](operating-breakdown.csv) · [Operating evidence and treasury activity](operating-evidence.json)
+
+An isolated acquisition exercise used the actual PAC market order, due-delivery worker and company ledger. A second-hand B744F posted $28.00m to purchases, a B763F conversion posted $28.80m to conversion, and an example B77F lease posted its $1.164m first rental. Each tail delivered under the selected tenure. Holding the replay's flights fixed, the B744F purchase alone changes D's 30-day movement from +$18.47m to −$9.53m or F's from −$1.18m to −$29.18m. These are capital sensitivities and assume no subsequent revenue or asset sale. The exercise gives no estimate of PAC's current capex plans, available financing or real cash reserve.
 
 ### DC-05 assessment
 

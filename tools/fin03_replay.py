@@ -43,6 +43,7 @@ class Experiment:
         self.warmup, self.days = args.warmup, args.days
         self.mode, self.profile, self.case = args.mode, args.demand, args.case
         self.schedule, self.market = args.schedule, args.market
+        self.legacy_seeded_tenure = args.legacy_seeded_tenure
         self.rotations = tuple(row for row in replay.ROTATIONS if args.schedule == "full" or row[0] in CORE)
         self.discretionary = args.discretionary
         self.failures = Counter()
@@ -70,7 +71,8 @@ class Experiment:
             return
         # The default PAC registrations belong to this empty scratch database.
         # Assign their scenario tenure explicitly before any release is prepared.
-        seed_frames = con.execute("SELECT asset_id,type FROM airframes ORDER BY reg").fetchall()
+        seed_frames = [] if self.legacy_seeded_tenure else con.execute(
+            "SELECT asset_id,type FROM airframes ORDER BY reg").fetchall()
         for serial, frame in enumerate(seed_frames, 1):
             owner = self.ownership(frame["type"], serial)
             monthly = (fleet_market.PRICES[frame["type"]]["lease"] or 70_000) if owner == "leased" else None
@@ -157,6 +159,7 @@ class Experiment:
         return dict(experiment=self.case, mode=self.mode, daily_profile=self.profile, measured_days=self.days,
                     result=totals(flights), breakdown=groups, cash=summary["treasury"],
                     commercial_state=self.market, schedule_profile=self.schedule,
+                    legacy_seeded_tenure=self.legacy_seeded_tenure,
                     company_postings=summary["company_ledger"],
                     delay_counts=dict(self.failures), tail_status=dict(con.execute("SELECT status,count(*) FROM airframes GROUP BY status")),
                     rotations=completed_rotations(flights, self.rotations),
@@ -175,11 +178,15 @@ def main():
     parser.add_argument("--warmup", type=int, default=7)
     parser.add_argument("--start", type=date.fromisoformat, default=date(2026,11,10))
     parser.add_argument("--discretionary", action="store_true")
+    parser.add_argument("--legacy-seeded-tenure", action="store_true",
+                        help="Keep unclassified seed airframes for reproducing the initial operating evidence.")
     parser.add_argument("--scratch", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.days < 1 or args.warmup < 0 or args.output.exists():
         parser.error("Use positive measured days, nonnegative warm-up and a new output path.")
+    if args.market != "legacy" and not (ROOT / "cargo_tariffs.py").is_file():
+        parser.error("Use an isolated checkout with DC-04 to replay its commercial feature states.")
     edits = {"fields": {}, "overrides": {}}
     if args.demand == "outstation":
         edits["overrides"] = {icao: {"origin_pct":150} for icao in ASIAN_EXPORTS}

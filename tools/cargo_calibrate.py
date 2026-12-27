@@ -127,8 +127,7 @@ def lot(con, app, route, room, fuel, rules, now, index, automated, experiment=No
     if automated:
         if not frame:
             registration = f"CAL{index:04d}"
-        # An isolated flight-level tail allocation. Fleet acquisition and
-        # between-duty positioning are outside the synthetic timetable.
+            # The original calibration gives each automated leg a fresh tail.
             con.execute("""INSERT INTO airframes (reg,type,location,status,updated)
                 VALUES (?,?,?,'Booked',?)""", (registration, code, dep, now))
             asset = con.execute("SELECT asset_id FROM airframes WHERE reg=?", (registration,)).fetchone()[0]
