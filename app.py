@@ -14,7 +14,7 @@ import os
 import re
 import unicodedata
 from collections import OrderedDict
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import date, datetime, timezone
 from functools import lru_cache
 
@@ -5309,7 +5309,7 @@ def scheduled_payload_limit(route, code):
     return max(0, min(mzfw - dow, ac["mtow_lbs"] - dow - takeoff_fuel, mlw - dow - max(0, takeoff_fuel - fuel["trip"])))
 
 
-def plan_estimate(m, ac_code):
+def plan_estimate(m, ac_code, *, con=None):
     """Cruise level, alternate and fuel estimate for a mission on one type (no weather needed)."""
     ac = FLEET[ac_code]
     o, d = m["origin"], m["destination"]
@@ -5323,7 +5323,7 @@ def plan_estimate(m, ac_code):
     if not m.get("training") and m.get("category") not in ("Ferry", "Checkride"):
         try:
             mzfw = (dispatch.LIMITS.get(ac_code) or (round((ac.get("mtow_lbs") or 150000) * .75, -2),))[0]
-            learned = learned_dow(ac_code)
+            learned = learned_dow(ac_code, con=con)
             dow = learned["dow"] if learned else mzfw - (ac.get("max_payload_lbs") or 0)
             payload = min(int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0))
             tow = dow + payload + fuel["block"] - fuel["taxi"]
@@ -5344,7 +5344,7 @@ def prelim_seed(m, ac_code):
 _DOW_CACHE = {}
 
 
-def learned_dow(code, pilot_id=None):
+def learned_dow(code, pilot_id=None, *, con=None):
     """The dry operating weight of this type in the SimBrief profiles PAC pilots actually fly: the median of
     (zero fuel weight - payload) over the last 25 filed flights with an OFP. Needs 3 flights; cached for 10 minutes.
     The pilot's own plans come first: once they have 3 on this type, their figure is used, because SimBrief airframes
@@ -5357,13 +5357,13 @@ def learned_dow(code, pilot_id=None):
         except Exception:
             pilot_id = ""
     if pilot_id:
-        mine = _learned_dow(code, pilot_id)
+        mine = _learned_dow(code, pilot_id, con=con)
         if mine:
             return mine
-    return _learned_dow(code, "")
+    return _learned_dow(code, "", con=con)
 
 
-def _learned_dow(code, pilot_id):
+def _learned_dow(code, pilot_id, *, con=None):
     key = (code, pilot_id)
     hit = _DOW_CACHE.get(key)
     if hit and time.time() - hit[0] < 600:
@@ -5371,8 +5371,8 @@ def _learned_dow(code, pilot_id):
     mtow = (FLEET.get(code) or {}).get("mtow_lbs") or 0
     vals = []
     try:
-        with db() as con:
-            rows = con.execute("SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw, json_extract(detail, '$.ofp.payload_lbs') AS pl "
+        with (closing(db()) if con is None else nullcontext(con)) as source:
+            rows = source.execute("SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw, json_extract(detail, '$.ofp.payload_lbs') AS pl "
                                "FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL" + (" AND pilot_id=?" if pilot_id else "") +
                                " ORDER BY filed_at DESC LIMIT 60", (code, pilot_id) if pilot_id else (code,)).fetchall()
         for r in rows:
@@ -5418,7 +5418,7 @@ def booking_with_operating_terms(booking):
     return {**booking, "operating_terms": economics.operating_terms(ac, ownership)}
 
 
-def fit_mission(m, code, *, rules=None, wet_lease=False):
+def fit_mission(m, code, *, rules=None, wet_lease=False, con=None):
     """The mission as this aircraft can really carry it: what fits in the hold (volume.booking_mission), then what
     keeps the zero fuel weight inside the type's limit. The published max payload assumes a light aircraft; the load
     sheet weighs the aircraft as PAC pilots' SimBrief plans do (learned_dow), and when that's heavier the full max
@@ -5436,7 +5436,7 @@ def fit_mission(m, code, *, rules=None, wet_lease=False):
     m = volume.booking_mission(m, code, FLEET, rules)
     if not m or m.get("training") or m.get("category") in ("Ferry", "Checkride"):
         return m
-    lim, learned = dispatch.LIMITS.get(code), learned_dow(code)
+    lim, learned = dispatch.LIMITS.get(code), learned_dow(code, con=con)
     want = int(m.get("payload_lbs") or 0)
     if not lim or not learned or want <= 0:
         return m
@@ -5464,7 +5464,7 @@ def flight_manifest_seed(mission, code, supplied=None):
     return seed if mission.get("scheduled_demand") else manifest_seed_ok(supplied) or seed
 
 
-def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None):
+def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, dry_weight_lbs=None, con=None):
     """The most this aircraft can lift on this leg, own freight and transfer freight together: the lowest of its max
     payload, MZFW, and MTOW / MLW with the fuel planned (the OFP's, else PAC's estimate), weighing the aircraft as
     pilots' SimBrief plans do (learned_dow). Transfer freight rides on top of the flight's own load up to this."""
@@ -5476,7 +5476,7 @@ def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, 
     mzfw, mlw = dispatch.LIMITS.get(code, (round(mtow * .75, -2), round(mtow * .8, -2)))
     dow = dry_weight_lbs
     if dow is None:
-        learned = learned_dow(code, pilot_id)
+        learned = learned_dow(code, pilot_id, con=con)
         dow = round(learned["dow"], -2) if learned else round(mzfw - max_pl, -2)
     import people
     riders = people.total(people.aboard(m)) * people.STANDARD_LBS
@@ -5484,7 +5484,7 @@ def transfer_room(m, code, ofp=None, *, pilot_id=None, require_empty_fit=False, 
     if m.get(cargo_orders.SETTING) and ofp.get("zfw_lbs"):
         dow = max(dow, int(ofp["zfw_lbs"]) - int(ofp.get("payload_lbs") or 0) - riders)
     try:
-        f = plan_estimate(m, code)["fuel"] if not ofp.get("block_fuel_lbs") else {}
+        f = plan_estimate(m, code, con=con)["fuel"] if not ofp.get("block_fuel_lbs") else {}
     except Exception:
         f = {}
     block = int(ofp.get("block_fuel_lbs") or f.get("block") or 0)
@@ -7601,14 +7601,14 @@ def commercial_connectivity(con, now):
             for route in ROUTES.values() if cargo_orders.scheduled(route)]
 
 
-def stock_payload_limit(route, code):
+def stock_payload_limit(route, code, *, con=None):
     mission = cargo_orders.empty_offer(route)
-    fuel = plan_estimate(mission, code)["fuel"]
+    fuel = plan_estimate(mission, code, con=con)["fuel"]
     if fuel["block"] > FLEET[code].get("usable_fuel_lbs", 0):
         return 0
     return transfer_room(mission, code, {
         "block_fuel_lbs": fuel["block"], "taxi_fuel_lbs": fuel["taxi"], "trip_fuel_lbs": fuel["trip"],
-    }, pilot_id="")
+    }, pilot_id="", con=con)
 
 
 _stock_attempt_lock = threading.Lock()
@@ -7675,8 +7675,9 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             else:
                 routes, pilot = scheduled_connectivity(con), dispatch_pilot()
                 published = None
+            payload_limit = (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                       payload_limit=stock_payload_limit if unified else None, published=published, config=config)
+                                       payload_limit=payload_limit, published=published, config=config)
         _report_stock_attempt(identity, attempt, "success")
         return result
     except Exception:

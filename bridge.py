@@ -388,10 +388,12 @@ def take_inbound(con):
             admitted.append((piece["id"], json.dumps(piece), piece["id"]))
     if refused or admitted:
         with con:
-            con.executemany("DELETE FROM bridge_intake WHERE id=?", refused)
-            con.executemany("""INSERT INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
-                (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)
-                ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload!=excluded.payload""", admitted)
+            if refused:
+                con.executemany("DELETE FROM bridge_intake WHERE id=?", refused)
+            if admitted:
+                con.executemany("""INSERT INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
+                    (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)
+                    ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload!=excluded.payload""", admitted)
     taken = attempted = 0
     for row in con.execute("""SELECT * FROM bridge_intake WHERE CASE WHEN json_valid(payload) THEN
         json_type(payload,'$.lb') IN ('integer','real') AND json_extract(payload,'$.lb')>0

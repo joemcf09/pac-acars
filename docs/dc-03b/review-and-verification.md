@@ -99,6 +99,11 @@ bounded and rechecked while claiming it. A failed step rolls back before the
 worker runs the next step. Coverage acquires an independent SQLite writer
 inside the schedule and partner calls.
 
+Otto dispatch and positioning and due cargo stocking read aircraft weight
+history through the caller's existing connection. This avoids a second reader
+waiting behind a writer that needs the caller's read snapshot to close. An
+isolated dispatch regression covers pilot-specific and fleet-wide lookups.
+
 Cargo expiry skips orders with one valid, still-current deadline in the first
 receipt. Ambiguous, invalid and legacy deadlines still receive the existing
 eligibility, custody and commercial checks. The regression covers the exact

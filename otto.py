@@ -152,8 +152,9 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
     profile = context["FLEET"][code]
     if ofp:
         otto_planning.check_weights(ofp, code, profile, ofp["payload_lbs"])
-    fitted = context["fit_mission"](mission, code, rules=rules, wet_lease=frame["ownership"] == "wet_lease")
-    plan = (dict(fuel=ofp["fuel"], distance=ofp["distance_nm"]) if ofp else context["plan_estimate"](fitted, code))
+    # A new reader can wait on a pending writer that is blocked by this snapshot.
+    fitted = context["fit_mission"](mission, code, rules=rules, wet_lease=frame["ownership"] == "wet_lease", con=con)
+    plan = (dict(fuel=ofp["fuel"], distance=ofp["distance_nm"]) if ofp else context["plan_estimate"](fitted, code, con=con))
     fuel = plan["fuel"]
     if ofp and (network != positioning.MODE or fitted["category"] != "Ferry") and fuel["reserve"] <= 0:
         raise ValueError("The OFP must include reserve fuel for the selected aircraft.")
@@ -173,7 +174,7 @@ def flight_plan(con, frame, mission, network, context, rules, now, ofp=None, pro
     empty.pop("volume_cap", None)
     dry_weight = ofp["zfw_lbs"] - ofp["payload_lbs"] if ofp else None
     room = context["transfer_room"](empty, code, fuel_inputs, pilot_id="", require_empty_fit=True,
-                                    dry_weight_lbs=dry_weight)
+                                    dry_weight_lbs=dry_weight, con=con)
     fob, reason = aircraft_fuel.retained_inventory(con, frame, fitted["origin"]["icao"], capacity, now)
     if projected_fuel is not None:
         fob, reason = projected_fuel, "Projected fuel remaining from the preceding sector"

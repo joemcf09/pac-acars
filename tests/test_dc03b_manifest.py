@@ -11,6 +11,28 @@ import pytest
 from test_soc_operations import setup
 
 
+def test_otto_dispatch_reads_weight_history_on_its_transaction(tmp_path, monkeypatch):
+    import app as A
+    from otto_fixtures import dispatch_body, policy, stock, submit
+
+    monkeypatch.setattr(A, "DB_PATH", tmp_path / "otto.sqlite")
+    monkeypatch.setattr(A, "_DOW_CACHE", {})
+    staff, *_ = setup(A)
+    confirmation = policy(staff, True, 3)
+    frame, = stock(A, 1, now=time.time(), origin="KCVG", destination="KCLT", aircraft="B738F")
+    lookup = A._learned_dow
+    checked = set()
+
+    def read_weight(code, pilot, *, con=None):
+        assert con is not None and con.in_transaction
+        checked.add(pilot)
+        return lookup(code, pilot, con=con)
+
+    monkeypatch.setattr(A, "_learned_dow", read_weight)
+    submit(staff, confirmation, dispatch_body("PAC1022", frame))
+    assert checked == {"PAC0001", ""}
+
+
 def warehouse(con, sid, awb, units, *, gross=41_299, metadata=None, status="AT_STATION", source=None):
     source = source or "ORDER:" + sid
     data = {"shipment_id": sid, "awb": awb, "cargo_source_awb": sid,

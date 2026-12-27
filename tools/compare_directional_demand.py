@@ -324,7 +324,7 @@ def main():
         if args.replay_only:
             return
         dates = [(date(2026, 11, 1) + timedelta(days=i)).isoformat() for i in range(args.dates)]
-        with patch.object(app, "learned_dow", lambda *_: None), patch.object(app, "scheduled_payload_limit", lru_cache_on_route(app.scheduled_payload_limit)):
+        with patch.object(app, "learned_dow", lambda *args, **options: None), patch.object(app, "scheduled_payload_limit", lru_cache_on_route(app.scheduled_payload_limit)):
             scheduled = list(scheduled_rows(app, dates, neutral, limited, global_))
             print(f"Scheduled comparison finished in {time.monotonic()-start:.1f}s.", flush=True)
             save_csv(args.output / "scheduled-comparison.csv.gz", scheduled)
