@@ -15,6 +15,7 @@ INTERNATIONAL = {"KCVG", "KLAX", "KDFW", "KMIA", "LIMC", "OMDW", "EDDP", "PHNL",
 THIN_BASELINES = (1200, 2400, 3600, 4800)
 FREQUENCY_FLOORS = (.02, .05, .10, .15)
 POOL_SCALES = (.60, 1, 1.40)
+SELECTED_PARAMETERS = {"A": 1, "B": 3600, "C": .05, "D": 1, "E": 1}
 CAPTURE = .50
 # One capped unit of uplift per organic pound. Apply at most half the existing
 # established component, leaving existing observed/published confidence intact.

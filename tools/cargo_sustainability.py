@@ -60,6 +60,7 @@ DORMANT = (
     "PAC2005","PAC6110","PAC7035","PAC1487","PAC4024","PAC1309","PAC5048",
     "PAC5035","PAC5034","PAC2071",
 )
+REUSABLE = ("PAC1419", "PAC6059", "PAC1058", "PAC1121", "PAC1057", "PAC1120")
 PROBE_ORIGINS = {"VHHH","ZSPD","ZGSZ","ZGGG","ZHCC","RKSI","PANC","KCVG","KMIA","LIMC","OMDW",
                  "EDDP","PHNL","KLAX","KDFW","SCEL","SPJC","NZAA","EBLG","FAOR","HAAB","PABE"}
 RECOVERY = ("PAC7035","PAC1487")
@@ -390,9 +391,8 @@ def receipt(con, now, day):
 
 def availability_floor(con, app, by_route, departures, config, amount):
     """Restrict synthetic evidence to rostered, feasible reusable Basic sectors."""
-    reusable = {"PAC1419", "PAC6059", "PAC1058", "PAC1121", "PAC1057", "PAC1120"}
     seen = {(item.route, item.code) for rows in departures.values() for item in rows
-            if item.route in reusable}
+            if item.route in REUSABLE}
     result = {}
     confidence = config["fields"]["published_pct"]/100
     for key, code in sorted(seen):
@@ -626,8 +626,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         floor_map = availability_floor(con,app,by_route,schedule,config,floor)
         telemetry=Counter()
         if experiment:
-            reusable={(*market(by_route[key,None]),None) for key in (*DORMANT,"PAC1419","PAC6059",
-                "PAC1058","PAC1121","PAC1057","PAC1120") if (key,None) in by_route}
+            reusable={(*market(by_route[key,None]),None) for key in (*DORMANT,*REUSABLE) if (key,None) in by_route}
             stack.enter_context(patch.object(cargo_supply,"tender_choices",cargo_demand_study.alternative_choices(
                 cargo_supply.tender_choices,experiment,parameter,reusable,telemetry)))
         @lru_cache(maxsize=None)

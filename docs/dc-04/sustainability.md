@@ -11,6 +11,7 @@ python tools/cargo_sustainability.py --seed 231 --experiment E --parameter 1 --e
 mkdir -p /tmp/pac-cargo-study
 python tools/cargo_demand_diagnostics.py --output /tmp/pac-cargo-study/demand-diagnostics.json
 python tools/cargo_stock_benchmark.py --model E --output /tmp/pac-cargo-study/stock-E-50000.json
+python tools/cargo_stock_benchmark.py --stress --model E --output /tmp/pac-cargo-study/stock-stress-E.json
 python tools/run_cargo_sustainability_suite.py primary --scratch /tmp --output /tmp/pac-cargo-study
 python tools/run_cargo_sustainability_suite.py organic --scratch /tmp --output /tmp/pac-cargo-study
 python tools/summarize_cargo_sustainability.py /tmp/pac-cargo-study --output /tmp/pac-cargo-summary.json
@@ -98,7 +99,19 @@ The full seed-231 cold comparison starts with zero warm-up and completes 1,081 s
 
 B improved availability and margin with nearly the same deliveries and 224 extra expiries. A through C all fell below the proposed margin and payload utilization ranges. D and E had stronger apparent opening availability but filled a much smaller share of the aircraft actually dispatched. E improved substantially on D and still lost $36.74M. The evidence rules out both tested midpoint airport pools on this roster. D and E illustrate the difference between freight available somewhere in the supported network and freight that can be transported on the sectors actually flown.
 
-The narrower 30-day cold comparison also tested A and B at seeds 231 and 946. B increased day-three meaningful sectors from 8 to 13 of 40 at seed 231 and from 9 to 13 of 43 at seed 946. The corresponding margins moved from 10.50% to 10.18% and from 7.67% to 7.31%. Expiries rose by 77 and 79. This reinforces the availability gain and shows that B's financial benefit depends on the roster.
+The day-three checkpoint shows where that availability appeared. The fractions below count sectors with a feasible load of at least 30% of aircraft payload allowance. The final two columns count modeled profitable opportunities across all 82 probed sectors. Otto also requires a ready tail of the tested type at the origin.
+
+| Model | Hong Kong | Shanghai | Shenzhen | Guangzhou | Incheon | Human opportunities | Ready Otto opportunities |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 3/6 | 1/4 | 0/2 | 0/1 | 0/2 | 12 | 9 |
+| B | 4/6 | 2/4 | 0/2 | 0/1 | 0/2 | 22 | 15 |
+| C | 4/6 | 1/4 | 2/2 | 0/1 | 1/2 | 22 | 13 |
+| D | 2/6 | 3/4 | 2/2 | 1/1 | 1/2 | 15 | 3 |
+| E | 2/6 | 2/4 | 2/2 | 1/1 | 1/2 | 18 | 6 |
+
+Over 30 days, 184 of A's actual sectors departed below 20% payload, including empty releases. B fell to 161 and C to 173. D and E rose to 696 and 499, respectively. The opening checkpoint exposes real dispatch choices that can exist alongside substantial weak utilization on the actual timetable.
+
+The narrower 30-day cold comparison also tested A and B at seeds 231 and 946. B increased day-three meaningful sectors from 8 to 13 of 40 at seed 231 and from 9 to 13 of 43 at seed 946. The corresponding margins moved from 10.50% to 10.18% and from 7.67% to 7.31%. Expiries rose by 77 and 79. At seed 946, C lifted margin from A's 7.67% to 7.84% and raised expiries from 192 to 745. The availability gain and the realized financial effect depend on the roster.
 
 The seven-day, seed-231 sparse-service sensitivity applied an effective floor only to feasible reused Anchorage–Bethel and Seoul–Hong Kong sectors. Baseline produced 202 deliveries, 183 expiries, 39.33% utilization and a 5.00% margin. A half departure per week produced 207 deliveries, 184 expiries, 40.08% utilization and a 6.20% margin. One departure per week produced 218 deliveries, 186 expiries, 39.67% utilization and a 5.20% margin. Financially complete profitable rotations were 9 of 13 at baseline and at a half departure, and 8 of 13 with one departure. This short sensitivity suggests tapering the effect of additional synthetic evidence. A production floor is premature.
 
@@ -134,6 +147,8 @@ The representative seed-231 mixed fixture ran 14 warm-up and 30 measured days, w
 
 C improved availability and contribution in this mixed fixture at the cost of 511 additional expiries compared with A. B delivered 52 additional AWBs with 55 additional expiries and a smaller margin gain. That is a better starting point for a bounded follow-on test under the protocol's turnover and administration criteria.
 
+At seed 946, B increased the matched mixed-service margin from 11.84% to 13.08% over 423 sectors. It delivered ten fewer AWBs and had 87 additional expiries. Both seeds show the expiry trade-off, while the delivery outcome depends on the operating roster.
+
 | Model | Peak observed shed occupancy | Typical daily median dwell to delivery | Daily deliveries per 100 waiting AWBs |
 | --- | ---: | ---: | ---: |
 | A | 71.88% | 61.6 hours | 28.20 |
@@ -143,6 +158,8 @@ C improved availability and contribution in this mixed fixture at the cost of 51
 | E | 71.66% | 28.8 hours | 18.43 |
 
 The 72% ceiling applies at new-tender admission. Later transfers can raise physical occupancy. D and E's dwell figures describe the smaller subset that delivered, alongside lower turnover and many more expiries.
+
+At day 30, A through E held 10, 10, 12, 8 and 10 commercial AWBs, respectively, at a station other than their origin. These counts measure freight still in intermediate custody at the checkpoint. They include cargo that may still have a viable onward movement. Final missed opportunities are assessed from expiries and the recovery departures.
 
 | Measured phase | A contribution | E contribution | A delivered / expired | E delivered / expired |
 | --- | ---: | ---: | ---: | ---: |
@@ -196,6 +213,16 @@ The 10% pooled cost reduction brings these cold cases into the indicative margin
 The full-network benchmark loaded 50,000 retained AWBs. Four due stock windows at 32 visits/window increased inventory by 4 AWBs in A and 36 in E. Both runs reopened SQLite connections and verified that repeating the same UTC stock window created zero extra shipments. A's due windows took 0.61–0.80 s including commit, with 0.25–0.33 s CPU. E took 0.82–1.25 s including commit, with 0.34–0.46 s CPU. The retained 24-hour Staff aggregation took 3.91 s in A and 4.31 s in E. Peak process memory was 77–80 MiB. The restart follow-up opened the same 50,000-AWB fixture in a new Python process and also created zero extra shipments when it repeated the already recorded window.
 
 The short-timeout concurrent writer was busy in 4 of 5 probes in A and 6 of 7 in E. These timings overlap other test and replay workers on the same machine. A four-tick synthetic test does not establish a production concurrency budget. A production follow-on should preserve the durable tick clock and bounded origin visit, and confirm normal booking and settlement latency during synthetic and representative staging workloads.
+
+The high-demand stress test retained 50,000 AWBs and ran 12 due stock windows per model at 125% global and 200% other-station participation. It reduced the admission ceiling to 72%, lowered capacity at Santiago, Auckland and Liège, and gave all five models evidence equivalent to three published departures per week on six supported sectors. The hybrid recorded a positive service uplift. Both pool variants admitted substantially more tenders. Each model respected the admission ceiling at every station where stock grew. Six stations started at or above the ceiling and accepted no new freight. Repeating the last window in a fresh process created zero additional AWBs in each case.
+
+| Model | Additional AWBs | Stations accepting freight | Median worker and commit | Median CPU |
+| --- | ---: | ---: | ---: | ---: |
+| A | 36 | 28 | 943 ms | 527 ms |
+| B | 85 | 72 | 1,238 ms | 547 ms |
+| C | 37 | 27 | 925 ms | 478 ms |
+| D | 219 | 172 | 842 ms | 557 ms |
+| E | 219 | 172 | 1,054 ms | 666 ms |
 
 ## DC-03B squash compatibility
 

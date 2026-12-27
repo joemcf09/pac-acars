@@ -6,8 +6,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools.cargo_demand_study import SELECTED_PARAMETERS
+
 REPLAY = Path(__file__).resolve().with_name("cargo_sustainability.py")
-MODEL_PARAMETERS = (("A","1"),("B","3600"),("C","0.05"),("D","1"),("E","1"))
 
 
 def jobs(study, roster):
@@ -19,9 +22,10 @@ def jobs(study, roster):
                 "--demand",demand,"--seed",str(seed),"--control",control]
     elif study in ("organic","cold-screen"):
         environments = ("cold","mixed") if study=="organic" else ("cold",)
-        for seed, (model,parameter), environment in product((231,946,1619),MODEL_PARAMETERS,environments):
+        parameters = SELECTED_PARAMETERS.items()
+        for seed, (model,parameter), environment in product((231,946,1619),parameters,environments):
             phase = "cold3" if study=="cold-screen" else environment
-            args = ["--seed",str(seed),"--experiment",model,"--parameter",parameter,"--environment",environment]
+            args = ["--seed",str(seed),"--experiment",model,"--parameter",str(parameter),"--environment",environment]
             yield f"organic{prefix}-{phase}-{seed}-{model}", args+(["--measured-days","3"] if study=="cold-screen" else [])
     elif study=="floors":
         for demand, floor, seed in product(("sparse","outstation200"),("0","0.5","1"),(231,946)):

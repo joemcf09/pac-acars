@@ -127,6 +127,7 @@ def summary(result, source, expense_assumptions):
                     candidate_awbs=admissions.get("candidate_awbs"),candidate_lbs=admissions.get("candidate_lbs"),
                     waiting_awbs=sum(r["waiting_awbs"] for r in stock_rows)/len(stock_rows),
                     end_waiting_awbs=stock_rows[-1]["waiting_awbs"],end_waiting_lbs=stock_rows[-1]["waiting_lbs"],
+                    end_waiting_onward_awbs=stock_rows[-1].get("waiting_onward"),
                     median_of_daily_dwell_hours=median(r["median_delivery_hours"] for r in stock_rows
                                                        if r["median_delivery_hours"] is not None)
                     if stock["delivered"] else None,
