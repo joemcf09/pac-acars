@@ -307,7 +307,7 @@ def exercise(app, url):
         page.goto("/#staff")
         open_staff_page(page, "schedules")
         page.get_by_role("button",name="New schedule",exact=True).click()
-        expect(page.get_by_label("Block time (HH:MM)")).to_be_visible()
+        expect(page.get_by_label("Block time (HH:MM)", exact=True)).to_be_visible()
         picture("staff-schedule-editor")
         clock.time.return_value = (operational+timedelta(days=1,hours=15)).timestamp()
         page.clock.fast_forward(15*60*60*1000)
