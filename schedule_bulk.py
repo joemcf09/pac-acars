@@ -1,6 +1,7 @@
 """Versioned bulk editing of ordinary SOC services."""
 from collections import defaultdict
 from copy import deepcopy
+from itertools import chain, islice
 import json
 
 import schedule_calendar as cal
@@ -9,6 +10,7 @@ import schedules as store
 
 MAX_SELECTION = 5000
 MAX_BLOCK = 20000
+IMPORT_NUMBER_ATTEMPTS = 2000
 SCALARS = {"group": (60, True), "category": (48, False)}
 LISTS = {"types", "divisions"}
 DATES = {"start", "end"}
@@ -129,18 +131,22 @@ def reciprocal_pairs(con, proposals):
 
 
 class NumberPlan:
-    def __init__(self, con, context, effective, request):
+    def __init__(self, con, context, effective, request, *, namespaces=None):
         self.con, self.effective = con, effective
         self.blocks = store.policies(con)
         self.programmes = store.other_pac_numbers(con, context)
         self.occupied = set(context["routes"]) | self.programmes
         self.claims = store.operational_number_claims(con)
         self.releases = defaultdict(set)
-        for prefix, number, service in con.execute("SELECT DISTINCT namespace,number,service FROM soc_revision_number"):
+        restriction = " IN (SELECT value FROM json_each(?))" if namespaces is not None else ""
+        args = (store.encode(sorted(namespaces)),) if restriction else ()
+        releases = "SELECT DISTINCT namespace,number,service FROM soc_revision_number"
+        for prefix, number, service in con.execute(releases + (" WHERE namespace" + restriction if restriction else ""), args):
             self.releases[prefix, number].add(service)
         self.history = store._revisions(con, {service for services in self.releases.values() for service in services})
         self.drafts = defaultdict(dict)
-        for service, raw in con.execute("SELECT id,draft FROM soc_service WHERE draft IS NOT NULL"):
+        drafts = "SELECT id,draft FROM soc_service WHERE draft IS NOT NULL"
+        for service, raw in con.execute(drafts + (" AND json_extract(draft,'$.namespace')" + restriction if restriction else ""), args):
             terms = json.loads(raw)
             for number in set(terms["numbers"].values()):
                 self.drafts[terms["namespace"], number][service] = terms
@@ -158,9 +164,8 @@ class NumberPlan:
             if self.block["last"] - self.block["first"] + 1 > MAX_BLOCK:
                 raise ValueError(f"Choose a number block with at most {MAX_BLOCK:,} entries for bulk allocation.")
 
-    def policy_problem(self, terms, number, *, in_block=False, legacy=False):
-        if in_block:
-            block = self.block
+    def policy_problem(self, terms, number, *, block=None, legacy=False):
+        if block:
             if terms["namespace"] != block["namespace"] or not block["first"] <= number <= block["last"]:
                 return "The number is outside the selected operating block."
             parity = "odd" if number % 2 else "even"
@@ -169,15 +174,18 @@ class NumberPlan:
                 return "The selected block's customer or parity does not permit this number."
         return store.number_problem(terms, number, self.blocks, self.occupied, legacy=legacy, other_pac=self.programmes)
 
-    def conflict(self, service, terms, number, *, check_drafts, projected=None):
+    def conflict(self, service, terms, number, *, check_drafts, projected=None, incomplete=False, renumber=False):
         key = terms["namespace"], number
         current = {other: self.history[other] for other in self.releases[key] if other != service}
         narrowed = dict(terms, numbers={day: n for day, n in terms["numbers"].items() if n == number})
+        if incomplete:
+            # A draft without departure times cannot demonstrate safe timed reuse.
+            narrowed["scheduling_model"] = "basic"
         if check_drafts and any(other != service for other in self.drafts[key]):
             return "The number is assigned to another unpublished draft."
         if result := store.open_number_conflicts([(service, narrowed, self.effective)], current):
             return result[0]["message"]
-        if cal.model(terms) == "basic":
+        if cal.model(narrowed) == "basic":
             return store.active_number_conflict(self.con, dict(service=service, terms=narrowed), self.claims)
         if not current and not self.claims.get(key):
             return None
@@ -187,7 +195,7 @@ class NumberPlan:
             if errors:
                 return errors[0]["message"]
             projected = [dict(row, service=service) for row in projected]
-        rows = [row for row in projected if row["number"] == number]
+        rows = [dict(row, number=number) for row in projected] if renumber else [row for row in projected if row["number"] == number]
         hold = store.active_number_conflict(self.con, dict(service=service, terms=narrowed), self.claims, sectors=rows)
         if hold:
             return hold
@@ -195,13 +203,14 @@ class NumberPlan:
             return errors[0]["message"]
         return None
 
-    def allocation_problem(self, service, terms, number, allocated):
+    def allocation_problem(self, service, terms, number, allocated, *, block=None, projected=None, incomplete=False):
         if number in allocated and allocated[number] != service:
             return "The number is already proposed in this batch."
-        if problem := self.policy_problem(terms, number, in_block=True):
+        if problem := self.policy_problem(terms, number, block=block or self.block):
             return problem
         patterned = dict(terms, numbers={day: number for day in (terms["numbers"] or {"basic": None})})
-        return self.conflict(service, patterned, number, check_drafts=True)
+        return self.conflict(service, patterned, number, check_drafts=True, projected=projected,
+                             incomplete=incomplete, renumber=projected is not None)
 
     def capacity(self, proposals, assignments):
         if not self.block:
@@ -215,7 +224,7 @@ class NumberPlan:
             eligible_profiles.setdefault((terms["namespace"], terms["customer"], cal.model(terms)), (service, terms))
         for number in range(block["first"], block["last"] + 1):
             key = block["namespace"], number
-            if not eligible_profiles or all(self.policy_problem(t, number, in_block=True) for _, t in eligible_profiles.values()):
+            if not eligible_profiles or all(self.policy_problem(t, number, block=block) for _, t in eligible_profiles.values()):
                 counts["restricted"] += 1
             elif self.claims.get(key) and not any(cal.model(t) == "advanced" and
                      not self.allocation_problem(s, t, number, {}) for s, t in eligible_profiles.values()):
@@ -291,6 +300,122 @@ def allocate(con, planner, proposals, request, rows):
     capacity.update(assigned=len(assignments), remaining=max(0, capacity["available"] - len(assignments)),
                     shortfall=len(proposals) - len(assignments))
     return assignments, capacity
+
+
+def import_candidates(planner, terms, requested, adjacent=()):
+    """Keep replacements in configured blocks, starting with the requested block and convention."""
+    customer = terms["customer"].casefold()
+    blocks = [block for block in planner.blocks if block["namespace"] == terms["namespace"] and not block["reserved"]
+              and (not block["customer"] or block["customer"].casefold() == customer)]
+    blocks.sort(key=lambda block: (not block["first"] <= requested <= block["last"], not block["customer"], block["first"]))
+    seen = set()
+    for block in blocks:
+        first, last = block["first"], block["last"]
+        parity = block["parity"]
+        start = requested if first <= requested <= last else first
+        if parity != "any" and start % 2 != (parity == "odd"):
+            start += 1
+        opposite = range(first + ((start - first + 1) % 2), last + 1, 2) if parity == "any" else ()
+        numbers = chain(adjacent, range(start, last + 1, 2), range(first + ((start - first) % 2), start, 2), opposite)
+        for number in numbers:
+            if first <= number <= last and number not in seen and parity in ("any", "odd" if number % 2 else "even"):
+                seen.add(number)
+                yield number, block
+
+
+def resolve_import_numbers(con, planner, entries, projections, *, enabled):
+    """Reserve all valid requests before using the bulk planner to allocate replacements."""
+    proposals = {"csv:" + row["key"]: row["terms"] for row in entries}
+    occupied, assignments, problems, unresolved = defaultdict(dict), {}, {}, {}
+    patterns, projections_by_number, incomplete_services = {}, {}, set()
+
+    for service, terms in proposals.items():
+        prefix = terms["namespace"]
+        incomplete = cal.model(terms) == "advanced" and not all(leg["departure"] for leg in terms["legs"])
+        if incomplete:
+            incomplete_services.add(service)
+        for number in dict.fromkeys(terms["numbers"].values()):
+            slot = service, number
+            sectors = [row for row in projections[service] if row["number"] == number]
+            projections_by_number[slot] = sectors
+            patterns[slot] = dict(terms, numbers={day: n for day, n in terms["numbers"].items() if n == number})
+            problem = planner.policy_problem(terms, number) or planner.conflict(
+                service, terms, number, check_drafts=True, projected=sectors, incomplete=incomplete)
+            if not problem and number in occupied[prefix]:
+                problem = "The number is already requested by another eligible service in this file."
+            if problem:
+                problems[slot] = problem
+            else:
+                occupied[prefix][number] = service
+                assignments[slot] = number
+
+    singles = {service: terms for service, terms in proposals.items() if len(set(terms["numbers"].values())) == 1}
+    pairs = reciprocal_pairs(con, singles) if enabled and problems else {}
+
+    def commercial(terms):
+        return terms.get("contract_id") or (terms.get("customer_ref") or "").startswith("acmi:")
+
+    def available(slot, number, block):
+        service, _ = slot
+        terms = proposals[service]
+        reserved = occupied[terms["namespace"]]
+        if number in reserved:
+            return False
+        return not planner.allocation_problem(service, patterns[slot], number, reserved, block=block,
+                                              projected=projections_by_number[slot], incomplete=service in incomplete_services)
+
+    def reserve(slot, number):
+        service, _ = slot
+        occupied[proposals[service]["namespace"]][number] = service
+        assignments[slot] = number
+
+    blocked = set()
+    for slot in problems:
+        if slot in assignments:
+            continue
+        service, requested = slot
+        terms = proposals[service]
+        if service in blocked:
+            unresolved[slot] = "This service has another unresolved flight number."
+            continue
+        if commercial(terms):
+            unresolved[slot] = "Resolve the number through the controlled commercial workflow."
+            continue
+        if not enabled:
+            unresolved[slot] = "Automatic flight-number conflict resolution is off."
+            continue
+        other = pairs.get(service)
+        other_slot = (other, next(iter(singles[other]["numbers"].values()))) if other else None
+        partner = assignments.get(other_slot)
+        adjacent = (partner + 1, partner - 1) if partner else ()
+        try_pair = other_slot in problems and other_slot not in unresolved and not partner and not commercial(singles[other])
+        fallback = None
+        attempts = 0
+        for number, block in islice(import_candidates(planner, terms, requested, adjacent), IMPORT_NUMBER_ATTEMPTS):
+            attempts += 1
+            if not available(slot, number, block):
+                continue
+            fallback = number if fallback is None else fallback
+            if try_pair:
+                neighbor = next((n for n in (number + 1, number - 1) if available(other_slot, n, block)), None)
+                if neighbor is None:
+                    continue
+                reserve(other_slot, neighbor)
+            reserve(slot, number)
+            break
+        if slot not in assignments:
+            if fallback is not None:
+                reserve(slot, fallback)
+            else:
+                unresolved[slot] = ("No eligible number was found within the 2,000-candidate search. Review the number blocks."
+                                    if attempts == IMPORT_NUMBER_ATTEMPTS else
+                                    "No eligible replacement is available in the allowed number blocks for this service.")
+                blocked.add(service)
+                for allocation in [key for key in assignments if key[0] == service and key in problems]:
+                    del occupied[terms["namespace"]][assignments.pop(allocation)]
+                    unresolved[allocation] = "This service has another unresolved flight number."
+
+    return assignments, problems, unresolved
 
 
 def preview(con, selection, body, context, fleet, now):

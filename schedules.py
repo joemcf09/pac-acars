@@ -223,7 +223,7 @@ def schedule_labels(con, field):
     return labels
 
 
-def save_draft(con, actor, now, terms, service=None, expected=None, *, normalize_group=True):
+def save_draft(con, actor, now, terms, service=None, expected=None, *, normalize_group=True, csv_source=None):
     check_model_policy(con, terms, service)
     acmi.validate_soc_association(con, terms)
     terms = dict(terms, scheduling_model=cal.model(terms))
@@ -236,7 +236,10 @@ def save_draft(con, actor, now, terms, service=None, expected=None, *, normalize
         version = draft(con, service, expected)["version"] + 1
         con.execute("UPDATE soc_service SET draft=?,version=?,updated_at=?,updated_by=? WHERE id=?",
                     (encode(terms), version, now, actor, service))
-    audit(con, service, actor, now, "draft", dict(version=version))
+    detail = dict(version=version)
+    if csv_source:
+        detail["csv_import"] = dict(csv_source, resolved=_import_signature(terms))
+    audit(con, service, actor, now, "draft", detail)
     return dict(id=service, version=version)
 
 
@@ -281,6 +284,13 @@ def import_matches(con, entries):
     for row in con.execute("SELECT * FROM soc_import_source WHERE source_key IN (SELECT value FROM json_each(?))",
                            (encode(keys),)):
         sources[row["source_key"]].add(row["service"])
+    provenance = defaultdict(set)
+    for key, service, raw in con.execute("""SELECT f.source_key,f.service,json_extract(a.detail,'$.csv_import')
+          FROM soc_import_source f JOIN soc_audit a ON a.service=f.service AND a.action='draft'
+          WHERE f.source_key IN (SELECT value FROM json_each(?))
+            AND json_extract(a.detail,'$.csv_import.key')=f.source_key""", (encode(keys),)):
+        source = json.loads(raw)
+        provenance[key, source["requested"]].add((service, source["resolved"]))
     namespaces = sorted({item["terms"]["namespace"] for item in entries})
     records = []
     for row in con.execute("""SELECT s.id,s.draft,r.terms,r.state
@@ -301,11 +311,16 @@ def import_matches(con, entries):
         fingerprint = _import_signature(terms)
         key = item["key"]
         with_id = [r for r in records if r[0] == key]
-        same = next((r for r in (with_id or records) if r[3] == fingerprint), None)
+        reviewed = provenance[key, fingerprint]
+        prior_services = {service for service, _ in reviewed}
+        candidates = with_id or ([r for r in records if r[0] in prior_services] if reviewed else records)
+        same = next((r for r in candidates if (r[0], r[3]) in reviewed), None)
+        if same is None:
+            same = next((r for r in candidates if r[3] == fingerprint), None)
         def same_season(record):
             saved = record[2]
             return saved["namespace"] == terms["namespace"] and cal.overlap(saved, terms)
-        associated = next((r for r in records if r[0] in sources[key] and same_season(r)), None)
+        associated = next((r for r in records if r[0] in prior_services or (r[0] in sources[key] and same_season(r))), None)
         if same:
             status = {"draft":"identical_draft", "published":"identical_published", "retired":"identical_retired"}[same[1]]
             existing = same[0]
@@ -316,7 +331,7 @@ def import_matches(con, entries):
         else:
             status, existing = "new", None
             seen.add(fingerprint)
-        matches.append(dict(item, status=status, existing=existing))
+        matches.append(dict(item, status=status, existing=existing, matched_terms=same[2] if same else None))
     return matches
 
 

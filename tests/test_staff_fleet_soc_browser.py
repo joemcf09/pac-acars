@@ -11,6 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from test_nominal_range import csv_fixture, prepare_policy
+from test_soc_csv_numbers import abx_fixture, prepare_abx
 from test_soc_operations import PASSWORD, change_policy, setup
 from test_staff_schedules import URL, json_ok
 
@@ -182,6 +183,23 @@ def exercise(app, origin):
         report = page.locator("[data-soc-import-result]")
         expect(report.get_by_text("Range advisory (B763F)", exact=False)).to_have_count(2)
         expect(report.get_by_role("button", name="Import drafts", exact=True)).to_be_enabled()
+        prepare_abx(app, owner, headers)
+        page.get_by_label("CSV contents", exact=True).fill(abx_fixture(app))
+        resolve = page.get_by_label("Automatically resolve flight-number conflicts", exact=True)
+        expect(resolve).to_be_checked()
+        resolve.uncheck()
+        page.get_by_role("button", name="Dry run", exact=True).click()
+        expect(report.get_by_role("button", name="Import 23 eligible drafts and skip 2 unresolved")).to_be_visible()
+        resolve.check()
+        expect(report.get_by_role("button", name="Import 23 eligible drafts and skip 2 unresolved")).to_have_count(0)
+        page.get_by_role("button", name="Dry run", exact=True).click()
+        reassigned = report.get_by_role("row").filter(has_text="ABX EDDK – KCVG")
+        expect(reassigned).to_contain_text("PAC221 → PAC225")
+        expect(reassigned).to_contain_text("Automatically reassigned")
+        expect(report.get_by_role("status")).to_contain_text("2 Automatically reassigned")
+        expect(report.get_by_text("3,708 NM", exact=False)).to_have_count(2)
+        report.get_by_role("button", name="Import drafts", exact=True).click()
+        expect(report.get_by_role("status")).to_contain_text("25 Created")
         assert not errors, errors
         context.close()
         browser.close()

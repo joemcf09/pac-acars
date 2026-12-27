@@ -34,3 +34,11 @@ Naming intent is optional metadata in the existing service terms JSON. The datab
 - Apply fuel and weight screening to routes generated as flyable offers and to automatic ferry legs. The technical-stop search keeps its bounded search, runway, fuel service, airspace and maintenance rules. Nominal range does not set its search distance.
 
 See [nominal range verification](nominal-range.md) for the before-and-after CSV results and the remaining planning constraints.
+
+## CSV flight-number conflict resolution
+
+- Default ordinary imports to automatic conflict resolution. Reserve valid requested numbers across the file before allocating replacements. Keep the operating namespace and apply the configured blocks, customer and parity rules, date and time restrictions, and active-operation protections. Prefer a compatible adjacent number for recognizable outbound and return pairs.
+- Show requested and proposed numbers, reasons and dispositions in the dry run. Save reviewed definitions as drafts, with an explicit confirmation to omit unresolved number conflicts. Keep malformed CSV rows blocking. Require a fresh preview if availability changes before confirmation.
+- Keep the source key and associate the original CSV definition with the resolved draft in the existing audit history. Reimporting that source keeps the existing service and assignment. ACMI-managed allocation and publication continue through their existing workflows. The CSV format and service and sector limits stay the same.
+
+See [CSV conflict resolution verification](csv-number-conflicts.md) for the 25-service ABX fixture and transaction coverage.

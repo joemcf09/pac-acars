@@ -2534,17 +2534,23 @@ async function staffSchedules(host = $("#staffBody")) {
     const c=result.summary;
     return `<div class="soc-import-counts" role="status">
       ${[["New",c.new],["Created",c.created],["Unchanged",c.unchanged],["Skipped changes",c.skipped],
-          ["Conflicting",c.conflicting],["Invalid",c.invalid]].map(([key,n])=>`<span><b>${n}</b> ${key}</span>`).join("")}</div>
-      ${table(["CSV row","Service","Sector and season","Result"], result.rows.map(row=>[
+          ["Automatically reassigned",c.reassigned || 0],["Conflicting",c.conflicting],["Invalid",c.invalid]]
+        .map(([key,n])=>`<span><b>${n}</b> ${key}</span>`).join("")}</div>
+      ${table(["CSV row","Service","Sector and season","Flight numbers","Import disposition"], result.rows.map(row=>[
         row.row,esc(row.name || row.key || "—"),esc([row.origin && row.origin+" → "+row.destination,
           row.season && (row.season[1] ? row.season.join(" – ") : row.season[0]+" onward")].filter(Boolean).join(" · ")),
-        esc({new:"Eligible",identical_draft:"Identical draft",identical_published:"Identical published definition",
-          identical_retired:"Identical retired definition",duplicate_in_file:"Duplicate in file",
-          modified:"Existing definition changed",conflicting:"Conflict",invalid:"Invalid"}[row.status] || row.status) +
+        (row.numbers || []).map(number=>`<div><b>${esc(number.requested)}${number.proposed && number.proposed !== number.requested
+          ? ` → ${esc(number.proposed)}` : ""}</b>${number.days.length ? `<small>${esc(number.days.join(", "))}</small>` : ""}
+          ${number.reason ? `<small>${esc(number.reason)}</small>` : ""}</div>`).join("") || "—",
+        esc({new:row.renumbered ? "Automatically reassigned" : c.created ? "Draft created" : "Eligible",
+          identical_draft:"Identical draft",identical_published:"Identical published definition",identical_retired:"Identical retired definition",
+          duplicate_in_file:"Duplicate in file",modified:"Existing definition changed",
+          conflicting:c.created ? "Skipped unresolved conflict" : "Unresolved conflict",invalid:"Invalid"}[row.status] || row.status) +
           (row.unresolved?.length ? `<small>${esc(row.unresolved.join(" and ") + " required")}</small>` : "") +
           (row.existing ? ` <button type="button" class="btn ghost" data-soc-related="${row.existing}">Open schedule</button>`:"")
       ]))}
       ${c.skipped ? '<p>Open changed schedules and use the revision editor to apply changes.</p>' : ""}
+      ${result.partial && !c.created ? `<p class="notice">${c.conflicting} unresolved ${c.conflicting === 1 ? "service needs" : "services need"} review. You can explicitly import the eligible drafts and leave these rows out.</p>` : ""}
       ${groupIssues(result.errors,"error")}${result.warnings?.length ? `<h3>Advisories</h3>${groupIssues(result.warnings,"notice")}` : ""}`;
   }
 
@@ -2556,6 +2562,7 @@ async function staffSchedules(host = $("#staffBody")) {
           ${btn("legacy-basic", "Legacy migration")}
           <label>Schedule CSV file<input type="file" accept=".csv,text/csv" data-soc-file></label></div>
         <form data-soc-import><label>CSV contents<textarea name="csv" rows="8" required></textarea></label>
+          <label><input name="resolve_conflicts" type="checkbox" checked> Automatically resolve flight-number conflicts</label>
           <button type="submit" class="btn ghost">Dry run</button></form>
         <div data-soc-import-result aria-live="polite"></div>` : ""}
       ${can("export") ? `<div class="row soc-toolbar"><a class="btn ghost" href="${esc(queries("/export", scheduleQuery))}">Export current schedule page</a>
@@ -2575,8 +2582,11 @@ async function staffSchedules(host = $("#staffBody")) {
     const form = panel.querySelector("[data-soc-import]");
     if (!form) return;
     const output = panel.querySelector("[data-soc-import-result]");
-    const csv = form.elements.csv;
-    csv.oninput = () => output.replaceChildren();
+    const csv = form.elements.csv, resolve = form.elements.resolve_conflicts;
+    let inputVersion = 0;
+    function invalidate() { inputVersion++; output.replaceChildren(); }
+    csv.oninput = invalidate;
+    resolve.onchange = invalidate;
     const upload = panel.querySelector("[data-soc-file]");
     upload.onchange = async () => {
       const file = upload.files[0];
@@ -2584,21 +2594,33 @@ async function staffSchedules(host = $("#staffBody")) {
       if (file.size > 256000) { toast("Choose a UTF-8 CSV up to 256 KB."); return; }
       try {
         const source = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
-        if (current() && upload.files[0] === file) { csv.value = source; output.replaceChildren(); }
+        if (current() && upload.files[0] === file) { csv.value = source; invalidate(); }
       } catch { if (current()) toast("This file is not a valid UTF-8 CSV."); }
     };
     submit(form, async ({csv: source}) => {
-      const result = await write("/import", {action: "preview", csv: source});
-      if (!current() || source !== csv.value) return;
-      output.innerHTML = importReport(result) + (result.token ? btn("import-drafts", "Import drafts", "primary") : "");
+      const version = inputVersion, command = {csv: source, resolve_conflicts: resolve.checked};
+      const result = await write("/import", {...command, action: "preview"});
+      const applicable = () => current() && version === inputVersion;
+      if (!applicable()) return;
+      const confirmLabel = result.partial
+        ? `Import ${result.count} eligible ${result.count === 1 ? "draft" : "drafts"} and skip ${result.summary.conflicting} unresolved`
+        : "Import drafts";
+      output.innerHTML = importReport(result) + (result.token ? btn("import-drafts", confirmLabel, "primary") : "");
       wireRelated(output);
       clickAction(output, "import-drafts", async () => {
-        const applied = await write("/import", {action:"apply",csv:source,token:result.token});
-        if (!current() || source !== csv.value) return;
+        let applied;
+        try {
+          applied = await write("/import", {...command, action:"apply", token:result.token, skip_conflicts:result.partial});
+        } catch (error) {
+          if (error.status !== 409 || !applicable()) throw error;
+          output.innerHTML = `<p role="alert" class="error">${esc(error.message)}</p>`;
+          return;
+        }
+        if (!applicable()) return;
         output.innerHTML = importReport(applied) + (applied.drafts.length ? btn("open-imported","View imported drafts") : "");
         wireRelated(output);
         clickAction(output,"open-imported",()=>{ scheduleQuery={ids:applied.drafts.map(row=>row.id).join(",")}; return view("schedules"); });
-        toast(`${applied.count} drafts created · ${applied.summary.unchanged} unchanged.`);
+        toast(`${applied.count} drafts created · ${applied.summary.unchanged} unchanged${applied.partial ? ` · ${applied.summary.conflicting} unresolved skipped` : ""}.`);
       });
     });
   }
