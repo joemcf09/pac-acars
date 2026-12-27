@@ -1,6 +1,8 @@
 """Benchmark the dashboard and overlapping pilot requests using disposable PAC databases."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -51,7 +53,7 @@ def footprint(obj, visited=None):
     return size
 
 
-def seed(app, count):
+def seed(app, count, mixed):
     routes = sorted({(r["origin"]["icao"], r["destination"]["icao"]) for r in app.ROUTES.values()})
     rng = random.Random(158)
     now = time.time()
@@ -70,7 +72,7 @@ def seed(app, count):
     def shipments():
         for i in range(count + 160):
             dep, arr = rng.choice(routes)
-            waiting = i < 160
+            waiting = i < max(160, count // 10)
             stamp = now - (count + 160 - i) * 180 * nmd.DAY / (count + 160)
             yield (str(i), f"901-{i + 10000000}", f"fixture-{i}", str(i), dep, arr, dep if waiting else arr,
                    "AT_STATION" if waiting else "DELIVERED_LATE" if i % 7 == 0 else "DELIVERED",
@@ -79,12 +81,31 @@ def seed(app, count):
     with closing(app.db()) as con, con:
         con.execute("DELETE FROM pireps")
         con.execute("DELETE FROM cargo_shipments")
+        con.execute("DELETE FROM cargo_movements")
+        con.execute("DELETE FROM otto_flights")
         con.executemany("""INSERT OR IGNORE INTO pilots (id,name,status) VALUES (?,?,'Active')""", [(p,p) for p in pilots])
         con.executemany("""INSERT INTO pireps (filed_at,flight_number,pilot_id,dep,arr,demo,review_status,
             status,block_min,payload_lbs,distance_nm,detail,aircraft) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'B738F')""", reports())
         con.executemany("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,
             current_station,status,gross_weight_lbs,created_at,updated_at,shipper,consignee,commodity,pieces,handling,data)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,'Fixture','Fixture','Packaged freight',10,'[]','{}')""", shipments())
+        con.execute("""INSERT INTO cargo_movements
+            (shipment_id,event_key,event_type,event_time,from_station,to_station,status,details)
+            SELECT id,'synthetic-arrival:'||id,'FLIGHT_ARRIVAL',updated_at,origin,destination,status,'{}'
+            FROM cargo_shipments WHERE status IN ('DELIVERED','DELIVERED_LATE')""")
+        con.execute("""UPDATE pireps SET revenue=payload_lbs/5,cost=block_min*35
+            WHERE demo=0 AND review_status='Accepted'""")
+        if mixed:
+            con.executemany("""INSERT INTO otto_flights
+                (id,actor,request_key,network,source_id,flight_number,asset_id,registration,aircraft,dep,arr,
+                committed_at,out_at,in_at,block_min,flight_min,distance_nm,payload_lbs,fuel_used_lbs,
+                status,completed_at,loading_mode,revenue,cost,detail,settlement)
+                VALUES (?,'PAC0001',?,'legacy',?,?,'synthetic_asset','TST738','B738F',?,?,?,?,?,180,155,1100,28000,5000,
+                        'Completed',?,'commercial',14000,8500,'{}','{}')""",
+                ((str(i), str(i), f"move-{i}", f"OTTO{i}", *rng.choice(routes),
+                  stamp-14400, stamp-10800, stamp, stamp)
+                 for i in range(count // 2)
+                 for stamp in [now - (count // 2 - i) * 180 * nmd.DAY / (count // 2)]))
         con.executemany("UPDATE airframes SET status=?,location=? WHERE reg=?",
                         [("Maintenance", "KCVG", "N738PC"), ("Available", app.ROUTES["PAC1022"]["origin"]["icao"], "N010PC")])
 
@@ -95,57 +116,74 @@ def connect_observing(trace):
         con.set_trace_callback(trace)
         return con
 
-    return SimpleNamespace(connect=open_db, Row=sqlite3.Row)
+    return SimpleNamespace(connect=open_db, Row=sqlite3.Row, Error=sqlite3.Error, OperationalError=sqlite3.OperationalError)
 
 
-def measure_snapshots(app):
+def measure_snapshots(app, module, baseline=False):
     import auth
 
     test_app = Flask("benchmark-dashboard")
     test_app.secret_key = "isolated synthetic dashboard benchmark"
     test_app.before_request(auth.gatekeeper)
-    snapshot_cache = nmd.SnapshotCache(lambda days: nmd.collect(app.DB_PATH, days), app.app.logger)
-    with patch.object(nmd, "SnapshotCache", return_value=snapshot_cache):
-        nmd.register(test_app, {"DB_PATH": app.DB_PATH})
+    backend = []
+
+    def load(key):
+        if baseline:
+            call = lambda: module.collect(app.DB_PATH, key)
+        else:
+            period, source, sections = key
+            call = lambda: module.collect(app.DB_PATH, period, source, sections, settings=app.settings())
+        return timed(backend, call)
+
+    cache = module.SnapshotCache(load, app.app.logger)
+    with patch.object(module, "SnapshotCache", return_value=cache):
+        module.register(test_app, vars(app))
     client = test_app.test_client()
     with client.session_transaction() as session:
         session["pid"] = "PAC0001"
 
     results = {}
-    for days in nmd.PERIODS:
-        print(f"Measuring {days}-day snapshots", flush=True)
-        path = f"{ENDPOINT}?days={days}"
-        cold, warm, sql = [], [], []
-        failures, saved = 0, None
-        with patch.object(nmd, "sqlite3", connect_observing(sql.append)):
+    periods = ("7", "30", "90") if baseline else ("7", "30", "90", "qtd")
+    for period in periods:
+        print(f"{'Before' if baseline else 'After'} · {period}", flush=True)
+        path = f"{ENDPOINT}?days={period}"
+        cold, warm, sql, backend = [], [], [], []
+        failures, queries, probes = 0, [], 0
+        with patch.object(module, "sqlite3", connect_observing(sql.append)):
             for _ in range(7):
-                snapshot_cache.snapshots.pop(days, None)
-                snapshot_cache.retry_at = 0  # Model independent cold processes in this local harness.
+                cache.snapshots.clear()
+                cache.retry_at = 0 if baseline else {}
                 sql.clear()
                 response = timed(cold, lambda: client.get(path))
                 if response.status_code == 503:
                     failures += 1
                 else:
                     assert response.status_code == 200, response.json
-                    saved = snapshot_cache.snapshots[days], sql.copy()
-        if saved is None:
-            results[days] = {"cold": stats(cold), "cold_unavailable": failures}
-            continue
-        snapshot_cache.snapshots[days], sql = saved
-        queries = [statement for statement in sql if statement.lstrip().startswith(("SELECT", "WITH"))]
-        probes = sql.count("PRAGMA schema_version")
-        sql.clear()
-        with patch.object(nmd, "sqlite3", connect_observing(sql.append)):
-            for _ in range(35):
+                    queries = [statement for statement in sql if statement.lstrip().startswith(("SELECT", "WITH"))]
+                    probes = sql.count("PRAGMA schema_version")
+            if not cache.snapshots:
+                results[period] = {"cold": stats(cold), "cold_unavailable": failures}
+                continue
+            sql.clear()
+            for _ in range(25):
                 response = timed(warm, lambda: client.get(path))
                 assert response.status_code == 200
         with closing(app.db()) as con:
             plans = [[row[3] for row in con.execute("EXPLAIN QUERY PLAN " + statement)] for statement in queries]
-        results[days] = {"cold": stats(cold), "cold_unavailable": failures,
-                         "warm": stats(warm), "bytes": len(response.data),
-                         "cold_analytics_queries": len(queries), "warm_analytics_queries": len(sql),
-                         "cold_read_lock_probes": probes, "plans": plans}
-    return {"periods": results, "snapshot_cache_bytes": footprint(snapshot_cache.snapshots)}
+        results[period] = {"cold": stats(cold), "backend": stats(backend), "cold_unavailable": failures,
+                           "warm": stats(warm), "bytes": len(response.data),
+                           "cold_analytics_queries": len(queries), "warm_analytics_queries": len(sql),
+                           "cold_read_lock_probes": probes, "plans": plans}
+    if not baseline:
+        with client.session_transaction() as session:
+            session["pid"] = "BENCH_OBSERVER"
+        observer = client.get(ENDPOINT)
+        with client.session_transaction() as session:
+            session["pid"] = "BENCH_DENIED"
+        denied = client.get(ENDPOINT)
+        results["roles"] = {"observer": observer.status_code, "observer_bytes": len(observer.data),
+                            "ordinary_pilot": denied.status_code, "ordinary_pilot_bytes": len(denied.data)}
+    return {"periods": results, "snapshot_cache_bytes": footprint(cache.snapshots)}
 
 
 def measure_failover(app):
@@ -257,6 +295,15 @@ def measure_pilot_traffic(app, staff):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", nargs="?", type=Path)
+    parser.add_argument("--baseline", type=Path, help="Path to the baseline worktree's network_dashboard.py")
+    arguments = parser.parse_args()
+    baseline = None
+    if arguments.baseline:
+        spec = importlib.util.spec_from_file_location("dashboard_baseline", arguments.baseline)
+        baseline = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(baseline)
     with tempfile.TemporaryDirectory(prefix="pac-nmd-benchmark-") as data:
         os.environ.update(PAC_DATA_DIR=data, PAC_STAGING="1", PAC_SPEEDUP="1")
         os.environ.pop("PAC_HOPPIE_LOGON", None)
@@ -265,21 +312,28 @@ def main():
 
         staff = app.app.test_client()
         assert staff.post("/api/auth/setup", json={"password": "Isolated-Benchmark-Staff-123"}).status_code == 200
+        import company
+        with closing(app.db()) as con, con:
+            con.executemany("""INSERT INTO pilots(id,name,status,password_hash) VALUES (?,?,'Active','fixture')""",
+                            ((pid,pid) for pid in ("BENCH_OBSERVER", "BENCH_DENIED")))
+            company.assign(con, "BENCH_OBSERVER", "staff_observer", "fixture")
         sizes = {}
-        for count in (1_000, 10_000, 100_000):
-            seed(app, count)
-            print(f"Seeded {count:,} PIREPs", flush=True)
-            sizes[count] = measure_snapshots(app)
-            print({days: {key: value[key] for key in ("cold", "warm", "cold_unavailable") if key in value}
-                   for days, value in sizes[count]["periods"].items()}, flush=True)
+        for count, mixed in ((1000, False), (10000, True), (100000, True)):
+            seed(app, count, mixed)
+            print(f"Seeded {count:,} PIREPs, {count // 2 if mixed else 0:,} Otto sectors, "
+                  f"{max(160, count // 10):,} waiting shipments", flush=True)
+            sizes[count] = {"after": measure_snapshots(app, nmd)}
+            if baseline:
+                sizes[count]["before"] = measure_snapshots(app, baseline, baseline=True)
+            for version, metrics in sizes[count].items():
+                print(version, {period: v.get("cold") for period, v in metrics["periods"].items()}, flush=True)
         with closing(app.db()) as con:
             journal = con.execute("PRAGMA journal_mode").fetchone()[0]
         result = {"synthetic_sizes": sizes, "journal_mode": journal, "largest_db_mib": round(Path(app.DB_PATH).stat().st_size / MIB, 2),
                   "failover": measure_failover(app), "pilot_requests_100k": measure_pilot_traffic(app, staff)}
-        out = Path(sys.argv[1]) if len(sys.argv) > 1 else None
         encoded = json.dumps(result, indent=2) + "\n"
-        if out:
-            out.write_text(encoded)
+        if arguments.output:
+            arguments.output.write_text(encoded)
         else:
             print(encoded, end="")
 
