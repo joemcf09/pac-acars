@@ -6,7 +6,7 @@ import sqlite3
 import json
 from threading import Lock
 import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from flask import Response, jsonify, request, session
 
@@ -107,7 +107,7 @@ def register(app, database, endpoint):
                 if not execute:
                     plan = (reconciliation.reversal_plan(con, reverse, now) if reverse else
                             reconciliation.repair_plan(con, body.get("awbs"), now))
-                    return jsonify(dry_run=True, comparison=plan), 200, PRIVATE
+                    return jsonify(dry_run=True, comparison=plan, operation=str(uuid4())), 200, PRIVATE
                 operation = str(UUID(body.get("operation", "")))
                 changes = reconciliation.apply(con, operation, actor["id"], body.get("approved"), now, reverse=reverse)
                 return jsonify(operation=operation, changes=changes), 200, PRIVATE

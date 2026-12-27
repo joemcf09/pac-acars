@@ -621,7 +621,7 @@ async function renderCargoIntegrity(panel) {
           approve.textContent = reverse ? "Approve reversal" : "Approve repair";
           approve.type = "button";
           comparison.append(approve);
-          const operation = crypto.randomUUID();
+          const operation = data.operation;
           approve.onclick = async () => {
             approve.disabled = true;
             button.disabled = true;
