@@ -1293,7 +1293,7 @@ async function staffSchedules(host = $("#staffBody")) {
         ${field("Legacy route ID","legacy_route","text",leg.route,'maxlength="24"')}</details>
       <fieldset data-basic-aircraft><legend>Aircraft types and divisions</legend>${aircraftChoices(leg)}</fieldset>
       ${conversion ? "<p>Publishing this revision converts the service. Review dated departures and retained commitments before confirming.</p>" : ""}
-      ${commercialFields(doc, false)}
+      ${commercialFields(doc)}
       <details><summary>Temporary suspension</summary><div data-basic-periods></div>${btn("add-period","Add suspension")}</details>
       <div class="row">${btn("estimate","Estimate block")}${btn("suggest","Generate flight number")}
       ${btn("validate-editor","Validate draft")}<button class="btn primary">Save draft</button>
@@ -1382,8 +1382,8 @@ async function staffSchedules(host = $("#staffBody")) {
     });
   }
 
-  function editor(item, override) {
-    const source = item?.draft || item?.revisions[0]?.terms;
+  function editor(item, override, seed) {
+    const source = seed || item?.draft || item?.revisions[0]?.terms;
     const model = override || source?.scheduling_model || (source ? "advanced" : workspace.default_scheduling_model);
     if (model === "basic") return basicEditor(item, source);
     const doc = structuredClone(source && !basic(source) ? source : blankService());
@@ -2474,6 +2474,21 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   await view(selectedTab);
+  if (S.pendingAcmiSocSeed) {
+    const seed = S.pendingAcmiSocSeed;
+    S.pendingAcmiSocSeed = null;
+    if (active() && can("create")) {
+      const number = seed.block?.suggestions[0];
+      const days = weekdays.map((_, i) => i).filter(i => seed.days & (1 << i));
+      const base = {...blankService(), scheduling_model:"advanced", basis:"utc",
+        name:seed.name.slice(0,90), contract_id:seed.contract, customer:seed.customer.name, customer_ref:"acmi:" + seed.customer.id,
+        start:new Date(seed.first).toISOString().slice(0,10), namespace:seed.block?.namespace || "PAC",
+        aircraft_assignment:"restricted", _days:days, numbers:Object.fromEntries(days.filter(() => number).map(day => [day,number])),
+        legs:[{...blankLeg(), origin:seed.route?.origin || "", destination:seed.route?.destination || "",
+          block:seed.route?.planned_minutes || "", types:seed.types}]};
+      editor(null, "advanced", base);
+    }
+  }
   if (S.pendingAcmiSoc) {
     const id = S.pendingAcmiSoc;
     S.pendingAcmiSoc = null;

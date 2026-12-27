@@ -5,9 +5,9 @@ const acmiDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const acmiStatuses = {draft: "Draft proposal", awarded: "Awarded contract", positioning: "Positioning", active: "Active",
   suspended: "Suspended", draining: "Draining", completed: "Completed", terminated: "Terminated"};
 const acmiServices = {
-  fixed_timetable: ["Fixed Timetable", "Use SOC to prepare published operating days and departure times."],
-  flexible_frequency: ["Flexible Frequency", "Complete an agreed number of services in a daily, weekly, or monthly period."],
-  on_demand: ["On Demand", "Authorize transportation that staff can release as individual assignments in a future phase."]
+  fixed_timetable: ["Fixed Timetable", "Use Advanced SOC drafts for operating days, departure times and dated sectors."],
+  flexible_frequency: ["Flexible Frequency", "Prepare an agreed number of services in a UTC day, week or month. Basic SOC routes can supply route definitions."],
+  on_demand: ["On Demand", "Prepare individual assignments. Link an Advanced one-time schedule when a departure time is required."]
 };
 const acmiAircraft = {
   dedicated: ["Dedicated Aircraft", "Approve one or two aircraft for the contract."],
@@ -146,6 +146,15 @@ async function staffAcmiSettings(host = $("#staffBody"), {enabled, onChange} = {
   };
 }
 
+function acmiLogo(url) {
+  return url ? `<img class="acmi-logo" src="${esc(url)}" alt="" loading="lazy">`
+    : '<span class="acmi-logo acmi-logo-empty" aria-hidden="true">◇</span>';
+}
+
+function acmiLiveryLabel(row) {
+  return [row.title || row.id, row.sim, row.model, row.registration, row.version, row.painter].filter(Boolean).join(" · ");
+}
+
 async function staffAcmi() {
   const host = $("#staffBody");
   host.innerHTML = '<p role="status">Loading ACMI Contracts…</p>';
@@ -203,7 +212,7 @@ async function staffAcmi() {
   function draw() {
     host.querySelector("[data-acmi-catalogue]").innerHTML = data.contracts.length ? `<div class="table-wrap acmi-table-wrap"><table class="staff-table">
       <thead><tr><th>Contract / customer</th><th>Status</th><th>Base / dates (UTC)</th><th>Commitments / fleet</th><th>Service tier</th><th></th></tr></thead>
-      <tbody>${data.contracts.map(r => `<tr><td><b>${esc(r.name)}</b><small>${esc(r.customer_name)} · ${esc(r.customer_code)}</small></td>
+      <tbody>${data.contracts.map(r => `<tr><td><b>${esc(r.name)}</b><small class="acmi-brand">${acmiLogo(r.customer_logo_url)} ${esc(r.customer_name)} · ${esc(r.customer_code)}</small></td>
         <td><span class="tag">${esc(acmiDisplayStatus(r))}</span></td>
         <td><b>${esc(r.base)}</b><small>${acmiUtc(r.starts_at)}<br>to ${acmiUtc(r.ends_at)}</small></td>
         <td><b>${esc(acmiService(r))}</b><small>${esc(acmiFleet(r))}${r.approved_aircraft_count ? " · " + r.approved_aircraft_count + " approved" : ""}
@@ -219,7 +228,7 @@ async function staffAcmi() {
     if (filteredCustomer && !choices.some(c => c.id === filteredCustomer.id)) choices.push(filteredCustomer);
     customerFilter.innerHTML = acmiOptions([["", "All customers"], ...choices.map(c => [c.id, c.name + " · " + c.code])], filters.customer);
     host.querySelector("[data-acmi-customers]").innerHTML = data.customers.length ? `<div class="acmi-customer-grid">
-      ${data.customers.map(c => `<article><b>${esc(c.name)}</b><small>${esc(c.code)} · ${c.active ? "Available" : "Unavailable"} ·
+      ${data.customers.map(c => `<article><b class="acmi-brand">${acmiLogo(c.logo_url)} ${esc(c.name)}</b><small>${esc(c.code)} · ${c.active ? "Available" : "Unavailable"} ·
           ${c.contract_count} contract${c.contract_count === 1 ? "" : "s"}</small>
           <button type="button" class="btn small ghost" data-acmi-customer="${esc(c.id)}" aria-label="Inspect customer ${esc(c.name)}">Inspect</button></article>`).join("")}</div>`
       : '<p class="muted">No matching customers.</p>';
@@ -264,7 +273,7 @@ async function staffAcmi() {
   async function showCustomer(row, page = 1) {
     const {contracts, more} = await api(acmiEndpoint + query({customer: row.id, page, contracts_only: 1}));
     if (!active()) return;
-    modal(row.name, `<p>${esc(row.code)} · ${row.active ? "Available for new contracts" : "Unavailable for new contracts"}</p>
+    modal(row.name, `<p class="acmi-brand">${acmiLogo(row.logo_url)} ${esc(row.code)} · ${row.active ? "Available for new contracts" : "Unavailable for new contracts"}</p>
       ${row.branding ? `<p>Brand label · ${esc(row.branding)}</p>` : ""}
       <h3>Associated contracts</h3>
       ${contracts.length ? `<ul>${contracts.map(r => `<li><button type="button" class="btn ghost small" data-acmi-inspect="${esc(r.id)}">${esc(r.name)}</button> ${esc(acmiDisplayStatus(r))} · ${esc(acmiService(r))}</li>`).join("")}</ul>`
@@ -280,6 +289,10 @@ async function staffAcmi() {
     return `<label>Customer code <input name="code" required maxlength="20" value="${esc(row?.code || "")}" ${row ? "readonly" : ""}></label>
       <label>Display name <input name="name" required maxlength="120" value="${esc(row?.name || "")}"></label>
       <label>Brand label (optional) <input name="branding" maxlength="100" value="${esc(row?.branding || "")}"></label>
+      <label>Customer logo <input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      ${row?.logo_url ? `<label class="acmi-check">${acmiLogo(row.logo_url)}<input type="checkbox" name="remove_logo"> Remove existing logo</label>` : ""}
+      <label>Preferred flight-number namespace <input name="number_namespace" maxlength="8" value="${esc(row?.number_namespace || "")}"></label>
+      <label>Preferred first flight number <input name="number_start" type="number" min="1" max="999999" value="${esc(row?.number_start || "")}"></label>
       <label class="acmi-check"><input name="active" type="checkbox" ${!row || row.active ? "checked" : ""}> Available for new contracts</label>
       <div data-duplicate-name hidden><label class="acmi-check">
         <input name="confirm_duplicate_name" type="checkbox"> Confirm this is a distinct organization</label></div>`;
@@ -293,10 +306,19 @@ async function staffAcmi() {
 
   async function saveCustomer(form, row, feedback) {
     if (!form.reportValidity()) return null;
-    const body = Object.fromEntries(new FormData(form));
+    const fields = new FormData(form);
+    const body = Object.fromEntries(fields);
+    delete body.logo;
+    Object.assign(body, {active: body.active === "on", remove_logo: body.remove_logo === "on",
+      confirm_duplicate_name: body.confirm_duplicate_name === "on", id: row?.id, revision: row?.revision});
     try {
-      return await post("/customers", {...body, active: body.active === "on",
-        confirm_duplicate_name: body.confirm_duplicate_name === "on", id: row?.id, revision: row?.revision});
+      const logo = fields.get("logo");
+      if (!logo?.size) return await post("/customers", body);
+      if (logo.size > 10 * 1024 * 1024) throw new Error("Images must be 10 MB or smaller.");
+      const upload = new FormData();
+      upload.set("customer", JSON.stringify(body));
+      upload.set("logo", logo);
+      return await api(acmiEndpoint + "/customers", {method:"POST", headers:{"X-ACMI-CSRF":data.csrf}, body:upload});
     } catch (err) {
       if (err.data?.code === "duplicate_customer_name") form.querySelector("[data-duplicate-name]").hidden = false;
       feedback(err.message);
@@ -428,9 +450,66 @@ async function staffAcmi() {
     filter();
   }
 
-  async function inspect(id, proposalRevision = "", historyPage = 1, aircraftPage = 1, operationsPage = 1, plan = "") {
+  function coverage(row) {
+    const info = row.coverage;
+    if (!info) return "";
+    const count = r => `${r.sectors} · ${acmiBlock(r.minutes)}${r.unknown_minutes ? " + unestimated time" : ""}`;
+    return `<section id="acmi-coverage"><h3>Operational coverage</h3>
+      <label>Evaluation month (UTC) <input type="month" name="coverage_month" value="${esc(info.month.slice(0,7))}"></label>
+      ${acmiButton("coverage-month", "View month")}
+      <p>${esc(info.tier)} · ${acmiMonthlyTarget(info.target_minutes)} monthly block-hour target</p>
+      <dl class="acmi-facts"><div><dt>Prepared sectors · block time</dt><dd>${count(info.prepared)}</dd></div>
+        <div><dt>Approved sectors · block time</dt><dd>${count(info.approved)}</dd></div>
+        <div><dt>Published</dt><dd>${info.published} sectors</dd></div>
+        <div><dt>Completed</dt><dd>Unavailable</dd></div>
+        <div><dt>Block-hour gap</dt><dd>${info.block_gap == null ? "Unavailable for this month" : acmiBlock(info.block_gap)}</dd></div></dl>
+      <div class="table-wrap"><table class="staff-table"><thead><tr><th>Route</th><th>Required sectors</th><th>Prepared</th><th>Approved</th><th>Coverage gap</th></tr></thead>
+        <tbody>${info.routes.map(r => `<tr><td>${esc(r.origin)} → ${esc(r.destination)}</td>
+          <td>${r.required ?? "On demand"}</td><td>${count(r.prepared)}</td><td>${count(r.approved)}</td><td>${r.gap ?? "—"}</td></tr>`).join("")}</tbody></table></div>
+      ${info.periods.length ? `<details><summary>Flexible Frequency obligations by period</summary><ul>${info.periods.map(p =>
+        `<li>${esc(p.start)} to ${esc(p.end)} UTC (exclusive) · ${esc(acmiUnits[p.unit])} · ${p.prepared} prepared · ${p.approved} approved · ${p.required} required</li>`).join("")}</ul></details>` : ""}
+      ${Object.keys(info.excluded).length ? `<p>${Object.entries(info.excluded).map(([kind, n]) => `${n} ${esc(kind.replace("_", " "))}`).join(" · ")}</p>` : ""}
+      ${info.warnings.length ? `<details><summary>Planning conflicts and warnings</summary><ul>${info.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}</section>`;
+  }
+
+  function readiness(row) {
+    if (!row.readiness) return "";
+    return `<section><h3>Contract readiness</h3><ul class="acmi-readiness">${row.readiness.map(item =>
+      `<li><span class="tag acmi-state-${esc(item.state)}">${esc(item.state.replaceAll("_", " "))}</span>
+        <div><b>${esc(item.label)}</b><small>${esc(item.message)}</small></div>
+        ${item.target ? `<button type="button" class="btn ghost small" data-acmi-action="jump-${item.target}">Review</button>` : ""}</li>`).join("")}</ul></section>`;
+  }
+
+  function lifecycle(row) {
+    const deps = row.lifecycle_dependencies;
+    const links = row.commercial_links || [];
+    if (!deps && !links.length) return "";
+    return `<section id="acmi-lifecycle"><h3>Commercial lifecycle</h3>
+      ${deps ? `<p>${deps.aircraft} aircraft commitments · ${deps.numbers} allocated number blocks · ${deps.approved} future approved plans${deps.protected ? " · Protected operations present" : ""}</p>` : ""}
+      ${links.length ? `<ul>${links.map(link => `<li>${esc(link.kind)} ${esc(link.relation)} · <button type="button" class="btn ghost small" data-acmi-inspect="${esc(link.id)}">${esc(link.name)}</button> · ${esc(link.status)}</li>`).join("")}</ul>` : ""}
+      ${deps && can("contracts.lifecycle") ? acmiButton("lifecycle", "Manage lifecycle") : ""}</section>`;
+  }
+
+  function lifecycleForm(row) {
+    const open = ["awarded", "active", "positioning"].includes(row.status);
+    const options = [open && ["suspend","Suspend agreement"],
+      row.status === "suspended" && ["resume","Resume agreement"],
+      (open || row.status === "suspended") && row.proposal.ends_at * 1000 <= Date.now() && ["expire","Record expiration"],
+      (open || ["suspended","draining"].includes(row.status)) && ["terminate","Terminate early"],
+      ["draining","terminated"].includes(row.status) && ["close","Close agreement"],
+      ["renewal","Propose renewal"], ["extension","Propose extension"],
+      row.status !== "completed" && ["amendment","Propose amendment"]].filter(Boolean);
+    modal("Manage lifecycle", `<p>${esc(row.proposal.name)}</p><form class="acmi-grid" data-lifecycle>
+      <label>Commercial action <select name="action">${acmiOptions(options, "")}</select></label>
+      <label>Administrative reason <textarea name="reason" required maxlength="500"></textarea></label>
+      <label class="acmi-check"><input type="checkbox" name="confirmed" required> Confirm this lifecycle decision</label>
+      </form>`, acmiButton("lifecycle-apply", "Apply decision", true) + acmiButton("back", "Cancel"));
+  }
+
+  async function inspect(id, proposalRevision = "", historyPage = 1, aircraftPage = 1, operationsPage = 1, plan = "", coverageDate = "") {
     const options = {history_page: historyPage, aircraft_page: aircraftPage, operations_page: operationsPage};
     if (plan) options.operational_plan = plan;
+    if (coverageDate) options.coverage_date = coverageDate;
     if (proposalRevision) options.proposal_revision = proposalRevision;
     const row = await api(acmiEndpoint + contractPath(id) + query(options));
     if (!active()) return;
@@ -439,7 +518,7 @@ async function staffAcmi() {
     const routeName = r => r.origin + " → " + r.destination;
     modal(p.name, `<p class="muted">${historical ? "Historical draft proposal" : esc(acmiDisplayStatus(row))} · Revision ${row.proposal_revision ?? row.revision}
       ${!historical && row.current_version ? ` · Terms version ${row.current_version}` : ""}</p>
-      <dl class="acmi-facts"><div><dt>Customer</dt><dd>${esc(row.customer.name)} · ${esc(row.customer.code)}</dd></div>
+      <dl class="acmi-facts" id="acmi-terms"><div><dt>Customer</dt><dd class="acmi-brand">${acmiLogo(row.customer.logo_url)} ${esc(row.customer.name)} · ${esc(row.customer.code)}</dd></div>
         <div><dt>Service commitment</dt><dd>${esc(acmiService(p))}</dd></div>
         <div><dt>Aircraft commitment</dt><dd>${esc(acmiFleet(p))}</dd></div>
         <div><dt>Operating base</dt><dd>${esc(p.base)}</dd></div>
@@ -449,10 +528,16 @@ async function staffAcmi() {
         ${p.approved_aircraft_count ? `<div><dt>Approved dedicated quantity</dt><dd>${p.approved_aircraft_count}</dd></div>` : ""}
         ${p.operating_divisions?.length ? `<div><dt>Operating divisions</dt><dd>${esc(p.operating_divisions.join(", "))}</dd></div>` : ""}
         <div><dt>Contract ID</dt><dd>${esc(row.id)}</dd></div>
-        ${p.livery ? `<div><dt>Livery</dt><dd>${esc(data.liveries?.[p.livery] || p.livery)}</dd></div>` : ""}</dl>
+        <div><dt>Livery requirements</dt><dd>${row.selected_liveries.length ? row.selected_liveries.map(l =>
+          `<div>${esc(l.aircraft_type || "Historical reference")} · ${esc(acmiLiveryLabel(l))}
+            ${l.issue ? `<small class="error">${esc(l.issue)}</small>` : ""}</div>`).join("") : "None"}</dd></div></dl>
+      ${hasRoleGrant("liveries.manage") ? '<a href="#liverylib">Staff livery library</a>' : ""}
+      ${lifecycle(row)}
+      ${coverage(row)}
+      ${readiness(row)}
       ${p.operating_restrictions ? `<p><b>Operating restrictions</b> · ${esc(p.operating_restrictions)}</p>` : ""}
-      ${aircraftCommitments(row, aircraftPage)}
-      ${operationUI.section(row, operationsPage)}
+      <div id="acmi-aircraft">${aircraftCommitments(row, aircraftPage)}</div>
+      <div id="acmi-planning">${operationUI.section(row, operationsPage)}</div>
       <h3>Operating cost responsibility</h3>
       <dl class="acmi-facts">${Object.entries(acmiCosts).map(([key, label]) =>
         `<div><dt>${label}</dt><dd>${p.cost_policy[key] === "customer" ? "Customer" : p.cost_policy[key] === "pac" ? "PAC" : "Unspecified"}</dd></div>`).join("")}</dl>
@@ -515,8 +600,9 @@ async function staffAcmi() {
     const types = {...data.fleet};
     p.eligible_types.forEach(code => { types[code] ||= code + " (unavailable)"; });
     const ratePolicy = data.rate_limits ? `${acmiRate(data.rate_limits[0])}–${acmiRate(data.rate_limits[1])} per block hour` : data.rate_error;
-    const livery = {...data.liveries};
-    if (p.livery && !livery[p.livery]) livery[p.livery] = p.livery + " (unavailable)";
+    const catalogue = Object.values(data.liveries || {});
+    const selectedLiveries = {...p.type_liveries};
+    const legacyLivery = p.livery || "";
     modal(duplicate ? "Duplicate draft" : row ? "Edit draft" : "New draft", `<form data-acmi-offer>
       <div class="acmi-grid">
         ${input("Contract name", "name", duplicate ? (p.name.slice(0, 113) + " (copy)") : p.name, "required maxlength=120")}
@@ -526,10 +612,10 @@ async function staffAcmi() {
         ${input("Operating base (ICAO)", "base", p.base, "required maxlength=4")}
         ${input("Effective from (UTC)", "starts_at", iso(p.starts_at), "type=datetime-local step=1 required")}
         ${input("Expires (UTC, exclusive)", "ends_at", iso(p.ends_at), "type=datetime-local step=1 required")}
-        ${select("Livery (optional)", "livery", [["", "No livery"], ...Object.entries(livery)], p.livery)}
+
       </div>
       ${optionBoxes("Service commitment", "service_model", acmiServices)}
-      <p class="muted" data-acmi-fixed-note>SOC prepares departure times, flight numbers, and published sequences using the contract ID.</p>
+      <p class="muted" data-acmi-fixed-note>Link an Advanced SOC draft to this agreement. The airline-wide default can remain Basic.</p>
       <label>Operating restrictions (optional)
         <textarea name="operating_restrictions" maxlength="500" rows="2">${esc(p.operating_restrictions)}</textarea></label>
       ${optionBoxes("Aircraft commitment", "aircraft_commitment", acmiAircraft)}
@@ -541,6 +627,10 @@ async function staffAcmi() {
       <fieldset><legend>Eligible aircraft types</legend><div class="acmi-checks">${Object.entries(types).map(([code, name]) =>
         `<label class="acmi-check" title="${esc(name)}"><input type="checkbox" name="eligible_types" value="${esc(code)}"
           ${p.eligible_types.includes(code) ? "checked" : ""}> ${esc(code)}</label>`).join("")}</div></fieldset>
+      <fieldset><legend>Aircraft liveries</legend>
+        ${input("Search livery catalogue", "livery_search", "", 'type=search placeholder="Name, simulator, variant or registration"')}
+        <div data-acmi-livery-options class="acmi-grid"></div>
+      </fieldset>
       <fieldset><legend>Operating cost responsibility</legend><div class="acmi-grid">
         ${Object.entries(acmiCosts).map(([key, label]) => select(label, key, [["pac", "PAC pays"], ["customer", "Customer pays"]], p.cost_policy[key] || "pac")).join("")}
       </div></fieldset>
@@ -700,6 +790,29 @@ async function staffAcmi() {
       if (!Number.isSafeInteger(total)) throw new Error("The rate is too large.");
       return total;
     }
+    function drawLiveries() {
+      const types = new FormData(form).getAll("eligible_types");
+      const query = form.elements.livery_search.value.trim().toLowerCase();
+      const allTypes = [...new Set([...types, ...Object.keys(selectedLiveries).filter(k => selectedLiveries[k])])];
+      const legacy = legacyLivery && !Object.hasOwn(selectedLiveries, "") ? legacyLivery : selectedLiveries[""];
+      form.querySelector("[data-acmi-livery-options]").innerHTML = (legacy ? `<label>Historical selection
+        <select data-livery-type=""><option value="">Clear historical selection</option><option value="${esc(legacy)}" selected>
+        ${esc(catalogue.find(l => l.id === legacy)?.title || legacy)}</option></select></label>` : "") +
+        allTypes.map(code => {
+          const selected = selectedLiveries[code];
+          const matches = catalogue.filter(l => l.type === code && types.includes(code) && acmiLiveryLabel(l).toLowerCase().includes(query));
+          const previous = selected && !matches.some(l => l.id === selected) ? [[selected,
+            (catalogue.find(l => l.id === selected) ? acmiLiveryLabel(catalogue.find(l => l.id === selected)) : selected + " (unavailable)") +
+            (types.includes(code) ? "" : " · Aircraft no longer eligible")]] : [];
+          return `<label>${esc(code)}<select data-livery-type="${esc(code)}">${acmiOptions([["", "No livery requirement"],
+            ...previous, ...matches.map(l => [l.id, acmiLiveryLabel(l)])], selected)}</select></label>`;
+        }).join("") + (allTypes.length ? "" : '<p>Select eligible aircraft types to see their liveries.</p>');
+      form.querySelectorAll("[data-livery-type]").forEach(field => field.onchange = () => {
+        selectedLiveries[field.dataset.liveryType] = field.value;
+        drawLiveries();
+      });
+    }
+
     function payload() {
       const fields = new FormData(form);
       return {name: fields.get("name"), base: fields.get("base").trim().toUpperCase(), customer_id: fields.get("customer_id"),
@@ -707,7 +820,8 @@ async function staffAcmi() {
         approved_aircraft_count: aircraft() === "dedicated" ? Number(fields.get("approved_aircraft_count")) : null,
         operating_divisions: fields.getAll("operating_divisions"), operating_restrictions: fields.get("operating_restrictions"),
         starts_at: Date.parse(fields.get("starts_at") + "Z") / 1000, ends_at: Date.parse(fields.get("ends_at") + "Z") / 1000,
-        eligible_types: fields.getAll("eligible_types"), livery: fields.get("livery") || null,
+        eligible_types: fields.getAll("eligible_types"), livery: (selectedLiveries[""] ?? legacyLivery) || null,
+        type_liveries: Object.fromEntries(Object.entries(selectedLiveries).filter(([type, id]) => type && id)),
         cost_policy: Object.fromEntries(Object.keys(acmiCosts).map(key => [key, fields.get(key)])),
         routes: routes().map(r => ({route_id: r.dataset.routeId, origin: value(r, "origin").toUpperCase(),
           destination: value(r, "destination").toUpperCase(), planned_minutes: value(r, "planned_minutes") ? Number(value(r, "planned_minutes")) : null,
@@ -734,7 +848,9 @@ async function staffAcmi() {
 
     (p.routes.length ? p.routes : [{}]).forEach(addRoute);
     (p.tiers.length ? p.tiers : [{}]).forEach((t, i) => addTier(t, p.current_tier === i + 1));
+    drawLiveries();
     form.oninput = event => {
+      if (["eligible_types", "livery_search"].includes(event.target.name)) drawLiveries();
       if (event.target.closest("[data-acmi-routes]")) syncRoutes();
       if (event.target.name === "unit") sequenceFields(event.target.closest("[data-commitment-id]"));
       if (["service_model", "aircraft_commitment"].includes(event.target.name)) showModels();
@@ -773,7 +889,7 @@ async function staffAcmi() {
     const p = row.proposal;
     const explanation = {award: "Award fixes the initial commercial terms and records this decision. Operational activation remains unavailable.",
       discard: "This permanently removes the draft and its proposal history.",
-      tier: "The selected tier becomes the current commercial tier. SOC services are unaffected."}[action];
+      tier: "Review the effect on future preparations before confirming the new commercial tier."}[action];
     const initialTier = p.tiers.find(t => t.ordinal === p.current_tier);
     const summary = action === "award" && initialTier ? `<div class="acmi-award-summary">
       <p><b>${esc(row.customer.name)}</b> · ${esc(row.customer.code)}<br>${esc(acmiService(p))} · ${esc(acmiFleet(p))}
@@ -786,8 +902,19 @@ async function staffAcmi() {
         ...p.tiers.filter(t => t.ordinal !== p.current_tier).map(t => [t.ordinal, t.name])], "")}</select></label>` : ""}
       ${action !== "discard" ? '<label>Administrative reason <textarea name="reason" required maxlength="500" rows="3"></textarea></label>' : ""}
       <label class="acmi-check"><input type="checkbox" name="confirmed" required> Confirm ${label.toLowerCase()}</label>
-      </form>`, acmiButton("apply", label, true) + acmiButton("back", "Back"));
+      <div data-tier-impact></div></form>`, (action === "tier" ? acmiButton("tier-preview", "Preview planning impact") : "") +
+      acmiButton("apply", label, true) + acmiButton("back", "Back"));
     dialog.acmiRecord = row;
+    dialog.tierToken = null;
+    if (action === "tier") {
+      const submit = dialog.querySelector('[data-acmi-action="apply"]');
+      submit.disabled = true;
+      dialog.querySelector('[name="tier"]').onchange = () => {
+        dialog.tierToken = null;
+        submit.disabled = true;
+        dialog.querySelector("[data-tier-impact]").replaceChildren();
+      };
+    }
   }
 
   host.oninput = event => {
@@ -834,6 +961,32 @@ async function staffAcmi() {
       else if (action === "edit" || action === "duplicate") offerEditor(row, action === "duplicate");
       else if (action === "add-customer") customerEditor(null);
       else if (action === "edit-customer") customerEditor(dialog.acmiCustomer);
+      else if (action?.startsWith("jump-")) {
+        if (action === "jump-customer") await showCustomer(row.customer);
+        else dialog.querySelector("#acmi-" + action.slice(5))?.scrollIntoView({block:"start"});
+      } else if (action === "coverage-month") {
+        const month = dialog.querySelector('[name="coverage_month"]').value;
+        if (month) await inspect(row.id, "", 1, 1, 1, "", month + "-01");
+        dialog.querySelector("#acmi-coverage")?.scrollIntoView({block:"start"});
+      } else if (action === "lifecycle") lifecycleForm(row);
+      else if (action === "lifecycle-apply") {
+        const form = dialog.querySelector("[data-lifecycle]");
+        if (!form.reportValidity()) return;
+        const fields = new FormData(form);
+        const result = await post(contractPath(row.id) + "/lifecycle", {
+          action:fields.get("action"), reason:fields.get("reason"), revision:row.revision, confirmed:true});
+        await refresh();
+        await inspect(result.id);
+      } else if (action === "tier-preview") {
+        const tier = dialog.querySelector('[name="tier"]');
+        if (!tier.reportValidity()) return;
+        const result = await post(contractPath(row.id) + "/tier", {action:"validate", tier:Number(tier.value), revision:row.revision});
+        dialog.tierToken = result.token;
+        const {added, retained, removed, superseded} = result.impact;
+        dialog.querySelector("[data-tier-impact]").innerHTML = `<p>${added.length} newly eligible routes · ${retained.length} stable sector identities · ${removed.length} removed sectors · ${superseded.length} sectors to revise.</p>
+          ${retained.length ? "<p>Reprepare stable identities under the new tier for Staff approval.</p>" : ""}`;
+        dialog.querySelector('[data-acmi-action="apply"]').disabled = false;
+      }
       else if (action === "back") await inspect(row.id);
       else if (action?.startsWith("op-")) await operationUI.action(action.slice(3), row, button.dataset.opId);
       else if (action?.startsWith("aircraft-log-")) {
@@ -868,7 +1021,7 @@ async function staffAcmi() {
         if (!form.reportValidity()) return;
         const fields = new FormData(form), type = form.dataset.acmiConfirm;
         await post(contractPath(row.id) + "/" + type, {revision: row.revision, confirmed: true,
-          reason: fields.get("reason"), tier: Number(fields.get("tier"))});
+          reason: fields.get("reason"), tier: Number(fields.get("tier")), token: dialog.tierToken});
         await refresh();
         if (type === "discard") {
           dialog.close();

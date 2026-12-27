@@ -44,14 +44,13 @@ def board_health(db, now):
     with closing(sqlite3.connect(Path(db).resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as c:
         missions = c.execute("SELECT COUNT(*) FROM live_missions WHERE status='open' AND expires>=?",(now,)).fetchone()[0]
         urgent = c.execute("SELECT COUNT(*) FROM urgent WHERE status='open' AND expires>=?",(now,)).fetchone()[0]
-        jobs = partners = 0
-        for kind, raw in c.execute("SELECT kind,data FROM jobs WHERE status='open' AND (day=? OR kind='contract')",(day,)):
+        jobs = 0
+        for (raw,) in c.execute("SELECT data FROM jobs WHERE status='open' AND day=? AND kind!='contract'",(day,)):
             d=json.loads(raw)
             if (d.get('expires') or float('inf')) < now:continue
-            if kind=='contract':partners+=1
-            else:jobs+=1
-    return {'level':'ok' if missions+jobs+partners+urgent else 'warning','message':'Open, unexpired offers; booked flights and scheduled routes are excluded.',
-            'counts':{'Missions':missions,'Jobs':jobs,'Partners':partners,'Urgent':urgent}}
+            jobs += 1
+    return {'level':'ok' if missions+jobs+urgent else 'warning','message':'Open, unexpired offers; booked flights and scheduled routes are excluded.',
+            'counts':{'Missions':missions,'Jobs':jobs,'Urgent':urgent}}
 
 
 def backup_health(folder, now):

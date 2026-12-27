@@ -205,10 +205,11 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     schedule_routes = {pair for pair in staff_routes if pair[1] == "/api/staff/schedules"
                        or pair[1].startswith("/api/staff/schedules/")}
     mode_routes = {("GET", "/api/staff/scheduled-mode"), ("POST", "/api/staff/scheduled-mode")}
-    acmi_reads = {("GET", "/api/staff/acmi"), ("GET", "/api/staff/acmi/contracts/<key>")}
+    acmi_reads = {("GET", "/api/staff/acmi"), ("GET", "/api/staff/acmi/contracts/<key>"),
+                  ("GET", "/api/staff/acmi/customers/<key>/logo/<asset>")}
     acmi_drafts = {("POST", "/api/staff/acmi/drafts")}
     acmi_admin = {("POST", "/api/staff/acmi/customers"), *{
-        ("POST", "/api/staff/acmi/contracts/<key>/" + action) for action in ("aircraft", "award", "discard", "tier", "numbers", "operations", "operations/approve")}}
+        ("POST", "/api/staff/acmi/contracts/<key>/" + action) for action in ("aircraft", "award", "discard", "tier", "numbers", "operations", "operations/approve", "operations/withdraw", "lifecycle")}}
     acmi_routes = acmi_reads | acmi_drafts | acmi_admin
     assert acmi_routes <= staff_routes
     assert all(observer_access.observer_read_allowed(rule, method) for method, rule in acmi_reads)
@@ -218,6 +219,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
         "discard": staff_capabilities.ACMI_DISCARD, "tier": staff_capabilities.ACMI_TIERS,
         "aircraft": staff_capabilities.ACMI_AIRCRAFT, "numbers": staff_capabilities.ACMI_NUMBERS,
         "operations": staff_capabilities.ACMI_PREPARE, "approve": staff_capabilities.ACMI_APPROVE,
+        "withdraw": staff_capabilities.ACMI_APPROVE, "lifecycle": staff_capabilities.ACMI_LIFECYCLE,
     }
     assert set(company.capability_for(rule, method) for method, rule in acmi_drafts | acmi_admin) == set(staff_capabilities.ACMI_MUTATIONS)
     finance_routes = {("GET", "/api/staff/finance/" + report) for report in staff_capabilities.FINANCE_REPORTS} | {

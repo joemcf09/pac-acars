@@ -69,10 +69,7 @@ function paneBook(m) {
   const ok = !dossierBlockers(m) && !S.booking;
   const recoveryPositioning = m.aog_case && !(S.airframes || []).some(a => !a.commercially_committed && a.status === "Available" && a.location === m.origin.icao && m.aircraft.includes(a.type))
     ? `<div class="notice"><b>Bring an aircraft to ${esc(m.origin.icao)} first.</b> The engineers and kit leave from this airport, but no suitable PAC tail is parked here. Choose a qualified type and an available tail below, then click <b>Fly it to ${esc(m.origin.icao)}</b>.</div>` : "";
-  const ptail = partnerTail(m, S.aircraft);
-  const poss = n => /s$/i.test(n) ? `${n}'` : `${n}'s`;
-  const tail = m.contract ? `<div class="notice">You fly <b>${esc(poss(m.operator.name))}</b> ${ptail ? `<b>${esc(ptail)}</b>, one of their ${esc(S.fleet[S.aircraft]?.name || "")}s,` : "aircraft"} under callsign <b>${esc(m.operator.callsign)}</b> (${esc(m.id)}). No PAC airframe is used.</div>`
-    : airframePicker(m, S.aircraft);
+  const tail = airframePicker(m, S.aircraft);
   const restricted = zoneFor(m)?.level === "restricted";
   const ready = ok && restricted ? `<p class="dp-ready" style="border-color:#c0262d;background:rgba(192,38,45,.07)"><b>You're qualified, but this flight isn't authorized.</b> You can still fly it, but it won't be credited (see the restricted airspace box).</p>`
     : ok && dossierAcReady(m) ? `<p class="dp-ready">Ready: no location, rating or rank blocker, and ${S.airframe ? `<b>${esc(S.airframe)}</b> is` : "an aircraft is"} available. Next, the load sheet; final checks run when you request the flight. <button type="button" class="linkish" onclick="openPilotGuide('${m.type_checkride || m.category === "Checkride" ? "checkride" : "cargo"}')">Step-by-step guide</button></p>` : "";

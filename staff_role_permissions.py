@@ -48,7 +48,6 @@ GROUPS = (
         ("Airframes, types and maintenance", "airframes fleet-types maintenance", "Fleet Manager can edit fleet records, rename registrations and rectify maintenance; booked aircraft and open AOG cases restrict deletion. Shop naming rights are separate."),
         ("Aircraft offers and recommendations", "fleet-recs fleet-catalog", "Fleet Manager may browse offers and submit recommendations, not approve or execute purchases; Site Administrator also needs CEO or Fleet Manager to use recommendations."),
         ("Automated Operations and station stands", "automated-operations stations", "Observer can inspect automation, not configure stands."),
-        ("Partner photos", "partner-photos", "Creative can manage photos; Observer cannot browse external sources or request previews."),
     )),
     ("Settings", (
         ("Site, rules and branding", "site conflict-zones network-logo", "Observer sees public site fields and rules, not protected settings."),

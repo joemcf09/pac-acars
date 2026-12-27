@@ -7,15 +7,18 @@ import time
 import unicodedata
 from uuid import uuid4
 
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, abort, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 import acmi
+import acmi_coverage
 import acmi_fleet
+import acmi_lifecycle
 import acmi_numbers
 import acmi_operations
 import schedule_calendar as cal
 import schedules as soc
+import shop_art
 import auth
 import company
 from staff_capabilities import ACMI_DRAFT, ACMI_MUTATIONS, ACMI_VIEW, CATALOGUE
@@ -113,6 +116,7 @@ def legacy_config(con, row):
             tier["routes"] = requirements_for_tier
     return {**pick(row, HEADER), "eligible_types": json.loads(settings.get("eligible_types", "[]")),
             "cost_policy": json.loads(settings.get("cost_policy", "{}")), "livery": settings.get("livery"),
+            "type_liveries": requirements.get("_liveries", {}),
             "current_tier": row["current_tier"] or 1,
             "routes": [pick(route, ("route_id", "origin", "destination", "planned_minutes", "payload_profile",
                                     "flight_number")) for route in rows(con, "routes", key, "ORDER BY route_id")],
@@ -181,9 +185,10 @@ def catalogue(con, args):
         params.append(customer)
     where = "WHERE " + " AND ".join(filters) if filters else ""
     records = con.execute(f"""WITH proposals AS ({CONTRACTS})
-        SELECT c.*,u.name AS customer_name,u.code AS customer_code,t.eligible_types AS stored_types,
+        SELECT c.*,u.name AS customer_name,u.code AS customer_code,u.id AS brand_customer, art.asset AS logo_asset,t.eligible_types AS stored_types,
                ti.name AS tier_name,ti.ordinal,ti.rate_cents,ti.target_minutes,m.service_model,m.aircraft_commitment
         FROM proposals c JOIN acmi_customers u ON u.id=c.customer_key
+        LEFT JOIN achievement_artwork art ON art.kind='acmi_customer' AND art.subject=u.id
         LEFT JOIN acmi_contract_terms t ON t.contract_id=c.id AND t.version=COALESCE(c.current_version,
            (SELECT MAX(version) FROM acmi_contract_terms WHERE contract_id=c.id))
         LEFT JOIN acmi_tiers ti ON ti.contract_id=t.contract_id AND ti.version=t.version AND ti.ordinal=COALESCE(c.current_tier,1)
@@ -205,22 +210,33 @@ def catalogue(con, args):
             tier = dict(row, name=row["tier_name"]) if row["ordinal"] else None
         result.append({**pick(row, ("id", "status", "revision", "customer_name", "customer_code")), **pick(p, HEADER),
                        **pick(p, ("service_model", "aircraft_commitment", "eligible_types")),
-                       "tier": pick(tier, tier_keys) if tier else None})
+                       "tier": pick(tier, tier_keys) if tier else None,
+                       "customer_logo_url": logo_url(row["brand_customer"], row["logo_asset"])})
     return result, len(records) > PAGE_SIZE
 
 
+def logo_url(customer, asset):
+    return f"/api/staff/acmi/customers/{customer}/logo/{asset}" if shop_art.valid_id(asset) else None
+
+
+CUSTOMER_FIELDS = """c.id,c.code,c.name,c.branding,c.active,c.revision,c.number_namespace,c.number_start,a.asset AS logo_asset"""
+CUSTOMER_JOIN = """acmi_customers c LEFT JOIN achievement_artwork a ON a.kind='acmi_customer' AND a.subject=c.id"""
+
+
 def customer_record(row):
-    return {**dict(row), "active": bool(row["active"])}
+    record = dict(row)
+    record["active"] = bool(record["active"])
+    record["logo_url"] = logo_url(record["id"], record.pop("logo_asset"))
+    return record
 
 
 def customer_page(con, args, *, lookup=False):
     query = text(args.get("customer_q", ""), "customer search", 120, optional=True) or ""
     scope = "AND active=1" if lookup else ""
     offset = 0 if lookup else page_offset(args.get("customer_page", "1"))
-    fields = "id,code,name,active" if lookup else "id,code,name,branding,active,revision"
-    records = con.execute(f"""SELECT {fields} FROM acmi_customers
+    records = con.execute(f"""SELECT {CUSTOMER_FIELDS} FROM {CUSTOMER_JOIN}
             WHERE (instr(lower(name),lower(?)) OR instr(lower(code),lower(?))) {scope}
-            ORDER BY name COLLATE NOCASE,id LIMIT ? OFFSET ?""",
+            ORDER BY name COLLATE NOCASE,c.id LIMIT ? OFFSET ?""",
             (query, query, PAGE_SIZE + 1, offset)).fetchall()
     result = [customer_record(r) for r in records[:PAGE_SIZE]]
     if not lookup and result:
@@ -262,7 +278,7 @@ def detail(con, key, proposal_revision=None, history_offset=0):
         events.append(public)
     return {**pick(row, ("id", "status", "revision", "current_version")), "proposal": proposal,
             "proposal_revision": proposal_revision,
-            "customer": customer_record(con.execute("SELECT id,code,name,active FROM acmi_customers WHERE id=?",
+            "customer": customer_record(con.execute(f"SELECT {CUSTOMER_FIELDS} FROM {CUSTOMER_JOIN} WHERE c.id=?",
                                                      (proposal["customer_id"],)).fetchone()),
             "summaries": {tier["ordinal"]: tier_summary(proposal, tier) for tier in proposal["tiers"]},
             "history": events, "history_more": len(history) > PAGE_SIZE}
@@ -275,7 +291,13 @@ def normalize(data, prior):
     for key, limit in (("name", 120), ("customer_id", 100), ("base", 4)):
         proposal[key] = text(data.get(key), key.replace("_", " "), limit)
     proposal.update(eligible_types=data.get("eligible_types"), cost_policy=data.get("cost_policy"),
-                    current_tier=data.get("current_tier"), livery=text(data.get("livery"), "livery", 100, optional=True))
+                    current_tier=data.get("current_tier"),
+                    livery=text(data.get("livery", prior.get("livery")), "livery", 100, optional=True))
+    associations = data.get("type_liveries", prior.get("type_liveries", {}))
+    if not isinstance(associations, dict) or len(associations) > 64:
+        raise ValueError("Choose at most one livery for each eligible aircraft type.")
+    proposal["type_liveries"] = {text(code, "aircraft type", 16): text(asset, "livery", 100)
+                                 for code, asset in associations.items()}
     old_numbers = {row["route_id"]: row.get("flight_number") for row in prior.get("routes", [])}
     routes = []
     for item in acmi._rows(data, "routes"):
@@ -323,12 +345,33 @@ def validate(con, proposal, settings, context):
                            divisions=context["divisions"])
     if set(proposal["cost_policy"]) != set(COSTS):
         raise ValueError("Choose who pays each operating cost.")
-    if proposal["livery"] and proposal["livery"] not in liveries(context):
-        raise ValueError("Choose an existing livery.")
+    issues = [entry for entry in selected_liveries(proposal, liveries(context)) if entry["issue"]]
+    if issues:
+        raise ValueError(issues[0]["issue"])
 
 
 def liveries(context):
-    return {r["id"]: r.get("title") or r["id"] for r in context["liveries"]() if r.get("id")}
+    fields = ("id", "type", "title", "sim", "model", "registration", "version", "painter")
+    return {r["id"]: {field: r.get(field) or "" for field in fields}
+            for r in context["liveries"]() if r.get("id")}
+
+
+def selected_liveries(proposal, catalogue):
+    selected = dict(proposal.get("type_liveries", {}))
+    if legacy := proposal.get("livery"):
+        selected[""] = legacy
+    result = []
+    for code, asset in selected.items():
+        row = catalogue.get(asset)
+        issue = None
+        if not row:
+            issue = f"Livery {asset} is unavailable. Select a replacement or clear the requirement."
+        elif not code and row["type"] in proposal.get("type_liveries", {}):
+            issue = f"Clear the historical selection or the aircraft-specific livery for {row['type']}."
+        elif (code and code != row["type"]) or row["type"] not in proposal["eligible_types"]:
+            issue = f"Livery {row['title'] or asset} is incompatible with the eligible aircraft types."
+        result.append({**(row or {"id": asset}), "aircraft_type": code or (row or {}).get("type"), "issue": issue})
+    return result
 
 
 def audit(con, key, action, actor, reason, now, old=None, new=None):
@@ -362,6 +405,8 @@ def prepare_draft(con, body, actor, now, settings, context):
     data = body.get("proposal", prior if source else None)
     proposal = normalize(data, prior if action != "duplicate" else {})
     validate(con, proposal, settings, context)
+    if source and action != "duplicate":
+        acmi_lifecycle.validate_successor(con, source["id"], proposal)
     if action == "validate":
         return {"valid": True}
 
@@ -406,7 +451,14 @@ def award(con, row, body, actor, now, settings, context):
     proposal = normalize(saved, saved)
     validate(con, proposal, settings, context)
     reason = confirmation(body)
+    link = acmi_lifecycle.validate_successor(con, row["id"], proposal)
+    acmi_lifecycle.approve_successor(con, link, row, actor, now, reason)
+    if link:
+        con.execute("DELETE FROM acmi_successor WHERE successor=?", (row["id"],))
     legacy = finalize_header(con, row, proposal)
+    if link:
+        con.execute("INSERT INTO acmi_successor VALUES (?,?,?)", (row["id"], link["predecessor"], link["kind"]))
+
     key, rev = row["id"], row["revision"] + 1
     con.execute("INSERT INTO acmi_contract_terms VALUES (?,1,?,?,?,?)",
                 (key, proposal["starts_at"], encode(proposal["eligible_types"]),
@@ -415,7 +467,7 @@ def award(con, row, body, actor, now, settings, context):
         con.execute("""INSERT INTO acmi_routes VALUES (:contract_id,:route_id,:origin,:destination,:flight_number,
                        :planned_minutes,:payload_profile)""", dict(route, contract_id=key))
     service = proposal["service_model"]
-    requirements = {}
+    requirements = {"_liveries": proposal.get("type_liveries", {})}
     for tier in proposal["tiers"]:
         con.execute("""INSERT INTO acmi_tiers VALUES (:contract_id,1,:ordinal,:name,:target_minutes,:rate_cents)""",
                     dict(tier, contract_id=key))
@@ -459,6 +511,32 @@ def change_tier(con, row, body, actor, now):
           dict(version=version, tier=target, revision=row["revision"] + 1))
 
 
+def tier_impact(con, row, proposal, target, now):
+    def routes(tier):
+        return {item["route_id"] for item in tier["routes"]} | {
+            route for item in tier.get("commitments", ()) for route in item["route_ids"]}
+    old = next(t for t in proposal["tiers"] if t["ordinal"] == row["current_tier"])
+    authorized = routes(target)
+    result = dict(added=sorted(authorized - routes(old)), retained=[], removed=[], superseded=[])
+    plans = acmi_coverage.active_plans(con, row["id"], now, acmi.MAX_TIMESTAMP)
+    if len(plans) > acmi_coverage.PLAN_LIMIT:
+        raise ValueError("The tier change exceeds the planning review limit. Withdraw or reconcile older preparations first.")
+    active = {p["id"]: p for p in plans if not p["successor"] and not p["withdrawn"]}
+    for plan_id, raw in acmi_coverage.sectors(con, active):
+        sector = json.loads(raw)
+        if sector["arr"] <= now:
+            continue
+        route = sector.get("route_id")
+        kind = active[plan_id]["kind"]
+        if route is None or route in authorized:
+            classification = "retained" if route is None or kind == "fixed_timetable" and any(
+                x == y for x in old["routes"] for y in target["routes"] if x["route_id"] == route) else "superseded"
+        else:
+            classification = "removed"
+        result[classification].append(dict(id=sector["id"], plan_id=plan_id, route_id=route))
+    return result
+
+
 def customer_name_key(value):
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
@@ -472,7 +550,7 @@ def check_customer_name(con, name, key, body):
         raise DuplicateCustomer("A customer already uses this name. Inspect the registry or confirm a distinct organization.")
 
 
-def save_customer(con, body):
+def save_customer(con, body, artwork_root, normalized_image):
     name = text(body.get("name"), "customer name", 120)
     branding = text(body.get("branding"), "brand label", 100, optional=True)
     active = body.get("active")
@@ -499,8 +577,21 @@ def save_customer(con, body):
             check_customer_name(con, name, key, body)
         con.execute("UPDATE acmi_customers SET name=?,branding=?,active=?,revision=revision+1 WHERE id=?",
                     (name, branding, active, key))
+    if "number_namespace" in body or "number_start" in body:
+        namespace = cal.namespace(body["number_namespace"]) if body.get("number_namespace") else None
+        start = cal.bounded(body["number_start"], 1, 999999, "Preferred first number") if body.get("number_start") else None
+        if start and not namespace:
+            raise ValueError("Enter a namespace for the preferred flight number.")
+        con.execute("UPDATE acmi_customers SET number_namespace=?,number_start=? WHERE id=?", (namespace, start, key))
+    if normalized_image is not None:
+        if body.get("remove_logo"):
+            raise ValueError("Choose either a replacement logo or removal.")
+        asset = shop_art.save(con, artwork_root, *normalized_image)
+        con.execute("INSERT OR REPLACE INTO achievement_artwork VALUES ('acmi_customer',?,?)", (key, asset))
+    elif body.get("remove_logo") is True:
+        con.execute("DELETE FROM achievement_artwork WHERE kind='acmi_customer' AND subject=?", (key,))
     return {"id": key, "customer": customer_record(con.execute(
-        "SELECT id,code,name,branding,active,revision FROM acmi_customers WHERE id=?", (key,)).fetchone())}
+        f"SELECT {CUSTOMER_FIELDS} FROM {CUSTOMER_JOIN} WHERE c.id=?", (key,)).fetchone())}
 
 
 def register(app, db, settings, context):
@@ -528,20 +619,36 @@ def register(app, db, settings, context):
             return pilot, (), policy
         raise Denied("Your Staff account does not have the ACMI inspection permission.")
 
-    def command(action, *, read_only=False):
+    def command(action, *, read_only=False, artwork=False):
         token = request.headers.get("X-ACMI-CSRF", "")
         try:
             valid = len(token) <= 400 and scope()[1] and signer().loads(token, max_age=3600) == scope()
         except BadData:
             valid = False
-        if (not valid or not request.is_json or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+        multipart = artwork and request.mimetype == "multipart/form-data"
+        if (not valid or not (request.is_json or multipart) or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
                 or not auth.same_origin(app, session_token=True)):
             raise Denied("Refresh ACMI Contracts and submit from your Staff session.")
-        if request.content_length is None or request.content_length > 600_000:
+        limit = shop_art.MAX_BYTES + 65536 if multipart else 600_000
+        if request.content_length is None or request.content_length > limit:
             raise ValueError("The ACMI command exceeds the request size limit.")
-        body = request.get_json(silent=True)
+        if multipart:
+            try:
+                body = json.loads(request.form.get("customer", ""))
+            except ValueError:
+                raise ValueError("Expected a customer command.") from None
+        else:
+            body = request.get_json(silent=True)
         if not isinstance(body, dict):
             raise ValueError("Expected an ACMI command.")
+        body.pop("_normalized_logo", None)
+        upload = request.files.get("logo") if multipart else None
+        if upload:
+            with closing(db()) as con:
+                _, allowed, _ = permissions(con)
+                if company.capability_for(request.url_rule.rule, request.method) not in allowed:
+                    raise Denied("Your Staff account does not have the required ACMI permission.")
+            body["_normalized_logo"] = shop_art.normalize(upload.stream, "artwork")
         with closing(db()) as con, con:
             con.execute("BEGIN" if read_only and body.get("action") == "validate" else "BEGIN IMMEDIATE")
             pilot, allowed, policy = permissions(con)
@@ -611,6 +718,8 @@ def register(app, db, settings, context):
                     raise ValueError("Choose a valid draft proposal revision.")
                 requested = acmi._whole(int(requested), "proposal revision")
             record = detail(con, key, requested, page_offset(request.args.get("history_page", "1")))
+            record["commercial_links"] = acmi_lifecycle.links(con, key)
+            record["selected_liveries"] = selected_liveries(record["proposal"], liveries(context))
             if requested is None and record["current_version"] is not None:
                 contract = contract_row(con, key)
                 record["aircraft_commitments"] = acmi_fleet.inspect(
@@ -619,6 +728,11 @@ def register(app, db, settings, context):
                 record["operational_planning"] = acmi_operations.read(
                     con, contract, offset=(page_offset(request.args.get("operations_page", "1")) // PAGE_SIZE)
                     * acmi_operations.PAGE_SIZE, selected=request.args.get("operational_plan"))
+                coverage, checks = acmi_coverage.snapshot(
+                    con, contract, record["proposal"], record["aircraft_commitments"], record["operational_planning"],
+                    record["selected_liveries"], context["fleet"](), int(time.time()), request.args.get("coverage_date"))
+                record.update(coverage=coverage, readiness=checks,
+                              lifecycle_dependencies=acmi_lifecycle.dependencies(con, key, int(time.time())))
             return jsonify(record)
 
     @bp.post("/drafts")
@@ -628,7 +742,17 @@ def register(app, db, settings, context):
 
     @bp.post("/customers")
     def customers():
-        return command(lambda con, body, *_: save_customer(con, body))
+        return command(lambda con, body, *_:
+                       save_customer(con, body, context["artwork_root"], body.get("_normalized_logo")), artwork=True)
+
+    @bp.get("/customers/<key>/logo/<asset>")
+    def customer_logo(key, asset):
+        with closing(db()) as con:
+            permissions(con)
+            if not con.execute("""SELECT 1 FROM achievement_artwork
+                    WHERE kind='acmi_customer' AND subject=? AND asset=?""", (key, asset)).fetchone():
+                abort(404)
+            return shop_art.deliver(con, context["artwork_root"], asset, "small", private=True)
 
     @bp.post("/contracts/<key>/aircraft")
     def aircraft(key):
@@ -641,6 +765,17 @@ def register(app, db, settings, context):
                 raise ValueError("Choose an aircraft commitment action.")
             asset = text(body.get("asset_id"), "aircraft", 64) if action != "release" else None
             assignment = text(body.get("assignment_id"), "current assignment", 64) if action != "assign" else None
+            if assignment:
+                if acmi_lifecycle.protected(con, key):
+                    raise Conflict("A booking or pending report still depends on this agreement.")
+                current = con.execute("""SELECT asset_id FROM acmi_aircraft_commitments
+                    WHERE id=? AND contract_id=? AND released_at IS NULL""", (assignment, key)).fetchone()
+                if current and acmi_operations.aircraft_dependency(con, key, current["asset_id"], assignment, now):
+                    raise Conflict("An approved future preparation still references this aircraft. Reconcile it before changing the commitment.")
+                if action == "release":
+                    deps = acmi_lifecycle.dependencies(con, key, now)
+                    if deps["approved"] and deps["aircraft"] <= row["approved_aircraft_count"]:
+                        raise Conflict("Reconcile future approved plans before releasing contracted aircraft capacity.")
             try:
                 old, new = acmi_fleet.change(con, row, action, asset, assignment, reason, actor, now, context["fleet"]())
             except ValueError as exc:
@@ -669,6 +804,8 @@ def register(app, db, settings, context):
             action = body.get("operation")
             if not row["current_version"]:
                 raise ValueError("Choose an awarded contract.")
+            if action == "suggest":
+                return acmi_numbers.availability(con, row, body, context)
             if action != "release" and (row["status"] not in acmi_fleet.OPEN_STATES or row["ends_at"] <= now):
                 raise ValueError("The contract must be open for new allocations.")
             if action not in ("allocate", "amend", "release"):
@@ -706,13 +843,16 @@ def register(app, db, settings, context):
             spec = cal.record(body.get("proposal"), "Operational proposal")
             request_key = text(body.get("request_key"), "Operational request identity", 80)
             action = body.get("action")
-            if action == "prepare":
+            if action in ("prepare", "validate"):
                 existing = con.execute("""SELECT id,input FROM acmi_operational_plan
                     WHERE contract_id=? AND request_key=?""", (key, request_key)).fetchone()
                 if existing:
                     if existing["input"] != soc.encode(spec):
                         raise Conflict("That request identity already has a different proposal.")
-                    return dict(id=existing["id"], replay=True)
+                    if action == "prepare":
+                        return dict(id=existing["id"], replay=True)
+                    prior = acmi_operations.read(con, row, selected=existing["id"])["detail"]["result"]
+                    return dict(id=existing["id"], replay=True, result=prior, token=None)
             revision(body, row["revision"])
             proposal = configuration(con, row)
             result = acmi_operations.validate(con, row, proposal, spec, request_key, context, now)
@@ -745,6 +885,53 @@ def register(app, db, settings, context):
 
         return command(apply)
 
+    @bp.post("/contracts/<key>/lifecycle")
+    def lifecycle(key):
+        def apply(con, body, actor, now, policy):
+            row = contract_row(con, key)
+            revision(body, row["revision"])
+            reason = confirmation(body)
+            action = body.get("action")
+            if row["current_version"] is None:
+                raise ValueError("Choose an established agreement.")
+            if action in acmi_lifecycle.SUCCESSORS:
+                if row["status"] == "completed" and action == "amendment":
+                    raise ValueError("Choose renewal or extension for a closed agreement.")
+                proposal = configuration(con, row)
+                duration = proposal["ends_at"] - proposal["starts_at"]
+                if action != "amendment":
+                    proposal["starts_at"] = row["ends_at"]
+                    proposal["ends_at"] = min(acmi.MAX_TIMESTAMP, row["ends_at"] + duration)
+                new = "acmi-" + uuid4().hex
+                start_draft(con, new, proposal, 1)
+                con.execute("INSERT INTO acmi_draft_revisions VALUES (?,?,?)", (new, 1, encode(proposal)))
+                con.execute("INSERT INTO acmi_successor VALUES (?,?,?)", (new, key, action))
+                audit(con, new, "create", actor, reason, now, None, {"revision": 1, "predecessor": key})
+                con.execute("UPDATE acmi_contracts SET revision=revision+1 WHERE id=?", (key,))
+                audit(con, key, "propose_" + action, actor, reason, now, None, {"successor": new})
+                return {"id": new, "revision": 1}
+            target = acmi_lifecycle.transition(con, row, action, actor, now, reason)
+            audit(con, key, action, actor, reason, now, {"status": row["status"]},
+                  {"status": target, "revision": row["revision"] + 1})
+            return {"id": key, "revision": row["revision"] + 1}
+        return command(apply)
+
+    @bp.post("/contracts/<key>/operations/withdraw")
+    def operational_withdrawal(key):
+        def apply(con, body, actor, now, policy):
+            row = contract_row(con, key)
+            revision(body, row["revision"])
+            reason = confirmation(body)
+            entry = acmi_operations.plan(con, key, text(body.get("id"), "Plan", 40))
+            if acmi_lifecycle.protected(con, key):
+                raise Conflict("An operation or pending report is still protected by this agreement.")
+            changed = con.execute("INSERT OR IGNORE INTO acmi_plan_withdrawal VALUES (?,?,?,?)",
+                                  (entry["id"], actor, now, reason)).rowcount
+            if changed:
+                audit(con, key, "operations_withdrawn", actor, reason, now, None, {"plan": entry["id"]})
+            return {"id": entry["id"], "replay": not changed}
+        return command(apply)
+
     @bp.post("/contracts/<key>/award")
     @bp.post("/contracts/<key>/tier")
     @bp.post("/contracts/<key>/discard")
@@ -757,15 +944,30 @@ def register(app, db, settings, context):
             if action == "award":
                 award(con, row, body, actor, now, policy, context)
             elif action == "tier":
+                target = acmi._whole(body.get("tier"), "target tier")
+                p = configuration(con, row)
+                chosen = next((t for t in p["tiers"] if t["ordinal"] == target), None)
+                if not chosen or target == row["current_tier"]:
+                    raise ValueError("Choose a different configured tier.")
+                affected = tier_impact(con, row, p, chosen, now)
+                payload = ["tier", key, row["revision"], target, acmi_operations.fingerprint(affected)]
+                if body.get("action") == "validate":
+                    return {"impact": affected, "token": signer().dumps([scope(), payload])}
+                if any(affected[name] for name in ("retained", "removed", "superseded")):
+                    check_preview(body.get("token"), payload)
+                    if acmi_lifecycle.protected(con, key):
+                        raise Conflict("Resolve protected operations before withdrawing affected preparations.")
+                    acmi_operations.withdraw(con, key, actor, now, confirmation(body))
                 change_tier(con, row, body, actor, now)
             else:
                 require_draft(row)
                 if body.get("confirmed") is not True:
                     raise ValueError("Confirm draft deletion before continuing.")
+                con.execute("DELETE FROM acmi_successor WHERE successor=?", (key,))
                 acmi.delete_draft(con, key)
                 return {"id": key}
             return {"id": key, "revision": row["revision"] + 1}
 
-        return command(change)
+        return command(change, read_only=action == "tier")
 
     app.register_blueprint(bp)

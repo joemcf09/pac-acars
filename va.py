@@ -12,6 +12,7 @@ import aircraft_fuel
 import maintenance as mx
 import maintenance_planning
 import acmi_fleet
+import legacy_partner
 from otto_state import ACTIVE as OTTO_ACTIVE
 
 import datetime as dt
@@ -47,7 +48,6 @@ HOME_BASE = "KCVG"
 PAY_RATES = {"Cadet": 30, "Second Officer": 55, "First Officer": 95, "Senior First Officer": 130, "Captain": 210, "Senior Captain": 280}
 PROFIT_SHARE = 0.05
 JUMPSEAT = {"pac": {"label": "Jumpseat on a PAC freighter", "base": 25, "per_nm": 0.03},
-            "partner": {"label": "Partner jumpseat", "base": 15, "per_nm": 0.02},
             "airline": {"label": "Airline ticket", "base": 80, "per_nm": 0.11}}
 AVG_WINDOW = 10          # average score over the last N accepted flights
 AVG_MIN_FLIGHTS = 3      # flights needed before an average counts
@@ -259,9 +259,6 @@ def migrate(con):
     if not con.execute("SELECT 1 FROM news LIMIT 1").fetchone():
         now = time.time()
         con.executemany("INSERT INTO news (time, kind, title, body, important, expires, author) VALUES (?,?,?,?,?,?,?)", [
-            (now - 3600, "news", "Partner crew requests are live",
-             "FedEx Express, UPS Airlines, Qatar Airways Cargo, Emirates SkyCargo, Cathay Cargo and Atlas Air now hire PAC captains when they're short of crew. Find the requests under Missions › Partners.",
-             0, None, "PAC Operations"),
             (now - 1800, "notam", "Import your OFP before printing dispatch paperwork",
              "Dispatch releases show fuel, weights and the route from your SimBrief OFP. Without one, those boxes print blank.",
              0, now + 30 * 86400, "PAC Dispatch"),
@@ -669,11 +666,6 @@ def jumpseat_options(frm, to, pid=None):
         j = JUMPSEAT["pac"]
         opts.append({"kind": "pac", "label": j["label"], "cost": round(j["base"] + j["per_nm"] * dist),
                      "note": "Direct on a PAC route" if direct else "Via the PAC network"})
-    for pk, pt in C["PARTNERS"].items():
-        if a["icao"] in pt["network"] and b["icao"] in pt["network"]:
-            j = JUMPSEAT["partner"]
-            opts.append({"kind": f"partner:{pk}", "label": f"Jumpseat on {'an' if pt['name'][0] in 'AEIOU' else 'a'} {pt['name']} freighter", "logo": pt["logo"],
-                         "cost": round(j["base"] + j["per_nm"] * dist), "note": f"Partner jumpseat agreement · {pt['name']} network"})
     j = JUMPSEAT["airline"]
     opts.append({"kind": "airline", "label": j["label"], "cost": round(j["base"] + j["per_nm"] * dist), "note": "Any airport, any time"})
     passes = _passes(pid) if pid else 0
@@ -886,16 +878,7 @@ JOB_TEMPLATES = [
     ("Museum2", "Sports & events", "High", "A blockbuster exhibition's artifacts", "Blockbuster exhibition to {city}",
      "Ancient artifacts for a blockbuster exhibition in {city}, with the lending museum's couriers aboard. No hard landing.", (0.1, 0.25), False),
 ]
-SHORTAGE_REASONS = [
-    "a captain has called in sick", "the scheduled crew ran out of duty hours after yesterday's weather delays",
-    "there's a training backlog on the type this month", "a crew is stuck positioning after a diversion",
-    "peak season has stretched the roster thin", "two captains are away on recurrent simulator checks",
-]
-
-
-def _partners():
-    return list(C["PARTNERS"].values())
-JOBS_PER_DAY = {"cargo": 30, "ferry": 6, "contract": 12}
+JOBS_PER_DAY = {"cargo": 30, "ferry": 6}
 CONTRACT_RATE_MULT = 1.5
 FERRY_BONUS = 150
 
@@ -1105,49 +1088,6 @@ def _bring_home_jobs(con, used, new=()):
     return jobs
 
 
-def _contract_job(rng, partner, regions, used, con, origin_icao=None, expires=None):
-    """A partner is short of qualified crew for one rotation and hires a PAC captain to fly its aircraft under its callsign."""
-    F = C["FLEET"]
-    import conflict_zones as _cz
-    st = [x for x in partner["network"] if x in C["AIRPORTS"] and not _cz.restricted_airport(x, C["settings"]())]
-    if len(st) < 2:
-        return None
-    o = C["airport_obj"](origin_icao or (partner["hub"] if rng.random() < 0.5 else rng.choice(st)))
-    if not o:
-        return None
-    for _ in range(14):
-        d = C["airport_obj"](rng.choice(st))
-        if not d or d["icao"] == o["icao"]:
-            continue
-        dist = C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"])
-        types = _fit_types(o, d, 0, dist, allowed=partner["types"])
-        if dist < 150 or not types:
-            continue
-        ac_code = types[0]
-        payload = int(round(F[ac_code]["max_payload_lbs"] * rng.uniform(0.55, 0.9) / 500) * 500)
-        types = _fit_types(o, d, payload, dist, allowed=partner["types"]) or [ac_code]
-        lo, hi = partner.get("flight_range", [100, 9899])
-        num = rng.randint(lo, hi)
-        jid = f"{partner['code']}{num:03d}" if hi < 1000 else f"{partner['code']}{num}"
-        if jid in used or con.execute("SELECT 1 FROM jobs WHERE id=? AND status IN ('open','booked')", (jid,)).fetchone():
-            continue
-        used.add(jid)
-        block = round(45 + dist / F[types[0]]["cruise_ktas"] * 60 * 1.05)
-        bonus = rng.choice([250, 400, 600, 800, 1000, 1500])
-        reason = rng.choice(SHORTAGE_REASONS)
-        return {"id": jid, "title": f"{partner['name']}: {o['icao']} to {d.get('city') or d['icao']}", "category": "Contract", "priority": "Standard",
-                "job": True, "job_kind": "contract", "contract": True,
-                "operator": {k: partner[k] for k in ("key", "code", "name", "callsign", "hub", "logo")}, "shortage_reason": reason,
-                "origin": o, "destination": d, "aircraft": types, "cargo": rng.choice(__import__("missiongen").PARTNER_CARGO.get(partner["key"]) or
-                                                                                      ["General cargo", "Express parcels", "E-commerce parcels", "Perishables"]),
-                "payload_lbs": payload, "distance_nm": round(dist), "target_block_min": block, "expires": expires or _day_end(),
-                "reward": int(round((dist * 0.12 + payload / 1000) / 10) * 10), "contract_bonus": bonus, "contract_rate_mult": CONTRACT_RATE_MULT,
-                "briefing": (f"{partner['name']} is short of a qualified captain for this rotation: {reason}. They've hired a PAC pilot to fill in. "
-                             f"You fly their {' or '.join(F[t]['name'] for t in types[:2])} under their callsign, {partner['callsign']} {num}. "
-                             f"They pay {CONTRACT_RATE_MULT:g}× your PAC hourly rate plus a ${bonus:,} shortage bonus. Fly it in {partner['name']} livery if you have it.")}
-    return None
-
-
 def refresh_jobs_today(here=None):
     """Today's job board. Generated once per UTC day, topped up so there's always work where the pilot is."""
     import random
@@ -1156,8 +1096,8 @@ def refresh_jobs_today(here=None):
     here = here or HOME_BASE
     with C["db"]() as con:
         con.execute("UPDATE jobs SET status='expired' WHERE status='open' AND day<? AND kind!='contract'", (day,))
-        con.execute("DELETE FROM jobs WHERE status IN ('expired','completed') AND created < ?", (now - 14 * 86400,))
-        have = con.execute("SELECT COUNT(*) FROM jobs WHERE day=?", (day,)).fetchone()[0]
+        con.execute("DELETE FROM jobs WHERE kind!='contract' AND status IN ('expired','completed') AND created < ?", (now - 14 * 86400,))
+        have = con.execute("SELECT COUNT(*) FROM jobs WHERE day=? AND kind!='contract'", (day,)).fetchone()[0]
         rng = random.Random(day + "|" + str(have))
         used = set()
         import conflict_zones as _cz
@@ -1206,59 +1146,9 @@ def refresh_jobs_today(here=None):
             if j and j.get("id"):
                 con.execute("INSERT OR REPLACE INTO jobs (id, day, kind, data, status, created) VALUES (?,?,?,?, 'open', ?)",
                             (j["id"], day, j["job_kind"], json.dumps(j), now))
-        _partner_feed(con, now, here, used)
-        rows = con.execute("SELECT data FROM jobs WHERE (day=? AND status='open') OR (kind='contract' AND status='open') OR (status='booked' AND pilot_id=?)",
+        rows = con.execute("SELECT data FROM jobs WHERE kind!='contract' AND ((day=? AND status='open') OR (status='booked' AND pilot_id=?))",
                            (day, current_pilot_id())).fetchall()
     return [json.loads(r["data"]) for r in rows]
-
-
-PARTNER_OPEN = (4, 8)           # partner crew requests open at any time: at least, at most
-PARTNER_GAP_MIN = (45, 120)     # minutes between new requests once the minimum is met
-PARTNER_HOURS = (8, 30)         # each request stays open this long
-
-
-def _partner_feed(con, now, here, used):
-    """Partner crew requests trickle in through the day instead of all at once; each has its own expiry."""
-    import random
-    open_rows = []
-    for r in con.execute("SELECT id, data FROM jobs WHERE kind='contract' AND status='open'").fetchall():
-        if (json.loads(r["data"]).get("expires") or 0) < now:
-            con.execute("UPDATE jobs SET status='expired' WHERE id=?", (r["id"],))
-        else:
-            open_rows.append(json.loads(r["data"]))
-    last = con.execute("SELECT id, data, created FROM jobs WHERE kind='contract' ORDER BY created DESC LIMIT 1").fetchone()
-    last_t = last["created"] if last else 0
-    want = 0
-    if len(open_rows) < PARTNER_OPEN[0]:
-        want = PARTNER_OPEN[0] - len(open_rows)
-    elif len(open_rows) < PARTNER_OPEN[1]:
-        span = PARTNER_GAP_MIN[1] - PARTNER_GAP_MIN[0]  # a different wait after each request, 45 to 120 minutes
-        gap = (PARTNER_GAP_MIN[0] + (sum(ord(ch) * (i + 7) for i, ch in enumerate(last["id"])) * 2654435761) % (span + 1)) * 60
-        if now - last_t >= gap:
-            want = 1
-    if not want:
-        return
-    rng = random.Random(f"{int(now) // 300}|{len(open_rows)}|{last['id'] if last else ''}")
-    parts = _partners()
-    last_partner = json.loads(last["data"])["operator"]["key"] if last else None
-    per = {}
-    for j in open_rows:
-        per[j["operator"]["key"]] = per.get(j["operator"]["key"], 0) + 1
-    made = 0
-    for _ in range(want * 4):            # a partner can come up empty (no rotation fits), so try another
-        if made >= want:
-            break
-        choices = [p for p in parts if p["key"] != last_partner and per.get(p["key"], 0) < 2] or parts
-        p = rng.choice(choices)
-        start = here if here in p["network"] and rng.random() < 0.5 else None
-        j = _contract_job(rng, p, {}, used, con, start, expires=now + rng.uniform(*PARTNER_HOURS) * 3600)
-        if j:
-            made += 1
-            j["created"] = now
-            con.execute("INSERT OR REPLACE INTO jobs (id, day, kind, data, status, created) VALUES (?,?,?,?, 'open', ?)",
-                        (j["id"], _day(), "contract", json.dumps(j), now))
-            last_partner = p["key"]
-            per[p["key"]] = per.get(p["key"], 0) + 1
 
 
 def job_by_id(jid):
@@ -1484,24 +1374,23 @@ def downloads_delete(fid):
 
 # ---------------------------------------------------------------- station guides
 def station_list(pilot_id):
-    """PAC's stations: the route network, the hubs, partner hubs and anywhere the pilot has flown."""
+    """PAC's stations: the route network, hubs and anywhere the pilot has flown."""
     import stations as SG
     A = C["AIRPORTS"]
-    codes = set(_stations()) | set(LIVE_HUBS) | {p["hub"] for p in C["PARTNERS"].values()} | set(SG.GUIDES)
+    codes = set(_stations()) | set(LIVE_HUBS) | set(SG.GUIDES)
     counts = {}
     with C["db"]() as con:
         for r in con.execute("SELECT dep, arr FROM pireps WHERE pilot_id=? AND demo=0 AND review_status!='Rejected'", (pilot_id,)):
             for i in (r["dep"], r["arr"]):
                 counts[i] = counts.get(i, 0) + 1
     codes |= {i for i in counts if i in A}
-    phub = {p["hub"]: p["name"] for p in C["PARTNERS"].values()}
     out = []
     for i in codes:
         a = A.get(i)
         if not a:
             continue
         out.append({"icao": i, "iata": a.get("iata"), "name": a["name"], "city": a.get("city"), "country": a.get("country"),
-                    "continent": a.get("continent"), "hub": i in LIVE_HUBS, "main_hub": i == "KCVG", "partner_hub": phub.get(i),
+                    "continent": a.get("continent"), "hub": i in LIVE_HUBS, "main_hub": i == "KCVG",
                     "guide": i in SG.GUIDES, "visits": counts.get(i, 0)})
     return sorted(out, key=lambda x: (not x["main_hub"], not x["guide"], not x["hub"], -x["visits"], x["icao"]))
 
@@ -1529,7 +1418,7 @@ def station_detail(icao, pilot_id):
     us = a.get("country") == "US"
     return {"icao": icao, "iata": a.get("iata"), "name": a["name"], "city": a.get("city"), "country": a.get("country"),
             "continent": a.get("continent"), "lat": a["lat"], "lon": a["lon"], "elev_ft": a.get("elev_ft"), "size": a.get("size"),
-            "hub": icao in LIVE_HUBS, "partner_hubs": [p["name"] for p in C["PARTNERS"].values() if p["hub"] == icao],
+            "hub": icao in LIVE_HUBS,
             "runways": rwys, "guide": SG.GUIDES.get(icao), "stands": SG.PAC_STANDS.get(icao), "stand_map": stand_map(icao),
             "stand_source": SG.STAND_SOURCES.get(icao),
             "stats": {"flights": len(rows), "departures": sum(1 for r in rows if r["dep"] == icao), "arrivals": sum(1 for r in rows if r["arr"] == icao),
@@ -2243,8 +2132,6 @@ def check_booking(m, ac, reg, st):
         if m["id"] != CHECKRIDE_ID and ac not in car["unlocked"] and not fleet_pass and not de_check:
             need = type_unlock_rank(ac)
             return f"The {C['FLEET'][ac]['name']} unlocks at {need}. You're {car['rank']}.", None
-    if m.get("contract"):
-        return None, None  # the partner airline's aircraft, not a PAC airframe
     with C["db"]() as con:
         row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone() if reg else None
         try:
@@ -2598,7 +2485,10 @@ def apply_pirep_effects(con, p, booking, rec, pirep_id):
             con.execute("UPDATE pilots SET location=? WHERE id=?", (p["arr"] if p["arr"] in C["AIRPORTS"] else
                         (nearest_airport(rec.last.lat, rec.last.lon) or booking["mission"]["destination"]["icao"]), pid))
         if booking["mission"].get("job"):
-            con.execute("UPDATE jobs SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
+            status = "completed"
+            if p.get("demo"):
+                status = "retired" if legacy_partner.offer(booking["mission"]) else "open"
+            con.execute("UPDATE jobs SET status=? WHERE id=?", (status, booking["mission"]["id"]))
         if booking["mission"].get("urgent"):
             con.execute("UPDATE urgent SET status=? WHERE id=?", ("completed" if not p.get("demo") else "open", booking["mission"]["id"]))
             if booking["mission"].get("aog_case") and not p.get("demo") and p.get("status") in ("Delivered", "Delivered late"):
@@ -4156,7 +4046,7 @@ def active_news(limit=10):
     now = time.time()
     with C["db"]() as con:
         return [dict(r) for r in con.execute(
-            "SELECT * FROM news WHERE expires IS NULL OR expires > ? ORDER BY important DESC, time DESC LIMIT ?", (now, limit))]
+            "SELECT * FROM news WHERE (expires IS NULL OR expires > ?) AND NOT (title='Partner crew requests are live' AND author='PAC Operations') ORDER BY important DESC, time DESC LIMIT ?", (now, limit))]
 
 
 def active_notams():
@@ -4702,7 +4592,7 @@ def mission_board():
 
 
 def jobs_today():
-    rows = _board_read("SELECT data FROM jobs WHERE (status='open' AND (day=? OR kind='contract')) OR (status='booked' AND pilot_id=?)", (_day(), current_pilot_id()))
+    rows = _board_read("SELECT data FROM jobs WHERE kind!='contract' AND ((status='open' AND day=?) OR (status='booked' AND pilot_id=?))", (_day(), current_pilot_id()))
     # Booked jobs must remain visible even after the offer's original expiry.
     booked = set()
     import sqlite3

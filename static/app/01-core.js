@@ -29,8 +29,9 @@ const S = { missions: [], fleet: {}, settings: {}, phases: [], booking: null,
   status: null, pollTimer: null, map: null, layers: {}, pirep: null, cargoTransferIds: {} };
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
-    body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const form = opts.body instanceof FormData;
+  const res = await fetch(path, { headers: form ? {} : { "Content-Type": "application/json" }, ...opts,
+    body: form ? opts.body : opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await res.json().catch(() => ({ error: `The ACARS server answered with an error (HTTP ${res.status}). Check the ACARS console window.` }));
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`);
