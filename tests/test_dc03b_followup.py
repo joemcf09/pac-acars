@@ -21,6 +21,7 @@ def test_legacy_reserved_awb_keeps_original_identity(tmp_path, monkeypatch):
     import app as A
     import cargo_network as network
     import cargo_orders
+    import cargo_revenue
     import otto_cargo
 
     monkeypatch.setattr(A, "DB_PATH", tmp_path / "legacy.sqlite")
@@ -71,6 +72,20 @@ def test_legacy_reserved_awb_keeps_original_identity(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="unit awb"):
             network.selected_transfers(con, [sid], "KDFW", "PANC", routes, booking_key=key)
 
+        con.execute("UPDATE cargo_shipments SET data=? WHERE id=?", (json.dumps(data), sid))
+        active = json.loads(con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pilot["id"],)).fetchone()[0])
+        active.update(cargo_accounting_version=cargo_revenue.VERSION, freight_rate=1.0)
+        A.prepare_cargo_commercial(con, active)
+        network.record_arrival(con, active, active["dispatch"]["shipments"], {"arr": "PANC", "status": "Delivered"},
+                               key, "pirep:1", now + 3600, pilot_id=pilot["id"], pirep_id=1)
+        actual = cargo_revenue.actual(active["cargo_commercial"],
+            con.execute("SELECT shipment_id,from_station,to_station,status FROM cargo_movements WHERE pirep_id=1"), A._airport_nm)
+        settled = cargo_revenue.settle(con, "PIREP:1", actual)
+        assert settled["revenue_cents"] > 0
+        assert cargo_revenue.settle(con, "PIREP:1", actual) == settled
+        final = con.execute("SELECT status,source_awb FROM cargo_shipments WHERE id=?", (sid,)).fetchone()
+        assert tuple(final) == ("DELIVERED", alias)
+
 
 def test_interline_legacy_aggregate_repair_preserves_partner_receipt_and_tariff(tmp_path, monkeypatch):
     import app as A
@@ -116,6 +131,16 @@ def test_interline_legacy_aggregate_repair_preserves_partner_receipt_and_tariff(
             con.execute("UPDATE cargo_shipments SET reserved_booking_key='committed' WHERE id=?", (sid,))
     blocked = staff.post(BASE + "/repair", json={"reverse": body["operation"]}, headers=headers)
     assert blocked.status_code == 409
+    with closing(A.db()) as con, con:
+        con.execute("UPDATE cargo_shipments SET reserved_booking_key=NULL WHERE id=?", (sid,))
+    undo = staff.post(BASE + "/repair", json={"reverse": body["operation"]}, headers=headers)
+    assert undo.status_code == 200, undo.json
+    reversed_ = dict(apply=True, operation=undo.json["operation"], reverse=body["operation"],
+                     approved=undo.json["comparison"])
+    assert staff.post(BASE + "/repair", json=reversed_, headers=headers).status_code == 200
+    with closing(A.db()) as con:
+        assert con.execute("SELECT pieces FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == 1
+        assert tuple(con.execute("SELECT * FROM cargo_commercial_terms WHERE shipment_id=?", (sid,)).fetchone()) == terms
 
 
 def test_integrity_finance_authorization_matches_csv_and_screen(tmp_path, monkeypatch):

@@ -2,7 +2,7 @@
 
 | Requirement | Implementation and verification |
 | --- | --- |
-| Legacy AWB reservation continuity | Existing reservation reads and amendments retain `source_awb`. Only a retained native-order association accepts a provisional unit AWB. The focused fixture reconstructs the booked dispatch and exercises the ACARS OFP replacement handler. Cargo Folder, DC-FIN-01, and Otto suites exercise onward flight and settlement. |
+| Legacy AWB reservation continuity | Existing reservation reads and amendments retain `source_awb`. Only a retained native-order association accepts a provisional unit AWB. The focused fixture reconstructs the booked dispatch and exercises the ACARS OFP replacement handler. It also records the actual arrival and verifies idempotent legacy settlement. Cargo Folder, DC-FIN-01, and Otto suites provide human and Otto operating parity. |
 | Legacy Interline handling | The 11,023 lb fixture exercises the original single-piece incompatibility and the approved breakdown into measured handling units. The test checks unchanged partner receipt and frozen tariff, a successful repack, idempotent approval, and protected reversal refusal. Arrival history, commercial recognition and partner control can block repair. |
 | Staff and Finance permissions | The app delegates financial visibility to the Finance ledger capability and financial export to the export capability. Tests cover an ordinary pilot, cargo management, Staff Observer, Finance with and without export, Full Staff, CEO and Site Administrator. |
 | Historical integrity | Audit correlates booking, PIREP and Otto manifests by shipment ID and AWB, tracks conflicts on both affected records, checks recorded quantities against unit and offload evidence, and flags missing movements and unsupported or duplicate financial recognition. Bridge receipts, handoffs and recovery receipts remain retained evidence. The focused historical test verifies that the audit leaves the database unchanged. |
@@ -27,7 +27,7 @@ Stocking, Otto completion and simulated Interline intake all completed during th
 
 ## Shared work with DC-04
 
-DC-04 #238 introduces commodity profiles, more detailed packaging and prospective frozen tariffs. DC-03B continues to consume recorded shipment weights, unit identities and frozen terms. The two PRs are independent against main. Merge #237 first after its code and staging gates, then reconcile #238's shared stocking, dispatch, shipment presentation and app hunks on the updated main. Retest fractional packaging, approved Interline handling, legacy reservations and the creation and immutability of prospective terms after integration.
+DC-04 #238 introduces commodity profiles, more detailed packaging and prospective frozen tariffs. DC-03B continues to consume recorded shipment weights, unit identities and frozen terms. The two PRs are independent against main. A trial merge identified conflicts in `cargo_orders.py` and `dispatch.py`. Merge #237 first after its code and staging gates, then reconcile those hunks on the updated main. Retain immutable prospective terms and the fractional transfer packer in the combined change. Retest fractional packaging, approved Interline handling, legacy reservations and the creation and immutability of prospective terms after integration.
 
 ## Acceptance gates
 
