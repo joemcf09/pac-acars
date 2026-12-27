@@ -97,6 +97,8 @@ def test_prospective_release_rollback_and_ledger():
     import fleet_market
     import otto
     import system_flights
+    from flightgen import fly
+    from tracker import FlightRecorder
 
     owner = A.app.test_client()
     assert owner.get(PATH).status_code in (401, 403)
@@ -110,6 +112,8 @@ def test_prospective_release_rollback_and_ledger():
         con.execute("UPDATE airframes SET ownership='owned' WHERE reg=?", (owned[0],))
         con.execute("UPDATE airframes SET ownership='owned' WHERE reg=?", (human_tail[0],))
         con.execute("UPDATE airframes SET ownership='leased',lease_rate=50000,next_payment=? WHERE reg=?", (n, leased[0]))
+        cargo_revenue.remember(con, cargo_revenue.frozen_terms(human_tail[1], human_tail[2], "tariff", "VHHH", "EDDP",
+            A._airport_nm("VHHH", "EDDP"), 60, 2500, 6000, 15_000_000, "native_order"))
         con.execute("INSERT INTO pilots(id,name,status) VALUES ('PAC0311','Fleet Manager','Active')")
         company.assign(con, "PAC0311", "fleet_mgr")
         company.post(con, "aircraft_purchase", -100000, "Synthetic capitalization", owned[0], None, n)
@@ -208,8 +212,37 @@ def test_prospective_release_rollback_and_ledger():
         assert statement["metrics"]["allocation_covered"] == 1
         assert statement["metrics"]["expense_basis"] == "mixed"
         assert statement["metrics"]["fin03_flights"] == statement["metrics"]["legacy_flights"] == 1
+        comparison = finance_reporting.changes(statement["metrics"], {**statement["metrics"], "expense_basis":"legacy"})
+        assert "operating_margin" not in comparison and "treasury_movement" in comparison
         assert statement["metrics"]["aircraft_allocation"] == reviewed["aircraft_allocation"]
         assert fleet_economics.current(con)[1]["edition"] is None
+
+    # Finish the human flight under the frozen terms after the policy was rolled back.
+    dep, arr = (booked["mission"][key]["icao"] for key in ("origin", "destination"))
+    runways = json.loads((A.Path(A.__file__).parent / "data" / "runways.json").read_text())
+    acars = {"source":"MSFS", "requested_at":booked["requested_at"]}
+    paperwork = json_ok(owner.get("/api/dispatch"))
+    json_ok(owner.post("/api/dispatch/sign", json={"requested_at":paperwork["requested_at"], "revision":paperwork["revision"],
+                                                 "reviewed":True, "notoc":True}))
+    json_ok(owner.post("/api/acars/app/start", json=acars))
+    recorder = FlightRecorder(booked)
+    for sample in fly(dep, runways[dep][0][0], arr, runways[arr][0][0], zfw=round(A.FLEET["B77F"]["mtow_lbs"]*.55)):
+        recorder.update(sample)
+    json_ok(owner.post("/api/acars/app/complete", json={**acars, "record":recorder.export()}))
+    report = json_ok(owner.post("/api/pirep", json={}))
+    review_url = f"/api/staff/reviews/{report['id']}"
+    for action in ("accept", "reject", "accept", "accept"):
+        json_ok(owner.post(review_url, json={"action":action, "keep_cargo":True, "note":"Synthetic FIN-03 review"}))
+        with closing(A.db()) as con:
+            row = con.execute("SELECT detail,review_status FROM pireps WHERE id=?", (report["id"],)).fetchone()
+            settled = json.loads(row["detail"])["economics"]
+            assert settled["operating_terms"]["revision"] == activated["revision"]
+            share = con.execute("SELECT SUM(amount) FROM wallet WHERE kind='profit_share' AND pirep_id=?", (report["id"],)).fetchone()[0]
+            if action == "reject":
+                assert row["review_status"] == "Rejected" and not share
+            else:
+                assert row["review_status"] == "Accepted" and settled["fully_allocated_profit"] > 0
+                assert share == A.va.flight_pay(100, "Captain", settled["fully_allocated_profit"])["profit_share"]
 
 
 def test_reviewed_financial_sensitivities():

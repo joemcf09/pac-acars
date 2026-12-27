@@ -463,6 +463,8 @@ function financeCommercial(data) {
 
 function financeCosts(data) {
   const lines = data.flight_costs.map(row => ({...row, ownership_cost: row.ownership, source: financeMeaning(row.source)}));
+  const coverage = Object.fromEntries(["fin03_flights", "legacy_flights", "unresolved_commercial_flights"].map(key =>
+    [key, lines.reduce((sum, row) => sum + (row[key] || 0), 0)]));
   const variance = data.variances.flatMap(row => [["Operating cost", row.flight], ["Fuel", row.fuel]]
     .filter(([, values]) => values).map(([driver, values]) => ({source: financeMeaning(row.source), driver, ...values})));
   const keys = ["fuel", "crew", "maintenance", "ownership_cost", "landing_fees", "navigation", "handling", "incidents", "unclassified_flight_cost"];
@@ -470,7 +472,7 @@ function financeCosts(data) {
     const values = lines.map(row => row[key]).filter(financeNumberIsSet);
     return values.length ? [{label: financeMeaning(key), flight_cost: values.reduce((a, b) => a + b)}] : [];
   }).sort((a, b) => b.flight_cost - a.flight_cost);
-  return `<div class="finance-split finance-cost-grid">
+  return financeCoverageNote(coverage) + `<div class="finance-split finance-cost-grid">
     ${financeBars("Recorded flight cost by category", categories, "flight_cost", {expense: true,
       note: "Covered flight costs. Company postings and treasury payroll are shown separately."})}
     ${financeTable("Comparable-period cost drivers", variance, ["source", "driver", "quantity_effect", "unit_effect", "change"],
