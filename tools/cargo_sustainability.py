@@ -237,9 +237,10 @@ def release(con, app, departure, route, frame, room, fuel, selected, settings, *
     booking.update(economics.booking_freight_terms(mission, code, app.FLEET, settings, route["distance_nm"]))
     if technical:
         final, remains = technical
+        itinerary_origin = previous["positioning"]["origin"] if previous else dep
         booking["otto_cargo_routing"] = {item["id"]: dict(
             classification="onward" if remains else "direct", unload_station=final,
-            technical_stop=remains) for item in selected}
+            itinerary_origin=itinerary_origin, technical_stop=remains) for item in selected}
     app.prepare_cargo_commercial(con, booking)
     if previous:
         intervals = cargo_revenue.project(previous["booking"]["cargo_commercial"])["items"]
@@ -258,6 +259,10 @@ def release(con, app, departure, route, frame, room, fuel, selected, settings, *
                                 id=(otto_positioning.PREFIX+departure.rotation if technical
                                     else f"CAL:{departure.tail}:{departure.time}"),
                                 out=now, **{"in": now+minutes*60}))
+    if technical:
+        detail["positioning"] = dict(
+            id=departure.rotation,origin=itinerary_origin,destination=final,
+            loading_mode="commercial",sequence=2 if previous else 1)
     return detail
 
 

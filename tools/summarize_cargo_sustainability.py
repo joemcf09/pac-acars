@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from cargo_sustainability import DAY, INPUT, expense_case, rollup
+from cargo_sustainability import DAY, INPUT, cargo_orders, expense_case, rollup
 
 
 def percent(count, total):
@@ -170,8 +170,15 @@ def comparisons(runs):
 
 def preceding(source):
     measured = json.loads(source.read_text(encoding="utf-8"))
+    operations=measured["finances"]["operations"]
+    outstations=[row for sector,row in measured["finances"]["groups"]["sector"].items()
+                 if sector.split(">")[0] not in cargo_orders.HUBS]
     return {field:measured[field] for field in ("seed","start","days","warmup_days","configuration","generated",
-            "delivered","withdrawn","delivered_lbs","network","finances","directions")}
+            "delivered","withdrawn","delivered_lbs","network","finances","directions")} | dict(
+                payload_pct=percent(operations["pounds"],operations["payload_limit_lbs"]),
+                outstation_payload_pct=percent(sum(row["pounds"] for row in outstations),
+                                               sum(row["payload_limit_lbs"] for row in outstations)),
+                otto_by_flight=measured.get("otto_by_flight"))
 
 
 def main():

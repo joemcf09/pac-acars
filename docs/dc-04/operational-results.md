@@ -36,6 +36,25 @@ At existing expenses this Balanced case reaches the 10–20% flight-margin objec
 
 In A the 737-800BCF averaged 79.6% payload utilization and a 45.8% flight margin. The 777F averaged 31.0% utilization and a −7.1% margin. The regional 737-200 operated at 70.2% utilization with a −2.4% margin. These fleet slices show that low widebody loads explain part of the financial weakness, while high payload utilization alone also failed to cover some regional operating costs.
 
+The narrower Balanced roster completed 569 sectors per control over a separate 14+30-day seed-231 comparison. Margins were 19.25% in A, 21.11% in B, 17.20% in C and 19.16% in D. Payload utilization ranged from 46.51% to 46.88%. The representative roster's higher margin shows how much the operating schedule and fleet mix affect a network-level conclusion even when freight policy and fuel pricing follow the broad cases.
+
+## Other-station participation at 150%
+
+The broad seed-231 quartet repeated the 14+30-day window with other-station participation at 150%. Each control completed 1,084 sectors.
+
+| Measured outcome | A · Existing | B · Assortment | C · Tariffs | D · Both |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded flight revenue | $79.756M | $83.759M | $77.919M | $81.991M |
+| Flight contribution | $10.011M | $13.961M | $8.174M | $12.193M |
+| Flight margin | 12.55% | 16.67% | 10.49% | 14.87% |
+| Network payload utilization | 46.33% | 47.08% | 46.33% | 47.08% |
+| Outstation payload utilization | 54.20% | 54.57% | 54.20% | 54.57% |
+| Human pilot compensation | $1.712M | $1.799M | $1.657M | $1.740M |
+| Delivered AWBs | 5,681 | 5,796 | 5,681 | 5,796 |
+| Withdrawals | 699 | 795 | 699 | 795 |
+
+The price-only A–C comparison cuts recorded revenue by $1.837M and pilot compensation by $55,063. The price-only B–D comparison cuts revenue by $1.768M while retaining the same operating expenses. Increased outstation participation helps the local load factor, but the network-level payload objective remains out of reach in this roster. The B and D cases also have 96 more withdrawals than A and C in this setting.
+
 ## Representative roster screening
 
 These shorter comparisons use three warm-up days and seven measured days. The four controls are paired within each row. Balance and route frequency vary by row.
@@ -48,7 +67,7 @@ These shorter comparisons use three warm-up days and seven measured days. The fo
 | Expanded proxy | 231 | 133 | 21.63% | 20.11% | 19.81% | 18.31% |
 | Sparse service | 231 | 39 | 5.00% | 10.38% | 2.06% | 7.58% |
 
-The shorter results corroborate the direction of the tariff effect, with about 1.8–2.9 percentage points less margin in the matched price-only comparisons. They also show sensitivity to the sampled connections and schedule. The assortment helps in both Balanced screens and under sparse service, while the Expanded proxy produces a lower margin in B than A. The full paired operating figures above cover Balanced seed 231. The other settings in this table have shorter-window evidence. Reserve conclusions about their sustained stock and profitability for the corresponding longer operating windows.
+The shorter results corroborate the direction of the tariff effect, with about 1.8–2.9 percentage points less margin in the matched price-only comparisons. They also show sensitivity to the sampled connections and schedule. The assortment helps in both Balanced screens and under sparse service, while the Expanded proxy produces a lower margin in B than A. The full paired operating figures above cover Balanced and Other stations 150% at seed 231. The Expanded proxy and Sparse service results here are shorter-window observations. Reserve conclusions about their sustained stock and profitability for the corresponding longer operating windows.
 
 The extra 200% other-station screen with both controls disabled reached a 19.05% flight margin, 46.35% payload utilization, 803 deliveries and 50 expiries across 133 sectors. The matching Balanced screen recorded 17.71%, 45.68%, 764 deliveries and 34 expiries. This short, single-seed sensitivity yielded both more deliveries and more expiries.
 

@@ -40,8 +40,20 @@ def main():
             import app
             start=original.datetime.fromisoformat(original.START).replace(tzinfo=original.timezone.utc).timestamp()
             default=original.Inputs.load(None,base/"data")
-            with patch.object(original,"packing_context",local_packing), patch.object(original,"WARMUP_DAYS",7):
+            land=original.land
+            otto=[]
+
+            def record_arrival(con, app, flight):
+                identity, economics = land(con,app,flight)
+                if flight[6] and start<=app.time.time()<start+original.DAY*original.MEASURE_DAYS:
+                    otto.append(economics["profit"])
+                return identity,economics
+
+            with patch.object(original,"packing_context",local_packing), patch.object(original,"WARMUP_DAYS",7), \
+                    patch.object(original,"land",record_arrival):
                 result=original.simulate(app,edits,"balanced",231,start,default)
+            result["otto_by_flight"]=dict(flights=len(otto),profitable=sum(value>0 for value in otto),
+                                          contribution_usd=round(sum(otto),2))
     with args.output.open("x",encoding="utf-8") as file:
         json.dump(result,file,indent=2,allow_nan=False)
         file.write("\n")

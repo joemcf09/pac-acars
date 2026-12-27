@@ -22,7 +22,7 @@ Each result retains the exact roster, sector and rotation identifiers, stock che
 
 The suite can resume from completed result files. Its optional representative roster keeps a fixed subset of the same operational routes and fewer random reusable services. Comparisons are matched within a roster scope. The `floors` suite adds a lower-frequency roster and 200% other-station scenarios. The `cold-screen` suite reruns days 1 through 3 for all models as a separate check of the first-departure objective.
 
-The preceding published 7+7-day Balanced and Other stations 150% scenarios used November 10, 2026, seed 231 and upstream commit `71f4e3754c64ac3b5e35b89e852f06f690a64dfc`. Both reproduced the supplied 246 flights and 52 Otto sectors, as well as the rounded financial and stock figures. The old replay's mocked packing context omitted optional partner callbacks. The offline compatibility fix now supplies those callbacks as `None`. Exact Expanded demand settings were unavailable. `expanded_proxy` describes a new combination of 125% global and 150% other-station participation. It should be compared to its own matched baseline.
+The preceding published 7+7-day Balanced and Other stations 150% scenarios used November 10, 2026, seed 231 and upstream commit `71f4e3754c64ac3b5e35b89e852f06f690a64dfc`. Both reproduced the supplied 246 flights and 52 Otto sectors, as well as the rounded utilization, financial and stock figures in the table. The per-flight follow-up confirmed that 41 of 52 Balanced Otto sectors were profitable. The old replay's mocked packing context omitted optional partner callbacks. The offline compatibility fix now supplies those callbacks as `None`. Exact Expanded demand settings were unavailable. `expanded_proxy` describes a new combination of 125% global and 150% other-station participation. It should be compared to its own matched baseline.
 
 ```sh
 git worktree add --detach /tmp/pac-preceding 71f4e3754c64ac3b5e35b89e852f06f690a64dfc
@@ -32,6 +32,9 @@ python tools/replay_preceding_cargo.py /tmp/pac-preceding balanced --output /tmp
 | Preceding 7+7-day replay | Balanced | Other stations 150% | Expanded proxy |
 | --- | ---: | ---: | ---: |
 | Flights / Otto | 246 / 52 | 246 / 52 | 246 / 52 |
+| Network payload utilization | 45.67% | 46.40% | 46.53% |
+| Outstation payload utilization | 53.06% | 53.61% | 54.27% |
+| Otto contribution | $679,117 | $639,154 | $484,295 |
 | Delivered AWBs | 1,218 | 1,193 | 1,229 |
 | Withdrawn AWBs | 121 | 163 | 171 |
 | Operating result after treasury wallet postings | $2,641,811.75 | $2,910,909.20 | $3,024,957.35 |
@@ -60,6 +63,8 @@ These are the six uncongested catalogue lanes with the documented overrides. At 
 The independent airport pool uses virtual opportunity tiers and one configurable capture scale. Major Asian exporters receive an explicit tier, selected international gateways get a gateway tier, and the remaining airports use the existing DC-02 airport significance scores. This allows an outstation to qualify independently of hub status. Directional catalogue breadth contributes a bounded confidence adjustment. Relative market evidence includes cargo concentration at Hong Kong, Shanghai, Incheon and Anchorage's substantial transit traffic. The Anchorage local-market adjustment remains in force when Anchorage is a shipper or final customer. [ACI airport traffic](https://aci.aero/resources/busiest-airports-in-the-world/) · [Hong Kong Airport Authority](https://www.hongkongairport.com/en/media-centre/press-release/2025/pr_1797) · [Incheon Airport traffic report](https://www.airport.kr/bbs/co_en/505/83949/download.do#page=13)
 
 Model D first deduplicates alternative paths and customer definitions into one commercial destination per origin. It divides the airport pool by at least the unadjusted weighted total, so destination suppression removes opportunity and a boosted destination cannot multiply the airport pool. Existing pressure and whole-AWB constraints continue to apply. Model E adds a bounded fraction of the established component. This uplift requires service evidence, is capped by the constrained organic allocation and carries none of the thin-market component. The [decision protocol](organic-protocol.md) fixes the comparison criteria.
+
+Where pooled and dedicated paths share an endpoint, the experimental allocation prefers the pooled path. That can leave a scheduled dedicated service with fewer compatible public tenders. Existing contractual bookings and partner settlements are a separate concern. A follow-on should keep their existing service commitments separate from the shared airport opportunity.
 
 Zhengzhou's documented override remains in the inputs. The public route catalogue has no ZHCC edge in either direction, so the study has no Zhengzhou release observation. The other Asian origins keep the published outbound and final-destination percentages. A shipment through an Asian or Anchorage hub retains its true final airport when those controls apply.
 
@@ -132,7 +137,7 @@ The three-seed opening screen and the longer seed-231 runs support retaining A. 
 - Known freight revenue is the sum of active DC-FIN-01 AWB effects. Flight revenue also includes existing non-shipment revenue. Expired quotes and declared merchandise values carry no recognized freight income.
 - Chargeable kg is the original billed quantity, and recognized interval kg is prorated across posted AWB intervals. Physical freight tonne-kilometres use actual payload and distance. The commercial yield denominators exclude company equipment. Equipment remains in the payload and cube metrics. Holding the physical load constant isolates tariff effects. The separate Native and Interline report columns use recognized effects.
 - Scheduled sector profitability uses retained operating cost and revenue, and excludes observations whose commercial amounts are unresolved or whose evidence is missing. Published contribution denominators state that coverage. Zero-charge equipment still contributes physical weight and cube.
-- Commodity and commercial origin-to-final group expenses use each carried AWB's gross-weight share of actual sector expense. Report those allocations separately from sector and tail contributions. Empty-sector costs stay with the flight. Frozen pending values refer to open terms issued within the measured window. Unfrozen documentary estimates are a separate indicative total.
+- Commodity and commercial origin-to-final group expenses use each carried AWB's gross-weight share of actual sector expense. Report those allocations separately from sector and tail contributions. Empty-sector costs stay with the flight. Frozen pending values are the gap between frozen maxima and active effects on open terms issued during the window. That gap can include service credits. Unfrozen documentary estimates are a separate indicative total.
 - Pilot compensation uses the existing profit share and flight-pay routines. Modeled flight expense and payroll are shown individually. Rotation contribution includes empty positioning and uses the completed legs of the same tail.
 - The portable scenario file includes live-policy defaults, the documented export-focused Asian overrides, and separate sensitivity inputs. No current private live configuration was available for a separate comparison.
 
@@ -172,10 +177,12 @@ The short-timeout concurrent writer was busy in 4 of 5 probes in A and 6 of 7 in
 
 ## DC-03B squash compatibility
 
-On upstream `71f4e37`, the trial squashed [DC-03B #237](https://github.com/joemcf09/pac-acars/pull/237) at `ebc6e508fea1e888a869e1aee3a3cf1a743eff0e` first and then squashed #238. The two conflicts remain confined to `cargo_orders.py` and `dispatch.py`.
+On upstream `71f4e37`, the latest trial squashed [DC-03B #237](https://github.com/joemcf09/pac-acars/pull/237) at `b7ff7f7350267b4940b638dbb542add7d28fa63a` first and then squashed #238. The two conflicts remain confined to `cargo_orders.py` and `dispatch.py`.
 
 1. In `make_order`, retain the unconditional AWB identity rewrite and exact-manifest validation before the DC-04 admission-only classification and freeze. Read the newly retained AWB document after freezing. Carry forward #237's exact weight and piece count in the receipt and existing repair permissions.
 2. Keep both `cargo_manifest` and `commodity_catalog` imports in Dispatch. Keep #237's exact packing, manifest reconstruction and approved repair paths and DC-04's prospective commodity and equipment handling.
 3. Keep #237's unresolved and deferred dispositions in the retained settlement and existing authorization. The Staff lane report reads the authoritative unresolved count when present and uses older retained dispositions for earlier operation rows. The original flight receipt remains the source of recorded cost.
 
-The combined trial revision `a5c8eee5141c17967f19d79ae2689169b0a692ea` passed ten focused backend and real Chromium suites covering DC-03B, DC-FIN-01, consolidation, and DC-04. These are local trial commits. #238 remains independently reviewable against its current upstream base.
+The combined trial revision `bdc257efe4d50866365a178c523605a19edaa30e` passed ten focused backend and real Chromium suites covering DC-03B, DC-FIN-01, consolidation, and DC-04. It includes the updated outsized Bridge freight approval gate. These are local trial commits. #238 remains independently reviewable against its current upstream base.
+
+The seven-day combined-branch replay records Otto's itinerary sequence, source and tail across the verified Anchorage technical stop. Under both feature controls, the original measured technical sectors booked $296,224 at Anchorage and $186,541 on the onward movement. With #237, the retained-aboard sector defers freight recognition at Anchorage and the verified onward arrival recognizes $482,765. Aggregate recognized freight revenue across the 133-flight case remains $11,316,634.65. This isolates the recognition timing change while preserving the full-journey charge and the Interline agreement.

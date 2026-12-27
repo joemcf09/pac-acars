@@ -149,6 +149,10 @@ def starvation_trace(app, routes, config, day):
             shares=cargo_supply.shared_frequencies(choices)
             row=next((share*choice[2] for choice,share in zip(choices,shares) if choice[0]==market),0)
             rows.append(dict(departures_per_week=frequency,weight=d.weight,raw_lbs_day=rate,
-                             portfolio_lbs_day=row,terms=details))
-        output[f"{dep}>{arr}"]=dict(path=market.path,factors=factors,cases=rows)
+                             portfolio_lbs_day=row,origin_weight=d.origin.weight,
+                             final_destination_weight=d.destination.weight,trade_factor=d.trade_factor,
+                             regional_participation=d.participation,seasonal_factor=d.seasonal_factor,
+                             terms=details))
+        route_ids = [market.first["id"],market.onward["id"]] if market.onward else [market.first["id"]]
+        output[f"{dep}>{arr}"]=dict(eligible=True,path=market.path,route_ids=route_ids,factors=factors,cases=rows)
     return output
