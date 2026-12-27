@@ -5,6 +5,7 @@ number and booking time) so the paperwork never changes between prints.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import datetime as dt
 import random
 import re
@@ -360,8 +361,11 @@ def generate(booking, fleet, pilot, now=None):
     ferry = m.get("category") == "Ferry" or str(m.get("cargo", "")).startswith(("Ferry", "Positioning")) or "(no cargo)" in str(m.get("cargo", ""))
     payload_target = min(int(ofp.get("payload_lbs") or m.get("payload_lbs") or 0),
                          int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0))
+    unified = m.get("unified_persistent_cargo") is True
     transfer = int(booking.get("cargo_transfer_weight_lbs") or 0)
-    if transfer and booking.get("cargo_room_lbs"):
+    if unified:
+        payload = 0
+    elif transfer and booking.get("cargo_room_lbs"):
         # transfer freight rides on top: the flight keeps its own load as far as the aircraft can lift both. An OFP planned
         # before the freight was added caps the total at its payload (the pilot regenerates it to carry the lot).
         own = min(int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0), int(booking["cargo_room_lbs"]) - transfer)
@@ -488,7 +492,7 @@ def generate(booking, fleet, pilot, now=None):
     # load control plans the main deck for balance before the aircraft arrives (types with weight-and-balance data)
     import wb
     load_control = None
-    if positions and wb.supported(code) and code in LIMITS and ac.get("max_payload_lbs"):
+    if (positions or unified) and wb.supported(code) and code in LIMITS and ac.get("max_payload_lbs"):
         main_slots = [p for p in main if p != "M12"] if code == "B738F" else main
         dow_est = LIMITS[code][0] - ac["max_payload_lbs"]
         burn = ac.get("fuel_burn_pph") or 5000
@@ -496,7 +500,7 @@ def generate(booking, fleet, pilot, now=None):
         trip_est = burn * max(.3, ((m.get("target_block_min") or 60) - 25) / 60)
         tof_est = trip_est * 1.6
         load_control = {"dow": dow_est, "tof": tof_est, "trip": trip_est, "movable": main_slots}
-        plan = wb.auto_assign(code, positions, dow_est, tof_est, trip_est, main_slots)
+        plan = wb.auto_assign(code, positions, dow_est, tof_est, trip_est, main_slots) if positions else None
         if plan:
             for p in positions:
                 p["pos"] = plan.get(p["pos"], p["pos"])
@@ -658,7 +662,7 @@ def attach_transfers(d, shipments, booking):
         return slot[2] >= w and (main_left is None or slot[0] not in deck["main"] or main_left >= w)
 
     for item in shipments:
-        shipment = dict(item["data"])
+        shipment = deepcopy(item["data"])
         shipment["shipment_id"] = item["id"]
         shipment["transfer"] = True
         shipment["cargo_source_awb"] = shipment.get("cargo_source_awb") or item["awb"]

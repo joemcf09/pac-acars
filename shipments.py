@@ -290,24 +290,28 @@ def route_through(d, routes, seed):
         through = [rng.choice(d["shipments"])]
     for shipment in through:
         dest = rng.choice(onward)
-        dcity, dctry = place(dest["icao"])
-        shipment["destination"] = {"icao": dest["icao"], "city": dcity, "country": dctry}
-        sector = shipment.get("sector") or "general"
-        if sector == "express":
-            consignee = companies.express_consignee(
-                shipment["shipper"]["name"], dcity,
-                bool(shipment["shipper"].get("country") and dctry
-                     and shipment["shipper"]["country"] != dctry))
-        else:
-            avoid = used | {shipment["shipper"]["name"]}
-            consignee = companies.pick(companies.CONSIGNEES, sector, dctry,
-                                       region(dest["icao"]), rng, avoid, dcity, dest["icao"])
-        shipment["consignee"] = {"name": consignee, "city": dcity, "country": dctry}
-        used.add(consignee)
-        shipment["story"] = (f"{shipment['shipper']['name']} is shipping {shipment['contents'][0].lower()}"
-                             f"{shipment['contents'][1:]} from {shipment['shipper']['city']} to {consignee} in {dcity}, "
-                             f"via {arrival}.")
+        reroute_consignment(shipment, dest, arrival, rng, used)
+        used.add(shipment["consignee"]["name"])
     return d
+
+
+def reroute_consignment(shipment, dest, arrival, rng, used=()):
+    dcity, dctry = place(dest["icao"])
+    shipment["destination"] = {"icao": dest["icao"], "city": dcity, "country": dctry}
+    sector = shipment.get("sector") or "general"
+    if sector == "express":
+        consignee = companies.express_consignee(
+            shipment["shipper"]["name"], dcity,
+            bool(shipment["shipper"].get("country") and dctry
+                 and shipment["shipper"]["country"] != dctry))
+    else:
+        avoid = set(used) | {shipment["shipper"]["name"]}
+        consignee = companies.pick(companies.CONSIGNEES, sector, dctry,
+                                   region(dest["icao"]), rng, avoid, dcity, dest["icao"])
+    shipment["consignee"] = {"name": consignee, "city": dcity, "country": dctry}
+    shipment["story"] = (f"{shipment['shipper']['name']} is shipping {shipment['contents'][0].lower()}"
+                         f"{shipment['contents'][1:]} from {shipment['shipper']['city']} to {consignee} in {dcity}, "
+                         f"via {arrival}.")
 
 
 def _t(base, minutes):

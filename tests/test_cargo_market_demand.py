@@ -131,7 +131,9 @@ print(f"  ok  warm Staff pair request median {median(samples):.2f} ms (test clie
 for headers in ({"Origin": "https://example.invalid"}, {"Sec-Fetch-Site": "cross-site"}):
     assert owner.post(URL, headers=headers, json={"reset": True}).status_code == 403
 for values in ({"NA": 10}, {**M.NEUTRAL, "NA": 101}, {**M.NEUTRAL, "AS": True}, {**M.NEUTRAL, "AF": float("nan")}):
-    assert owner.post(URL, json={"participation": values}).status_code == 400
+    config = owner.get(URL + "/management").json
+    assert owner.post(URL, headers={"X-Cargo-Confirmation": config["confirmation"]},
+                      json={"action": "save", "revision": config["revision"], "edits": {"participation": values}}).status_code == 400
 for q in ("origin=XXXX&destination=KMIA&date=2027-01-10",
           "origin=SCEL&destination=SCEL&date=2027-01-10",
           "origin=SCEL&destination=KMIA&date=2027-02-29"):
@@ -150,30 +152,34 @@ def snapshot():
 
 before = snapshot()
 assert before["cargo_shipments"]
-assert owner.post("/api/settings", json={M.SETTING: M.PAC_EXAMPLE}).status_code == 200
+assert owner.post("/api/settings", json={M.SETTING: M.PAC_EXAMPLE}).status_code == 403
 assert owner.get(URL).json["participation"] == M.NEUTRAL
 A.save_json(A.SETTINGS_PATH, {"cargo_orders_hub_target": 6})  # Legacy backup with settings predating DC-02.
 old_zip = Path(os.environ["PAC_DATA_DIR"]) / "before.zip"
 A.full_backup_zip(old_zip)
+def management_save(**command):
+    state = owner.get(URL + "/management").json
+    return owner.post(URL, headers={"X-Cargo-Confirmation": state["confirmation"]},
+                      json=dict(command, revision=state["revision"]))
+
+
 with (patch.object(A.cargo_orders, "tick", side_effect=AssertionError("stocking was invoked")),
       patch.object(A.cargo_orders, "ensure_route", side_effect=AssertionError("stocking was invoked"))):
-    assert owner.post(URL, json={"participation": zero.values}).json["participation"] == zero.values
+    assert management_save(action="save", edits={"participation": zero.values}).json["participation"] == zero.values
     assert observer.get(Q).json["lanes"][0]["weight"] == 0
     assert signed_in("PAC0001").get(URL).json["participation"] == zero.values
-    assert owner.post(URL, json={"participation": zero.values}).status_code == 200
+    assert management_save(action="save", edits={"participation": zero.values}).status_code == 200
     assert snapshot() == before
     saved_zip = old_zip.with_name("saved.zip")
     A.full_backup_zip(saved_zip)
     with ZipFile(saved_zip) as backup:
-        assert json.loads(backup.read("settings.json"))[M.SETTING] == zero.values
         assert "cargo_markets.json" not in backup.namelist()
-    assert owner.post(URL, json={"reset": True}).json["participation"] == M.NEUTRAL
+    assert management_save(action="reset_regions", confirmed=True).json["participation"] == M.NEUTRAL
     assert M.SETTING not in A.settings()
     with closing(A.db()) as con:
-        assert [row[0] for row in con.execute("SELECT action FROM staff_role_audit WHERE role_id='cargo_demand' ORDER BY audit_id")] == [
-            "save_participation", "reset_participation"]
-    A.save_json(A.SETTINGS_PATH, {**A.settings(), M.SETTING: {"NA": "broken"}})
-    assert owner.get(URL).json["invalid_profile"] and owner.get(URL).json["participation"] == M.NEUTRAL
+        assert [json.loads(row[0])["operation"] for row in con.execute(
+            "SELECT after_state FROM staff_role_audit WHERE role_id='cargo_demand_management' ORDER BY audit_id")] == [
+            "save", "reset_regions"]
     for data in (invalid_file, invalid_file.with_name("missing.json")):
         with patch.object(M, "reference", side_effect=lambda: M.read_reference(data)):
             assert owner.get(Q).status_code == 503 and owner.get(URL).status_code == 200
@@ -184,5 +190,7 @@ with (patch.object(A.cargo_orders, "tick", side_effect=AssertionError("stocking 
         assert restore.status_code == 200, restore.json
         owner = signed_in("PAC0001")
         assert owner.get(URL).json["participation"] == expected
+    A.save_json(A.SETTINGS_PATH, {**A.settings(), M.SETTING: {"NA": "broken"}})
+    assert owner.get(URL).json["invalid_profile"] and owner.get(URL).json["participation"] == M.NEUTRAL
     assert snapshot() == before
 print("  ok  Staff access, same-origin saves, audit, backup/restore and inventory isolation")

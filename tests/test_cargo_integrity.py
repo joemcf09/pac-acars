@@ -66,7 +66,8 @@ def exercise(A, folder):
     owner = client()
     opts = {"cargo_orders_enabled": False, "enforce_ranks": False, "enforce_type_ratings": False,
             "enforce_airframes": False, "enforce_pilot_location": False, "require_release_signature": False}
-    assert owner.post("/api/settings", json={"cargo_intermediate_rollover_enabled": True, **opts}).status_code == 200
+    assert owner.post("/api/settings", json=opts).status_code == 200
+    assert owner.post("/api/settings", json={"cargo_intermediate_rollover_enabled": True}).status_code == 403
     assert client("PAC0002").post("/api/settings", json={"cargo_intermediate_rollover_enabled": False}).status_code == 403
     assert A.app.test_client().get("/api/staff/cargo-stock").status_code in (401, 403)
     route = next(r for r in A.ROUTES.values() if r["origin"]["icao"] == home

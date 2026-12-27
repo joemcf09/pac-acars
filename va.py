@@ -2223,7 +2223,7 @@ def check_booking(m, ac, reg, st):
     return (problem, None) if problem else (None, frame)
 
 
-def booking_airframe_problem(row, mission, aircraft, reg, rules):
+def booking_airframe_problem(row, mission, aircraft, reg, rules, *, con=None):
     if not row:
         if reg:
             return f"Airframe {reg} isn't in the fleet."

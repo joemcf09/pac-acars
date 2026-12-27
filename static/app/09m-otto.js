@@ -1,5 +1,9 @@
 const OTTO_API = "/api/staff/otto";
-const ottoTabs = {active: "Active Operations", dispatch: "Dispatch Flight", history: "Flight History"};
+const ottoTabs = {
+  active: "Active Operations", dispatch: "Dispatch Flight",
+  ...(typeof renderOttoPriorities === "function" ? {priorities: "Dispatch Priorities"} : {}),
+  history: "Flight History"
+};
 const ottoNetwork = network => network === "positioning" ? "OTTO — POSITIONING" :
   network === "soc" ? "SOC services" : "Legacy scheduled";
 function ottoDeadline(deadline, now, stamp) {
@@ -175,7 +179,10 @@ async function staffOtto() {
   const work = root.querySelector("[data-work]"), feedback = root.querySelector("[data-feedback]");
   const policy = root.querySelector("[data-policy]"), dialog = root.querySelector("dialog");
   let version = 0, data, clockOffset = 0, lastUpdated = 0, operationTable, catalog, catalogNetwork;
-  let dispatchMode = "scheduled";
+  const query = new URLSearchParams(location.hash.split("?")[1]);
+  state.priorities = {dep:query.get("dep") || "", arr:query.get("arr") || "", type:"", mode:"", hours:"48", outcome:"positive", sort:"contribution", page:1};
+  let dispatchMode = query.get("tab") === "positioning" ? "positioning" : "scheduled";
+  let updatePriorities;
   const airportCache = new Map();
   function searchAirports(query) {
     const key = query.trim().toUpperCase();
@@ -453,12 +460,30 @@ async function staffOtto() {
     searchRoutes();
   }
 
-  async function prepareRoute(source, network) {
+  async function showPriorities() {
+    const attempt = ++version;
+    if (!work.querySelector("[data-priority-results]")) {
+      updatePriorities = renderOttoPriorities(work,state.priorities,showPriorities,r =>
+        prepareRoute({id:r.schedule.id,dep:r.origin,arr:r.destination},r.schedule.network,r));
+    }
+    try {
+      work.querySelector("[data-priority-scope]").textContent = "Evaluating current station freight and ready aircraft…";
+      const result = await api(OTTO_API + "/priorities?" + new URLSearchParams(state.priorities));
+      if (active() && attempt === version) updatePriorities(result);
+    } catch (error) { if (attempt === version) viewError(error); }
+  }
+
+  async function prepareRoute(source, network, proposal = null) {
     const attempt = ++version;
     const spec = {network, source_id: source.id};
     const optionURL = filter => OTTO_API + "/options?" + new URLSearchParams({...spec, ...filter});
     try {
-      const choices = await api(optionURL());
+      const choices = await api(optionURL(typeof wireOttoCargo === "function" ? {cargo_scope:"all_available"} : {}));
+      if (proposal && (!choices.aircraft.some(f => f.reg === proposal.registration) ||
+          proposal.cargo_ids.some(id => !choices.cargo.some(item => item.id === id && item.routing?.route_compatible !== false)))) {
+        feedback.textContent = "This recommendation is stale. Refresh Dispatch Priorities before planning.";
+        return;
+      }
       if (!active() || attempt !== version) return;
       work.innerHTML = `<form class="staff-form otto-release">
         <div class="staff-page-bar"><h3>${esc(choices.flight)} · ${esc(source.dep)} → ${esc(source.arr)}</h3>
@@ -557,7 +582,7 @@ async function staffOtto() {
           tooHeavy ? "Selected freight exceeds the payload limit." : "Selected freight exceeds the volume limit.";
         else if (prepareStatus.dataset.capacity === "1") prepareStatus.textContent = "";
         prepareStatus.dataset.capacity = overLimit ? "1" : "0";
-        const ready = !!plan && (positioning ? form.elements.confirm_empty.checked : selected.length > 0 && !overLimit);
+        const ready = !!plan && (positioning ? form.elements.confirm_empty.checked : (selected.length > 0 || choices.unified_persistent_cargo) && !overLimit);
         sb.querySelector("[data-generate]").disabled = !ready;
         sb.querySelectorAll("[data-import]").forEach(button => {
           button.disabled = !ready || (button.dataset.import === "generated" && !generatedId);
@@ -565,9 +590,42 @@ async function staffOtto() {
         const usable = method() === "simbrief" ? !!committedPlan : !plan?.estimated_error && choices.zone?.level !== "restricted";
         preview.disabled = !ready || !usable || committing || (!!zoneConfirmation && !form.elements.zone_ack.checked);
       }
+      function selectCargoIds(ids) {
+        if (typeof picker !== "undefined") {
+          picker.setSelection(ids);
+        } else {
+          const selected = new Set(ids);
+          inputs.forEach(input => { input.checked = selected.has(input.value); });
+        }
+      }
+      const automatic = choices.unified_persistent_cargo ? document.createElement("button") : null;
+      if (automatic) {
+        automatic.type = "button";
+        automatic.className = "btn ghost small";
+        automatic.dataset.autoCargo = "";
+        automatic.textContent = "Allocate automatically";
+        automatic.disabled = true;
+        cargo.querySelector("h4").after(automatic);
+      }
+      if (automatic) automatic.onclick = async () => {
+        const snapshot = edit, registration = form.elements.registration.value;
+        automatic.disabled = true;
+        try {
+          const departure = releaseInput().departure;
+          const result = await api(optionURL({registration, automatic: "1", ...(departure ? {departure} : {})}));
+          if (!form.isConnected || snapshot !== edit) return;
+          selectCargoIds(result.automatic_cargo_ids || []);
+          changeRelease("cargo");
+        } catch (error) {
+          if (form.isConnected && snapshot === edit) prepareStatus.textContent = error.message;
+        } finally {
+          if (form.isConnected) automatic.disabled = !form.elements.registration.value;
+        }
+      };
       async function planTail() {
         const requested = ++planRequest, registration = form.elements.registration.value;
         plan = null;
+        if (automatic) automatic.disabled = !registration;
         const target = form.querySelector("[data-plan]");
         target.textContent = registration ? "Calculating aircraft limits…" : "";
         prepareStatus.textContent = "";
@@ -594,27 +652,31 @@ async function staffOtto() {
         }
         selection();
       }
-      form.querySelector("[data-back]").onclick = showSearch;
+      const back = form.querySelector("[data-back]");
+      if (proposal) back.textContent = "Back to Dispatch Priorities";
+      back.onclick = proposal ? showPriorities : showSearch;
       form.onchange = event => {
+        if (!event.target.matches("[data-cargo-filter]")) changeRelease(event.target);
+      };
+      function changeRelease(field) {
+        field = field.name ?? field;
         invalidate();
-        const field = event.target;
-        if (field.name === "zone_ack") { selection(); return; }
-        if (field.matches("[data-cargo-filter]")) return;
+        if (field === "zone_ack") { selection(); return; }
         committedPlan = null;
-        if (!["ofp_id", "ofp_raw"].includes(field.name)) generatedId = "";
+        if (!["ofp_id", "ofp_raw"].includes(field)) generatedId = "";
         planStatus.textContent = "Regeneration or revalidation required after a change.";
         sb.hidden = method() !== "simbrief";
         setZone(method() === "estimated" ? choices.zone || (plan?.estimated_error && {text:plan.estimated_error}) :
           choices.zone?.restricted_airport ? choices.zone : null);
-        if (field.name === "registration") planTail();
-        if (field.name === "departure_mode") {
-          const scheduled = field.value === "later";
+        if (field === "registration") planTail();
+        if (field === "departure_mode") {
+          const scheduled = form.elements.departure_mode.value === "later";
           form.elements.departure.closest("label").hidden = !scheduled;
           form.elements.departure.required = scheduled;
         }
-        if (["departure", "departure_mode"].includes(field.name)) planTail();
-        if (field.name === "loading_mode") {
-          const empty = field.value === "positioning";
+        if (["departure", "departure_mode"].includes(field)) planTail();
+        if (field === "loading_mode") {
+          const empty = form.elements.loading_mode.value === "positioning";
           cargo.hidden = empty;
           form.querySelector("[data-positioning]").hidden = !empty;
           form.elements.confirm_empty.checked = false;
@@ -673,6 +735,9 @@ async function staffOtto() {
           if (!active() || !form.isConnected || edit !== submission) return;
           review.innerHTML = `<h3>Review release</h3>${ottoReview(result)}
             <button class="btn" type="button">Confirm Otto dispatch</button><p role="status"></p>`;
+          if (proposal && result.review !== proposal.review) {
+            review.querySelector("h3").insertAdjacentHTML("afterend", '<p class="notice">Current inputs differ from the shortlist. Review the updated estimate before confirming.</p>');
+          }
           const requestKey = browserUUID(), confirm = review.querySelector("button");
           confirm.onclick = async () => {
             committing = confirm.disabled = true;
@@ -692,12 +757,20 @@ async function staffOtto() {
           }
         } finally { if (form.isConnected) selection(); }
       };
+      if (proposal) {
+        form.elements.registration.value = proposal.registration;
+        selectCargoIds(proposal.cargo_ids);
+        const reviewEdit = edit;
+        await planTail();
+        if (form.isConnected && edit === reviewEdit && !preview.disabled) form.requestSubmit(preview);
+      }
     } catch (error) { if (attempt === version) viewError(error); }
   }
 
   async function refresh() {
     if (!active()) return;
     const tab = state.tab;
+    if (tab === "priorities" && data) return showPriorities();
     const attempt = ++version;
     try {
       const response = await api(OTTO_API + "?" + new URLSearchParams({...state[tab], tab}));
@@ -710,6 +783,7 @@ async function staffOtto() {
       feedback.textContent = "";
       showPolicy();
       if (tab === "dispatch") showSearch();
+      else if (tab === "priorities") showPriorities();
       else showOperations();
     } catch (error) { if (attempt === version) viewError(error); }
   }
@@ -732,5 +806,6 @@ async function staffOtto() {
       refresh();
     }
   }, 1000);
-  await selectTab("active");
+  await selectTab(query.get("tab") === "priorities" && ottoTabs.priorities ? "priorities" :
+    query.get("tab") === "positioning" ? "dispatch" : "active");
 }

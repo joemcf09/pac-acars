@@ -2894,3 +2894,21 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .otto-airport-options [role="option"] { padding: .45rem .65rem; cursor: pointer; }
 .otto-airport-options [role="option"]:hover,
 .otto-airport-options [aria-selected="true"] { background: var(--accent, #384b63); color: var(--accent-ink, #fff); }
+
+/* Staff cargo management */
+.cargo-heading,.cargo-actions {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.cargo-heading h2,.cargo-heading p {margin:.2rem 0}
+.cargo-navigation {margin:1rem 0;gap:.4rem}
+.cargo-navigation button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent)}
+.cargo-summary,.cargo-fields,.cargo-presets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:.75rem;margin:.85rem 0 1.25rem}
+.cargo-summary>div,.cargo-field,.cargo-presets article {border:1px solid var(--line);border-radius:8px;padding:.75rem;min-width:0}
+.cargo-summary span,.cargo-summary strong,.cargo-field small,.cargo-field label {display:block}
+.cargo-summary span {font-size:.85em}
+.cargo-presets h4,.cargo-presets p {margin:.25rem 0 .5rem}
+.cargo-field input {max-width:8rem}
+.cargo-field small {margin-top:.35rem}
+.cargo-inline {gap:.7rem;align-items:flex-end;flex-wrap:wrap;margin:.7rem 0}
+.cargo-inline label {display:grid;gap:.2rem}
+.cargo-panel h3,.cargo-panel h4 {margin-top:1.1rem}
+.cargo-actions {justify-content:flex-start;margin:1rem 0;padding-top:.8rem;border-top:1px solid var(--line)}
+.cargo-management [hidden] {display:none!important}

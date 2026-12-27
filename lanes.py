@@ -13,6 +13,7 @@ import json
 import time
 
 WINDOW_S = 90 * 86400
+SERVICE_WINDOW_S = 14 * 86400
 BASE = 70
 TIERS = ((85, "Preferred"), (70, "Good"), (50, "Under review"), (0, "At risk"))
 ORDER_WEIGHT = {"Preferred": 2.0, "Good": 1.0, "Under review": 0.7, "At risk": 0.4}
@@ -22,16 +23,23 @@ def tier(score):
     return next(name for floor, name in TIERS if score >= floor)
 
 
-def compute(con, now=None):
+def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S // 86400):
     """{(origin, destination): {...}} for lanes with at least one recent accepted cargo flight."""
     now = now or time.time()
-    rows = con.execute("""SELECT m.pirep_id, m.from_station, m.to_station, m.status, m.details, m.event_time
+    rows = con.execute("""SELECT m.pirep_id AS flight, m.from_station, m.to_station, m.status, m.details, m.event_time
         FROM cargo_movements m JOIN pireps p ON p.id=m.pirep_id
         WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND COALESCE(p.demo,0)=0
           AND COALESCE(p.review_status,'') != 'Rejected'""", (now - WINDOW_S,)).fetchall()
+    has_otto = include_otto and con.execute("SELECT 1 FROM sqlite_master WHERE name='otto_flights'").fetchone()
+    if has_otto:
+        rows += con.execute("""SELECT 'OTTO:' || o.id AS flight, m.from_station, m.to_station,
+                m.status, m.details, m.event_time
+            FROM cargo_movements m JOIN otto_flights o ON o.id=substr(m.event_key,6,instr(substr(m.event_key,6),':')-1)
+            WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND m.pirep_id IS NULL
+              AND m.event_key LIKE 'OTTO:%' AND o.status='Completed'""", (now - WINDOW_S,)).fetchall()
     flights = {}
     for r in rows:
-        f = flights.setdefault(r["pirep_id"], {"lane": (r["from_station"], r["to_station"]), "t": r["event_time"],
+        f = flights.setdefault(r["flight"], {"lane": (r["from_station"], r["to_station"]), "t": r["event_time"],
                                                "late": False, "delivered": False, "exception": False, "bad": 0, "watch": 0})
         st = r["status"] or ""
         f["late"] |= st == "DELIVERED_LATE"
@@ -70,6 +78,21 @@ def compute(con, now=None):
     for L in lanes.values():
         L["score"] = int(max(0, min(100, round(BASE + L.pop("points")))))
         L["tier"] = tier(L["score"])
+    if include_otto:
+        service = """SELECT dep,arr,filed_at AS arrived FROM pireps
+            WHERE demo=0 AND review_status='Accepted' AND category='Scheduled'
+              AND status IN ('Delivered','Delivered late') AND filed_at BETWEEN ? AND ?"""
+        start = now - service_days * 86400
+        params = [start, now]
+        if has_otto:
+            service += """ UNION ALL SELECT dep,arr,completed_at FROM otto_flights
+                WHERE status='Completed' AND loading_mode='commercial'
+                  AND completed_at BETWEEN ? AND ?"""
+            params.extend((start, now))
+        for row in con.execute(f"""SELECT dep,arr,COUNT(*) AS flights,MAX(arrived) AS last
+                FROM ({service}) WHERE dep!=arr GROUP BY dep,arr""", params):
+            lane = lanes.setdefault((row["dep"], row["arr"]), {"score": BASE, "flights": 0})
+            lane.update(service_flights=row["flights"], service_last=row["last"])
     return lanes
 
 

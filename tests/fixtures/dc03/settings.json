@@ -1,0 +1,15 @@
+{
+  "cargo_orders_enabled": true,
+  "cargo_orders_hub_target": 5,
+  "cargo_orders_station_target": 2,
+  "cargo_orders_stations": 4,
+  "cargo_market_participation": {
+    "NA": 75,
+    "EU": 30,
+    "AS": 0,
+    "SA": 10,
+    "OC": 0,
+    "ME": 5,
+    "AF": 0
+  }
+}
