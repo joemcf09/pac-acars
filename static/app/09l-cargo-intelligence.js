@@ -58,7 +58,44 @@ function cargoAnalytics(data, snapshot, airport, canOverride) {
       <h5>Commercial airport destinations</h5>${cargoTable(["Airport","Admitted","Intermediate movements","Final deliveries","Expired","Current settings"],byRole("airports","final"))}</details>
     <details><summary>Scheduled capacity and flight economics</summary>
       ${cargoTable(["Operator","Flights","Freight","Weighted utilization","Empty","Flight contribution"],sources)}
-      <h5>Direction</h5>${groupTable("directions")}<h5>Aircraft type</h5>${groupTable("aircraft")}<h5>Scheduled service</h5>${groupTable("services")}</details>`;
+      <h5>Direction</h5>${groupTable("directions")}<h5>Aircraft type</h5>${groupTable("aircraft")}<h5>Scheduled service</h5>${groupTable("services")}</details>
+    ${data.commodities ? cargoCommodityAnalytics(data.commodities, data.commodity_reference, data.financial_access) : ""}`;
+}
+
+function cargoCommodityAnalytics(data, reference, money) {
+  const names = Object.fromEntries(reference.rows.map(row => [row.id, row.name]));
+  const label = key => esc(names[key] || key.replaceAll("_", " "));
+  const operations = (rows, heading) => cargoTable([heading, "Generated AWBs", "Gross / chargeable kg", "Cube m³",
+    "On hand / available AWBs", "On time / delivered", "Rolled",
+    ...(money ? ["Declared merchandise avg / total", "Quoted transport", "Recognized freight"] : [])],
+    rows.map(r => [label(r.key), fmt(r.generated),
+      `${cargoNumber(r.physical_kg,0)} / ${cargoNumber(r.chargeable_kg,0)}`, cargoNumber(r.cube_m3),
+      `${fmt(r.on_hand)} / ${fmt(r.available)} · ${cargoNumber(r.on_hand_kg,0)} kg`,
+      `${fmt(r.on_time)} / ${fmt(r.delivered)}`, fmt(r.rolled),
+      ...(money ? [`${cargoMoney(r.declared_average_usd)} / ${cargoMoney(r.declared_usd)} · ${fmt(r.declared_count)} with values`,
+        cargoMoney(r.quoted_usd), cargoMoney(r.recognized_usd)] : [])]));
+  const source = url => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(url).hostname)}</a>`;
+  return `<details open><summary>Commodity performance</summary>
+    <p class="muted">Activity uses the selected window and original commercial endpoints. On-hand stock is current. Unclassified AWBs have no retained commodity ID.</p>
+    ${operations(data.groups,"Commodity group")}
+    <details><summary>Individual commodities</summary>${operations(data.items,"Commodity")}</details>
+    <details><summary>Directional commodity traffic</summary>${operations(data.markets,"Origin → destination")}</details>
+    ${money ? `<h5>Realized freight yields and market benchmarks</h5>
+      <p class="muted">USD per chargeable kg. The matched comparison uses the same recognized native cargo intervals.
+        Published market samples can include surcharges. Treasury results are shown in Staff Finance.</p>
+      ${cargoTable(["Direction", "Realized native yield", "Matched realized / calibrated PAC", "Published market sample"],
+        data.markets.map(r => [esc(r.key), cargoNumber(r.realized_usd_kg),
+          `${cargoNumber(r.matched_realized_usd_kg)} / ${cargoNumber(r.benchmark_usd_kg)}`,
+          r.published_proxy ? `${cargoNumber(r.published_proxy.low)}–${cargoNumber(r.published_proxy.high)} · ${esc(r.published_proxy.label)}` : "No comparable sample"]))}` : ""}
+    <details><summary>Commodity catalogue and calibration sources</summary>
+      <p>Catalogue ${esc(reference.version)} · Valuations ${esc(reference.valuation_version)}</p>
+      <p>Valuation evidence ${reference.valuation_sources.map(row => source(row.url)).join(" · ")}</p>
+      <p>Market evidence ${Object.values(reference.tariff_sources).map(source).join(" · ")}</p>
+      ${cargoTable(["Commodity", "Group", "HS reference", "Service", "Nominal kg/m³", "Valuation basis", "USD per gross kg"],
+        reference.rows.map(r => [esc(r.name), label(r.group), esc(r.hs || "—"), esc(r.service), cargoNumber(r.density), label(r.basis),
+          r.range ? r.range.map(value => cargoNumber(value)).join("–") : "—"]))}
+    </details>
+  </details>`;
 }
 
 function cargoProjection(result) {

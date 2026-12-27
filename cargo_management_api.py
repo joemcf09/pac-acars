@@ -18,6 +18,7 @@ import cargo_markets
 import cargo_orders
 import cargo_supply
 import company
+import commodity_reporting
 import finance_reporting
 import lanes
 import otto_priorities
@@ -469,11 +470,18 @@ def register(app, context):
                 if not pilot:
                     return jsonify(error="Sign in on the PAC website."), 403
                 settings, _, (config, _, _) = read(con)
-                return jsonify(retained(con,context["AIRPORTS"],config,time.time(),int(days),
-                    money=otto_priorities.can_see_finance(con,pilot),
-                    executive=otto_priorities.can_see_finance(con,pilot,"overview"),
-                    detail=request.args.get("detail")=="1",station=station or None,region=region or None,
-                    unified=cargo_orders.enabled(settings))), 200, PRIVATE
+                now = time.time()
+                money = otto_priorities.can_see_finance(con, pilot)
+                detail = request.args.get("detail") == "1"
+                result = retained(con, context["AIRPORTS"], config, now, int(days), money=money,
+                    executive=otto_priorities.can_see_finance(con, pilot, "overview"),
+                    detail=detail, station=station or None, region=region or None,
+                    unified=cargo_orders.enabled(settings))
+                if detail and (money or can_manage(con, pilot)):
+                    result["commodities"] = commodity_reporting.report(
+                        con, now-int(days)*86400, now, station=station or None, region=region or None, money=money)
+                    result["commodity_reference"] = commodity_reporting.reference()
+                return jsonify(result), 200, PRIVATE
         except (finance_reporting.Unavailable, sqlite3.Error, OSError):
             return jsonify(error="The retained report is temporarily unavailable. Try again."), 503
 

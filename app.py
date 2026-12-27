@@ -55,6 +55,8 @@ import cargo_demand
 import cargo_management
 import cargo_orders  # noqa: E402  (customer orders waiting at stations)
 import cargo_supply
+import cargo_tariffs
+import commodity_catalog
 import seasons  # noqa: E402  (real air cargo seasons)
 import cargo_care  # noqa: E402  (what sensitive freight felt on the flight)
 import lanes as lane_rep  # noqa: E402  (lane reputation)
@@ -250,6 +252,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
                     **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
+                    commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -2892,8 +2895,8 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if cargo_orders.SETTING in b:
-        return jsonify(error="Use Staff Feature Management to change Unified Persistent Cargo."), 403
+    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING}:
+        return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
     if "holiday_themes" in airline and request.headers.get("Sec-Fetch-Site") == "cross-site":

@@ -25,6 +25,8 @@ import cargo_markets
 import cargo_management
 import cargo_network
 import cargo_supply
+import cargo_tariffs
+import commodity_catalog
 import companies
 import charter_customers
 import dispatch
@@ -119,7 +121,7 @@ def _truck_final(route, rng):
     return rng.choice(sorted(near)) if near else None
 
 
-def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None):
+def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     ac = [a for a in route.get("aircraft") or [] if a in fleet]
     if not ac:
@@ -128,6 +130,22 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
     seed = f"order-{rng.getrandbits(64):016x}" if admission else f"order-{uuid.uuid4().hex[:12]}"
     if season:
         route = dict(route, cargo=season["cargo"])      # the dispatcher builds that season's freight
+    origin, dest = route["origin"]["icao"], route["destination"]["icao"]
+    path = (dest,)
+    if onward or truck_final:
+        path += (onward["destination"]["icao"] if onward else truck_final,)
+    if commodity_mix:
+        key, text = commodity_catalog.choose(route.get("cargo") or "General cargo", origin, path[-1], path,
+                                            datetime.fromtimestamp(now, timezone.utc).month, seed)
+        route = dict(route, cargo=text, commodity_catalogue_version=commodity_catalog.VERSION)
+        if key:
+            profile = commodity_catalog.PROFILES[key]
+            item = commodity_catalog.item(key)
+            pack = commodity_catalog.pack(key, random.Random(f"{seed}|pack"))
+            route.update(cargo=item[0], commodity_profile=key,
+                         cargo_density=dict(kg_m3=pack["kg_m3"], items={item[0]: pack}))
+            if key == "empty_uld":
+                route.update(payload_lbs=420, empty_uld_stack=True)
     fake = {"mission": route, "aircraft": code, "ofp": None, "flight_number": route["id"], "requested_at": now,
             "airframe": None, "manifest_seed": seed}
     d = dispatch.generate(fake, fleet, pilot)
@@ -135,7 +153,6 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         return []
     if not admission:
         shipments.enrich(d)
-    origin, dest = route["origin"]["icao"], route["destination"]["icao"]
     final = truck_final if admission else None if season else _truck_final(route, rng)
     terminal = onward["destination"] if onward else {"icao": final, "city": None} if final else route["destination"]
     legacy_lbs = None
@@ -169,7 +186,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             shipments.enrich(dict(d, shipments=[s]))
             doc = s["awb_doc"]
             doc["track"] = [event for event in doc["track"] if event["code"] in ("BKD", "RCS")]
-        if not accounts.keeps_order(s["shipper"]["name"], rng):
+        if not s.get("non_commercial") and not accounts.keeps_order(s["shipper"]["name"], rng):
             continue        # an unhappy account booked this one with another carrier
         if admission and not admission(s, units, onward):
             continue
@@ -192,7 +209,13 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
         if admission:
             cargo_network._rewrite_awbs(data, {s["awb"]: awb})
-        a = s.get("awb_doc") or {}
+            if revised_tariff and not data.get("commodity_id"):
+                key = commodity_catalog.classify(data["contents"])
+                if key and commodity_catalog.PROFILES[key]["valuation"] != "non_commercial":
+                    data.update(commodity_id=key, commodity_group=commodity_catalog.PROFILES[key]["group"],
+                                commodity_version=commodity_catalog.VERSION)
+            cargo_tariffs.freeze(con, data, origin, terminal["icao"], revised=revised_tariff)
+        a = data.get("awb_doc") or {}
         con.execute("""INSERT INTO cargo_shipments (id, awb, booking_key, source_awb, origin, destination, current_station, status,
             shipper, consignee, commodity, pieces, gross_weight_lbs, chargeable_weight_kg, priority, handling, security_status,
             reserved_booking_key, reserved_previous_status, data, created_at, updated_at)
@@ -320,7 +343,7 @@ def intermediate_rollover_report(con, now):
 
 def withdraw_stale(con, now, *, intermediate_enabled=True):
     """Use the original promise and grace. New intermediate custody requires an accepted arrival."""
-    gone, lost, onward = 0, 0, 0
+    gone, commercial, lost, onward = 0, 0, 0, 0
     for row, data, deadline, disposition in rollover_candidates(con, now):
         if disposition == "intermediate":
             if not intermediate_enabled or onward >= INTERMEDIATE_BATCH:
@@ -335,22 +358,29 @@ def withdraw_stale(con, now, *, intermediate_enabled=True):
                             (now, sid, row["status"], row["current_station"], event_key)).rowcount
         if not moved:
             continue
-        revenue = _forfeit(data.get("service") or row["priority"], row["chargeable_weight_kg"], row["gross_weight_lbs"])
-        carrier = random.Random(f"roll|{sid}").choice(CARRIERS)
+        doc = data.get("awb_doc") or {}
+        if data.get("non_commercial"):
+            revenue, carrier = 0, None
+        else:
+            revenue = (doc["freight"] if doc.get("tariff_reference") else
+                       _forfeit(data.get("service") or row["priority"], row["chargeable_weight_kg"], row["gross_weight_lbs"]))
+            carrier = random.Random(f"roll|{sid}").choice(CARRIERS)
         forwarder = data.get("agent") or data.get("forwarder") or "the forwarder"
         reason = ("Missed its delivery deadline while waiting for onward carriage." if disposition == "intermediate"
                   else "Not picked up before its deadline.")
         con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
             pilot_id, status, details) VALUES (?,?,?,?,?,?,?,?,?)""",
             (sid, event_key, "ORDER_WITHDRAWN", now, row["current_station"], None, ORDER_PILOT, "WITHDRAWN",
-             json.dumps({"reason": f"{reason} {forwarder} rolled it to {carrier}.", "carrier": carrier,
+             json.dumps({"reason": (f"{reason} {forwarder} rolled it to {carrier}." if carrier else
+                                    "Company equipment movement expired."), "carrier": carrier,
                          "lost_revenue": revenue, "deadline": deadline, "remaining_lbs": row["gross_weight_lbs"],
                          "pieces": row["pieces"], "previous_status": row["status"], "disposition": disposition})))
         gone += 1
+        commercial += carrier is not None
         lost += revenue
         onward += disposition == "intermediate"
-    if gone:
-        _roll_news(con, gone, lost, now)
+    if commercial:
+        _roll_news(con, commercial, lost, now)
     return gone
 
 
@@ -376,11 +406,17 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
     return False
 
 
-def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission):
+def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission, *, settings=None):
     if market.customer_ref and not customer:
         return [], False
     profile = market.profile
     cargo, season = profile.get("cargo"), None
+    settings = settings or {}
+    if commodity_catalog.enabled(settings) and market.path == (market.final,) and not market.customer_ref:
+        authored = market.first.get("cargo") or ""
+        if (commodity_catalog.commercial_description(authored).casefold() in commodity_catalog.MARKET_GENERIC
+                or commodity_catalog.EQUIPMENT.search(authored)):
+            cargo = authored
     if market.customer_ref and market.customer_ref.startswith("charter:"):
         key = market.customer_ref.partition(":")[2]
         catalogue = next(c for c in charter_customers.CUSTOMERS if c["id"] == key)
@@ -393,12 +429,16 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
     route = dict(market.first, cargo=cargo or "General freight", priority=profile.get("priority", "Standard"),
                  title=f"{market.first['origin']['icao']} to {dest['icao']}",
                  payload_lbs=max(500, round(target * rng.uniform(1.8, 2.7))))
+    eligible = not (season or market.customer_ref or profile.get("contract") or profile.get("contract_id")
+                    or profile.get("campaign_id") or profile.get("fixed_consignment"))
     made = make_order(con, route, fleet, pilot, rng, now, season, admission=admission, onward=market.onward,
-                      customer=customer, truck_final=market.final if market.truck else None, target_weight=target)
+                      customer=customer, truck_final=market.final if market.truck else None, target_weight=target,
+                      commodity_mix=eligible and commodity_catalog.enabled(settings),
+                      revised_tariff=eligible and cargo_tariffs.enabled(settings))
     return made, season is not None
 
 
-def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published):
+def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published, *, settings=None):
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
     import schedule_planning
 
@@ -450,7 +490,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                 occupied[origin] = count, lbs
                 return True
 
-            made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customers.get(ref), admit)
+            made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, rng, now,
+                                          customers.get(ref), admit, settings=settings)
             result["created"] += len(made)
             result["season"] += len(made) if seasonal else 0
     return result
@@ -536,7 +577,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
         print("lane reputation:", e)
         reps = {}
     if unified:
-        out.update(unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published or {}))
+        out.update(unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published or {}, settings=st))
         _record_stock(con, now, unified, out)
         return out
     out["embargoed"] = []
