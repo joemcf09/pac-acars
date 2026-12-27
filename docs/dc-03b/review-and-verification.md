@@ -89,3 +89,23 @@ workload remains a staging acceptance gate.
 The focused standalone run passed the background worker, revenue settlement,
 manifest, follow-up, and independent reconciliation test files. The new
 background check keeps an unrelated writer open while exercising the idle poll.
+
+## PAC-INT-03A SQLite follow-up
+
+Bridge refresh commits the inbound network cache before reading the schedule or
+calling the partner. The outbound receipt is written after acknowledgment. Empty
+intake and handoff polls skip the writer, and a nonempty handoff selection is
+bounded and rechecked while claiming it. A failed step rolls back before the
+worker runs the next step. Coverage acquires an independent SQLite writer
+inside the schedule and partner calls.
+
+Cargo expiry skips orders with one valid, still-current deadline in the first
+receipt. Ambiguous, invalid and legacy deadlines still receive the existing
+eligibility, custody and commercial checks. The regression covers the exact
+grace boundary, duplicate JSON keys, malformed receipts and legacy fallback.
+The earlier idle-stock fast path is still exercised by the background suite.
+
+Retain representative staging acceptance for SQLite contention, cold Staff
+reporting and audit publication under simultaneous operational traffic. Use the
+rollback journal configuration currently deployed, and verify preservation of
+previous findings after an audit times out.

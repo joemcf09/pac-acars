@@ -168,8 +168,12 @@ def refresh_networks(con, force=False):
         if " 404" not in str(e):
             raise
         members = []       # a Bridge from before networks (December 2026): nothing to read yet, and nothing wrong
-    _set_meta(con, "networks", {"members": members, "at": time.time()})
-    group.PARTNERS.update(members=members, at=time.time())
+    pulled_at = time.time()
+    # Route discovery can open a second SQLite connection. Publish the cache
+    # before reading the schedule or waiting for a partner acknowledgement.
+    with con:
+        _set_meta(con, "networks", {"members": members, "at": pulled_at})
+    group.PARTNERS.update(members=members, at=pulled_at)
     try:
         import hubs
         sched = [r for r in C["routes"]() if r.get("category") == "Scheduled"]
@@ -177,10 +181,10 @@ def refresh_networks(con, force=False):
                 for g in publish_gateways(sched, hubs.codes(), members)}
         if mine and (_meta(con, "published", {}) or {}).get("gateways") != mine:
             _call("POST", "/api/v1/network", {"gateways": mine})
-            _set_meta(con, "published", {"gateways": mine})
+            with con:
+                _set_meta(con, "published", {"gateways": mine})
     except RuntimeError:
         pass          # an older Bridge without /api/v1/network: members still see PAC's freight, PAC just isn't listed
-    con.commit()
 
 
 # ---------------------------------------------------------------- freight from other members, into PAC's warehouses
@@ -382,11 +386,12 @@ def take_inbound(con):
             refused.append((piece["id"],))
         else:
             admitted.append((piece["id"], json.dumps(piece), piece["id"]))
-    with con:
-        con.executemany("DELETE FROM bridge_intake WHERE id=?", refused)
-        con.executemany("""INSERT INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
-            (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)
-            ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload!=excluded.payload""", admitted)
+    if refused or admitted:
+        with con:
+            con.executemany("DELETE FROM bridge_intake WHERE id=?", refused)
+            con.executemany("""INSERT INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
+                (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)
+                ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload!=excluded.payload""", admitted)
     taken = attempted = 0
     for row in con.execute("""SELECT * FROM bridge_intake WHERE CASE WHEN json_valid(payload) THEN
         json_type(payload,'$.lb') IN ('integer','real') AND json_extract(payload,'$.lb')>0
@@ -504,9 +509,11 @@ def _iso(t, fallback=True):
 def send_handoffs(con):
     sent = 0
     for _ in range(2):
+        if not interline_handoffs.pending(con, limit=1):
+            break
         with con:
             con.execute("BEGIN IMMEDIATE")
-            pending = interline_handoffs.pending(con)[:BATCH]
+            pending = interline_handoffs.pending(con, limit=BATCH)
             con.executemany("UPDATE bridge_handoffs SET state='sending' WHERE shipment_id=?",
                             ((row["shipment_id"],) for row in pending))
         if not pending:
@@ -552,6 +559,7 @@ def sync():
                 try:
                     step(con)
                 except Exception as e:      # one direction failing never stops the other
+                    con.rollback()
                     step_err = f"{step.__name__}: {e}"
             todo = pieces_to_send(con)
             sent = send_handoffs(con)

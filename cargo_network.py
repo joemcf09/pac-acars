@@ -390,8 +390,11 @@ def current_manifest_refs(con, *, other_than=None):
     return ids, awbs
 
 
+DEADLINE_LIMIT = 253402300800
+
+
 def valid_deadline(value):
-    return type(value) in (int, float) and 0 < value < 253402300800
+    return type(value) in (int, float) and 0 < value < DEADLINE_LIMIT
 
 
 def waiting_clocks_sql(*, unreserved=False):

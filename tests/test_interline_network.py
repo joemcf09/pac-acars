@@ -5,11 +5,14 @@ Run from the PAC folder: python tests/test_interline_network.py"""
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 if len(sys.argv) == 1:
     with tempfile.TemporaryDirectory(prefix="pac-ilnet-") as temp:
@@ -162,10 +165,33 @@ check("freight PAC never moved goes back to the Bridge after 10 days", ("POST", 
 
 print("What PAC tells the Bridge")
 calls.clear()
-bridge._call = lambda m, path, body=None: (calls.append((m, path, body)) or ({"members": []} if path == "/api/public/networks" else {"ok": True}))
+writer_available = []
+
+
+def check_writer(label):
+    with closing(sqlite3.connect(A.DB_PATH, timeout=.02)) as peer, peer:
+        peer.execute("BEGIN IMMEDIATE")
+    writer_available.append(label)
+
+
+def refresh_call(method, path, body=None):
+    calls.append((method, path, body))
+    check_writer(path)
+    return {"members": []} if path == "/api/public/networks" else {"ok": True}
+
+
+def refresh_routes():
+    check_writer("routes")
+    return routes
+
+
+bridge._call = refresh_call
 with A.db() as con:
     con.execute("DELETE FROM bridge_meta WHERE key='published'") if con.execute("SELECT name FROM sqlite_master WHERE name='bridge_meta'").fetchone() else None
+with closing(A.db()) as con, patch.dict(bridge.C, routes=refresh_routes):
     bridge.refresh_networks(con, force=True)
+check("network refresh releases the writer before route discovery and publication",
+      writer_available == ["/api/public/networks", "routes", "/api/v1/network"], writer_available)
 pub = next((b for m_, p_, b in calls if p_ == "/api/v1/network"), None)
 import hubs
 sched = [r for r in routes]
