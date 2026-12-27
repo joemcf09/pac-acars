@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+from math import isfinite
 from pathlib import Path
 
 import economics
@@ -121,8 +122,13 @@ def profile(state, code, aircraft, custom):
             "reference": REFERENCE["profiles"].get(code), "overrides": saved}
 
 
+def scheduled_rent(frame):
+    return all(type(frame.get(key)) in (int, float) and isfinite(frame[key]) and frame[key] > 0
+               for key in ("lease_rate", "next_payment"))
+
+
 def documented_lease(frame):
-    return bool(frame["owner_company"] and (frame["lease_rate"] or 0) > 0 and (frame["next_payment"] or 0) > 0)
+    return bool(frame["owner_company"] and scheduled_rent(dict(frame)))
 
 
 def coverage(con, state, fleet, custom):
@@ -156,7 +162,7 @@ def ownership_change(con, frame, choice, agreement, now, *, owner):
     if before.get("ownership") == choice and (choice == "owned" or documented_lease(frame)):
         return before, before, None
     recorded_lease = before.get("ownership") == "leased"
-    retained_schedule = bool((before.get("lease_rate") or 0) > 0 and (before.get("next_payment") or 0) > 0)
+    retained_schedule = scheduled_rent(before)
     retained_lease = choice == "leased" and retained_schedule and (recorded_lease or
                       not before.get("ownership") and before["next_payment"] >= now)
     if before.get("ownership") not in (None, "", "owned", "leased") or (recorded_lease and choice != "leased") or (

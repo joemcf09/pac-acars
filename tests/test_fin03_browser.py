@@ -64,6 +64,7 @@ def review_otto(page, earlier):
         expect(review.get_by_text("Estimated total operating expenses", exact=False)).to_be_visible()
     else:
         expect(review.get_by_text("Fully allocated expenses", exact=True).last).to_be_visible()
+        expect(page.locator("[data-draft-itinerary]")).to_be_hidden()
         summary = page.locator("[data-release-summary]")
         expect(summary.get_by_text("Fully allocated contribution", exact=True)).to_be_visible()
         expect(summary.get_by_text("Aircraft allocation", exact=True)).to_be_visible()

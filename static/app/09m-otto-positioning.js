@@ -336,6 +336,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     <button type="button" class="btn" data-review-positioning>Review release</button>
     <div data-positioning-review></div>`;
   const review = host.querySelector("[data-positioning-review]"), status = host.querySelector("[data-review-status]");
+  const draft = host.querySelector("[data-draft-itinerary]");
   const reviewButton = host.querySelector("[data-review-positioning]"), empty = host.querySelector("[data-confirm-empty]");
   let busy = false, version = 0, updatePlans = () => {};
   function updateTiming() {
@@ -350,7 +351,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       if (index + 1 < original.length) out = time.planned_in + original[index+1].planned_out - sector.planned_in;
       return time;
     });
-    host.querySelector("[data-draft-itinerary]").innerHTML = ottoItinerary(
+    draft.innerHTML = ottoItinerary(
       {...planned.route, sectors, finance:sectors.every(sector => sector.finance) ? planned.route.finance : null,
         stops:planned.route.stop_policy.stops}, planned.airport_zones);
     setEstimate(sectors);
@@ -360,7 +361,8 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     reviewButton.disabled = busy || (!commercial && !empty.checked)
       || (useSimBrief && Object.keys(tokens).length !== planned.route.sectors.length);
   };
-  if (empty) empty.onchange = () => { review.replaceChildren(); setQuote(null); readiness(); };
+  const clearReview = () => { review.replaceChildren(); draft.hidden = false; setQuote(null); };
+  if (empty) empty.onchange = () => { clearReview(); readiness(); };
   host.querySelector(".otto-unload")?.addEventListener("change", () => {
     input.cargo_unloads = Object.fromEntries([...host.querySelectorAll("[data-unload]")]
       .filter(control => control.value !== "").map(control => [control.dataset.unload, Number(control.value)]));
@@ -369,11 +371,10 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     for (const entries of [tokens, generated, acknowledgements, validatedPlans]) {
       for (const key of Object.keys(entries)) delete entries[key];
     }
-    review.replaceChildren();
+    clearReview();
     host.querySelector("[data-positioning-caution]").replaceChildren();
     status.textContent = useSimBrief ? "Validate each sector's OFP for the new unloading plan." : "";
     updatePlans();
-    setQuote(null);
     updateTiming();
     readiness();
   });
@@ -410,8 +411,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       delete tokens[index];
       delete acknowledgements[index];
       delete validatedPlans[index];
-      review.replaceChildren();
-      setQuote(null);
+      clearReview();
       updateTiming();
       readiness();
       try {
@@ -435,16 +435,16 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     busy = true;
     readiness();
     status.textContent = "";
-    review.replaceChildren();
+    clearReview();
     const caution = host.querySelector("[data-positioning-caution]");
     caution.replaceChildren();
-    setQuote(null);
     const attempt = version;
     const packet = {...input, plan_tokens:{...tokens}, zone_acks:{...acknowledgements}};
     try {
       const reviewed = await post(OTTO_API + "/dispatch", {...packet, action:"preview"});
       if (!active() || attempt !== version) return;
       setQuote(reviewed);
+      draft.hidden = true;
       const offer = reviewed.positioning.ferry_offer;
       review.innerHTML = `<h3>${commercial ? "Review Unscheduled Cargo release" : "Review positioning release"}</h3>
         ${ottoDefinition([["Registration", reviewed.registration], ["Aircraft type", reviewed.aircraft],
