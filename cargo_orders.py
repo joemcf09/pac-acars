@@ -123,7 +123,7 @@ def _truck_final(route, rng):
 
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
-               distribution=None, organic_export=False):
+               distribution=None, organic_export=False, strategic_native=False):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     ac = [a for a in route.get("aircraft") or [] if a in fleet]
     if not ac:
@@ -236,6 +236,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
              json.dumps({"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
                          **({"organic_export_lbs": s["weight_lbs"],
                              "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
+                         **({"strategic_native": True} if strategic_native and not s.get("non_commercial") else {}),
                          **({"truck_from": dest} if final else {}),
                          **({"season": season["name"]} if season else {})}, separators=(",", ":"))))
         made.append(awb)
@@ -415,7 +416,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
 
 
 def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission, *, settings=None,
-                 organic_export=False):
+                 organic_export=False, strategic_native=False):
     if market.customer_ref and not customer:
         return [], False
     profile = market.profile
@@ -438,12 +439,13 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
     route = dict(market.first, cargo=cargo or "General freight", priority=profile.get("priority", "Standard"),
                  title=f"{market.first['origin']['icao']} to {dest['icao']}",
                  payload_lbs=max(500, round(target * rng.uniform(1.8, 2.7))))
-    eligible = not (season or market.customer_ref or profile.get("contract") or profile.get("contract_id")
-                    or profile.get("campaign_id") or profile.get("fixed_consignment"))
+    public = cargo_supply.public_native_market(market)
+    eligible = public and not season
     made = make_order(con, route, fleet, pilot, rng, now, season, admission=admission, onward=market.onward,
                       customer=customer, truck_final=market.final if market.truck else None, target_weight=target,
                       commodity_mix=eligible and commodity_catalog.enabled(settings),
                       revised_tariff=eligible and cargo_tariffs.enabled(settings),
+                      **({"strategic_native": True} if strategic_native and public else {}),
                       **({"distribution": market.distribution, "organic_export": True} if organic_export else {}))
     return made, season is not None
 
@@ -470,7 +472,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     offset = (int(now // TICK_S) * visits) % len(stations)
     customers = {}
 
-    def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None):
+    def visit(origin, choices, pressure, randomizer, *, budget=None, regional=None, frequencies=None, strategic_native=False):
         count, lbs = occupied.get(origin, (0, 0))
         cap = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
         organic = budget is not None
@@ -504,7 +506,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                 return True
 
             made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, randomizer, now,
-                                          customers.get(ref), admit, settings=settings, organic_export=organic)
+                                          customers.get(ref), admit, settings=settings, organic_export=organic,
+                                          strategic_native=strategic_native)
             result["created"] += len(made)
             result["season"] += len(made) if seasonal else 0
         return budget
@@ -534,7 +537,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             strategy = config["overrides"][origin]
             if strategy.get("organic_export_apply_standard"):
                 rates, _, _ = cargo_supply.standard_export_rates(network, choices, reference, strategy, feasible)
-        visit(origin, choices, pressure, rng, frequencies=rates)
+        visit(origin, choices, pressure, rng, frequencies=rates, strategic_native=rates is not None)
     if not sources:
         return result
 

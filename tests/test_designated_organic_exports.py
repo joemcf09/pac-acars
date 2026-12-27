@@ -1,4 +1,5 @@
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -45,6 +46,9 @@ def test_export_portfolio_and_verified_distribution():
         origin: settings | {"organic_export_redistribute": True}
     }}, app.AIRPORTS)
     assert plan(reassigned).report["distribution"]["NA"]["allocated_lbs_day"] == target
+    boosted = cargo_management.proposed(config, {"overrides": {origin: settings, "KCVG": {"dest_pct": 300}}}, app.AIRPORTS)
+    north_america = plan(boosted).report["distribution"]["NA"]
+    assert north_america["supplemental_lbs_day"] <= north_america["allocated_lbs_day"]
     assert not graph.export_markets(origin, preferred=["PANC"], feasible=lambda leg: leg["destination"]["icao"] != "PANC")
     blocked = cargo_management.proposed(config, {"overrides": {origin: settings, "KMIA": {"dest_pct": 0}}}, app.AIRPORTS)
     assert "KMIA" not in {market.final for market, _, _, _ in plan(blocked).choices}
@@ -58,6 +62,27 @@ def test_export_portfolio_and_verified_distribution():
     assert cargo_network.eligible_sector(routes, origin, "KCVG", "KMIA", data) == (True, False)
     assert cargo_network.eligible_sector(routes, "KCVG", "KMIA", "KMIA", data) == (True, False)
     assert cargo_network.eligible_sector(routes, origin, "KLAX", "KMIA", data) == (False, False)
+
+
+def test_standard_distribution_excludes_zero_share_without_reallocating_customer_freight():
+    import app
+    import cargo_markets
+    import cargo_supply
+
+    routes = [app.ROUTES[key] for key in ("PAC7001", "PAC6001")]
+    graph = cargo_supply.network(routes)
+    model = cargo_markets.DemandModel(cargo_markets.NEUTRAL, datetime(2026, 11, 10).date())
+    by_final = {market.final: market for market in graph.export_markets("VHHH")}
+    north, middle_east = by_final["PANC"], by_final["OMDW"]
+    customer = replace(middle_east, customer_ref="charter:customer")
+    choices = [(market, cargo_supply.score(model, market), 1_000, 500) for market in (north, middle_east, customer)]
+    original = cargo_supply.shared_frequencies(choices)
+    distribution = dict.fromkeys(cargo_markets.REGION_NAMES, 0) | {"NA": 100}
+    strategy = {"organic_export_distribution": distribution, "organic_export_apply_standard": True}
+    frequencies, _, eligible = cargo_supply.standard_export_rates(graph, choices, choices, strategy, lambda leg: True)
+    assert frequencies[0] * choices[0][2] == eligible
+    assert frequencies[1] == 0
+    assert frequencies[2] == original[2]
 
 
 def test_unattended_export_ceiling_and_restart():

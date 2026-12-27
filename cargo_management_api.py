@@ -158,6 +158,8 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
             plan = cargo_supply.strategic_plan(graph, model, origin, occupied, waiting, config, context["FLEET"],
                                                 target, choices, reference, fit)
             strategic.update(plan.report)
+            strategic["expected_admitted_lbs_day"] = plan.report["standard_after_pressure_lbs_day"] + sum(
+                row["expected_supplemental_lbs_day"] for row in plan.report["distribution"].values())
     return dict(origin=origin, destination=destination, model=model.context(), factors=factors,
                 origin_inventory=origin_stock, strategic_export=strategic,
                 combined_adjustment=scale, origin_shed_factor=shed, worker_limit_factor=limit, origin_admission_pct=100*management.admission(origin, config),
@@ -186,25 +188,29 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
         # The receipt event remains available after the last strategy is removed.
         receipt = con.execute("""SELECT 1 FROM cargo_movements WHERE event_type='ORDER_RECEIVED'
             AND event_time>=? AND event_time<? AND
-            CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL END
+            CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL
+                OR json_extract(details,'$.strategic_native')=1 END
             LIMIT 1""", (start, end)).fetchone()
         if not receipt:
             return []
     rows = con.execute("""WITH cohort AS (
-        SELECT s.origin,s.destination,s.id,s.status,s.gross_weight_lbs
+        SELECT s.origin,s.destination,s.id,s.status,s.gross_weight_lbs,
+               CASE WHEN json_valid(a.details) THEN json_type(a.details,'$.organic_export_lbs') IS NOT NULL END supplement
         FROM cargo_movements a JOIN cargo_shipments s ON s.id=a.shipment_id
         WHERE a.event_type='ORDER_RECEIVED' AND a.event_time>=:start AND a.event_time<:end
         AND (:station IS NULL OR s.origin=:station)
-        AND CASE WHEN json_valid(a.details) THEN json_type(a.details,'$.organic_export_lbs') IS NOT NULL END
+        AND CASE WHEN json_valid(a.details) THEN json_type(a.details,'$.organic_export_lbs') IS NOT NULL
+            OR json_extract(a.details,'$.strategic_native')=1 END
     )
     SELECT c.origin,c.destination,SUM(c.gross_weight_lbs) generated_lbs,
+           SUM(c.gross_weight_lbs*c.supplement) supplemental_lbs,
            SUM(c.gross_weight_lbs*EXISTS(SELECT 1 FROM cargo_movements m WHERE m.shipment_id=c.id
                AND m.event_type='FLIGHT_ARRIVAL' AND m.event_time<:end)) transported_lbs,
            SUM(c.gross_weight_lbs*(c.status LIKE 'DELIVERED%')) delivered_lbs,
            SUM(c.gross_weight_lbs*(c.status='WITHDRAWN')) expired_lbs,
            SUM(c.gross_weight_lbs*(c.status NOT LIKE 'DELIVERED%' AND c.status!='WITHDRAWN')) outstanding_lbs
     FROM cohort c GROUP BY c.origin,c.destination""", dict(start=start,end=end,station=station))
-    fields = ("generated_lbs", "transported_lbs", "delivered_lbs", "expired_lbs", "outstanding_lbs")
+    fields = ("generated_lbs", "supplemental_lbs", "transported_lbs", "delivered_lbs", "expired_lbs", "outstanding_lbs")
     history, totals = {}, {}
     for row in rows:
         final_region = cargo_demand.market_region(row["destination"])

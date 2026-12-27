@@ -65,12 +65,12 @@ function cargoAnalytics(data, snapshot, airport, canOverride) {
 
 function cargoExportAnalytics(sources, regions) {
   return `<details><summary>Strategic export performance</summary>
-    <p class="muted">Gross weight of supplemental AWBs created in the selected period. The current configuration is shown for comparison.
+    <p class="muted">Gross weight of AWBs created under a strategic distribution in the selected period, including standard demand where configured. The current configuration is shown for comparison.
       Transported freight has at least one recorded flight arrival and counts once. Use the airport filter to inspect an individual source.</p>
     ${sources.map(source => `<details><summary>${esc(source.source)} · ${source.target_lbs_day ? `${cargoLb(source.target_lbs_day)}/day` : "disabled"}</summary>
-      ${cargoTable(["Commercial final region","Configured share","Realized share","Generated","Transported","Final delivery","Outstanding","Expired"],
+      ${cargoTable(["Commercial final region","Configured share","Realized share","Generated","Supplemental","Transported","Final delivery","Outstanding","Expired"],
         source.regions.map(row=>[esc(regions[row.region]), cargoPct(row.configured_pct),cargoPct(row.realized_pct),
-          cargoLb(row.generated_lbs),cargoLb(row.transported_lbs),cargoLb(row.delivered_lbs),cargoLb(row.outstanding_lbs),cargoLb(row.expired_lbs)]))}
+          cargoLb(row.generated_lbs),cargoLb(row.supplemental_lbs),cargoLb(row.transported_lbs),cargoLb(row.delivered_lbs),cargoLb(row.outstanding_lbs),cargoLb(row.expired_lbs)]))}
       </details>`).join("")}</details>`;
 }
 

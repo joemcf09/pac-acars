@@ -2,10 +2,12 @@
 from collections import defaultdict
 from datetime import datetime, timezone
 import json
+import math
 import random
 
 import cargo_demand
 import cargo_markets
+import cargo_orders
 import economics
 
 DAY = 86400
@@ -31,6 +33,7 @@ class Trial:
         self.stress = stress
         self.require_fin03 = require_fin03
         self.fin03 = None
+        self.unavailable = []
         self.trunks = frozenset(route for forward, back, *_ in PACIFIC.values() for route in (forward, back)) | {
             "PAC1474", "PAC7015"
         }
@@ -52,19 +55,25 @@ class Trial:
                        reason="Isolated DC-04F trial")
         return result
 
-    def rotations(self, app, existing):
+    def rotations(self, app, con, existing, at):
+        available = {route["id"]: route["aircraft"] for route in app.commercial_connectivity(con, at)}
         rows = [row for row in existing if row[0] not in self.trunks]
+        tick_minutes = cargo_orders.TICK_S // 60
         for forward, back, aircraft, weekday, *_ in PACIFIC.values():
             days = str(weekday)
             if self.frequency == 2:
                 days += str((weekday + 3) % 7)
-            turn = app.ROUTES[forward]["target_block_min"] + 150
+            turn = math.ceil((app.ROUTES[forward]["target_block_min"] + 150) / tick_minutes) * tick_minutes
             rows.append((forward, back, aircraft, days, "00:00", turn))
         rows.append(("PAC1474", "PAC7015", "B77F", "6", "02:00", 870))
         if self.stress == "more-feeders":
             rows.extend((("PAC7008", "PAC1469", "B763F", "0123456", "15:00", 540),
                          ("PAC1024", "PAC1045", "B763F", "0123456", "08:00", 360)))
-        return tuple(rows)
+        self.unavailable = [dict(outbound=forward, inbound=back, aircraft=aircraft)
+                            for forward, back, aircraft, *_ in rows if forward in self.trunks
+                            and any(aircraft not in available.get(route, ()) for route in (forward, back))]
+        excluded = {item["outbound"] for item in self.unavailable}
+        return tuple(row for row in rows if row[0] not in excluded)
 
     def operational(self, schedule, start, seed):
         removed = set()
@@ -180,5 +189,6 @@ class Trial:
 
         return dict(band=self.band, distribution=self.distribution, rotations_per_week=self.frequency,
                     stress=self.stress, fin03_revision=self.fin03[0] if self.fin03 else None,
+                    unavailable_rotations=self.unavailable,
                     sources=sources, trunk_rotations=rotations, treasury=finance["treasury"],
                     company_postings=finance["company_ledger"])

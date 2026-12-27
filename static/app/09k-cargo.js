@@ -550,7 +550,8 @@ async function staffCargoStock() {
           const exportDetail = strategic ? `<details ${strategic.enabled ? "open" : ""}><summary>Strategic Export Source</summary>
             <p>${strategic.enabled ? "Enabled" : "Disabled"} · Configured ${weight(strategic.configured_lbs_day)}/day
             ${strategic.airport_lbs_day == null ? "" : `· Eligible airport target ${weight(strategic.airport_lbs_day)}/day
-              · Standard demand ${weight(strategic.standard_lbs_day)}/day · Standard after pressure ${weight(strategic.standard_after_pressure_lbs_day)}/day`}</p>
+              · Standard demand ${weight(strategic.standard_lbs_day)}/day · Standard after pressure ${weight(strategic.standard_after_pressure_lbs_day)}/day
+              · Expected intake ${weight(strategic.expected_admitted_lbs_day)}/day`}</p>
             ${cargoTable(["Commercial final region","Share","Allocation / day","Eligible existing / day","Supplement / day","Combined / day",
               "Queue and transfer pressure / day","Expected supplemental intake / day","Uncaptured / day"],
               Object.entries(strategic.distribution).map(([region,d]) => [

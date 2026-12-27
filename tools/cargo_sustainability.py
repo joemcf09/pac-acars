@@ -621,8 +621,6 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
     if demand == "sparse":
         active_rotations = tuple((a,b,c,days[:2 if i%3==0 else 1],time,turn)
                                  for i,(a,b,c,days,time,turn) in enumerate(active_rotations))
-    if export_trial:
-        active_rotations = export_trial.rotations(app, active_rotations)
     extra_basic = DORMANT if experiment else ()
     if export_trial:
         extra_basic = (*extra_basic, *cargo_export_study.CONNECTIONS)
@@ -631,6 +629,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         stack.enter_context(patch.object(app,"settings",return_value=settings))
         stack.enter_context(patch.dict(cargo_network._ctx,partner=None,handoff=None))
         settings = app.economic_rules(settings)
+        if export_trial:
+            active_rotations = export_trial.rotations(app, con, active_rotations, begin)
         with con:
             published = calibration.stage_timetable(con,app,datetime.fromtimestamp(begin,UTC),
                          datetime.fromtimestamp(end+14*DAY,UTC),random.Random(seed),rotations=active_rotations,extra=EXTRA,

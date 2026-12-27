@@ -434,11 +434,16 @@ def regional_budgets(total, shares, eligible, redistribute):
     return {region: total * share / 100 for region, share in shares.items()}
 
 
+def public_native_market(market):
+    return not (market.customer_ref or any(market.profile.get(key) for key in (
+        "contract", "contract_id", "campaign_id", "fixed_consignment")))
+
+
 def standard_export_rates(graph, ordinary, reference, strategy, feasible):
     """Return ordinary pounds by choice and the comparable open-market opportunity."""
     unpressured = defaultdict(float)
     for (market, _, weight, _), frequency in zip(reference, shared_frequencies(reference)):
-        if not market.customer_ref and all(feasible(leg) for leg in market.legs):
+        if public_native_market(market) and all(feasible(leg) for leg in market.legs):
             unpressured[market.final, market.path] += frequency * weight
     by_region = defaultdict(float)
     for (final, _), rate in unpressured.items():
@@ -450,7 +455,7 @@ def standard_export_rates(graph, ordinary, reference, strategy, feasible):
                                    strategy.get("organic_export_redistribute"))
         factors = {region: budgets.get(region, 0) / rate for region, rate in by_region.items() if rate}
         for index, (market, _, _, _) in enumerate(ordinary):
-            if not market.customer_ref:
+            if public_native_market(market):
                 cap = unpressured.get((market.final, market.path), 0)
                 current[index] = min(current[index], cap)*factors.get(graph.regions.get(market.final), 0)
         unpressured = {key: rate*factors.get(graph.regions.get(key[0]), 0) for key, rate in unpressured.items()}
@@ -485,7 +490,10 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
             continue
         routing = 1.4 if market.onward and not market.distribution else .8 if market.distribution else 1
         weight = demand.destination.weight * demand.trade_factor * demand.seasonal_factor * routing
-        candidates[demand.destination.region].append((market, demand, weight, final_pct / 100, local))
+        # An uplift can favor one endpoint within the region. It cannot enlarge the regional allocation.
+        weight *= max(1, final_pct / 100)
+        participation = min(1, final_pct / 100) * min(1, demand.participation) * local
+        candidates[demand.destination.region].append((market, demand, weight, participation))
 
     nominal = regional_budgets(target, shares, candidates, False)
     budgets = regional_budgets(target, shares, candidates, strategy.get("organic_export_redistribute"))
@@ -497,9 +505,9 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
     shed = pressure(origin, occupied.get(origin, (0, 0))[1], config)
     for region, pct in shares.items():
         portfolio = sorted(candidates[region], key=lambda row: (-row[2], row[0].final))[:MAX_EXPORT_MARKETS_PER_REGION]
-        denominator = math.fsum(weight for _, _, weight, _, _ in portfolio)
-        allocated = [(market, demand, budgets[region]*weight/denominator*dst*demand.participation*local)
-                     for market,demand,weight,dst,local in portfolio] if denominator else []
+        denominator = math.fsum(weight for _, _, weight, _ in portfolio)
+        allocated = [(market, demand, budgets[region]*weight/denominator*participation)
+                     for market, demand, weight, participation in portfolio] if denominator else []
         gaps = [(market, demand, max(0, opportunity-existing[market.final])) for market,demand,opportunity in allocated]
         missing = math.fsum(gap for _, _, gap in gaps)
         offered = math.fsum(opportunity for _, _, opportunity in allocated)
