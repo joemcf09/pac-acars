@@ -75,20 +75,20 @@ def exercise(app):
     original_json = (ROOT / "data/routes.json").read_bytes()
     with retired_fleet(app):
         report = send("/legacy-migration", dict(action="preview"))
-        assert report["total"] == 1078 and report["prepared"] == 1068
+        assert report["total"] == 1078 and report["prepared"] == 1078
         send("/legacy-migration", dict(action="apply", token=report["token"]))
         first = json_ok(owner.get(URL + "?state=draft&scheduling_model=basic"))
         second = json_ok(owner.get(URL + "?state=draft&scheduling_model=basic&page=2"))
-        assert len(first["services"]) == 25 and first["matching"] == 1068
+        assert len(first["services"]) == 25 and first["matching"] == 1078
         assert not {r["id"] for r in first["services"]} & {r["id"] for r in second["services"]}
         filters = dict(state="draft", scheduling_model="basic", migration="migrated")
         all_drafts = send("/bulk-selection", dict(filters=dict(filters, page=2)))["services"]
-        assert len(all_drafts) == 1068
+        assert len(all_drafts) == 1078
         assert all(row["migrated"] for row in all_drafts)
-        assert send("/bulk-selection", dict(filters=filters), client=scheduler)["matching"] == 1068
+        assert send("/bulk-selection", dict(filters=filters), client=scheduler)["matching"] == 1078
         for user in (pilot, readonly):
             send("/bulk-selection", dict(filters=filters), 403, client=user)
-        assert len(send("/bulk-selection", dict(filters=dict(filters, grandfathered="yes")))["services"]) == 1068
+        assert len(send("/bulk-selection", dict(filters=dict(filters, grandfathered="yes")))["services"]) == 1078
         assert send("/bulk-selection", dict(filters=dict(filters, assignment="restricted")))["matching"] == 0
         assert send("/bulk-selection", dict(filters=dict(filters, number_first=1021, number_last=1022)))["matching"] == 2
 
@@ -96,7 +96,7 @@ def exercise(app):
         req = command(all_drafts, dict(group=dict(action="set", value="  Regional Network  ")))
         plan = send("/bulk-preview", req, client=observer)
         planned = perf_counter() - started
-        assert plan["counts"]["changed"] == 1068 and plan["token"]
+        assert plan["counts"]["changed"] == 1078 and plan["token"]
         assert all(r["fields"] == ["group"] for r in plan["rows"])
         first_draft = all_drafts[0]
         assert service(first_draft["id"])["version"] == first_draft["version"]
@@ -122,9 +122,9 @@ def exercise(app):
         packet = dict(req, confirmed=True, token=plan["token"])
         saved = send("/bulk-apply", packet, client=observer)
         confirmed = perf_counter() - started
-        assert saved["updated"] == 1068 and send("/bulk-apply", packet, client=observer) == saved
+        assert saved["updated"] == 1078 and send("/bulk-apply", packet, client=observer) == saved
         assert send("/bulk-preview", req, 409)["error"]
-        print(f"1068 full-catalogue group edits: preview {planned:.2f}s, confirm {confirmed:.2f}s.")
+        print(f"1078 full-catalogue group edits: preview {planned:.2f}s, confirm {confirmed:.2f}s.")
 
         new = send("/bulk-selection", dict(filters=dict(filters, group="regional network")))["services"]
         reverse_route = next(key for key, row in app.ROUTES.items()
@@ -158,11 +158,11 @@ def exercise(app):
         export = command([service(by_origin["KCVG"]["id"])], dict(group=dict(action="clear")))
         receipt = send("/bulk-preview", export)
         assert "PAC" in send("/bulk-export", dict(export, review=receipt["review"]))["csv"]
-        assert sum(r.get("publishable", False) for r in send("/legacy-migration", dict(action="preview"))["rows"]) == 1068
+        assert sum(r.get("publishable", False) for r in send("/legacy-migration", dict(action="preview"))["rows"]) == 1078
         saved_drafts = send("/bulk-selection", dict(filters=filters))["services"]
         assert publish(saved_drafts, migration=True)["revisions"][by_origin["KCVG"]["id"]] == 1
         legacy = send("/legacy-migration", dict(action="preview"))
-        assert legacy["prepared"] == 0 and legacy["uncovered"] == 10
+        assert legacy["prepared"] == 0 and legacy["uncovered"] == 0
         assert switch(owner,"soc",source=["PAC1021"])["mode"] == "soc"
         before = service(by_origin["KCVG"]["id"])
         assert before["revisions"][0]["terms"]["numbers"] == {"basic":210}

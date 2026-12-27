@@ -10,6 +10,7 @@ import time
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
+from test_nominal_range import csv_fixture, prepare_policy
 from test_soc_operations import PASSWORD, change_policy, setup
 from test_staff_schedules import URL, json_ok
 
@@ -156,6 +157,7 @@ def bulk_review(page):
 def exercise(app, origin):
     owner, *_ = setup(app)
     change_policy(owner, default_scheduling_model="basic", allow_new_advanced=True)
+    prepare_policy(app)
     with closing(app.db()) as con, con:
         now = time.time()
         con.execute("UPDATE airframes SET ownership='leased',lease_until=?,next_payment=? WHERE reg='N001PC'",
@@ -175,6 +177,11 @@ def exercise(app, origin):
         page.on("pageerror", lambda error: errors.append(str(error)))
         edit_name(page)
         bulk_review(page)
+        page.get_by_label("CSV contents", exact=True).fill(csv_fixture(app))
+        page.get_by_role("button", name="Dry run", exact=True).click()
+        report = page.locator("[data-soc-import-result]")
+        expect(report.get_by_text("Range advisory (B763F)", exact=False)).to_have_count(2)
+        expect(report.get_by_role("button", name="Import drafts", exact=True)).to_be_enabled()
         assert not errors, errors
         context.close()
         browser.close()

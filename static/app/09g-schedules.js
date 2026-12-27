@@ -2545,7 +2545,7 @@ async function staffSchedules(host = $("#staffBody")) {
           (row.existing ? ` <button type="button" class="btn ghost" data-soc-related="${row.existing}">Open schedule</button>`:"")
       ]))}
       ${c.skipped ? '<p>Open changed schedules and use the revision editor to apply changes.</p>' : ""}
-      ${groupIssues(result.errors,"error")}`;
+      ${groupIssues(result.errors,"error")}${result.warnings?.length ? `<h3>Advisories</h3>${groupIssues(result.warnings,"notice")}` : ""}`;
   }
 
   function showCSV(current) {

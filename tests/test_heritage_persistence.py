@@ -95,7 +95,7 @@ def phase(name):
         response = staff.post("/api/staff/fleet-types", json={
             "code": CUSTOM, "name": "Synthetic 737-300", "icao": "B733", "simbrief_type": "B733",
             "max_payload_lbs": 38000, "mtow_lbs": 138000, "range_nm": 1500,
-            "min_rwy_ft": 6000, "cruise_ktas": 420
+            "min_rwy_ft": 6000, "cruise_ktas": 420, "usable_fuel_lbs": 36000
         })
         assert response.status_code == 200 and response.json["new"], response.get_json()
         configure(staff, REPLACEMENTS)

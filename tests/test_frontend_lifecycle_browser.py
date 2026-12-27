@@ -268,7 +268,7 @@ def fleet_empty_filters(page, context):
     summary = root.locator(".fleet-sum")
     aircraft_types = summary.locator("div").filter(has_text="Aircraft types").locator("b")
     payload = summary.locator("div").filter(has_text="Heaviest payload").locator("b")
-    flight_range = summary.locator("div").filter(has_text="Longest range").locator("b")
+    flight_range = summary.locator("div").filter(has_text="Longest nominal range").locator("b")
     empty = root.get_by_text("No aircraft in that division for this simulator.", exact=True)
 
     def expect_empty():

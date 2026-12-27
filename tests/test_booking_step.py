@@ -20,7 +20,7 @@ for part, what in (("bookTypes(m)", "aircraft types with range"), ("airframePick
                    ("missionCargoBrief(m)", "the cargo story"), ('id="bkMap"', "the range map"), ("travelGuideHTML()", "travel help")):
     check(f"the step keeps {what}", part in book)
 check("the radio inputs keep the name the change handlers use", 'name="ac"' in js.split("function bookTypes(m)")[1].split("\nfunction ")[0])
-check("types that can't reach the destination are flagged, not hidden", "Too far:" in js and "tooFar" in js)
+check("nominal range exceedances are advisories", "Range advisory" in js and "aboveNominal" in js)
 dossier = js.split("function renderDossier() {")[1].split("\nfunction ")[0]
 teardown = dossier.find("S.bkMap = removeMap(S.bkMap)")
 check("the map is torn down before the dossier replaces its container", 0 <= teardown < dossier.find("d.innerHTML"))

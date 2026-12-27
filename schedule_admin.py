@@ -923,11 +923,12 @@ def register(app, db, context):
         zones, policy, occupied = store.zone_map(con), store.policies(con), store.occupied_pac(con, context)
         releases = store.import_releases(con, new)
         con.commit()
-        projected, findings = [], list(errors)
+        projected, findings, warnings = [], list(errors), []
         for row in new:
             terms = row["terms"]
             try:
-                eligible, _ = cal.suitable_types(terms, context["airports"], aircraft, context["distance"], context["routes"])
+                eligible, notices = cal.suitable_types(terms, context["airports"], aircraft, context["distance"], context["routes"])
+                warnings.extend({"row": row["row"], "message": notice} for notice in notices)
                 complete = bool(terms["numbers"]) and (cal.model(terms) == "basic" or all(leg["departure"] for leg in terms["legs"]))
                 compiled, problems = cal.calendar(terms, zones, eligible, first=today) if complete else ([], [])
                 projected.extend(dict(sector, service="csv:" + row["key"]) for sector in compiled)
@@ -958,7 +959,7 @@ def register(app, db, context):
                       invalid=sum(r["status"] == "invalid" for r in rows))
         fingerprint = store.signature([source, epoch, parsed, store.signature(aircraft), sorted(occupied)])
         preview = dict(count=counts["new"], services=[r["terms"]["name"] for r in new], rows=sorted(rows, key=lambda r: r["row"]),
-                       summary=counts, errors=findings)
+                       summary=counts, errors=findings, warnings=warnings)
         return preview, fingerprint, epoch, draft_epoch
 
     @bp.post("/import")

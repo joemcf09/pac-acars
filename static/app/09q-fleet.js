@@ -3,8 +3,9 @@ const TYPE_FIELDS = [
   ["simbrief_type", "SimBrief type", "text", "B744"], ["simbrief_airframe", "SimBrief airframe ID (optional)", "text", "277074_1793915409207"], ["simbrief_airframe_xp", "X-Plane SimBrief airframe ID (optional, for types flown in both sims)", "text", "277074_1796176546866"], ["sim", "Simulator", "select", ["MSFS", "X-Plane", "MSFS and X-Plane"]],
   ["sim_model", "Add-on aircraft", "text", ""], ["division", "Division", "text", "PAC"], ["role", "Role", "text", ""],
   ["unlock_rank", "Unlocked at rank", "rank", ""], ["max_payload_lbs", "Max payload (lb)", "number", ""], ["mtow_lbs", "MTOW (lb)", "number", ""],
-  ["range_nm", "Typical range (nm)", "number", ""], ["min_rwy_ft", "Runway needed (ft)", "number", ""], ["cruise_ktas", "Cruise speed (kt TAS)", "number", ""],
+  ["range_nm", "Nominal range (NM)", "number", ""], ["min_rwy_ft", "Runway needed (ft)", "number", ""], ["cruise_ktas", "Cruise speed (kt TAS)", "number", ""],
   ["mach", "Cruise Mach", "number", ""], ["tailstrike_pitch", "Tail-clearance reference pitch (°)", "number", ""], ["fuel_burn_pph", "Fuel burn (lb/h)", "number", ""],
+  ["usable_fuel_lbs", "Usable fuel capacity (lb)", "number", ""],
   ["maint_per_bh", "Maintenance ($/block h)", "number", ""], ["ownership_per_bh", "Ownership ($/block h)", "number", ""],
   ["engines", "Engines", "text", ""], ["crew", "Flight crew", "text", ""], ["main_deck", "Main deck", "text", ""], ["entered_service", "Type in service since", "number", ""],
   ["cargo_volume_ft3", "Cargo volume, main + lower (ft³)", "number", ""], ["volume_source", "Volume source", "text", ""],
@@ -95,8 +96,12 @@ async function staffTypes(host = $("#staffBody")) {
           : `<input name="${key}" type="${kind}" ${kind === "number" ? 'step="any"' : ""}
               value="${esc(value)}" placeholder="${esc(options)}" ${key === "code" && !adding ? "readonly" : ""}>`;
         const field = `<label class="field ${kind === "textarea" ? "full" : ""}"><span>${label}</span>${input}</label>`;
-        return key === "division" ? `<div class="staff-help-field">${field}
-          ${staffHelp("Fleet division", "Division-based schedules use this classification to determine which active types can be assigned.")}</div>` : field;
+        const explanation = {
+          division: "Division-based schedules use this classification to determine which active types can be assigned.",
+          range_nm: "A planning reference. Sectors above this figure can be scheduled. Release depends on the fuel and weight plan.",
+          usable_fuel_lbs: "Enter the verified capacity for the simulated variant. Release block fuel must fit in the usable tanks."
+        }[key];
+        return explanation ? `<div class="staff-help-field">${field}${staffHelp(label, explanation)}</div>` : field;
       }).join("")}
       ${adding ? '<p class="muted full">Blank fuel burn and cost fields are estimated from payload. A photo can be added after saving.</p>'
         : '<label class="field"><span>Photo</span><input name="photo" type="file" accept="image/png,image/jpeg,image/webp"></label>'}</div>
@@ -156,7 +161,7 @@ async function staffTypes(host = $("#staffBody")) {
     <div class="table-wrap fleet-table-wrap" role="region" aria-label="Fleet Types" tabindex="0">
     <table class="staff-table fleet-table"><thead><tr>
       <th scope="col">Type</th><th scope="col">Aircraft</th><th scope="col">Simulator</th><th scope="col" class="fleet-number">Payload</th>
-      <th scope="col" class="fleet-number">Range</th><th scope="col">Unlock rank</th><th scope="col" class="fleet-number">Airframes</th>
+      <th scope="col" class="fleet-number">Nominal range</th><th scope="col">Unlock rank</th><th scope="col" class="fleet-number">Airframes</th>
       <th scope="col" class="fleet-number">Flights</th><th scope="col">Status</th>${canEdit ? '<th scope="col">Actions</th>' : ""}
     </tr></thead><tbody>${types.map(type => {
       const replacements = type.heritage_for || [];

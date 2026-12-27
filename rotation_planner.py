@@ -8,6 +8,7 @@ import time
 from flask import jsonify, request
 
 import acmi_fleet
+import aircraft_performance
 
 
 def migrate(con):
@@ -46,7 +47,7 @@ def route_edges(routes, fleet, aircraft):
                 continue
             if (r.get('types_only') or r.get('tour') or r.get('rotation')) and aircraft not in r.get('aircraft', []):
                 continue
-            if r.get('payload_lbs', 0) > ac['max_payload_lbs'] or r.get('distance_nm', 0) * 1.05 > ac['range_nm']:
+            if not aircraft_performance.can_lift(aircraft, ac, r.get('distance_nm', 0), r.get('payload_lbs', 0)):
                 continue
             if any(a.get('rwy_ft') and a['rwy_ft'] < ac['min_rwy_ft'] for a in (r['origin'], r['destination'])):
                 continue

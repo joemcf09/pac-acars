@@ -189,8 +189,7 @@ def search(con, context, args, now, actor, *, money=True):
     ready_types = {code: {f["type"] for f in tails} for code,tails in frames.items()}
 
     def equipment_at_origin(row):
-        return any(not scheduled_aircraft.type_problem(row["mission"], code, context, estimate, fleet=fleet,
-                                                       enforce_nominal_range=not context.get("otto_cargo_consolidation"))
+        return any(not scheduled_aircraft.type_problem(row["mission"], code, context, estimate, fleet=fleet)
                    for code in ready_types.get(row["dep"], ()))
 
     source_rows.sort(key=lambda r: (not equipment_at_origin(r), -queue.get((r["dep"], r["arr"]), 0),
@@ -220,13 +219,11 @@ def search(con, context, args, now, actor, *, money=True):
             coverage["assessed"] += 1
             src, dst, mission = r["dep"], r["arr"], r["mission"]
             matching = [f for f in frames[src] if not scheduled_aircraft.operating_problem(
-                dict(f), mission, context, rules, estimate, fleet=fleet,
-                enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con)]
+                dict(f), mission, context, rules, estimate, fleet=fleet, con=con)]
             matching.sort(key=lambda f: (f["type"] not in r["types"], f["reg"]))
             if not matching:
                 remote = any(f["location"] != src and (not kind or f["type"] == kind)
-                    and not scheduled_aircraft.type_problem(mission, f["type"], context, estimate, fleet=fleet,
-                                                            enforce_nominal_range=not context.get("otto_cargo_consolidation"))
+                    and not scheduled_aircraft.type_problem(mission, f["type"], context, estimate, fleet=fleet)
                     and not scheduled_aircraft.commitment_problem(con, f, now) for f in all_frames)
                 blocked.append(dict(flight=r["flight"], dep=src, arr=dst,
                                     reason="No compatible ready aircraft at origin.", positioning_dependent=remote))

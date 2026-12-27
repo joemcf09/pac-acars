@@ -25,3 +25,12 @@ Published names change through the existing validation, effective-date, and publ
 ## Storage and rollback
 
 Naming intent is optional metadata in the existing service terms JSON. The database schema needs no migration. The CSV parser accepts the earlier column layouts. Reverting the application removes the new editor actions and leaves persisted names readable. Discard unpublished normalization drafts through SOC when appropriate. If a name revision has already been published, restore the earlier display name with another reviewed SOC revision. Keep the historical revision and dated operation records intact.
+
+## Nominal range and simulated flight release
+
+- Keep `range_nm` and the existing fleet reference values. Fleet and pilot views identify it as a nominal range. SOC validation, CSV dry runs, publication, and flight planning warn when a planned sector exceeds it.
+- Keep equipment, runway, retirement, maintenance, aircraft position and ACMI assignment controls. Apply flight performance checks when planning an individual release. Use PAC's existing trip, taxi, alternate, contingency and reserve estimate or a validated SimBrief OFP. Verify tank capacity and the applicable structural payload, zero fuel, takeoff and landing weight limits.
+- Limit manifested and transfer cargo to the payload available with the planned fuel. Continue using the existing packing, volume and offload workflows. Require a feasible plan to release a flight. Staff can record verified usable fuel capacity for a custom aircraft in its existing fleet record.
+- Apply fuel and weight screening to routes generated as flyable offers and to automatic ferry legs. The technical-stop search keeps its bounded search, runway, fuel service, airspace and maintenance rules. Nominal range does not set its search distance.
+
+See [nominal range verification](nominal-range.md) for the before-and-after CSV results and the remaining planning constraints.

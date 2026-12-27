@@ -6,6 +6,8 @@ import shutil
 import sys
 import tempfile
 from unittest.mock import patch
+from test_multi_leg_ferry import ferry_tank_limit
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -173,7 +175,7 @@ def exercise(app):
     with patch.object(planner, "find", side_effect=AssertionError("unexpected graph search")):
         assert quote().json[key]["stops"] == []
         assert quote(itinerary=["KCVG", "KABQ", "KSFO"]).status_code == 400
-    with patch.dict(app.FLEET["B738F"], range_nm=1220):
+    with ferry_tank_limit(app, 1220):
         q = quote().json
         assert q[key]["stops"][0]["classification"] == "preferred"
         assert q["estimate"]["cost"] > q[key]["reference"]["cost"]

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
+import aircraft_performance
 
 UTC = timezone.utc
 DAY = timedelta(days=1)
@@ -382,13 +383,13 @@ def suitable_types(terms, airports, fleet, distance, routes=None):
 
         def fits_route(code):
             profile = fleet[code]
-            return (not profile.get("retired") and profile.get("range_nm", 0) >= nm
+            return (not profile.get("retired")
                     and (required is None or code in required)
                     and (code in gravel_types or not gravel_types and runways_fit(runways, profile)))
 
         fits = sorted(code for code in requested if fits_route(code))
         if not fits:
-            raise ValueError(f"Sector {ordinal} has no eligible active type for the route, range and runway.")
+            raise ValueError(f"Sector {ordinal} has no eligible active type for the route and runway.")
         if set(requested) - set(fits):
             warnings.append(f"Sector {ordinal} excludes {', '.join(sorted(set(requested) - set(fits)))} on current fleet data.")
         if not all(runways):
@@ -397,6 +398,9 @@ def suitable_types(terms, airports, fleet, distance, routes=None):
         speed = max(speeds)
         if speed and leg["block"] < nm * 60 / speed:
             warnings.append(f"Sector {ordinal} block time is shorter than the nominal cruise estimate.")
+        for code in fits:
+            if advisory := aircraft_performance.range_notice(code, fleet[code], nm):
+                warnings.append(f"Sector {ordinal} {leg['origin']}–{leg['destination']}: {advisory}")
         if flexible:
             fits.extend(sorted(code for code in permitted if code not in fits and fits_route(code)))
         eligible.append(fits)

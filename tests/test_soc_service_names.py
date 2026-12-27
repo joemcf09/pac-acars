@@ -52,11 +52,11 @@ def exercise(app):
 
     with retired_fleet(app):
         report = post("/legacy-migration", dict(action="preview"))
-        assert report["total"] == 1078 and report["prepared"] == 1068
+        assert report["total"] == 1078 and report["prepared"] == 1078
         post("/legacy-migration", dict(action="apply", token=report["token"]))
         filters = dict(scheduling_model="basic", migration="migrated")
         selected = post("/bulk-selection", dict(filters=filters, for_names=True))["services"]
-        assert len(selected) == 1068
+        assert len(selected) == 1078
         for client in (pilot, observer):
             assert client.post(URL + "/bulk-preview", json=dict(selection=selected, regenerate_names=True),
                                headers=headers).status_code == 403
@@ -64,17 +64,17 @@ def exercise(app):
         tick = perf_counter()
         cmd = dict(selection=selected, regenerate_names=True)
         plan = post("/bulk-preview", cmd)
-        assert plan["token"] and plan["counts"]["changed"] == 1068
+        assert plan["token"] and plan["counts"]["changed"] == 1078
         assert all(row["classification"] == "Automatic" for row in plan["rows"])
         post("/bulk-apply", dict(cmd, token=plan["token"], confirmed=False), 409)
         result = post("/bulk-apply", dict(cmd, token=plan["token"], confirmed=True))
-        assert result["updated"] == 1068 and not result["failed"] and not result["skipped"]
+        assert result["updated"] == 1078 and not result["failed"] and not result["skipped"]
         assert snapshots() == before
         assert {row["id"] for row in result["schedules"]} == {row["id"] for row in selected}
         renamed = detail(result["schedules"][0])["draft"]
         assert renamed["name"] == app.schedules.cal.route_name(renamed["legs"]) and renamed["name_mode"] == "auto"
-        assert post("/bulk-preview", dict(cmd, selection=result["schedules"]))["counts"]["unchanged"] == 1068
-        print(f"ok  1,068 regenerated drafts from 1,078 tracked routes in {perf_counter() - tick:.2f} s; associations retained")
+        assert post("/bulk-preview", dict(cmd, selection=result["schedules"]))["counts"]["unchanged"] == 1078
+        print(f"ok  1,078 regenerated drafts from 1,078 tracked routes in {perf_counter() - tick:.2f} s; associations retained")
 
     outbound = dict(origin="KCVG", destination="KCLT", departure="12:00", route="", offset=0,
                     block=90, turn=0, types=["B738F"], divisions=[])

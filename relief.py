@@ -17,6 +17,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import aircraft_performance
+
 GDACS_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
 EVENT_TYPES = {"EQ": "Earthquake", "TC": "Tropical cyclone", "FL": "Flood", "VO": "Volcanic eruption"}
 FETCH_EVERY_S = 3600                 # ask GDACS at most once an hour
@@ -155,16 +157,19 @@ def plan(e, ctx):
     depots = sorted(((dist(dest["lat"], dest["lon"], ctx["airports"][i]["lat"], ctx["airports"][i]["lon"]), i, city)
                      for i, city in DEPOTS if i in ctx["airports"] and i != dest["icao"]), key=lambda x: x[0])
     for leg, origin, depot_city in depots:
-        types = [t for t in PREFERRED if t in ctx["fleet"] and not ctx["fleet"][t].get("retired")
-                 and (ctx["fleet"][t].get("range_nm") or 0) >= leg * 1.15
-                 and (ctx["fleet"][t].get("min_rwy_ft") or 0) <= (dest.get("rwy_ft") or 0)]
-        if types:
+        runway = min(ctx["airports"][origin].get("rwy_ft") or 99999, dest["rwy_ft"])
+        capacities = {t: room for t in PREFERRED if t in ctx["fleet"] and not ctx["fleet"][t].get("retired")
+                      and (ctx["fleet"][t].get("min_rwy_ft") or 0) <= runway
+                      and (room := aircraft_performance.estimated_payload(t, ctx["fleet"][t], leg)) and room >= 1103}
+        if capacities:
             break
     else:
         d.update(held=True, reason="No PAC freighter can reach the nearest airport from a humanitarian depot.")
         return d
+    types = list(capacities)
     ac = ctx["fleet"][types[0]]
-    payload_kg = int(min(ac.get("max_payload_lbs", 0) * 0.7 / 2.20462, 50000) // 500 * 500)
+    payload_kg = int(min(min(ac["max_payload_lbs"] * 0.7, capacities[types[0]]) / 2.20462, 50000) // 500 * 500)
+    types = [t for t in types if capacities[t] >= payload_kg * 2.20462]
     items = []
     for name, why, share, per, unit, code in CARGO[e["type"]]:
         kg = int(payload_kg * share // 100 * 100)

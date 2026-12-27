@@ -36,6 +36,8 @@ The following views use identical synthetic fixtures on the original FLEET-01 he
 | SOC schedule inspection | [Before](addendum/before-soc-inspect.jpg) | [After](addendum/after-soc-inspect.jpg) |
 | SOC schedule editor | [Before](addendum/before-soc-edit.jpg) | [After](addendum/after-soc-edit.jpg) |
 
-`python tests/test_soc_service_names.py` prepares an isolated copy of the tracked 1,078-route network. The existing migration prepares 1,068 eligible Basic drafts. The test previews and confirms all 1,068 name changes, checks the complete set of persistent service IDs and legacy mappings, then verifies an Advanced name revision against a published dated timetable, an existing booking, and a rotation association. It also checks role authorization, directional and multi-sector naming, CSV import, custom-name reset, and contract protection. This workspace has no authorized copy of the deployed SOC database, so live-network acceptance requires a separately provided staging snapshot.
+`python tests/test_soc_service_names.py` prepares an isolated copy of the tracked 1,078-route network. It previews and confirms name changes on all 1,078 migrated Basic drafts, checks service IDs and legacy mappings, then verifies an Advanced name revision against its dated timetable, booking and rotation association. It also checks role authorization, directional and multi-sector naming, CSV import, custom-name reset, and contract protection. This workspace has no authorized copy of the deployed SOC database, so live-network acceptance requires a separately provided staging snapshot.
 
 `python tests/test_staff_fleet_soc_browser.py` checks ownership filters, hover, keyboard focus and touch help, custom and automatic names, model switching, inspection, cross-page selection and confirmed bulk normalization.
+
+[Nominal range verification](nominal-range.md) records the EDDK–KCVG CSV comparison and the fuel, weight and cargo checks that apply at release.
