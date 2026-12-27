@@ -126,6 +126,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
         raise ValueError("The departure airport has no available refueling service.")
 
     code = frame["type"]
+    terms = context["fleet_operating_terms"](con, code, profile, dict(frame))
     pricing = fuel_pricing.context(rules, context["AIRPORTS"], context["db"])
     stop_policy = rules["technical_stop_policy"]
     max_legs = rules.get("auto_ferry_max_legs", ferry_routes.DEFAULT_LEGS)
@@ -154,7 +155,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
             if payload > room:
                 return None
         estimate = system_flights.estimate_reposition(code, profile, nm, rules, fuel=price(a["icao"]),
-                                                       ownership=frame["ownership"])
+                                                       ownership=frame["ownership"], terms=terms)
         estimate.update(block_min=fuel["est_block_min"], flight_min=fuel["est_block_min"] - 25)
         return dict(origin=a["icao"], destination=b["icao"], estimate=estimate,
                     room_lbs=room, block_fuel_lbs=fuel["block"])
@@ -186,7 +187,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
             @lru_cache(maxsize=None)
             def minimum_cost(nm):
                 return system_flights.estimate_reposition(code, profile, nm, rules, fuel={"price": pricing.minimum()},
-                                                           ownership=frame["ownership"])["cost"]
+                                                           ownership=frame["ownership"], terms=terms)["cost"]
 
             if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
                 raise ValueError("Positioning route planning is busy. Try again in a moment.")

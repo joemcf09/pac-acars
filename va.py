@@ -12,6 +12,8 @@ import aircraft_fuel
 import maintenance as mx
 import maintenance_planning
 import acmi_fleet
+import economics
+import fleet_economics
 from otto_state import ACTIVE as OTTO_ACTIVE
 
 import datetime as dt
@@ -627,13 +629,14 @@ def _pay_pirep(pirep_id):
             if pay["contract_bonus"]:
                 add_tx(r["pilot_id"], "contract_bonus", pay["contract_bonus"], f"Crew shortage bonus from {job.get('operator_name', 'partner')}", pirep_id, con)
             return pay_skill(pay)
-        pay = flight_pay(r["block_min"], rank, r["profit"])
+        profit = economics.profit_share_basis(d.get("economics") or {}, r["profit"])
+        pay = flight_pay(r["block_min"], rank, profit)
         add_tx(r["pilot_id"], "flight_pay", pay["flight_pay"], f"{r['flight_number']} {r['dep']}-{r['arr']}: {pay['hours']:.1f} h at ${pay['rate']}/h", pirep_id, con)
         if job.get("ferry_bonus"):
             add_tx(r["pilot_id"], "ferry_bonus", job["ferry_bonus"], f"Ferry bonus {r['flight_number']}", pirep_id, con)
             pay["total"] += job["ferry_bonus"]
         if pay["profit_share"] > 0:
-            add_tx(r["pilot_id"], "profit_share", pay["profit_share"], f"{r['flight_number']}: {PROFIT_SHARE * 100:.0f}% of ${r['profit']:,.0f} profit", pirep_id, con)
+            add_tx(r["pilot_id"], "profit_share", pay["profit_share"], f"{r['flight_number']}: {PROFIT_SHARE * 100:.0f}% of ${profit:,.0f} profit", pirep_id, con)
         return pay_skill(pay)
 
 
@@ -4461,7 +4464,28 @@ def jumpseat_go():
 @bp.get("/api/staff/airframes")
 def staff_airframes_list():
     """The fleet roster for the Fleet section, so a scoped Fleet Manager doesn't need the admin overview feed."""
-    return jsonify({"airframes": airframes(include_fuel=True, staff=True)})
+    frames = airframes(include_fuel=True, staff=True)
+    if getattr(g, "observer_access", False):
+        return jsonify({"airframes": frames})
+    fleet = C["programme_fleet"]()
+    custom = C["fleet_cost_overrides"]()
+    with closing(C["db"]()) as con, con:
+        con.execute("BEGIN")
+        revision, state = fleet_economics.current(con)
+        for frame in frames:
+            ownership = frame.get("ownership")
+            ac = fleet.get(frame["type"], {})
+            terms = fleet_economics.terms(state, revision, frame["type"], ac, frame,
+                                          custom=custom.get(frame["type"], {}))
+            allocation = state["tails"].get(frame["asset_id"])
+            frame["economics"] = dict(
+                ownership=ownership, active=terms["version"] == 2, revision=revision,
+                allocation_rate=terms.get("allocation_rate"), source=terms.get("allocation_source"),
+                override=allocation["rate"] if allocation and allocation["ownership"] == ownership
+                and allocation["type"] == frame["type"] else None,
+                maintenance=ac.get("maint_per_bh") if terms["version"] == 1 else terms["aircraft"]["maint_per_bh"],
+                crew=economics.base_crew_rate(frame["type"], terms["aircraft"]))
+    return jsonify({"airframes": frames})
 
 
 @bp.post("/api/staff/airframes")

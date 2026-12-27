@@ -742,6 +742,7 @@ async function staffTypes(editCode, host = $("#staffBody")) {
       <div class="full row"><button class="btn" type="submit">${editCode === "__new" ? "Add type" : "Save type"}</button><button class="btn ghost" type="button" id="typeCancel">Cancel</button></div></form>` : "";
   host.innerHTML = `${form || `<div class="row" style="margin-bottom:14px"><button class="btn" type="button" id="typeNew">Add an aircraft type</button>
       <span class="muted" style="font-size:13px">Retired types can't be booked but stay in logbooks. A retired type can be made <b>Heritage</b>: pilots then fly it in place of the modern types you pick, on a real tail of that type, within the heritage aircraft's own payload, range and runway limits. Types with airframes or logged flights can't be deleted.</span></div>`}
+    <details class="staff-panel ops-details"><summary>Fleet economics</summary><div id="fleetEconomics"></div></details>
     <div id="heritageBox"></div>
     <div class="table-wrap"><table class="staff-table"><thead><tr><th>Type</th><th>Name</th><th>Sim</th><th>Payload</th><th>Range</th><th>Unlocks at</th><th>Airframes</th><th>Flights</th><th>Status</th><th></th></tr></thead><tbody>
     ${d.types.map(x => `<tr><td><b>${esc(x.code)}</b><br><small class="muted">${esc(x.icao)} · SimBrief ${esc(x.simbrief_type)}${x.simbrief_airframe ? " · custom airframe" : ""}</small></td><td>${esc(x.name)}</td><td>${esc(x.sim || "MSFS")}</td>
@@ -752,6 +753,9 @@ async function staffTypes(editCode, host = $("#staffBody")) {
         ${x.retired ? `<button class="btn ghost small" type="button" data-theritage="${x.code}">Heritage…</button>` : ""}
         <button class="btn ghost small" type="button" data-tdel="${x.code}" aria-label="Delete ${esc(x.code)}">×</button></td></tr>`).join("")}</tbody></table></div>`;
   const q = s => host.querySelector(s);
+  q("#fleetEconomics").parentElement.addEventListener("toggle", e => {
+    if (e.currentTarget.open && !q("#fleetEconomics").hasChildNodes()) staffFleetEconomics(q("#fleetEconomics"), host);
+  });
   if (q("#typeNew")) q("#typeNew").onclick = () => staffTypes("__new", host);
   if (q("#typeCancel")) q("#typeCancel").onclick = () => staffTypes(undefined, host);
   host.querySelectorAll("[data-tedit]").forEach(b => b.onclick = () => { staffTypes(b.dataset.tedit, host); scrollTo({ top: 0, behavior: "smooth" }); });
@@ -792,6 +796,142 @@ async function staffTypes(editCode, host = $("#staffBody")) {
     } catch (err) { toast(err.message); }
   };
 }
+
+const FLEET_RATE_LABELS = {owned:"Owned", leased:"Dry lease", maintenance:"Maintenance", crew:"Crew"};
+function fleetRate(value) {
+  return value == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD",
+    maximumFractionDigits:2, minimumFractionDigits:0}).format(value);
+}
+
+function fleetEconomicsPreview(root, path, revision, fields, requestBody, refresh, canApply) {
+  root.innerHTML = `<form class="form-card">
+    ${fields}
+    <label class="field">Distance (nm)<input name="distance_nm" type="number" min="50" max="10000" value="1000" required></label>
+    <label class="field">Payload (lb)<input name="payload_lbs" type="number" min="0" placeholder="Half the type limit"></label>
+    <label class="field">Fuel ($/US gal)<input name="fuel_price" type="number" min=".01" max="30" step=".01" value="3.49" required></label>
+    <label class="field">Example revenue (USD)<input name="revenue" type="number" min="0" step="1"></label>
+    <label class="field full">Change reason<input name="reason" maxlength="240"></label>
+    <div class="full row"><button class="btn" type="submit">Preview flight and changes</button></div>
+    <div class="full" data-econ-preview aria-live="polite"></div>
+  </form>`;
+  const form = root.querySelector("form");
+  const output = root.querySelector("[data-econ-preview]");
+  form.oninput = () => { output.innerHTML = ""; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    const optional = key => values[key] === "" ? null : Number(values[key]);
+    const body = {...requestBody(values), revision, distance_nm:Number(values.distance_nm),
+      payload_lbs:optional("payload_lbs"), fuel_price:Number(values.fuel_price), revenue:optional("revenue"),
+      reason:values.reason};
+    output.textContent = "Preparing preview…";
+    try {
+      const data = await api(path, {method:"POST", body});
+      const items = Object.entries(data.after.options);
+      const comparison = items.map(([kind, next]) => {
+        const previous = data.before.options[kind];
+        return `<tr><th scope="row">${esc(FLEET_RATE_LABELS[kind] || kind)}</th>
+          <td>${fleetRate(previous.fully_allocated)}</td><td>${fleetRate(next.direct)}</td>
+          <td>${fleetRate(next.fully_allocated)}</td>${data.revenue == null ? "" :
+            `<td>${fleetRate(data.revenue - previous.fully_allocated)} → ${fleetRate(data.revenue - next.fully_allocated)}</td>`}
+          <td>${esc(next.allocation_source || "Existing basis")}</td></tr>`;
+      }).join("");
+      const affected = Object.entries(data.changes);
+      output.innerHTML = `<p>${fmt(data.after.distance_nm)} nm · ${aviation.block(data.after.block_min)} ·
+        ${fmt(data.after.payload_lbs)} lb cargo · ${fmt(data.after.fuel_lbs)} lb modeled fuel</p>
+        <div class="table-wrap"><table class="staff-table"><thead><tr><th>Ownership</th><th>Current expense</th>
+        <th>Proposed flight expense</th><th>Proposed allocated expense</th>${data.revenue == null ? "" : "<th>Allocated profit</th>"}
+        <th>Rate source</th></tr></thead><tbody>${comparison}</tbody></table></div>
+        ${affected.length ? `<details><summary>Changed profiles (${affected.length})</summary>
+          <div class="table-wrap"><table class="staff-table"><thead><tr><th>Type</th>
+          ${Object.values(FLEET_RATE_LABELS).map(x=>`<th>${x} / h</th>`).join("")}</tr></thead><tbody>
+          ${affected.map(([code, rates]) => `<tr><th scope="row">${esc(code)}</th>${Object.values(rates).map(([a,b]) =>
+            `<td>${fleetRate(a)} → ${fleetRate(b)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>` : ""}
+        ${data.changed && canApply ? (body.reason.trim() ? '<p><button class="btn" type="button" data-econ-apply>Apply to future releases</button></p>' :
+          '<p class="muted">Enter a reason and preview again to apply.</p>') : ""}`;
+      const apply = output.querySelector("[data-econ-apply]");
+      if (apply) apply.onclick = async () => {
+        apply.disabled = true;
+        try {
+          await api(path, {method:"POST", body:{...body, preview:data.preview, apply:true}});
+          toast("Fleet economics revision saved.");
+          await refresh();
+        } catch (err) { toast(err.message); apply.disabled = false; }
+      };
+    } catch (err) { output.textContent = err.message; }
+  };
+}
+
+async function staffFleetEconomics(root, host) {
+  const path = "/api/staff/fleet-types/economics";
+  root.textContent = "Loading fleet economics…";
+  try {
+    const data = await api(path);
+    root.innerHTML = `<p class="muted">${data.edition ? `Active profile ${esc(data.edition)} · revision ${data.revision}` :
+      "Existing flight rates apply. The reference profile awaits owner activation."} All rates use USD per block hour.</p>
+      <div class="row">
+        <input type="search" aria-label="Filter economic profiles" placeholder="Search aircraft types">
+        <label>Sort <select aria-label="Sort economic profiles"><option value="">Aircraft type</option>
+          ${Object.entries(FLEET_RATE_LABELS).map(([k,v]) => `<option value="${k}">${v}, highest first</option>`).join("")}</select></label>
+        <button type="button" class="btn ghost small" data-econ-reference>Preview fleet reference</button>
+        ${data.owner && data.revision ? `<label>Restore revision <select data-econ-revision>
+          <option value="0">Existing basis (0)</option>${data.history.filter(x=>x.revision !== data.revision).map(x =>
+            `<option value="${x.revision}">${x.revision} · ${esc(x.reason)}</option>`).join("")}
+          </select></label><button type="button" class="btn ghost small" data-econ-restore>Preview restore</button>` : ""}
+      </div>
+      <div class="table-wrap"><table class="staff-table"><thead><tr><th>Type</th>
+        ${Object.values(FLEET_RATE_LABELS).map(x=>`<th>${x}</th>`).join("")}<th>Modeled burn</th><th>Profile</th></tr></thead>
+        <tbody></tbody></table></div><div data-econ-editor></div>`;
+    const sorted = root.querySelector("[aria-label='Sort economic profiles']");
+    const filter = root.querySelector("[type=search]");
+    const editor = root.querySelector("[data-econ-editor]");
+    const representative = Object.hasOwn(data.types, "B763F") ? "B763F" : Object.keys(data.types)[0];
+    const refresh = () => staffFleetEconomics(root, host);
+    const select = (action, extra = {}) => {
+      fleetEconomicsPreview(editor, path, data.revision, "", () => ({action, code:representative, ...extra}), refresh, data.owner);
+      editor.scrollIntoView({block:"nearest"});
+    };
+    root.querySelector("[data-econ-reference]").onclick = () => select("reference");
+    const restore = root.querySelector("[data-econ-restore]");
+    if (restore) restore.onclick = () => select("restore", {target:Number(root.querySelector("[data-econ-revision]").value)});
+    const draw = () => {
+      const query = filter.value.trim().toLowerCase();
+      const key = sorted.value;
+      const entries = Object.entries(data.types).filter(([c]) =>
+        `${c} ${S.fleet[c]?.name || ""}`.toLowerCase().includes(query))
+        .sort((a,b) => (key ? b[1].rates[key] - a[1].rates[key] : 0) || a[0].localeCompare(b[0]));
+      root.querySelector("tbody").innerHTML = entries.map(([code, item]) => `<tr><th scope="row">${esc(code)}</th>
+        ${Object.keys(FLEET_RATE_LABELS).map(k => `<td><b>${fleetRate(item.rates[k])}</b><br>
+          <small class="muted">${esc(item.sources[k])}${item.reference && item.rates[k] !== item.reference[k] ?
+            ` · Ref. ${fleetRate(item.reference[k])}` : ""}</small></td>`).join("")}
+        <td>${item.fuel_burn_pph == null ? "—" : `${fmt(item.fuel_burn_pph)} lb/h`}</td>
+        <td><button type="button" class="btn ghost small" data-econ-type="${esc(code)}">Review</button></td></tr>`).join("");
+      root.querySelectorAll("[data-econ-type]").forEach(button => button.onclick = () => {
+        const code = button.dataset.econType, item = data.types[code];
+        fleetEconomicsPreview(editor, path, data.revision, `<h3 class="full">${esc(code)} economics</h3>
+          ${item.reference ? `<p class="full muted">${esc(item.reference.evidence)} Confidence: ${esc(item.reference.confidence)}.
+            <a href="https://github.com/joemcf09/pac-acars/blob/main/docs/fin-03/research.md">Research and sources</a></p>` : ""}
+          <p class="full muted">Blank rates inherit the fleet profile. Use the reference values to reset this type.</p>
+          ${Object.entries(FLEET_RATE_LABELS).map(([k,v]) => `<label class="field">${v} ($/h)
+            <input name="${k}" type="number" min="0" step=".01" value="${item.overrides[k] ?? ""}"
+            placeholder="${item.rates[k]}"></label>`).join("")}
+          ${item.reference ? '<div class="full"><button type="button" class="btn ghost small" data-econ-reset>Use reference rates</button></div>' : ""}`,
+          values => ({action:"type", code, rates:Object.fromEntries(Object.keys(FLEET_RATE_LABELS).map(k =>
+            [k, values[k] === "" ? null : Number(values[k])]))}), refresh, true);
+        const reset = editor.querySelector("[data-econ-reset]");
+        if (reset) reset.onclick = () => {
+          const form = reset.form;
+          for (const key of Object.keys(FLEET_RATE_LABELS)) form.elements[key].value = item.reference[key];
+          form.dispatchEvent(new Event("input"));
+        };
+        editor.scrollIntoView({block:"nearest"});
+      });
+    };
+    filter.oninput = sorted.onchange = draw;
+    draw();
+  } catch (err) { root.textContent = err.message; }
+}
+
 const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged", "Stored"];
 async function staffAirframes(host = $("#staffBody")) {
   const types = fleetCodes();
@@ -813,6 +953,16 @@ async function staffAirframes(host = $("#staffBody")) {
   const retirement = a => a.status === "Retired" ? "Airframe retired"
     : retiredType(a) ? "Type retired" : !S.fleet[a.type] ? "Unknown aircraft type" : "";
   const displayStatus = a => retirement(a) || a.status || "Unknown";
+  const airframeCost = frame => {
+    const terms = frame.economics;
+    if (!terms) return "";
+    const label = FLEET_RATE_LABELS[terms.ownership] ||
+      (terms.ownership === "wet_lease" ? "Legacy wet contract" : "Ownership unresolved");
+    const current = terms.active ? `${fleetRate(terms.allocation_rate)}/h · ${esc(terms.source)}` : "Existing expense basis";
+    return `<div><small>${label} · ${current}</small>
+      ${terms.ownership === "leased" && frame.lease_rate != null ? `<small> · ${fleetRate(frame.lease_rate)}/month contracted</small>` : ""}
+      ${FLEET_RATE_LABELS[terms.ownership] ? `<button type="button" class="btn ghost small" data-af-econ="${esc(frame.reg)}">Costs</button>` : ""}</div>`;
+  };
   const lifecycleNote = a => retirement(a) ? `<div class="airframe-lifecycle">
     <b>${retirement(a)}</b>${a.status === "Retired" && retiredType(a) ? " · Type retired" : ""}
     ${committed(a) ? '<small>Existing commitment</small>' : ""}
@@ -835,7 +985,8 @@ async function staffAirframes(host = $("#staffBody")) {
     <div class="field"><label for="af_type">Type</label><select id="af_type" name="type">${types.map(t => `<option value="${t}">${esc(S.fleet[t].name)}</option>`).join("")}</select></div>
     <div class="field"><label for="af_loc">Location (ICAO)</label><input id="af_loc" name="location" value="KCVG" required></div>
     <div class="field" style="align-self:end"><button class="btn" type="submit">Add airframe</button></div></form>
-    <p class="muted">Fuel inventory is informational and does not affect financial settlement.</p>
+    <p class="muted">Observed and estimated fuel inventory may be used for weighted-average fuel settlement when enabled.</p>
+    <div data-airframe-economics></div>
     <div class="row airframe-filters">
       <input type="search" aria-label="Search aircraft" placeholder="Search aircraft..." value="${esc(S.afSearch)}">
       <label><input type="checkbox" ${S.afShowRetired ? "checked" : ""}> Show retired aircraft</label>
@@ -849,7 +1000,7 @@ async function staffAirframes(host = $("#staffBody")) {
     ${frames.map(a => `<tr data-reg="${a.reg}"><td><a href="#" data-af-open="${a.reg}" style="color:var(--ink)"><b style="font-family:var(--mono)">${a.reg}</b></a>${a.name ? `<br><small>“${esc(a.name)}” · named by ${esc(a.named_by_name || a.named_by)} <a href="#" data-af-unname="${a.reg}" style="color:var(--red)">remove</a></small>` : ""}${a.note ? `<br><small class="muted">${esc(a.note)}</small>` : ""}${a.commercial_assignment ? `<br><small><b>${esc(a.commercial_assignment.name)}</b> · Dedicated Aircraft · ${esc(a.commercial_assignment.base)} · Ordinary fleet restricted</small>` : ""}</td>
       <td><select data-f="type" aria-label="Type">${!S.fleet[a.type] ? `<option selected disabled>${esc(a.type || "Unknown")}</option>` : ""}${fleetCodes(true).map(t => `<option value="${t}" ${t === a.type ? "selected" : ""}>${esc(S.fleet[t].icao)}${S.fleet[t].retired ? " (retired)" : ""}</option>`).join("")}</select></td>
       <td><input data-f="location" value="${esc(a.location)}" aria-label="Location" style="width:80px"></td>
-      <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.physical_status || a.status) ? `<option selected disabled>${esc(a.physical_status || a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === (a.physical_status || a.status) ? "selected" : ""}>${o}</option>`).join("")}</select>`}</td>
+      <td>${lifecycleNote(a)}${a.status === "Booked" ? `<span class="tag dark">Booked</span>` : `<select data-f="status" aria-label="Status">${!AF_STATUS.includes(a.physical_status || a.status) ? `<option selected disabled>${esc(a.physical_status || a.status || "Unknown")}</option>` : ""}${AF_STATUS.map(o => `<option ${o === (a.physical_status || a.status) ? "selected" : ""}>${o}</option>`).join("")}</select>`}${airframeCost(a)}</td>
       <td>${esch(a.hours || 0)}</td><td>${a.cycles || 0}</td><td>${a.check_due_in == null ? "—" : esch(Math.max(0, a.check_due_in)) + " h"}</td>
       <td>${a.heavy_due_in == null ? "—" : a.heavy_due_in <= 0 ? `<span class="tag amber" style="margin:0">C-check due</span>` : fmt(Math.max(0, a.heavy_due_in)) + " h"}</td><td>${esc(a.last_flight || "–")}</td><td>${fuelInventory(a)}</td>
       <td style="white-space:nowrap">${a.status === "Booked" ? "" : `${a.commercially_committed ? "" : `<button class="btn small" data-af-save="${a.reg}">Save</button>`} <button class="btn ghost small" data-af-rename="${a.reg}" title="Give this airframe a new registration. Its hours, history and write-ups go with it.">Rename</button> ${a.physical_status ? "" : `<button class="btn ghost small" data-af-check="${a.reg}" title="Sign off an A-check and return to service">Sign off check</button>`} ${a.commercially_committed ? "" : `<button class="btn ghost small" data-af-del="${a.reg}" aria-label="Remove ${a.reg}">×</button>`}`}</td></tr>`).join("")}
@@ -915,6 +1066,19 @@ async function staffAirframes(host = $("#staffBody")) {
     try { await api("/api/staff/shop/name", { method: "POST", body: { reg: b.dataset.afUnname } }); toast("Name removed."); staffAirframes(host); } catch (err) { toast(err.message); }
   });
   host.querySelectorAll("[data-af-open]").forEach(a => a.onclick = e => { e.preventDefault(); openAirframe(a.dataset.afOpen); });
+  host.querySelectorAll("[data-af-econ]").forEach(button => button.onclick = () => {
+    const frame = frames.find(x => x.reg === button.dataset.afEcon);
+    const current = frame.economics;
+    const editor = host.querySelector("[data-airframe-economics]");
+    fleetEconomicsPreview(editor, "/api/staff/airframes/economics", current.revision,
+      `<h3 class="full">${esc(frame.reg)} economics</h3><p class="full muted">${FLEET_RATE_LABELS[current.ownership]} ·
+        Maintenance ${fleetRate(current.maintenance)}/h · Crew ${fleetRate(current.crew)}/h</p>
+        <label class="field full">Aircraft allocation override ($/h)
+          <input type="number" name="rate" min="0" step=".01" value="${current.override ?? ""}" placeholder="Inherit type rate"></label>`,
+      values => ({action:"tail", reg:frame.reg, asset_id:frame.asset_id, rate:values.rate === "" ? null : Number(values.rate)}),
+      () => staffAirframes(host), true);
+    editor.scrollIntoView({block:"nearest"});
+  });
   host.querySelectorAll("[data-af-rename]").forEach(b => b.onclick = async () => {
     const from = b.dataset.afRename, to = (prompt(`New registration for ${from}?\nIts hours, cycles, flight history and write-ups move with it.`) || "").trim().toUpperCase();
     if (!to || to === from) return;

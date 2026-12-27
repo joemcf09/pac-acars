@@ -12,6 +12,8 @@ const FINANCE_FIELDS = {
   pilot_accepted: ["Your accepted flights"], pilot_operations: ["Operations this month"],
 
   revenue: ["Operating revenue", "$"], flight_cost: ["Flight cost", "$"], contribution: ["Flight contribution", "$"],
+  direct_contribution: ["Direct operating contribution", "$"], aircraft_allocation: ["Aircraft allocation", "$"],
+  fully_allocated_profit: ["Fully allocated flight profit", "$"],
   flight_margin: ["Flight margin", "%"], operating_expense: ["Operating expense", "$"],
   operating_result: ["Management operating result", "$"], operating_margin: ["Operating margin", "%"],
   treasury_movement: ["Treasury movement", "$"], opening: ["Opening treasury", "$"], closing: ["Closing treasury", "$"],
@@ -340,6 +342,11 @@ function financeOverview(data) {
       ${financeTable("Human and modeled operations", operations,
         ["source", "flights", "block_hours", "revenue", "flight_cost", "contribution"],
         "", {labels: {source: "Operation type"}})}
+      ${data.metrics.allocation_covered ? `<section class="finance-panel"><h3>Covered flight economics</h3>
+        <p class="finance-caption">${fmt(data.metrics.allocation_covered)} flights with approved hourly profiles.
+        Aircraft allocations are management figures. Contractual rent remains in company postings.</p>
+        ${financeCards(data.metrics, ["direct_contribution", "aircraft_allocation", "fully_allocated_profit"],
+          {definitions: data.definitions})}</section>` : ""}
       ${financeDisclosure("Flight coverage and efficiency", financeTable("Operational detail", operations,
         ["source", "priced", "cost_covered", "block_covered", "average_block_hours", "revenue_per_bh",
           "cost_per_bh", "profit_per_bh", "fuel_burn_lbs", "fuel_lbs_per_bh", "ferry_legs", "ferry_cost",

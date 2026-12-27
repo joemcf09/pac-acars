@@ -167,13 +167,30 @@ def parameters(period, **extra):
 
 def ops_cte(detail=False):
     return OPS.format(human_detail=",detail" if detail else "", system_detail=",detail" if detail else "",
-                      otto_detail=",json_object('economics',json(settlement),'soc',"
-                                  "json_extract(detail,'$.booking.mission.soc'),'expedited_at',expedited_at)" if detail else "")
+                      otto_detail=",json_object('economics',CASE WHEN json_valid(settlement) THEN json(settlement) END,'soc',"
+                                  "CASE WHEN json_valid(detail) THEN json_extract(detail,'$.booking.mission.soc') END,"
+                                  "'expedited_at',expedited_at)" if detail else "")
 
 
 def flight_summary(con, period):
-    return con.execute(f"WITH ops AS ({ops_cte()}) SELECT source,{SCALARS} FROM ops GROUP BY source",
+    return con.execute(f"""WITH ops AS ({ops_cte(True)}), amounts AS (
+        SELECT *, CASE WHEN json_valid(detail) THEN
+            CASE WHEN source='system' THEN json_extract(detail,'$.aircraft_allocation')
+                 ELSE json_extract(detail,'$.economics.aircraft_allocation') END
+        END aircraft_allocation FROM ops)
+        SELECT source,{SCALARS}, COUNT(CASE WHEN {PRICED} THEN aircraft_allocation END) allocation_covered,
+            SUM(CASE WHEN {PRICED} THEN aircraft_allocation END) aircraft_allocation,
+            SUM(CASE WHEN {PRICED} AND aircraft_allocation IS NOT NULL THEN {CONTRIBUTION} END) direct_contribution
+        FROM amounts GROUP BY source""",
                        parameters(period)).fetchall()
+
+
+def allocation_metrics(ops):
+    total = aggregate(ops, "aircraft_allocation")
+    direct = aggregate(ops, "direct_contribution")
+    return {"allocation_covered": aggregate(ops, "allocation_covered") or 0,
+            "aircraft_allocation": money(total), "direct_contribution": money(direct),
+            "fully_allocated_profit": money(direct - total) if direct is not None and total is not None else None}
 
 
 def posted(con, period, *, check_orphans=False):
@@ -215,7 +232,7 @@ def company_metrics(ops, ledger, wallet, period):
                    treasury_movement=money(net) if has_observation else None,
                    legacy_monthly_basis=money((result or 0) + invest + unknown - memo) if has_observation else None,
                    average_monthly_expense=ratio(expenses, period.months))
-    return metrics
+    return {**metrics, **allocation_metrics(ops)}
 
 
 # The legacy treasury includes all retained qualifying dates, including records
@@ -273,7 +290,7 @@ def summary(con, period, prior, capital, now, *, check_orphans=False):
         old_ledger, old_wallet = posted(con, prior)
         previous = company_metrics(flight_summary(con, prior), old_ledger, old_wallet, prior)
     return {"metrics": metrics, "comparison": previous, "changes": changes(metrics, previous) if previous else {},
-            "operations": [{"source": r["source"], **report_metrics([r])} for r in ops],
+            "operations": [{"source": r["source"], **report_metrics([r]), **allocation_metrics([r])} for r in ops],
             "treasury": treasury(con, period, capital, now, metrics), "company_ledger": ledger,
             "wallet": wallet}
 

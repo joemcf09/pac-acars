@@ -112,15 +112,18 @@ def quote(con, context, source, network, frame, eligible, pressure, onward, now,
         or any(not isinstance(result[k], (int, float)) or not math.isfinite(result[k]) for k in ("revenue", "cost", "profit")))
     if incomplete:
         qualifications.append("A material commercial or operating estimate is unverified.")
-    status = "uncertain" if incomplete else "positive" if result["profit"] > 0 else "nonpositive"
+    estimate_profit = result["break_even"]["fully_allocated_profit"]
+    status = "uncertain" if incomplete else "positive" if estimate_profit > 0 else "nonpositive"
     return dict(**load, **{key: result[key] for key in ("schedule", "registration", "aircraft", "flight_number",
                 "origin", "destination", "planned_out", "planned_in", "block_min", "payload_lbs", "room_lbs", "review",
-                "revenue", "cost", "profit", "costs", "volume_m3", "available_volume_m3")},
+                "revenue", "cost", "costs", "volume_m3", "available_volume_m3")},
+                profit=estimate_profit if not incomplete else None,
+                break_even=result["break_even"] if not incomplete else None,
                 cargo_ids=body["cargo_ids"], range_advisory=result.get("range_advisory"),
                 mode=source.get("scheduling_model", "legacy" if network == "legacy" else "advanced"),
                 revenue_reasons=dict(Counter(s["sector_revenue"]["reason"] if s["sector_revenue"] else "unverified"
                                              for s in result["shipments"])),
-                contribution_hour=round(60*result["profit"]/result["block_min"]) if not incomplete and result["block_min"] else None,
+                contribution_hour=round(60*estimate_profit/result["block_min"]) if not incomplete and result["block_min"] else None,
                 utilization=round(100*result["payload_lbs"]/room, 1) if room else None, estimate=status,
                 origin_shed=pressure[src], destination_shed=destination, onward_covered_awbs=len(covered),
                 onward_awbs=len(waiting), qualifications=qualifications,
@@ -254,7 +257,7 @@ def search(con, context, args, now, actor, *, money=True):
     tail_counts = Counter(item["registration"] for item in evaluated)
     for item in evaluated:
         item["competing"] = tail_counts[item["registration"]] > 1 or any(cargo_counts[key] > 1 for key in item["cargo_ids"])
-    ranks = {"contribution": lambda x: x["profit"], "hour": lambda x: x["contribution_hour"] or 0,
+    ranks = {"contribution": lambda x: x["profit"] or 0, "hour": lambda x: x["contribution_hour"] or 0,
              "weight": lambda x: x["payload_lbs"], "urgency": lambda x: x["overdue_lbs"] + x["due_soon_lbs"],
              "congestion": lambda x: x["origin_shed"]["occupied_lbs"] / x["origin_shed"]["capacity_lbs"]}
     candidates = [r for r in evaluated if outcome == "all" or r["estimate"] == outcome]
@@ -262,7 +265,7 @@ def search(con, context, args, now, actor, *, money=True):
                                    -ranks[sort](x), x["planned_out"], x["registration"]))
     if not money:
         for item in candidates:
-            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review", "interline_revenue_cents"):
+            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review", "interline_revenue_cents", "break_even"):
                 item.pop(key, None)
             item["qualifications"] = [s for s in item["qualifications"] if not s.startswith("A material commercial")]
     page, size = otto.page_args(args)

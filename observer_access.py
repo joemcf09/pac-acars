@@ -63,6 +63,7 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
+/api/staff/fleet-types/economics
 /api/staff/mx
 /api/staff/mx/activation
 /api/staff/mx/aircraft/<asset>
@@ -231,6 +232,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/academy/<int:item_id>/file'),
     ('POST', '/api/staff/acars/build'),
     ('POST', '/api/staff/airframes'),
+    ('POST', '/api/staff/airframes/economics'),
     ('POST', '/api/staff/airframes/<reg>/rename'),
     ('POST', '/api/staff/applications/<int:aid>'),
     ('POST', '/api/staff/applications/clear-old'),
@@ -260,6 +262,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/featured-shipments/<int:fid>'),
     ('POST', '/api/staff/fleet-recs'),
     ('POST', '/api/staff/fleet-types'),
+    ('POST', '/api/staff/fleet-types/economics'),
     ('POST', '/api/staff/fleet-types/<code>/heritage'),
     ('POST', '/api/staff/fleet-types/<code>/retire'),
     ('POST', '/api/staff/flight-incidents'),

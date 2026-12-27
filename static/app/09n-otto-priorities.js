@@ -43,7 +43,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
         <div><small>Selected load</small><b>${ottoPounds(r.payload_lbs)} · ${cargoPct(r.utilization)}</b>
           <progress aria-label="Payload utilization" value="${Math.min(100,r.utilization || 0)}" max="100"></progress></div>
         <div><small>Overdue / due within 24h</small><b>${ottoPounds(r.overdue_lbs)} / ${ottoPounds(r.due_soon_lbs)}</b></div>
-        ${data.money ? `<div><small>Estimated contribution / block hour</small><b>${r.estimate === "uncertain" ? "Incomplete" : `${ottoMoney(r.profit)} / ${ottoMoney(r.contribution_hour)}`}</b></div>` : ""}
+        ${data.money ? `<div><small>Fully allocated profit / block hour</small><b>${r.estimate === "uncertain" ? "Incomplete" : `${ottoMoney(r.profit)} / ${ottoMoney(r.contribution_hour)}`}</b></div>` : ""}
         <div><small>Relief at origin</small><b>${ottoPounds(r.payload_lbs)}</b></div>
       </div>
       <details class="ops-details"><summary>Load, connection and estimate details</summary>
@@ -58,10 +58,10 @@ function renderOttoPriorities(host, filters, reload, plan) {
         ["Destination shed / known inbound", `${shed(r.destination_shed)} · ${ottoPounds(r.destination_shed.inbound_lbs)}`],
         ["Destination admission inventory / retained aboard", `${ottoPounds(r.destination_shed.admission_used_lbs)} / ${ottoPounds(r.destination_shed.onboard_lbs)}`],
         ["Connecting AWBs with onward evidence", `${r.onward_covered_awbs}/${r.onward_awbs}`],
-        ...(data.money ? [["Estimated freight revenue", ottoMoney(r.revenue)], ["Expenses", ottoMoney(r.cost)],
-          ["Flight contribution", r.estimate === "uncertain" ? "Incomplete" : ottoMoney(r.profit)],
-          ["Contribution per block hour", ottoMoney(r.contribution_hour)]] : []),
+        ...(data.money ? [["Estimated freight revenue", ottoMoney(r.revenue)], ["Recorded expense basis", ottoMoney(r.cost)],
+          ...ottoBreakEvenRows(r.break_even), ["Fully allocated profit per block hour", ottoMoney(r.contribution_hour)]] : []),
         ["Other eligible ready tails", r.alternatives.map(f => f.registration + " " + f.aircraft).join(", ") || null]])}
+      ${data.money && r.break_even ? `<p class="muted">${esc(r.break_even.payload_reason)} Allocation basis: ${esc(r.break_even.allocation_basis)}.</p>` : ""}
       ${r.interline_revenue_cents != null ? `<p class="muted">Estimated internal Interline revenue · ${esc(ottoMoney(r.interline_revenue_cents / 100, 2))}</p>` : ""}
       ${typeof ottoRangeAdvisory === "function" ? ottoRangeAdvisory(r.range_advisory) : ""}
       ${r.qualifications.length ? `<ul class="muted">${r.qualifications.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}

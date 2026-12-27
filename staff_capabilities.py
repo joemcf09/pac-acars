@@ -261,6 +261,8 @@ POST featured-shipments/<int:fid>
                "Manage types, retirement and heritage status. Aircraft purchases are separate.", "fleet", """
 GET fleet-types
 POST fleet-types
+GET fleet-types/economics
+POST fleet-types/economics
 POST fleet-types/<code>/retire
 POST fleet-types/<code>/heritage
 DELETE fleet-types/<code>
@@ -269,6 +271,7 @@ DELETE fleet-types/<code>
                "Manage and rename registrations. Booked aircraft and open AOG cases restrict deletion. Paid naming rights are separate.", "fleet", """
 GET airframes
 POST airframes
+POST airframes/economics
 POST airframes/<reg>/rename
 DELETE airframes/<reg>
 """),

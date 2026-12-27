@@ -1,0 +1,19 @@
+{
+  "edition": "2025-usd-r1",
+  "units": "USD per block hour",
+  "profiles": {
+    "B732F": {"owned": 250, "leased": 350, "maintenance": 2200, "crew": 1050, "evidence": "737-400F market proxy discounted for the older JT8D airframe. Legacy maintenance premium.", "confidence": "Low"},
+    "B733F": {"owned": 400, "leased": 600, "maintenance": 1900, "crew": 1050, "evidence": "737-400F market proxy adjusted for the shorter 737 Classic.", "confidence": "Low"},
+    "B738F": {"owned": 700, "leased": 1100, "maintenance": 1600, "crew": 1050, "evidence": "2025 Alton 737-800BCF example. FAA cargo narrowbody maintenance benchmark.", "confidence": "Medium"},
+    "B722F": {"owned": 300, "leased": 450, "maintenance": 3300, "crew": 1550, "evidence": "Legacy charter aircraft proxy. Three engines and a third flight deck position.", "confidence": "Low"},
+    "B752F": {"owned": 700, "leased": 1100, "maintenance": 2300, "crew": 1200, "evidence": "IBA converted-freighter value reference. Mature twin with a maintenance premium over the 737NG.", "confidence": "Medium-low"},
+    "B763F": {"owned": 950, "leased": 1650, "maintenance": 2500, "crew": 1350, "evidence": "IBA 767-300ERBDSF market lease. FAA cargo widebody twin benchmark.", "confidence": "Medium"},
+    "B77F": {"owned": 3150, "leased": 4500, "maintenance": 3000, "crew": 1600, "evidence": "2025 Alton 777-200LRF market example, with a twin-engine maintenance allowance.", "confidence": "Medium"},
+    "B742F": {"owned": 600, "leased": 950, "maintenance": 5700, "crew": 1850, "evidence": "Discounted 747-400F proxy. Four older engines and a third flight deck position.", "confidence": "Low"},
+    "B744F": {"owned": 1450, "leased": 2450, "maintenance": 4400, "crew": 1600, "evidence": "2025 Alton 747-400F market example, with an age and four-engine maintenance premium.", "confidence": "Medium-low"},
+    "B748F": {"owned": 3900, "leased": 5000, "maintenance": 3900, "crew": 1600, "evidence": "777F market proxy with greater capital cost and four-engine maintenance. Market lease confidence is low.", "confidence": "Low"},
+    "MD11F": {"owned": 750, "leased": 1200, "maintenance": 5500, "crew": 1500, "evidence": "FAA cargo trijet maintenance benchmark and FedEx fleet impairment disclosures. Thin rental market.", "confidence": "Low"},
+    "A306F": {"owned": 550, "leased": 850, "maintenance": 3100, "crew": 1350, "evidence": "767 conversion capital proxy discounted for age. Older widebody engine and airframe allowance.", "confidence": "Low"},
+    "A332F": {"owned": 1700, "leased": 2450, "maintenance": 2800, "crew": 1400, "evidence": "2025 Alton A330-300P2F example. PAC retains the A332F type ID for that conversion.", "confidence": "Medium"}
+  }
+}

@@ -47,6 +47,8 @@ import wb
 import shipments  # noqa: E402  (air waybills, acceptance and tracking)
 import cargo_network
 import cargo_revenue
+import fleet_economics
+import staff_roles
 import acmi
 import acmi_fleet
 import acmi_numbers
@@ -212,6 +214,14 @@ def programme_fleet():
         if _external_fleet is None or stamp != _external_fleet[0]:
             _external_fleet = stamp, _fleet_with_overrides()
         return _external_fleet[1]
+
+
+def fleet_operating_terms(con, code, aircraft, frame=None):
+    if not frame or frame.get("ownership") not in ("owned", "leased"):
+        return economics.operating_terms(aircraft, frame.get("ownership") if frame else None)
+    revision, configuration = fleet_economics.current(con)
+    custom = load_json_file(FLEET_CUSTOM_PATH, {}) if configuration["edition"] else {}
+    return fleet_economics.terms(configuration, revision, code, aircraft, frame, custom=custom.get(code, {}))
 
 
 # PAC's fleet divisions: a label for each type, used on the fleet page, flights, logbook and stats. Staff can move a
@@ -553,6 +563,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import ceo
         import transfers
         ceo.migrate(con)
+        con.execute("""CREATE INDEX IF NOT EXISTS staff_role_audit_by_action
+            ON staff_role_audit (action, role_id, audit_id)""")
         transfers.migrate(con)
         cargo_network.migrate(con)
         cargo_revenue.migrate(con)
@@ -1043,7 +1055,7 @@ def build_pirep(booking, rec: FlightRecorder):
     elif m_.get("contract"):
         p["pay"] = va.contract_pay(p.get("block_min"), rank_, m_.get("contract_bonus"), m_.get("contract_rate_mult") or va.CONTRACT_RATE_MULT)
     else:
-        p["pay"] = va.flight_pay(p.get("block_min"), rank_, p["economics"]["profit"])
+        p["pay"] = va.flight_pay(p.get("block_min"), rank_, economics.profit_share_basis(p["economics"]))
         if m_.get("ferry_bonus"):
             p["pay"]["ferry_bonus"] = m_["ferry_bonus"]
             p["pay"]["total"] += m_["ferry_bonus"]
@@ -1950,6 +1962,84 @@ def staff_fleet_types():
     return jsonify({"types": [{"code": k, **serialize_aircraft(v), "airframes": af.get(k, 0), "pireps": pr.get(k, 0), "base": k in FLEET_BASE_CODES,
                                "unlock_rank_effective": va.type_unlock_rank(k)} for k, v in FLEET.items()],
                     "ranks": [r["name"] for r in va.RANKS], "text_fields": FLEET_TEXT, "num_fields": FLEET_NUM})
+
+
+@app.get("/api/staff/fleet-types/economics")
+def staff_fleet_economics():
+    fleet = programme_fleet()
+    custom = load_json_file(FLEET_CUSTOM_PATH, {})
+    with closing(db()) as con, con:
+        con.execute("BEGIN")
+        revision, state = fleet_economics.current(con)
+        return jsonify(revision=revision, edition=state["edition"], reference=fleet_economics.REFERENCE["edition"],
+                       fields=fleet_economics.FIELDS, history=fleet_economics.history(con),
+                       owner=auth.current_id() == company.OWNER,
+                       types={code: fleet_economics.profile(state, code, aircraft, custom.get(code, {}))
+                              for code, aircraft in fleet.items()})
+
+
+@app.post("/api/staff/airframes/economics")
+@app.post("/api/staff/fleet-types/economics")
+def staff_fleet_economics_change():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(error="Supply a fleet economics action."), 400
+    action = body.get("action")
+    tail_action = request.path.endswith("/airframes/economics")
+    if (action == "tail") != tail_action:
+        return jsonify(error="Use the Fleet Types or Airframes action for this change."), 400
+    actor = auth.current_id()
+    if body.get("apply") is True and action in ("reference", "restore") and actor != company.OWNER:
+        return jsonify(error="Fleet-wide activation and rollback require the airline owner."), 403
+    fleet = programme_fleet()
+    custom = load_json_file(FLEET_CUSTOM_PATH, {})
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE" if body.get("apply") is True else "BEGIN")
+        revision, state = fleet_economics.current(con)
+        if type(body.get("revision")) is not int or body["revision"] != revision:
+            return jsonify(error="Fleet economics changed. Refresh and review the current revision."), 409
+        try:
+            proposed = fleet_economics.amend(con, state, body, fleet) if action != "flight" else state
+            frame = None
+            code = body.get("code", "B763F")
+            if tail_action:
+                frame = dict(con.execute("SELECT * FROM airframes WHERE reg=?", (body["reg"],)).fetchone())
+                code = frame["type"]
+            if not isinstance(code, str) or code not in fleet:
+                raise ValueError("Choose a current fleet type for the representative flight.")
+            distance = cargo_management.number(body.get("distance_nm", 1000), 50, 10_000, "distance (nm)")
+            payload = body.get("payload_lbs")
+            if payload is not None:
+                payload = cargo_management.number(payload, 0, fleet[code].get("max_payload_lbs", 0), "payload (lb)")
+            fuel = cargo_management.number(body.get("fuel_price", 3.49), 0.01, 30, "fuel price (USD per US gallon)")
+            revenue = body.get("revenue")
+            if revenue is not None:
+                revenue = cargo_management.number(revenue, 0, 10_000_000, "representative revenue (USD)")
+            reason = staff_roles.text(body.get("reason", ""), 240, "Reason")
+            options = dict(distance=distance, payload=payload, fuel_price=fuel, frame=frame)
+            before = fleet_economics.preview(state, revision, code, fleet[code], custom.get(code, {}), **options)
+            after = fleet_economics.preview(proposed, revision, code, fleet[code], custom.get(code, {}), **options)
+            changes = {}
+            if action in ("reference", "restore", "type"):
+                for item, aircraft in fleet.items():
+                    old = fleet_economics.profile(state, item, aircraft, custom.get(item, {}))
+                    new = fleet_economics.profile(proposed, item, aircraft, custom.get(item, {}))
+                    if old["rates"] != new["rates"] or old["active"] != new["active"] or old["sources"] != new["sources"]:
+                        changes[item] = {key: [old["rates"][key], new["rates"][key]] for key in fleet_economics.FIELDS}
+            fingerprint = hashlib.sha256(json.dumps([revision, actor, action, reason, proposed, before, after, changes, revenue],
+                                                    sort_keys=True, allow_nan=False).encode()).hexdigest()
+            if body.get("apply") is True:
+                if action == "flight" or state == proposed or not reason.strip():
+                    raise ValueError("Preview a configuration change and enter a reason before applying.")
+                if body.get("preview") != fingerprint:
+                    return jsonify(error="The preview is stale. Review the current estimates before applying."), 409
+                staff_roles.audit(con, actor, fleet_economics.ACTION, fleet_economics.ROLE,
+                                  {"configuration": state}, {"configuration": proposed, "reason": reason.strip()})
+                revision, _ = fleet_economics.current(con)
+            return jsonify(revision=revision, edition=proposed["edition"], before=before, after=after,
+                           changed=state != proposed, preview=fingerprint, changes=changes, revenue=revenue)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
 
 
 @app.post("/api/staff/fleet-types")
@@ -3215,7 +3305,8 @@ def create_booking():
         booking["asset_id"] = frame["asset_id"]
     dist = gc_distance_nm(m["origin"]["lat"], m["origin"]["lon"], m["destination"]["lat"], m["destination"]["lon"])
     booking["cargo_accounting_version"] = cargo_revenue.VERSION
-    booking["operating_terms"] = economics.operating_terms(FLEET[ac], (frame or {}).get("ownership"))
+    with closing(db()) as con:
+        booking["operating_terms"] = fleet_operating_terms(con, ac, FLEET[ac], frame)
     quote_rules = economic_rules(rules)
     try:
         booking.update(economics.booking_freight_terms(m, ac, FLEET, quote_rules, dist, wet_lease=wet_lease))
@@ -6858,11 +6949,11 @@ def file_pirep():
                     "fallback_reason": "Inventory reconciliation unavailable",
                 }
             if fuel_result:
-                prior_profit = p["economics"]["profit"]
+                prior_profit = economics.profit_share_basis(p["economics"])
                 p["economics"] = economics.with_inventory_fuel(p["economics"], fuel_result)
                 if fuel_result["method"] == "weighted_average" and p.get("pay"):
                     before = va.flight_pay(p["block_min"], detail["pilot_rank"], prior_profit)
-                    after = va.flight_pay(p["block_min"], detail["pilot_rank"], p["economics"]["profit"])
+                    after = va.flight_pay(p["block_min"], detail["pilot_rank"], economics.profit_share_basis(p["economics"]))
                     # Preserve hazard, skill and ferry pay already computed by the normal filing path.
                     p["pay"]["profit_share"] = after["profit_share"]
                     p["pay"]["total"] = round(p["pay"]["total"] - before["total"] + after["total"], 2)
@@ -7180,11 +7271,16 @@ def estimate_mission(m, body):
         ofp = booking.get("ofp") or ofp
         booking = booking_with_operating_terms(booking)
     else:
-        ownership = airframe_ownership(code, body.get("airframe"))
+        registration = str(body.get("airframe") or "").upper()
+        with closing(db()) as con:
+            row = con.execute("SELECT * FROM airframes WHERE reg=? AND type=?", (registration, code)).fetchone()
+            frame = dict(row) if row else None
+            terms = fleet_operating_terms(con, code, FLEET[code], frame)
+        ownership = terms["ownership"]
         wet_lease = ownership == "wet_lease"
         m = fit_mission(m, code, rules=rules, wet_lease=wet_lease)
         booking = economics.freight_terms(m, code, FLEET, rules, dist, wet_lease=wet_lease)
-        booking["operating_terms"] = economics.operating_terms(FLEET[code], ownership)
+        booking["operating_terms"] = terms
         if not (m.get("contract") or m.get("training") or m.get("category") == "Ferry"):
             selected, _ = cargo_transfer_selection(body, m, code, ofp)
             booking.update(mission=m, aircraft=code, ofp=ofp, flight_number=site_flight_number(ofp, m["id"]),
@@ -7195,8 +7291,13 @@ def estimate_mission(m, body):
     if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
         with closing(db()) as con:
             booking = prepare_cargo_commercial(con, dict(booking))
+    block, burn = ofp.get("est_block_min"), ofp.get("trip_fuel_lbs")
+    if booking["operating_terms"]["version"] == 2:
+        planned = plan_estimate(m, code)["fuel"]
+        block = block or planned["est_block_min"]
+        burn = burn + (ofp.get("taxi_fuel_lbs") or 0) if burn else planned["trip"] + planned["taxi"]
     return {**economics.estimate(m, code, FLEET, rules, dist, payload_lbs=ofp.get("payload_lbs"),
-                                 block_min=ofp.get("est_block_min"), trip_fuel_lbs=ofp.get("trip_fuel_lbs"), booking=booking),
+                                 block_min=block, trip_fuel_lbs=burn, booking=booking),
             "volume_cap": m.get("volume_cap")}
 
 
@@ -8289,6 +8390,8 @@ def programme_database_identity():
 
 
 va.init({"programme_database_identity": programme_database_identity, "programme_fleet": programme_fleet,
+         "fleet_operating_terms": fleet_operating_terms,
+         "fleet_cost_overrides": lambda: load_json_file(FLEET_CUSTOM_PATH, {}),
          "db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "scheduled_connectivity": scheduled_connectivity, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
          "founder_name": founder_name, "mx": mx, "maintenance_planning": maintenance_planning,
          "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "fleet_division": fleet_division, "flight_zone": flight_zone, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,

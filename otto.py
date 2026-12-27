@@ -309,7 +309,7 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
         booking["mission"] = dict(mission, payload_lbs=payload)
     else:
         booking["mission"] = mission
-    booking["operating_terms"] = economics.operating_terms(frame_profile, ownership)
+    booking["operating_terms"] = context["fleet_operating_terms"](con, code, frame_profile, dict(frame))
     quote_rules = context["economic_rules"](rules)
     lane_distance = cargo_network.station_distance(mission["origin"]["icao"], mission["destination"]["icao"])
     booking.update(economics.booking_freight_terms(
@@ -497,6 +497,10 @@ def projection(detail):
     estimate = detail["estimates"]
     mode = detail.get("loading_mode", "commercial")
     pricing = "Positioning" if mode == "positioning" else "Tariff" if "freight_rate" in booking else "Cost-plus"
+    shipments = shipment_projection(booking, estimate)
+    incomplete = mode == "commercial" and (pricing != "Tariff" or any(
+        (item.get("sector_revenue") or {}).get("reason") in (None, "external_unresolved", "unresolved")
+        for item in shipments))
     zero_reason = ("Empty positioning earns no freight revenue." if mode == "positioning" else
                    "No eligible shipment revenue is attributable to this sector." if pricing == "Tariff" else
                    "The configured flight calculation returned zero revenue.") if not estimate["revenue"] else None
@@ -520,7 +524,10 @@ def projection(detail):
                 origin=detail["report"]["dep"], destination=detail["report"]["arr"],
                 block_min=detail["report"]["block_min"], room_lbs=detail["room_lbs"], fuel=detail["fuel"],
                 revenue=estimate["revenue"], cost=estimate["total_cost"], profit=estimate["profit"],
-                shipments=shipment_projection(booking, estimate))
+                break_even=economics.break_even(estimate, commercial=mode == "commercial", incomplete=incomplete,
+                                                shipments=shipments, room=detail["room_lbs"]),
+                aircraft_allocation=estimate.get("aircraft_allocation"),
+                shipments=shipments)
 
 
 def release_view(con, detail):

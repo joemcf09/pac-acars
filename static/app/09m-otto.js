@@ -188,14 +188,28 @@ function ottoReview(r, showTimes = true) {
     ${ottoDefinition([["Calculation", r.pricing], ["Estimated freight revenue", ottoMoney(r.revenue)],
       ...(r.cargo_revenue?.interline_revenue_cents == null ? [] :
         [["Internal Interline revenue", ottoMoney(r.cargo_revenue.interline_revenue_cents / 100, 2)]]),
-      ["Total estimated expenses", ottoMoney(r.cost)], [r.profit < 0 ? "Estimated loss" : "Estimated contribution", ottoMoney(r.profit)]])}
+      ["Recorded expense basis", ottoMoney(r.cost)],
+      ...(r.aircraft_allocation == null ? [] : [["Aircraft allocation", ottoMoney(r.aircraft_allocation)]]),
+      ...ottoBreakEvenRows(r.break_even)])}
+    ${r.break_even ? `<p class="muted">${esc(r.break_even.payload_reason)} Allocation basis: ${esc(r.break_even.allocation_basis)}.</p>` : ""}
     <details><summary>Itemized operating expenses</summary>
       ${ottoDefinition(Object.entries(r.costs || {}).map(([key, value]) =>
         [ottoCostNames[key] || key.replaceAll("_", " "), ottoMoney(value)]))}</details>
-    ${r.profit < 0 ? '<p class="notice">Estimated expenses exceed revenue.</p>' : ""}
+    ${r.break_even?.fully_allocated_profit < 0 ? '<p class="notice">Estimated expenses exceed revenue.</p>' : ""}
     ${r.zero_reason ? `<p class="muted">${esc(r.zero_reason)}</p>` : ""}
     ${ottoShipmentRevenue(r.shipments)}
   </div>`;
+}
+
+function ottoBreakEvenRows(estimate) {
+  if (!estimate) return [["Break-even estimate", "Unavailable"]];
+  const display = value => value == null ? "Unavailable" : ottoMoney(value);
+  return [["Direct operating contribution", display(estimate.direct_contribution)],
+    ["Fully allocated profit / loss", display(estimate.fully_allocated_profit)],
+    ["Break-even revenue at selected load", display(estimate.revenue_required)],
+    ["Additional cargo revenue needed", display(estimate.additional_revenue)],
+    ["Break-even payload", estimate.payload_lbs == null ? "Unavailable" :
+      `${ottoPounds(estimate.payload_lbs)} · ${estimate.utilization_pct}% of payload room`]];
 }
 
 async function staffOtto() {

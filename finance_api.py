@@ -83,6 +83,9 @@ METRIC_META = {
     "revenue": ("USD", "Stored recognized operating revenue", "available"),
     "flight_cost": ("USD", "Stored scalar flight costs; missing cost flagged", "partial"),
     "contribution": ("USD", "Stored revenue less recorded flight cost", "derivable"),
+    "direct_contribution": ("USD", "Revenue less attributable flight expenses on operations with an approved hourly profile", "partial"),
+    "aircraft_allocation": ("USD", "Owned capital or dry rent allocated to the covered flights for management review", "partial"),
+    "fully_allocated_profit": ("USD", "Covered direct contribution after the aircraft allocation", "partial"),
     "operating_result": ("USD", "Flight contribution plus signed operating postings minus treasury wallet pay", "derivable"),
     "treasury_movement": ("USD", "Stored flight profit minus the treasury wallet trio plus all company postings", "derivable"),
     "block_hours": ("hours", "Sum of valid reported minutes divided by 60; system minutes are modeled", "partial"),
@@ -98,7 +101,9 @@ METRIC_META = {
     "balance_sheet": ("USD", "No authoritative asset valuation, equity or accrual ledger", "unavailable"),
 }
 META_FIELDS = {
-    "overview": ("revenue", "flight_cost", "contribution", "operating_result", "treasury_movement", "block_hours", "revenue_per_bh", "cost_per_bh", "profit_per_bh"),
+    "overview": ("revenue", "flight_cost", "contribution", "direct_contribution", "aircraft_allocation",
+                 "fully_allocated_profit", "operating_result", "treasury_movement", "block_hours",
+                 "revenue_per_bh", "cost_per_bh", "profit_per_bh"),
     "statements": ("revenue", "flight_cost", "contribution", "operating_result", "treasury_movement", "balance_sheet"),
     "fleet": ("block_hours", "contribution", "revenue_per_bh", "cost_per_bh", "profit_per_bh", "historical_availability"),
     "network": ("contribution", "load_factor", "cargo_ton_nm", "yield_per_ton_nm", "cost_per_ton_nm"),
