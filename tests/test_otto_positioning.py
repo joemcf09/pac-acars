@@ -16,12 +16,14 @@ from test_staff_schedules import PASSWORD, json_ok
 API = "/api/staff/otto"
 
 
-def test_positioning_outside_the_scheduled_network():
+def test_positioning_outside_the_scheduled_network(monkeypatch):
     import app as A
     import acmi_fleet
     import otto
     import va
 
+    # Keep the technical-stop scenario constrained by usable fuel, which is a release limit.
+    monkeypatch.setitem(A.FLEET["MD11F"], "usable_fuel_lbs", 150_000)
     owner = A.app.test_client()
     json_ok(owner.post("/api/auth/setup", json={"password": PASSWORD}))
     accounts = otto_accounts(A, PASSWORD)
@@ -54,6 +56,7 @@ def test_positioning_outside_the_scheduled_network():
         result = json_ok(owner.get(API, query_string={"airport_search": query}))["airports"]
         assert result[0]["icao"] == "YBBN", (query, result)
         assert result[0]["iata"] == "BNE"
+        assert result[0]["time_zone"] == "Australia/Brisbane"
     assert json_ok(owner.get(API, query_string={"airport_search": "not-an-airport"}))["airports"] == []
     visitor = A.app.test_client()
     assert visitor.get(API, query_string={"airport_search": "YBBN"}).status_code == 401
@@ -103,7 +106,7 @@ def test_positioning_outside_the_scheduled_network():
     assert commit(body, review["review"], key)["id"] == first
     assert commit(body, review["review"], "multi-again", status=409)["error"]
     assert plan("POS-MD11", "NZCH", status=409)["error"]
-    assert any(p["status"] == "OTTO — POSITIONING · SCHEDULED" and p["flight"] == review["flight_number"]
+    assert any(p["status"] == "SCHEDULED" and p["remark"] == "FERRY" and p["flight"] == review["flight_number"]
                for p in json_ok(visitor.get("/api/va/board"))["departures"])
 
     # A separate delegated release can position the aircraft between two off-network airports.
@@ -195,7 +198,7 @@ def test_positioning_outside_the_scheduled_network():
         settled = [con.execute("SELECT revenue,cost,block_min,flight_min,fuel_used_lbs FROM otto_flights WHERE id=?",
                                (flight,)).fetchone()[:] for flight in (direct_id, parity_id)]
         assert settled[0] == settled[1]
-    assert any(p["status"] == "OTTO — POSITIONING · ARRIVED" for p in json_ok(visitor.get("/api/va/board"))["arrivals"])
+    assert any(p["status"] == "ARRIVED" and p["remark"] == "FERRY" for p in json_ok(visitor.get("/api/va/board"))["arrivals"])
 
     json_ok(owner.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
     headers["X-Otto-Confirmation"] = policy(owner, True, 10)

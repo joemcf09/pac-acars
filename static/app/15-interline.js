@@ -37,15 +37,16 @@ function renderInterline() {
     ${d.enabled ? "" : `<div class="notice">The Interline Bridge is switched off right now, so nothing new comes in or goes out. What's below is from the last time it ran.</div>`}
 
     <section class="il-card">
-      <div class="il-card-h"><div><h2>Waiting for PAC pilots</h2><p class="il-sub">Partner freight in PAC's warehouses. Fly a PAC leg from that station and tick it on the load sheet as transfer cargo; it pays like your own freight and keeps its partner's air waybill.</p></div></div>
-      ${(d.waiting || []).length ? `<div class="il-scroll"><table class="il-table"><thead><tr><th class="il-w30">Freight</th><th>At</th><th>Going to</th><th>From</th><th>Waiting</th><th class="il-r">Carry it</th></tr></thead><tbody>
-        ${d.waiting.map(x => `<tr><td>${ilWhat(x)}</td>
+      <div class="il-card-h"><div><h2>Awaiting PAC transport</h2><p class="il-sub">Track partner freight in PAC custody, from warehouse acceptance through delivery or onward handoff.</p></div></div>
+      ${(d.waiting || []).length ? `<div class="il-scroll"><table class="il-table"><thead><tr><th class="il-w30">Freight</th><th>At</th><th>Going to</th><th>From</th><th>Status</th><th class="il-r">Carry it</th></tr></thead><tbody>
+        ${d.waiting.map(x => `<tr><td>${ilWhat(x)}<div class="il-sub">${esc(x.awb)}</div></td>
           <td><b class="il-mono">${esc(x.at)}</b><div class="il-sub">${esc(x.at_name)}</div></td>
           <td><b class="il-mono">${esc(x.dest)}</b><div class="il-sub">${esc(x.dest_name)}${x.route?.via ? ` · 1 stop via ${esc(x.route.via)}` : ""}</div></td>
           <td>${ilBadge(x.from_va)}<div class="il-sub">${esc(x.arrived_flight || x.from_name || "")}</div></td>
-          <td>${ilSpan(x.waiting_s)}<div class="il-sub">${x.giveback_s != null ? `goes back in ${Math.max(1, Math.ceil(x.giveback_s / 86400))} day${Math.ceil(x.giveback_s / 86400) === 1 ? "" : "s"}` : "on its way"}</div></td>
-          <td class="il-r">${x.booked ? `<span class="il-sub">On a flight being planned</span>`
-            : x.route ? `<button type="button" class="btn small" data-il-carry="${esc(x.id)}" data-il-route="${esc(x.route.id)}">${esc(x.route.id)} ${esc(x.route.from)} → ${esc(x.route.to)}</button>`
+          <td>${esc({awaiting:"Awaiting PAC transport",intermediate:"At intermediate station",reserved:"Reserved",
+                     in_transit:"In transit",delivered:"Delivered",sync_pending:"Bridge synchronization pending"}[x.phase] || "")}
+             ${x.giveback_s != null ? `<div class="il-sub">Giveback in ${ilSpan(x.giveback_s)}</div>` : ""}</td>
+          <td class="il-r">${!["awaiting","intermediate"].includes(x.phase) ? "—" : x.route ? `<button type="button" class="btn small" data-il-carry="${esc(x.id)}" data-il-route="${esc(x.route.id)}">${esc(x.route.id)} ${esc(x.route.from)} → ${esc(x.route.to)}</button>`
             : `<button type="button" class="btn ghost small" data-il-from="${esc(x.at)}">Flights from ${esc(x.at)}</button>`}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="il-empty">Nothing waiting right now. When a partner leaves freight at a PAC station for somewhere PAC flies, it shows up here.</p>`}
     </section>
@@ -60,7 +61,9 @@ function renderInterline() {
           <td>${x.carrier ? `${ilBadge(x.carrier)}<div class="il-sub">${esc(x.carrier_name)}${x.carrier_flight ? ` · ${esc(x.carrier_flight)}` : ""}</div>` : `<span class="muted">—</span>`}</td>
           <td>${x.status === "delivered" ? `<span class="il-pill done">Delivered</span><div class="il-sub">${ilDay(x.delivered_at)}</div>`
             : x.status === "on_way" ? `<span class="il-pill way">On its way</span><div class="il-sub">claimed ${ilDay(x.updated)}</div>`
-            : `<span class="il-pill wait">Waiting</span><div class="il-sub">${(x.fly_there || []).length ? `${esc(x.fly_there.join(" and "))} fl${x.fly_there.length === 1 ? "ies" : "y"} there` : "for a partner pilot"}</div>`}</td></tr>`).join("")}
+            : x.status === "handoff_pending" || x.status === "sync_pending"
+              ? `<span class="il-pill wait">${x.status === "sync_pending" ? "Bridge synchronization pending" : "Awaiting partner handoff"}</span>`
+              : `<span class="il-pill wait">Waiting for partner acceptance</span><div class="il-sub">${(x.fly_there || []).length ? `${esc(x.fly_there.join(" and "))} fl${x.fly_there.length === 1 ? "ies" : "y"} there` : "for a partner pilot"}</div>`}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="il-empty">${onlyMine ? "None of yours yet. Fly a PAC leg into a partner gateway (the network below) and the freight you carry on for them shows up here." : "No freight handed on in the last six weeks."}</p>`}
     </section>
 

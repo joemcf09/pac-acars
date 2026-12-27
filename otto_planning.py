@@ -47,6 +47,13 @@ def number(value):
         return None
 
 
+def range_advisory(profile, distance_nm):
+    nominal_nm = number(profile.get("range_nm"))
+    if nominal_nm and nominal_nm > 0 and distance_nm > nominal_nm:
+        return {"distance_nm": distance_nm, "nominal_nm": nominal_nm}
+    return None
+
+
 def load_document(context, body, actor):
     if body.get("raw"):
         raw = body["raw"]

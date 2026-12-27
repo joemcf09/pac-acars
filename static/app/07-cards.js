@@ -165,7 +165,8 @@ function ottoMapFlight(f, now, plan) {
   const hdg = Math.atan2(Math.sin(delta)*Math.cos(nextLat*rad),
     Math.cos(firstLat*rad)*Math.sin(nextLat*rad)-Math.sin(firstLat*rad)*Math.cos(nextLat*rad)*Math.cos(delta))/rad;
   return {...f, automated:true, lat, lon, hdg, progress, on_ground:pending, plan,
-    remaining:Math.max(0, Math.ceil((f.in_at-now)/60)), phase_label:(f.positioning ? "OTTO — POSITIONING" : "Otto") + (pending ? " · Arrival pending" : " · Enroute")};
+    remaining:Math.max(0, Math.ceil((f.in_at-now)/60)), phase_label:(f.unscheduled_cargo ? "Unscheduled Cargo" :
+      f.positioning ? "OTTO — POSITIONING" : "Otto") + (pending ? " · Arrival pending" : " · Enroute")};
 }
 function syncOttoLiveRoute(flights) {
   const live = S.live;
@@ -552,6 +553,8 @@ function econBox(e, title = "PAC's flight economics", note = "", settled = false
       <div><span>Revenue</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
       <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
     ${e.cargo_revenue ? `<div class="econ-lines" data-cargo-revenue><span>${settled && !e.cargo_provisional ? "Settled" : "Estimated"} AWB revenue for this sector <b>${money(e.cargo_revenue.revenue_cents / 100, true)}</b></span>
+      ${e.cargo_revenue.interline_revenue_cents != null ?
+        `<span>Internal Interline revenue <b>${money(e.cargo_revenue.interline_revenue_cents / 100, true)}</b></span>` : ""}
       ${e.non_shipment_revenue ? `<span>Flight contract <b>${money(e.non_shipment_revenue, true)}</b></span>` : ""}
       ${e.prepaid_weight_lbs ? `<span>Prepaid recovery <b>${fmt(e.prepaid_weight_lbs)} lb</b></span>` : ""}
       ${e.cargo_revenue.exceptions?.external_unresolved || e.cargo_revenue.exceptions?.unresolved ? "<span>Freight awaiting commercial reconciliation</span>" : ""}

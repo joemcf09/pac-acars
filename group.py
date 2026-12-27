@@ -337,6 +337,20 @@ def gateway_handoffs(con, since, partners=False):
             "cargo": [{k: c.get(k) for k in ("ref", "desc", "lb", "pcs", "dest", "dest_name", "shipper", "consignee", "why", "shc", "partner", "partner_name")
                        if k not in ("dest_name", "partner", "partner_name") or (partners and c.get(k))} for c in cargo],
         })
+    if not partners:
+        rows = con.execute("""SELECT h.*,p.pilot_id,COALESCE(p.dep,o.dep) AS dep,COALESCE(p.aircraft,o.aircraft) AS type,
+                    COALESCE(p.airframe,p.registration,o.registration) AS tail
+            FROM bridge_handoffs h LEFT JOIN pireps p ON p.id=h.pirep_id LEFT JOIN otto_flights o ON o.id=h.otto_id
+            WHERE h.partner='PRA' AND h.state='published' AND h.arrived_at>=? ORDER BY h.arrived_at DESC""", (since,))
+        for row in rows:
+            piece = json.loads(row["piece"])
+            out.append({"id": "PAC-" + row["ref"], "pirep_id": row["pirep_id"], "gateway": piece["gateway"],
+                        "flight": piece["arrived_flight"], "pilot": "PAC OTTO" if row["otto_id"] else row["pilot_id"],
+                        "aircraft": _fleet_name(row["type"]), "reg": row["tail"] or "", "from": row["dep"],
+                        "arrived": dt.datetime.fromtimestamp(row["arrived_at"], dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                        "cargo": [{**{key: piece.get(key) for key in ("ref", "lb", "pcs", "dest", "shipper", "consignee", "shc")},
+                                   "desc": piece["description"], "why": piece["note"]}]})
+        out.sort(key=lambda row: row["arrived"], reverse=True)
     return out
 
 

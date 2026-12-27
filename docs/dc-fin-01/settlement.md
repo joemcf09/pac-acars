@@ -62,3 +62,9 @@ B738F PAC1022, KCVG–KCLT, 30,000 lb, identical simulated block time and fuel. 
 | All native first pickup | $0 | $26,670 | $0 | $938.55 |
 
 The verification fixtures cover first pickup, ordinary transfer, overlapping and reversed progress, split weights, retries, pending and rejected reports, a partner fee supported by synthetic staff evidence, prepaid cost-plus and read-only historical assessment. Live operator acceptance and historical remediation are separate owner decisions.
+
+## Internal Interline transportation
+
+Confirmed Bridge intake can freeze a PAC tariff for the gateway-to-destination obligation. The existing DC-FIN-01 terms hold the chargeable weight, route basis, effective rate, maximum and tariff model with multiplier. Recognition uses the same movement intervals, service credits, operation keys and overlap protection as PAC freight. This applies to accepted PIREPs and settled Otto releases. A reciprocal or adjusted 0% entitlement has a zero ceiling. Its carried weight remains excluded from the flight-level cost-plus charge. Native PAC freight retains its existing terms when handed to another carrier.
+
+The migration initializes unreserved, never-carried warehouse AWBs with a confirmed inbound receipt and no existing terms, review or financial effects. Established evidence is preserved. Ambiguous carriage is sent for review through Cargo Inventory. Historical financial records and committed releases retain their existing treatment. These amounts are internal simulation revenue. The Bridge does not receive or settle them. See [Interline operations](../interline/operations.md).

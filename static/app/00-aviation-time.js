@@ -41,11 +41,33 @@ const aviation = (() => {
     const parts = storedLocal(value);
     return parts ? parts.clock + " " + parts.zone + rollover(parts.day, reference) : missing;
   }
+  const zonedClocks = new Map();
+  function zoned(value, timeZone) {
+    const instant = clock(value);
+    if (!timeZone || typeof value !== "number" || !valid(instant)) return null;
+    try {
+      if (!zonedClocks.has(timeZone)) {
+        zonedClocks.set(timeZone, [
+          new Intl.DateTimeFormat("en-US", {timeZone, year:"numeric", month:"2-digit", day:"2-digit",
+            hour:"2-digit", minute:"2-digit", hourCycle:"h23", timeZoneName:"short"}),
+          new Intl.DateTimeFormat("en-US", {timeZone, timeZoneName:"longOffset"})
+        ]);
+      }
+      const [localClock, offsetClock] = zonedClocks.get(timeZone);
+      const parts = Object.fromEntries(localClock.formatToParts(instant).map(({type,value}) => [type,value]));
+      const offset = offsetClock.formatToParts(instant).find(part => part.type === "timeZoneName")?.value;
+      return {day:`${parts.year}-${parts.month}-${parts.day}`, clock:`${parts.hour}:${parts.minute}`,
+        zone:parts.timeZoneName, offset:offset === "GMT" ? "UTC+00:00" : offset?.replace("GMT","UTC")};
+    } catch (error) {
+      if (error instanceof RangeError) return null;
+      throw error;
+    }
+  }
   function block(minutes) {
     if (minutes == null || !Number.isFinite(minutes) || minutes < 0) return missing;
     const rounded = Math.round(minutes);
     return Math.floor(rounded/60) + "h " + String(rounded%60).padStart(2,"0") + "m";
   }
-  return {day, shift, date, utc, local, storedLocal, block,
+  return {day, shift, date, utc, local, storedLocal, zoned, rollover, block,
     stamp:value => typeof value === "number" && valid(clock(value)) ? date(value) + " " + utc(value) : missing};
 })();

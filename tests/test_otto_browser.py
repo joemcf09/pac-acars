@@ -11,6 +11,7 @@ import sys
 import tempfile
 from threading import Thread
 import time
+from unittest.mock import patch
 from uuid import UUID
 
 from playwright.sync_api import expect, sync_playwright
@@ -109,19 +110,28 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         expect(page.get_by_text("Due in", exact=False).first).to_be_visible()
         for _, _, awb in freight:
             page.get_by_role("checkbox", name=awb, exact=False).check()
+        local_times = page.locator("[data-airport-times]")
+        expect(local_times).to_contain_text("KCVG · Planned departure")
+        expect(local_times).to_contain_text("KLAX · Estimated arrival")
+        expect(local_times).to_contain_text("UTC-")
         if secure:
             page.get_by_label("Planning method").select_option("simbrief")
+            expect(local_times).to_contain_text("Pending plan")
             doc = simbrief_document(A, "PAC1001", frame, aircraft_type, 20400, int(time.time()))
             page.get_by_label("SimBrief JSON or XML").fill(json.dumps(doc))
             page.get_by_role("button", name="Validate imported OFP").click()
             expect(page.get_by_text("Validation passed", exact=False)).to_be_visible()
+            expect(local_times).not_to_contain_text("Pending plan")
         with page.expect_response(lambda response: response.url.endswith(DISPATCH)) as reviewed:
             page.get_by_role("button", name="Review release").click()
         assert reviewed.value.ok, reviewed.value.text()
         assert reviewed.value.json()["payload_lbs"] == 20400
         assert reviewed.value.json()["aircraft"] == aircraft_type
         assert reviewed.value.json()["planning_method"] == ("simbrief" if secure else "estimated")
-        expect(page.locator("[data-review]").get_by_text("20,400 lb selected", exact=True)).to_be_visible()
+        review = page.locator("[data-review]")
+        expect(review.get_by_text("20,400 lb selected", exact=True)).to_be_visible()
+        expect(review.get_by_text("Departure local", exact=True).locator("..")).to_contain_text("UTC-")
+        expect(review.get_by_text("Arrival local", exact=True).locator("..")).to_contain_text("UTC-")
         table = page.get_by_role("table", name="Estimated revenue by AWB")
         rows = [table.get_by_role("row").filter(has_text=item[2]) for item in freight]
         if secure:
@@ -143,7 +153,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         assert UUID(key).version == 4 and str(UUID(key)) == key
         assert packet["departure"] is None and packet["source_id"] == "PAC1001"
         assert set(packet["cargo_ids"]) == {row[1] for row in freight}
-        expect(page.get_by_text(f"{prior_count + 1} of 20 committed", exact=False)).to_be_visible()
+        expect(page.locator("[data-policy]")).to_contain_text(f"{prior_count + 1} / 20 committed")
         expect(page.get_by_role("cell", name=frame, exact=False)).to_be_visible()
 
         # Replay from the same origin to exercise the same browser session and confirmation.
@@ -299,9 +309,9 @@ def verify_home_board(browser, origin, *, empty=False):
             return
 
         expect(arrivals.locator("caption")).to_have_text("Arrivals and active flights · 19 displayed · UTC")
-        enroute = arrivals.get_by_text("OTTO · ENROUTE", exact=True)
+        enroute = arrivals.get_by_text("EN ROUTE", exact=True)
         expect(enroute).to_have_count(19)
-        expect(enroute.first).to_have_css("background-color", "rgb(37, 43, 51)")
+        expect(enroute.first).to_have_css("background-color", "rgb(81, 64, 24)")
         expect(page.locator("#boardFreshness")).to_contain_text("Updated")
 
         with closing(A.db()) as con:
@@ -318,8 +328,11 @@ def verify_home_board(browser, origin, *, empty=False):
             page.clock.fast_forward(30000)
         assert refreshed.value.ok
         departures = page.locator("#fbDep")
-        expect(departures.get_by_text("OTTO · SCHEDULED", exact=True)).to_have_count(1)
-        expect(arrivals.get_by_text("OTTO · ARRIVED", exact=True)).to_have_count(10)
+        expect(departures.get_by_role("row").filter(has_text=datetime.fromisoformat(future).strftime("%H%M"))
+               .get_by_text("SCHEDULED", exact=True)).to_be_visible()
+        arrived = arrivals.get_by_text("ARRIVED", exact=True)
+        expect(arrived).to_have_count(10)
+        expect(arrived.first).to_have_css("background-color", "rgb(22, 73, 46)")
         expect(arrivals.locator("caption")).to_have_text("Arrivals and active flights · 10 displayed · UTC")
         expect(arrivals.get_by_text("No flights to display right now.")).to_have_count(0)
 
@@ -363,7 +376,7 @@ def verify_positioning_workspace(browser, origin, pilot):
         assert A.va.job_by_id(offer["id"]) == (offer, "open")
         page.get_by_role("button", name="Confirm Otto dispatch and withdraw ferry").click()
         row = page.get_by_role("row").filter(has_text="OT-POS-MD11")
-        expect(row.get_by_text("OTTO — POSITIONING")).to_be_visible()
+        expect(row.get_by_text("Empty positioning")).to_be_visible()
         assert A.va.job_by_id(offer["id"]) == (offer, "expired")
         origin_filter = page.get_by_label("Origin airport")
         origin_filter.fill("Brisbane Airport")
@@ -373,7 +386,7 @@ def verify_positioning_workspace(browser, origin, pilot):
         page.get_by_role("button", name="Filter flights").click()
         expect(row).to_be_visible()
         row.get_by_role("button", name="Details").click()
-        expect(page.get_by_text("Positioning sector 1 of 2")).to_be_visible()
+        expect(page.get_by_text("Sector 1 of 2", exact=True)).to_be_visible()
         page.get_by_role("button", name="Close", exact=True).click()
         page.get_by_role("button", name="Flight History").click()
         history = page.get_by_label("Destination airport")
@@ -384,7 +397,8 @@ def verify_positioning_workspace(browser, origin, pilot):
 
         assert otto.advance(A.db, A.app.logger) == (1, 0)
         page.goto("/#home")
-        expect(page.locator("#fbArr").get_by_text("OTTO — POSITIONING · ENROUTE", exact=True)).to_be_visible()
+        positioned = page.locator("#fbArr").get_by_role("row").filter(has_text="FERRY")
+        expect(positioned.get_by_text("EN ROUTE", exact=True)).to_be_visible()
         page.goto("/#live")
         expect(page.locator("#liveList").get_by_text("OTTO — POSITIONING · Enroute", exact=True)).to_be_visible()
         expect(page.locator(".live-plane.otto-plane")).to_have_count(1)
@@ -432,7 +446,8 @@ with tempfile.TemporaryDirectory(prefix="pac-otto-tls-") as directory:
             browser.close()
             # Start fresh after the prior contexts have exercised WebGL and the home board clock.
             browser = p.chromium.launch(args=chromium_args)
-            verify_positioning_workspace(browser, insecure_origin, accounts["site_observer"])
+            with patch.dict(A.FLEET["MD11F"], usable_fuel_lbs=150_000):
+                verify_positioning_workspace(browser, insecure_origin, accounts["site_observer"])
             browser.close()
     finally:
         for server in (http, https):

@@ -149,8 +149,11 @@ waiting[:] = saved_waiting
 print("Delivered back, or given back")
 with A.db() as con:
     con.execute("UPDATE cargo_shipments SET status='DELIVERED', current_station=? WHERE id=?", (dest, row["id"]))
-    con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station, pilot_id, flight_number, status, details)
-                   VALUES (?,?,?,?,?,?,?,?,?,?)""", (row["id"], "t:1", "ARRIVED", time.time(), gw, dest, "PAC0002", "PAC123", "DELIVERED", "{}"))
+    pid = con.execute("""INSERT INTO pireps(filed_at,dep,arr,pilot_id,flight_number,review_status,demo,detail)
+        VALUES (?,?,?,'PAC0002','PAC123','Accepted',0,'{}')""", (time.time(), gw, dest)).lastrowid
+    con.execute("""INSERT INTO cargo_movements(shipment_id,event_key,event_type,event_time,from_station,to_station,
+         pilot_id,flight_number,status,details,pirep_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (row["id"], "t:1", "FLIGHT_ARRIVAL", time.time(), gw, dest, "PAC0002", "PAC123", "DELIVERED", "{}", pid))
     calls.clear(); bridge.settle_inbound(con)
     st = con.execute("SELECT status, flight FROM bridge_inbound WHERE bridge_id='FAE-T1'").fetchone()
 check("PAC tells the Bridge it delivered, with the flight", ("POST", "/api/v1/shipments/FAE-T1/deliver", {"flight": "PAC123", "pilot": "PAC0002"}) in calls, calls)
