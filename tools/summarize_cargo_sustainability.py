@@ -96,6 +96,12 @@ def summary(result, source, expense_assumptions):
     timing = result.get("timing",{})
     admissions = timing.get("admitted",{})
     experiment={"model":None,"parameter":1,"environment":"recurring","telemetry":{}} | result["experiment"]
+    origin_coverage = [dict(day=day, stock_origins=row["origins_with_unreserved_commercial_stock"],
+                            eligible_origins=row["eligible_stock_origins"],
+                            stock_origins_pct=percent(row["origins_with_unreserved_commercial_stock"],
+                                                     row["eligible_stock_origins"]))
+                       for day,row in enumerate(stock_rows,1)
+                       if day in (1,3,7,14,30) and "eligible_stock_origins" in row]
     return dict(scenario=result["scenario"], control=result["control"], seed=result["seed"],
                 experiment=experiment, source=source.name, sha256=sha256(source.read_bytes()).hexdigest(),
                 warmup_days=result["warmup_days"], measured_days=result["measured_days"],
@@ -117,6 +123,8 @@ def summary(result, source, expense_assumptions):
                     totals["recorded_revenue"]/totals["flights"] if totals["flights"] else None),
                 known_after_treasury_share_usd=totals["known_contribution"]-totals["human_profit_share"],
                 stock=dict(delivered=stock["delivered"],expired=stock["expired"],
+                    expired_onward=sum(row["expired_onward"] for row in stock_rows)
+                    if all("expired_onward" in row for row in stock_rows) else None,
                     admitted=admissions.get("created"),pending_frozen_awbs=stock["pending_frozen_awbs"],
                     pending_frozen_usd=stock["pending_frozen_usd"],verified_technical_awb_legs=stock["verified_technical_awb_legs"],
                     pending_document_estimates_awbs=stock.get("pending_document_estimates_awbs"),
@@ -128,6 +136,7 @@ def summary(result, source, expense_assumptions):
                     waiting_awbs=sum(r["waiting_awbs"] for r in stock_rows)/len(stock_rows),
                     end_waiting_awbs=stock_rows[-1]["waiting_awbs"],end_waiting_lbs=stock_rows[-1]["waiting_lbs"],
                     end_waiting_onward_awbs=stock_rows[-1].get("waiting_onward"),
+                    commercial_stock_origin_coverage=origin_coverage,
                     median_of_daily_dwell_hours=median(r["median_delivery_hours"] for r in stock_rows
                                                        if r["median_delivery_hours"] is not None)
                     if stock["delivered"] else None,

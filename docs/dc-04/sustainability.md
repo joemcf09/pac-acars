@@ -85,6 +85,16 @@ The 3-day screen starts with empty warehouses and no published signal. Each run 
 
 D and E produce earlier opportunities on more routes, including Asian export gateways. Their added freight also goes to many places other than the routes actually flown. B carried the most payload and delivered the most AWBs on this roster, with a smaller increase in compatible sectors. E fared better than D in each of the three seeds on payload and contribution, but both trailed B. The initial schedule was expensive under all five models. The three-day screen is too short to assess expiry, warehouse turnover or mature margins. It supports retaining the existing production demand architecture while testing an airport pool targeted at realistic dispatchable opportunities and demonstrably useful destinations.
 
+A matching seed-231 replay counted unreserved, unclaimed commercial stock at each of the 86 eligible origins in the staged operating catalogue. On day three, 33 origins held such freight in A, 46 in B, 45 in C, 79 in D and 78 in E. The percentage with stock illustrates the breadth of the pool. The route-level checkpoints independently test whether that stock fits a specific sector and aircraft. The 335-origin catalogue scale test below covers the wider network.
+
+| Model | Day-one origins with stock | Day-two origins with stock | Day-three origins with stock |
+| --- | ---: | ---: | ---: |
+| A | 17.4% | 23.3% | 38.4% |
+| B | 32.6% | 36.0% | 53.5% |
+| C | 31.4% | 39.5% | 52.3% |
+| D | 76.7% | 80.2% | 91.9% |
+| E | 79.1% | 81.4% | 90.7% |
+
 ### Thirty-day cold starts
 
 The full seed-231 cold comparison starts with zero warm-up and completes 1,081 sectors in each model. Each availability observation assesses 82 sectors.
@@ -111,7 +121,17 @@ The day-three checkpoint shows where that availability appeared. The fractions b
 
 Over 30 days, 184 of A's actual sectors departed below 20% payload, including empty releases. B fell to 161 and C to 173. D and E rose to 696 and 499, respectively. The opening checkpoint exposes real dispatch choices that can exist alongside substantial weak utilization on the actual timetable.
 
-The narrower 30-day cold comparison matched A and B across three seeds. B improved day-three opportunities in each case. It also lowered flight margin and increased expiries in each case. The broad seed-231 comparison showed a margin gain for B, which illustrates how the financial result depends on the operating roster.
+All five models completed 30 measured cold-start days at seeds 231, 946 and 1619 on the representative roster, with no warm-up. Each model completed 1,701 sectors in total. Margin and utilization below divide the sums of the relevant numerators by the sums of their denominators. The day-three counts combine the same probed sectors across models within each seed.
+
+| Model | Day-three meaningful sectors | Delivered AWBs | Expiries | Payload utilization | Flight margin |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 28/124 | 8,973 | 549 | 41.94% | 8.83% |
+| B | 38/124 | 8,967 | 776 | 41.76% | 8.46% |
+| C | 57/124 | 8,924 | 2,222 | 41.91% | 8.58% |
+| D | 49/124 | 2,967 | 2,735 | 14.47% | −173.79% |
+| E | 56/124 | 4,814 | 2,776 | 23.33% | −72.49% |
+
+B improved day-three opportunities in each seed. It also lowered flight margin and increased expiries in each seed. The broad seed-231 comparison showed a margin gain for B, which illustrates how the financial result depends on the operating roster.
 
 | Seed | Day-three meaningful sectors A / B | Flight margin A / B | Additional expiries in B |
 | --- | ---: | ---: | ---: |
@@ -176,6 +196,8 @@ At day 30, A through E held 10, 10, 12, 8 and 10 commercial AWBs, respectively, 
 | Days 21–30 | +$1.726M | −$5.162M | 1,072 / 74 | 669 / 318 |
 
 E had 17 of 40 meaningful sectors at day 30, compared with A's 15. Actual payload utilization fell from 43.63% in A to 25.19% in E, and the observed flight margin moved from 13.25% to −56.65%. The three Honolulu–Auckland recovery rotations lost $632,053 in A and $506,265 in E. Both airports had route-compatible freight during parts of the dormant period. The scheduled 777F out-and-back plan needed substantially more compatible freight. The small availability gain and narrower loss on one recovery route were outweighed by wider operating losses.
+
+The broad mixed seed-231 roster completed 774 sectors per model. Its larger aircraft and route mix resulted in lower measured margins. A recorded a 4.26% margin, B 4.62%, and C 5.02%. A delivered 3,749 AWBs with 1,262 expiries. B delivered 3,830 with 1,435 expiries, and C delivered 3,853 with 1,656 expiries. D and E lost $34.39M and $26.23M in flight contribution, respectively. E increased day-30 meaningful availability from A's 31 to 36 of 82 probed sectors, while actual payload utilization fell from 42.20% to 22.93%.
 
 The three-seed opening screen and the longer seed-231 runs support retaining A. The tested floors and airport pools lack the combination of lived availability, delivery share and cost coverage needed for production selection. Keep the existing service-profile term in a future hybrid trial and compare a smaller independent component against it without counting the same origin-to-final opportunity twice.
 

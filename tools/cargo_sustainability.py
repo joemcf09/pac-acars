@@ -402,16 +402,22 @@ def availability_floor(con, app, by_route, departures, config, amount):
     return result
 
 
-def warehouse_day(con, config, start, end):
+def warehouse_day(con, config, start, end, supported_origins):
     physical = warehouses.physical_inventory(con)
     dwell = con.execute("""SELECT a.event_time-s.created_at seconds
         FROM cargo_movements a JOIN cargo_shipments s ON s.id=a.shipment_id
         WHERE a.event_type='FLIGHT_ARRIVAL' AND a.status LIKE 'DELIVERED%' AND a.event_time>=? AND a.event_time<?
         AND a.event_time>=s.created_at""", (start, end)).fetchall()
-    withdrawals = con.execute("""SELECT COUNT(*) FROM cargo_movements m
+    withdrawals = con.execute("""SELECT COUNT(*) AS expired,
+        COUNT(CASE WHEN json_extract(m.details,'$.disposition')='intermediate' THEN 1 END) AS expired_onward
+        FROM cargo_movements m
         JOIN cargo_shipments s ON s.id=m.shipment_id
         WHERE m.event_type='ORDER_WITHDRAWN' AND m.event_time>=? AND m.event_time<?
-        AND COALESCE(json_extract(s.data,'$.non_commercial'),0)=0""", (start, end)).fetchone()[0]
+        AND COALESCE(json_extract(s.data,'$.non_commercial'),0)=0""", (start, end)).fetchone()
+    available_stations = {row[0] for row in con.execute("""SELECT DISTINCT current_station FROM cargo_shipments
+        WHERE status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL
+        AND (claimed_by IS NULL OR COALESCE(claimed_until,0)<?)
+        AND COALESCE(json_extract(data,'$.non_commercial'),0)=0""", (end-cargo_orders.TICK_S,))}
     traffic = con.execute("""SELECT
         SUM(CASE WHEN s.created_at>=:start AND s.created_at<:end THEN s.gross_weight_lbs END) admitted_lbs,
         SUM(CASE WHEN s.created_at>=:start AND s.created_at<:end THEN s.pieces END) admitted_pieces,
@@ -425,7 +431,9 @@ def warehouse_day(con, config, start, end):
         AND m.status LIKE 'DELIVERED%' AND m.event_time>=? AND m.event_time<?
         AND COALESCE(json_extract(s.data,'$.non_commercial'),0)=0""", (start,end)).fetchone()[0]
     ordered = sorted(r["seconds"] / 3600 for r in dwell)
-    return dict(start=int(start), delivered=len(ordered), expired=withdrawals,
+    return dict(start=int(start), delivered=len(ordered), expired=withdrawals["expired"],
+                expired_onward=withdrawals["expired_onward"], eligible_stock_origins=len(supported_origins),
+                origins_with_unreserved_commercial_stock=len(available_stations & supported_origins),
                 delivered_lbs=delivered_lbs or 0, **{key:traffic[key] or 0 for key in traffic.keys()},
                 median_delivery_hours=ordered[len(ordered)//2] if ordered else None,
                 waiting_lbs=sum(lbs for _, lbs in physical.values()), waiting_awbs=sum(n for n, _ in physical.values()),
@@ -622,6 +630,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
             schedule=study_roster(schedule,start,seed,environment)
         fixed_routes = tuple(app.scheduled_connectivity(con))
         patch_replay(app,routes,seed,stack)
+        supported_origins = set(cargo_supply.network(routes).edges)
         stack.enter_context(patch.dict(cargo_network._ctx,routes=lambda:fixed_routes))
         floor_map = availability_floor(con,app,by_route,schedule,config,floor)
         telemetry=Counter()
@@ -735,7 +744,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                 for identity,result in paid:
                     result["pay"]=va._pay_pirep(identity)
             if day>=warmup:
-                daily.append(warehouse_day(con,config,lo,lo+DAY))
+                daily.append(warehouse_day(con,config,lo,lo+DAY,supported_origins))
                 measured_day=day-warmup+1
                 if experiment and measured_day in (1,3,7,14,30):
                     ready={row["reg"]:(row["location"],row["type"]) for row in con.execute(
@@ -759,7 +768,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         for identity,row in paid:
             row["pay"] = va._pay_pirep(identity)
         if daily:
-            daily[-1] = warehouse_day(con,config,end-DAY,end)
+            daily[-1] = warehouse_day(con,config,end-DAY,end,supported_origins)
         sizing=con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
         return dict(scenario=demand,control=control,seed=seed,warmup_days=warmup,measured_days=measure,
                     configuration=config,roster_scope=roster_scope,experiment=dict(effective_published_floor_per_week=floor,
