@@ -6,6 +6,7 @@ import cargo_network
 import cargo_revenue
 import cargo_tariffs
 import commodity_catalog
+import finance_reporting
 import volume
 import warehouses
 
@@ -92,7 +93,8 @@ def report(con, start, end, *, station=None, region=None, money=False):
             AND completed_at>=:start AND completed_at<:end
         )
         SELECT t.origin,t.destination,t.rate,t.basis_nm,t.model,t.provenance,s.priority,s.data,
-               SUM(e.amount_cents) cents, SUM(e.upper_bound-e.lower_bound)*t.chargeable_kg/:scale kg
+               s.booking_key, SUM(e.amount_cents) cents,
+               SUM(e.upper_bound-e.lower_bound)*t.chargeable_kg/:scale kg
         FROM accepted a JOIN cargo_commercial_effects e ON e.operation=a.operation
         JOIN cargo_commercial_terms t ON t.shipment_id=e.shipment_id
         JOIN cargo_shipments s ON s.id=e.shipment_id
@@ -104,11 +106,17 @@ def report(con, start, end, *, station=None, region=None, money=False):
                 continue
             data = cargo_network.shipment_data(row["data"])
             key, group = commodity(data)
+            interline = (row["booking_key"].startswith("INTERLINE:") or bool(data.get("interline"))
+                         or bool(cargo_revenue.interline_treatment(dict(row))))
             native = (row["model"] == "tariff" and row["provenance"] in (
                 "native_order", "booking_origin", "exact_offload", cargo_tariffs.reference()["version"])
-                and not data.get("interline") and not data.get("non_commercial"))
+                and not interline and not data.get("non_commercial"))
             for result in (groups[group], items[key], lanes[market[0]]):
                 result["recognized_usd"] += row["cents"] / 100
+                if interline:
+                    result["interline_usd"] += row["cents"] / 100
+                elif not data.get("non_commercial"):
+                    result["native_recognized_usd"] += row["cents"] / 100
                 if native and row["kg"] > 0:
                     result["native_kg"] += row["kg"]
                     result["native_usd"] += row["cents"] / 100
@@ -127,13 +135,14 @@ def report(con, start, end, *, station=None, region=None, money=False):
     for row in market_rows:
         origin, dest = row["key"].split(" → ")
         row["published_proxy"] = cargo_tariffs.benchmark(origin, dest) if money else None
-    return dict(groups=serialize(groups), items=serialize(items), markets=market_rows)
+    return dict(groups=serialize(groups), items=serialize(items), markets=market_rows,
+                financial_lanes=financial_lanes(con, args, region) if money else [])
 
 
 def totals():
     return dict(generated=0, physical_kg=0, chargeable_kg=0, cube_m3=0, on_hand=0, on_hand_kg=0, available=0,
                 delivered=0, on_time=0, rolled=0, declared_usd=0, values=0, quoted_usd=0, recognized_usd=0,
-                native_kg=0, native_usd=0, benchmark_usd=0, benchmark_kg=0, covered_realized_usd=0)
+                native_kg=0, native_usd=0, interline_usd=0, native_recognized_usd=0, benchmark_usd=0, benchmark_kg=0, covered_realized_usd=0)
 
 
 def row_result(key, row, money):
@@ -145,9 +154,51 @@ def row_result(key, row, money):
                       declared_average_usd=round(row["declared_usd"]/row["values"], 2) if row["values"] else None,
                       declared_count=row["values"], quoted_usd=round(row["quoted_usd"], 2),
                       recognized_usd=round(row["recognized_usd"], 2),
+                      native_recognized_usd=round(row["native_recognized_usd"], 2),
+                      interline_usd=round(row["interline_usd"], 2),
                       realized_usd_kg=round(row["native_usd"]/row["native_kg"], 4) if row["native_kg"] else None,
                       matched_realized_usd_kg=(round(row["covered_realized_usd"]/row["benchmark_kg"], 4)
                                                if row["benchmark_kg"] else None),
                       benchmark_usd_kg=round(row["benchmark_usd"]/row["benchmark_kg"], 4)
                       if row["benchmark_kg"] else None)
     return result
+
+
+def financial_lanes(con, args, region):
+    """Use retained flight and DC-FIN-01 results without filling unknown amounts."""
+    operations = con.execute(f"""WITH ops AS ({finance_reporting.ops_cte()})
+        SELECT ops.dep,ops.arr,ops.revenue,ops.cost AS flight_cost,
+            CASE WHEN c.state='settled' AND json_valid(c.result)
+                 AND json_type(c.result,'$.shipments')='array'
+                 THEN COALESCE(json_extract(c.result,'$.unresolved_awbs'),(
+            SELECT COUNT(*) FROM json_each(c.result,'$.shipments') AS shipment
+            WHERE json_extract(shipment.value,'$.reason') IN ('external_unresolved','unresolved')
+            OR (json_extract(shipment.value,'$.reason') IN ('unpaid','unpaid_legacy_onward')
+                AND NOT EXISTS (SELECT 1 FROM cargo_commercial_terms t
+                    WHERE t.shipment_id=json_extract(shipment.value,'$.shipment_id')
+                      AND t.model='sector_contract')))) END unresolved
+        FROM ops LEFT JOIN cargo_commercial_operations c
+        ON c.operation=(CASE ops.source WHEN 'human' THEN 'PIREP:' ELSE 'OTTO:' END) || ops.id
+        WHERE ops.category='Scheduled' AND (:station IS NULL OR :station IN (ops.dep,ops.arr))""", args)
+    groups = {}
+    for row in operations:
+        dep, arr = row["dep"], row["arr"]
+        if region and region not in (cargo_demand.market_region(dep), cargo_demand.market_region(arr)):
+            continue
+        key = f"{dep} → {arr}"
+        values = groups.setdefault(key, dict(key=key, flights=0, complete=0, coverage_missing=0,
+                                            unresolved=0, complete_contribution=0, profitable=0))
+        values["flights"] += 1
+        if row["unresolved"] is None:
+            values["coverage_missing"] += 1
+        else:
+            values["unresolved"] += row["unresolved"]
+            if row["unresolved"] == 0 and row["revenue"] is not None and row["flight_cost"] is not None:
+                profit = row["revenue"] - row["flight_cost"]
+                values["complete"] += 1
+                values["complete_contribution"] += profit
+                values["profitable"] += profit > 0
+    for row in groups.values():
+        if row["complete"] == 0:
+            row["complete_contribution"] = None
+    return sorted(groups.values(), key=lambda row: (-row["flights"], row["key"]))

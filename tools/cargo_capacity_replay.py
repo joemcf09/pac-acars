@@ -158,7 +158,7 @@ def packing_context(inputs, seed):
           patch.object(cargo_orders, "_net", {"routes": [], "airports": []}),
           patch.object(cargo_orders, "uuid", seeded_uuid(seed)),
           patch.object(accounts, "_cache", {"at": 0, "accounts": {}}),
-          patch.object(cargo_network, "_ctx", {"near": near, "routes": lambda: inputs.routes}),
+          patch.object(cargo_network, "_ctx", {"near": near, "routes": lambda: inputs.routes, "partner": None, "handoff": None}),
           patch.object(cargo_demand, "load_policy", return_value=inputs.policy)):
         cargo_orders.learn(inputs.routes)
         yield

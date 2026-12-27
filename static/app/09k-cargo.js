@@ -483,6 +483,7 @@ async function staffCargoStock() {
         const data = await api(CARGO_STAFF + "/performance?" + filters);
         if (!target.isConnected || ticket !== request) return;
         target.innerHTML = cargoAnalytics(data,snapshot,form.elements.airport.value.trim().toUpperCase(),snapshot.can_edit);
+        showCommercialLanes(target, data.commodities?.financial_lanes || []);
         target.querySelectorAll("[data-sector-explorer]").forEach(button => button.onclick = () => {
           explorerMarket = button.dataset.sectorExplorer.split(":");
           section = "preview"; render();

@@ -149,3 +149,21 @@ def test_native_terms_and_equipment_are_prospective():
         money = commodity_reporting.report(con, NOW-100, NOW+100, station="KLAX", money=True)
         assert money["markets"][0]["published_proxy"]["label"]
         assert next(row for row in money["groups"] if row["key"] == "equipment")["quoted_usd"] == 0
+
+
+def test_financial_lanes_distinguish_unknown_from_zero():
+    import app as A
+
+    with closing(A.db()) as con, con:
+        for evidence, revenue in (({"reason": "zero_sector_charge"}, 0),
+                                  ({"reason": "external_unresolved"}, 0),
+                                  (None, 150)):
+            flight_id = con.execute("""INSERT INTO pireps (filed_at,dep,arr,category,demo,review_status,revenue,cost)
+                          VALUES (?,'KCVG','KLAX','Scheduled',0,'Accepted',?,100)""", (NOW, revenue)).lastrowid
+            if evidence:
+                con.execute("INSERT INTO cargo_commercial_operations VALUES (?,'settled',?)",
+                            (f"PIREP:{flight_id}", json.dumps({"shipments": [evidence]})))
+        [lane] = commodity_reporting.financial_lanes(
+            con, dict(start=NOW-1, end=NOW+1, station="KLAX"), None)
+        assert lane == dict(key="KCVG → KLAX", flights=3, complete=1, coverage_missing=1,
+                            unresolved=1, complete_contribution=-100, profitable=0)

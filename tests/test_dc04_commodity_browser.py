@@ -42,6 +42,8 @@ def test_commodity_performance_and_reference():
             page.get_by_role("button",name="Financial performance",exact=True).click()
             expect(page.get_by_text("Commodity performance",exact=True)).to_be_visible()
             expect(page.get_by_role("heading",name="Realized freight yields and market benchmarks")).to_be_visible()
+            page.get_by_text("Lane profitability and commercial coverage",exact=True).click()
+            expect(page.get_by_text("No scheduled flight observations in this period.",exact=True)).to_be_visible()
             page.get_by_text("Commodity catalogue and calibration sources",exact=True).click()
             expect(page.get_by_role("cell",name="Consumer electronics",exact=True)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
