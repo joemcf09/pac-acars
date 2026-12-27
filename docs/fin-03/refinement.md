@@ -46,17 +46,29 @@ The Alaska feeder result is consistent with scarce outbound freight, while cover
 
 The core-period cases start November 10, 2026, after seven warm-up days. The Balanced controls use seed 487 and the published Other Stations 150% field uses seed 946. The early four-origin proxy remains labeled separately. The fixture has 56 designated tails. The mixed configuration uses 45 owned aircraft and 11 dry leases with synthetic calendar payments. The standalone legacy baseline uses the same core timetable and its prior commercial switches. The cases with both DC-04 switches enabled use the integrated commercial and settlement code. Every row that operates under FIN-03 uses its designated policy with zero ownership fallbacks.
 
-The first owned-versus-dry comparison matched 415 completed sectors, including tail, departure, payload, AWB IDs and recognized cents. They earned $42.76m of revenue and $16.71m of direct contribution. The owned case returned $12.82m after allocation and moved simulated treasury by +$16.16m. The dry case returned $10.93m after allocation and lost $6.40m in treasury after $22.63m in rent. This is the same physical freight operation under different aircraft commitments.
+The owned-versus-dry comparison matched 415 completed sectors, including tail, departure, payload, AWB IDs and recognized cents. The final rerun also held the same transported freight against the existing-expense control. The three cases carried 27.07m lb at 49.62% weight and 39.41% covered volume. Both FIN-03 cases earned $42.76m of revenue and $16.71m of direct contribution. The owned case returned $12.82m after allocation and moved simulated treasury by +$16.16m. The dry case returned $10.93m after allocation and lost $6.40m in treasury after $22.63m in rent.
+
+| Core 30-day Balanced case, seed 487 | Flights | Payload | Result on applicable expense basis | Synthetic treasury movement |
+| --- | ---: | ---: | ---: | ---: |
+| Existing expenses and legacy commercial switches | 415 | 49.23% | $11.52m | +$11.03m |
+| Existing expenses and both DC-04 switches | 415 | 49.62% | $12.63m | +$12.09m |
+| Owned and both DC-04 switches | 415 | 49.62% | $12.82m | +$16.16m |
+| Dry lease and both DC-04 switches | 415 | 49.62% | $10.93m | −$6.40m |
+| Mixed fleet and both DC-04 switches | 415 | 49.62% | $12.32m | +$10.53m |
+| Mixed fleet with sparse participation | 152 | 48.78% | $3.61m | −$0.88m |
+| Mixed fleet with elevated fuel and reduced demand | 415 | 47.34% | $1.57m | +$0.09m |
 
 The 30-day Other Stations 150% mixed case used 48.86% of weight capacity and 39.77% of covered volume. Its $42.42m revenue, $26.03m direct expense, and $4.39m management allocation yielded $12.00m fully allocated contribution. The synthetic treasury increased $10.22m after $5.65m rent. The $4.89 fuel and weaker-demand case with shorter commercial service windows earned $1.11m after allocation and lost $0.36m in treasury. Its combined changes mean its withdrawal count cannot isolate the effect of the shorter windows.
 
-The preliminary integrated 90-day Balanced mixed run completed 1,236 sectors, all using FIN-03. Payload utilization was 49.35% and 325 of 382 complete rotations were profitable. It recorded $128.21m of revenue, $50.01m in direct contribution, and $36.79m after allocation. Treasury increased $31.44m after $16.95m of synthetic contractual rent and reconciled without a residual. It delivered 7,874 AWBs and withdrew 1,098. These are synthetic results on the core timetable.
+Keeping Balanced demand and the mixed fleet while shortening native service windows to 35% increased withdrawals from 384 to 418 and reduced deliveries from 2,672 to 2,589 across the same 415 operations. Empty flights increased and weight utilization declined from 49.62% to 48.54%. The sparse-participation case posted the same $5.65m rent as the mixed control. Its lower participation was operationally consequential despite a positive allocated flight result.
+
+The final integrated 90-day Balanced mixed run reproduced all 1,236 sector manifests and per-sector recognized amounts. Every sector used FIN-03. Weight and covered volume utilization were 49.35% and 39.68%. The fleet had 75 empty sectors, 325 profitable rotations out of 382 complete rotations, and 215 profitable Otto commercial sectors out of 229. It recorded $128.21m of revenue, $50.01m in direct contribution and $36.79m after allocation. Direct expenses included $20.13m of modeled routine maintenance. Treasury increased from $103.00m to $134.44m after 33 synthetic contractual payments totaling $16.95m and reconciled without a residual. It delivered 7,874 AWBs and withdrew 1,098. These are synthetic results on the core timetable.
 
 The offline DC-04 Organic Model E candidate served a different set of AWBs on the same core capacity. It carried 10.50m lb and filled 19.24% of weight capacity across 415 sectors, with 66 empty flights, 910 delivered AWBs and 2,514 withdrawals. The selected core schedule recorded −$15.95m fully allocated contribution and −$17.31m treasury movement. The experiment changes freight selection and service evidence. Its result gives a reason to test where generated freight can reach a viable service before promoting any broad demand adjustment.
 
 A representative DC-04 fixture at `7dcb6ba421bd4e3bd1e815015de6e5bde975e99d` exercised the Anchorage technical stop under the integrated commercial rules. Five VHHH–PANC departures carried 413,231 lb in 46 retained AWB legs and recognized **$0** before continuation. Their five PANC–KCVG sectors carried the same weight and recognized **$1,802,950.59** at the eligible continuation. The paired sectors jointly earned $303,290 in fully allocated contribution. The replay tied the recorded cents to the commercial ledger and checked each shipment's entitlement limit. No revenue was attributed a second time for the stop.
 
-For a reproducible combined operating case from the disposable integration checkout:
+Run the combined operating cases from the disposable integration checkout.
 
 ```sh
 python tools/fin03_replay.py --case D --mode operating --market both --demand other-stations-150 --schedule core --seed 946 --days 30 --output outstation.json
@@ -74,6 +86,8 @@ The disposable integration rehearsal starts at upstream `71f4e3754c64ac3b5e35b89
 FLEET-01 #240 relocates the Airframes UI and alters the existing save route. The dry merge isolated overlaps to `va.py` and `static/app/09-staff.js`. Carry this single classification endpoint and the activation coverage preview into the relocated Fleet workspace and retain the scheduling and lifecycle actions from #240. FIN-03 can operate against current upstream with its existing Fleet workspace.
 
 The isolated release-layout harness passed 18 of 19 checks, including failed-release auto-rollback, explicit rollback and preservation of pilot data. The pre-addendum head reproduced the same two-second post-migration health timeout. A separate isolated restart became healthy after four seconds with the additive database column and retained pilot data verified. Representative owner staging remains outstanding.
+
+The combined checkout passed all 224 backend test files. The final lifecycle, ownership and reporting fixtures were repeated after their corrective updates. Chromium also passed the dedicated FIN-03, DC-03B, cargo and Staff Finance fixtures in the combined checkout. The review exercised a signed human release after rollback and verified that rejection reversed its 5% profit share and reacceptance restored the same amount once. The backend, Chromium and both ACARS package jobs for the draft head are available in [PR #241 checks](https://github.com/joemcf09/pac-acars/pull/241/checks).
 
 | Decision | Recommendation |
 | --- | --- |
