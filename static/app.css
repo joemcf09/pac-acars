@@ -2845,9 +2845,10 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
 .staff-fleet-page h2 { margin: 0; font-size: 1.2rem; }
 .staff-fleet-page h3 { margin: 12px 0 6px; font-size: 1rem; }
 .fleet-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 7px 12px; margin: 0 0 8px; }
-.fleet-toolbar .airframe-count { margin: 0 0 6px auto; font-size: .82rem; }
+.fleet-roster-result { margin-inline-start: auto; min-height: 34px; }
+.fleet-toolbar .airframe-count { margin: 0; font-size: .82rem; }
 .airframe-filters label { display: grid; gap: 2px; min-width: 0; font-size: .82rem; color: var(--muted); }
-.airframe-filters .fleet-search { flex: 1 1 180px; max-width: 300px; }
+.airframe-filters .fleet-search { flex: 1 1 140px; max-width: 245px; }
 .airframe-filters .fleet-toggle { display: flex; align-items: center; gap: 5px; min-height: 34px; }
 .airframe-filters :is(input[type="search"], select) { width: 100%; min-height: 34px; padding: 4px 8px;
   border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--ink); font: inherit; }
@@ -3174,3 +3175,15 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
   min-width: 0;
   max-width: 100%;
 }
+
+.staff-help-field { display: flex; align-items: start; gap: 4px; min-width: 0; }
+.staff-help-field > :first-child { flex: 1; min-width: 0; }
+.staff-help-stacked { display: grid; gap: 2px; }
+.staff-help-caption { display: flex; gap: 2px; align-items: center; }
+.staff-help { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0;
+  margin-inline-start: 3px; vertical-align: middle; border: 1px solid var(--line); border-radius: 50%;
+  background: var(--card); color: var(--ink); font: 700 .75rem/1 var(--sans, sans-serif); cursor: help; }
+.staff-help:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.staff-help-popover { inset: auto; position: fixed; margin: 0; padding: 7px 10px; max-width: min(305px, calc(100vw - 16px));
+  border: 1px solid var(--line); border-radius: 5px; background: var(--card); color: var(--ink); font-size: .85rem;
+  line-height: 1.35; box-shadow: 0 4px 16px rgb(0 0 0 / .24); pointer-events: none; }

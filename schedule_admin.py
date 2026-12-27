@@ -152,7 +152,10 @@ def register(app, db, context):
             require_filter_access(con, filters)
             if filters.get("mode") == "recurring":
                 return jsonify(store.recurring(con, filters, detailed(con), clock()))
-            return jsonify(store.summary_query(con, filters, detailed(con), clock(), airports=context["airports"]))
+            result = store.summary_query(con, filters, detailed(con), clock(), airports=context["airports"])
+            result["cities"] = {code: context["airports"].get(code, {}).get("city", "") for row in result["services"]
+                                for leg in row["terms"]["legs"] for code in (leg["origin"], leg["destination"])}
+            return jsonify(result)
 
     def require_filter_access(con, filters):
         if filters.get("customer_ref") or filters.get("contract_id"):
@@ -213,7 +216,9 @@ def register(app, db, context):
     @bp.post("/bulk-selection")
     def bulk_selection():
         filters = dict(cal.record(g.schedule_body.get("filters", {}), "Schedule filters"), page=1)
-        filters.pop("ids", None)
+        for_names = g.schedule_body.get("for_names") is True
+        if not for_names:
+            filters.pop("ids", None)
         with closing(connect()) as con, con:
             con.execute("BEGIN")
             require(con, EDIT)
@@ -222,13 +227,19 @@ def register(app, db, context):
                                          airports=context["airports"])
             if result["more"]:
                 raise ValueError("More than 5,000 services match. Refine the filters before selecting all.")
+            if for_names:
+                return jsonify(services=[{k: row[k] for k in ("id", "version")} for row in result["services"]],
+                               matching=result["matching"], excluded=0)
             rows = [row for row in result["services"] if not row["terms"].get("contract_id")]
             return jsonify(services=rows, matching=result["matching"], excluded=result["matching"] - len(rows))
 
     def bulk_plan(con, body):
         reason = cal.text(body.get("reason", ""), 300, "Bulk edit reason")
         selected = selection(body, schedule_bulk.MAX_SELECTION)
-        report, proposed = schedule_bulk.preview(con, selected, body, context, fleet(), clock())
+        if body.get("regenerate_names") is True:
+            report, proposed = schedule_bulk.name_preview(con, selected, body, context["routes"], clock())
+        else:
+            report, proposed = schedule_bulk.preview(con, selected, body, context, fleet(), clock())
         return reason, report, proposed
 
     @bp.post("/bulk-preview")
@@ -238,7 +249,8 @@ def register(app, db, context):
             reason, report, proposed = bulk_plan(con, g.schedule_body)
             claim = store.signature([reason, report, proposed])
             return jsonify(**report, review=seal("bulk-export", claim),
-                           token=seal("bulk-edit", claim) if proposed and not report["counts"]["blocked"] else None)
+                           token=seal("bulk-edit", claim) if proposed and
+                           (report.get("regenerate_names") or not report["counts"]["blocked"]) else None)
 
     @bp.post("/bulk-apply")
     def bulk_apply():
@@ -253,7 +265,8 @@ def register(app, db, context):
             if prior := store.replay(con, actor, command):
                 return jsonify(prior)
             reason, report, proposed = bulk_plan(con, body)
-            if claim != store.signature([reason, report, proposed]) or report["counts"]["blocked"] or not proposed:
+            names = report.get("regenerate_names")
+            if claim != store.signature([reason, report, proposed]) or (report["counts"]["blocked"] and not names) or not proposed:
                 raise cal.Conflict("The selection, allocation or operational state changed. Run the bulk preview again.")
             now = clock()
             saved = [store.save_draft(con, actor, now, terms, service, version, normalize_group=False)
@@ -261,14 +274,15 @@ def register(app, db, context):
             versions = {row["id"]: row["version"] for row in saved}
             for row in report["rows"]:
                 if row["id"] in proposed:
-                    store.audit(con, row["id"], actor, now, "bulk_edit", dict(
+                    store.audit(con, row["id"], actor, now, "regenerate_service_name" if names else "bulk_edit", dict(
                         batch=command, draft_version=versions[row["id"]], reason=reason,
                         effective=report["effective"], outcome="draft saved",
                         previous={key: row["before"][key] for key in row["fields"]},
                         new={key: row["after"][key] for key in row["fields"]}))
             return jsonify(store.receipt(con, actor, command, dict(
                 schedules=saved, updated=len(saved), unchanged=report["counts"]["unchanged"],
-                excluded=report["counts"]["excluded"], failed=0, audit=command)))
+                excluded=report["counts"]["excluded"], skipped=report["counts"].get("skipped", 0),
+                failed=report["counts"]["blocked"] if names else 0, audit=command)))
 
     @bp.post("/bulk-export")
     def bulk_export():
@@ -276,7 +290,7 @@ def register(app, db, context):
             con.execute("BEGIN")
             require(con, EDIT, EXPORT)
             reason, report, proposed = bulk_plan(con, g.schedule_body)
-            if "rows" not in report or unseal(g.schedule_body.get("review"), "bulk-export") != store.signature([reason, report, proposed]):
+            if "rows" not in report or report.get("regenerate_names") or unseal(g.schedule_body.get("review"), "bulk-export") != store.signature([reason, report, proposed]):
                 raise cal.Conflict("The change plan changed. Refresh the preview before exporting.")
             source = StringIO()
             writer = csv.writer(source)
@@ -351,7 +365,12 @@ def register(app, db, context):
                 terms.update(legs=reversed_legs, exceptions=[])
             if mode == "reverse" and cal.model(terms) == "basic":
                 terms["numbers"] = {}
-            terms["name"] = cal.text(body.get("name", f"{terms['name'][:76]} ({mode})"), 90, "Service name", True)
+            if body.get("name"):
+                terms.update(name=body["name"], name_mode="custom")
+            elif not (terms.get("contract_id") or
+                      terms.get("name_mode") != "auto" and (terms.get("customer_ref") or terms.get("customer")) or
+                      mode != "reverse" and terms.get("name_mode") == "custom"):
+                terms["name_mode"] = "auto"
             terms = validate(terms, fleet(), incomplete=True)
             with con:
                 con.execute("BEGIN IMMEDIATE")
@@ -382,7 +401,11 @@ def register(app, db, context):
                     submitted = cal.record(body["terms"], "schedule")
                     previous = source_terms(con, choice)
                     retained = {key: previous[key] for key in
-                                ("customer", "customer_ref", "contract_id", "aircraft_assignment") if key in previous}
+                                ("customer", "customer_ref", "contract_id", "aircraft_assignment", "name", "name_mode") if key in previous}
+                    if "name_mode" not in submitted and submitted.get("name") and submitted["name"] != previous["name"]:
+                        retained.pop("name_mode", None)
+                    if previous.get("contract_id") and previous.get("name_mode") != "auto" and submitted.get("name_mode") == "auto":
+                        raise ValueError("Retain or explicitly edit the custom name for this contracted service.")
                     terms = validate({**retained, **submitted}, aircraft, incomplete=True)
                 else:
                     current = store.draft(con, choice["id"], choice["version"])
@@ -749,7 +772,7 @@ def register(app, db, context):
                 route = planning.route_option(context["routes"][key])
                 changes = cal.record(overrides.get(key, {}), "route override")
                 types = [t for t in route["types"] if t in aircraft and not aircraft[t].get("retired")]
-                terms = validate(dict(shared, name=route["name"][:90], numbers={}, legs=[dict(
+                terms = validate(dict(shared, name_mode="auto", numbers={}, legs=[dict(
                     origin=route["origin"], destination=route["destination"], route=key,
                     departure=changes.get("departure", body.get("departure") or ""),
                     block=route["minutes"], types=types)]), aircraft, incomplete=True)

@@ -46,7 +46,8 @@ def exercise(app, url):
         expect(page.get_by_role("button", name="Activate SOC booking")).to_be_disabled()
 
         open_staff_page(page, "schedules")
-        page.get_by_role("button", name="Legacy migration").click()
+        page.get_by_role("button", name="Import and export", exact=True).click()
+        page.get_by_role("button", name="Legacy migration", exact=True).click()
         panel = page.get_by_role("region", name="Legacy route migration")
         status = panel.get_by_label("Migration status")
         expect(status).to_be_visible()

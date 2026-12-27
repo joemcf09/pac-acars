@@ -14,9 +14,9 @@ const fleetTag = (label, tone, detail = "") =>
   `<span class="tag ${tone}"${detail ? ` title="${esc(detail)}"` : ""}>${esc(label)}</span>`;
 const fleetCommand = (action, label) =>
   `<button type="button" data-fleet-command="${action}">${label}</button>`;
-const fleetActions = (label, commands) =>
-  `<button class="btn ghost small fleet-action" type="button" data-fleet-actions aria-label="Actions for ${esc(label)}"
-    aria-expanded="false">Actions <span aria-hidden="true">▾</span></button><template>${commands}</template>`;
+const fleetActions = (label, commands, caption = "Actions", accessible = "Actions for " + label) =>
+  `<button class="btn ghost small fleet-action" type="button" data-fleet-actions aria-label="${esc(accessible)}"
+    aria-expanded="false">${caption} <span aria-hidden="true">▾</span></button><template>${commands}</template>`;
 
 function bindFleetActions(host, run) {
   const menu = host.querySelector(".fleet-actions-menu");
@@ -24,7 +24,7 @@ function bindFleetActions(host, run) {
   menu.addEventListener("toggle", () => {
     if (!menu.matches(":popover-open")) trigger?.setAttribute("aria-expanded", "false");
   });
-  host.querySelector(".table-wrap").addEventListener("scroll", () => {
+  host.querySelector(".table-wrap")?.addEventListener("scroll", () => {
     if (menu.matches(":popover-open")) menu.hidePopover();
   });
   host.onclick = event => {
@@ -94,7 +94,9 @@ async function staffTypes(host = $("#staffBody")) {
           : kind === "textarea" ? `<textarea name="${key}" rows="3">${esc(value)}</textarea>`
           : `<input name="${key}" type="${kind}" ${kind === "number" ? 'step="any"' : ""}
               value="${esc(value)}" placeholder="${esc(options)}" ${key === "code" && !adding ? "readonly" : ""}>`;
-        return `<label class="field ${kind === "textarea" ? "full" : ""}"><span>${label}</span>${input}</label>`;
+        const field = `<label class="field ${kind === "textarea" ? "full" : ""}"><span>${label}</span>${input}</label>`;
+        return key === "division" ? `<div class="staff-help-field">${field}
+          ${staffHelp("Fleet division", "Division-based schedules use this classification to determine which active types can be assigned.")}</div>` : field;
       }).join("")}
       ${adding ? '<p class="muted full">Blank fuel burn and cost fields are estimated from payload. A photo can be added after saving.</p>'
         : '<label class="field"><span>Photo</span><input name="photo" type="file" accept="image/png,image/jpeg,image/webp"></label>'}</div>
@@ -129,7 +131,7 @@ async function staffTypes(host = $("#staffBody")) {
       const choices = [...active, ...unavailable.map(saved => ({code: saved, name: "Unavailable · clear before saving"}))];
       const dlg = fleetDialog(host, `Configure Heritage · ${code}`, `<form class="fleet-form">
         <p class="muted">Choose the active fleet types this aircraft may replace on eligible line flights. Clear every selection to keep it retired without replacements.</p>
-        <fieldset class="fleet-heritage-options"><legend>Replacement aircraft types</legend>
+        <fieldset class="fleet-heritage-options"><legend>Replacement aircraft types ${staffHelp("Heritage replacements", "Pilots book a real tail of an eligible replacement type, then plan and fly the Heritage aircraft within its own limits. The assigned tail keeps the hours and cycles.")}</legend>
         ${choices.map(entry => `<label><input type="checkbox" name="heritage_for" value="${esc(entry.code)}" ${selected.has(entry.code) ? "checked" : ""}>
           <b>${esc(entry.code)}</b><span>${esc(entry.name)}</span></label>`).join("") || '<p class="muted">No replacement types are available.</p>'}
         </fieldset>${fleetSubmit("Save")}</form>`);
@@ -147,7 +149,8 @@ async function staffTypes(host = $("#staffBody")) {
     finally { button.disabled = false; }
   };
   const types = [...data.types].sort((a, b) => a.code.localeCompare(b.code));
-  host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><h2>Fleet Types</h2>
+  host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><div class="staff-help-caption"><h2>Fleet Types</h2>
+      ${staffHelp("Fleet types", "A type defines equipment and performance for a model. An airframe is an individual registration with its own location, hours and maintenance records.")}</div>
       <div class="staff-actions"><span class="muted">${types.length} aircraft types</span>
       ${canEdit ? '<button class="btn small" type="button" id="typeNew">Add aircraft type</button>' : ""}</div></div>
     <div class="table-wrap fleet-table-wrap" role="region" aria-label="Fleet Types" tabindex="0">
@@ -191,6 +194,10 @@ async function staffTypes(host = $("#staffBody")) {
 }
 
 const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Damaged", "Stored"];
+const FLEET_OWNERSHIP = {owned: "Owned", leased: "Dry lease", wet_lease: "Wet lease"};
+const ownershipKey = frame => frame.ownership || "owned";
+const ownershipLabel = frame => FLEET_OWNERSHIP[ownershipKey(frame)] || "Unknown";
+
 const AF_MX_STATUS = new Set(["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged", "MX work order"]);
 
 function fleetAvailability(frame, type) {
@@ -257,7 +264,10 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
   ];
   const typeLabel = frame => types[frame.type]?.icao || frame.type;
   const interval = value => value == null ? "—" : value <= 0 ? fleetTag("Due", "amber") : `${mxNumber(value)} h`;
-  const toolbarSelect = (name, label, options) => `<label><span>${label}</span>${mxSelect(name, options, S.afFilters?.[name], label)}</label>`;
+  const toolbarSelect = (name, label, options, help) => {
+    const select = mxSelect(name, options, S.afFilters?.[name], label);
+    return help ? staffHelpField(label, select, help) : `<label><span>${label}</span>${select}</label>`;
+  };
   const locations = [...new Set(frames.map(frame => frame.location).filter(Boolean))].sort();
   const states = [...new Set([...availability.values()].flatMap(item => item.states.map(([state]) => state)))].sort();
   const rosterTypes = [...new Set(frames.map(frame => frame.type).filter(Boolean))].sort();
@@ -268,9 +278,13 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
       ${toolbarSelect("type", "Aircraft type", [["", "All types"], ...rosterTypes.map(code => [code, code])])}
       ${toolbarSelect("location", "Location", [["", "All locations"], ...locations.map(location => [location, location])])}
       ${toolbarSelect("status", "Operational status", [["", "All statuses"], ...states.map(state => [state, state])])}
+      ${toolbarSelect("ownership", "Ownership", [["", "All ownership"], ...Object.entries(FLEET_OWNERSHIP)],
+        "Owned aircraft belong to PAC. A dry lease provides the aircraft only. A wet lease provides an aircraft and crew under a commercial arrangement.")}
       <label class="fleet-toggle"><input type="checkbox" ${S.afShowRetired ? "checked" : ""}> Show retired aircraft</label>
-      <p class="muted airframe-count" role="status"></p>
-      ${canEdit ? `<button class="btn small" type="button" data-af-add ${activeTypes.length ? "" : "disabled"}>Add airframe</button>` : ""}
+      <div class="staff-actions fleet-roster-result">
+        <p class="muted airframe-count" role="status"></p>
+        ${canEdit ? `<button class="btn small" type="button" data-af-add ${activeTypes.length ? "" : "disabled"}>Add airframe</button>` : ""}
+      </div>
     </div>
     <div class="table-wrap fleet-table-wrap airframe-table-wrap" role="region" aria-label="Airframes" tabindex="0">
     <table class="staff-table fleet-table"><thead><tr>${columns.map(([key, label, numeric]) =>
@@ -293,7 +307,7 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
         (mutable && !frame.aog ? fleetCommand("delete", "Delete airframe") : "");
       return `<tr data-reg="${reg}">
         <th scope="row"><a href="#" data-af-open="${reg}">${reg}</a>${frame.name ? `<small class="fleet-meta">${esc(frame.name)}</small>` : ""}</th>
-        <td title="${esc(types[frame.type]?.name || "")}">${esc(frame.type || "Unknown")}${types[frame.type]?.retired ? '<small class="fleet-meta">Type retired</small>' : ""}</td>
+        <td title="${esc(types[frame.type]?.name || "")}">${esc(frame.type || "Unknown")}<small class="fleet-meta">${esc(ownershipLabel(frame))}${types[frame.type]?.retired ? " · Type retired" : ""}</small></td>
         <td>${esc(frame.location || "—")}</td>
         <td><div class="fleet-status">${states.map(([label, tone, detail]) => fleetTag(label, tone, detail)).join("")}</div>
           ${recorded !== states[0][0] ? `<small class="fleet-meta">Recorded: ${esc(recorded)}</small>` : ""}</td>
@@ -332,6 +346,7 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
         (!filters.type.value || frame.type === filters.type.value) &&
         (!filters.location.value || frame.location === filters.location.value) &&
         (!filters.status.value || states.includes(filters.status.value)) &&
+        (!filters.ownership.value || ownershipKey(frame) === filters.ownership.value) &&
         (!query || [frame.reg, frame.name, frame.type, typeLabel(frame), types[frame.type]?.name, frame.location,
           frame.last_flight, frame.commercial_assignment?.name, ...states].some(value => String(value ?? "").toLowerCase().includes(query)));
     }).sort((a, b) => {
@@ -410,6 +425,9 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
       ];
       fleetDialog(host, `Availability and intervals · ${reg}`, `<dl class="fleet-facts">
         <dt>Recorded status</dt><dd>${esc(info.recorded)}</dd>
+        <dt>Ownership</dt><dd>${esc(ownershipLabel(frame))}</dd>
+        ${frame.owner_company ? `<dt>Owner or lessor</dt><dd>${esc(frame.owner_company)}</dd>` : ""}
+        ${frame.lease_until ? `<dt>Lease ends</dt><dd>${esc(aviation.stamp(frame.lease_until))}</dd>` : ""}
         <dt>Availability</dt><dd>${info.states.map(([label, , detail]) => esc(label + (detail ? " · " + detail : ""))).join("<br>")}</dd>
         ${frame.commercial_assignment ? `<dt>ACMI base</dt><dd>${esc(frame.commercial_assignment.base)}</dd>` : ""}
         ${frame.named_by ? `<dt>Named by</dt><dd>${esc(frame.named_by_name || frame.named_by)}</dd>` : ""}

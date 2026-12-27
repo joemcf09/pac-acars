@@ -243,7 +243,7 @@ function staffObserverControls() {
   const inspect = "[data-way], [data-offer], [data-edit-shop], [data-support], [data-hcc-view], #hccRefresh, #hccReset, #hccFilters button, [data-shop-preview], [data-shop-page], [data-artwork-inspect], [data-artwork-close], [data-programme-inspect], [data-programme-close], [data-campaign-read]";
   root.querySelectorAll("button, input, select, textarea").forEach(el => {
     const keep = el.matches(inspect) || el.closest("#hccFilters, .shop-management-filters, .programme-filters, .role-tabs, [data-role-inspect], .airframe-filters, .fleet-actions-menu") ||
-      el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort], [data-fleet-actions], [data-fleet-close]");
+      el.matches("#hccAuto, #supportPilot, #plMonth, #fuelLookup #fuelCode, #fuelLookup button[type=submit], [data-afsort], [data-fleet-actions], [data-fleet-close], [data-staff-help]");
     if (!keep && !el.disabled) {
       el.disabled = true;
       el.title ||= "Staff Observer: this action needs a management role.";

@@ -1,0 +1,27 @@
+# FLEET-01 — Fleet Management and Scheduling Usability Improvements
+
+FLEET-01 covers Heritage override persistence, the Staff Fleet & Maintenance workspace, and Staff Scheduled Operations Center (SOC) usability. Deliver the combined changes in the existing draft PR #240.
+
+## Fleet & Maintenance
+
+- Load saved Heritage relationships for stock and Staff-created types at startup and on cross-worker reload. Keep replacement eligibility, intentional clearing, and restoration behavior.
+- Keep the compact roster, existing commitments, maintenance and fuel details, and authorized management actions. Show ownership alongside aircraft type and support separate filters for owned aircraft, dry leases, and wet leases.
+- Use the same contextual help and action menu controls in Fleet and SOC. Help is available on hover, keyboard focus, and touch across PAC light and dark themes.
+
+## Scheduled Operations Center
+
+- Use the available width for the schedule list and a collapsible inspection and editor panel. Make service names clickable, show the ICAO sequence alongside city names, retain the active page and filters, and keep cross-page selection.
+- Put secondary actions in menus and Legacy Migration under Import and export. Preserve permission checks, confirmations, publication previews, and audit history.
+- Group the editor into service details, numbers, operating pattern, equipment, validity, advanced settings, validation, and publication. Keep dated fields in Advanced mode. Retain unsaved inputs per scheduling model while the editor is open and confirm conversion of a saved draft.
+- Generate names from the ordered ICAO sequence for new schedules in either model, directional pairs, copies, reversals, and imports without a custom name. Keep flight numbering independent. A manually entered name stays stable when the route changes, and Staff can reset it to automatic.
+- Preserve contract-controlled names. When copying existing schedules, keep explicitly custom names and customer-specific legacy names. A reverse defaults to a new directional name for ordinary service. Older CSV files with a supplied name keep that name. CSV files can request automatic naming by leaving it blank or using the optional `name_mode` column.
+
+## Bulk name normalization
+
+The name workflow previews selected services across pages or every service in the current filtered result. It recognizes exact legacy catalogue titles linked to the same airports. Other historical names need individual approval or explicit approval for the remainder of that preview. Contract-linked services, unresolved revision drafts, future-effective releases, and withdrawn releases are skipped for individual review. Confirming writes name-only drafts under the existing edit grant.
+
+Published names change through the existing validation, effective-date, and publication workflow. The operation preserves service IDs, occurrence IDs, equipment, flight numbers, legacy links, and operational associations. Deployment does not run name normalization.
+
+## Storage and rollback
+
+Naming intent is optional metadata in the existing service terms JSON. The database schema needs no migration. The CSV parser accepts the earlier column layouts. Reverting the application removes the new editor actions and leaves persisted names readable. Discard unpublished normalization drafts through SOC when appropriate. If a name revision has already been published, restore the earlier display name with another reviewed SOC revision. Keep the historical revision and dated operation records intact.

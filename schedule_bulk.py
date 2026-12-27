@@ -457,3 +457,69 @@ def preview(con, selection, body, context, fleet, now):
         counts["changed"] += bool(row["fields"])
     report = dict(rows=list(rows.values()), counts=counts, effective=effective, capacity=capacity)
     return report, result
+
+
+def name_preview(con, selection, body, routes, now):
+    """Plan name-only drafts without rebuilding operational terms or dated sectors."""
+    if body.get("changes") or body.get("renumber"):
+        raise ValueError("Review service names separately from other bulk changes.")
+    selected = {row["id"]: row["version"] for row in selection}
+    accepted = {cal.text(key, 32, "Approved service ID", True) for key in
+                cal.entries(body.get("approved_names", []), 0, MAX_SELECTION, "Approved replacements")}
+    if accepted - selected.keys():
+        raise ValueError("An approved replacement is outside the selection.")
+    effective = store.today(now).isoformat()
+    records = con.execute("""SELECT s.id,s.version,s.draft,r.state,r.effective,r.terms
+        FROM soc_service s LEFT JOIN soc_revision r ON r.service=s.id AND r.rev=(
+            SELECT MAX(rev) FROM soc_revision WHERE service=s.id)
+        WHERE s.id IN (SELECT value FROM json_each(?)) ORDER BY s.id""", (store.encode(list(selected)),)).fetchall()
+    if len(records) != len(selected) or any(row["version"] != selected[row["id"]] for row in records):
+        raise cal.Conflict("A selected service changed. Refresh the selection and review again.")
+    rows, proposed = [], {}
+    counts = dict(selected=len(records), changed=0, unchanged=0, skipped=0, blocked=0, excluded=0)
+    allow_additional = body.get("approve_additional_names") is True
+    for row in records:
+        terms = json.loads(row["draft"] or row["terms"] or "{}")
+        name = terms.get("name", "")
+        suggestion = cal.route_name(terms["legs"]) if terms.get("legs") else ""
+        contracted = bool(terms.get("contract_id"))
+        custom = terms.get("name_mode") == "custom"
+        legacy_title = False
+        if len(terms.get("legs", [])) == 1:
+            leg = terms["legs"][0]
+            route = routes.get(leg.get("route"))
+            legacy_title = bool(route and route["origin"]["icao"] == leg["origin"]
+                                and route["destination"]["icao"] == leg["destination"]
+                                and route["title"][:90] == name and not terms.get("customer_ref")
+                                and not terms.get("customer"))
+        automatic = not custom and (terms.get("name_mode") == "auto" or legacy_title)
+        classification = ("Contract protected" if contracted else "Custom" if custom else
+                          "Automatic" if automatic else "Unclassified")
+        question = not automatic and not contracted
+        status, note = "changed", ""
+        if contracted:
+            status, note = "skipped", "Use the controlled commercial workflow."
+        elif not suggestion:
+            status, note = "blocked", "No airport sequence is available."
+        elif row["state"] and (row["state"] != "published" or row["effective"] > effective or row["draft"] is not None):
+            status, note = "skipped", "Review the pending, future-effective or withdrawn service individually."
+        elif name == suggestion:
+            status, note = "unchanged", "Already matches the airport sequence."
+        elif question and not (allow_additional or row["id"] in accepted):
+            status, note = "skipped", "Explicit approval is required for this name."
+        elif terms.get("end") and terms["end"] < effective:
+            status, note = "skipped", "Service validity has ended."
+        if status == "changed":
+            try:
+                store.check_model_policy(con, terms, row["id"])
+            except ValueError as error:
+                status, note = "blocked", str(error)
+        if status == "changed":
+            proposed[row["id"]] = (row["version"], dict(terms, name=suggestion, name_mode="auto"))
+            note = "Saves a revision draft for separate publication." if row["state"] else "Updates the unpublished draft."
+        counts[status] += 1
+        rows.append(dict(id=row["id"], status=status, classification=classification, note=note, fields=["name"],
+                         before={"name": "Protected contracted service" if contracted else name},
+                         after={"name": "" if contracted else suggestion}))
+    rows.sort(key=lambda row: (row["before"]["name"].casefold(), row["id"]))
+    return dict(regenerate_names=True, rows=rows, counts=counts, effective=effective), proposed
