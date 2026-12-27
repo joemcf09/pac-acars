@@ -60,6 +60,14 @@ def test_worker_status_refresh_preserves_cargo_workspace():
             expect(field).to_have_value("123")
             expect(page.get_by_role("button", name="Save changes")).to_be_enabled()
             assert len(updates) > prior_updates
+            # A long airport option must not extend the viewport on phones.
+            page.set_viewport_size({"width":390, "height":950})
+            page.get_by_role("button", name="Airport overrides", exact=True).click()
+            page.get_by_label("Find airport by ICAO, IATA or name").fill("PANC")
+            page.get_by_role("button", name="Search airports", exact=True).click()
+            page.get_by_role("button", name="Edit selected airport").click()
+            expect(page.get_by_label("Physical warehouse capacity override (lb)")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
     finally:
         server.shutdown()
         thread.join(timeout=5)

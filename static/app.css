@@ -3091,3 +3091,20 @@ html[data-design="loadsheet"] .staff-workspace { --staff-sticky-top: 0px; }
   .otto-workspace .staff-filters { gap: .45rem; }
   .otto-workspace [data-work] { scroll-margin-block-start: 5.5rem; }
 }
+
+.cargo-management [data-airport-result] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem;
+}
+.cargo-management [data-airport-result] label {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.cargo-management [data-airport-result] select {
+  min-width: 0;
+  max-width: 100%;
+}
