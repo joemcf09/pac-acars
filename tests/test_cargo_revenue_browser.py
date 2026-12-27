@@ -38,6 +38,7 @@ def run(data):
             assert session.request.post("/api/auth/setup", data={"password": "Synthetic-cargo-browser-01"}).ok
             assert session.request.post("/api/settings", data={"volumetric_loading": True, "cargo_orders_enabled": False}).ok
             page = session.new_page()
+            page.add_init_script("localStorage.setItem('pac-consent','1')")
             page.goto("/#missions")
             page.wait_for_function("() => typeof econBox === 'function'")
             results = page.evaluate("""async ({id}) => {
@@ -50,7 +51,7 @@ def run(data):
                 const panel = document.createElement("section");
                 panel.id = "cargo-finance-test";
                 panel.innerHTML = econBox(estimate);
-                document.body.prepend(panel);
+                document.querySelector("main").prepend(panel);
                 return estimate.cargo_revenue.items;
             }""", {"id": sid})
             assert any(row["shipment_id"] == sid and row["amount_cents"] > 0 for row in results)
@@ -59,7 +60,7 @@ def run(data):
             awaitable = """async id => {
                 const box = document.createElement("section");
                 box.id = "commercial-review-test";
-                document.body.prepend(box);
+                document.querySelector("main").prepend(box);
                 await openCargoCommercial(box, {id});
             }"""
             page.evaluate(awaitable, sid)

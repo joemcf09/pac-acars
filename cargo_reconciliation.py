@@ -297,15 +297,16 @@ def describe(con, row, tables, held, now, *, effect_index=None, review_index=Non
     doc = data.get("awb_doc")
     doc = doc if isinstance(doc, dict) else {}
     cube, db_kg, doc_kg = doc.get("vol_m3"), row.get("chargeable_weight_kg"), doc.get("chg_kg")
+    flight_contract = bool(terms and terms["model"] == "sector_contract")
     for name, value in (("volume_m3", cube), ("database_chargeable_kg", db_kg), ("document_chargeable_kg", doc_kg)):
-        if terms and terms["model"] == "sector_contract" and name != "volume_m3" and value == 0:
+        if flight_contract and name != "volume_m3" and value == 0:
             continue
         if value is not None and cargo_manifest.positive(value) is None:
             findings[name] = {"expected": "positive quantity", "found": value}
     # Chargeable weight on a frozen commercial quote is distinct from AWB paperwork rounding.
     if cube is None and source != "Interline inbound":
         findings["missing_recorded_volume"] = True
-    if db_kg is None and doc_kg is not None:
+    if db_kg is None and doc_kg is not None and not flight_contract:
         findings["missing_database_chargeable_weight"] = True
     if doc_kg is not None and db_kg is not None and doc_kg != db_kg and not terms:
         findings["chargeable_weight"] = {"expected": db_kg, "found": doc_kg}

@@ -210,6 +210,7 @@ def test_census_and_diagnostic_apply_commercial_model_rules_read_only(tmp_path, 
             assert row["recognized_cents"] == diagnostic["recognized_cents"]
             assert row["remaining_cents"] == diagnostic["remaining_cents"]
         assert rows[fixtures["sector_contract"][1]]["recognized_cents"] is None
+        assert not rows[fixtures["sector_contract"][1]]["findings"]
         assert rows[fixtures["zero"][1]]["remaining_cents"] == rows[fixtures["zero"][1]]["recognized_cents"] == 0
         assert rows[fixtures["prior"][1]]["recognized_cents"] is None
         assert rows[fixtures["unknown"][1]]["commercial_disposition"] == "external_unresolved"
