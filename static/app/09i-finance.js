@@ -376,6 +376,14 @@ function staffFinance() {
             const {cargo_allocation: cargo, ...summary} = fields;
             drill.innerHTML = financeTable("", Object.entries(summary).map(([key, value]) =>
               ({metric: financeMeaning(key), value: financeDisplay(key, value)})), ["metric", "value"], "", {region: "Transaction or group details", rowHead: true});
+            if (cargo) {
+              drill.insertAdjacentHTML("beforeend", ottoEntitlementNotice(cargo));
+              const coverage = cargo.shipments?.filter(item => item.awb && item.reason !== "sector_revenue");
+              if (coverage?.length) {
+                drill.insertAdjacentHTML("beforeend", financeTable("AWB commercial status", coverage.map(item =>
+                  ({awb: item.awb, status: ottoRevenueExplanation(item)})), ["awb", "status"]));
+              }
+            }
             if (cargo?.items?.length) {
               const entries = cargo.items.map(item => ({awb: item.awb, cargo_revenue: item.amount_cents / 100}));
               drill.insertAdjacentHTML("beforeend", financeTable("AWB allocations included in this flight", entries,

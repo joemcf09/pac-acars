@@ -6933,7 +6933,8 @@ def file_pirep():
                 detail["cargo_settlement"] = snapshot
                 detail["pay"] = p.get("pay")
                 if p["review_status"] == "Pending":
-                    p["economics"]["cargo_provisional"] = True
+                    p["economics"] = {**p["economics"], "cargo_provisional": True,
+                        "cargo_revenue": cargo_revenue.unposted(p["economics"]["cargo_revenue"], "pending_review")}
                     detail["economics"] = p["economics"]
                     con.execute("UPDATE pireps SET detail=? WHERE id=?", (json.dumps(detail), pid))
                 else:

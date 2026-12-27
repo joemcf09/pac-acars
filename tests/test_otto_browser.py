@@ -139,6 +139,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
             expect(rows[0]).to_contain_text("Eligible shipment revenue for this sector")
             expect(rows[1]).to_contain_text("The shipment’s remaining charge is unverified")
             expect(rows[1].get_by_role("cell", name="Unknown", exact=True)).to_be_visible()
+            expect(review.get_by_text("Commercial estimate incomplete", exact=False)).to_be_visible()
         else:
             for row in rows:
                 expect(row).to_contain_text("Included in the flight-level cost-plus quote")

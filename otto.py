@@ -362,13 +362,13 @@ def positioning_release(context, route, frame, profile, rules, index, mode, sele
     active = [item for item in selected if item["unload_sector"] >= index]
     cargo = mode == "commercial" and bool(active)
     for i, item in enumerate(active):
-        routing = dict(item["routing"], technical_stop=item["unload_sector"] != index)
+        routing = dict(item["routing"], technical_stop=item["unload_sector"] != index, itinerary_origin=route["origin"])
         active[i] = dict(item, routing=routing)
     mission = positioning.mission(origin, destination, frame["type"], number, commercial=cargo)
     schedule = dict(network=positioning.MODE, id=positioning.PREFIX + route["id"], sector=index,
                     out=sector["planned_out"] if index or route["departure"] is not None else None, in_at=None)
     return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=active,
-                           versions=otto_cargo.versions(active), payload=sum(item["gross_weight_lbs"] for item in active),
+                           versions=otto_cargo.versions(active), payload=cargo_manifest.total(item["gross_weight_lbs"] for item in active),
                            mode="commercial" if cargo else "positioning", schedule=schedule,
                            number=number, filing_number=sector["filing_number"])
 
@@ -431,11 +431,12 @@ def prepare_positioning(con, body, context, now, actor):
         arrival = planned_arrival(detail, out)
         detail["schedule"]["out"] = out if index or route["departure"] is not None else None
         report = detail["report"]
+        shipments = shipment_projection(detail["booking"], detail["estimates"])
         sectors.append(dict(flight_number=sector["flight_number"], origin=sector["origin"], destination=sector["destination"],
                             planned_out=out, planned_in=arrival, block_min=report["block_min"],
                             cost=detail["estimates"]["total_cost"], revenue=detail["estimates"]["revenue"],
                             loading_mode=release.mode, payload_lbs=release.payload,
-                            shipments=shipment_projection(detail["booking"], detail["estimates"]),
+                            shipments=shipments, **cargo_revenue.unresolved_summary(shipments, detail["estimates"]),
                             fuel_used_lbs=report["fuel_used_lbs"],
                             block_fuel_lbs=detail["fuel"]["block"], uplift_lbs=detail.get("uplift_lbs")))
         details.append(detail)
@@ -485,10 +486,11 @@ def shipment_projection(booking, estimate):
         routing = (booking.get("otto_cargo_routing") or {}).get(sid)
         if routing:
             line["routing"] = routing
-        if sid in flight_contract:
-            line["sector_revenue"] = dict(amount_cents=None, reason="flight_contract")
-        elif sid in quoted:
-            line["sector_revenue"] = cargo_revenue.display_estimate(quoted[sid])
+        if sid in quoted:
+            revenue = cargo_revenue.display_estimate(quoted[sid])
+            if sid in flight_contract and revenue["reason"] in ("generic", "sector_contract"):
+                revenue.update(amount_cents=None, reason="flight_contract")
+            line["sector_revenue"] = revenue
         shipments.append(line)
     return shipments
 
@@ -501,6 +503,7 @@ def projection(detail):
     shipments = shipment_projection(booking, estimate)
     entitlement = cargo_revenue.unresolved_summary(shipments, estimate)
     zero_reason = ("Commercial entitlement is unresolved for part of the load." if entitlement["unresolved_awbs"] else
+                   "Shipment recognition is deferred while the freight remains aboard." if entitlement["deferred_awbs"] else
                    "Empty positioning earns no freight revenue." if mode == "positioning" else
                    "No eligible shipment revenue is attributable to this sector." if pricing == "Tariff" else
                    "The configured flight calculation returned zero revenue.") if not estimate["revenue"] else None
@@ -1082,7 +1085,8 @@ def register(app, context, clock=None):
                 CASE WHEN json_valid(settlement) THEN json_extract(settlement,'$.costs') END AS settled_costs,
                 expedite_reason""" if tab == "history" else ""
             listing = f"""SELECT {otto_history.UNRESOLVED_AWBS} AS unresolved_awbs,
-                {otto_history.UNRESOLVED_LBS} AS unresolved_lbs,id,actor,CASE WHEN source_id LIKE '{positioning.PREFIX}%' THEN 'positioning'
+                {otto_history.UNRESOLVED_LBS} AS unresolved_lbs,{otto_history.DEFERRED_AWBS} AS deferred_awbs,
+                id,actor,CASE WHEN source_id LIKE '{positioning.PREFIX}%' THEN 'positioning'
                 ELSE network END AS network,source_id,flight_number,registration,aircraft,dep,arr,
                 committed_at,out_at,in_at,status,departed_at,arrived_at,completed_at,issue,revenue,cost,payload_lbs,
                 loading_mode,expedited_at,expedited_by,block_min, {otto_history.NET} AS contribution,
@@ -1147,8 +1151,8 @@ def register(app, context, clock=None):
             entitlement = None
             if accounting:
                 if "unresolved_awbs" in accounting:
-                    entitlement = {key: accounting.get(key) for key in ("unresolved_awbs", "unresolved_lbs")}
-                else:
+                    entitlement = {key: accounting.get(key) for key in ("unresolved_awbs", "unresolved_lbs", "deferred_awbs")}
+                elif accounting.get("shipments"):
                     entitlement = cargo_revenue.unresolved_summary(
                         detail["booking"]["dispatch"].get("shipments", ()), settlement)
             return jsonify(id=flight_id, status=row["status"], release=release_view(con, detail), movements=movements,

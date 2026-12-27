@@ -144,6 +144,7 @@ def test_interline_legacy_aggregate_repair_preserves_partner_receipt_and_tariff(
 
 
 def test_integrity_finance_authorization_matches_csv_and_screen(tmp_path, monkeypatch):
+    import cargo_integrity_api
     import app as A
     import auth
     import company
@@ -176,6 +177,14 @@ def test_integrity_finance_authorization_matches_csv_and_screen(tmp_path, monkey
             assert owner.post("/api/staff/roles", json={"role": role.json["role_id"], "pilot_id": pid}, headers=csrf).status_code == 200
     headers = {"X-Cargo-Confirmation": owner.get(BASE).json["confirmation"]}
     assert owner.post(BASE + "/scan", headers=headers).status_code == 200
+    saved = owner.get(BASE).json["summary"]
+    with monkeypatch.context() as patch:
+        def busy(*args):
+            raise cargo_integrity_api.SnapshotBusy
+
+        patch.setattr(cargo_integrity_api, "copy_snapshot", busy)
+        assert owner.post(BASE + "/scan", headers=headers).status_code == 503
+        assert owner.get(BASE).json["summary"] == saved
     assert ordinary.get(BASE).status_code == ordinary.get(BASE + "?format=csv").status_code == 403
     for client, finance, export, repair in ((clients["cargo"], False, False, False), (observer, False, False, False),
             (clients["ledger"], True, False, False), (clients["finance"], True, True, False),

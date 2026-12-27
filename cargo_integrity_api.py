@@ -20,6 +20,47 @@ PAGE_SIZE = 25
 SORT = {"awb": "awb", "station": "station", "source": "source",
         "classification": "classification", "weight": "gross_weight_lbs DESC"}
 PRIVATE = {"Cache-Control": "private, no-store"}
+SNAPSHOT_SECONDS = 8
+SNAPSHOT_SINGLE_PASS_BYTES = 128 * 1024 * 1024
+
+
+class SnapshotBusy(Exception):
+    """An audit could not capture a consistent database within its retry budget."""
+
+
+def copy_snapshot(source, target):
+    deadline = time.monotonic() + SNAPSHOT_SECONDS
+
+    def progress(status, remaining, page_count):
+        if status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
+            raise SnapshotBusy
+
+    source.execute("PRAGMA busy_timeout=100")
+    page_size = source.execute("PRAGMA page_size").fetchone()[0]
+    page_count = source.execute("PRAGMA page_count").fetchone()[0]
+    # Small databases can be copied with one read lock. A burst avoids restarting
+    # the entire copy on each concurrent commit. Larger databases yield between bursts.
+    pages = SNAPSHOT_SINGLE_PASS_BYTES // page_size
+    source.backup(target, pages=pages if page_count <= pages else 1024, sleep=.005, progress=progress)
+
+
+def _busy(exc):
+    return (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
+def publish_snapshot(con, report, prepared):
+    deadline = time.monotonic() + 5
+    con.execute("PRAGMA busy_timeout=100")
+    while True:
+        try:
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                reconciliation.publish(con, report, prepared=prepared)
+            return
+        except sqlite3.OperationalError as exc:
+            if not _busy(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(.025)
 
 
 def register(app, database, endpoint):
@@ -47,8 +88,10 @@ def register(app, database, endpoint):
                 summary["discrepancies"] = reconciliation.operational_findings(summary["discrepancies"])
             query = "SELECT data FROM cargo_integrity_findings" + where + f" ORDER BY {order}, awb"
             if request.args.get("format") == "csv":
+                rows = con.execute(query, args).fetchall()
+                con.commit()
                 output = io.StringIO()
-                reconciliation.write_csv(output, (json.loads(row[0]) for row in con.execute(query, args)), finance=finance)
+                reconciliation.write_csv(output, (json.loads(row[0]) for row in rows), finance=finance)
                 return Response(output.getvalue(), mimetype="text/csv",
                                 headers=PRIVATE | {"Content-Disposition": "attachment; filename=awb-integrity.csv"})
             count = con.execute("SELECT COUNT(*) FROM cargo_integrity_findings" + where, args).fetchone()[0]
@@ -81,22 +124,25 @@ def register(app, database, endpoint):
         if not AUDIT.acquire(blocking=False):
             return jsonify(error="A cargo integrity audit is already running."), 409, PRIVATE
         try:
-            with closing(database()) as con, con:
-                pilot = auth.session_pilot(con)
-                if not pilot or not can_manage(con, pilot):
-                    return jsonify(error="Cargo demand management is required to run this audit."), 403, PRIVATE
-                # SQLite copies a few pages per read lock. Evidence processing must not
-                # hold a live read transaction while the cargo workers try to commit.
-                with closing(sqlite3.connect(":memory:")) as snapshot:
-                    snapshot.row_factory = sqlite3.Row
-                    con.backup(snapshot, pages=128, sleep=.01)
-                    report = reconciliation.inspect(snapshot, time.time(), affected_only=True)
+            with closing(sqlite3.connect(":memory:")) as snapshot:
+                snapshot.row_factory = sqlite3.Row
+                with closing(database()) as con:
+                    pilot = auth.session_pilot(con)
+                    if not pilot or not can_manage(con, pilot):
+                        return jsonify(error="Cargo demand management is required to run this audit."), 403, PRIVATE
+                    copy_snapshot(con, snapshot)
+                report = reconciliation.inspect(snapshot, time.time(), affected_only=True)
             report["summary"]["completed_at"] = time.time()
             prepared = reconciliation.publication_rows(report)
-            with closing(database()) as con, con:
-                con.execute("BEGIN IMMEDIATE")
-                reconciliation.publish(con, report, prepared=prepared)
+            with closing(database()) as con:
+                publish_snapshot(con, report, prepared)
             return jsonify(completed_at=report["summary"]["completed_at"]), 200, PRIVATE
+        except SnapshotBusy:
+            return jsonify(error="The database is busy. The previous integrity results are still available."), 503, PRIVATE
+        except sqlite3.OperationalError as exc:
+            if not _busy(exc):
+                raise
+            return jsonify(error="The database is busy. The previous integrity results are still available."), 503, PRIVATE
         finally:
             AUDIT.release()
 

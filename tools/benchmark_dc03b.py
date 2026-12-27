@@ -1,6 +1,7 @@
 """Run one DC-03B inventory benchmark in an isolated temporary PAC data directory."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import os
@@ -54,20 +55,33 @@ def seed(con, count, now):
                 remember(con, frozen_terms(sid, key, "tariff", origin, "KCLT", 400, .2, 1500, weight, 30000, "fixture"))
 
 
-def run(count):
+def run(count, *, without_audit=False):
+    import analysis
     import app as A
     import bridge
+    import cargo_integrity_api
     import otto
+    from flightgen import fly
     from otto_fixtures import dispatch_body, stock, submit
     from test_cargo_intelligence import setup
+    from test_staff_schedules import PASSWORD, json_ok
+    from tracker import FlightRecorder
 
     staff, confirmation = setup(A)
+    json_ok(staff.post("/api/settings", json={"enforce_ranks": False, "enforce_pilot_location": False,
+        "require_release_signature": False, "directional_cargo_demand": False}))
+    human = A.app.test_client()
+    json_ok(human.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
+    dispatcher = A.app.test_client()
+    json_ok(dispatcher.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
+    dispatch_token = json_ok(dispatcher.get("/api/staff/otto"))["confirmation"]
     now = time.time()
     cargo = A.cargo_orders.empty_offer(A.ROUTES["PAC1022"])
-    frame = stock(A, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")[0]
+    frame, pilot_frame = stock(A, 2, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")
+    next_frame = stock(A, 1, now=now, origin="KCVG", destination="KLAX", aircraft="B763F")[0]
     with closing(A.db()) as con, con:
         seed(con, count, now)
-    metrics = {"seeded_awbs": count}
+    metrics = {"seeded_awbs": count, "database_mib": round(Path(A.DB_PATH).stat().st_size / 1024**2, 1)}
     elapsed = lambda started: round((time.monotonic()-started)*1000, 1)
     started = time.monotonic()
     with closing(A.db()) as con:
@@ -87,69 +101,175 @@ def run(count):
 
     base = "/api/staff/cargo-demand/integrity"
     token = staff.get(base).json["confirmation"]
-    scan = {}
+    scan = {"audit_enabled": not without_audit}
     stop, processing = Event(), Event()
     original = A.cargo_reconciliation.inspect
+    backup = cargo_integrity_api.copy_snapshot
+    publish = A.cargo_reconciliation.publish
+    phase = "before_scan"
+
+    def capture(*args):
+        nonlocal phase
+        phase = "snapshot"
+        started = time.monotonic()
+        backup(*args)
+        scan["snapshot_ms"] = elapsed(started)
 
     def trace(*args, **kwargs):
+        nonlocal phase
+        phase = "inspection"
         processing.set()
-        return original(*args, **kwargs)
+        started = time.monotonic()
+        try:
+            return original(*args, **kwargs)
+        finally:
+            scan["inspection_ms"] = elapsed(started)
+            phase = "publication"
 
     def scan_inventory():
+        nonlocal phase
         started = time.monotonic()
         result = staff.post(base + "/scan", headers={"X-Cargo-Confirmation": token})
         scan.update(audit_ms=elapsed(started), audit_status=result.status_code)
+        phase = "after_scan"
+        processing.set()
+
+    def write_findings(*args, **kwargs):
+        started = time.monotonic()
+        try:
+            return publish(*args, **kwargs)
+        finally:
+            scan.setdefault("publication_write_ms", []).append(elapsed(started))
 
     probes = []
     def contention():
         while not stop.is_set():
             started = time.monotonic()
+            label = phase
             try:
                 with closing(sqlite3.connect(A.DB_PATH, timeout=.5)) as db, db:
                     db.execute("INSERT OR REPLACE INTO bridge_meta VALUES ('benchmark','{}')")
-                probes.append((elapsed(started), False))
+                probes.append((label, elapsed(started), False))
             except sqlite3.OperationalError:
-                probes.append((elapsed(started), True))
+                probes.append((label, elapsed(started), True))
             stop.wait(.025)
 
+    def stocking():
+        started = time.monotonic()
+        result = A.stock_cargo_orders(background=True, force=True, release_reservations=False)
+        assert result is not None
+        return {"stock_ms": elapsed(started), "stock_created": result["created"]}
+
+    def settle_otto():
+        started = time.monotonic()
+        transitions = errors = 0
+        for attempt in range(1, 9):
+            moved, failed = otto.advance(A.db, A.app.logger, lambda: review["planned_in"] + attempt * 60)
+            transitions += moved
+            errors += failed
+            with closing(A.db()) as con:
+                if con.execute("SELECT status FROM otto_flights WHERE id=?", (flight_id,)).fetchone()[0] == "Completed":
+                    break
+        assert transitions == 3 and not errors
+        settlement_ms = elapsed(started)
+        started = time.monotonic()
+        submit(dispatcher, dispatch_token, dispatch_body("PAC1001", next_frame))
+        return {"otto_ms": settlement_ms, "otto_transitions": transitions, "otto_attempts": attempt,
+                "otto_dispatch_ms": elapsed(started)}
+
+    def bridge_sync():
+        started = time.monotonic()
+        piece = dict(id="BENCH-PARTNER", gateway="KCVG", dest="KCLT", lb=400, pcs=3, from_va="BENCH")
+        with patch.object(bridge, "_cfg", return_value=(True, "https://isolated.invalid", "fixture")), patch.object(
+                bridge, "_call", side_effect=lambda method, path, body=None: (
+                    {"shipments": [piece]} if path.endswith("/waiting") else {"ok": True})):
+            for attempt in range(1, 9):
+                result = bridge.sync()
+                error = result.get("error") or bridge.STATUS.get("last_error") or ""
+                if "database is locked" not in error:
+                    break
+                time.sleep(.05)
+        assert not error, (result, error)
+        return {"bridge_ms": elapsed(started), "bridge_attempts": attempt}
+
+    def human_post(url, data):
+        for attempt in range(1, 9):
+            result = human.post(url, json=data)
+            if result.status_code != 500 or b"database is locked" not in result.data:
+                break
+            time.sleep(.05)
+        return json_ok(result), attempt
+
+    def file_pirep():
+        started = time.monotonic()
+        registration, sid, _ = pilot_frame
+        booking, booking_attempts = human_post("/api/booking", dict(mission_id="PAC1022", aircraft="B738F",
+            airframe=registration, cargo_transfer_ids=[sid], ofp={"payload_lbs": 4000}))
+        booking_ms = elapsed(started)
+        human_post("/api/acars/app/start", {"source": "MSFS", "requested_at": booking["requested_at"]})
+        runways = analysis.runways(A.DATA)
+        recorder = FlightRecorder(booking)
+        for sample in fly("KCVG", runways["KCVG"][0][0], "KCLT", runways["KCLT"][0][0],
+                          zfw=round(A.FLEET["B738F"]["mtow_lbs"] * .55), fuel0=25_000):
+            recorder.update(sample)
+        _, acars_attempts = human_post("/api/acars/app/complete", {"source": "MSFS", "record": recorder.export(),
+                                                                    "requested_at": booking["requested_at"]})
+        started = time.monotonic()
+        report, pirep_attempts = human_post("/api/pirep", {})
+        if report["review_status"] == "Pending":
+            json_ok(human.post(f"/api/staff/reviews/{report['id']}", json={"action": "accept"}))
+        return {"human_booking_ms": booking_ms, "human_booking_attempts": booking_attempts,
+                "acars_complete_attempts": acars_attempts, "pirep_ms": elapsed(started),
+                "pirep_attempts": pirep_attempts, "pirep_id": report["id"]}
+
     probe = Thread(target=contention)
-    with patch.object(A.cargo_reconciliation, "inspect", trace):
+    with patch.object(A.cargo_reconciliation, "inspect", trace), patch.object(cargo_integrity_api, "copy_snapshot", capture), \
+            patch.object(A.cargo_reconciliation, "publish", write_findings):
         probe.start()
         worker = Thread(target=scan_inventory)
-        worker.start()
+        if without_audit:
+            phase = "control"
+            processing.set()
+        else:
+            worker.start()
         try:
-            assert processing.wait(30)
-            started = time.monotonic()
-            with patch.dict(A.ROUTES, clear=True, PAC1022=A.ROUTES["PAC1022"]):
-                result = A.stock_cargo_orders(background=True, force=True, release_reservations=False)
-            metrics.update(stock_during_scan_ms=elapsed(started), stock_completed=result is not None)
-            started = time.monotonic()
-            transitions, errors = otto.advance(A.db, A.app.logger, lambda: review["planned_in"] + 60)
-            metrics.update(otto_during_scan_ms=elapsed(started), otto_transitions=transitions, otto_errors=errors)
-            started = time.monotonic()
-            piece = dict(id="BENCH-PARTNER", gateway="KCVG", dest="KCLT", lb=400, pcs=3, from_va="BENCH")
-            with patch.object(bridge, "_cfg", return_value=(True, "https://isolated.invalid", "fixture")), patch.object(
-                    bridge, "_call", side_effect=lambda method, path, body=None: (
-                        {"shipments": [piece]} if path.endswith("/waiting") else {"ok": True})):
-                result = bridge.sync()
-            metrics.update(bridge_during_scan_ms=elapsed(started), bridge_completed="error" not in result)
+            assert processing.wait(15)
+            with ThreadPoolExecutor(4) as pool:
+                jobs = [pool.submit(work) for work in (stocking, settle_otto, bridge_sync, file_pirep)]
+                for job in jobs:
+                    metrics.update(job.result())
         finally:
-            worker.join()
+            if not without_audit:
+                worker.join()
             stop.set()
             probe.join()
-    assert scan["audit_status"] == 200 and metrics["stock_completed"] and not errors and transitions
+    assert without_audit or scan["audit_status"] == 200, scan
     with closing(A.db()) as con:
         assert con.execute("SELECT status FROM otto_flights WHERE id=?", (flight_id,)).fetchone()[0] == "Completed"
         assert con.execute("SELECT 1 FROM bridge_inbound WHERE bridge_id='BENCH-PARTNER'").fetchone()
-    metrics.update(scan, probes=len(probes), busy=sum(error for _,error in probes),
-                   max_probe_ms=max((ms for ms,_ in probes), default=0))
-    for name, query in (("search_page", "?sort=weight&q=KCVG&page=2"), ("csv", "?format=csv")):
-        started = time.monotonic()
-        response = staff.get(base+query)
-        assert response.status_code == 200
-        metrics[name + "_ms"] = elapsed(started)
-        if name == "csv":
-            metrics["csv_bytes"] = len(response.data)
+        assert con.execute("SELECT review_status,status FROM pireps WHERE id=?", (metrics.pop("pirep_id"),)).fetchone()[:] == (
+            "Accepted", "Delivered")
+    stop.clear()
+    probe = Thread(target=contention)
+    probe.start()
+    try:
+        for name, url in (("search_page", base + "?sort=weight&q=KCVG&page=2"), ("inventory_csv", base + "?format=csv"),
+                          ("history_csv", "/api/staff/otto?tab=history&format=csv")):
+            phase = name
+            started = time.monotonic()
+            response = staff.get(url)
+            assert response.status_code == 200, (name, response.status_code)
+            if name.endswith("_csv"):
+                metrics[name + "_bytes"] = len(response.data)
+            metrics[name + "_ms"] = elapsed(started)
+    finally:
+        stop.set()
+        probe.join()
+    metrics.update(scan, probes=len(probes), busy=sum(error for _, _, error in probes),
+                   probe_phases={label: {"busy": sum(error for _, error in group),
+                                         "max_ms": max(ms for ms, _ in group), "count": len(group)}
+                                 for label in sorted({label for label, _, _ in probes})
+                                 if (group := [(ms, error) for start_phase, ms, error in probes if start_phase == label])})
     metrics["peak_rss_mib"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024, 1)
     return metrics
 
@@ -158,11 +278,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awbs", type=int, choices=(1000, 10000, 50000))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--without-audit", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pac-dc03b-", dir=args.output.resolve().parent) as directory:
         os.environ["PAC_DATA_DIR"] = directory
         shutil.copyfile(ROOT / "data/runways.json", Path(directory) / "runways.json")
-        result = run(args.awbs)
+        result = run(args.awbs, without_audit=args.without_audit)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result))
 

@@ -286,12 +286,10 @@ def describe(con, row, tables, held, now, *, effect_index=None):
             findings["frozen_terms_conflict"] = True
         disposition = "sector_contract" if terms["model"] == "sector_contract" else (
             "no_charge" if terms["maximum_cents"] == 0 else "frozen_terms")
-    elif review:
-        disposition = review["disposition"]
-    elif source == "Interline inbound":
-        disposition = "external_unresolved"
-    elif key_is_prepaid(row, data):
-        disposition = "prepaid_recovery"
+    elif review or source == "Interline inbound" or key_is_prepaid(row, data):
+        disposition = cargo_revenue.classification(row, data, (), review)
+    elif not any(event["event_type"] == "FLIGHT_ARRIVAL" for event in history):
+        disposition = cargo_revenue.classification(row, data, history)
     else:
         disposition = "unverified" if effects else "no_frozen_terms"
     if source == "Interline inbound" and disposition in ("external_unresolved", "unresolved", "unverified"):
@@ -321,6 +319,11 @@ def describe(con, row, tables, held, now, *, effect_index=None):
            or (effect["operation"], effect["lower_bound"], effect["upper_bound"], effect["amount_cents"]) not in recorded
            for effect in active_effects):
         findings["unsupported_recognition"] = True
+    recognition_conflict = findings.keys() & {"overlapping_recognition", "unsupported_recognition",
+                                              "duplicate_recognition", "recognition_without_terms"}
+    if recognition_conflict:
+        disposition = "awaiting_reconciliation"
+    unknown = disposition in ("unresolved", "external_unresolved", "unverified", "no_frozen_terms")
 
     action = "No discrepancy found in retained records."
     classification = "Valid"
@@ -349,7 +352,7 @@ def describe(con, row, tables, held, now, *, effect_index=None):
                 volume_m3=cube, chargeable_kg=db_kg, document_chargeable_kg=doc_kg,
                 bridge=bridge, commercial_disposition=disposition, terms=dict(terms) if terms else None,
                 review=dict(review) if review else None, effects=effects, flights=settled_flights,
-                recognized_cents=sum(e["amount_cents"] for e in active_effects),
+                recognized_cents=None if unknown and not active_effects else sum(e["amount_cents"] for e in active_effects),
                 movements=[{key: event[key] for key in event if key != "details"}
                            | {"quantities": {k: v for k, v in safe_object(event["details"]).items()
                                               if k in ("weight_lbs", "pieces", "intake_policy", "source_awbs", "otto_id")}}
@@ -357,7 +360,7 @@ def describe(con, row, tables, held, now, *, effect_index=None):
                 findings=findings, classification=classification, severity=severity, action=action,
                 operational_implication="Dispatch requires a reconciled unit manifest." if manifest_findings else None,
                 financial_implication="Entitlement is unverified. Review retained terms and coverage."
-                if disposition in ("unresolved", "external_unresolved", "unverified") else None)
+                if unknown else "Recorded charges require reconciliation." if recognition_conflict else None)
 
 
 def archived_awbs(con, tables, known_ids, known_awbs, linked):
