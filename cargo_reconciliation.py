@@ -263,7 +263,7 @@ def describe(con, row, tables, held, now, *, effect_index=None):
     return dict(shipment_id=sid, awb=row["awb"], source_reference=row["source_awb"], booking_key=row["booking_key"],
                 station=row["current_station"], origin=row["origin"], destination=row["destination"], status=row["status"],
                 source=source, reservation=row.get("reserved_booking_key"), held=sid in held[0] or row["awb"] in held[1],
-                gross_weight_lbs=row["gross_weight_lbs"], metadata_weight_lbs=data.get("weight_lbs"),
+                gross_weight_lbs=row["gross_weight_lbs"], affected_weight_lbs=row["gross_weight_lbs"], metadata_weight_lbs=data.get("weight_lbs"),
                 unit_weight_lbs=unit_lbs, pieces=row["pieces"], metadata_pieces=data.get("pieces"), unit_pieces=unit_pieces,
                 volume_m3=cube, chargeable_kg=db_kg, document_chargeable_kg=doc_kg,
                 bridge=bridge, commercial_disposition=disposition, terms=dict(terms) if terms else None,
@@ -277,6 +277,62 @@ def describe(con, row, tables, held, now, *, effect_index=None):
                 operational_implication="Dispatch requires a reconciled unit manifest." if manifest_findings else None,
                 financial_implication="Entitlement is unverified. Review retained terms and coverage."
                 if disposition in ("unresolved", "external_unresolved", "unverified") else None)
+
+
+def archived_awbs(con, tables, known_ids, known_awbs):
+    """Find retained manifest AWBs that have no persistent shipment row."""
+    sources = {
+        "bookings": ("SELECT pilot_id,requested_at AS at,'BOOKED' AS status,",
+                     "data", "$.dispatch", "Human booking", True),
+        "pireps": ("SELECT id,filed_at AS at,status,", "detail", "$.dispatch", "Human PIREP", False),
+        "otto_flights": ("SELECT id,committed_at AS at,status,", "detail", "$.booking.dispatch", "Otto",
+                         False),
+    }
+    archives = {}
+    for table, (select, column, path, source, active) in sources.items():
+        if table not in tables:
+            continue
+        raw = f"CASE WHEN json_valid({column}) THEN json_extract({column},'{path}') END"
+        for record in con.execute(f"{select} {raw} AS manifest FROM {table}"):
+            manifest = safe_object(record["manifest"])
+            if not isinstance(manifest.get("shipments"), list):
+                continue
+            origin = manifest.get("origin")
+            station = origin.get("icao", "") if isinstance(origin, dict) else ""
+            for item in manifest["shipments"]:
+                if not isinstance(item, dict):
+                    continue
+                awb, sid = item.get("awb"), item.get("shipment_id")
+                if not isinstance(awb, str) or not awb or awb in known_awbs or isinstance(sid, str) and sid in known_ids:
+                    continue
+                committed = active or table == "otto_flights" and record["status"] in ("Committed", "Enroute", "Settling")
+                row = archives.setdefault(awb, dict(shipment_id="archive:" + awb, awb=awb, station=station,
+                    source=source, status=record["status"], gross_weight_lbs=None, metadata_weight_lbs=item.get("weight_lbs"),
+                    pieces=None, metadata_pieces=item.get("pieces"), unit_weight_lbs=None, unit_pieces=None,
+                    volume_m3=None, chargeable_kg=None, commercial_disposition="unverified", recognized_cents=None,
+                    classification="Historical", severity="reconciliation", findings={"missing_shipment_row": True},
+                    operational_implication=None, financial_implication="Match the archived release to its commercial evidence.",
+                    action="Review the retained release and custody history before attributing it to a shipment.",
+                    archive_references=[]))
+                if committed:
+                    row.update(classification="Protected", operational_implication="An active flight references this AWB.")
+                details = item.get("unit_details")
+                if not details and isinstance(manifest.get("positions"), list):
+                    details = [p for p in manifest["positions"] if isinstance(p, dict) and p.get("awb") == awb]
+                issues, unit_lbs, unit_pieces = cargo_manifest.inspect(
+                    {"awb": awb, "id": sid, "data": dict(item, unit_details=details)})
+                row["archive_references"].append(dict(source=source, operation=record[0], at=record["at"],
+                    status=record["status"], station=station, metadata_weight_lbs=item.get("weight_lbs"),
+                    unit_weight_lbs=unit_lbs, metadata_pieces=item.get("pieces"), unit_pieces=unit_pieces,
+                    manifest_findings=issues))
+    for row in archives.values():
+        weights = {cargo_manifest.positive(ref["metadata_weight_lbs"]) for ref in row["archive_references"]}
+        # Use one known archival quantity per AWB only when all retained versions agree.
+        if len(weights) == 1 and None not in weights:
+            row["affected_weight_lbs"] = cargo_manifest.pounds(next(iter(weights)))
+        else:
+            row["findings"]["archive_weight_unverified"] = True
+        yield row
 
 
 def inspect(con, now, *, affected_only=False):
@@ -295,21 +351,31 @@ def inspect(con, now, *, affected_only=False):
             effect_index[evidence.pop("shipment_id")].append(evidence)
     affected_weight = 0
     rows = []
-    for stored in con.execute("SELECT * FROM cargo_shipments ORDER BY awb"):
-        row = describe(con, dict(stored), tables, held, now, effect_index=effect_index)
+    known_ids, known_awbs = set(), set()
+
+    def evidence():
+        for stored in con.execute("SELECT * FROM cargo_shipments ORDER BY awb"):
+            known_ids.add(stored["id"])
+            known_awbs.add(stored["awb"])
+            yield describe(con, dict(stored), tables, held, now, effect_index=effect_index)
+        yield from archived_awbs(con, tables, known_ids, known_awbs)
+
+    archived = 0
+    for row in evidence():
+        archived += "archive_references" in row
         counts[row["classification"]] += 1
         if row["findings"]:
             stations[row["station"]] += 1
             sources[row["source"]] += 1
             discrepancies.update(row["findings"].keys())
             severity[row["severity"]] += 1
-            affected_weight += cargo_manifest.positive(row["gross_weight_lbs"]) or 0
+            affected_weight += cargo_manifest.positive(row.get("affected_weight_lbs", row["gross_weight_lbs"])) or 0
         if row["findings"] or not affected_only:
             rows.append(row)
     evidence_tables = {"bridge_inbound", "bridge_handoffs", "bridge_pieces", "bookings", "otto_flights", "pireps",
                        "cargo_commercial_terms", "cargo_commercial_effects", "cargo_commercial_reviews",
                        "cargo_commercial_operations"}
-    return dict(summary=dict(snapshot_at=now, examined=sum(counts.values()), affected=sum(stations.values()),
+    return dict(summary=dict(snapshot_at=now, examined=sum(counts.values()), archive_only_awbs=archived, affected=sum(stations.values()),
                              affected_lbs=cargo_manifest.pounds(affected_weight) if affected_weight else 0,
                              classifications=dict(counts), stations=dict(stations), sources=dict(sources),
                              discrepancies=dict(discrepancies), severity=dict(severity),
@@ -408,7 +474,7 @@ def apply(con, operation, actor, approved, now, *, reverse=None):
     return changes
 
 CSV_FIELDS = ("awb", "shipment_id", "station", "source", "classification", "severity", "status",
-              "gross_weight_lbs", "metadata_weight_lbs", "unit_weight_lbs", "pieces", "metadata_pieces",
+              "gross_weight_lbs", "affected_weight_lbs", "metadata_weight_lbs", "unit_weight_lbs", "pieces", "metadata_pieces",
               "unit_pieces", "volume_m3", "chargeable_kg", "commercial_disposition", "recognized_cents",
               "findings", "operational_implication", "financial_implication", "action")
 

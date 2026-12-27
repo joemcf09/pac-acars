@@ -43,6 +43,16 @@ def inspect(item):
         if expected is not None and data.get(key) is not None and data[key] != expected:
             differs(key, expected, data[key])
 
+    for key in ("origin", "destination", "shipper", "consignee", "awb_doc", "interline"):
+        if data.get(key) is not None and not isinstance(data[key], dict):
+            differs("metadata_" + key, "object", data[key])
+    for key in ("contents", "service"):
+        if data.get(key) is not None and not isinstance(data[key], str):
+            differs("metadata_" + key, "text", data[key])
+    doc = data.get("awb_doc")
+    if isinstance(doc, dict) and doc.get("vol_m3") is not None and positive(doc["vol_m3"]) is None:
+        differs("volume_m3", "positive cubic metres", doc["vol_m3"])
+
     gross = item.get("gross_weight_lbs", data.get("weight_lbs"))
     pieces = item.get("pieces", data.get("pieces"))
     if positive(gross) is None:

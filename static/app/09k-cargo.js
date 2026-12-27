@@ -568,7 +568,9 @@ async function renderCargoIntegrity(panel) {
       form.elements.source.value = chosen;
       get("[data-integrity-results]").innerHTML = cargoTable(
         ["AWB", "Station", "Cargo source", "Weight", "Classification", "Findings", "Next action"],
-        data.findings.map(row => [`<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`, esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
+        data.findings.map(row => [/^[a-f0-9]{32}$/.test(row.shipment_id)
+          ? `<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`
+          : esc(row.awb), esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
           esc(row.classification), Object.keys(row.findings).map(key => esc(key.replaceAll("_", " "))).join(", "), esc(row.action)]));
       section.querySelectorAll("[data-shipment]").forEach(button => button.onclick = async () => {
         const row = button.closest("tr");

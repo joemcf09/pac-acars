@@ -97,6 +97,15 @@ def test_audit_manifest_repair_atomic_and_reversible(tmp_path, monkeypatch):
         assert R.inspect(con, time.time())["summary"]["classifications"] == {
             "Repairable": 2, "Protected": 1, "Historical": 1, "Incomplete": 1}
         assert before == list(con.iterdump())
+        archive = {"awb": "901-49999991", "weight_lbs": 125.5, "pieces": 2}
+        con.execute("INSERT INTO pireps(filed_at,status,detail) VALUES (1,'Delivered',?)",
+                    (json.dumps({"dispatch": {"origin": {"icao": "KDFW"}, "shipments": [archive],
+                        "positions": [dict(archive, pos="M1")]}}),))
+        report = R.inspect(con, time.time())
+        assert report["summary"]["archive_only_awbs"] == 1
+        retained = next(row for row in report["rows"] if row["awb"] == archive["awb"])
+        assert retained["classification"] == "Historical"
+        assert retained["archive_references"][0]["unit_weight_lbs"] == 125.5
     first = staff.get(endpoint).get_json()
     assert first["summary"] is None
     headers = {"X-Cargo-Confirmation": first["confirmation"]}
