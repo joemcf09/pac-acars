@@ -401,7 +401,7 @@ async function staffOtto() {
       if (row.dataset.signature !== signature) {
         row.dataset.flightId = flight.id;
         row.dataset.signature = signature;
-        row.classList.toggle("otto-recovery", !!flight.issue);
+        row.classList.toggle("otto-recovery", !!flight.issue || flight.status === "Cancelled" && !!flight.had_recovery);
         const status = flight.issue ? "Recovery required" :
           ({Committed:"Awaiting departure",Settling:"Pending settlement"})[flight.status] || flight.status;
         const color = flight.issue ? "otto-alert" : ["Enroute","Completed"].includes(flight.status) ? "otto-good" : "";
@@ -412,7 +412,8 @@ async function staffOtto() {
           <td>${flight.loading_mode === "positioning" ? "Empty positioning" : ottoPounds(flight.payload_lbs)}
           ${flight.loading_mode === "commercial" ? `<small>${flight.network === "positioning" ? "Unscheduled Cargo" : "Scheduled cargo"}</small>` : ""}</td>
           ${isActive ? `<td class="otto-utc"><small>Departure</small>${esc(departure)}</td>` : ""}<td class="otto-utc"><small>${isActive ? "Arrival" : "Completed"}</small>${esc(arrival)}</td>
-          <td><span class="otto-status ${color}">${esc(status)}</span>${flight.expedited_at ? "<small>Expedited</small>" : ""}</td>
+          <td><span class="otto-status ${color}">${esc(status)}</span>${flight.expedited_at ? "<small>Expedited</small>" : ""}
+            ${flight.had_recovery ? `<small>${flight.status === "Cancelled" ? "Failed attempt recorded" : "Recovery recorded"}</small>` : ""}</td>
           <td>${isActive ? `<div data-progress="${esc(flight.id)}"><progress max="100" value="0" aria-label="Modeled flight progress"></progress><small></small></div>`
             : `${ottoMoney(flight.contribution)}${flight.status === "Completed" && flight.contribution == null ? "<small>Financial result unavailable</small>" : ""}`}</td>`;
       }
@@ -453,9 +454,11 @@ async function staffOtto() {
       dialog.innerHTML = `<div class="staff-page-bar"><h3 id="ottoDialogTitle">${esc(r.flight_number)} · ${esc(r.origin)} → ${esc(r.destination)}</h3>
         <button type="button" class="btn ghost small" data-close>Close</button></div>
         <p>${esc(record.status)}${t.expedited_at ? " · Expedited arrival" : ""}</p>
-        ${ottoDefinition([["Dispatched by", t.actor], ["Planned departure", stamp(t.out_at)], ["Actual departure", stamp(t.departed_at)],
+        <p>Dispatched by ${staffPilotLink(t.actor, {at:t.committed_at})}
+          ${t.expedited_by ? ` · Expedited by ${staffPilotLink(t.expedited_by, {at:t.expedited_at})}` : ""}</p>
+        ${ottoDefinition([["Planned departure", stamp(t.out_at)], ["Actual departure", stamp(t.departed_at)],
           ["Planned arrival", stamp(t.in_at)], ["Actual arrival", stamp(t.arrived_at)], ["Settlement completed", stamp(t.completed_at)],
-          ...(t.expedited_at ? [["Expedited arrival requested", stamp(t.expedited_at)], ["Authorized by", t.expedited_by],
+          ...(t.expedited_at ? [["Expedited arrival requested", stamp(t.expedited_at)],
             ["Reason for expediting", t.expedite_reason]] : [])])}
         ${t.issue ? `<p class="notice">${esc(t.issue)}</p>` : ""}
         ${actions.length ? `<div class="staff-actions">${actions.map(([value,label]) =>
@@ -465,13 +468,19 @@ async function staffOtto() {
         ${r.positioning ? `<p>Sector ${r.positioning.sequence} of ${r.positioning.sectors.length}</p>${ottoItinerary(r.positioning, r.airport_zones)}` : ""}
         <h4>Cargo manifest</h4>${r.shipments.length ? `<ul>${r.shipments.map(item =>
           `<li>${esc(item.awb)} · ${esc(item.contents)} · ${ottoPounds(item.weight_lbs)}</li>`).join("")}</ul>` : "<p>Empty positioning</p>"}
+        ${record.movements?.length ? `<details class="ops-details"><summary>Recorded cargo movements</summary>
+          <ul>${record.movements.map(item => `<li>${trackAwb(item.awb)} · ${esc(item.from_station)} → ${esc(item.to_station)} ·
+            ${esc(item.status.replaceAll("_", " ").toLowerCase())} · ${esc(stamp(item.event_time))}</li>`).join("")}</ul></details>` : ""}
         <h4>Settlement</h4>${record.settlement ? ottoDefinition([
           ["Final revenue", ottoMoney(record.settlement.revenue)], ["Final expenses", ottoMoney(record.settlement.total_cost)],
           ...(record.settlement.cargo_revenue?.interline_revenue_cents == null ? [] :
             [["Internal Interline revenue", ottoMoney(record.settlement.cargo_revenue.interline_revenue_cents / 100, 2)]]),
           ["Final contribution", ottoMoney(record.settlement.profit)], ["Fuel method", record.settlement.fuel_settlement?.method],
           ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
-        ]) : `<p>${record.status === "Cancelled" ? "Release cancelled." : "Settlement pending."}</p>`}
+        ]) : `<p>${record.status === "Cancelled" ? "Release cancelled."
+          : record.status === "Completed" ? "No retained settlement breakdown for this flight." : "Settlement pending."}</p>`}
+        ${record.settlement?.costs ? `<details class="ops-details"><summary>Settled operating expenses</summary>
+          ${ottoDefinition(Object.entries(record.settlement.costs).map(([key,value]) => [ottoCostNames[key] || key, ottoMoney(value,2)]))}</details>` : ""}
         <h4>Operational events</h4><ol>${record.events.map(item => `<li>${stamp(item.occurred_at)} · ${esc(item.event.replaceAll("_"," "))}
           ${item.actor ? " · " + staffPilotLink(item.actor, {at:item.occurred_at}) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
         <details><summary>Release identifiers</summary><p>${esc(record.id)} · ${esc(r.schedule.id)}</p></details>`;

@@ -390,6 +390,7 @@ def verify_positioning_workspace(browser, origin, pilot):
         expect(page.get_by_text("Sector 1 of 2", exact=True)).to_be_visible()
         page.get_by_role("button", name="Close", exact=True).click()
         page.get_by_role("button", name="Flight History").click()
+        page.get_by_text("Advanced filters", exact=True).click()
         history = page.get_by_label("Destination airport")
         history.fill("BNE")
         expect(page.get_by_role("option", name=re.compile(r"^YBBN —"))).to_be_visible()

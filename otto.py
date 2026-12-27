@@ -1073,11 +1073,15 @@ def register(app, context, clock=None):
                     return jsonify(error="Choose a valid UTC period and dates for Flight History."), 400
                 terms.extend(history_terms)
                 values.extend(history_values)
+            historical_fields = f""", {otto_history.RECOVERY} AS had_recovery,
+                CASE WHEN json_valid(detail) THEN json_array_length(detail,'$.booking.dispatch.shipments') END AS manifest_awbs,
+                CASE WHEN json_valid(settlement) THEN json_extract(settlement,'$.costs') END AS settled_costs,
+                expedite_reason""" if tab == "history" else ""
             listing = f"""SELECT id,actor,CASE WHEN source_id LIKE '{positioning.PREFIX}%' THEN 'positioning'
                 ELSE network END AS network,source_id,flight_number,registration,aircraft,dep,arr,
                 committed_at,out_at,in_at,status,departed_at,arrived_at,completed_at,issue,revenue,cost,payload_lbs,
                 loading_mode,expedited_at,expedited_by,block_min, {otto_history.NET} AS contribution,
-                (settlement IS NOT NULL) AS has_settlement,planning_method,attempts
+                (settlement IS NOT NULL) AS has_settlement,planning_method,attempts{historical_fields}
                 FROM otto_flights WHERE {' AND '.join(terms)}"""
             summary = {r["status"]: r["total"] for r in con.execute(f"""SELECT status, COUNT(*) total
                        FROM otto_flights WHERE {ACTIVE} AND issue IS NULL GROUP BY status""")}
@@ -1126,7 +1130,14 @@ def register(app, context, clock=None):
                 WHERE flight_id=? ORDER BY id DESC LIMIT 50""", (flight_id,)).fetchall()
             timing = {key: row[key] for key in ("committed_at","out_at","in_at","departed_at","arrived_at",
                        "completed_at","expedited_at","expedited_by","expedite_reason","block_min","actor","issue")}
-            return jsonify(id=flight_id, status=row["status"], release=release_view(con, json.loads(row["detail"])),
+            detail = json.loads(row["detail"])
+            manifest_ids = [item["shipment_id"] for item in detail["booking"]["dispatch"].get("shipments", ())
+                            if item.get("shipment_id")]
+            movements = [dict(r) for r in con.execute("""SELECT s.awb,m.from_station,m.to_station,m.event_time,m.status
+                FROM json_each(?) item JOIN cargo_shipments s ON s.id=item.value
+                JOIN cargo_movements m ON m.event_key='OTTO:' || ? || ':arrival:' || s.id
+                ORDER BY m.event_time,s.awb""", (encode(manifest_ids), flight_id))]
+            return jsonify(id=flight_id, status=row["status"], release=release_view(con, detail), movements=movements,
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
                            settlement=json.loads(row["settlement"]) if row["settlement"] else None)

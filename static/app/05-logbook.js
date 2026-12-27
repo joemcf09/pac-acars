@@ -920,7 +920,7 @@ async function toggleCargoHistory(tr) {
         <span><b>${esc((CARGO_EVENT[e.event_type] || (x => (x.event_type || "").replaceAll("_", " ").toLowerCase()))(e))}</b>
         ${e.from_station && e.to_station && e.from_station !== e.to_station ? `<small>${esc(e.from_station)} → ${esc(e.to_station)}</small>` : ""}
         ${e.pilot_id ? `<small class="muted">${esc(e.pilot_name || "")} ${esc(e.pilot_id)}</small>` : ""}
-        ${e.flight_number ? `<small>${esc(e.flight_number)}${e.details?.source === "otto" ? " · Otto" : ""}</small>` : ""}
+        ${e.flight_number ? `<small>${esc(e.flight_number)}${e.details?.otto_id ? " · Otto" : ""}</small>` : ""}
         ${e.pirep_id ? `<button type="button" class="linkish" data-pirep="${e.pirep_id}">PIREP</button>` : ""}</span></li>`).join("") || "<li class='muted'>No movements yet.</li>"}</ol>
       <dl class="cgo-facts"><dt>Tracking</dt><dd>${trackAwb(shipment.awb)}</dd>
         <dt>Recorded AWB weight</dt><dd>${fmt(shipment.gross_weight_lbs)} lb</dd>

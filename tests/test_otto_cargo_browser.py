@@ -123,6 +123,7 @@ def exercise(A, browser, origin, pilot):
         expect(page.get_by_role("row").filter(has_text=awb)).to_contain_text("Reserved")
         page.goto("/#staff/otto")
         page.get_by_role("button", name="Flight History", exact=True).click()
+        page.get_by_text("Advanced filters", exact=True).click()
         page.get_by_label("Network", exact=True).select_option("unscheduled")
         page.get_by_label("Loading mode", exact=True).select_option("commercial")
         with page.expect_response(lambda response: "operation=unscheduled" in response.url):

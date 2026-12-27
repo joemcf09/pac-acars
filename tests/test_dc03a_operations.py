@@ -70,6 +70,8 @@ def test_warehouse_views_follow_the_same_custody_snapshot():
         record = json_ok(client.get(f"/api/staff/otto/{flight}"))
         listed = history["flights"][0]
         assert listed["revenue"] == record["settlement"]["revenue"]
+        assert record["movements"][0]["awb"] == load[2]
+        assert record["movements"][0]["to_station"] == "PANC"
         assert listed["contribution"] == listed["revenue"]-listed["cost"]
 
     first = json_ok(client.get("/api/cargo/stations?warehouse=1&per_page=10"))
