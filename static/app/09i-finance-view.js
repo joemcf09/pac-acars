@@ -490,8 +490,9 @@ function financeTrends(data) {
     + financeTable("Quarterly recorded costs", rows, ["quarter", "fuel", "maintenance"]);
   if (data.dataset === "network") return financePlot("Cargo carried and covered capacity", rows, ["cargo_lbs", "capacity_lbs"],
     {kind: "bar", chartUnit: "lb"}) + financeTable("Quarterly cargo productivity", rows, ["quarter", ...FINANCE_CARGO_COLS]);
-  return `<div class="finance-split finance-even">
-      ${financePlot("Quarterly results on recorded expense bases", rows, ["revenue", "operating_expense", "operating_result"])}
+  return `<p class="finance-caption">Quarterly results use the expense basis recorded in each period. Review model coverage before comparing margins.</p>
+    <div class="finance-split finance-even">
+      ${financePlot("Quarterly operating results", rows, ["revenue", "operating_expense", "operating_result"])}
       ${financePlot("Quarterly reconstructed treasury", rows, ["treasury"])}
       ${financePlot("Operating margin", rows, ["operating_margin"], {chartUnit: "%"})}
       ${financePlot("Cost per block hour", rows, ["cost_per_bh"], {chartUnit: "USD / block hour"})}</div>`

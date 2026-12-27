@@ -81,10 +81,16 @@ def test_staff_analytics_and_dispatch_handoff():
                     field("Selected AWBs", str(len(quote["shipments"])))
                     field("Selected weight", f"{quote['payload_lbs']:,.0f} lb")
                     field("Maximum allowable payload", f"{quote['room_lbs']:,.0f} lb")
-                    field("Freight revenue", f"${quote['revenue']:,.0f}")
-                    field("Operating expenses", f"${quote['cost']:,.0f}")
+                    finance = quote["finance"]
+                    assert finance["basis"] == "legacy" and finance["recognized_revenue"] == quote["revenue"]
+                    field("Known freight revenue · incomplete" if finance["incomplete"] else "Estimated freight revenue",
+                          f"${quote['revenue']:,.0f}")
+                    field("Recorded expenses · legacy basis", f"${quote['cost']:,.0f}")
+                    assert finance["direct_expenses"] == quote["cost"] - quote["costs"].get("ownership", 0)
+                    field("Direct operating expenses", f"${finance['direct_expenses']:,.0f}")
                     contribution = quote["revenue"] - quote["cost"]
-                    field("Contribution", ("-" if contribution < 0 else "") + f"${abs(contribution):,.0f}")
+                    field("Contribution on recorded basis", "Unavailable" if finance["incomplete"] else
+                          ("-" if contribution < 0 else "") + f"${abs(contribution):,.0f}")
 
                 check_summary(original_quote)
                 cargo_view.select_option("all")
