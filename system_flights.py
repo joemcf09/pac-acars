@@ -143,7 +143,7 @@ def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None
     airborne_min = block_min - economics.PLANNED_BLOCK_ALLOWANCE_MIN
     modeled_nm = distance_nm * economics.PLANNED_ROUTE_FACTOR
     fuel_lbs = economics.planned_fuel(airframe_type, block_min)
-    calibrated = terms is not None and terms["version"] == 2
+    calibrated = terms is not None and terms.get("version") == 2
     lines = (economics.operation_costs(code, terms, distance_nm, block_min, fuel_lbs, 0, fuel_price)
              if calibrated else economics.cost_lines(code, airframe_type, distance_nm, block_min, fuel_lbs, 0,
                                                       fuel_price, ownership=ownership))

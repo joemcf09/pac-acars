@@ -21,11 +21,51 @@ The rented aircraft scenario compares management allocation before company rent 
 
 The scheduled DC-04 catalogue cases cover 11 types. B744F and A332F were exercised through separate unscheduled commercial release reviews carrying frozen, synthetic whole-AWB entitlements under the existing native tariff. This preserves published DC-04 eligibility while covering every shipped type.
 
-## Recovered DC-03A-style comparison
+## Preceding study reproduction
+
+DC-04 later published the [dated scenario and override inputs](https://github.com/joemcf09/pac-acars/blob/554bd97104e7e0eedabe884c30788d080bcce2a3/docs/dc-04/sustainability-inputs.json). Re-running its `tools/replay_preceding_cargo.py` with a clean checkout of `71f4e3754c64ac3b5e35b89e852f06f690a64dfc` reproduced the reported Balanced and Other Stations 150% cases. These use the same fixed simulation start, seven warm-up and seven measured days, seed 231 and the recovered export/return overrides. Other Stations 150% scales the station demand category. The early four-airport proxy below changes individual origins and is a separate experiment.
+
+| Reproduced metric | Balanced | Other Stations 150% | Expanded proxy |
+| --- | ---: | ---: | ---: |
+| Completed flights / Otto | 246 / 52 | 246 / 52 | 246 / 52 |
+| Payload utilization | 45.67% | 46.40% | 46.53% |
+| Otto flight contribution | $679,117 | $639,154 | $484,295 |
+| Company operating margin | 15.61% | 16.91% | 17.44% |
+| Company operating result | $2,641,811.75 | $2,910,909.20 | $3,024,957.35 |
+| AWBs delivered | 1,218 | 1,193 | 1,229 |
+| AWBs withdrawn | 121 | 163 | 171 |
+
+DC-04's Expanded proxy applies 125% global and 150% other-station demand. The original Expanded experiment's configuration remains unavailable. The reproduced input, financial and movement totals are in [published-run evidence](published-dc04-evidence.json).
+
+### Published DC-04 representative roster replay
+
+At DC-04 revision `554bd97104e7e0eedabe884c30788d080bcce2a3`, the representative roster used the published November 10 schedule, fixed airport overrides and 14 warm-up days. Controls A, B, C and D mean neither commercial switch, assortment only, tariff only and both switches. These control names describe DC-04's commercial settings. The operating cases later in this report use A–F for FIN-03 expense scenarios.
+
+| Balanced seed 231, first 7 measured days | Flights | Payload utilization | Recognized freight | Existing contribution | AWBs delivered / expired |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · existing assortment and tariff | 132 | 46.63% | $11.72m | $2.26m | 789 / 51 |
+| B · assortment only | 132 | 47.41% | $12.02m | $2.55m | 811 / 61 |
+| C · tariff only | 132 | 46.63% | $11.46m | $1.99m | 789 / 51 |
+| D · assortment and tariff | 132 | 47.41% | $11.73m | $2.26m | 811 / 61 |
+
+| Published study, 30 measured days | Flights | Payload utilization | Recognized freight | Existing contribution | FIN-03 owned after allocation | FIN-03 dry after allocation | AWBs delivered / expired |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Balanced 231 · A | 569 | 46.51% | $50.23m | $9.67m | $9.96m | $7.50m | 3,459 / 199 |
+| Balanced 231 · D | 569 | 46.88% | $50.19m | $9.62m | $9.91m | $7.45m | 3,481 / 222 |
+| Other Stations 150% 946 · A | 569 | 47.29% | $51.12m | $10.53m | $10.83m | $8.36m | 3,448 / 213 |
+| Other Stations 150% 946 · D | 569 | 47.02% | $50.52m | $9.94m | $10.23m | $7.77m | 3,480 / 250 |
+
+The owned and dry columns reprice actual completed synthetic manifests with their original fuel, recognized AWB charges, fees and block minutes. The study retained five financially incomplete sectors in each 30-day control. The income columns show known amounts, and the profitable-flight counts in the evidence exclude those incomplete sectors. Under Outstation 150% control D, a separate full operating replay bound the FIN-03 owned terms in the shared expense engine for each fixture operation. It matched all 569 phases on time, tail, operator, route, physical load, AWB IDs and recognized cents. It earned $15.33m in direct contribution before $5.10m of owned allocation, reproducing the $10.23m result. Its modeled human payroll was $1.065m, up from $1.054m. This study measures contribution and inventory. For treasury postings, positioning and recurring contractual liabilities, use the FIN-03 full operational matrix below.
+
+To reproduce, use a disposable DC-04 checkout and run `python tools/cargo_sustainability.py --roster representative --demand outstation150 --control D --seed 946 --measured-days 30 --output existing.json`. Use `balanced` and seed `231` for the Balanced runs, and set `--measured-days 7` for controls B and C. The first-seven-day summaries for A and D use sectors arriving before the same cutoff. Reprice the raw result from the FIN-03 checkout with `python tools/fin03_reprice_manifest.py PATH_TO_EXISTING_JSON --output paired.csv`. To repeat the owned operating replay, overlay FIN-03's `economics.py`, `cargo_revenue.py`, `fleet_economics.py`, `va.py`, `data/fleet_economics.json` and `tools/fin03_dc04_owned.py` in the DC-04 checkout, then run the same arguments through `tools/fin03_dc04_owned.py` with a different output path.
+
+[Published study totals and raw-output hashes](published-dc04-evidence.json) · [2,540 completed-sector repricing rows](published-dc04-repricing.csv)
+
+### Initial substitute retained for comparison
 
 The published dates and network rotations in the tracked `tools/cargo_calibrate.py` supplied an explicit substitute timetable and November 10, 2026 start. Seed 231 uses seven warm-up and seven measured days. The tracked source needed a local-only replay context fix for missing partner and handoff hooks. The replacement disables outward transport by those hooks and uses the production packing, movement and settlement paths.
 
-The exact historical airport override file, enlarged demand inputs, original dated AWBs and releases were unavailable. The substitute comparison runs Balanced, Hong Kong/Japan/Korea/Taiwan origin multipliers of 150% at VHHH/RJAA/RKSI/RCTP, and a 125% global expanded scenario. These are sandbox settings and do not change application defaults. All three reproduced 246 measured flights including 52 Otto sectors. Their financial and stock outputs establish a new matched starting point.
+Before the original override file was published, the substitute comparison ran Balanced, Hong Kong/Japan/Korea/Taiwan origin multipliers of 150% at VHHH/RJAA/RKSI/RCTP, and a 125% global expanded scenario. All three had 246 measured flights including 52 Otto sectors. Retain these values as the starting point for the earlier synthetic comparisons within this PR.
 
 | Metric | Balanced | Four Asian origins at 150% | Expanded |
 | --- | ---: | ---: | ---: |

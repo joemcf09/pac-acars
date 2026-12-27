@@ -7293,7 +7293,7 @@ def estimate_mission(m, body):
         with closing(db()) as con:
             booking = prepare_cargo_commercial(con, dict(booking))
     block, burn = ofp.get("est_block_min"), ofp.get("trip_fuel_lbs")
-    if booking["operating_terms"]["version"] == 2:
+    if booking["operating_terms"].get("version") == 2:
         planned = plan_estimate(m, code)["fuel"]
         block = block or planned["est_block_min"]
         burn = burn + (ofp.get("taxi_fuel_lbs") or 0) if burn else planned["trip"] + planned["taxi"]

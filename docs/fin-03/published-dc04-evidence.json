@@ -1,0 +1,2221 @@
+{
+  "dc04_revision": "554bd97104e7e0eedabe884c30788d080bcce2a3",
+  "preceding": {
+    "balanced": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 100
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "balanced",
+        "version": 1
+      },
+      "delivered": 1218,
+      "flight_totals": {
+        "break_even_lbs": 43522,
+        "break_even_pct": 37.6789,
+        "contribution": 2837700,
+        "crew_in_cost": 1517154,
+        "flights": 246,
+        "human_flight_pay": 175255.5,
+        "human_profit_share": 195888.25,
+        "human_total_pay": 380843.75,
+        "margin_pct": 16.7657,
+        "operating_cost": 14087902,
+        "payload_limit_lbs": 28415000,
+        "pounds": 12976879,
+        "revenue": 16925602
+      },
+      "measured_start": "2026-11-10T00:00:00+00:00",
+      "operations_by_source": {
+        "human": {
+          "break_even_lbs": 43996,
+          "break_even_pct": 38.1391,
+          "contribution": 2158583,
+          "crew_in_cost": 1190104,
+          "flights": 194,
+          "human_flight_pay": 175255.5,
+          "human_profit_share": 195888.25,
+          "human_total_pay": 380843.75,
+          "margin_pct": 16.3273,
+          "operating_cost": 11062145,
+          "payload_limit_lbs": 22379200,
+          "pounds": 10289553,
+          "revenue": 13220728
+        },
+        "otto": {
+          "break_even_lbs": 41817,
+          "break_even_pct": 36.0264,
+          "contribution": 679117,
+          "crew_in_cost": 327050,
+          "flights": 52,
+          "human_flight_pay": 0,
+          "human_profit_share": 0,
+          "human_total_pay": 0,
+          "margin_pct": 18.3304,
+          "operating_cost": 3025757,
+          "payload_limit_lbs": 6035800,
+          "pounds": 2687326,
+          "revenue": 3704874
+        }
+      },
+      "reported_ledger_totals": {
+        "average_block_hours": 4.3018,
+        "average_monthly_expense": 61216243.9286,
+        "block_covered": 194,
+        "block_hours": 834.55,
+        "contribution": 2837700.0,
+        "cost_covered": 246,
+        "cost_per_bh": 13317.6953,
+        "covered_cost_hours": 1057.8333,
+        "diverted": 0,
+        "failed": 0,
+        "ferry_cost": null,
+        "ferry_legs": 0,
+        "flight_cost": 14087902.0,
+        "flight_margin": 16.7657,
+        "flights": 246,
+        "fuel_burn_lbs": 13215686.0,
+        "fuel_covered": 246,
+        "fuel_lbs_per_bh": 12493.1646,
+        "investing": 0,
+        "legacy_monthly_basis": 2641811.75,
+        "monthly_only_wallet": 0,
+        "observed_mission_ids": 0,
+        "operating_expense": 14283790.25,
+        "operating_ledger": 0,
+        "operating_margin": 15.6084,
+        "operating_result": 2641811.75,
+        "priced": 246,
+        "profit_missing": 0,
+        "profit_per_bh": 2682.5587,
+        "profit_variance": 0.0,
+        "revenue": 16925602.0,
+        "revenue_per_bh": 16000.254,
+        "stored_profit": 2837700.0,
+        "system_operations": 0,
+        "treasury_movement": 2641811.75,
+        "treasury_wallet": -195888.25,
+        "unclassified": 0
+      },
+      "seed": 231,
+      "sha256": "1c8a83b638f1f4d3973b0513d32eccb0a3b61c082dc79e103122c26661741cb9",
+      "warmup": 7,
+      "withdrawn": 121
+    },
+    "expanded_proxy": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 125,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 150
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "custom",
+        "version": 1
+      },
+      "delivered": 1229,
+      "flight_totals": {
+        "break_even_lbs": 43257,
+        "break_even_pct": 37.449,
+        "contribution": 3243217,
+        "crew_in_cost": 1517154,
+        "flights": 246,
+        "human_flight_pay": 175255.5,
+        "human_profit_share": 218259.65,
+        "human_total_pay": 403215.15,
+        "margin_pct": 18.699,
+        "operating_cost": 14101139,
+        "payload_limit_lbs": 28415000,
+        "pounds": 13220154,
+        "revenue": 17344356
+      },
+      "measured_start": "2026-11-10T00:00:00+00:00",
+      "operations_by_source": {
+        "human": {
+          "break_even_lbs": 43262,
+          "break_even_pct": 37.5024,
+          "contribution": 2758922,
+          "crew_in_cost": 1190104,
+          "flights": 194,
+          "human_flight_pay": 175255.5,
+          "human_profit_share": 218259.65,
+          "human_total_pay": 403215.15,
+          "margin_pct": 19.9375,
+          "operating_cost": 11078906,
+          "payload_limit_lbs": 22379200,
+          "pounds": 10597540,
+          "revenue": 13837828
+        },
+        "otto": {
+          "break_even_lbs": 43174,
+          "break_even_pct": 37.1952,
+          "contribution": 484295,
+          "crew_in_cost": 327050,
+          "flights": 52,
+          "human_flight_pay": 0,
+          "human_profit_share": 0,
+          "human_total_pay": 0,
+          "margin_pct": 13.8112,
+          "operating_cost": 3022233,
+          "payload_limit_lbs": 6035800,
+          "pounds": 2622614,
+          "revenue": 3506528
+        }
+      },
+      "reported_ledger_totals": {
+        "average_block_hours": 4.3018,
+        "average_monthly_expense": 61368851.3571,
+        "block_covered": 194,
+        "block_hours": 834.55,
+        "contribution": 3243217.0,
+        "cost_covered": 246,
+        "cost_per_bh": 13330.2086,
+        "covered_cost_hours": 1057.8333,
+        "diverted": 0,
+        "failed": 0,
+        "ferry_cost": null,
+        "ferry_legs": 0,
+        "flight_cost": 14101139.0,
+        "flight_margin": 18.699,
+        "flights": 246,
+        "fuel_burn_lbs": 13215686.0,
+        "fuel_covered": 246,
+        "fuel_lbs_per_bh": 12493.1646,
+        "investing": 0,
+        "legacy_monthly_basis": 3024957.35,
+        "monthly_only_wallet": 0,
+        "observed_mission_ids": 0,
+        "operating_expense": 14319398.65,
+        "operating_ledger": 0,
+        "operating_margin": 17.4406,
+        "operating_result": 3024957.35,
+        "priced": 246,
+        "profit_missing": 0,
+        "profit_per_bh": 3065.9055,
+        "profit_variance": 0.0,
+        "revenue": 17344356.0,
+        "revenue_per_bh": 16396.1141,
+        "stored_profit": 3243217.0,
+        "system_operations": 0,
+        "treasury_movement": 3024957.35,
+        "treasury_wallet": -218259.65,
+        "unclassified": 0
+      },
+      "seed": 231,
+      "sha256": "a26f410391fffe65678fd9507d663004a07d41ef2db8a02e3e6adbdbc5493aac",
+      "warmup": 7,
+      "withdrawn": 171
+    },
+    "outstation150": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 150
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "custom",
+        "version": 1
+      },
+      "delivered": 1193,
+      "flight_totals": {
+        "break_even_lbs": 43482,
+        "break_even_pct": 37.644,
+        "contribution": 3113005,
+        "crew_in_cost": 1517154,
+        "flights": 246,
+        "human_flight_pay": 175255.5,
+        "human_profit_share": 202095.8,
+        "human_total_pay": 387051.3,
+        "margin_pct": 18.086,
+        "operating_cost": 14099236,
+        "payload_limit_lbs": 28415000,
+        "pounds": 13184934,
+        "revenue": 17212241
+      },
+      "measured_start": "2026-11-10T00:00:00+00:00",
+      "operations_by_source": {
+        "human": {
+          "break_even_lbs": 43566,
+          "break_even_pct": 37.7664,
+          "contribution": 2473851,
+          "crew_in_cost": 1190104,
+          "flights": 194,
+          "human_flight_pay": 175255.5,
+          "human_profit_share": 202095.8,
+          "human_total_pay": 387051.3,
+          "margin_pct": 18.2648,
+          "operating_cost": 11070491,
+          "payload_limit_lbs": 22379200,
+          "pounds": 10442705,
+          "revenue": 13544342
+        },
+        "otto": {
+          "break_even_lbs": 43156,
+          "break_even_pct": 37.18,
+          "contribution": 639154,
+          "crew_in_cost": 327050,
+          "flights": 52,
+          "human_flight_pay": 0,
+          "human_profit_share": 0,
+          "human_total_pay": 0,
+          "margin_pct": 17.4256,
+          "operating_cost": 3028745,
+          "payload_limit_lbs": 6035800,
+          "pounds": 2742229,
+          "revenue": 3667899
+        }
+      },
+      "reported_ledger_totals": {
+        "average_block_hours": 4.3018,
+        "average_monthly_expense": 61291422.0,
+        "block_covered": 194,
+        "block_hours": 834.55,
+        "contribution": 3113005.0,
+        "cost_covered": 246,
+        "cost_per_bh": 13328.4096,
+        "covered_cost_hours": 1057.8333,
+        "diverted": 0,
+        "failed": 0,
+        "ferry_cost": null,
+        "ferry_legs": 0,
+        "flight_cost": 14099236.0,
+        "flight_margin": 18.086,
+        "flights": 246,
+        "fuel_burn_lbs": 13215686.0,
+        "fuel_covered": 246,
+        "fuel_lbs_per_bh": 12493.1646,
+        "investing": 0,
+        "legacy_monthly_basis": 2910909.2,
+        "monthly_only_wallet": 0,
+        "observed_mission_ids": 0,
+        "operating_expense": 14301331.8,
+        "operating_ledger": 0,
+        "operating_margin": 16.9119,
+        "operating_result": 2910909.2,
+        "priced": 246,
+        "profit_missing": 0,
+        "profit_per_bh": 2942.8124,
+        "profit_variance": 0.0,
+        "revenue": 17212241.0,
+        "revenue_per_bh": 16271.222,
+        "stored_profit": 3113005.0,
+        "system_operations": 0,
+        "treasury_movement": 2910909.2,
+        "treasury_wallet": -202095.8,
+        "unclassified": 0
+      },
+      "seed": 231,
+      "sha256": "188b0ce5a5c903ca167362a0409781e343e857924fba94803ddcf1e9cd5564c3",
+      "warmup": 7,
+      "withdrawn": 163
+    }
+  },
+  "preceding_revision": "71f4e3754c64ac3b5e35b89e852f06f690a64dfc",
+  "replayed": {
+    "study-balanced-231-A": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100.0,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 100.0
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "balanced",
+        "version": 1
+      },
+      "control": "A",
+      "first_7_days": {
+        "delivered": 789,
+        "expired": 51,
+        "flights": 132,
+        "known_contribution": 2255275,
+        "last_arrival_before_utc_epoch": 1794873600,
+        "payload_utilization_pct": 46.628920699414024,
+        "recorded_revenue": 11719397
+      },
+      "measured_days": 30,
+      "repriced": {
+        "all": {
+          "complete": 564,
+          "direct": 15067655,
+          "direct_profitable": 503,
+          "dry": 7501973,
+          "dry_profitable": 467,
+          "existing": 9670494,
+          "existing_profitable": 488,
+          "flights": 569,
+          "owned": 9963829,
+          "owned_profitable": 488,
+          "revenue": 50229376
+        },
+        "commercial": {
+          "complete": 550,
+          "direct": 14653800,
+          "direct_profitable": 493,
+          "dry": 7648218,
+          "dry_profitable": 457,
+          "existing": 9659047,
+          "existing_profitable": 478,
+          "flights": 555,
+          "owned": 9942044,
+          "owned_profitable": 478,
+          "revenue": 47987168
+        },
+        "human": {
+          "complete": 438,
+          "direct": 12051923,
+          "direct_profitable": 393,
+          "dry": 6548370,
+          "dry_profitable": 368,
+          "existing": 8127041,
+          "existing_profitable": 383,
+          "flights": 443,
+          "owned": 8355111,
+          "owned_profitable": 383,
+          "revenue": 38456047
+        },
+        "otto": {
+          "complete": 126,
+          "direct": 3015732,
+          "direct_profitable": 110,
+          "dry": 953603,
+          "dry_profitable": 99,
+          "existing": 1543453,
+          "existing_profitable": 105,
+          "flights": 126,
+          "owned": 1608718,
+          "owned_profitable": 105,
+          "revenue": 11773329
+        },
+        "positioning": {
+          "complete": 4,
+          "direct": -587428,
+          "direct_profitable": 0,
+          "dry": -771028,
+          "dry_profitable": 0,
+          "existing": -719336,
+          "existing_profitable": 0,
+          "flights": 4,
+          "owned": -715948,
+          "owned_profitable": 0,
+          "revenue": 0
+        },
+        "technical_continue": {
+          "complete": 5,
+          "direct": 384652,
+          "direct_profitable": 5,
+          "dry": 237652,
+          "dry_profitable": 5,
+          "existing": 279037,
+          "existing_profitable": 5,
+          "flights": 5,
+          "owned": 281752,
+          "owned_profitable": 5,
+          "revenue": 866392
+        },
+        "technical_start": {
+          "complete": 5,
+          "direct": 616631,
+          "direct_profitable": 5,
+          "dry": 387131,
+          "dry_profitable": 5,
+          "existing": 451746,
+          "existing_profitable": 5,
+          "flights": 5,
+          "owned": 455981,
+          "owned_profitable": 5,
+          "revenue": 1375816
+        }
+      },
+      "roster_scope": "representative",
+      "rotation_summary": {
+        "closed": 276,
+        "complete_finance": 271,
+        "profitable_closed": 228
+      },
+      "scenario": "balanced",
+      "seed": 231,
+      "sha256": "f5719ce546badf1e51b3b208df77ae2eb12cdd4ea695b77cea641fb087b810f1",
+      "stock": {
+        "average_daily_waiting_awbs": 317.7,
+        "daily_turnover_pct": 36.292099464904,
+        "delivered": 3459,
+        "expired": 199,
+        "peak_shed": 0.845428,
+        "pending_document_estimates_awbs": 274,
+        "pending_document_estimates_usd": 8380203.53,
+        "pending_frozen_awbs": 12,
+        "pending_frozen_usd": 292595.67,
+        "verified_technical_awb_legs": 48
+      },
+      "totals": {
+        "allowance_lbs": 73121300,
+        "break_even_revenue": 40558882,
+        "chargeable_kg": 16647217.503877256,
+        "commercial_flights": 565,
+        "commercial_tonne_km": 61798221.16489918,
+        "complete_commercial": 560,
+        "complete_flights": 564,
+        "deferred_awb_legs": 0,
+        "empty_positioning_cost": 719336,
+        "estimated_break_even_lbs": null,
+        "flights": 569,
+        "freight_usd_per_tonne_km": 0.8127965055170524,
+        "human_pay": 1044181.2,
+        "human_profit_share": 594313.7,
+        "known_contribution": 9670494,
+        "known_freight_usd": 50229378.21,
+        "known_margin_pct": 19.252666009627514,
+        "light_flights": 40,
+        "loaded_cube": 90124.851,
+        "payload_lbs": 34012143,
+        "physical_tonne_km": 61798221.16489918,
+        "profitable_commercial_complete": 488,
+        "profitable_complete": 488,
+        "recognized_interval_kg": 14861740.169455051,
+        "recorded_revenue": 50229376,
+        "total_cost": 40558882,
+        "unresolved_awb_legs": 5,
+        "usd_per_recognized_chargeable_kg": 3.3797777135974383,
+        "utilization_pct": 46.51468587128511,
+        "volume_room": 209506.87107635065,
+        "volume_utilization_pct": 43.01761108692028,
+        "zero_cargo_flights": 14
+      },
+      "warmup_days": 14
+    },
+    "study-balanced-231-B": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100.0,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 100.0
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "balanced",
+        "version": 1
+      },
+      "control": "B",
+      "first_7_days": {
+        "delivered": 811,
+        "expired": 61,
+        "flights": 132,
+        "known_contribution": 2549573,
+        "last_arrival_before_utc_epoch": 1794873600,
+        "payload_utilization_pct": 47.406096973824816,
+        "recorded_revenue": 12020893
+      },
+      "measured_days": 7,
+      "repriced": {
+        "all": {
+          "complete": 131,
+          "direct": 3811317,
+          "direct_profitable": 117,
+          "dry": 2042401,
+          "dry_profitable": 111,
+          "existing": 2549573,
+          "existing_profitable": 112,
+          "flights": 132,
+          "owned": 2617419,
+          "owned_profitable": 112,
+          "revenue": 12020893
+        },
+        "commercial": {
+          "complete": 128,
+          "direct": 3763735,
+          "direct_profitable": 115,
+          "dry": 2116019,
+          "dry_profitable": 109,
+          "existing": 2589068,
+          "existing_profitable": 110,
+          "flights": 129,
+          "owned": 2654677,
+          "owned_profitable": 110,
+          "revenue": 11578129
+        },
+        "human": {
+          "complete": 101,
+          "direct": 2796937,
+          "direct_profitable": 90,
+          "dry": 1535335,
+          "dry_profitable": 85,
+          "existing": 1897091,
+          "existing_profitable": 85,
+          "flights": 102,
+          "owned": 1949653,
+          "owned_profitable": 85,
+          "revenue": 8853396
+        },
+        "otto": {
+          "complete": 30,
+          "direct": 1014380,
+          "direct_profitable": 27,
+          "dry": 507066,
+          "dry_profitable": 26,
+          "existing": 652482,
+          "existing_profitable": 27,
+          "flights": 30,
+          "owned": 667766,
+          "owned_profitable": 27,
+          "revenue": 3167497
+        },
+        "positioning": {
+          "complete": 1,
+          "direct": -146857,
+          "direct_profitable": 0,
+          "dry": -192757,
+          "dry_profitable": 0,
+          "existing": -179834,
+          "existing_profitable": 0,
+          "flights": 1,
+          "owned": -178987,
+          "owned_profitable": 0,
+          "revenue": 0
+        },
+        "technical_continue": {
+          "complete": 1,
+          "direct": 74666,
+          "direct_profitable": 1,
+          "dry": 45266,
+          "dry_profitable": 1,
+          "existing": 53543,
+          "existing_profitable": 1,
+          "flights": 1,
+          "owned": 54086,
+          "owned_profitable": 1,
+          "revenue": 171084
+        },
+        "technical_start": {
+          "complete": 1,
+          "direct": 119773,
+          "direct_profitable": 1,
+          "dry": 73873,
+          "dry_profitable": 1,
+          "existing": 86796,
+          "existing_profitable": 1,
+          "flights": 1,
+          "owned": 87643,
+          "owned_profitable": 1,
+          "revenue": 271680
+        }
+      },
+      "roster_scope": "representative",
+      "rotation_summary": {
+        "closed": 61,
+        "complete_finance": 60,
+        "profitable_closed": 52
+      },
+      "scenario": "balanced",
+      "seed": 231,
+      "sha256": "6b94acd931860e292c571eb390909b2a4fe0cca0c63776e202aef5f6d357bd23",
+      "stock": {
+        "average_daily_waiting_awbs": 327.57142857142856,
+        "daily_turnover_pct": 35.36851286524204,
+        "delivered": 811,
+        "expired": 61,
+        "peak_shed": 0.847332,
+        "pending_document_estimates_awbs": 289,
+        "pending_document_estimates_usd": 8264552.37,
+        "pending_frozen_awbs": 15,
+        "pending_frozen_usd": 214299.85,
+        "verified_technical_awb_legs": 9
+      },
+      "totals": {
+        "allowance_lbs": 17031400,
+        "break_even_revenue": 9471320,
+        "chargeable_kg": 3841354.264874098,
+        "commercial_flights": 131,
+        "commercial_tonne_km": 14863062.396109989,
+        "complete_commercial": 130,
+        "complete_flights": 131,
+        "deferred_awb_legs": 0,
+        "empty_positioning_cost": 179834,
+        "estimated_break_even_lbs": null,
+        "flights": 132,
+        "freight_usd_per_tonne_km": 0.8087762501182897,
+        "human_pay": 238261.15,
+        "human_profit_share": 135000.15,
+        "known_contribution": 2549573,
+        "known_freight_usd": 12020891.87,
+        "known_margin_pct": 21.20951413509795,
+        "light_flights": 8,
+        "loaded_cube": 19072.755,
+        "payload_lbs": 8073922,
+        "physical_tonne_km": 14868453.52709855,
+        "profitable_commercial_complete": 112,
+        "profitable_complete": 112,
+        "recognized_interval_kg": 3450837.3945310707,
+        "recorded_revenue": 12020893,
+        "total_cost": 9471320,
+        "unresolved_awb_legs": 1,
+        "usd_per_recognized_chargeable_kg": 3.48347096535202,
+        "utilization_pct": 47.406096973824816,
+        "volume_room": 48740.58111777815,
+        "volume_utilization_pct": 39.1311604470042,
+        "zero_cargo_flights": 1
+      },
+      "warmup_days": 14
+    },
+    "study-balanced-231-C": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100.0,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 100.0
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "balanced",
+        "version": 1
+      },
+      "control": "C",
+      "first_7_days": {
+        "delivered": 789,
+        "expired": 51,
+        "flights": 132,
+        "known_contribution": 1991198,
+        "last_arrival_before_utc_epoch": 1794873600,
+        "payload_utilization_pct": 46.628920699414024,
+        "recorded_revenue": 11455320
+      },
+      "measured_days": 7,
+      "repriced": {
+        "all": {
+          "complete": 131,
+          "direct": 3252942,
+          "direct_profitable": 115,
+          "dry": 1484026,
+          "dry_profitable": 104,
+          "existing": 1991198,
+          "existing_profitable": 112,
+          "flights": 132,
+          "owned": 2059044,
+          "owned_profitable": 112,
+          "revenue": 11455320
+        },
+        "commercial": {
+          "complete": 128,
+          "direct": 3287750,
+          "direct_profitable": 113,
+          "dry": 1640034,
+          "dry_profitable": 102,
+          "existing": 2113083,
+          "existing_profitable": 110,
+          "flights": 129,
+          "owned": 2178692,
+          "owned_profitable": 110,
+          "revenue": 11096172
+        },
+        "human": {
+          "complete": 101,
+          "direct": 2625717,
+          "direct_profitable": 89,
+          "dry": 1364115,
+          "dry_profitable": 81,
+          "existing": 1725871,
+          "existing_profitable": 87,
+          "flights": 102,
+          "owned": 1778433,
+          "owned_profitable": 87,
+          "revenue": 8679977
+        },
+        "otto": {
+          "complete": 30,
+          "direct": 627225,
+          "direct_profitable": 26,
+          "dry": 119911,
+          "dry_profitable": 23,
+          "existing": 265327,
+          "existing_profitable": 25,
+          "flights": 30,
+          "owned": 280611,
+          "owned_profitable": 25,
+          "revenue": 2775343
+        },
+        "positioning": {
+          "complete": 1,
+          "direct": -146857,
+          "direct_profitable": 0,
+          "dry": -192757,
+          "dry_profitable": 0,
+          "existing": -179834,
+          "existing_profitable": 0,
+          "flights": 1,
+          "owned": -178987,
+          "owned_profitable": 0,
+          "revenue": 0
+        },
+        "technical_continue": {
+          "complete": 1,
+          "direct": 42970,
+          "direct_profitable": 1,
+          "dry": 13570,
+          "dry_profitable": 1,
+          "existing": 21847,
+          "existing_profitable": 1,
+          "flights": 1,
+          "owned": 22390,
+          "owned_profitable": 1,
+          "revenue": 138775
+        },
+        "technical_start": {
+          "complete": 1,
+          "direct": 69079,
+          "direct_profitable": 1,
+          "dry": 23179,
+          "dry_profitable": 1,
+          "existing": 36102,
+          "existing_profitable": 1,
+          "flights": 1,
+          "owned": 36949,
+          "owned_profitable": 1,
+          "revenue": 220373
+        }
+      },
+      "roster_scope": "representative",
+      "rotation_summary": {
+        "closed": 61,
+        "complete_finance": 60,
+        "profitable_closed": 52
+      },
+      "scenario": "balanced",
+      "seed": 231,
+      "sha256": "b77824a1bba558092e04a3082e1ed7a4384254a3e09b1a5fc751a5069ebe2ab4",
+      "stock": {
+        "average_daily_waiting_awbs": 322.85714285714283,
+        "daily_turnover_pct": 34.91150442477876,
+        "delivered": 789,
+        "expired": 51,
+        "peak_shed": 0.82026,
+        "pending_document_estimates_awbs": 244,
+        "pending_document_estimates_usd": 6732327.25,
+        "pending_frozen_awbs": 74,
+        "pending_frozen_usd": 1434871.31,
+        "verified_technical_awb_legs": 7
+      },
+      "totals": {
+        "allowance_lbs": 17031400,
+        "break_even_revenue": 9464122,
+        "chargeable_kg": 3881140.302316741,
+        "commercial_flights": 131,
+        "commercial_tonne_km": 14479935.579495788,
+        "complete_commercial": 130,
+        "complete_flights": 131,
+        "deferred_awb_legs": 0,
+        "empty_positioning_cost": 179834,
+        "estimated_break_even_lbs": null,
+        "flights": 132,
+        "freight_usd_per_tonne_km": 0.7911168414465344,
+        "human_pay": 237674.45,
+        "human_profit_share": 134413.45,
+        "known_contribution": 1991198,
+        "known_freight_usd": 11455320.9,
+        "known_margin_pct": 17.38229922865533,
+        "light_flights": 9,
+        "loaded_cube": 20731.648,
+        "payload_lbs": 7941558,
+        "physical_tonne_km": 14479935.579495788,
+        "profitable_commercial_complete": 112,
+        "profitable_complete": 112,
+        "recognized_interval_kg": 3489795.376336366,
+        "recorded_revenue": 11455320,
+        "total_cost": 9464122,
+        "unresolved_awb_legs": 1,
+        "usd_per_recognized_chargeable_kg": 3.2825193642229964,
+        "utilization_pct": 46.628920699414024,
+        "volume_room": 48740.58111777815,
+        "volume_utilization_pct": 42.53467546868891,
+        "zero_cargo_flights": 2
+      },
+      "warmup_days": 14
+    },
+    "study-balanced-231-D": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100.0,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 100.0
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "balanced",
+        "version": 1
+      },
+      "control": "D",
+      "first_7_days": {
+        "delivered": 811,
+        "expired": 61,
+        "flights": 132,
+        "known_contribution": 2261573,
+        "last_arrival_before_utc_epoch": 1794873600,
+        "payload_utilization_pct": 47.406096973824816,
+        "recorded_revenue": 11732893
+      },
+      "measured_days": 30,
+      "repriced": {
+        "all": {
+          "complete": 564,
+          "direct": 15013158,
+          "direct_profitable": 499,
+          "dry": 7447476,
+          "dry_profitable": 481,
+          "existing": 9615997,
+          "existing_profitable": 489,
+          "flights": 569,
+          "owned": 9909332,
+          "owned_profitable": 486,
+          "revenue": 50189507
+        },
+        "commercial": {
+          "complete": 550,
+          "direct": 14977638,
+          "direct_profitable": 489,
+          "dry": 7972056,
+          "dry_profitable": 473,
+          "existing": 9982885,
+          "existing_profitable": 481,
+          "flights": 555,
+          "owned": 10265882,
+          "owned_profitable": 478,
+          "revenue": 48328778
+        },
+        "human": {
+          "complete": 440,
+          "direct": 11915654,
+          "direct_profitable": 389,
+          "dry": 6412101,
+          "dry_profitable": 377,
+          "existing": 7990772,
+          "existing_profitable": 383,
+          "flights": 443,
+          "owned": 8218842,
+          "owned_profitable": 381,
+          "revenue": 38326925
+        },
+        "otto": {
+          "complete": 124,
+          "direct": 3097504,
+          "direct_profitable": 110,
+          "dry": 1035375,
+          "dry_profitable": 104,
+          "existing": 1625225,
+          "existing_profitable": 106,
+          "flights": 126,
+          "owned": 1690490,
+          "owned_profitable": 105,
+          "revenue": 11862582
+        },
+        "positioning": {
+          "complete": 4,
+          "direct": -587428,
+          "direct_profitable": 0,
+          "dry": -771028,
+          "dry_profitable": 0,
+          "existing": -719336,
+          "existing_profitable": 0,
+          "flights": 4,
+          "owned": -715948,
+          "owned_profitable": 0,
+          "revenue": 0
+        },
+        "technical_continue": {
+          "complete": 5,
+          "direct": 238820,
+          "direct_profitable": 5,
+          "dry": 91820,
+          "dry_profitable": 4,
+          "existing": 133205,
+          "existing_profitable": 4,
+          "flights": 5,
+          "owned": 135920,
+          "owned_profitable": 4,
+          "revenue": 718988
+        },
+        "technical_start": {
+          "complete": 5,
+          "direct": 384128,
+          "direct_profitable": 5,
+          "dry": 154628,
+          "dry_profitable": 4,
+          "existing": 219243,
+          "existing_profitable": 4,
+          "flights": 5,
+          "owned": 223478,
+          "owned_profitable": 4,
+          "revenue": 1141741
+        }
+      },
+      "roster_scope": "representative",
+      "rotation_summary": {
+        "closed": 276,
+        "complete_finance": 271,
+        "profitable_closed": 227
+      },
+      "scenario": "balanced",
+      "seed": 231,
+      "sha256": "28d641025395d2b10c81f8d38a61e62f57969c2a496794dc1361d1fb1e681caf",
+      "stock": {
+        "average_daily_waiting_awbs": 311.7,
+        "daily_turnover_pct": 37.225965137418456,
+        "delivered": 3481,
+        "expired": 222,
+        "peak_shed": 0.847332,
+        "pending_document_estimates_awbs": 199,
+        "pending_document_estimates_usd": 6367438.79,
+        "pending_frozen_awbs": 55,
+        "pending_frozen_usd": 1374012.64,
+        "verified_technical_awb_legs": 50
+      },
+      "totals": {
+        "allowance_lbs": 73121300,
+        "break_even_revenue": 40573510,
+        "chargeable_kg": 16376859.980664076,
+        "commercial_flights": 565,
+        "commercial_tonne_km": 62535428.79968431,
+        "complete_commercial": 560,
+        "complete_flights": 564,
+        "deferred_awb_legs": 0,
+        "empty_positioning_cost": 719336,
+        "estimated_break_even_lbs": null,
+        "flights": 569,
+        "freight_usd_per_tonne_km": 0.8025770585305936,
+        "human_pay": 1040203.45,
+        "human_profit_share": 590335.95,
+        "known_contribution": 9615997,
+        "known_freight_usd": 50189500.5,
+        "known_margin_pct": 19.159377277804303,
+        "light_flights": 39,
+        "loaded_cube": 81728.13,
+        "payload_lbs": 34281166,
+        "physical_tonne_km": 62548113.481706604,
+        "profitable_commercial_complete": 489,
+        "profitable_complete": 489,
+        "recognized_interval_kg": 14688140.092517374,
+        "recorded_revenue": 50189507,
+        "total_cost": 40573510,
+        "unresolved_awb_legs": 5,
+        "usd_per_recognized_chargeable_kg": 3.417008564996476,
+        "utilization_pct": 46.882599187924725,
+        "volume_room": 209506.87107635065,
+        "volume_utilization_pct": 39.0097611501323,
+        "zero_cargo_flights": 12
+      },
+      "warmup_days": 14
+    },
+    "study-outstation150-946-A": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100.0,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 150
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "custom",
+        "version": 1
+      },
+      "control": "A",
+      "measured_days": 30,
+      "repriced": {
+        "all": {
+          "complete": 564,
+          "direct": 15929206,
+          "direct_profitable": 501,
+          "dry": 8363524,
+          "dry_profitable": 466,
+          "existing": 10532045,
+          "existing_profitable": 484,
+          "flights": 569,
+          "owned": 10825380,
+          "owned_profitable": 484,
+          "revenue": 51121964
+        },
+        "commercial": {
+          "complete": 550,
+          "direct": 15596248,
+          "direct_profitable": 491,
+          "dry": 8590666,
+          "dry_profitable": 458,
+          "existing": 10601495,
+          "existing_profitable": 476,
+          "flights": 555,
+          "owned": 10884492,
+          "owned_profitable": 476,
+          "revenue": 48962657
+        },
+        "human": {
+          "complete": 438,
+          "direct": 12360573,
+          "direct_profitable": 389,
+          "dry": 6857020,
+          "dry_profitable": 364,
+          "existing": 8435691,
+          "existing_profitable": 378,
+          "flights": 443,
+          "owned": 8663761,
+          "owned_profitable": 378,
+          "revenue": 38783731
+        },
+        "otto": {
+          "complete": 126,
+          "direct": 3568633,
+          "direct_profitable": 112,
+          "dry": 1506504,
+          "dry_profitable": 102,
+          "existing": 2096354,
+          "existing_profitable": 106,
+          "flights": 126,
+          "owned": 2161619,
+          "owned_profitable": 106,
+          "revenue": 12338233
+        },
+        "positioning": {
+          "complete": 4,
+          "direct": -587428,
+          "direct_profitable": 0,
+          "dry": -771028,
+          "dry_profitable": 0,
+          "existing": -719336,
+          "existing_profitable": 0,
+          "flights": 4,
+          "owned": -715948,
+          "owned_profitable": 0,
+          "revenue": 0
+        },
+        "technical_continue": {
+          "complete": 5,
+          "direct": 353620,
+          "direct_profitable": 5,
+          "dry": 206620,
+          "dry_profitable": 4,
+          "existing": 248005,
+          "existing_profitable": 4,
+          "flights": 5,
+          "owned": 250720,
+          "owned_profitable": 4,
+          "revenue": 834358
+        },
+        "technical_start": {
+          "complete": 5,
+          "direct": 566766,
+          "direct_profitable": 5,
+          "dry": 337266,
+          "dry_profitable": 4,
+          "existing": 401881,
+          "existing_profitable": 4,
+          "flights": 5,
+          "owned": 406116,
+          "owned_profitable": 4,
+          "revenue": 1324949
+        }
+      },
+      "roster_scope": "representative",
+      "rotation_summary": {
+        "closed": 276,
+        "complete_finance": 271,
+        "profitable_closed": 229
+      },
+      "scenario": "outstation150",
+      "seed": 946,
+      "sha256": "c0763da24fef92dc411728d36f2c490615abb9e12c5d56d276bf5b7d4cfca162",
+      "stock": {
+        "average_daily_waiting_awbs": 325.3666666666667,
+        "daily_turnover_pct": 35.32424956459379,
+        "delivered": 3448,
+        "expired": 213,
+        "peak_shed": 0.847216,
+        "pending_document_estimates_awbs": 289,
+        "pending_document_estimates_usd": 8124052.53,
+        "pending_frozen_awbs": 17,
+        "pending_frozen_usd": 296088.44,
+        "verified_technical_awb_legs": 44
+      },
+      "totals": {
+        "allowance_lbs": 73121300,
+        "break_even_revenue": 40589919,
+        "chargeable_kg": 16781997.307283364,
+        "commercial_flights": 565,
+        "commercial_tonne_km": 62996610.12966952,
+        "complete_commercial": 560,
+        "complete_flights": 564,
+        "deferred_awb_legs": 0,
+        "empty_positioning_cost": 719336,
+        "estimated_break_even_lbs": null,
+        "flights": 569,
+        "freight_usd_per_tonne_km": 0.811503317000276,
+        "human_pay": 1067873.2,
+        "human_profit_share": 618005.7,
+        "known_contribution": 10532045,
+        "known_freight_usd": 51121958.08,
+        "known_margin_pct": 20.60180043161096,
+        "light_flights": 36,
+        "loaded_cube": 91097.392,
+        "payload_lbs": 34582553,
+        "physical_tonne_km": 62996610.12966952,
+        "profitable_commercial_complete": 484,
+        "profitable_complete": 484,
+        "recognized_interval_kg": 15011961.294377154,
+        "recorded_revenue": 51121964,
+        "total_cost": 40589919,
+        "unresolved_awb_legs": 5,
+        "usd_per_recognized_chargeable_kg": 3.4054149939187575,
+        "utilization_pct": 47.29477320561861,
+        "volume_room": 209506.87107635065,
+        "volume_utilization_pct": 43.48181590989508,
+        "zero_cargo_flights": 13
+      },
+      "warmup_days": 14
+    },
+    "study-outstation150-946-D": {
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100.0,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 150
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "custom",
+        "version": 1
+      },
+      "control": "D",
+      "measured_days": 30,
+      "repriced": {
+        "all": {
+          "complete": 564,
+          "direct": 15334880,
+          "direct_profitable": 498,
+          "dry": 7769198,
+          "dry_profitable": 481,
+          "existing": 9937719,
+          "existing_profitable": 487,
+          "flights": 569,
+          "owned": 10231054,
+          "owned_profitable": 488,
+          "revenue": 50516808
+        },
+        "commercial": {
+          "complete": 550,
+          "direct": 15355469,
+          "direct_profitable": 488,
+          "dry": 8349887,
+          "dry_profitable": 473,
+          "existing": 10360716,
+          "existing_profitable": 479,
+          "flights": 555,
+          "owned": 10643713,
+          "owned_profitable": 480,
+          "revenue": 48713858
+        },
+        "human": {
+          "complete": 440,
+          "direct": 12210755,
+          "direct_profitable": 392,
+          "dry": 6707202,
+          "dry_profitable": 382,
+          "existing": 8285873,
+          "existing_profitable": 386,
+          "flights": 443,
+          "owned": 8513943,
+          "owned_profitable": 387,
+          "revenue": 38623969
+        },
+        "otto": {
+          "complete": 124,
+          "direct": 3124125,
+          "direct_profitable": 106,
+          "dry": 1061996,
+          "dry_profitable": 99,
+          "existing": 1651846,
+          "existing_profitable": 101,
+          "flights": 126,
+          "owned": 1717111,
+          "owned_profitable": 101,
+          "revenue": 11892839
+        },
+        "positioning": {
+          "complete": 4,
+          "direct": -587428,
+          "direct_profitable": 0,
+          "dry": -771028,
+          "dry_profitable": 0,
+          "existing": -719336,
+          "existing_profitable": 0,
+          "flights": 4,
+          "owned": -715948,
+          "owned_profitable": 0,
+          "revenue": 0
+        },
+        "technical_continue": {
+          "complete": 5,
+          "direct": 217329,
+          "direct_profitable": 5,
+          "dry": 70329,
+          "dry_profitable": 4,
+          "existing": 111714,
+          "existing_profitable": 4,
+          "flights": 5,
+          "owned": 114429,
+          "owned_profitable": 4,
+          "revenue": 696662
+        },
+        "technical_start": {
+          "complete": 5,
+          "direct": 349510,
+          "direct_profitable": 5,
+          "dry": 120010,
+          "dry_profitable": 4,
+          "existing": 184625,
+          "existing_profitable": 4,
+          "flights": 5,
+          "owned": 188860,
+          "owned_profitable": 4,
+          "revenue": 1106288
+        }
+      },
+      "roster_scope": "representative",
+      "rotation_summary": {
+        "closed": 276,
+        "complete_finance": 271,
+        "profitable_closed": 227
+      },
+      "scenario": "outstation150",
+      "seed": 946,
+      "sha256": "0a5c24ddf52c039dae8675feaf1733045cd8e94e947bc436eda3512182be6952",
+      "stock": {
+        "average_daily_waiting_awbs": 319.7,
+        "daily_turnover_pct": 36.284016265248674,
+        "delivered": 3480,
+        "expired": 250,
+        "peak_shed": 0.847452,
+        "pending_document_estimates_awbs": 237,
+        "pending_document_estimates_usd": 7083264.2,
+        "pending_frozen_awbs": 60,
+        "pending_frozen_usd": 1404818.07,
+        "verified_technical_awb_legs": 46
+      },
+      "totals": {
+        "allowance_lbs": 73121300,
+        "break_even_revenue": 40579089,
+        "chargeable_kg": 16333077.919847049,
+        "commercial_flights": 565,
+        "commercial_tonne_km": 62379404.38318804,
+        "complete_commercial": 560,
+        "complete_flights": 564,
+        "deferred_awb_legs": 0,
+        "empty_positioning_cost": 719336,
+        "estimated_break_even_lbs": null,
+        "flights": 569,
+        "freight_usd_per_tonne_km": 0.8098314579870348,
+        "human_pay": 1054293.55,
+        "human_profit_share": 604426.05,
+        "known_contribution": 9937719,
+        "known_freight_usd": 50516804.0,
+        "known_margin_pct": 19.6721039856675,
+        "light_flights": 36,
+        "loaded_cube": 81373.572,
+        "payload_lbs": 34383493,
+        "physical_tonne_km": 62392936.898179285,
+        "profitable_commercial_complete": 487,
+        "profitable_complete": 487,
+        "recognized_interval_kg": 14685284.811811818,
+        "recorded_revenue": 50516808,
+        "total_cost": 40579089,
+        "unresolved_awb_legs": 5,
+        "usd_per_recognized_chargeable_kg": 3.4399607939076406,
+        "utilization_pct": 47.02254062769672,
+        "volume_room": 209506.87107635065,
+        "volume_utilization_pct": 38.84052660513698,
+        "zero_cargo_flights": 11
+      },
+      "warmup_days": 14
+    },
+    "study-outstation150-946-D-owned": {
+      "allocated_outcome": {
+        "allocated_profit": 10231054,
+        "allocation": 5103826,
+        "direct_contribution": 15334880
+      },
+      "baseline_operations": 569,
+      "configuration": {
+        "fields": {
+          "admission_pct": 85,
+          "anchorage_pct": 35,
+          "baseline": 1200,
+          "connect_baseline_pct": 25,
+          "connect_profile_pct": 60,
+          "decay_days": 12,
+          "global_pct": 100,
+          "grace_days": 2,
+          "history_days": 14,
+          "hub_pct": 100.0,
+          "observed_pct": 100,
+          "profile": 2.6,
+          "published_pct": 55,
+          "queue_power": 2,
+          "queue_tolerance": 1,
+          "reputation_pct": 100,
+          "road_pct": 12,
+          "season_pct": 20,
+          "service_ceiling": 3,
+          "shed_power": 1.6,
+          "station_pct": 150
+        },
+        "legacy": {
+          "hub_target": 6,
+          "station_target": 2,
+          "stations": 12
+        },
+        "overrides": {
+          "KCVG": {
+            "admission_pct": null,
+            "dest_pct": 125,
+            "origin_pct": 100,
+            "reason": ""
+          },
+          "KLAX": {
+            "admission_pct": null,
+            "dest_pct": 150,
+            "origin_pct": 80,
+            "reason": ""
+          },
+          "RKSI": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "VHHH": {
+            "admission_pct": null,
+            "dest_pct": 10,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGGG": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZGSZ": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          },
+          "ZHCC": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 150,
+            "reason": ""
+          },
+          "ZSPD": {
+            "admission_pct": null,
+            "dest_pct": 5,
+            "origin_pct": 175,
+            "reason": ""
+          }
+        },
+        "participation": {
+          "AF": 100,
+          "AS": 100,
+          "EU": 100,
+          "ME": 100,
+          "NA": 100,
+          "OC": 100,
+          "SA": 100
+        },
+        "profile": "custom",
+        "version": 1
+      },
+      "control": "D",
+      "matched_manifest_and_recognition": true,
+      "measured_days": 30,
+      "roster_scope": "representative",
+      "rotation_summary": {
+        "closed": 276,
+        "complete_finance": 271,
+        "profitable_closed": 237
+      },
+      "scenario": "outstation150",
+      "seed": 946,
+      "sha256": "4e6baef8106deba63496ef9969ad50ab5b708cf66b9a15d89b3b885491ddc63c",
+      "stock": {
+        "average_daily_waiting_awbs": 319.7,
+        "daily_turnover_pct": 36.284016265248674,
+        "delivered": 3480,
+        "expired": 250,
+        "peak_shed": 0.847452,
+        "pending_document_estimates_awbs": 237,
+        "pending_document_estimates_usd": 7083264.2,
+        "pending_frozen_awbs": 60,
+        "pending_frozen_usd": 1404818.07,
+        "verified_technical_awb_legs": 46
+      },
+      "totals": {
+        "allowance_lbs": 73121300,
+        "break_even_revenue": 35181928,
+        "chargeable_kg": 16333077.919847049,
+        "commercial_flights": 565,
+        "commercial_tonne_km": 62379404.38318804,
+        "complete_commercial": 560,
+        "complete_flights": 564,
+        "deferred_awb_legs": 0,
+        "empty_positioning_cost": 587428,
+        "estimated_break_even_lbs": null,
+        "flights": 569,
+        "freight_usd_per_tonne_km": 0.8098314579870348,
+        "human_pay": 1064780.2,
+        "human_profit_share": 614912.7,
+        "known_contribution": 15334880,
+        "known_freight_usd": 50516804.0,
+        "known_margin_pct": 30.355995572800246,
+        "light_flights": 36,
+        "loaded_cube": 81373.572,
+        "payload_lbs": 34383493,
+        "physical_tonne_km": 62392936.898179285,
+        "profitable_commercial_complete": 498,
+        "profitable_complete": 498,
+        "recognized_interval_kg": 14685284.811811818,
+        "recorded_revenue": 50516808,
+        "total_cost": 35181928,
+        "unresolved_awb_legs": 5,
+        "usd_per_recognized_chargeable_kg": 3.4399607939076406,
+        "utilization_pct": 47.02254062769672,
+        "volume_room": 209506.87107635065,
+        "volume_utilization_pct": 38.84052660513698,
+        "zero_cargo_flights": 11
+      },
+      "warmup_days": 14
+    }
+  }
+}

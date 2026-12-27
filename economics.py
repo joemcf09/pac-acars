@@ -128,7 +128,7 @@ def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_pric
 def operation_costs(code, terms, distance_nm, block_min, fuel_lbs, payload_kg, fuel_price):
     costs = cost_lines(code, terms["aircraft"], distance_nm, block_min, fuel_lbs, payload_kg,
                        fuel_price, ownership=terms["ownership"])
-    if terms["version"] == 2:
+    if terms.get("version") == 2:
         costs.pop("ownership")
     return costs
 
@@ -139,7 +139,7 @@ def aircraft_allocation(terms, block_min):
 
 def operating_result(economy, *, terms=None, block_min=None):
     """Refresh the allocated result after an AWB or inventory valuation changes."""
-    if terms and terms["version"] == 2:
+    if terms and terms.get("version") == 2:
         economy = {**economy, "aircraft_allocation": aircraft_allocation(terms, block_min),
                    "operating_terms": terms}
     if "aircraft_allocation" not in economy:

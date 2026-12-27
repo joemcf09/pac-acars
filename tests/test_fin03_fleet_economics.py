@@ -37,6 +37,9 @@ def test_profiles_and_accounting():
         ac = economics.calibrated_aircraft(code, data, {})
         assert reference["profiles"][code]["modeled_burn_lb_per_hour"] == ac["fuel_burn_pph"]
         previous = economics.operating_terms(ac)
+        unversioned = {key:value for key, value in previous.items() if key != "version"}
+        assert economics.operation_costs(code, unversioned, 400, 60, 6700, 1000, 3) == (
+            economics.operation_costs(code, previous, 400, 60, 6700, 1000, 3))
         for ownership in ("owned", "leased"):
             frame = {"ownership": ownership}
             terms = fleet_economics.terms(state, 10, code, ac, frame)

@@ -11,6 +11,8 @@
 
 The disposable integration commits are verification fixtures. The single FIN-03 draft PR is against upstream main. Rebase and repeat the combined dependency checks after the owning PRs merge.
 
+Both PRs were still open on the later dependency check. A dry merge against DC-03B `ebc6e508fea1e888a869e1aee3a3cf1a743eff0e` reported overlaps in Otto release and priority projections, shared flight cards, and the Staff permissions inventory test. Retain the authoritative commercial entitlement, deferred-state and reconciliation fields when integrating expense metrics. DC-04 `554bd97104e7e0eedabe884c30788d080bcce2a3` added the reproducible operational study and baseline inputs during FIN-03. Its remaining overlaps are in the three package/reference-file lists and the replay timetable helper. Both artifact lists and the full timetable inputs should be kept in the combined base.
+
 ## Test record
 
 - The first draft head `818132330c41d1b6f1eefbc918105bf513d2cd21` passed the hosted backend suite, Chromium suite, Arch x86-64 ACARS package and Windows installer/ZIP checks. [Hosted run](https://github.com/joemcf09/pac-acars/actions/runs/52134046501)
