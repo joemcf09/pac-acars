@@ -118,7 +118,7 @@ def summary(result, source, expense_assumptions):
 def comparisons(runs):
     grouped = defaultdict(dict)
     for row in runs:
-        if not row["experiment"]["model"] and not row["experiment"]["effective_published_floor_per_week"]:
+        if row["source"].startswith("primary-") and not row["experiment"]["model"]:
             key = (row["scenario"],row["seed"],row["warmup_days"],row["measured_days"],row["roster_scope"],
                    row["timetable_sha256"],row["demand_configuration_sha256"])
             grouped[key][row["control"]] = row

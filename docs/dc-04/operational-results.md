@@ -36,4 +36,18 @@ At existing expenses this Balanced case reaches the 10–20% flight-margin objec
 
 In A the 737-800BCF averaged 79.6% payload utilization and a 45.8% flight margin. The 777F averaged 31.0% utilization and a −7.1% margin. The regional 737-200 operated at 70.2% utilization with a −2.4% margin. These fleet slices show that low widebody loads explain part of the financial weakness, while high payload utilization alone also failed to cover some regional operating costs.
 
+## Representative roster screening
+
+These shorter comparisons use three warm-up days and seven measured days. The four controls are paired within each row. Balance and route frequency vary by row.
+
+| Demand setting | Seed | Sectors per control | A margin | B margin | C margin | D margin |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Balanced | 231 | 133 | 17.71% | 18.42% | 15.62% | 16.38% |
+| Balanced | 946 | 133 | 11.43% | 17.66% | 9.38% | 15.77% |
+| Other stations 150% | 231 | 133 | 17.78% | 18.95% | 15.92% | 16.97% |
+| Expanded proxy | 231 | 133 | 21.63% | 20.11% | 19.81% | 18.31% |
+| Sparse service | 231 | 39 | 5.00% | 10.38% | 2.06% | 7.58% |
+
+The shorter results corroborate the direction of the tariff effect, with about 1.8–2.9 percentage points less margin in the matched price-only comparisons. They also show sensitivity to the sampled connections and schedule. The assortment helps in both Balanced screens and under sparse service, while the Expanded proxy produces a lower margin in B than A. The full paired operating figures above cover Balanced seed 231. The other settings in this table have shorter-window evidence. Reserve conclusions about their sustained stock and profitability for the corresponding longer operating windows.
+
 [Machine-readable results](sustainability-results.json) provide aircraft, region, operator and freight-kind breakdowns, preserved raw-file hashes and paired deltas. The [methods and DC-04E results](sustainability.md) document the historical 7+7-day reproduction, cold-start and capacity tests, the scope of the operating scenarios, and the reproducible FIN-03 workflow.
