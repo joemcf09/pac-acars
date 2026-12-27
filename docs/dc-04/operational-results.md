@@ -100,6 +100,8 @@ The sparse roster has both low flown loads and substantial withdrawals. Freight 
 
 Seed 946 repeated the full sparse comparison with 165 sectors per control. Margins were 4.10% in A, 3.99% in B, 0.90% in C and 0.87% in D. A and C carried the same freight at the same expense, and the tariff reduced recorded revenue by $438,152. The B–D price-only reduction was $424,689. A and C delivered 814 AWBs and recorded 758 expiries. B and D delivered 789 and recorded 697 expiries. Sparse service remained fragile across both seeds.
 
+The broad seed-231 sparse roster completed 355 sectors per control. A and B recorded margins of 2.77% and 2.31%. At identical carried loads and expenses, the calibrated rates reduced revenue by $750,200 in A–C and $827,031 in B–D. C lost $11,445 and D lost $213,288. A delivered 1,662 AWBs against 1,717 expiries. B delivered 1,575 against 1,792 expiries. This roster includes the larger operating exposure of the broad Balanced, 150% and Expanded comparisons.
+
 ## Representative roster screening
 
 These shorter comparisons use three warm-up days and seven measured days. The four controls are paired within each row. Balance and route frequency vary by row.
