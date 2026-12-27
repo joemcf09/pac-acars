@@ -22,7 +22,7 @@ Each result retains the exact roster, sector and rotation identifiers, stock che
 
 The suite can resume from completed result files. Its optional representative roster keeps a fixed subset of the same operational routes and fewer random reusable services. Comparisons are matched within a roster scope. The `floors` suite adds a lower-frequency roster and 200% other-station scenarios. The `cold-screen` suite reruns days 1 through 3 for all models as a separate check of the first-departure objective.
 
-The preceding published 7+7-day Balanced and Other stations 150% scenarios used November 10, 2026, seed 231 and upstream commit `71f4e3754c64ac3b5e35b89e852f06f690a64dfc`. Both reproduced the supplied 246 flights and 52 Otto sectors, as well as the rounded utilization, financial and stock figures in the table. The per-flight follow-up confirmed that 41 of 52 Balanced Otto sectors were profitable. The old replay's mocked packing context omitted optional partner callbacks. The offline compatibility fix now supplies those callbacks as `None`. Exact Expanded demand settings were unavailable. `expanded_proxy` describes a new combination of 125% global and 150% other-station participation. It should be compared to its own matched baseline.
+The preceding published 7+7-day Balanced and Other stations 150% scenarios used November 10, 2026, seed 231 and upstream commit `71f4e3754c64ac3b5e35b89e852f06f690a64dfc`. Both reproduced the supplied 246 flights and 52 Otto sectors, as well as the rounded utilization, financial and stock figures in the table. Per-flight follow-ups confirmed 41 profitable Otto sectors in Balanced and 44 in Other stations 150%. The old replay's mocked packing context omitted optional partner callbacks. The offline compatibility fix now supplies those callbacks as `None`. Exact Expanded demand settings were unavailable. `expanded_proxy` describes a new combination of 125% global and 150% other-station participation. It should be compared to its own matched baseline.
 
 ```sh
 git worktree add --detach /tmp/pac-preceding 71f4e3754c64ac3b5e35b89e852f06f690a64dfc
@@ -98,6 +98,8 @@ The full seed-231 cold comparison starts with zero warm-up and completes 1,081 s
 
 B improved availability and margin with nearly the same deliveries and 224 extra expiries. A through C all fell below the proposed margin and payload utilization ranges. D and E had stronger apparent opening availability but filled a much smaller share of the aircraft actually dispatched. E improved substantially on D and still lost $36.74M. The evidence rules out both tested midpoint airport pools on this roster. D and E illustrate the difference between freight available somewhere in the supported network and freight that can be transported on the sectors actually flown.
 
+The narrower 30-day cold comparison also tested A and B at seeds 231 and 946. B increased day-three meaningful sectors from 8 to 13 of 40 at seed 231 and from 9 to 13 of 43 at seed 946. The corresponding margins moved from 10.50% to 10.18% and from 7.67% to 7.31%. Expiries rose by 77 and 79. This reinforces the availability gain and shows that B's financial benefit depends on the roster.
+
 The seven-day, seed-231 sparse-service sensitivity applied an effective floor only to feasible reused Anchorage–Bethel and Seoul–Hong Kong sectors. Baseline produced 202 deliveries, 183 expiries, 39.33% utilization and a 5.00% margin. A half departure per week produced 207 deliveries, 184 expiries, 40.08% utilization and a 6.20% margin. One departure per week produced 218 deliveries, 186 expiries, 39.67% utilization and a 5.20% margin. Financially complete profitable rotations were 9 of 13 at baseline and at a half departure, and 8 of 13 with one departure. This short sensitivity suggests tapering the effect of additional synthetic evidence. A production floor is premature.
 
 ### Model scorecard and decision
@@ -120,7 +122,27 @@ Retain A in production. B is the most useful near-term control comparison becaus
 
 ### Reduced service and recovery
 
-The representative seed-231 mixed fixture ran 14 warm-up and 30 measured days, with a 72% admission ceiling and tighter warehouse capacities at Santiago, Auckland and Liège. A and E completed the same 413 sectors. The interval from day 9 to 20 contained the seeded schedule reductions. The recovery interval included three Honolulu–Auckland round trips on the restored reusable service.
+The representative seed-231 mixed fixture ran 14 warm-up and 30 measured days, with a 72% admission ceiling and tighter warehouse capacities at Santiago, Auckland and Liège. All five models completed the same 413 sectors. From day 9 to 20 the fixture dropped a seeded subset of human rotations while retaining their published planning evidence. The recovery interval included three Honolulu–Auckland round trips on the restored reusable service.
+
+| Model | Day-30 meaningful sectors | Payload utilization | Flight margin | Delivered AWBs | Expiries | Profitable financially complete rotations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 15/40 | 43.63% | 13.25% | 2,335 | 653 | 151/193 |
+| B | 16/40 | 43.98% | 14.04% | 2,387 | 708 | 153/193 |
+| C | 24/40 | 44.21% | 15.04% | 2,418 | 1,164 | 158/193 |
+| D | 14/40 | 15.84% | −153.46% | 855 | 1,089 | 43/193 |
+| E | 17/40 | 25.19% | −56.65% | 1,350 | 1,173 | 80/193 |
+
+C improved availability and contribution in this mixed fixture at the cost of 511 additional expiries compared with A. B delivered 52 additional AWBs with 55 additional expiries and a smaller margin gain. That is a better starting point for a bounded follow-on test under the protocol's turnover and administration criteria.
+
+| Model | Peak observed shed occupancy | Typical daily median dwell to delivery | Daily deliveries per 100 waiting AWBs |
+| --- | ---: | ---: | ---: |
+| A | 71.88% | 61.6 hours | 28.20 |
+| B | 73.15% | 60.2 hours | 28.06 |
+| C | 72.00% | 56.4 hours | 23.14 |
+| D | 71.32% | 28.2 hours | 13.99 |
+| E | 71.66% | 28.8 hours | 18.43 |
+
+The 72% ceiling applies at new-tender admission. Later transfers can raise physical occupancy. D and E's dwell figures describe the smaller subset that delivered, alongside lower turnover and many more expiries.
 
 | Measured phase | A contribution | E contribution | A delivered / expired | E delivered / expired |
 | --- | ---: | ---: | ---: | ---: |

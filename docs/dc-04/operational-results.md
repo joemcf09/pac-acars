@@ -36,7 +36,14 @@ At existing expenses this Balanced case reaches the 10–20% flight-margin objec
 
 In A the 737-800BCF averaged 79.6% payload utilization and a 45.8% flight margin. The 777F averaged 31.0% utilization and a −7.1% margin. The regional 737-200 operated at 70.2% utilization with a −2.4% margin. These fleet slices show that low widebody loads explain part of the financial weakness, while high payload utilization alone also failed to cover some regional operating costs.
 
-The narrower Balanced roster completed 569 sectors per control over a separate 14+30-day seed-231 comparison. Margins were 19.25% in A, 21.11% in B, 17.20% in C and 19.16% in D. Payload utilization ranged from 46.51% to 46.88%. The representative roster's higher margin shows how much the operating schedule and fleet mix affect a network-level conclusion even when freight policy and fuel pricing follow the broad cases.
+The narrower Balanced roster completed 569 sectors per control in separate 14+30-day comparisons at seeds 231 and 946. Tariff-only comparisons retain the exact carried manifests and expenses.
+
+| Representative Balanced seed | A margin | B margin | C margin | D margin | A–C recorded revenue change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 231 | 19.25% | 21.11% | 17.20% | 19.16% | −$1,242,748 |
+| 946 | 18.56% | 21.85% | 16.56% | 19.89% | −$1,194,873 |
+
+The representative roster's higher margin shows how much schedule and fleet mix affect a network-level conclusion when freight policy and fuel pricing follow the broad cases. Payload utilization across the eight representative runs remains between 46.25% and 46.89%.
 
 ## Other-station participation at 150%
 
@@ -55,6 +62,38 @@ The broad seed-231 quartet repeated the 14+30-day window with other-station part
 
 The price-only A–C comparison cuts recorded revenue by $1.837M and pilot compensation by $55,063. The price-only B–D comparison cuts revenue by $1.768M while retaining the same operating expenses. Increased outstation participation helps the local load factor, but the network-level payload objective remains out of reach in this roster. The B and D cases also have 96 more withdrawals than A and C in this setting.
 
+## Expanded demand proxy
+
+Each seed-231 case on the representative roster completed 569 sectors after 14 warm-up days and over 30 measured days. The proxy uses 125% global participation and 150% other-station participation. The exact earlier expanded profile could not be recovered.
+
+| Measured outcome | A · Existing | B · Assortment | C · Tariffs | D · Both |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded flight revenue | $51.656M | $52.862M | $50.502M | $51.517M |
+| Flight contribution | $11.055M | $12.254M | $9.902M | $10.909M |
+| Flight margin | 21.40% | 23.18% | 19.61% | 21.18% |
+| USD per recognized commercial chargeable kg | 3.3685 | 3.4962 | 3.2933 | 3.4072 |
+| Payload utilization | 47.55% | 47.75% | 47.55% | 47.75% |
+| Delivered AWBs | 3,522 | 3,516 | 3,522 | 3,516 |
+| Expiries | 256 | 266 | 256 | 266 |
+| Profitable financially complete rotations | 235/271 | 232/271 | 234/271 | 229/271 |
+
+The matched tariff-only comparisons reduce recorded revenue by $1.153M in A–C and $1.345M in B–D. The assortment raises contribution here, alongside six fewer deliveries and ten more expiries. Payload utilization still falls short of 55% in all four cases.
+
+## Sparse-service operating window
+
+The representative seed-231 sparse roster completed only 165 sectors in each 14+30-day case. The timetable retains actual gaps in the catalogue routes.
+
+| Measured outcome | A · Existing | B · Assortment | C · Tariffs | D · Both |
+| --- | ---: | ---: | ---: | ---: |
+| Flight contribution | $882,796 | $889,409 | $463,736 | $494,453 |
+| Flight margin | 6.36% | 6.41% | 3.44% | 3.67% |
+| Payload utilization | 38.77% | 37.64% | 38.77% | 37.64% |
+| Delivered AWBs | 830 | 794 | 830 | 794 |
+| Withdrawals | 749 | 725 | 749 | 725 |
+| Profitable financially complete rotations | 51/70 | 42/70 | 49/70 | 42/70 |
+
+The sparse roster has both low flown loads and substantial withdrawals. Freight can expire in a supported market while aircraft elsewhere fly lightly loaded. Across the full sparse window, C's calibrated pricing lowers recorded revenue by $419,060 on the same carried freight and expenses.
+
 ## Representative roster screening
 
 These shorter comparisons use three warm-up days and seven measured days. The four controls are paired within each row. Balance and route frequency vary by row.
@@ -67,7 +106,7 @@ These shorter comparisons use three warm-up days and seven measured days. The fo
 | Expanded proxy | 231 | 133 | 21.63% | 20.11% | 19.81% | 18.31% |
 | Sparse service | 231 | 39 | 5.00% | 10.38% | 2.06% | 7.58% |
 
-The shorter results corroborate the direction of the tariff effect, with about 1.8–2.9 percentage points less margin in the matched price-only comparisons. They also show sensitivity to the sampled connections and schedule. The assortment helps in both Balanced screens and under sparse service, while the Expanded proxy produces a lower margin in B than A. The full paired operating figures above cover Balanced and Other stations 150% at seed 231. The Expanded proxy and Sparse service results here are shorter-window observations. Reserve conclusions about their sustained stock and profitability for the corresponding longer operating windows.
+The shorter results corroborate the direction of the tariff effect, with about 1.8–2.9 percentage points less margin in the matched price-only comparisons. They also show sensitivity to the sampled connections and schedule. In the Expanded proxy, the assortment lowers margin in the seven-day screen and raises it over 30 measured days. The full figures above cover all four demand settings at seed 231 and also cover Balanced at seed 946. Use the same roster and seed when attributing changes to either control.
 
 The extra 200% other-station screen with both controls disabled reached a 19.05% flight margin, 46.35% payload utilization, 803 deliveries and 50 expiries across 133 sectors. The matching Balanced screen recorded 17.71%, 45.68%, 764 deliveries and 34 expiries. This short, single-seed sensitivity yielded both more deliveries and more expiries.
 
