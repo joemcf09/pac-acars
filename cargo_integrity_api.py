@@ -13,6 +13,7 @@ from flask import Response, jsonify, request, session
 import auth
 import cargo_reconciliation as reconciliation
 from cargo_management_api import can_manage
+from finance_api import report_access
 
 AUDIT = Lock()
 PAGE_SIZE = 25
@@ -41,10 +42,13 @@ def register(app, database, endpoint):
                 return jsonify(error="Sign in on the PAC website."), 403, PRIVATE
             audit = con.execute("SELECT summary FROM cargo_integrity_snapshot WHERE id=1").fetchone()
             summary = json.loads(audit[0]) if audit else None
+            finance = report_access(con, pilot, "ledger", export=request.args.get("format") == "csv")
+            if summary and not finance:
+                summary["discrepancies"] = reconciliation.operational_findings(summary["discrepancies"])
             query = "SELECT data FROM cargo_integrity_findings" + where + f" ORDER BY {order}, awb"
             if request.args.get("format") == "csv":
                 output = io.StringIO()
-                reconciliation.write_csv(output, (json.loads(row[0]) for row in con.execute(query, args)))
+                reconciliation.write_csv(output, (json.loads(row[0]) for row in con.execute(query, args)), finance=finance)
                 return Response(output.getvalue(), mimetype="text/csv",
                                 headers=PRIVATE | {"Content-Disposition": "attachment; filename=awb-integrity.csv"})
             count = con.execute("SELECT COUNT(*) FROM cargo_integrity_findings" + where, args).fetchone()[0]
@@ -53,9 +57,16 @@ def register(app, database, endpoint):
             shown = []
             for row in con.execute(query + " LIMIT ? OFFSET ?", (*args, PAGE_SIZE, (page - 1) * PAGE_SIZE)):
                 finding = json.loads(row[0])
-                shown.append({key: finding[key] for key in ("shipment_id", "awb", "station", "source", "classification",
-                             "gross_weight_lbs", "findings", "action", "commercial_disposition")})
-            return jsonify(summary=summary, findings=shown, page=page, pages=pages, count=count,
+                if not finance:
+                    if finding["findings"].keys() & reconciliation.FINANCIAL_FINDINGS:
+                        finding["action"] = "Requires authorized reconciliation."
+                    finding["findings"] = reconciliation.operational_findings(finding["findings"])
+                fields = ("shipment_id", "awb", "station", "source", "classification", "gross_weight_lbs",
+                          "findings", "action")
+                if finance:
+                    fields += ("commercial_disposition", "recognized_cents", "financial_implication")
+                shown.append({key: finding.get(key) for key in fields})
+            return jsonify(summary=summary, findings=shown, page=page, pages=pages, count=count, financial_access=finance,
                            can_repair=auth.scheduling_administrator(con, pilot),
                            confirmation=auth.ensure_website_csrf_scope() if can_manage(con, pilot) else None), 200, PRIVATE
 
@@ -71,16 +82,21 @@ def register(app, database, endpoint):
             return jsonify(error="A cargo integrity audit is already running."), 409, PRIVATE
         try:
             with closing(database()) as con, con:
-                con.execute("BEGIN")
                 pilot = auth.session_pilot(con)
                 if not pilot or not can_manage(con, pilot):
                     return jsonify(error="Cargo demand management is required to run this audit."), 403, PRIVATE
-                report = reconciliation.inspect(con, time.time(), affected_only=True)
+                # SQLite copies a few pages per read lock. Evidence processing must not
+                # hold a live read transaction while the cargo workers try to commit.
+                with closing(sqlite3.connect(":memory:")) as snapshot:
+                    snapshot.row_factory = sqlite3.Row
+                    con.backup(snapshot, pages=128, sleep=.01)
+                    report = reconciliation.inspect(snapshot, time.time(), affected_only=True)
             report["summary"]["completed_at"] = time.time()
+            prepared = reconciliation.publication_rows(report)
             with closing(database()) as con, con:
                 con.execute("BEGIN IMMEDIATE")
-                reconciliation.publish(con, report)
-            return jsonify(summary=report["summary"]), 200, PRIVATE
+                reconciliation.publish(con, report, prepared=prepared)
+            return jsonify(completed_at=report["summary"]["completed_at"]), 200, PRIVATE
         finally:
             AUDIT.release()
 
@@ -106,7 +122,7 @@ def register(app, database, endpoint):
                 now = time.time()
                 if not execute:
                     plan = (reconciliation.reversal_plan(con, reverse, now) if reverse else
-                            reconciliation.repair_plan(con, body.get("awbs"), now))
+                            reconciliation.repair_plan(con, body.get("awbs"), now, handling=body.get("handling_evidence")))
                     return jsonify(dry_run=True, comparison=plan, operation=str(uuid4())), 200, PRIVATE
                 operation = str(UUID(body.get("operation", "")))
                 changes = reconciliation.apply(con, operation, actor["id"], body.get("approved"), now, reverse=reverse)

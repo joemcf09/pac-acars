@@ -287,7 +287,7 @@ def selected_transfers(con, shipment_ids, origin, destination, routes, booking_k
         allowed = {}
         for shipment_id in shipment_ids:
             row = con.execute("""SELECT id, awb, origin, destination, current_station, status, shipper, consignee,
-                commodity, pieces, gross_weight_lbs, reserved_booking_key, data, booking_key, security_status
+                commodity, pieces, gross_weight_lbs, reserved_booking_key, data, booking_key, source_awb, security_status
                 FROM cargo_shipments WHERE id=?""", (shipment_id,)).fetchone()
             if (not row or row["current_station"] != str(origin or "").upper() or row["status"] != "BOOKED"
                     or row["reserved_booking_key"] != booking_key):
@@ -479,12 +479,12 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
         shipment_id = shipment.get("shipment_id")
         if shipment_id:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
+                reserved_previous_status, booking_key, source_awb, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
                 FROM cargo_shipments WHERE id=?""",
                               (shipment_id,)).fetchone()
         if row is None:
             row = con.execute("""SELECT id, awb, current_station, status, reserved_booking_key,
-                reserved_previous_status, booking_key, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
+                reserved_previous_status, booking_key, source_awb, gross_weight_lbs, pieces, claimed_by, claimed_until, data, security_status
                 FROM cargo_shipments WHERE booking_key=? AND source_awb=?""",
                               (booking_key, source_awb)).fetchone()
 
@@ -529,6 +529,7 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
             elif row["booking_key"] != booking_key or row["reserved_booking_key"] is not None:
                 raise ValueError(f"Air waybill {permanent_awb} belongs to another shipment commitment.")
             if shipment_id in selected_ids:
+                source_awb = row["source_awb"]
                 # The station record owns the original promise, even if an older manifest omits it.
                 source_data = shipment_data(row["data"])
                 due = customer_deadline(con, shipment_id, row["booking_key"].startswith("ORDER:"), source_data)

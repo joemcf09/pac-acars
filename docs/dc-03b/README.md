@@ -28,7 +28,7 @@ python tools/cargo_manifest_audit.py sanitized.sqlite \
 
 Use the actual snapshot capture time. The CLI opens SQLite in read-only and query-only mode and runs one consistent read transaction. JSON includes all retained AWB rows and per-shipment identity, source, volume, chargeable weights, movements, linked flight and Bridge evidence, terms, reviews and settlement effects where present. CSV contains affected AWBs. The report counts every shipment row and also locates archived booking, PIREP and Otto manifests with no corresponding shipment row. Archive-only readings preserve exact references for owner review. The report includes affected weight once per AWB when quantities are supported, classifications, source and station totals, and missing evidence tables. Missing tables and unknown evidence remain visible. Dispatch validation and audit apply the same quantity checks.
 
-In **Staff → Cargo Demand Management → Manifest integrity**, use **Run audit** to refresh the saved diagnostic display. Open the AWB for shipment details. Search by AWB or station and filter by classification and source. Sorting, paging and CSV export operate on the latest completed audit. The workspace only reads audit findings during normal navigation. Findings describe the audit's point in time and can become stale after stocking, movement or repair.
+In **Staff → Cargo Demand Management → Manifest integrity**, use **Run audit** to refresh the saved diagnostic display. Open the AWB for shipment details. Search by AWB or station and filter by classification and source. Sorting, paging and CSV export operate on the latest completed audit. Normal navigation reads the saved findings. On-demand Staff scans copy the live SQLite data into a temporary in-memory snapshot with short backup steps, inspect it, then publish compact findings in a separate transaction. The production database remains the only persistent store. Findings describe the audit's point in time and can become stale after stocking, movement or repair.
 
 ## Operator remediation
 
@@ -41,6 +41,14 @@ Work from a fresh backup and review on staging. A CEO or Site Administrator open
 
 The current migration adds audit display tables and an append-only repair journal to the existing SQLite database. Take the SQLite backup before upgrade and before any approved repair. To roll back the application, restore the prior application build. For an individual approved repair, use the recorded reversal while the evidence remains current. Use a database restore only after freezing writes and accounting for post-backup operations with the owner. Retain the diagnosis exports and repair journal for comparison. Deployment and release acceptance require the owner's decision.
 
+## Interline handling reviews
+
+A unit too heavy for the remaining positions is an aircraft loading constraint. It can occur on a valid manifest. The audit flags a single heavy Interline piece for handling review and retains the partner-declared count. Bridge intake only normalizes that count automatically when the incoming receipt explicitly declares an aggregate.
+
+An administrator can preview an evidence-backed handling correction through the same repair endpoint by supplying `handling_evidence` keyed by the selected AWB. Each entry contains a `reference` to retained partner breakdown documentation and a `units` array with independently measured `weight_lbs` and `pieces` for each unit. Example quantities for a verified 11,023 lb aggregate are 6,000 lb across three handling pieces and 5,023 lb across three handling pieces. Approval uses the returned comparison exactly. The original Bridge and receipt values and frozen terms remain intact. The journal separately records the approved evidence and unit quantities.
+
+The record must still be in confirmed local custody at its receipt station, with the original partner count supported, no intervening movements or claims, and no commercial review or recognized amounts. Special handling, known indivisibility, conflicting evidence and committed freight require separate review. Use a suitable aircraft when the retained single piece is valid. Finance authorization controls disclosure of recognized amounts and detailed commercial findings. Standard cargo access continues to provide operational findings and export. Restricted CSV fields require Finance ledger access and the Finance export grant, or authority already provided to the CEO and Site Administrators.
+
 ## Readiness
 
-**NO-GO for production release.** The exact PAC1471 evidence, full authorized inventory census, staging acceptance against retained records, and historical revenue review are open. Synthetic verification establishes the mechanisms above. It cannot establish the disposition or the size of a production repair.
+See the [review and acceptance matrix](review-and-verification.md) for the separate code, staging, deployment and production remediation recommendations.

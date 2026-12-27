@@ -151,7 +151,7 @@ def test_bridge_intake_preserves_fractional_pounds_and_frozen_weight():
 
     with closing(A.db()) as con, con:
         bridge._record_intake(con, {"id": "SYNTHETIC", "gateway": "KDFW", "dest": "PANC", "from_va": "FAE",
-                                    "lb": 4000.25, "pcs": 1}, time.time())
+                                    "lb": 4000.25, "pcs": 1, "handling_form": "aggregate"}, time.time())
         row = con.execute("SELECT * FROM cargo_shipments WHERE booking_key='INTERLINE:SYNTHETIC'").fetchone()
         data = json.loads(row["data"])
         assert row["gross_weight_lbs"] == data["unit_details"][0]["weight_lbs"] == 4000.25

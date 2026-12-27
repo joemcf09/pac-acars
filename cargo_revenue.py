@@ -281,10 +281,26 @@ def interline_treatment(terms):
     return provenance.split(":", 1)[0]
 
 
+UNKNOWN_REASONS = {"external_unresolved", "unresolved", "unpaid", "unpaid_legacy_onward"}
+
+
+def unresolved_summary(manifest, estimate):
+    """Calculate coverage from per-AWB dispositions, including older retained estimates."""
+    accounting = (estimate or {}).get("cargo_revenue") or {}
+    lines = {row["shipment_id"]: row["reason"] for row in accounting.get("shipments", ())}
+    unresolved = [item for item in manifest if
+                  (item.get("sector_revenue") or {}).get("reason", lines.get(item.get("shipment_id"))) in UNKNOWN_REASONS]
+    from cargo_manifest import total
+
+    return dict(unresolved_awbs=len(unresolved),
+                unresolved_lbs=total(item["weight_lbs"] for item in unresolved))
+
+
+
 def display_estimate(estimate):
     """Represent unresolved entitlement as unknown without changing settlement arithmetic."""
     result = {key: estimate[key] for key in ("amount_cents", "reason", "treatment") if key in estimate}
-    if result["reason"] in ("external_unresolved", "unresolved", "unpaid"):
+    if result["reason"] in UNKNOWN_REASONS:
         result["amount_cents"] = None
     return result
 
@@ -343,6 +359,7 @@ def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
     total_lbs = sum(line["weight_lbs"] for line in plan["lines"])
     fraction = min(1, max(0, payload_lbs) / total_lbs) if total_lbs and payload_lbs is not None else 1
     items, shipments, exceptions = [], [], defaultdict(int)
+    unresolved, unknown_weight = 0, []
     for line in plan["lines"]:
         terms = line["terms"]
         result = dict(shipment_id=line["id"], amount_cents=0, reason=line["kind"])
@@ -351,6 +368,10 @@ def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
         shipments.append(result)
         if not terms or terms["model"] == "sector_contract":
             exceptions[line["kind"]] += 1
+            if (line["kind"] in UNKNOWN_REASONS and
+                    not ("tariff" in plan and plan["tariff"] is None and line["kind"] in ("unpaid", "unpaid_legacy_onward"))):
+                unresolved += 1
+                unknown_weight.append(line["weight_lbs"])
             continue
         lo, hi = line.get("lower"), line.get("upper")
         if lo is None or hi is None or not multiplier:
@@ -377,7 +398,10 @@ def project(plan, *, multiplier=1, payload_lbs=None, current_coverage=None):
                               chargeable_kg=terms["chargeable_kg"] * (end - start) / SCALE))
             result["amount_cents"] += amount
             result["reason"] = "sector_revenue" if result["amount_cents"] else "zero_sector_charge"
+    from cargo_manifest import total
+
     return dict(items=items, shipments=shipments, exceptions=dict(exceptions),
+                unresolved_awbs=unresolved, unresolved_lbs=total(unknown_weight),
                 revenue_cents=sum(i["amount_cents"] for i in items),
                 **({"interline_revenue_cents": sum(row["amount_cents"] for row in shipments if row.get("treatment"))}
                    if any(row.get("treatment") for row in shipments) else {}))

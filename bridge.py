@@ -235,7 +235,7 @@ def _record_intake(con, x, now):
     gw, dest = x["gateway"], x["dest"]
     lb, original_pieces = _intake_quantities(x)
     sid, awb = uuid.uuid4().hex, cargo_network._next_awb(con, set())
-    pcs = handling_pieces(lb, original_pieces)
+    pcs = handling_pieces(lb, original_pieces) if x.get("handling_form") == "aggregate" else original_pieces
     shc = list(x.get("shc") or []) or ["GEN"]
     source = x.get("from_va")
     from_name = next((m.get("name") for m in group.PARTNERS.get("members") or [] if m.get("code") == source), source)
@@ -272,6 +272,7 @@ def _record_intake(con, x, now):
         (sid, f"interline:{x['id']}", now, gw, x.get("arrived_flight") or None,
          json.dumps({"bridge_id": x["id"], "from_va": source, "deadline": data.get("deadline"),
                      "weight_lbs": lb, "original_pieces": original_pieces, "pieces": pcs,
+                     "handling_form": x.get("handling_form"),
                      "intake_policy": config})))
     con.execute("""INSERT INTO bridge_inbound (bridge_id,shipment_id,awb,from_va,gateway,dest,description,lb,status,taken_at)
         VALUES (?,?,?,?,?,?,?,?,'taken',?)""", (x["id"], sid, awb, source, gw, dest, data["contents"], lb, now))

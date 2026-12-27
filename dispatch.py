@@ -646,13 +646,8 @@ def _is_transfer(d, p):
     return any(sh.get("transfer") and p["pos"] in (sh.get("units") or []) for sh in d.get("shipments") or [])
 
 
-def attach_transfers(d, shipments, booking):
-    """Put previously manifested warehouse shipments into free positions on this flight."""
-    if not shipments:
-        return d
-    for item in shipments:
-        if problem := cargo_manifest.problem(item):
-            raise ValueError(problem)
+def transfer_slots(d):
+    """Usable free positions before the main-deck aggregate limit is applied."""
     occupied = {p["pos"] for p in d.get("positions") or []}
     deck = d["deck"]
     import wb
@@ -665,6 +660,18 @@ def attach_transfers(d, shipments, booking):
         if pos not in occupied:
             cap = int(deck["lcap"])
             slots.append((pos, deck["luld"], sim_cap(d["aircraft"], pos, min(cap, caps.get(pos, cap)))))
+    return slots
+
+
+def attach_transfers(d, shipments, booking, *, packing_state=None):
+    """Put previously manifested warehouse shipments into free positions on this flight."""
+    if not shipments:
+        return d
+    for item in shipments:
+        if problem := cargo_manifest.problem(item):
+            raise ValueError(problem)
+    deck = d["deck"]
+    slots = transfer_slots(d)
     budget = main_deck_budget(d["aircraft"])
     main_left = None if budget is None else budget - sum(cargo_manifest.weight(p["weight_lbs"])
         for p in d["positions"] if p["pos"] in deck["main"])
@@ -677,7 +684,7 @@ def attach_transfers(d, shipments, booking):
         shipment = deepcopy(item["data"])
         shipment["shipment_id"] = item["id"]
         shipment["transfer"] = True
-        shipment["cargo_source_awb"] = shipment.get("cargo_source_awb") or item["awb"]
+        shipment["cargo_source_awb"] = item.get("source_awb") or shipment.get("cargo_source_awb") or item["awb"]
         shipment["awb"] = item["awb"]
         shipment.setdefault("destination", {"icao": item["destination"]})
         loaded_units = []
@@ -765,6 +772,14 @@ def attach_transfers(d, shipments, booking):
             awb_doc["track"] = track
             shipment["awb_doc"] = awb_doc
         d["shipments"].append(shipment)
+
+    if packing_state is not None:
+        # A new AWB cannot change the deterministic assignments of the fixed
+        # prefix. Record capacity before the weight-and-balance reassignment.
+        caps_left = [min(slot[2], max(0, main_left)) if main_left is not None
+                     and slot[0] in deck["main"] else slot[2] for slot in slots]
+        packing_state.update(positions=len(slots), max_unit_lbs=max(caps_left, default=0),
+                             physically_available_lbs=sum(caps_left))
 
     positions = d["positions"]
     d["weights"]["payload_lbs"] = cargo_manifest.total(p["weight_lbs"] for p in positions)

@@ -14,6 +14,15 @@ RECOVERY = """EXISTS (SELECT 1 FROM otto_audit WHERE flight_id=otto_flights.id A
 TIMESTAMPS = {"committed_at", "out_at", "in_at", "departed_at", "arrived_at", "completed_at", "expedited_at"}
 
 
+ACCOUNTING = "CASE WHEN json_valid(settlement) THEN settlement ELSE '{}' END"
+UNRESOLVED_AWBS = f"""COALESCE(json_extract({ACCOUNTING},'$.cargo_revenue.unresolved_awbs'),
+    CASE WHEN json_type({ACCOUNTING},'$.cargo_revenue')='object' THEN
+      COALESCE(json_extract({ACCOUNTING},'$.cargo_revenue.exceptions.external_unresolved'),0) +
+      COALESCE(json_extract({ACCOUNTING},'$.cargo_revenue.exceptions.unresolved'),0) END)"""
+UNRESOLVED_LBS = f"json_extract({ACCOUNTING},'$.cargo_revenue.unresolved_lbs')"
+
+
+
 def filters(args, now):
     terms, values = [], []
     period = args.get("period", "custom" if args.get("date_start") or args.get("date_end") else "all")
@@ -66,7 +75,9 @@ def summary(con, where, values):
         COUNT(CASE WHEN status='Completed' AND revenue IS NOT NULL AND cost IS NOT NULL THEN 1 END) AS priced,
         ROUND(SUM(CASE WHEN status='Completed' THEN revenue END),2) AS revenue,
         ROUND(SUM(CASE WHEN status='Completed' THEN cost END),2) AS cost,
-        ROUND(SUM({NET}),2) AS net
+        ROUND(SUM({NET}),2) AS net,
+        COUNT(CASE WHEN ({UNRESOLVED_AWBS})>0 THEN 1 END) AS incomplete_commercial_flights,
+        COUNT(CASE WHEN status='Completed' AND loading_mode='commercial' AND ({UNRESOLVED_AWBS}) IS NULL THEN 1 END) AS unknown_commercial_coverage
         FROM otto_flights WHERE {where}""", values).fetchone())
 
 

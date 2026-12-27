@@ -5510,18 +5510,39 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
                                                  item["destination"] != dest, item["awb"]))
     booking = {"mission": cargo_orders.empty_offer(mission), "aircraft": aircraft, "ofp": None,
                "flight_number": mission["id"], "requested_at": now or time.time(), "manifest_seed": "allocation"}
+    captain = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations"}
+    empty = dispatch.generate(booking, FLEET, captain)
+    slots = dispatch.transfer_slots(empty)
+    packing = dict(positions=len(slots), max_unit_lbs=max((slot[2] for slot in slots), default=0),
+                   physically_available_lbs=sum(slot[2] for slot in slots))
+    occupied, usable = 0, volume.effective_capacity_m3(FLEET[aircraft])
     selected, remaining = [], cargo_manifest.weight(room)
     for item in options:
+        if packing["positions"] == 0 or remaining <= 0:
+            break
         weight = cargo_manifest.positive(item["gross_weight_lbs"])
-        if weight is None or weight > remaining:
+        if weight is None or weight > remaining or weight > packing["physically_available_lbs"]:
+            continue
+        if cargo_manifest.problem(item):
+            continue
+        units = item["data"]["unit_details"]
+        if len(units) > packing["positions"] or any(
+                cargo_manifest.weight(unit["weight_lbs"]) > packing["max_unit_lbs"] * unit["pieces"] for unit in units):
+            continue
+        cube = (item["data"].get("awb_doc") or {}).get("vol_m3")
+        if usable and cube and occupied + cube > usable + .01:
             continue
         try:
-            build_dispatch_with_transfers(booking, [*selected, item], room_lbs=room,
-                                          captain={"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations"})
+            trial = {}
+            manifest = build_dispatch_with_transfers(booking, [*selected, item], room_lbs=room,
+                                                     captain=captain, packing_state=trial)
         except ValueError:
             continue
         selected.append(item)
         remaining -= weight
+        packing = trial
+        if usable:
+            _, occupied = volume.consignment(manifest)
     return selected
 
 
@@ -5555,7 +5576,7 @@ def offload_ids(body):
     return [str(x)[:24] for x in raw[:60] if isinstance(x, str) and x.isprintable()] if isinstance(raw, list) else []
 
 
-def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None):
+def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_lbs=None, captain=None, packing_state=None):
     booking["cargo_transfer_ids"] = [item["id"] for item in selected]
     for item in selected:
         if problem := cargo_manifest.problem(item):
@@ -5571,7 +5592,7 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
     manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
     if manifest["shipments"]:
         shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
-    dispatch.attach_transfers(manifest, selected, booking)
+    dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state)
     dispatch.offload(manifest, booking.get("offload_units") or [])
     manifest["handling"] = shipments.timeline(manifest, None)
     if unified:

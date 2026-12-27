@@ -498,7 +498,10 @@ def projection(detail):
     estimate = detail["estimates"]
     mode = detail.get("loading_mode", "commercial")
     pricing = "Positioning" if mode == "positioning" else "Tariff" if "freight_rate" in booking else "Cost-plus"
-    zero_reason = ("Empty positioning earns no freight revenue." if mode == "positioning" else
+    shipments = shipment_projection(booking, estimate)
+    entitlement = cargo_revenue.unresolved_summary(shipments, estimate)
+    zero_reason = ("Commercial entitlement is unresolved for part of the load." if entitlement["unresolved_awbs"] else
+                   "Empty positioning earns no freight revenue." if mode == "positioning" else
                    "No eligible shipment revenue is attributable to this sector." if pricing == "Tariff" else
                    "The configured flight calculation returned zero revenue.") if not estimate["revenue"] else None
     schedule = detail["schedule"]
@@ -521,7 +524,7 @@ def projection(detail):
                 origin=detail["report"]["dep"], destination=detail["report"]["arr"],
                 block_min=detail["report"]["block_min"], room_lbs=detail["room_lbs"], fuel=detail["fuel"],
                 revenue=estimate["revenue"], cost=estimate["total_cost"], profit=estimate["profit"],
-                shipments=shipment_projection(booking, estimate))
+                shipments=shipments, **entitlement)
 
 
 def release_view(con, detail):
@@ -1078,7 +1081,8 @@ def register(app, context, clock=None):
                 CASE WHEN json_valid(detail) THEN json_array_length(detail,'$.booking.dispatch.shipments') END AS manifest_awbs,
                 CASE WHEN json_valid(settlement) THEN json_extract(settlement,'$.costs') END AS settled_costs,
                 expedite_reason""" if tab == "history" else ""
-            listing = f"""SELECT id,actor,CASE WHEN source_id LIKE '{positioning.PREFIX}%' THEN 'positioning'
+            listing = f"""SELECT {otto_history.UNRESOLVED_AWBS} AS unresolved_awbs,
+                {otto_history.UNRESOLVED_LBS} AS unresolved_lbs,id,actor,CASE WHEN source_id LIKE '{positioning.PREFIX}%' THEN 'positioning'
                 ELSE network END AS network,source_id,flight_number,registration,aircraft,dep,arr,
                 committed_at,out_at,in_at,status,departed_at,arrived_at,completed_at,issue,revenue,cost,payload_lbs,
                 loading_mode,expedited_at,expedited_by,block_min, {otto_history.NET} AS contribution,
@@ -1138,10 +1142,20 @@ def register(app, context, clock=None):
                 FROM json_each(?) item JOIN cargo_shipments s ON s.id=item.value
                 JOIN cargo_movements m ON m.event_key='OTTO:' || ? || ':arrival:' || s.id
                 ORDER BY m.event_time,s.awb""", (encode(manifest_ids), flight_id))]
+            settlement = json.loads(row["settlement"]) if row["settlement"] else None
+            accounting = (settlement or {}).get("cargo_revenue")
+            entitlement = None
+            if accounting:
+                if "unresolved_awbs" in accounting:
+                    entitlement = {key: accounting.get(key) for key in ("unresolved_awbs", "unresolved_lbs")}
+                else:
+                    entitlement = cargo_revenue.unresolved_summary(
+                        detail["booking"]["dispatch"].get("shipments", ()), settlement)
             return jsonify(id=flight_id, status=row["status"], release=release_view(con, detail), movements=movements,
+                           settlement_entitlement=entitlement,
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),
                            events=[dict(event) | {"detail": json.loads(event["detail"])} for event in reversed(events)],
-                           settlement=json.loads(row["settlement"]) if row["settlement"] else None)
+                           settlement=settlement)
 
     @app.get("/api/staff/otto/schedules")
     def staff_otto_schedules():
