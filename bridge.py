@@ -218,7 +218,8 @@ def _intake_lanes(routes):
 
 INBOUND_PIECE_LB = 2000
 LEGACY_PACKAGED_FREIGHT = {"express parcels", "consolidated express parcels", "parcel consolidation", "consolidated parcels"}
-KEEP_INTACT = re.compile(r"\b(?:indivisible|oversize[d]?|out of gauge|do not (?:split|break|open)|single (?:crate|unit|engine))\b", re.I)
+OUTSIZED = re.compile(r"\b(?:oversize[d]?|outsize[d]?|out[- ]of[- ]gauge)\b", re.I)
+KEEP_INTACT = re.compile(r"\b(?:indivisible|do not (?:split|break|open)|single (?:crate|unit|engine))\b", re.I)
 
 
 def handling_pieces(lb, pcs):
@@ -245,6 +246,8 @@ def _intake_handling(piece, lb, pcs):
         raise ValueError("Obtain dangerous-goods documentation and arrange carriage before claiming.")
     description = " ".join(str(piece.get("description") or "").casefold().split())
     note = str(piece.get("note") or "").strip()
+    if "BIG" in codes or OUTSIZED.search(f"{description} {note}"):
+        raise ValueError("Confirm the outsized consignment's dimensions and arrange compatible equipment before claiming.")
     if form == "indivisible" or codes - {"GEN", "COU", "ECC"} or KEEP_INTACT.search(f"{description} {note}"):
         return pcs, "intact"
     if form == "aggregate":

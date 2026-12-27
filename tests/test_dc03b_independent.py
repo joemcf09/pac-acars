@@ -32,11 +32,12 @@ def test_v1_intake_uses_packaging_evidence_and_retains_custody(tmp_path, monkeyp
     packaged = partner("AGGREGATE", 11_023.25, description="Assorted cartons", handling_form="aggregate")
     intact = partner("INTACT", 4_000, description="Single machine crate", handling_form="indivisible")
     oversized = partner("OVERSIZED", description="Single engine crate", handling_form="indivisible")
+    oversized_light = partner("OUTSIZED", 900, description="Out-of-gauge frame", shc=["BIG"])
     special = partner("SPECIAL", shc=["COL"], note="Single insulated shipper")
     oversize_unknown = partner("UNKNOWN", description="General cargo", note="Do not open")
     unsafe_dg = partner("DG", 10, shc=["RLI"])
     conflicting = partner("CONFLICT", handling_form="aggregate", note="Do not split")
-    cargo = [legacy, packaged, intact, oversized, special, oversize_unknown, unsafe_dg, conflicting]
+    cargo = [legacy, packaged, intact, oversized, oversized_light, special, oversize_unknown, unsafe_dg, conflicting]
     claims, deliveries = [], []
     remote = {}
     drop = True
@@ -78,7 +79,7 @@ def test_v1_intake_uses_packaging_evidence_and_retains_custody(tmp_path, monkeyp
             assert details["interline"]["handling_method"] == method
             assert cargo_revenue.diagnostic(con, shipment["id"])["terms"]["weight_lbs"] == piece["lb"]
         assert {item["id"] for item in bridge._meta(con, "intake_handling")["shipments"]} == {
-            oversized["id"], special["id"], oversize_unknown["id"], unsafe_dg["id"], conflicting["id"]}
+            oversized["id"], oversized_light["id"], special["id"], oversize_unknown["id"], unsafe_dg["id"], conflicting["id"]}
     human_id = result[packaged["id"]]["id"]
     booking = json_ok(pilot.post("/api/booking", json=dict(mission_id="PAC1022", aircraft="B738F", airframe=human_frame[0],
         cargo_transfer_ids=[human_frame[1], human_id], ofp={"payload_lbs": 15_023.25})))
