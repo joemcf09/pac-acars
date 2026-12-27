@@ -444,7 +444,7 @@ def rollup(flights):
     commercial = [r for r in flights if r["activity"] != "positioning"]
     commercial_complete = [r for r in commercial if r["complete"]]
     known_interval = sum(s["recognized_interval_kg"] for s in shipments if s["kind"]!="equipment")
-    freight_tonne_km = tonnes_km-equipment_tonne_km
+    freight_tonne_km = max(0,tonnes_km-equipment_tonne_km)
     awb_revenue = sum(r["known_awb_cents"] for r in flights)/100
     return dict(flights=len(flights), complete_flights=len(complete), profitable_complete=sum(r["contribution"]>0 for r in complete),
                 commercial_flights=len(commercial), complete_commercial=len(commercial_complete),
@@ -469,6 +469,26 @@ def rollup(flights):
                 empty_positioning_cost=sum(r["cost"] for r in flights if r["activity"]=="positioning"),
                 human_pay=sum((r.get("pay") or {}).get("total", 0) for r in flights),
                 human_profit_share=sum((r.get("pay") or {}).get("profit_share", 0) for r in flights))
+
+
+def expense_case(flights, factors):
+    total_cost, revenue, profitable, human_share, human_pay, otto_profit = 0, 0, 0, 0, 0, 0
+    for row in flights:
+        cost=sum(value*factors.get(key,1)*factors.get("all",1) for key,value in row["costs"].items())
+        profit=row["revenue"]-cost
+        total_cost += cost
+        revenue += row["revenue"]
+        profitable += row["complete"] and profit>0
+        if row["operator"]=="otto":
+            otto_profit += profit
+        elif row.get("pay"):
+            share=va.flight_pay(row["block_min"],"Captain",profit)["profit_share"]
+            human_share += share
+            human_pay += row["pay"]["total"]-row["pay"]["profit_share"]+share
+    contribution=revenue-total_cost
+    return dict(cost=total_cost,known_contribution=contribution,known_margin_pct=100*contribution/revenue if revenue else None,
+                profitable_complete=profitable,modeled_human_profit_share=human_share,modeled_human_pay=human_pay,
+                otto_known_contribution=otto_profit,known_after_treasury_share=contribution-human_share)
 
 
 def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, expected_rotation):
@@ -510,17 +530,7 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
                 and all(a["destination"]==b["origin"] for a,b in zip(ordered,ordered[1:])))
         rotation_rows.append(dict(id=key, sectors=[r["sector"] for r in ordered], completed=full,
                                   start_at=ordered[0]["time"], **rollup(rows)))
-    sensitivities = {}
-    for name, factors in inputs["expense_sensitivity"].items():
-        profit, count, total_cost = 0, 0, 0
-        for row in flights:
-            cost = sum(value*factors.get(key,1)*factors.get("all",1) for key,value in row["costs"].items())
-            total_cost += cost
-            profit += row["revenue"]-cost
-            count += row["complete"] and row["revenue"]>cost
-        revenue = sum(r["revenue"] for r in flights)
-        sensitivities[name] = dict(cost=total_cost, known_contribution=profit,
-                                   known_margin_pct=100*profit/revenue if revenue else None, profitable_complete=count)
+    sensitivities = {name:expense_case(flights,factors) for name,factors in inputs["expense_sensitivity"].items()}
     excerpt = con.execute("""SELECT COUNT(*) n FROM cargo_movements WHERE event_time>=? AND event_time<?
         AND event_type='FLIGHT_ARRIVAL' AND json_valid(details) AND json_extract(details,'$.otto_routing.technical_stop')=1""",
                           (begin,end)).fetchone()["n"]
@@ -793,9 +803,12 @@ def main():
             result=simulate(app,inputs,args.demand,args.control,args.seed,warmup,measure,args.floor,
                             experiment=args.experiment,parameter=args.parameter,environment=args.environment,
                             roster_scope=args.roster)
-    with args.output.open("x",encoding="utf-8") as file:
-        json.dump(result,file,indent=2,allow_nan=False)
-        file.write("\n")
+    with TemporaryDirectory(prefix="cargo-result-",dir=args.output.resolve().parent) as staging:
+        complete=Path(staging)/"result.json"
+        with complete.open("w",encoding="utf-8") as file:
+            json.dump(result,file,indent=2,allow_nan=False)
+            file.write("\n")
+        os.link(complete,args.output)
 
 
 if __name__=="__main__":

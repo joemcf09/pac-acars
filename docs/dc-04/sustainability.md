@@ -1,6 +1,6 @@
 # DC-04 operational sustainability and DC-04E demand study
 
-The original matched-load analysis is in [Tariff impact](impact.md). This study uses repeated real PAC operating transactions to measure whether freight reaches an aircraft and earns recognized revenue. It uses a clean offline SQLite database for each run, a seeded roster, deterministic stock ticks, a synthetic pilot and a synthetic Interline agreement. Neither live Settings nor external data services participate. The [machine-readable results](sustainability-results.json) identify each finished run by window, scenario, roster, seed and controls.
+The original matched-load analysis is in [Tariff impact](impact.md). This study uses repeated real PAC operating transactions to measure whether freight reaches an aircraft and earns recognized revenue. It uses a clean offline SQLite database and bundled inputs, a seeded roster, deterministic stock ticks, a synthetic pilot and a synthetic Interline agreement. The [machine-readable results](sustainability-results.json) identify each finished run by window, scenario, roster, seed and controls.
 
 ## Reproduce and rerun under FIN-03
 
@@ -61,6 +61,8 @@ The independent airport pool uses virtual opportunity tiers and one configurable
 
 Model D first deduplicates alternative paths and customer definitions into one commercial destination per origin. It divides the airport pool by at least the unadjusted weighted total, so destination suppression removes opportunity and a boosted destination cannot multiply the airport pool. Existing pressure and whole-AWB constraints continue to apply. Model E adds a bounded fraction of the established component. This uplift requires service evidence, is capped by the constrained organic allocation and carries none of the thin-market component. The [decision protocol](organic-protocol.md) fixes the comparison criteria.
 
+Zhengzhou's documented override remains in the inputs. The public route catalogue has no ZHCC edge in either direction, so the study has no Zhengzhou release observation. The other Asian origins keep the published outbound and final-destination percentages. A shipment through an Asian or Anchorage hub retains its true final airport when those controls apply.
+
 The full catalogue diagnostic has 335 origin stations and 1,061 eligible directed sector edges. At the midpoint, Model A with no service has an estimated 516 thousand lb/day across its entire uncongested portfolio. D and E each have 2.53 million lb/day in that same diagnostic. This near-fivefold change precedes both random sampling and capacity constraints. Treat the midpoint as a calibration assumption and compare the low and high variants in the machine-readable diagnostics. The only scheduled evidence varied in that diagnostic is on the six traced sectors.
 
 ### Cold-start screen
@@ -77,6 +79,30 @@ The 3-day screen starts with empty warehouses and no published signal. Each run 
 
 D and E produce earlier opportunities on more routes, including Asian export gateways. Their added freight also goes to many places other than the routes actually flown. B carried the most payload and delivered the most AWBs on this roster, with a smaller increase in compatible sectors. E fared better than D in each of the three seeds on payload and contribution, but both trailed B. The initial schedule was expensive under all five models. The three-day screen is too short to assess expiry, warehouse turnover or mature margins. It supports retaining the existing production demand architecture while testing an airport pool targeted at realistic dispatchable opportunities and demonstrably useful destinations.
 
+On the 30-day zero-warm-up seed-231 cold runs, A and B each completed 1,081 sectors. B increased the day-30 count of meaningful sectors from 28 to 35 of 82 and lifted operating margin from 2.27% to 3.11%. Delivery count moved from 4,947 to 4,934 and expiries rose from 486 to 710. B's improved availability needs to be weighed against that extra expiry and its small margin lift. Both runs are well below the proposed 10–20% operating margin and 55–70% payload utilization ranges.
+
+The corresponding full Model D run completed those same 1,081 sectors. It admitted 3,979 AWBs, delivered 1,210 and recorded 2,344 expiries. Day-30 availability was meaningful on 33 of 82 sampled sectors, while actual payload utilization was 13.65% and flight contribution was −$48.28M. Its 33 profitable financially complete rotations out of 528 illustrate the gap between available freight and useful freight on the operated network. The test rules out that midpoint airport-only allocation for the recorded roster.
+
+The seven-day, seed-231 sparse-service sensitivity applied an effective floor only to feasible reused Anchorage–Bethel and Seoul–Hong Kong sectors. Baseline produced 202 deliveries, 183 expiries, 39.33% utilization and a 5.00% margin. A half departure per week produced 207 deliveries, 184 expiries, 40.08% utilization and a 6.20% margin. One departure per week produced 218 deliveries, 186 expiries, 39.67% utilization and a 5.20% margin. Financially complete profitable rotations were 9 of 13 at baseline and at a half departure, and 8 of 13 with one departure. This short sensitivity suggests tapering the effect of additional synthetic evidence. A production floor is premature.
+
+### Model scorecard and decision
+
+| Criterion | A · Existing | B · Stronger thin term | C · Effective floor | D · Airport pool | E · Pool and uplift |
+| --- | --- | --- | --- | --- | --- |
+| Commercial plausibility | Plausible service incentive | Larger incidental opportunity | Assumes synthetic equivalent departures | Shared airport opportunity independent of PAC | Adds customers earned through service |
+| Unserviced availability | Lowest in cold screen | Improves from A | Improves on eligible reusable lanes | Early availability improved | Highest day 1 and 3 coverage in cold screen |
+| Established growth | Observed and dated service | Existing incentive retained | Offers a head start in reusable lanes | Reputation affects capture | Bounded value from established service |
+| Human and Otto usability | Most early releases empty or light | Fewer empty or light released flights | More options with limited early delivered gain | Wider choice, more light releases | Fewer empty releases and lower loads on the roster than B |
+| Financial sustainability | Mature cold margin below objective | Highest cold opening contribution, mature margin below objective | Mixed rotation results in floor sensitivity | Lowest opening contribution | Better opening contribution than D, below A–C |
+| Directional consistency | Existing controls | Existing controls | Retains controls | One bounded pool with directional allocation | Same pool, cap on service uplift |
+| Warehouse stability | Existing demand and shed controls | Higher observed expiry pressure | Sensitivity depends on floor level | Bounded pool, high latent opportunity | Bounded pool and uplift, high latent opportunity |
+| Expiry and turnover | 486 expiries in the 30-day seed-231 comparison | 710 expiries in that comparison | 183–186 in the sparse floor screen | 2,344 expiries and much lower delivery in the 30-day case | Opening screen insufficient for expiry |
+| Computation | Fastest full inventory comparison | Same demand operations | One bounded synthetic map | Full-network bounded portfolio | Small additional CPU in the 50,000-AWB benchmark |
+| Administration | Existing controls | Existing baseline control | Would need eligibility and floor policy | Inherited tier plus global scale | Tier scale plus optional uplift setting |
+| Architecture | Existing worker, SQLite and terms | Same architecture | No runtime model required for the experiment | Trial reuses worker and exact admission | Trial reuses worker and exact admission |
+
+Retain A in production. B is the most useful near-term control comparison because it improved realized cold-start lift without a new mechanism. Its higher expiry limits the case for changing the default. If the owner opens DC-05, keep the pooled origin-to-final design as an experimental candidate and require an improvement in both actual dispatched loads and dormant availability. Test lower pool multipliers, verify whether useful freight is leaving on the rostered aircraft, and retain positive service incentives within the shared cap. Use the existing market participation, queue and warehouse controls first. A global organic scale and optional capped uplift are sufficient proposed configuration surfaces for any later implementation.
+
 ## Financial reporting definitions
 
 - Known freight revenue is the sum of active DC-FIN-01 AWB effects. Flight revenue also includes existing non-shipment revenue. Expired quotes and declared merchandise values carry no recognized freight income.
@@ -86,11 +112,37 @@ D and E produce earlier opportunities on more routes, including Asian export gat
 - Pilot compensation uses the existing profit share and flight-pay routines. Modeled flight expense and payroll are shown individually. Rotation contribution includes empty positioning and uses the completed legs of the same tail.
 - The portable scenario file includes live-policy defaults, the documented export-focused Asian overrides, and separate sensitivity inputs. No current private live configuration was available for a separate comparison.
 
-The controlled Milan–Shanghai 777F general-freight case holds 56,107 chargeable kg, 513,006 physical tonne-km and $206,871 in operating costs fixed. Yield moves from $4.9889/kg to $1.8701/kg. The Europe-to-China directional backhaul proxy lowers revenue by $174,987, taking Otto contribution from +$73,042 to −$101,945. On those fixed cost and payload assumptions, the break-even yield is $3.6871/kg. The effect in this controlled case is entirely the tariff; the operational replay separately varies actual payload and commodity mix. [Original fixed-load study](impact.md)
+The controlled Milan–Shanghai 777F general-freight case holds 56,107 chargeable kg, 513,006 physical tonne-km and $206,871 in operating costs fixed. Yield moves from $4.9889/kg to $1.8701/kg. The Europe-to-China directional backhaul proxy lowers revenue by $174,987, taking Otto contribution from +$73,042 to −$101,945. On those fixed cost and payload assumptions, the break-even yield is $3.6871/kg. The tariff accounts for the entire effect in this controlled case. The operational replay separately varies actual payload and commodity mix. [Original fixed-load study](impact.md)
+
+### Five same-aircraft Anchorage–Hong Kong rotations
+
+The original five-trip case supplied aggregate figures. Its individual releases were unavailable. The first five consecutive same-tail PANC–VHHH–PANC cycles under the cold seed-231 Model A fixture provide a reproducible comparison with the requested directional settings.
+
+| Five-sector direction | Revenue | Flight expense | Contribution | Payload/allowance |
+| --- | ---: | ---: | ---: | ---: |
+| PANC–VHHH | $28,483 | $900,003 | −$871,520 | 15,310 / 1,124,500 lb |
+| VHHH–PANC | $1,430,427 | $925,942 | +$504,485 | 491,841 / 1,124,500 lb |
+| Five complete rotations | $1,458,910 | $1,825,945 | −$367,035 | 507,151 / 2,249,000 lb |
+| Prior reported five rotations | $1,416,358 | $1,722,916 | −$306,558 | Unavailable |
+
+Hong Kong exports cover 58% of the opposing sector's loss. In this cold fixture, weak final-destination demand and thin lift combined with the high fixed cost of 777F operations. Higher outbound load, a better-matched aircraft, or additional paid third-market carriage would be needed to close the whole rotation. The separate VHHH–PANC–KCVG technical workflow retains Hong Kong as the commercial origin and verified 22 shipment legs aboard through Anchorage in the Model A cold run. Five Interline AWB legs recognized $7,745.10 on fixed terms. Five unresolved legs remain commercially unknown.
+
+### Expense sensitivity on 30-day seed-231 cold operations
+
+| Hypothetical case | A margin | B margin |
+| --- | ---: | ---: |
+| Existing expenses | 2.27% | 3.11% |
+| Ownership charge at 75% | 5.19% | 6.00% |
+| Dry-lease allocation proxy at 60% of ownership charge | 6.94% | 7.73% |
+| Fully allocated costs at 90% | 12.04% | 12.80% |
+| Fuel price at 125% | −8.35% | −7.41% |
+| Low-use ownership allocation at 150% | −3.57% | −2.68% |
+
+The 10% pooled cost reduction brings these cold cases into the indicative margin band with the same payload. The ownership-only cases leave both below the band, and higher fuel turns the contribution negative. FIN-03 should review aircraft costs and commercial allocation separately. Use the recorded sector, per-component cost and manifest information to preserve this comparison.
 
 ## SQLite scale and restart
 
-The full-network benchmark loaded 50,000 retained AWBs. Four due stock windows at 32 visits/window increased inventory by 4 AWBs in A and 36 in E. Both runs reopened SQLite connections and verified that repeating the same UTC stock window created zero extra shipments. A's due windows took 0.61–0.80 s including commit, with 0.25–0.33 s CPU. E took 0.82–1.25 s including commit, with 0.34–0.46 s CPU. The retained 24-hour Staff aggregation took 3.91 s in A and 4.31 s in E. Peak process memory was 77–80 MiB.
+The full-network benchmark loaded 50,000 retained AWBs. Four due stock windows at 32 visits/window increased inventory by 4 AWBs in A and 36 in E. Both runs reopened SQLite connections and verified that repeating the same UTC stock window created zero extra shipments. A's due windows took 0.61–0.80 s including commit, with 0.25–0.33 s CPU. E took 0.82–1.25 s including commit, with 0.34–0.46 s CPU. The retained 24-hour Staff aggregation took 3.91 s in A and 4.31 s in E. Peak process memory was 77–80 MiB. The restart follow-up opened the same 50,000-AWB fixture in a new Python process and also created zero extra shipments when it repeated the already recorded window.
 
 The short-timeout concurrent writer was busy in 4 of 5 probes in A and 6 of 7 in E. These timings overlap other test and replay workers on the same machine. A four-tick synthetic test does not establish a production concurrency budget. A production follow-on should preserve the durable tick clock and bounded origin visit, and confirm normal booking and settlement latency during synthetic and representative staging workloads.
 

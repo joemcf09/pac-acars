@@ -6,12 +6,13 @@ import os
 from pathlib import Path
 import resource
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
 
-from cargo_sustainability import cargo_demand_study as study, patch_replay
+from cargo_sustainability import ROOT, cargo_demand_study as study, patch_replay
 from tools.cargo_calibrate import PILOT
 import cargo_management
 import cargo_orders
@@ -37,6 +38,23 @@ def seed(con, graph, count):
     con.executemany("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,current_station,
         status,gross_weight_lbs,pieces,shipper,consignee,commodity,chargeable_weight_kg,handling,data,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,12,'Synthetic','Synthetic','General freight',500,'[]',?,?,?)""", orders())
+
+
+def verify_restart(now):
+    worker = """
+from contextlib import closing, redirect_stdout
+import sys
+with redirect_stdout(sys.stderr):
+    import app
+    import cargo_orders
+    from tools.cargo_calibrate import PILOT
+    settings = dict(app.DEFAULT_SETTINGS, unified_persistent_cargo=True, volumetric_loading=True)
+    with closing(app.db()) as con, con:
+        result = cargo_orders.tick(con, list(app.ROUTES.values()), app.FLEET, PILOT, settings,
+                                   now=int(sys.argv[1]), published={})
+        assert result['created'] == 0 and result.get('stations_visited', 0) == 0
+"""
+    subprocess.run([sys.executable,"-c",worker,str(now)],cwd=ROOT,check=True,stdout=sys.stderr,timeout=120)
 
 
 def run(app, count, model_name):
@@ -89,6 +107,7 @@ def run(app, count, model_name):
             stop.set()
             thread.join()
     assert timings[3]["created"] == 0 and timings[3].get("stations_visited",0) == 0
+    verify_restart(NOW+3*cargo_orders.TICK_S)
     with closing(app.db()) as con:
         began = time.perf_counter()
         commodity_reporting.report(con,NOW-86400,NOW+86400,money=True)
@@ -96,7 +115,7 @@ def run(app, count, model_name):
         retained = con.execute("SELECT COUNT(*) FROM cargo_shipments").fetchone()[0]
     assert retained-count == sum(row["created"] for row in timings)
     return dict(model=model_name,seeded=count,retained=retained,repeated_tick_idempotent=True,
-                network_build_ms=graph_ms,origins=len(graph.edges),staff_report_ms=staff_ms,
+                restarted_worker_idempotent=True,network_build_ms=graph_ms,origins=len(graph.edges),staff_report_ms=staff_ms,
                 ticks=timings,writer_probes=probes,
                 peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024)
 

@@ -6,11 +6,15 @@ import json
 from pathlib import Path
 from statistics import median
 
-from cargo_sustainability import rollup
+from cargo_sustainability import INPUT, expense_case, rollup
 
 
 def percent(count, total):
     return 100 * count / total if total else None
+
+
+def fingerprint(value):
+    return sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
 def combined(flights):
@@ -38,7 +42,7 @@ def anchorage_trips(flights):
 
 def checkpoints(result):
     rows = []
-    for probe in result["probes"]:
+    for probe in result.get("probes",()):
         sectors = probe["sectors"]
         by_station = defaultdict(list)
         for row in sectors:
@@ -55,7 +59,7 @@ def checkpoints(result):
     return rows
 
 
-def summary(result, source):
+def summary(result, source, expense_assumptions):
     stock = result["stock"]
     flights = result["flights"]
     totals = rollup(flights)
@@ -63,11 +67,19 @@ def summary(result, source):
     included_rotations = result["rotation_summary"]
     round_trips = anchorage_trips(flights)
     stock_rows = stock["daily"]
-    timing = result["timing"]
+    timing = result.get("timing",{})
+    admissions = timing.get("admitted",{})
+    experiment={"model":None,"parameter":1,"environment":"recurring","telemetry":{}} | result["experiment"]
     return dict(scenario=result["scenario"], control=result["control"], seed=result["seed"],
-                experiment=result["experiment"], source=source.name, sha256=sha256(source.read_bytes()).hexdigest(),
+                experiment=experiment, source=source.name, sha256=sha256(source.read_bytes()).hexdigest(),
                 warmup_days=result["warmup_days"], measured_days=result["measured_days"],
                 roster_scope=result.get("roster_scope","broad"),totals=totals,
+                timetable_sha256=fingerprint(result["timetable"]),
+                demand_configuration_sha256=fingerprint(result["configuration"]),
+                carried_manifest_sha256=fingerprint([
+                    (r["time"],r["sector"],r["tail"],r["payload_lbs"],
+                     [(s["awb"],s["gross_lbs"],s["pieces"],s["origin"],s["destination"]) for s in r["shipments"]])
+                    for r in flights]),
                 missed_departures=len(result["missed_departures"]), operators=operator,
                 outstation_pct=result["groups"]["hub_origin"].get("False",{}).get("utilization_pct"),
                 established_pct=result["groups"]["service_density"].get("established",{}).get("utilization_pct"),
@@ -79,23 +91,24 @@ def summary(result, source):
                     totals["recorded_revenue"]/totals["flights"] if totals["flights"] else None),
                 known_after_treasury_share_usd=totals["known_contribution"]-totals["human_profit_share"],
                 stock=dict(delivered=stock["delivered"],expired=stock["expired"],
-                    admitted=timing["admitted"]["created"],pending_frozen_awbs=stock["pending_frozen_awbs"],
+                    admitted=admissions.get("created"),pending_frozen_awbs=stock["pending_frozen_awbs"],
                     pending_frozen_usd=stock["pending_frozen_usd"],verified_technical_awb_legs=stock["verified_technical_awb_legs"],
                     pending_document_estimates_awbs=stock.get("pending_document_estimates_awbs"),
                     pending_document_estimates_usd=stock.get("pending_document_estimates_usd"),
                     physical={field:sum(row[field] for row in stock_rows) for field in
                               ("admitted_lbs","admitted_pieces","admitted_kg","admitted_cube","delivered_lbs")
                               if field in stock_rows[0]},
-                    candidate_awbs=timing["admitted"].get("candidate_awbs"),
-                    candidate_lbs=timing["admitted"].get("candidate_lbs"),
+                    candidate_awbs=admissions.get("candidate_awbs"),candidate_lbs=admissions.get("candidate_lbs"),
                     waiting_awbs=sum(r["waiting_awbs"] for r in stock_rows)/len(stock_rows),
                     end_waiting_awbs=stock_rows[-1]["waiting_awbs"],end_waiting_lbs=stock_rows[-1]["waiting_lbs"],
                     median_of_daily_dwell_hours=median(r["median_delivery_hours"] for r in stock_rows
                                                        if r["median_delivery_hours"] is not None)
                     if stock["delivered"] else None,
                     daily_turnover_pct=stock["daily_turnover_pct"],peak_occupancy_fraction=stock["peak_shed"]),
-                costs=result["expense_sensitivity"], availability=checkpoints(result),
-                timing=dict(median_stock_ms=median(timing["stock_seconds"])*1000,retained_awbs=timing["retained_awbs"]),
+                costs={name:expense_case(flights,factors) for name,factors in expense_assumptions.items()},
+                availability=checkpoints(result),
+                timing=dict(median_stock_ms=(median(timing["stock_seconds"])*1000 if timing.get("stock_seconds") else None),
+                            retained_awbs=timing.get("retained_awbs")),
                 by_aircraft=result["groups"]["code"], by_direction=result["groups"]["region"],
                 by_freight_kind=result["cargo_groups"]["kind"],
                 case_studies=dict(panc_vhhh_first_five=round_trips, milan_shanghai=combined([
@@ -106,13 +119,14 @@ def comparisons(runs):
     grouped = defaultdict(dict)
     for row in runs:
         if not row["experiment"]["model"] and not row["experiment"]["effective_published_floor_per_week"]:
-            key = (row["scenario"],row["seed"],row["warmup_days"],row["measured_days"],row["roster_scope"])
+            key = (row["scenario"],row["seed"],row["warmup_days"],row["measured_days"],row["roster_scope"],
+                   row["timetable_sha256"],row["demand_configuration_sha256"])
             grouped[key][row["control"]] = row
     metrics = ("recorded_revenue","known_freight_usd","total_cost","known_contribution",
                "known_margin_pct","payload_lbs","utilization_pct","volume_utilization_pct",
                "usd_per_recognized_chargeable_kg","freight_usd_per_tonne_km","human_pay")
     output = []
-    for (scenario,seed,warmup,measure,roster_scope), controls in sorted(grouped.items()):
+    for (scenario,seed,warmup,measure,roster_scope,_,_), controls in sorted(grouped.items()):
         for first, second in (("A","B"),("A","C"),("B","D"),("C","D"),("A","D")):
             if first not in controls or second not in controls:
                 continue
@@ -120,7 +134,10 @@ def comparisons(runs):
             delta = {metric:revised[metric]-baseline[metric] for metric in metrics
                      if baseline[metric] is not None and revised[metric] is not None}
             output.append(dict(scenario=scenario,seed=seed,warmup=warmup,measure=measure,roster_scope=roster_scope,
-                               comparison=first+"→"+second,delta=delta))
+                               comparison=first+"→"+second,
+                               same_carried_manifest=(controls[first]["carried_manifest_sha256"]==
+                                                      controls[second]["carried_manifest_sha256"]),
+                               same_operating_cost=abs(delta["total_cost"])<.005,delta=delta))
     return output
 
 
@@ -133,11 +150,13 @@ def preceding(source):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("results",type=Path)
+    parser.add_argument("--input",type=Path,default=INPUT)
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
+    expense_assumptions=json.loads(args.input.read_text(encoding="utf-8"))["expense_sensitivity"]
     paths = sorted(path for pattern in ("primary-*.json","organic-*.json","sensitivity-*.json")
                    for path in args.results.glob(pattern) if "smoke" not in path.stem)
-    runs = [summary(json.loads(path.read_text(encoding="utf-8")),path) for path in paths]
+    runs = [summary(json.loads(path.read_text(encoding="utf-8")),path,expense_assumptions) for path in paths]
     report = dict(runs=runs,matched_flag_deltas=comparisons(runs),
                   prior={path.stem:preceding(path) for path in sorted(args.results.glob("prior-*.json"))},
                   benchmarks={path.stem:json.loads(path.read_text(encoding="utf-8"))
