@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
+import aircraft_performance
 
 UTC = timezone.utc
 DAY = timedelta(days=1)
@@ -166,6 +167,22 @@ def model(terms):
     return terms.get("scheduling_model", "advanced")
 
 
+def route_name(legs):
+    return " – ".join([legs[0]["origin"], *(leg["destination"] for leg in legs)])
+
+
+def name_fields(data, legs):
+    mode = data.get("name_mode") or ""
+    if mode not in ("", "auto", "custom"):
+        raise ValueError("Choose an automatic or custom service name.")
+    if mode == "auto":
+        return dict(name=route_name(legs), name_mode="auto")
+    name = text(data.get("name", ""), 90, "Service name", required=mode == "custom")
+    if not name:
+        return dict(name=route_name(legs), name_mode="auto")
+    return dict(name=name, **({"name_mode": mode} if mode else {}))
+
+
 def definition_legs(data, airports, routes, fleet, divisions, *, incomplete):
     legs = []
     for ordinal, leg in enumerate(entries(data.get("legs"), 1, MAX_LEGS, "Sectors"), 1):
@@ -226,8 +243,8 @@ def basic_definition(data, airports, routes, fleet, divisions, *, incomplete):
     end = local_date(data["end"], "Last service date") if data.get("end") else None
     if start and end and end < start:
         raise ValueError("Last service date precedes the first service date.")
-    if data.get("contract_id"):
-        raise ValueError("ACMI contract operations use the existing controlled preparation workflow.")
+    if data.get("contract_id") and not str(data.get("customer_ref", "")).startswith("acmi:"):
+        raise ValueError("The Basic contract draft requires its registered ACMI customer.")
     if data.get("exceptions"):
         raise ValueError("Basic services cannot have departure exceptions.")
     leg = record(entries(data.get("legs"), 1, 1, "Basic sectors")[0], "sector")
@@ -239,18 +256,20 @@ def basic_definition(data, airports, routes, fleet, divisions, *, incomplete):
     number = numbers.get("basic")
     if not number and not incomplete:
         raise ValueError("Enter the Basic flight number.")
+    legs = definition_legs(data, airports, routes, fleet, divisions, incomplete=True)
     common = dict(scheduling_model="basic", aircraft_assignment=editable_assignment(data), start=start.isoformat() if start else "",
                   end=end.isoformat() if end else None, suspensions=[], exceptions=[],
-                  name=text(data.get("name"), 90, "Service name", required=True),
                   namespace=namespace(data.get("namespace")),
                   customer=text(data.get("customer", ""), 45, "Customer"),
                   numbers={"basic": bounded(number, 1, 999999, "Flight number")} if number else {},
                   category=text(data.get("category", "Mainline"), 48, "Service category", required=True),
                   group=text(data.get("group", ""), 60, "Schedule group"),
                   notes=text(data.get("notes", ""), 500, "Staff notes"),
-                  legs=definition_legs(data, airports, routes, fleet, divisions, incomplete=True))
+                  legs=legs, **name_fields(data, legs))
     if data.get("customer_ref"):
         common["customer_ref"] = text(data["customer_ref"], 160, "Customer reference", True)
+    if data.get("contract_id"):
+        common["contract_id"] = text(data["contract_id"], 100, "Contract ID", True)
     for period in entries(data.get("suspensions", []), 0, 25, "Suspensions"):
         datespan = record(period, "suspension")
         left, right = (local_date(datespan.get(key), "Suspension date") for key in ("start", "end"))
@@ -330,14 +349,13 @@ def definition(data, airports, routes, fleet, divisions, *, incomplete=False):
         commercial["customer_ref"] = text(data["customer_ref"], 160, "Customer reference", True)
     if mode == "indefinite" or (mode == "seasonal" and start == end):
         commercial["validity"] = mode
-    for key, limit in (("group", 60), ("category", 48)):
+    for key, limit in (("group", 60), ("category", 48), ("notes", 500)):
         if label := text(data.get(key, ""), limit, key.title()):
             commercial[key] = label
-    return dict(name=text(data.get("name"), 90, "Service name", required=True),
-                aircraft_assignment=editable_assignment(data),
+    return dict(aircraft_assignment=editable_assignment(data),
                 namespace=namespace(data.get("namespace")), customer=text(data.get("customer", ""), 45, "Customer"),
                 basis=basis, start=start.isoformat(), end=end.isoformat() if end else None, numbers=numbers, legs=legs,
-                exceptions=list(exceptions.values()), suspensions=suspensions, **commercial)
+                exceptions=list(exceptions.values()), suspensions=suspensions, **name_fields(data, legs), **commercial)
 
 
 def runways_fit(runways, profile):
@@ -367,13 +385,13 @@ def suitable_types(terms, airports, fleet, distance, routes=None):
 
         def fits_route(code):
             profile = fleet[code]
-            return (not profile.get("retired") and profile.get("range_nm", 0) >= nm
+            return (not profile.get("retired")
                     and (required is None or code in required)
                     and (code in gravel_types or not gravel_types and runways_fit(runways, profile)))
 
         fits = sorted(code for code in requested if fits_route(code))
         if not fits:
-            raise ValueError(f"Sector {ordinal} has no eligible active type for the route, range and runway.")
+            raise ValueError(f"Sector {ordinal} has no eligible active type for the route and runway.")
         if set(requested) - set(fits):
             warnings.append(f"Sector {ordinal} excludes {', '.join(sorted(set(requested) - set(fits)))} on current fleet data.")
         if not all(runways):
@@ -382,6 +400,9 @@ def suitable_types(terms, airports, fleet, distance, routes=None):
         speed = max(speeds)
         if speed and leg["block"] < nm * 60 / speed:
             warnings.append(f"Sector {ordinal} block time is shorter than the nominal cruise estimate.")
+        for code in fits:
+            if advisory := aircraft_performance.range_notice(code, fleet[code], nm):
+                warnings.append(f"Sector {ordinal} {leg['origin']}–{leg['destination']}: {advisory}")
         if flexible:
             fits.extend(sorted(code for code in permitted if code not in fits and fits_route(code)))
         eligible.append(fits)

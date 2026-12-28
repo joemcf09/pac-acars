@@ -46,7 +46,12 @@ def exercise(app, url):
         page.locator("#boardSearch").fill("PAC1022")
         page.locator('#manifest [data-id="PAC1022"]').click()
         dossier = page.locator("#dossier")
+        aircraft = dossier.locator('input[name="ac"][value="B738F"]')
+        expect(aircraft).to_be_enabled()
+        aircraft.check()
+        expect(dossier.get_by_text("Range advisory", exact=True)).to_be_visible()
         dossier.get_by_role("tab", name="Load sheet", exact=False).click()
+        expect(dossier.get_by_text("Range advisory (B738F)", exact=False)).to_be_visible()
         transfer = dossier.locator(f'[data-transfer-id="{shipment_id}"]')
         expect(transfer).to_be_checked()
         transfer.uncheck()
@@ -79,7 +84,8 @@ if __name__ == "__main__":
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch.object(relief, "fetch_gdacs", return_value=[]), patch.object(app.weather, "metars", return_value={}):
+            with patch.object(relief, "fetch_gdacs", return_value=[]), patch.object(app.weather, "metars", return_value={}), \
+                    patch.dict(app.FLEET["B738F"], range_nm=100):
                 exercise(app, f"http://127.0.0.1:{server.server_port}")
         finally:
             server.shutdown()

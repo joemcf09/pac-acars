@@ -584,7 +584,7 @@ SCENARIOS = [
 
 # Grand Prix season: each round's race date (month, day) and the airport serving that circuit, in calendar order.
 # The "motorsport" flyaway leg appears in the days right after each race, routing from the circuit that just hosted
-# to the next round's circuit, so a pilot can follow the season. Legs beyond a freighter's range simply don't appear.
+# to the next round's circuit, so a pilot can follow the season. Candidate legs still need a feasible estimated load.
 RACE_CALENDAR = [
     (3, 8, "YMML"),    # Australia (Melbourne)
     (3, 22, "ZSPD"),   # China (Shanghai)
@@ -667,16 +667,6 @@ CHALLENGES = {
     "FXMM": ("High altitude · Terrain", "Maseru in Lesotho is at 5,348 ft with mountains to the east. Afternoon thunderstorms build quickly in summer."),
     "FYWH": ("Hot and high", "Windhoek is at 5,640 ft and hot for much of the year. Density altitude bites on take-off: plan the weights with care."),
     "NTGJ": ("Remote island", "Totegegie is a coral motu in the Gambier Islands, far out in the Pacific. The nearest alternate is hours away."),
-}
-
-# what each partner typically flies (for crew-hire requests)
-PARTNER_CARGO = {
-    "fedex": ["Express parcels", "Healthcare shipments, 2 to 8 °C", "Overnight documents", "E-commerce parcels", "Priority freight"],
-    "ups": ["E-commerce parcels", "Healthcare and life sciences", "Next-day air parcels", "Automotive parts", "Retail replenishment"],
-    "qatar": ["Pharmaceuticals in active containers", "Fresh perishables", "Live animals", "Oil and gas equipment", "General cargo"],
-    "emirates": ["Fresh perishables", "Pharmaceuticals", "E-commerce parcels", "Valuables and precious metals", "General cargo"],
-    "cathay": ["Electronics and smartphones", "Fresh seafood", "E-commerce parcels", "Luxury goods", "Pharmaceuticals"],
-    "atlas": ["Outsize charter cargo", "Aircraft engines", "Humanitarian charter", "Automotive parts", "Project cargo"],
 }
 
 # Team home cities for the sports missions: how fans name them (PAC names the city, never the team, so no league marks are used).

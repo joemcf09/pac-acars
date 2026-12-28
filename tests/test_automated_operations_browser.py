@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
+from test_multi_leg_ferry import ferry_tank_limit
+
 
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.security import generate_password_hash
@@ -161,7 +163,7 @@ def exercise(app, url):
             editor.screenshot(path=dest / "technical-stops.png", animations="disabled", style="#toast{visibility:hidden}")
         with app.db() as con:
             con.execute("UPDATE airframes SET location='KCVG' WHERE reg='N738PC'")
-        with patch.dict(app.FLEET["B738F"], range_nm=1220):
+        with ferry_tank_limit(app, 1220):
             page.goto("/#shop")
             page.get_by_role("button", name="Choose an aircraft").click()
             picker.get_by_role("textbox", name="Destination ICAO").fill("KSFO")
@@ -237,7 +239,7 @@ def exercise(app, url):
         pilot_page = pilot.new_page()
         pilot_page.set_default_timeout(12_000)
         assert pilot.request.get("/api/staff/automated-operations").status == 403
-        with patch.dict(app.FLEET["B738F"], range_nm=1220), patch.dict(va.C, AIRPORTS={
+        with ferry_tank_limit(app, 1220), patch.dict(va.C, AIRPORTS={
                 code: app.AIRPORTS[code] for code in ("KCVG", "KSFO", "KABQ")}):
             pilot_page.goto("/#shop")
             pilot_page.locator("#consentOk").click()

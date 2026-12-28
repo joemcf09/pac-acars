@@ -54,7 +54,9 @@ def exercise(A):
         pilot_month = monthly_report.stats(con, pilot, month)
         network = network_stats.stats(con, A.AIRPORTS)["flights"]
     with patch.dict(A.FLEET["B738F"], range_nm=100):
-        assert "single-leg range" in quote().json["error"]
+        assert quote().json["range_advisories"]
+    with patch.dict(A.FLEET["B738F"], usable_fuel_lbs=100):
+        assert "fuel and weight plan" in quote().json["error"]
     va.set_location(pilot, "XXXX")
     assert "Unknown airport" in quote().json["error"]
     va.set_location(pilot, "KCVG")

@@ -140,7 +140,9 @@ def test_flexible_scheduled_assignment():
     with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], retired=True)):
         assert "retired" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
     with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], range_nm=10)):
-        assert "range" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]
+        beyond = json_ok(human.post("/api/booking", json=basic_request))
+        assert "Range advisory" in beyond["performance_plan"]["range_advisory"]
+        json_ok(human.delete("/api/booking", json={"requested_at": beyond["requested_at"]}))
         assert json_ok(choices(basic_id, "soc", registration=basic_tail[0]))["range_advisory"]["nominal_nm"] == 10
     with patch.dict(A.FLEET, MD11F=dict(A.FLEET["MD11F"], min_rwy_ft=50000)):
         assert "runway" in json_ok(human.post("/api/booking", json=basic_request), 400)["error"]

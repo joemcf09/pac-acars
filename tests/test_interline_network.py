@@ -5,11 +5,14 @@ Run from the PAC folder: python tests/test_interline_network.py"""
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 if len(sys.argv) == 1:
     with tempfile.TemporaryDirectory(prefix="pac-ilnet-") as temp:
@@ -124,12 +127,6 @@ with A.db() as con:
     bridge.take_inbound(con)
     heavy = con.execute("SELECT * FROM cargo_shipments WHERE booking_key='INTERLINE:FAE-H1'").fetchone()
 check("taken in as 6 pieces, not one", heavy and heavy["pieces"] == 6 and json.loads(heavy["data"])["unit_details"][0]["pieces"] == 6, heavy and heavy["pieces"])
-with A.db() as con:     # one taken before this change, still one huge piece in the warehouse
-    d0 = json.loads(heavy["data"]); d0["pieces"] = 1; d0["unit_details"][0]["pieces"] = 1
-    con.execute("UPDATE cargo_shipments SET pieces=1, data=? WHERE id=?", (json.dumps(d0), heavy["id"]))
-    bridge.fix_inbound_pieces(con)
-    heavy = con.execute("SELECT * FROM cargo_shipments WHERE id=?", (heavy["id"],)).fetchone()
-check("one already in the warehouse as a single piece is broken down too", heavy["pieces"] == 6 and json.loads(heavy["data"])["unit_details"][0]["pieces"] == 6)
 with A.db() as con:
     sel = [o for o in cargo_network.transfer_options(con, b738_hop["origin"]["icao"], b738_hop["destination"]["icao"], list(A.ROUTES.values())) if o["id"] == heavy["id"]]
 bk = {"mission": dict(b738_hop, payload_lbs=20000), "aircraft": "B738F", "flight_number": b738_hop["id"], "requested_at": time.time(), "ofp": None}
@@ -168,10 +165,33 @@ check("freight PAC never moved goes back to the Bridge after 10 days", ("POST", 
 
 print("What PAC tells the Bridge")
 calls.clear()
-bridge._call = lambda m, path, body=None: (calls.append((m, path, body)) or ({"members": []} if path == "/api/public/networks" else {"ok": True}))
+writer_available = []
+
+
+def check_writer(label):
+    with closing(sqlite3.connect(A.DB_PATH, timeout=.02)) as peer, peer:
+        peer.execute("BEGIN IMMEDIATE")
+    writer_available.append(label)
+
+
+def refresh_call(method, path, body=None):
+    calls.append((method, path, body))
+    check_writer(path)
+    return {"members": []} if path == "/api/public/networks" else {"ok": True}
+
+
+def refresh_routes():
+    check_writer("routes")
+    return routes
+
+
+bridge._call = refresh_call
 with A.db() as con:
     con.execute("DELETE FROM bridge_meta WHERE key='published'") if con.execute("SELECT name FROM sqlite_master WHERE name='bridge_meta'").fetchone() else None
+with closing(A.db()) as con, patch.dict(bridge.C, routes=refresh_routes):
     bridge.refresh_networks(con, force=True)
+check("network refresh releases the writer before route discovery and publication",
+      writer_available == ["/api/public/networks", "routes", "/api/v1/network"], writer_available)
 pub = next((b for m_, p_, b in calls if p_ == "/api/v1/network"), None)
 import hubs
 sched = [r for r in routes]

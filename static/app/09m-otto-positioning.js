@@ -160,7 +160,7 @@ function ottoItinerary(summary, zones = null) {
           aviation.zoned(s.planned_out, zones[s.origin])?.day))}</small>` : ""}
       ${ottoRangeAdvisory(s.range_advisory, s.ofp_validated)}
       ${s.requires_ofp ? '<p class="muted">PAC could not estimate a workable fuel and weight plan. Validate a SimBrief OFP to continue.</p>' : ""}
-      ${s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
+      ${ottoEntitlementNotice(s)}${s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
       </li>`).join("")}</ol>
     ${summary.stops?.length ? `<p>Technical stops · ${summary.stops.map(s => esc(s.icao + " (" + s.classification.replaceAll("_"," ") + ")")).join(", ")}</p>` : ""}
     ${cargo && summary.sectors.length > 1 ? "<p>AWBs continue through each technical stop until their planned unloading airport.</p>" : ""}

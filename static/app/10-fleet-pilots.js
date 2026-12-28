@@ -62,7 +62,7 @@ function renderFleet() {
     <div class="fleet-sum">
       <div><span>Aircraft types</span><b>${all.length}</b></div>
       <div><span>Heaviest payload</span><b>${payload == null ? "–" : `${tonnes(payload)} t`}</b></div>
-      <div><span>Longest range</span><b>${range == null ? "–" : `${fmt(range)} nm`}</b></div>
+      <div><span>Longest nominal range</span><b>${range == null ? "–" : `${fmt(range)} nm`}</b></div>
       <div><span>Fleet flights / hours</span><b>${fmt(flights)} / ${esch(hours)}</b></div>
     </div>
   </div>
@@ -109,7 +109,7 @@ function fleetSheet(k) {
     <div class="spec-grid">
       <div><span>Max payload</span><b>${fmt(a.max_payload_lbs)} lb</b><small>${tonnes(a.max_payload_lbs)} t</small></div>
       <div><span>Max takeoff weight</span><b>${fmt(a.mtow_lbs)} lb</b><small>${tonnes(a.mtow_lbs)} t</small></div>
-      <div><span>Typical range</span><b>${fmt(a.range_nm)} nm</b><small>with a typical load</small></div>
+      <div><span>Nominal range</span><b>${fmt(a.range_nm)} nm</b><small>Planning reference. Usable fuel and weight determine flight feasibility.</small></div>
       <div><span>Cruise</span><b>Mach ${a.mach ?? "–"}</b><small>about ${a.cruise_ktas} kt true</small></div>
       <div><span>Runway needed</span><b>${fmt(a.min_rwy_ft)} ft</b><small>typical at heavy weights</small></div>
       <div><span>Engines</span><b>${esc(a.engines || "–")}</b></div>

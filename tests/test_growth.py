@@ -38,7 +38,8 @@ with A.db() as con:
     out = G.on_filed(con, "PAC0003", {"dep": pair[1], "arr": pair[0], "status": "Delivered"}, {}, 9001, g, now)
     check("a flight between the two airports proves the route", out.get("proved_route") and len(A.ROUTES) == n0 + 1, out)
     r = A.ROUTES[out["proved_route"]]
-    check("the new route has types that can reach it", r["aircraft"] and all((A.FLEET[t].get("range_nm") or 0) >= r["distance_nm"] for t in r["aircraft"]))
+    check("the new route has types that can reach it", r["aircraft"] and all(
+        A.aircraft_performance.can_lift(t, A.FLEET[t], r["distance_nm"]) for t in r["aircraft"]))
     check("the opening is announced", con.execute("SELECT 1 FROM news WHERE title LIKE 'New route:%'").fetchone())
     routes2 = {}; G.load_routes(con, routes2)
     check("proven routes come back after a restart", out["proved_route"] in routes2)

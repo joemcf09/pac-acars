@@ -50,6 +50,7 @@ function renderOttoPriorities(host, filters, reload, plan) {
         <div><small>Relief at origin</small><b>${ottoPounds(r.payload_lbs)}</b></div>
       </div>
       <details class="ops-details"><summary>Load, connection and estimate details</summary>
+      ${data.money ? ottoEntitlementNotice(r) : ""}
       ${ottoDefinition([["Modeled block", aviation.block(r.block_min)], ["Selected payload", `${ottoPounds(r.payload_lbs)} · ${cargoPct(r.utilization)} · ${fmt(r.awbs)} AWBs`],
         ["Eligible / left at origin", `${ottoPounds(r.eligible_lbs)} / ${ottoPounds(r.unallocated_lbs)}`],
         ["Local / transfer payload", `${ottoPounds(r.local_lbs)} / ${ottoPounds(r.transfer_lbs)}`],

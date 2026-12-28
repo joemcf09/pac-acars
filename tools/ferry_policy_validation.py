@@ -69,7 +69,11 @@ def matrix():
                 assert all(leg["from"] == a for a, leg in zip(route, legs))
                 estimate = q["estimate"]
                 assert sum(leg["estimate"]["cost"] for leg in legs) == estimate["cost"]
-                assert all(leg["estimate"]["modeled_nm"] <= app.FLEET[aircraft]["range_nm"] for leg in legs)
+                profile = app.FLEET[aircraft]
+                for leg in legs:
+                    target = app.airport_obj(leg["to"])
+                    alternate = va.C["scheduled_alternate_nm"](target["icao"], target["lat"], target["lon"], profile["min_rwy_ft"])
+                    assert app.aircraft_performance.estimated_payload(aircraft, profile, leg["estimate"]["distance_nm"], alternate) is not None
                 policy = q["technical_stop_policy"]
                 ref = policy.get("reference", estimate)
                 stops = route[1:-1]
@@ -109,10 +113,14 @@ def benchmark(n):
     reset()
     configure()
     run("Direct", "KMIA")
+    profile = app.FLEET["B738F"]
+    def tank_for(nm):
+        return app.planning_fuel(profile, nm / app.economics.PLANNED_ROUTE_FACTOR, 150)["block"]
+
     for cap in (1220, 800, 600):
-        with patch.dict(app.FLEET["B738F"], range_nm=cap):
-            run(f"Range {cap}")
-    with patch.dict(app.FLEET["B738F"], range_nm=1220):
+        with patch.dict(profile, usable_fuel_lbs=tank_for(cap)):
+            run(f"Fuel capacity {tank_for(cap):,} lb")
+    with patch.dict(profile, usable_fuel_lbs=tank_for(1220)):
         run("Confirm", confirm=True)
         for name, changes in [("Preferred", {}), ("Corridor", {"corridor_nm": 1}),
                               ("Economics", {"max_extra_cost_pct": 0})]:

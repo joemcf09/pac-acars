@@ -200,7 +200,7 @@ def report_day(con, cubes, loaded, config=None):
                 max_shed_fraction=round(max((lb/warehouses.capacity(code, config) for code, (_, lb) in physical.items()), default=0), 4))
 
 
-def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS):
+def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=(), extra_basic=(), sampled_basic=80):
     """Populate isolated, published SOC revisions and materialize their UTC calendar."""
     legacy = app.commercial_connectivity(con, first.timestamp())
     eligible = {row["id"]: row for row in legacy if row["aircraft"]}
@@ -256,6 +256,9 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS):
         reverse_hours, reverse_minutes = divmod(hour * 60 + minute + minutes, 60)
         publish(eligible[back], code, ((int(day) + reverse_hours // 24) % 7 for day in days),
                 f"{reverse_hours % 24:02}:{reverse_minutes:02}")
+    for key, code, weekdays, clock in extra:
+        active.add(key)
+        publish(eligible[key], code, weekdays, clock)
     publish(eligible["PAC1022"], "B733F", (1, 3), "13:00", "charter:dhl")
     # Include flexible catalogue alternatives with no dated frequency, plus a
     # pair flown once per week as occasional human service.
@@ -267,8 +270,12 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS):
                 slot = 1 if key == "PAC1419" else 13
                 timestamp = int(datetime.combine(day, datetime.min.time(), timezone.utc).timestamp() + slot*3600)
                 departures[timestamp].append((key, "B752F", None))
+    for key in extra_basic:
+        if key not in active and key in eligible:
+            active.add(key)
+            publish(eligible[key], eligible[key]["aircraft"][0], ())
     pool = sorted(set(eligible)-active)
-    for key in rng.sample(pool, 80):
+    for key in rng.sample(pool, sampled_basic):
         r = eligible[key]
         publish(r, r["aircraft"][0], ())
     con.execute("UPDATE soc_operating_mode SET mode='soc',changed_at=? WHERE id=1", (first.timestamp(),))

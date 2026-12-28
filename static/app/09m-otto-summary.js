@@ -63,6 +63,7 @@ function ottoReleaseSummary(host, info = {}) {
       ["Estimated arrival", arrival == null ? "Pending plan" : stamp(arrival)]])}
     <div class="otto-summary-finance">
       <h4>Financial estimate</h4>
+      ${ottoEntitlementNotice(review)}
       ${ottoDefinition(ottoFinancialRows(review?.finance))}
       ${review?.finance?.incomplete ? '<p class="notice">Some commercial entitlement or planning inputs are unresolved.</p>' : ""}
       <small class="${stale ? "otto-alert" : "muted"}">${review ? "Current release review" : stale ? "Inputs changed. Review the release again." : "Calculated when you review the release."}</small>

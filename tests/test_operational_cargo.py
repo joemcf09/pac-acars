@@ -36,11 +36,11 @@ def test_747_takeoff_limit_is_reported_and_overweight_ofp_is_rejected(monkeypatc
             request = {"mission_id": identity, "aircraft": code}
             sheet = client.post("/api/plan/loadsheet", json={**request, "seed": f"PRE|PILOT-ACCEPTANCE|{identity}"}).get_json()
             mtow = next(check for check in sheet["checks"] if check["code"] == "MTOW")
-            assert sheet["loadsheet"]["payload"] == 249000
-            assert mtow["margin"] == -excess and not sheet["ok"]
+            assert 0 < sheet["loadsheet"]["payload"] <= 249000 - excess
+            assert mtow["margin"] >= 0 and sheet["ok"]
 
             raw = {"origin": {"icao_code": origin}, "destination": {"icao_code": destination},
-                   "aircraft": {"icaocode": "B744"}, "weights": {"payload": 249000, "est_tow": mtow["value"], "max_tow": mtow["limit"]}}
+                   "aircraft": {"icaocode": "B744"}, "weights": {"payload": 249000, "est_tow": mtow["limit"] + excess, "max_tow": mtow["limit"]}}
             response = client.post("/api/ofp/import", json={**request, "raw": json.dumps(raw)})
             result = response.get_json()
             assert any(f"{excess:,} lb over" in error for error in result["errors"])

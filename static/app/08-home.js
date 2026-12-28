@@ -5,7 +5,7 @@ function hasCap(cap) { return !!(S.me && (S.me.staff || (S.me.staff_caps || []).
 function hasRoleGrant(key) { return !!(S.me && (S.me.staff || (S.me.staff_grants || []).includes(key))); }
 const TOUR_ORDER = {};
 function applyCore(d) {
-  if (d.partners) S.partners = d.partners;
+  if (d.legacy_crew_operators) S.legacyCrewOperators = d.legacy_crew_operators;
   if (d.hubs) S.hubs = d.hubs;
   if (d.routes) S.routes = d.routes;
   S.scheduledConnectivity = d.scheduled_connectivity;
@@ -150,7 +150,7 @@ function lockedByRank(m, ac) {
 function flyMission(id, preferredAircraft = null, offerId = null) {
   const inList = (l) => l.some(m => m.id === id);
   const m = S.booking?.mission?.id === id ? S.booking.mission : allFlights().find(x => x.id === id);
-  S.board = isCheckrideId(id) || isTrainingMission(m) ? "training" : inList(S.missions) ? "missions" : inList(S.urgent || []) ? "urgent" : (S.jobs || []).some(x => x.id === id && x.contract) ? "partners" : inList(S.jobs || []) ? "jobs" : inList(S.routes) && !(S.featured || []).includes(id) ? "network" : (S.tourLegs || []).some(x => x.id === id && x.rotation) ? "rotations" : "events";
+  S.board = isCheckrideId(id) || isTrainingMission(m) ? "training" : inList(S.missions) ? "missions" : inList(S.urgent || []) ? "urgent" : inList(S.jobs || []) ? "jobs" : inList(S.routes) && !(S.featured || []).includes(id) ? "network" : (S.tourLegs || []).some(x => x.id === id && x.rotation) ? "rotations" : "events";
   S.selected = null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false;
   show("missions");
   setTimeout(async () => {
@@ -409,9 +409,6 @@ async function renderHome(h, st, current) {
   <article class="founder pac-story"><figure class="story-fig"><img ${illSrc("ill-hq-dusk", "(max-width: 760px) 100vw, 560px")} alt="Illustration of the PAC headquarters and freight terminal at KCVG at dusk, with PAC freighters on the apron" loading="lazy" width="1600" height="900"><span class="ill-tag">Illustration</span></figure>
     <div><blockquote>${esc(site.story)}</blockquote></div></article>
 
-  ${Object.keys(S.partners || {}).length ? `<div class="section-h"><div><div class="kicker">Partners</div><h2>Flying alongside the biggest names in cargo</h2><p>When these operators are short of qualified captains, they hire PAC pilots to fly their aircraft. PAC crews also ride their freighters on partner jumpseat agreements.</p></div><button class="btn ghost small" onclick="S.board='partners';show('missions')">Partner crew requests</button></div>
-  <div class="partner-strip">${Object.values(S.partners).map(p => `<img src="${esc(p.logo)}" alt="${esc(p.name)}" title="${esc(p.name)}">`).join("")}</div>
-  <p class="muted" style="font-size:12px;margin:6px 0 0">Partnerships are simulated for Pagani Air Cargo, a flight simulation virtual airline. Names and logos are trademarks of their owners and don't imply endorsement.</p>` : ""}
 
   ${networkPartners(h)}
 
@@ -895,7 +892,7 @@ function renderHandbook(cfg) {
       <ul><li>Several missions always leave from where you are. The same route doesn't come back within ten days.</li>
       <li><b>New</b> marks a mission that arrived in the last day; the gray tag shows how long it stays open.</li>
       <li>PAC's original hand-written missions come back from time to time. The line checkride is always available under Missions › Training.</li></ul>`],
-    ["jobs", "Job board", `<p>A fresh set of cargo and ferry jobs appears every day at 0000Z, with several leaving from wherever you are. Partner crew requests arrive through the day instead, each open for a day or so.</p>
+    ["jobs", "Job board", `<p>A fresh set of cargo and ferry jobs appears every day at 0000Z, with several leaving from wherever you are.</p>
       <ul><li><b>Cargo jobs:</b> one-off work of every kind: racehorses and zoo animals, Grand Prix freight, museum art, satellites and wind-turbine parts, radiopharmaceuticals, wildfire equipment and more, to airports all over the world.</li>
       <li><b>Ferry flights:</b> move a PAC aircraft to where it's needed. The company pays the cost; you earn your hourly rate plus a ferry bonus.</li>
       <li><b>Partner crew requests</b> are listed separately under Missions › Partners (see Partners).</li>
@@ -973,13 +970,6 @@ function renderHandbook(cfg) {
       <li><b>Grounding:</b> the aircraft is out of service from arrival until maintenance clears it.</li>
       <li>Hard landings, tail strikes and A-checks open write-ups automatically. Staff clear them in Staff › Maintenance.</li>
       <li>Partner aircraft aren't PAC's to maintain: note faults in your PIREP remarks and they'll be passed on.</li></ul>`],
-    ["partners", "Partners", `<p>${Object.values(S.partners || {}).map(p => esc(p.name)).join(", ")} sometimes run short of qualified captains through sickness, duty limits or training backlogs. When they do, they hire PAC pilots. Find the requests under Missions › Partners; new ones arrive through the day, and each stays open for a day or so.</p>
-      <ul><li>You fly the partner's aircraft, not a PAC airframe, under its callsign and ICAO code. SimBrief opens with the partner's code, and the remarks note that a PAC pilot was hired to fill in.</li>
-      <li>You're given one of the partner's real registrations for that type. It goes in SimBrief, on your paperwork and in your logbook.</li>
-      <li>The partner pays for the aircraft, fuel and fees. You earn 1.5× your hourly rate plus a shortage bonus, and PAC earns a crew placement fee.</li>
-      <li>Your landing and takeoff cards show a real photo of the partner's aircraft and its logo, marked "Flown for" the partner.</li></ul>
-      <ul><li><b>Partner jumpseats:</b> when both ends of a trip are in a partner's network, you can ride its freighter for less than an airline ticket.</li></ul>
-      <p class="muted" style="font-size:13px">The partnerships are simulated for a flight simulation virtual airline. Names and logos are trademarks of their owners; their use doesn't imply sponsorship or endorsement. Logos from Wikimedia Commons: FedEx Express, UPS, Qatar Airways, Emirates SkyCargo and Cathay Pacific (public domain); Atlas Air Worldwide logo by Atlas Air Worldwide Holdings, Inc., CC BY-SA 4.0. Aircraft photos on partner cards are freely licensed photos from Wikimedia Commons, credited on each card to their photographer with their license.</p>`],
     ["economics", "Airline economics", `<p>Every flight earns freight revenue and pays for fuel, landing and navigation fees, cargo handling, crew, maintenance, aircraft ownership and overhead. Profit goes into the company cash shown on the Finance page.</p>
       <ul><li><b>Revenue</b> grows with weight and distance. Premium, medical, urgent and heavy-lift work pays more. Dedicated charters are priced per aircraft hour, so a light load still pays.</li>
       <li><b>Relief flights</b> carry the smallest markup. The company doesn't profit much from disasters.</li>
@@ -1012,7 +1002,7 @@ function renderHandbook(cfg) {
   ];
   // reading order: who we are and how to join first, then planning and flying, then the rules, then everything else; staff notes last, for staff only
   const ORDER = ["welcome", "joining", "training-policy", "first-flight", "travel", "ranks", "transfers", "leave", "activity", "divisions", "ratings", "planning", "zones", "planhelper", "dispatchpaper", "cargofolder", "acarsapp", "flying",
-    "dispatchmsg", "integrity", "scoring", "review", "pay", "partners", "missionboard", "jobs", "urgent", "events", "online", "maintenance", "airframes", "economics",
+    "dispatchmsg", "integrity", "scoring", "review", "pay", "missionboard", "jobs", "urgent", "events", "online", "maintenance", "airframes", "economics",
     "stationguides", "approach", "stats", "crewbadge", "signin", "conduct", "staffletters"];
   const pos = id => { const i = ORDER.indexOf(id); return i < 0 ? 99 : i; };
   sections.sort((a, b) => pos(a[0]) - pos(b[0]));

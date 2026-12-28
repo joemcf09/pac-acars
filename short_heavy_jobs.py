@@ -9,6 +9,7 @@ import json
 import random
 
 import acmi_fleet
+import aircraft_performance
 
 HEAVIES = {'A306F', 'A332F', 'MD11F', 'B77F', 'B748F', 'B763F', 'B742F', 'B744F'}
 DAILY_LIMIT = 36
@@ -219,7 +220,7 @@ def generate(ctx, con, day, here, used, next_id, day_end, pending=()):
             if not d or not d.get('rwy_ft'):
                 continue
             runway=min(o['rwy_ft'],d['rwy_ft'])
-            fits=[k for k,v in heavy.items() if v.get('min_rwy_ft',999999)<=runway and v.get('range_nm',0)>=dist*1.05 and v.get('max_payload_lbs',0)>=65000]
+            fits=[k for k,v in heavy.items() if v.get('min_rwy_ft',999999)<=runway and aircraft_performance.can_lift(k,v,dist,65000)]
             if not any(k in origins[loc] for k in fits):
                 continue
             routes.append((o,d,dist,fits))
@@ -244,8 +245,9 @@ def generate(ctx, con, day, here, used, next_id, day_end, pending=()):
                 sc=_pick(rng,day,d['icao'],counts,ctx['AIRPORTS'],o['icao'])
                 lo,hi=sc.get('lbs',(65000,110000))
                 payload=int(round(rng.uniform(lo,hi)/500)*500)
-                payload=min(payload,int(heavy[lead]['max_payload_lbs']*.95/500)*500)
-                fits=[k for k in fits if heavy[k]['max_payload_lbs']>=payload]
+                room=aircraft_performance.estimated_payload(lead,heavy[lead],dist)
+                payload=min(payload,int(heavy[lead]['max_payload_lbs']*.95/500)*500,room//500*500)
+                fits=[k for k in fits if aircraft_performance.can_lift(k,heavy[k],dist,payload)]
                 oc,dc=o.get('city') or o['icao'],d.get('city') or d['icao']
                 key,title,cargo=sc['key'],sc['title'],sc['cargo']
                 story=sc['story'].format(oc=oc,dc=dc)

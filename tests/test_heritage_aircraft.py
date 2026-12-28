@@ -2,7 +2,7 @@
 flight, the 737-300SF on a 737-800BCF flight).
 
 The pilot books a real tail of the modern type: it gets the hours, wear and new position. The flight itself is planned,
-loaded and logged as the heritage aircraft, within its own payload, range and runway limits, so PAC ACARS's weight check
+loaded and logged as the heritage aircraft, within its own weight, fuel and runway limits, so PAC ACARS's weight check
 and the learned empty weights stay true to what's loaded in the sim. Only on ordinary line flying.
 Run from the PAC folder: python tests/test_heritage_aircraft.py"""
 import os
@@ -116,7 +116,8 @@ staff.post("/api/settings", json={"enforce_airframes": True})
 
 print("Where a heritage aircraft can't go")
 r = c.post("/api/booking", json={"mission_id": "PAC1001", "aircraft": "B733F", "airframe": "N738PC"})   # KCVG-KLAX
-check("beyond its own range (733 ≈ 1,500 nm; LAX ≈ 1,700)", r.status_code == 400 and "reaches about" in r.json["error"], r.get_json())
+check("a feasible sector beyond nominal range remains bookable", r.status_code == 200 and r.json["performance_plan"]["range_advisory"], r.get_json())
+c.delete("/api/booking")
 r = c.post("/api/booking", json={"mission_id": "PAC1029", "aircraft": "B733F", "airframe": "N757PC"})
 check("only on a tail of a type it stands in for", r.status_code == 400 and "flies in place of" in r.json["error"], r.get_json())
 m = dict(A.ROUTES["PAC1029"])

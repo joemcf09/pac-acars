@@ -122,7 +122,7 @@ call("POST", "/api/staff/fleet-types/SMK1/retire", {"retired": False})
 call("DELETE", "/api/staff/fleet-types/SMK1")
 call("GET", "/api/bootstrap")
 _, jobs = call("GET", "/api/jobs")
-for kind in ("ferry", "contract"):
+for kind in ("ferry",):
     j = next((x for x in (jobs or []) if x["job_kind"] == kind), None)
     if j:
         call("POST", "/api/staff/wallet/PAC0001", {"amount": 5000, "location": j["origin"]["icao"]})
@@ -133,13 +133,8 @@ for kind in ("ferry", "contract"):
 call("POST", "/api/settings", {"enforce_pilot_location": False})
 _, jobs = call("GET", "/api/jobs")
 contract = next((j for j in (jobs or []) if j.get("contract")), None)
-if not contract:
-    problems.append("no partner crew requests generated")
-else:
-    call("POST", "/api/booking", {"mission_id": contract["id"], "aircraft": contract["aircraft"][0]})
-    call("GET", "/api/dispatch")
-    call("POST", "/api/economics/estimate", {"mission_id": contract["id"], "aircraft": contract["aircraft"][0]})
-    call("DELETE", "/api/booking")
+if contract:
+    problems.append("legacy partner crew offer appeared on the job board")
 call("POST", "/api/settings", {"enforce_pilot_location": True})
 call("GET", "/api/jobs")
 call("GET", "/api/news")

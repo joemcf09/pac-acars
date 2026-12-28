@@ -15,7 +15,7 @@ import heavy_check
 import system_flights
 import technical_stops
 import va
-import otto_planning
+import aircraft_performance
 
 MODE = "positioning"
 PREFIX = "positioning:"
@@ -40,8 +40,6 @@ def frame_for(con, registration, context, now, *, held=False):
     if acmi_fleet.committed(con, frame["asset_id"]) or (not held and va.airframe_has_booking(con, reg)):
         raise ValueError("The aircraft has a protected assignment or competing commitment.")
     performance_fields = ("min_rwy_ft", "cruise_ktas", "fuel_burn_pph", "mtow_lbs", "usable_fuel_lbs")
-    if not context.get("otto_cargo_consolidation"):
-        performance_fields += ("range_nm",)
     ferry_offer = _reposition_mission(con, frame, now)
     if held and ferry_offer:
         raise ValueError("A ferry offer is holding this committed aircraft. Reconcile it before departure.")
@@ -101,19 +99,6 @@ def route_distance(context, origin, destination):
     return context["gc_distance_nm"](origin["lat"], origin["lon"], destination["lat"], destination["lon"])
 
 
-def search_distance_limit(context, profile):
-    # Use the most optimistic PAC fuel estimate (an alternate at zero distance and no payload).
-    # Actual sectors still need their full alternate, reserve and payload checks.
-    low, high = 0, math.ceil(context["gc_distance_nm"](0, 0, 0, 180))
-    while high - low > 1:
-        nm = (low + high) // 2
-        if context["planning_fuel"](profile, nm, 0)["block"] > profile["usable_fuel_lbs"]:
-            high = nm
-        else:
-            low = nm
-    return high
-
-
 def plan_route(con, body, context, now, actor, departure, *, loading_mode="positioning", payload=0, cargo_versions=()):
     frame, profile, ferry_offer = frame_for(con, body.get("registration"), context, now)
     rules = context["settings"]()
@@ -150,7 +135,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
             leg = mission(a, b, code, "OTTO", commercial=loading_mode == "commercial")
             try:
                 room = context["transfer_room"](leg, code, dict(block_fuel_lbs=fuel["block"], taxi_fuel_lbs=fuel["taxi"],
-                    trip_fuel_lbs=fuel["trip"]), pilot_id="", require_empty_fit=True)
+                    trip_fuel_lbs=fuel["trip"]), pilot_id="", require_empty_fit=True, con=con)
             except ValueError:
                 return None
             if payload > room:
@@ -193,7 +178,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
             if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
                 raise ValueError("Positioning route planning is busy. Try again in a moment.")
             try:
-                legs = ferry_routes.find(origin, destination, feasible, search_distance_limit(context, profile),
+                legs = ferry_routes.find(origin, destination, feasible, aircraft_performance.estimated_distance_bound(code, profile),
                                          max_legs, distance, candidate, project, frame, minimum_cost,
                                          screen if conflict_zones.enabled(rules) else None, policy=stop_policy)
             except ferry_routes.SearchLimit:
@@ -223,7 +208,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
                             planned_out=start, planned_in=start + block * 60, block_min=block,
                             room_lbs=leg["room_lbs"], requires_ofp=leg["room_lbs"] is None,
                             block_fuel_lbs=leg["block_fuel_lbs"] if leg["room_lbs"] is not None else None,
-                            range_advisory=otto_planning.range_advisory(profile, leg["estimate"]["distance_nm"])))
+                            range_advisory=aircraft_performance.range_advisory(profile, leg["estimate"]["distance_nm"])))
         start += block * 60 + TURN_SECONDS
     route = dict(id=root, actor=actor, asset_id=frame["asset_id"], registration=frame["reg"], aircraft=code,
                  origin=origin["icao"], destination=destination["icao"], departure=departure, sectors=sectors,

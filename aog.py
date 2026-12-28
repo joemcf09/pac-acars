@@ -20,6 +20,7 @@ import json
 import time
 
 import acmi_fleet
+import aircraft_performance
 
 # Thresholds PAC uses after landing (adjustable here). Descent rate in fpm (negative), vertical load in G.
 INSPECT_FPM, DAMAGE_FPM = -600, -1000
@@ -105,8 +106,9 @@ def _mission(con, case, kit, hub, ctx, now):
         return None
     dist = ctx["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"])
     fleet = ctx["FLEET"]
-    types = [c for c, ac in fleet.items() if not ac.get("retired") and (ac.get("max_payload_lbs") or 0) >= kit["weight_lbs"]
-             and (ac.get("range_nm") or 0) >= dist * 1.1 and (not d.get("rwy_ft") or d["rwy_ft"] >= (ac.get("min_rwy_ft") or 0))]
+    types = [c for c, ac in fleet.items() if not ac.get("retired")
+             and (not d.get("rwy_ft") or d["rwy_ft"] >= (ac.get("min_rwy_ft") or 0))
+             and aircraft_performance.can_lift(c, ac, dist, kit["weight_lbs"])]
     if not types:
         return None
     types.sort(key=lambda c: fleet[c].get("max_payload_lbs") or 0)   # smallest suitable first

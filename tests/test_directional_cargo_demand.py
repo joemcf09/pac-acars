@@ -154,8 +154,11 @@ def exercise(A, root):
     print("ok tampering, expiry, shared cache loss, rollover and old booking economics")
 
     vhh = A.ROUTES["PAC6003"]
-    fallback = D.scheduled_offer(vhh, policy, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit)
-    assert fallback["demand_fallback"] == "no_feasible_aircraft" and fallback["payload_lbs"] == vhh["payload_lbs"]
+    long_offer = D.scheduled_offer(vhh, policy, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit)
+    cap = long_offer["scheduled_demand"]["operational_cap_lbs"]
+    assert 0 < long_offer["payload_lbs"] <= cap
+    fallback = D.scheduled_offer(vhh, policy, "2026-12-09", A.FLEET, A.AIRPORTS, lambda route, code: 0)
+    assert fallback["demand_fallback"] == "no_operational_payload"
     assert D.scheduled_offer(A.ROUTES["PAC2097"], policy, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit) is A.ROUTES["PAC2097"]
     zero = D.parse_policy(dict(config, multipliers={"NA": {"AS": 0}}))
     no_cargo = D.scheduled_offer(A.ROUTES["PAC7014"], zero, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit)
@@ -175,7 +178,7 @@ def exercise(A, root):
     with A.app.test_request_context():
         fake = {"mission": backhaul, "aircraft": craft, "flight_number": backhaul["id"], "manifest_seed": "PRE|transfer-test"}
         transfer = {"id": "a" * 32, "awb": "321-00000000", "destination": "VHHH", "gross_weight_lbs": 500,
-                    "data": {"contents": "Mail bags", "service": "MAIL", "shc": ["GEN"], "awb_doc": {"vol_m3": 2},
+                    "data": {"contents": "Mail bags", "weight_lbs": 500, "pieces": 4, "service": "MAIL", "shc": ["GEN"], "awb_doc": {"vol_m3": 2},
                              "shipper": {"name": "Fixture shipper"}, "consignee": {"name": "Fixture receiver"}, "unit_details": [
                         {"weight_lbs": 500, "pieces": 4, "contents": "Mail bags"}], "recovery_prepaid_lbs": 500}}
         manifest = A.build_dispatch_with_transfers(fake, [transfer])

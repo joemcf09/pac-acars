@@ -20,6 +20,8 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
       <option value="all">All available cargo</option></select></label></div>
     <p class="muted" data-cargo-selection></p>
+    ${choices.cargo_manifest_exclusions?.length ? `<details class="notice warn"><summary>${choices.cargo_manifest_exclusions.length} AWBs need manifest review</summary>
+      <ul>${choices.cargo_manifest_exclusions.map(item => `<li>${esc(item.reason)}</li>`).join("")}</ul></details>` : ""}
     <div class="staff-filters ops-filters">
       <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB or cargo description"></label>
       <label>Final destination <select data-cargo-destination>${options([["","All destinations"], ...destinations.map(d => [d,d])])}</select></label>
@@ -89,7 +91,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
       aria-label="Select AWB ${esc(item.awb)}" ${picked.has(item.id) ? "checked" : ""}></td>
       <td><b>${esc(item.awb)}</b><small>${esc(item.commodity)}</small>
         ${item.interline ? `<small>Interline · ${esc(item.interline.from_name || item.interline.from_va || "Partner")}</small>` : ""}
-        ${item.commercial ? `<small>${esc(ottoMoney(item.commercial.amount_cents / 100, 2))} · ${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
+        ${item.commercial ? `<small>${item.commercial.amount_cents == null ? "Unknown · " : esc(ottoMoney(item.commercial.amount_cents / 100, 2)) + " · "}${esc(ottoRevenueExplanation(item.commercial))}</small>` : ""}
       </td><td>${ottoPounds(item.gross_weight_lbs)}<small>${esc(item.pieces ?? "—")} pieces</small></td><td>${esc(item.destination)}</td><td>${ottoCargoRouting(item.routing)}</td>
       <td>${ottoDeadline(item.customer_deadline, choices.now, at => ottoUtc(at, choices.now))}</td></tr>`).join("")
       || '<tr><td colspan="6">No eligible freight matches this view.</td></tr>';

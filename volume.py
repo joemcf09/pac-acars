@@ -20,18 +20,25 @@ def capacity_m3(ac):
 def consignment(d):
     """(weight_lbs, volume_m3) of everything manifested on a dispatch, or (0, 0) when nothing is."""
     import shipments
-    sh = (d or {}).get("shipments") or []
-    vols = [((s.get("awb_doc") or {}).get("vol_m3")) for s in sh]
-    if sh and all(v for v in vols):
-        return sum(int(s.get("weight_lbs") or 0) for s in sh), float(sum(vols))
-    weight = vol = 0.0
-    for p in (d or {}).get("positions") or []:   # before the waybills exist: the commodity's typical density
-        kg = (p.get("weight_lbs") or 0) / LB_PER_KG
-        item = ((d or {}).get("cargo_density") or {}).get("items", {}).get(p.get("contents")) or {}
+    from cargo_manifest import total
+
+    d = d or {}
+    shipments_with_cube = [s for s in d.get("shipments") or [] if (s.get("awb_doc") or {}).get("vol_m3")]
+    known = {s.get("awb") for s in shipments_with_cube}
+    weights = [s.get("weight_lbs") or 0 for s in shipments_with_cube]
+    vol = sum(s["awb_doc"]["vol_m3"] for s in shipments_with_cube)
+    if len(shipments_with_cube) == len(d.get("shipments") or []) and shipments_with_cube:
+        return total(weights), float(vol)
+    for p in d.get("positions") or []:
+        if p.get("awb") in known:
+            continue
+        lbs = p.get("weight_lbs") or 0
+        kg = lbs / LB_PER_KG
+        item = (d.get("cargo_density") or {}).get("items", {}).get(p.get("contents")) or {}
         dens = item.get("kg_m3") or shipments._goods(p.get("contents"))[3] or 167
-        weight += p.get("weight_lbs") or 0
+        weights.append(lbs)
         vol += kg / dens
-    return weight, vol
+    return total(weights), float(vol)
 
 
 def load_factors(d, ac):

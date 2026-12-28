@@ -50,7 +50,6 @@ function staffWorkspaceEntries() {
     general("roles", "company", "Roles & Permissions", staffRoles, false, roles),
     general("complaints", "company", "Complaints", staffComplaints, false, hasGrant("company.complaints.manage")),
     general("news", "company", "News & Announcements", staffNews, false, hasGrant("media.notices.manage")),
-    general("pphotos", "company", "Partner Photos", staffPartnerPhotos, false, hasGrant("media.partner_photos.manage")),
     link("creative", "company", "Media & Communications", "creative", "creative", true),
     general("roster", "personnel", "Pilot Roster", staffRoster, false, canOpenPilotRecord),
     general("applications", "personnel", "Applications", staffApps, true),
@@ -79,19 +78,18 @@ function staffWorkspaceEntries() {
     general("campaigns", "cargo", "Cargo Campaigns", staffCargoCampaigns, false, hasGrant("cargo.campaigns.manage")),
     general("acmi", "cargo", "ACMI Contracts", staffAcmi, false, () => S.staffAcmiAvailable === true),
     link("commercial", "cargo", "Commercial Desk", "commercial", "commercial", true),
-    general("airframes", "fleet", "Airframes", staffAirframes, false,
-      () => hasGeneralStaff() || hasRoleGrant("fleet.airframes.manage")),
     general("types", "fleet", "Fleet Types", staffTypes, false,
       () => hasGeneralStaff() || hasRoleGrant("fleet.types.manage")),
+    general("airframes", "fleet", "Airframes", staffAirframes, false,
+      () => hasGeneralStaff() || hasRoleGrant("fleet.airframes.manage")),
     general("mx", "fleet", "Maintenance", staffMx, false,
       () => hasGeneralStaff() || hasRoleGrant("fleet.maintenance.manage")),
     general("mx-control", "fleet", "Maintenance Control", staffMaintenanceControl, false, () => canMaintain("view")),
     general("mx-planning", "fleet", "Maintenance Planning", staffMaintenancePlanning, false, () => canMaintain("view")),
     general("mx-config", "fleet", "Maintenance Configuration", staffMaintenanceConfiguration, false,
       () => canMaintain("program") || canMaintain("registry")),
+    general("recs", "fleet", "Recommendations", () => fleetRecs($("#staffBody")), false, canRecommendAircraft),
     general("market", "fleet", "Fleet Market", staffMarket, false, roles),
-    general("recs", "fleet", "Aircraft Recommendations", () => fleetRecs($("#staffBody")), false,
-      () => hasRoleGrant("fleet.acquisition.recommend") && !S.me?.staff),
     link("liverylib", "fleet", "Livery Library", "liverylib", "liveries"),
     general("finance", "finance", "Finance", staffFinance, false, () => financeSections().length > 0),
     general("fuel", "finance", "Fuel Economy", staffFuel),
@@ -304,7 +302,7 @@ function renderStaffWorkspace(host, entries, selected, focus) {
           ${staffBadgeMarkup(p.id)}</a></li>`).join("")}</ul>
     </section>`;
   }).join("");
-  host.innerHTML = `<div class="staff-workspace" data-desktop-compact="${staffPreference("compact") === "true"}">
+  host.innerHTML = `<div class="staff-workspace" data-staff-section="${esc(selected?.group)}" data-desktop-compact="${staffPreference("compact") === "true"}">
     <div class="staff-toolbar">
       <button class="btn ghost small staff-menu-toggle" type="button" aria-controls="staffNav">Staff navigation
         ${staffBadgeMarkup("workspace")}<span class="staff-nav-chevron" aria-hidden="true">⌄</span></button>

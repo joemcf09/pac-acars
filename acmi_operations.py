@@ -39,6 +39,10 @@ def migrate(con):
         dep INTEGER NOT NULL, arr INTEGER NOT NULL CHECK(arr>dep), detail TEXT NOT NULL CHECK(json_valid(detail)),
         PRIMARY KEY(plan_id,sector_id)
     ) WITHOUT ROWID""")
+    con.execute("""CREATE TABLE IF NOT EXISTS acmi_plan_withdrawal (
+        plan_id TEXT PRIMARY KEY REFERENCES acmi_operational_plan(id),
+        actor TEXT NOT NULL, withdrawn INTEGER NOT NULL, reason TEXT NOT NULL
+    ) WITHOUT ROWID""")
     for sql in (
         "CREATE INDEX IF NOT EXISTS idx_acmi_plan_window ON acmi_operational_plan(contract_id,window_start,window_end)",
         "CREATE INDEX IF NOT EXISTS idx_acmi_plan_recent ON acmi_operational_plan(contract_id,created DESC,id DESC)",
@@ -155,6 +159,8 @@ def _fixed(con, spec, contract, proposal, tier, fleet, blocks, context, now):
         if not src["draft"]:
             raise ValueError("Choose a saved SOC draft.")
         terms = json.loads(src["draft"])
+        if cal.model(terms) != "advanced":
+            raise ValueError("Fixed Timetable requires an Advanced SOC draft. Prepare a separate Advanced draft in SOC.")
         if terms.get("contract_id") != contract["id"] or terms.get("customer_ref") != "acmi:" + contract["customer_id"]:
             raise ValueError("The SOC draft must reference this contract and registered customer.")
         if not terms["numbers"] or any(not leg["departure"] for leg in terms["legs"]):
@@ -279,10 +285,80 @@ def _individual(spec, contract, proposal, tier, fleet, blocks, context, now, req
     return [row], warnings, [], left, right, dict(prepared_assignments=1)
 
 
+def _linked_drafts(con, contract, selections, model):
+    found = []
+    for selection in cal.entries(selections, 1, cal.MAX_BATCH, "Linked SOC drafts"):
+        item = cal.record(selection, "SOC draft selection")
+        key = cal.text(item.get("id"), 40, "SOC draft", required=True)
+        row = soc.draft(con, key, item.get("version"))
+        terms = json.loads(row["draft"] or "{}")
+        if (not terms or terms.get("contract_id") != contract["id"]
+                or terms.get("customer_ref") != "acmi:" + contract["customer_id"] or cal.model(terms) != model):
+            raise ValueError(f"Choose {model.title()} SOC drafts linked to this contract and customer.")
+        if any(previous["id"] == key for previous, _ in found):
+            raise ValueError("Select each SOC draft once.")
+        found.append((dict(id=key, version=row["version"], name=terms["name"]), terms))
+    return found
+
+
+def _attach_soc(con, kind, contract, spec, rows, context, allowed, start, end, now):
+    selections = spec.get("services")
+    if not selections or kind not in ("flexible_frequency", "on_demand"):
+        return []
+    found = _linked_drafts(con, contract, selections, "basic" if kind == "flexible_frequency" else "advanced")
+    if kind == "flexible_frequency":
+        legs = [(terms, leg) for _, terms in found for leg in terms["legs"]]
+        first = [row for row in rows if row["fulfillment"] == 1]
+        if len(legs) != len(first):
+            raise ValueError("Select one ordered Basic route definition for each commitment sector.")
+        for (terms, leg), prepared in zip(legs, first):
+            if ((leg["origin"], leg["destination"]) != (prepared["origin"], prepared["destination"])
+                    or terms["namespace"] != prepared["namespace"] or terms["numbers"].get("basic") != prepared["number"]):
+                raise ValueError("The linked Basic route and number must match the ordered commercial sector.")
+            eligible, _ = cal.suitable_types(terms, context["airports"], allowed, context["distance"])
+            if not set(eligible[0]).intersection(prepared["types"]):
+                raise ValueError("The linked Basic route has no commercially eligible aircraft type.")
+    else:
+        if len(found) != 1 or cal.validity(found[0][1]) != "once" or len(found[0][1]["legs"]) != 1:
+            raise ValueError("Choose one Advanced one-time service with a single sector.")
+        ref, terms = found[0]
+        eligible, _ = cal.suitable_types(terms, context["airports"], allowed, context["distance"])
+        first = cal.local_date(terms["start"], "One-time service date")
+        seats, errors = cal.calendar(terms, soc.zone_map(con), eligible, first=first, last=first)
+        replay = rows[0]
+        if errors or len(seats) != 1:
+            raise ValueError("The linked one-time SOC service must resolve to one valid departure.")
+        seat = seats[0]
+        if (seat["dep"] <= now or not start <= seat["dep"] < seat["arr"] <= end
+                or any(seat[key] != replay[key] for key in ("origin", "destination", "namespace", "number"))):
+            raise ValueError("The SOC sector must match the assignment route, number and future operating window.")
+        replay.update(soc_departure=seat["dep"], soc_arrival=seat["arr"], soc_reference=ref["id"])
+    return [item for item, _ in found]
+
+
+def withdraw(con, contract, actor, now, reason):
+    con.execute("""INSERT OR IGNORE INTO acmi_plan_withdrawal
+        SELECT p.id,?,?,? FROM acmi_operational_plan p
+        WHERE p.contract_id=? AND p.window_end>? AND NOT EXISTS (
+            SELECT 1 FROM acmi_plan_approval WHERE replaces=p.id)""",
+        (actor, now, reason, contract, now))
+
+
+def aircraft_dependency(con, contract, asset, assignment, now):
+    return con.execute("""SELECT 1 FROM acmi_operational_plan p JOIN acmi_plan_approval a ON a.plan_id=p.id
+        JOIN acmi_prepared_sector s ON s.plan_id=p.id
+        WHERE p.contract_id=? AND p.window_end>? AND s.arr>?
+        AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE replaces=p.id)
+        AND NOT EXISTS (SELECT 1 FROM acmi_plan_withdrawal WHERE plan_id=p.id)
+        AND (json_extract(s.detail,'$.asset_id')=? OR json_extract(s.detail,'$.assignment_id')=?) LIMIT 1""",
+        (contract, now, now, asset, assignment)).fetchone()
+
+
 def _active(con, key, start, end, replace):
     sql = """SELECT p.* FROM acmi_operational_plan p JOIN acmi_plan_approval a ON a.plan_id=p.id
         WHERE p.contract_id=? AND p.window_end>? AND p.window_start<? AND p.id IS NOT ?
-          AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval s WHERE s.replaces=p.id) ORDER BY p.id LIMIT 101"""
+          AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval s WHERE s.replaces=p.id)
+          AND NOT EXISTS (SELECT 1 FROM acmi_plan_withdrawal w WHERE w.plan_id=p.id) ORDER BY p.id LIMIT 101"""
     plans = list(con.execute(sql, (key, start, end, replace)))
     if len(plans) > 100:
         raise ValueError("Narrow the preparation window to review existing coverage.")
@@ -321,6 +397,31 @@ def _fixed_coverage(rows, current, limits, start, end, contract):
     return dict(routes=coverage, minutes=sum((r["arr"]-r["dep"])//60 for r in rows))
 
 
+def check_pending(con, key, kind, request_key, start, end, predecessor, rows):
+    if kind in ("fixed_timetable", "on_demand", "positioning"):
+        pending = con.execute("""SELECT s.sector_id,s.namespace,s.number,s.dep,s.arr,s.detail,
+                  json_extract(s.detail,'$.assignment_id') AS assignment_id
+            FROM acmi_operational_plan p JOIN acmi_prepared_sector s ON s.plan_id=p.id
+            WHERE p.contract_id=? AND p.kind=? AND p.request_key<>? AND p.window_end>? AND p.window_start<?
+            AND p.id IS NOT ? AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE plan_id=p.id OR replaces=p.id)
+            AND NOT EXISTS (SELECT 1 FROM acmi_plan_withdrawal WHERE plan_id=p.id)
+            LIMIT ?""", (key, kind, request_key, start, end, predecessor, SECTOR_LIMIT + 1)).fetchall()
+        if len(pending) > SECTOR_LIMIT:
+            raise cal.Conflict("Narrow the date range to review overlapping pending proposals.")
+        ids = {r["sector_id"] for r in pending}
+        if kind == "fixed_timetable":
+            conflicts = soc._collisions(rows, [json.loads(r["detail"]) for r in pending])
+            if conflicts:
+                raise cal.Conflict(conflicts[0]["message"])
+        for row in rows:
+            if row["id"] in ids or (kind != "fixed_timetable" and any(
+                row["dep"] < r["arr"] and row["arr"] > r["dep"] and (
+                    (r["namespace"], r["number"]) == (row["namespace"], row["number"])
+                    if kind == "on_demand" else r["assignment_id"] == row["assignment_id"])
+                for r in pending)):
+                raise cal.Conflict("An overlapping proposal already exists. Revise it explicitly.")
+
+
 def validate(con, contract, proposal, spec, request_key, context, now):
     if contract["status"] not in acmi_fleet.OPEN_STATES or contract["ends_at"] <= now:
         raise ValueError("The contract must be awarded and open for operational preparation.")
@@ -343,6 +444,7 @@ def validate(con, contract, proposal, spec, request_key, context, now):
     else:
         rows, warnings, revisions, start, end, coverage = _individual(spec, contract, proposal, tier, allowed, blocks,
                                                                        context, now, request_key, readiness)
+    revisions.extend(_attach_soc(con, kind, contract, spec, rows, context, allowed, start, end, now))
     predecessor = cal.text(spec.get("supersedes") or "", 40, "Previous plan") or None
     if predecessor:
         row = con.execute("""SELECT p.* FROM acmi_operational_plan p
@@ -351,9 +453,17 @@ def validate(con, contract, proposal, spec, request_key, context, now):
             (predecessor, contract["id"], kind)).fetchone()
         if not row or row["window_end"] <= now:
             raise cal.Conflict("Choose an active preparation of the same kind on this contract.")
+        if kind in ("positioning", "on_demand"):
+            previous = con.execute("SELECT sector_id,detail FROM acmi_prepared_sector WHERE plan_id=?", (predecessor,)).fetchone()
+            if previous:
+                old = json.loads(previous["detail"])
+                identity = ("assignment_id",) if kind == "positioning" else ("route_id", "customer_request")
+                if all(old.get(key) == rows[0].get(key) for key in identity):
+                    rows[0]["id"] = previous["sector_id"]
         if row["window_start"] < now and kind != "flexible_frequency":
             # Old preparations keep individual historical rows even after a later window is revised.
             warnings.append("Review the previously prepared window. Historical prepared identities are retained.")
+    check_pending(con, contract["id"], kind, request_key, start, end, predecessor, rows)
     active, current = _active(con, contract["id"], start, end, predecessor)
     if kind == "fixed_timetable":
         coverage = _fixed_coverage(rows, current, limits, start, end, contract)
@@ -441,7 +551,8 @@ def awaiting_approval(con, now):
           AND p.terms_version=c.current_version AND p.tier=c.current_tier
           AND json_extract(p.result,'$.revision')=c.revision
           AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE plan_id=p.id)
-          AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE replaces=p.id)""",
+          AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE replaces=p.id)
+          AND NOT EXISTS (SELECT 1 FROM acmi_plan_withdrawal WHERE plan_id=p.id)""",
         (*states, now, now)).fetchone()[0]
 
 
@@ -450,9 +561,10 @@ def read(con, contract, *, offset=0, selected=None):
     entries = [dict(r) for r in con.execute("""SELECT p.id,p.kind,p.terms_version,p.tier,p.created,p.actor,p.reason,
           p.window_start,p.window_end,p.supersedes, json_extract(p.result,'$.coverage') AS coverage,
           json_extract(p.result,'$.revision') AS contract_revision,a.approved,
-          x.plan_id AS successor FROM acmi_operational_plan p
+          x.plan_id AS successor, w.withdrawn FROM acmi_operational_plan p
         LEFT JOIN acmi_plan_approval a ON a.plan_id=p.id
-        LEFT JOIN acmi_plan_approval x ON x.replaces=p.id WHERE p.contract_id=?
+        LEFT JOIN acmi_plan_approval x ON x.replaces=p.id
+        LEFT JOIN acmi_plan_withdrawal w ON w.plan_id=p.id WHERE p.contract_id=?
         ORDER BY p.created DESC,p.id DESC LIMIT ? OFFSET ?""", (key, PAGE_SIZE+1, offset))]
     for entry in entries:
         entry["coverage"] = json.loads(entry["coverage"])
@@ -469,7 +581,8 @@ def read(con, contract, *, offset=0, selected=None):
         block["used"] = [n for n in candidates if (block["id"],n) in used]
         fresh = [n for n in candidates if (block["id"],n) not in used]
         block.update(remaining=len(fresh), suggestions=fresh[:12])
-    drafts = [dict(r) for r in con.execute("""SELECT id,version,json_extract(draft,'$.name') AS name
+    drafts = [dict(r) for r in con.execute("""SELECT id,version,json_extract(draft,'$.name') AS name,
+        COALESCE(json_extract(draft,'$.scheduling_model'),'advanced') AS model
         FROM soc_service WHERE draft IS NOT NULL AND json_extract(draft,'$.contract_id')=?
         ORDER BY updated_at DESC,id LIMIT 100""", (key,))]
     detail = plan(con, key, selected) if selected else None
@@ -481,6 +594,8 @@ def read(con, contract, *, offset=0, selected=None):
             ORDER BY dep, CAST(json_extract(detail,'$.fulfillment') AS INTEGER), ordinal, sector_id""", (selected,))]
         approval = con.execute("SELECT * FROM acmi_plan_approval WHERE plan_id=?", (selected,)).fetchone()
         detail["approval"] = dict(approval) if approval else None
+        withdrawal = con.execute("SELECT * FROM acmi_plan_withdrawal WHERE plan_id=?", (selected,)).fetchone()
+        detail["withdrawal"] = dict(withdrawal) if withdrawal else None
     return dict(plans=entries[:PAGE_SIZE], more=len(entries)>PAGE_SIZE, blocks=blocks, drafts=drafts, detail=detail)
 
 
@@ -510,6 +625,8 @@ def prepare(con, contract, spec, request_key, result, actor, now, reason):
 
 
 def approve(con, contract, proposal, entry, context, actor, now, reason):
+    if con.execute("SELECT 1 FROM acmi_plan_withdrawal WHERE plan_id=?", (entry["id"],)).fetchone():
+        raise cal.Conflict("This proposal has been withdrawn.")
     if con.execute("SELECT 1 FROM acmi_plan_approval WHERE replaces=?", (entry["id"],)).fetchone():
         raise cal.Conflict("This proposal has been superseded.")
     if con.execute("SELECT 1 FROM acmi_plan_approval WHERE plan_id=?", (entry["id"],)).fetchone():

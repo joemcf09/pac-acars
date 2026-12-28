@@ -80,7 +80,7 @@ try:
         assert context.request.post("/api/auth/login", data={"pilot_id":"PAC0001", "password":PASSWORD}).ok
         page = context.new_page()
         page_errors = []
-        page.on("pageerror", page_errors.append)
+        page.on("pageerror", lambda error: page_errors.append(error))
         page.goto("/#fleetmgr")
         expect(page.locator("#fleetMgrBody table")).to_be_visible(timeout=30000)
         if page.locator("#consentOk").is_visible():
@@ -124,7 +124,8 @@ try:
             expect(row).to_contain_text("Airframe override")
             expect(row).to_contain_text("$350,000/month contracted")
             capture(page, "airframes-after")
-            page.get_by_label("Ownership status").select_option("unclassified")
+            page.get_by_role("combobox", name="Ownership", exact=True).select_option("unclassified")
+            page.get_by_role("button", name="Select aircraft", exact=True).click()
             page.get_by_role("checkbox", name="Select FIN-05").check()
             page.get_by_role("button", name="Classify selected").click()
             form = page.locator("[data-airframe-economics]")
@@ -134,6 +135,8 @@ try:
             expect(form.get_by_text("FIN-05 · Unclassified → Owned")).to_be_visible()
             capture(page, "airframe-ownership-review")
             form.get_by_role("button", name="Confirm ownership changes").click()
+            expect(page.locator("[data-reg='FIN-05']")).to_have_count(0)
+            page.get_by_role("combobox", name="Ownership", exact=True).select_option("owned")
             expect(page.locator("[data-reg='FIN-05']")).to_contain_text("Owned")
             review_otto(page, False)
         assert not page_errors, page_errors

@@ -7,6 +7,8 @@ import tempfile
 from contextlib import closing
 from datetime import timedelta
 from unittest.mock import patch
+from test_multi_leg_ferry import ferry_tank_limit
+
 
 from test_fuel_variability import MONDAY, ROOT, fuel, fuel_market, human_filing, policy
 
@@ -46,7 +48,7 @@ def exercise(A):
     )
     airports = {k: A.AIRPORTS[k] for k in ("KCVG", "KDEN", "KCOS", "KABQ", "KSFO")}
     path = "/api/shop/reposition"
-    with patch.dict(va.C, AIRPORTS=airports), patch.dict(A.FLEET["B738F"], range_nm=1300):
+    with patch.dict(va.C, AIRPORTS=airports), ferry_tank_limit(A, 1300):
         q = client.post(path + "/quote", json={"reg": "N738PC", "destination": "KSFO"}).json
         ref = q["technical_stop_policy"]["reference"]
         assert ref["itinerary"][1] == "KCOS" and q["legs"][0]["to"] == "KABQ"

@@ -347,7 +347,7 @@ weather.metars = lambda ids: (_ for _ in ()).throw(TimeoutError("down"))
 check("planning helper copes without weather", _c.post("/api/plan/helper", json={"mission_id": "PAC1022", "aircraft": "B733F"}).status_code == 200)
 weather.metars = _real_metars
 
-# ---------------------------------------------------------------- the living mission board and partner feed
+# ---------------------------------------------------------------- the living mission board and retired partner feed
 print("\nLiving mission board (simulated 20 days)")
 import time as _t  # noqa: E402
 _real_time = _t.time
@@ -377,7 +377,7 @@ try:
         va.refresh_jobs_today(here=va.pilot_location())
         _req |= {j["id"] for j in va.jobs_today() if j.get("contract")}
         _T[0] += 900
-    check("partner requests trickle in through the day", 6 <= len(_req) <= 20, len(_req))
+    check("legacy partner requests are no longer generated", not _req, len(_req))
 finally:
     _t.time = _real_time
 

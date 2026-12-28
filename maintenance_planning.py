@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import acmi_fleet
 import economics
+import aircraft_performance
 import heavy_check
 import maintenance as mx
 
@@ -67,7 +68,7 @@ def routing(frame, origin, target, context, rules):
         return dict(distance_nm=0, positioning_hours=0, positioning_cycles=0), None
     a, b = context["airport_obj"](origin), context["airport_obj"](target)
     profile = context["FLEET"].get(frame["type"], {})
-    if not a or not b or not profile.get("range_nm") or not profile.get("min_rwy_ft") or not profile.get("cruise_ktas"):
+    if not a or not b or not profile.get("min_rwy_ft") or not profile.get("cruise_ktas"):
         return None, "Airport or aircraft performance data is incomplete."
     if context["AIRPORTS"].get(origin, {}).get("fuel_available") is False:
         return None, "No refueling service at departure."
@@ -76,14 +77,16 @@ def routing(frame, origin, target, context, rules):
     if any(conflict_zones.restricted_airport(airport, rules) for airport in (origin, target)):
         return None, "An airport is restricted by company policy."
     distance = context["gc_distance_nm"](a["lat"], a["lon"], b["lat"], b["lon"])
-    if distance * economics.PLANNED_ROUTE_FACTOR > profile["range_nm"]:
-        return None, "Outside direct aircraft range."
+    alternate = context["scheduled_alternate_nm"](b["icao"], b["lat"], b["lon"], profile["min_rwy_ft"])
+    if aircraft_performance.estimated_payload(frame["type"], profile, distance, alternate) is None:
+        return None, "No feasible nonstop positioning fuel and weight plan."
     try:
         ferry_cautions(a, b, rules)
     except ValueError as exc:
         return None, str(exc)
     hours = (45 + 60 * distance * economics.PLANNED_ROUTE_FACTOR / profile["cruise_ktas"]) / 60
-    return dict(distance_nm=round(distance), positioning_hours=hours, positioning_cycles=1), None
+    return dict(distance_nm=round(distance), positioning_hours=hours, positioning_cycles=1,
+                range_advisory=aircraft_performance.range_advisory(profile, distance)), None
 
 
 def exceeds(check, hours, cycles, arrival):

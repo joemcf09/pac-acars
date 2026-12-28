@@ -1,0 +1,2795 @@
+{
+  "version": "census-air-2024-2025",
+  "frequency": "annual",
+  "sources": [
+    {
+      "file": "IMDB2412.ZIP",
+      "sha256": "92646690747882900a3747b9548d5d72d55e6f002c758aad134002740ab404df",
+      "url": "https://www.census.gov/trade/downloads/2024/Merch/im_m/IMDB2412.ZIP",
+      "layout": "https://www.census.gov/foreign-trade/reference/products/layouts/imdb.html"
+    },
+    {
+      "file": "IMDB2512.ZIP",
+      "sha256": "c6f1c92d5c6fc35ac1957db788276b6112a169545415338b3a0d045ed9125480",
+      "url": "https://www.census.gov/trade/downloads/2025/Merch/im_m/IMDB2512.ZIP",
+      "layout": "https://www.census.gov/foreign-trade/reference/products/layouts/imdb.html"
+    }
+  ],
+  "units": "USD reported import transportation expenses per gross air shipping kg",
+  "profiles": {
+    "aerospace": {
+      "hs": "880730",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 36.731,
+          "range_usd_kg": [
+            9.287,
+            60.315
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 11233855,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 5140873,
+            "2025": 6093423
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 6.748,
+          "range_usd_kg": [
+            1.86,
+            10.82
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 11607365,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 6733505,
+            "2025": 4873860
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 12.01,
+          "range_usd_kg": [
+            11.363,
+            11.387
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 889290,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 449737,
+            "2025": 439553
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 11.796,
+          "range_usd_kg": [
+            7.211,
+            16.68
+          ],
+          "observations": 5,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 770084,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 388476,
+            "2025": 382710
+          }
+        }
+      }
+    },
+    "aircraft_spares": {
+      "hs": "880730",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 36.731,
+          "range_usd_kg": [
+            9.287,
+            60.315
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 11233855,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 5140873,
+            "2025": 6093423
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 6.748,
+          "range_usd_kg": [
+            1.86,
+            10.82
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 11607365,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 6733505,
+            "2025": 4873860
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 12.01,
+          "range_usd_kg": [
+            11.363,
+            11.387
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 889290,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 449737,
+            "2025": 439553
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 11.796,
+          "range_usd_kg": [
+            7.211,
+            16.68
+          ],
+          "observations": 5,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 770084,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 388476,
+            "2025": 382710
+          }
+        }
+      }
+    },
+    "apparel": {
+      "hs": "6109",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 2.307,
+          "range_usd_kg": [
+            1.926,
+            2.482
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 18490780,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 9548967,
+            "2025": 8941813
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 3.666,
+          "range_usd_kg": [
+            3.687,
+            3.848
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 2347361,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1025742,
+            "2025": 1322580
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 2.623,
+          "range_usd_kg": [
+            2.495,
+            2.598
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 478245,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 198502,
+            "2025": 279743
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.602,
+          "range_usd_kg": [
+            1.58,
+            1.644
+          ],
+          "observations": 8,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 4356736,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 2059114,
+            "2025": 2298103
+          }
+        }
+      }
+    },
+    "automotive": {
+      "hs": "8708",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 2.48,
+          "range_usd_kg": [
+            1.625,
+            3.051
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 81215743,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 43703682,
+            "2025": 37512061
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 0.958,
+          "range_usd_kg": [
+            0.76,
+            1.083
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 70009229,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 33924755,
+            "2025": 36084474
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 1.03,
+          "range_usd_kg": [
+            0.831,
+            1.15
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 13109109,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 8136548,
+            "2025": 4972561
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 0.914,
+          "range_usd_kg": [
+            0.434,
+            1.242
+          ],
+          "observations": 9,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 2858927,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1898618,
+            "2025": 961174
+          }
+        }
+      }
+    },
+    "batteries": {
+      "hs": "850760",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 3.294,
+          "range_usd_kg": [
+            1.6,
+            3.849
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 22202500,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 8996193,
+            "2025": 13206307
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 4.55,
+          "range_usd_kg": [
+            2.998,
+            5.768
+          ],
+          "observations": 14,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 750006,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 365910,
+            "2025": 385007
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 5.053,
+          "range_usd_kg": [
+            2.155,
+            4.227
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 36033,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 10225,
+            "2025": 25808
+          }
+        }
+      }
+    },
+    "beverages": {
+      "hs": "2202",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 2.427,
+          "range_usd_kg": [
+            0.464,
+            4.297
+          ],
+          "observations": 8,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 71125,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 33790,
+            "2025": 37475
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 0.609,
+          "range_usd_kg": [
+            0.198,
+            1.105
+          ],
+          "observations": 15,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 718284,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 481228,
+            "2025": 237056
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.271,
+          "range_usd_kg": [
+            0.692,
+            1.27
+          ],
+          "observations": 5,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 14643,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 11467,
+            "2025": 5178
+          }
+        }
+      }
+    },
+    "biologics": {
+      "hs": "300215",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 44.143,
+          "range_usd_kg": [
+            16.31,
+            90.764
+          ],
+          "observations": 9,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 1223775,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 533784,
+            "2025": 690815
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 10.961,
+          "range_usd_kg": [
+            7.126,
+            14.353
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 5168489,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 2266319,
+            "2025": 2902170
+          }
+        }
+      }
+    },
+    "confectionery": {
+      "hs": "1806",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 1.939,
+          "range_usd_kg": [
+            1.492,
+            2.12
+          ],
+          "observations": 9,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 164695,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 88794,
+            "2025": 76693
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 1.115,
+          "range_usd_kg": [
+            0.511,
+            1.763
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 3212354,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1545170,
+            "2025": 1667812
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 2.145,
+          "range_usd_kg": [
+            1.718,
+            1.973
+          ],
+          "observations": 3,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 13096,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 5709,
+            "2025": 8126
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.692,
+          "range_usd_kg": [
+            1.151,
+            2.067
+          ],
+          "observations": 8,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 833453,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 606473,
+            "2025": 228266
+          }
+        }
+      }
+    },
+    "cosmetics": {
+      "hs": "330499",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 2.941,
+          "range_usd_kg": [
+            2.547,
+            3.073
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 19533452,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 9768202,
+            "2025": 9765250
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 2.338,
+          "range_usd_kg": [
+            1.663,
+            2.842
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 12418756,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 5869827,
+            "2025": 6548929
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 2.745,
+          "range_usd_kg": [
+            2.861,
+            3.249
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 141906,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 100462,
+            "2025": 41444
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 2.413,
+          "range_usd_kg": [
+            1.86,
+            3.432
+          ],
+          "observations": 5,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3510"
+          ],
+          "gross_kg": 215239,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 121779,
+            "2025": 94840
+          }
+        }
+      }
+    },
+    "dairy": {
+      "hs": "0406",
+      "reported_import_expenses": {
+        "EU:US": {
+          "weighted_usd_kg": 1.751,
+          "range_usd_kg": [
+            0.309,
+            3.627
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 6677011,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 3155589,
+            "2025": 3521956
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.581,
+          "range_usd_kg": [
+            0.29,
+            2.779
+          ],
+          "observations": 7,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 1352660,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 628040,
+            "2025": 724620
+          }
+        }
+      }
+    },
+    "electronics": {
+      "hs": "851713",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 8.399,
+          "range_usd_kg": [
+            6.59,
+            9.227
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 109364304,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 55225221,
+            "2025": 54139083
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 5.884,
+          "range_usd_kg": [
+            1.079,
+            8.744
+          ],
+          "observations": 11,
+          "rejected": 5,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 29305,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 21093,
+            "2025": 8976
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 3.041,
+          "range_usd_kg": [
+            0.341,
+            8.757
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 64960,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 18441,
+            "2025": 46519
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 2.259,
+          "range_usd_kg": [
+            1.887,
+            2.753
+          ],
+          "observations": 4,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 38924,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 24987,
+            "2025": 14653
+          }
+        }
+      }
+    },
+    "flowers": {
+      "hs": "0603",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 1.535,
+          "range_usd_kg": [
+            1.329,
+            1.609
+          ],
+          "observations": 11,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 2699733,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1397942,
+            "2025": 1302049
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 1.845,
+          "range_usd_kg": [
+            1.795,
+            1.943
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4759"
+          ],
+          "gross_kg": 30157080,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 14076434,
+            "2025": 16080646
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.11,
+          "range_usd_kg": [
+            0.977,
+            1.386
+          ],
+          "observations": 8,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370"
+          ],
+          "gross_kg": 713749232,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 350191442,
+            "2025": 363557790
+          }
+        }
+      }
+    },
+    "footwear": {
+      "hs": "6404",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 3.863,
+          "range_usd_kg": [
+            2.47,
+            4.695
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 17162947,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 8507201,
+            "2025": 8655746
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 1.194,
+          "range_usd_kg": [
+            0.901,
+            1.646
+          ],
+          "observations": 13,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 17145601,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 6449605,
+            "2025": 10696879
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 1.06,
+          "range_usd_kg": [
+            1.004,
+            1.126
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 175387,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 100891,
+            "2025": 74496
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 2.069,
+          "range_usd_kg": [
+            2.167,
+            2.367
+          ],
+          "observations": 6,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 498053,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 242199,
+            "2025": 256475
+          }
+        }
+      }
+    },
+    "luxury": {
+      "hs": "420221",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 3.757,
+          "range_usd_kg": [
+            3.467,
+            4.05
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 2222059,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1061549,
+            "2025": 1161447
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 3.351,
+          "range_usd_kg": [
+            2.272,
+            3.848
+          ],
+          "observations": 10,
+          "rejected": 6,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4759"
+          ],
+          "gross_kg": 24218878,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 8920971,
+            "2025": 15300780
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 4.802,
+          "range_usd_kg": [
+            2.484,
+            4.549
+          ],
+          "observations": 3,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 12633,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 5286,
+            "2025": 8019
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 2.759,
+          "range_usd_kg": [
+            2.153,
+            3.861
+          ],
+          "observations": 7,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 73853,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 41400,
+            "2025": 33695
+          }
+        }
+      }
+    },
+    "machinery": {
+      "hs": "847989",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 5.223,
+          "range_usd_kg": [
+            2.892,
+            4.97
+          ],
+          "observations": 13,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 5420731,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 2595213,
+            "2025": 2826116
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 4.057,
+          "range_usd_kg": [
+            3.956,
+            4.668
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 8084178,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 3720484,
+            "2025": 4363694
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 3.769,
+          "range_usd_kg": [
+            2.894,
+            4.629
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 263088,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 121096,
+            "2025": 141992
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 2.977,
+          "range_usd_kg": [
+            2.644,
+            3.179
+          ],
+          "observations": 6,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 110949,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 48749,
+            "2025": 63859
+          }
+        }
+      }
+    },
+    "meat": {
+      "hs": "020130",
+      "reported_import_expenses": {
+        "EU:US": {
+          "weighted_usd_kg": 0.265,
+          "range_usd_kg": [
+            0.191,
+            0.328
+          ],
+          "observations": 3,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4210",
+            "4279"
+          ],
+          "gross_kg": 1134600,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 523097,
+            "2025": 611503
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 0.826,
+          "range_usd_kg": [
+            0.447,
+            2.053
+          ],
+          "observations": 3,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 154003,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 41618,
+            "2025": 112385
+          }
+        }
+      }
+    },
+    "medical_consumables": {
+      "hs": "901831",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 2.7,
+          "range_usd_kg": [
+            2.028,
+            3.3
+          ],
+          "observations": 11,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 1874732,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1056509,
+            "2025": 818223
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 2.114,
+          "range_usd_kg": [
+            1.438,
+            2.368
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 4264623,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1948197,
+            "2025": 2316426
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 0.786,
+          "range_usd_kg": [
+            0.511,
+            0.539
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 675128,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 521906,
+            "2025": 153222
+          }
+        }
+      }
+    },
+    "medical_devices": {
+      "hs": "901890",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 3.746,
+          "range_usd_kg": [
+            2.295,
+            4.607
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 11112199,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 5512888,
+            "2025": 5599311
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 3.873,
+          "range_usd_kg": [
+            2.728,
+            6.486
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 31040721,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 15380117,
+            "2025": 15660604
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 3.412,
+          "range_usd_kg": [
+            1.999,
+            4.249
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 1178255,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 370554,
+            "2025": 807701
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 2.27,
+          "range_usd_kg": [
+            1.935,
+            2.654
+          ],
+          "observations": 3,
+          "rejected": 7,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3510"
+          ],
+          "gross_kg": 150660,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 82410,
+            "2025": 71340
+          }
+        }
+      }
+    },
+    "medicines": {
+      "hs": "300490",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 3.539,
+          "range_usd_kg": [
+            3.595,
+            3.855
+          ],
+          "observations": 10,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 64646099,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 38708940,
+            "2025": 25937322
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 4.209,
+          "range_usd_kg": [
+            3.508,
+            4.649
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 22414761,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 10967506,
+            "2025": 11447255
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 5.157,
+          "range_usd_kg": [
+            2.263,
+            9.021
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 250267,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 123734,
+            "2025": 126533
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 9.683,
+          "range_usd_kg": [
+            6.942,
+            13.466
+          ],
+          "observations": 4,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3510"
+          ],
+          "gross_kg": 441522,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 227329,
+            "2025": 214215
+          }
+        }
+      }
+    },
+    "produce": {
+      "hs": "0709",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 6.463,
+          "range_usd_kg": [
+            3.492,
+            8.547
+          ],
+          "observations": 8,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 132589,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 66317,
+            "2025": 66272
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 1.605,
+          "range_usd_kg": [
+            1.39,
+            1.83
+          ],
+          "observations": 10,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4210",
+            "4231",
+            "4279",
+            "4759"
+          ],
+          "gross_kg": 18690102,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 12786567,
+            "2025": 5904570
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 2.152,
+          "range_usd_kg": [
+            1.888,
+            2.402
+          ],
+          "observations": 3,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 56152,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 28202,
+            "2025": 27950
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.177,
+          "range_usd_kg": [
+            1.086,
+            1.185
+          ],
+          "observations": 8,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370"
+          ],
+          "gross_kg": 32225340,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 16206772,
+            "2025": 16018573
+          }
+        }
+      }
+    },
+    "reagents": {
+      "hs": "382219",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 4.315,
+          "range_usd_kg": [
+            2.283,
+            6.655
+          ],
+          "observations": 12,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 6395344,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 4120016,
+            "2025": 2275548
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 5.469,
+          "range_usd_kg": [
+            4.205,
+            5.782
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 12669697,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 6852561,
+            "2025": 5817136
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.917,
+          "range_usd_kg": [
+            1.445,
+            1.86
+          ],
+          "observations": 5,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 53463,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 22348,
+            "2025": 31246
+          }
+        }
+      }
+    },
+    "seafood": {
+      "hs": "030214",
+      "reported_import_expenses": {
+        "EU:US": {
+          "weighted_usd_kg": 2.228,
+          "range_usd_kg": [
+            2.215,
+            2.388
+          ],
+          "observations": 6,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210"
+          ],
+          "gross_kg": 42622189,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 18888671,
+            "2025": 23733698
+          }
+        }
+      }
+    },
+    "semis": {
+      "hs": "8542",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 14.073,
+          "range_usd_kg": [
+            10.994,
+            19.031
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 12597727,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 7033030,
+            "2025": 5564697
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 16.867,
+          "range_usd_kg": [
+            6.713,
+            38.781
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 2624977,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1367435,
+            "2025": 1257542
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 10.894,
+          "range_usd_kg": [
+            5.825,
+            14.495
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 265795,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 165074,
+            "2025": 100721
+          }
+        }
+      }
+    },
+    "servers": {
+      "hs": "847150",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 4.507,
+          "range_usd_kg": [
+            4.99,
+            4.99
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 207226603,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 39511677,
+            "2025": 167714926
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 4.546,
+          "range_usd_kg": [
+            2.946,
+            6.146
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 6024765,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 3477928,
+            "2025": 2546837
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 3.107,
+          "range_usd_kg": [
+            2.082,
+            3.796
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 2527995,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 813087,
+            "2025": 1714908
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 0.439,
+          "range_usd_kg": [
+            0.255,
+            0.255
+          ],
+          "observations": 4,
+          "rejected": 4,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3330",
+            "3510"
+          ],
+          "gross_kg": 64820,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 6061,
+            "2025": 60274
+          }
+        }
+      }
+    },
+    "spares": {
+      "hs": "848790",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 4.064,
+          "range_usd_kg": [
+            3.511,
+            4.747
+          ],
+          "observations": 12,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 1213486,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 618928,
+            "2025": 594690
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 1.631,
+          "range_usd_kg": [
+            1.271,
+            2.099
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 2303856,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1064624,
+            "2025": 1239232
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 8.298,
+          "range_usd_kg": [
+            8.177,
+            8.972
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 144910,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 55464,
+            "2025": 89446
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 3.398,
+          "range_usd_kg": [
+            3.143,
+            3.974
+          ],
+          "observations": 3,
+          "rejected": 6,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3310",
+            "3510"
+          ],
+          "gross_kg": 42819,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 26299,
+            "2025": 17265
+          }
+        }
+      }
+    },
+    "specialty_food": {
+      "hs": "210690",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 2.72,
+          "range_usd_kg": [
+            2.399,
+            3.254
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 6130516,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 3652415,
+            "2025": 2478101
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 1.069,
+          "range_usd_kg": [
+            0.183,
+            1.952
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 10232028,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 5922856,
+            "2025": 4309172
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 3.952,
+          "range_usd_kg": [
+            3.664,
+            5.238
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 43930,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 26055,
+            "2025": 17875
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.169,
+          "range_usd_kg": [
+            0.729,
+            1.702
+          ],
+          "observations": 10,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3310",
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 1040905,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 459861,
+            "2025": 581044
+          }
+        }
+      }
+    },
+    "telecom": {
+      "hs": "851762",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 6.17,
+          "range_usd_kg": [
+            2.161,
+            10.301
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 142909738,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 42662373,
+            "2025": 100247365
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 8.058,
+          "range_usd_kg": [
+            4.321,
+            6.75
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 3689297,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1448859,
+            "2025": 2240438
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 6.203,
+          "range_usd_kg": [
+            4.161,
+            7.205
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 4088548,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 1425445,
+            "2025": 2663103
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 3.823,
+          "range_usd_kg": [
+            3.679,
+            3.923
+          ],
+          "observations": 5,
+          "rejected": 5,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3010",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 199502,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 105589,
+            "2025": 95847
+          }
+        }
+      }
+    },
+    "tooling": {
+      "hs": "8207",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 3.467,
+          "range_usd_kg": [
+            2.625,
+            4.498
+          ],
+          "observations": 14,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5520",
+            "5700",
+            "5800",
+            "5820",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 9411452,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 4821121,
+            "2025": 4590331
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 2.554,
+          "range_usd_kg": [
+            2.419,
+            2.688
+          ],
+          "observations": 16,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 7463109,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 3425878,
+            "2025": 4037231
+          }
+        },
+        "NA:US": {
+          "weighted_usd_kg": 4.113,
+          "range_usd_kg": [
+            2.215,
+            5.266
+          ],
+          "observations": 4,
+          "rejected": 0,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "1220",
+            "2010"
+          ],
+          "gross_kg": 388168,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 223827,
+            "2025": 164341
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 2.224,
+          "range_usd_kg": [
+            1.998,
+            2.197
+          ],
+          "observations": 6,
+          "rejected": 3,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3330",
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 601695,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 316906,
+            "2025": 285059
+          }
+        }
+      }
+    },
+    "vaccines": {
+      "hs": "300241",
+      "reported_import_expenses": {
+        "AS:US": {
+          "weighted_usd_kg": 2.343,
+          "range_usd_kg": [
+            0.082,
+            2.105
+          ],
+          "observations": 7,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "5330",
+            "5800",
+            "5830",
+            "5880"
+          ],
+          "gross_kg": 558373,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 455198,
+            "2025": 103211
+          }
+        },
+        "EU:US": {
+          "weighted_usd_kg": 5.583,
+          "range_usd_kg": [
+            0.348,
+            10.356
+          ],
+          "observations": 15,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4190",
+            "4210",
+            "4231",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 3623461,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 1711151,
+            "2025": 1912366
+          }
+        }
+      }
+    },
+    "wine": {
+      "hs": "220421",
+      "reported_import_expenses": {
+        "EU:US": {
+          "weighted_usd_kg": 1.16,
+          "range_usd_kg": [
+            0.958,
+            1.693
+          ],
+          "observations": 10,
+          "rejected": 2,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "4120",
+            "4279",
+            "4280",
+            "4419",
+            "4759"
+          ],
+          "gross_kg": 9997017,
+          "confidence": "moderate",
+          "gross_kg_by_period": {
+            "2024": 4656079,
+            "2025": 5343064
+          }
+        },
+        "SA:US": {
+          "weighted_usd_kg": 1.136,
+          "range_usd_kg": [
+            1.152,
+            1.152
+          ],
+          "observations": 3,
+          "rejected": 1,
+          "periods": [
+            "2024",
+            "2025"
+          ],
+          "partners": [
+            "3370",
+            "3510"
+          ],
+          "gross_kg": 73421,
+          "confidence": "limited",
+          "gross_kg_by_period": {
+            "2024": 61824,
+            "2025": 12445
+          }
+        }
+      }
+    }
+  }
+}

@@ -249,11 +249,16 @@ function openFaultAfter(reg, pirepId, flight) {
   dlg.showModal();
 }
 async function staffMx(host = $("#staffBody")) {
+  host.classList.add("staff-fleet-page");
   let open = [], all = [];
   try { [open, all] = await Promise.all([api("/api/maintenance").then(r => r.items), api("/api/maintenance?all=1").then(r => r.items)]); } catch (e) { toast(e.message); }
-  host.innerHTML = `<div class="notice" style="margin-bottom:12px"><b>When an aircraft is grounded:</b> ACARS automatically opens a write-up for a recorded hard landing or tail strike; you do not need to issue a second report. Open Flight details for the touchdown measurements, PIREP state, recovery mission and freight record. Keep the aircraft grounded while the inspection or repair is pending. Record the rectification before clearing a write-up; the AOG recovery flow can clear it automatically when repairs finish. Operations owns pilot instructions and cargo rerouting.</div>
-    <h3 style="margin:0 0 8px">Open (${open.length})</h3>${mxItems(open, true)}
-    <h3 style="margin:18px 0 8px">Recently cleared</h3>${mxItems(all.filter(i => i.status === "cleared").slice(0, 15), true)}`;
+  if (!host.isConnected) return;
+  host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><h2>Maintenance</h2><span class="muted">${open.length} open write-ups</span></div>
+    <details class="notice fleet-guidance"><summary>Grounding and rectification guidance</summary>
+      <p>ACARS opens a write-up after a recorded hard landing or tail strike. Open Flight details for touchdown measurements, PIREP state, recovery and freight. Keep the aircraft grounded during inspection or repair and record rectification before clearing the write-up. AOG recovery can clear it after repairs. Operations handles pilot instructions and cargo rerouting.</p>
+    </details>
+    <h3>Open write-ups</h3>${mxItems(open, true)}
+    <h3>Recently cleared</h3>${mxItems(all.filter(i => i.status === "cleared").slice(0, 15), true)}`;
   const act = async (id, body, msg) => { try { await api("/api/staff/maintenance/" + id, { method: "POST", body }); refreshStaffNotifications(true); toast(msg); await refreshCore(); staffMx(host); } catch (e) { toast(e.message); } };
   host.querySelectorAll("[data-mxclear]").forEach(b => b.onclick = () => act(b.dataset.mxclear, { action: "clear", note: host.querySelector(`[data-mxnote="${b.dataset.mxclear}"]`).value }, "Write-up cleared."));
   host.querySelectorAll("[data-mxdefer]").forEach(b => b.onclick = () => act(b.dataset.mxdefer, { action: "defer", category: "C" }, "Deferred for 10 days."));
@@ -496,7 +501,7 @@ async function loadStations() {
     const shown = list.filter(x => !q || [x.icao, x.iata, x.name, x.city, x.country].some(v => (v || "").toLowerCase().includes(q)));
     $("#stGrid").innerHTML = shown.slice(0, 120).map(x => `<button class="st-card ${x.guide ? "has-guide" : ""}" type="button" data-st="${esc(x.icao)}">
         <span class="st-icao">${esc(x.icao)}</span><span class="st-name">${esc(x.city || x.name)}</span><small>${esc(x.name)} · ${esc(x.country)}</small>
-        <span class="st-tags">${x.main_hub ? `<span class="tag">Main hub</span>` : x.hub ? `<span class="tag dark">PAC hub</span>` : ""}${x.partner_hub ? `<span class="tag grey">${esc(x.partner_hub)} hub</span>` : ""}${x.guide ? `<span class="tag green">Full guide</span>` : ""}${x.visits ? `<span class="tag grey">${x.visits} ${x.visits === 1 ? "visit" : "visits"}</span>` : ""}</span></button>`).join("")
+        <span class="st-tags">${x.main_hub ? `<span class="tag">Main hub</span>` : x.hub ? `<span class="tag dark">PAC hub</span>` : ""}${x.guide ? `<span class="tag green">Full guide</span>` : ""}${x.visits ? `<span class="tag grey">${x.visits} ${x.visits === 1 ? "visit" : "visits"}</span>` : ""}</span></button>`).join("")
       + (shown.length > 120 ? `<p class="muted">Showing 120 of ${shown.length}. Search to narrow it down.</p>` : "") + (!shown.length ? `<p class="muted">No station matches.</p>` : "");
     $("#stGrid").querySelectorAll("[data-st]").forEach(b => b.onclick = () => { S.stationIcao = b.dataset.st; loadStation(b.dataset.st); scrollTo(0, 0); });
   };
@@ -860,6 +865,7 @@ const CARGO_COMMERCIAL_STATUS = {
   recognized: "Recognized", recognized_legacy: "Recognized under legacy terms",
   partially_recognized: "Partially recognized", prepaid_recovery: "Prepaid recovery",
   external_unresolved: "Partner terms need review", externally_settled: "Settled externally",
+  no_charge: "Verified zero-charge carriage", awaiting_reconciliation: "Recorded charges require reconciliation",
   unresolved: "Unresolved", approved_charge: "Verified PAC charge", sector_contract: "Flight contract",
 };
 
@@ -868,20 +874,28 @@ async function openCargoCommercial(box, shipment) {
   box.innerHTML = '<p role="status">Loading commercial accounting…</p>';
   function show(result) {
     const treatment = result.terms && ottoInterlineTreatment[result.terms.provenance.split(":")[0]];
-    const label = [treatment, CARGO_COMMERCIAL_STATUS[result.disposition] || result.disposition].filter(Boolean).join(" · ");
-    const editable = !result.terms && !result.review && ["AT_STATION", "HELD_AT_STATION"].includes(result.status);
+    const label = [treatment, CARGO_COMMERCIAL_STATUS[result.disposition] || result.disposition,
+      ottoRevenueReasons[result.movement]].filter(Boolean).join(" · ");
+    const editable = !result.terms && !result.effects?.length && ["AT_STATION", "HELD_AT_STATION"].includes(result.status);
     const options = ["unpaid", "recognized_legacy", "partially_recognized", "prepaid_recovery",
-      "externally_settled", "approved_charge", "unresolved"];
-    box.innerHTML = `<h4>Commercial accounting</h4><p>${esc(label)}${result.terms && result.remaining_cents != null
-      ? ` · ${money(result.recognized_cents / 100, true)} recognized · ${money(result.remaining_cents / 100, true)} remaining` : ""}</p>
-      ${result.review ? `<p class="muted">${esc(result.review.reference)}</p>` : ""}
+      "externally_settled", "approved_charge", "no_charge", "unresolved"];
+    const posted = result.recognized_cents == null ? "AWB recognition unavailable" : `${money(result.recognized_cents / 100, true)} recognized`;
+    const decision = review => review ? [CARGO_COMMERCIAL_STATUS[review.disposition],
+      review.eligible_cents == null ? null : `${money(review.eligible_cents / 100, true)} remaining`,
+      review.reference, review.reason].filter(Boolean).join(" · ") : "No recorded review";
+    box.innerHTML = `<h4>Commercial accounting</h4><p>${esc(label)} · ${esc(posted)}${result.remaining_cents != null
+      ? ` · ${money(result.remaining_cents / 100, true)} remaining` : ""}</p>
+      ${result.review ? `<p><b>Effective decision</b> ${esc(decision(result.review))}</p>` : ""}
+      ${result.review_history?.length ? `<details><summary>Commercial review history</summary><ol>${result.review_history.map(review =>
+        `<li>${esc(cargoInventoryDate(review.recorded_at))} · ${esc(review.reviewer)} · ${esc(decision(review))}</li>`).join("")}</ol></details>` : ""}
       ${editable ? `<form class="cgo-note-form">
         <label>Verified disposition <select name="disposition" required><option value="">Choose…</option>
           ${options.map(value => `<option value="${value}">${CARGO_COMMERCIAL_STATUS[value]}</option>`).join("")}</select></label>
         <label data-commercial-charge hidden>Verified remaining charge (USD) <input name="charge" type="number" min="0" step="0.01" disabled></label>
         <label>Commercial evidence reference <input name="reference" required minlength="5" maxlength="500"></label>
-        <button class="btn small" type="submit">Record decision</button><p role="status"></p>
-      </form>` : ""}`;
+        <label>Reason for the decision <input name="reason" required minlength="5" maxlength="500"></label>
+        <button class="btn small" type="submit">Preview decision</button><p role="status"></p>
+      </form><div data-commercial-comparison></div>` : ""}`;
     const form = box.querySelector("form");
     if (!form) return;
     form.disposition.onchange = () => {
@@ -894,9 +908,24 @@ async function openCargoCommercial(box, shipment) {
       event.preventDefault();
       const submit = form.querySelector('button[type="submit"]');
       submit.disabled = true;
+      const headers = {"Content-Type": "application/json", "X-Cargo-Confirmation": result.confirmation};
       try {
-        show(await api(endpoint, {method: "POST", body: {disposition: form.disposition.value,
-          reference: form.reference.value, eligible_cents: form.charge.disabled ? null : Math.round(form.charge.valueAsNumber * 100)}}));
+        const preview = await api(endpoint, {method: "POST", headers, body: {action: "preview", disposition: form.disposition.value,
+          reference: form.reference.value, reason: form.reason.value,
+          eligible_cents: form.charge.disabled ? null : Math.round(form.charge.valueAsNumber * 100)}});
+        const comparison = box.querySelector("[data-commercial-comparison]");
+        form.hidden = true;
+        comparison.innerHTML = `<h5>Review the proposed decision</h5><p><b>Current</b> ${esc(decision(preview.comparison.previous))}</p>
+          <p><b>Proposed</b> ${esc(decision(preview.comparison.proposed))}</p>
+          <button type="button" class="btn small" data-approve>Approve decision</button>
+          <button type="button" class="btn ghost small" data-back>Edit decision</button><p role="status"></p>`;
+        const approve = comparison.querySelector("[data-approve]");
+        approve.onclick = async () => {
+          approve.disabled = true;
+          try { show(await api(endpoint, {method: "POST", headers, body: {action: "approve", approval: preview.approval}})); }
+          catch (error) { comparison.querySelector('[role="status"]').textContent = error.message; approve.disabled = false; }
+        };
+        comparison.querySelector("[data-back]").onclick = () => { comparison.replaceChildren(); form.hidden = false; submit.disabled = false; };
       } catch (error) {
         form.querySelector('[role="status"]').textContent = error.message;
         submit.disabled = false;
@@ -937,7 +966,7 @@ async function toggleCargoHistory(tr) {
         : claim.held ? `<span class="muted">Held by ${esc(claim.by)} until ${cargoInventoryDate(claim.until)}.</span>`
         : claim.can ? `<button type="button" class="btn small" data-claim="${esc(shipment.id)}">Hold for my next flight (24 h)</button> <small class="muted">Or in Discord: <code>/claim ${esc(shipment.awb)}</code></small>` : ""}</div>
       <div class="cgo-notes" data-notes-for="${esc(shipment.id)}">${cargoNotesHTML(notes, can_note)}</div>
-      ${S.me?.staff ? '<div data-commercial-box><button type="button" class="linkish">Commercial accounting</button></div>' : ""}`;
+      ${S.me?.staff || S.me?.staff_ceo ? '<div data-commercial-box><button type="button" class="linkish">Commercial accounting</button></div>' : ""}`;
     const commercial = row.querySelector("[data-commercial-box]");
     if (commercial) {
       commercial.onclick = event => event.stopPropagation();
@@ -1096,7 +1125,7 @@ async function loadStation(icao) {
   root.innerHTML = `<div class="st-back"><button class="btn ghost small" type="button" id="stBack">← All stations</button>
       <button class="btn ghost small" type="button" id="stPrint">Print guide</button></div>
     <div class="st-head"><div><h1 class="st-h1">${esc(d.icao)}</h1><div class="st-sub">${esc(g?.name || d.name)}${g?.role ? ` · <b>${esc(g.role)}</b>` : d.hub ? " · <b>PAC hub</b>" : ""}</div>
-      <div class="muted">${esc(d.city || "")}${d.country ? ", " + esc(d.country) : ""}${d.partner_hubs.length ? ` · hub of ${d.partner_hubs.map(esc).join(", ")}` : ""}</div></div>
+      <div class="muted">${esc(d.city || "")}${d.country ? ", " + esc(d.country) : ""}</div></div>
       ${g ? `<div class="st-updated muted">Guide updated ${esc(g.updated)}</div>` : ""}</div>
     <div class="st-top">
       <section class="st-panel"><h2>At a glance</h2><dl class="st-dl">${glance.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></section>
