@@ -54,6 +54,11 @@ def policy(con):
     return dict(con.execute("SELECT enabled,maximum,revision FROM otto_policy WHERE id=1").fetchone())
 
 
+
+def commitment_count(con):
+    return con.execute(f"""SELECT (SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE}) +
+        (SELECT COUNT(*) FROM otto_rotation_dispatch WHERE flight IS NULL AND status IN ('ground','hold'))""").fetchone()[0]
+
 def audit(con, flight_id, actor, event, occurred, processed, detail=None):
     con.execute("""INSERT INTO otto_audit(flight_id,actor,event,occurred_at,processed_at,detail)
         VALUES (?,?,?,?,?,?)""", (flight_id, actor, event, occurred, processed, encode(detail or {})))
@@ -230,21 +235,32 @@ def release_inputs(con, body, context, now):
 
     if mode == "positioning" and body.get("confirm_empty") is not True:
         raise ValueError("Explicitly confirm empty positioning with zero selected cargo.")
-    if unified and mode == "commercial" and body.get("cargo_ids") is None:
+    origin, destination = mission["origin"]["icao"], mission["destination"]["icao"]
+    rules_mission = mission if unified else None
+    auto = unified and mode == "commercial" and body.get("cargo_ids") is None
+    eligible = []
+    if auto:
         nav = navigation(con, frame, mission, body, context) if body.get("planning_method") != "simbrief" else None
         room = flight_plan(con, frame, mission, network, context, rules, now, nav=nav)[4]
-        selected = context["automatic_cargo"](con, mission, frame["type"], room=room, now=now)
+        routes = context["scheduled_connectivity"](con)
+        eligible = cargo_network.transfer_options(con, origin, destination, routes, now=now, mission=mission, release_fields=True)
+        selected = context["automatic_cargo"](con, mission, frame["type"], room=room, now=now, eligible=eligible,
+                                              max_shipments=cargo_network.TRANSFER_LIMIT)
         for item in selected:
             stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
-            item.update(dict(stored), routing=otto_cargo.classification(
-                context["scheduled_connectivity"](con), mission["origin"]["icao"], mission["destination"]["icao"], item["destination"], item["data"]))
+            item.update(dict(stored), routing=otto_cargo.classification(routes, origin, destination, item["destination"], item["data"]))
         payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     else:
-        selected, payload = selected_cargo(con, body, context, now, mission["origin"]["icao"], mission["destination"]["icao"],
-                                          mode, mission=mission if unified else None)
+        selected, payload = selected_cargo(con, body, context, now, origin, destination, mode, mission=rules_mission)
+        if mode == "commercial":
+            scope = otto_cargo.scope(body) if context.get("otto_cargo_consolidation") else otto_cargo.ROUTE_COMPATIBLE
+            eligible = otto_cargo.shipments(con, origin, destination, context["scheduled_connectivity"](con),
+                                           now, scope, mission=rules_mission)
     schedule = dict(network=network, id=source_id, out=planned, in_at=scheduled_in)
-    return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=selected,
-                           versions=otto_cargo.versions(selected), payload=payload, mode=mode, schedule=schedule, number=number)
+    return SimpleNamespace(rules=rules, mission=mission, frame=frame, selected=selected, auto=auto,
+                           eligible_lbs=cargo_manifest.total(item["gross_weight_lbs"] for item in eligible),
+                           eligible_awbs=len(eligible), versions=otto_cargo.versions(selected),
+                           payload=payload, mode=mode, schedule=schedule, number=number)
 
 
 def plan_inputs(release, actor):
@@ -382,6 +398,13 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     review["positions"] = manifest["positions"]
     detail["review"] = sha256(encode(review).encode()).hexdigest()
     detail["range_advisory"] = aircraft_performance.range_advisory(frame_profile, distance)
+    if hasattr(release, "eligible_lbs"):
+        detail["payload_reconciliation"] = dict(achievable_lbs=room, eligible_lbs=release.eligible_lbs,
+            eligible_awbs=release.eligible_awbs, reserved_lbs=payload, reserved_awbs=len(selected),
+            through_lbs=0, new_lbs=payload, unused_lbs=room-payload, weight_pct=round(100*payload/room, 1) if room else None,
+            volume_pct=round(100*occupied/usable, 1) if occupied is not None and usable else None,
+            constraint=("empty positioning" if mode == "positioning" else "manual selection" if not release.auto else
+                        "eligible supply" if release.eligible_lbs == payload else "whole-AWB weight, cube, or loading positions"))
     return detail
 
 
@@ -598,7 +621,7 @@ def commit(con, body, actor, context, now):
         return found["id"]
     if not config["enabled"]:
         raise ValueError("Otto is disabled in Feature Management.")
-    count = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE}").fetchone()[0]
+    count = commitment_count(con)
     if count >= config["maximum"]:
         raise ValueError("The configured Otto commitment limit has been reached.")
     detail = prepare(con, body, context, now, actor)
@@ -1166,7 +1189,7 @@ def register(app, context, clock=None):
             con.execute("BEGIN")
             network = dated.mode(con)["mode"]
             config = policy(con)
-            count = con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {ACTIVE}").fetchone()[0]
+            count = commitment_count(con)
             tab = request.args.get("tab")
             filters = {key: request.args.get(key, "").strip()[:24] for key in ("status", "dep", "arr", "aircraft", "flight_number")}
             terms, values = ["1=1"], []
@@ -1458,6 +1481,8 @@ def register(app, context, clock=None):
                         raise ValueError("Choose a sector of the reviewed itinerary.")
                     mode, selected = itinerary_cargo(con, body, context, now, route)
                     release = positioning_release(context, route, frame, profile, rules, index, mode, selected)
+                elif body.get("rotation") is not None:
+                    release = otto_rotations.import_inputs(con, context, body, actor, now)
                 else:
                     release = release_inputs(con, body, context, now)
             frame = release.frame

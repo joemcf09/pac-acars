@@ -76,8 +76,9 @@ def estimated(context, mission, feasible):
                                  route=" ".join(point[2] for point in fixes))
                 if route["distance_nm"] <= cap:
                     candidates.append(route)
+    check = context.get("otto_airspace_check", context["flight_zone"])
     for route in sorted(candidates, key=lambda row: row["distance_nm"]):
-        risk = assessment(context, mission, route)
+        risk = check(mission, {"route_points": route["points"]})
         if (not risk or risk["level"] != "restricted") and feasible(route):
             return route
     raise otto_planning.AirspaceError(dict(zone, text="No compliant PAC Estimated route fits the detour and aircraft limits. " + zone["text"]))

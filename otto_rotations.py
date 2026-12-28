@@ -40,7 +40,7 @@ def planning(body, plan):
     return dict(planning_method=method, preferred_routes=overrides, allow_estimated=fallback)
 
 
-def prepare(con, context, plan, step, registration, options, actor, now):
+def sector_inputs(con, context, plan, step, registration, options, actor, now, *, importing=False):
     sector = plan["sectors"][step]
     source_id = f"{rotations.PREFIX}{plan['id']}:{step}"
     mission = context["rotation_mission"](con, source_id, now, owner(actor))
@@ -52,7 +52,9 @@ def prepare(con, context, plan, step, registration, options, actor, now):
     inputs = dict(planning_method="preferred" if route_id else options["planning_method"],
                   preferred_route=route_id, allow_estimated=options["allow_estimated"], rotation=True,
                   zone_ack=options.get("zone_ack") if step == 0 else None)
-    nav = otto.navigation(con, frame, mission, inputs, context)
+    if step == 0 and options.get("first_plan") == "simbrief":
+        inputs.update(planning_method="simbrief", plan_token=options.get("first_plan_token"))
+    nav = None if importing or inputs["planning_method"] == "simbrief" else otto.navigation(con, frame, mission, inputs, context)
     flight = otto.flight_plan(con, frame, mission, "soc", context, rules, now, nav=nav)
     room = flight[4]
     # Check downstream lift before accepting a through manifest. Each release still
@@ -65,15 +67,21 @@ def prepare(con, context, plan, step, registration, options, actor, now):
         fuel = dict(block_fuel_lbs=planned["block"], taxi_fuel_lbs=planned["taxi"], trip_fuel_lbs=planned["trip"])
         room = min(room, context["transfer_room"](leg, frame["type"], fuel, pilot_id="", con=con))
     origin, dest = sector["origin"], sector["destination"]
-    eligible = cargo_network.transfer_options(con, origin, dest, context["scheduled_connectivity"](con),
-                                              now=now, release_fields=True, mission=mission)
+    routes = context["scheduled_connectivity"](con)
+    eligible = cargo_network.transfer_options(con, origin, dest, routes, now=now, release_fields=True, mission=mission)
     through = mission["soc_rotation"]["technical_origin"]
     selected = eligible if through else context["automatic_cargo"](
         con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT)
     for item in selected:
         stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
-        item.update(dict(stored), routing=dict(classification="partner" if item.get("onward_partner")
-                                              else "ground" if item.get("truck") else "air"))
+        if through:
+            # Preserve the original AWB and its aboard assignment. Evaluate only
+            # the permissible disposition at the commercial unloading point.
+            routing = otto_cargo.classification(routes, origin, sector["unload"], item["destination"], item["data"],
+                allow_partner=not cargo_network.external_custody(item["booking_key"], item["data"]))
+        else:
+            routing = dict(classification="partner" if item.get("onward_partner") else "ground" if item.get("truck") else "air")
+        item.update(dict(stored), routing=routing)
     payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if payload > room:
         raise ValueError("The approved plan cannot lift all freight already aboard through the remaining technical sectors.")
@@ -81,8 +89,17 @@ def prepare(con, context, plan, step, registration, options, actor, now):
                               versions=otto_cargo.versions(selected), payload=payload, mode="commercial",
                               schedule=dict(network="soc", id=source_id, out=sector["dep"], in_at=sector["arr"]),
                               number=f"{sector['namespace']}{sector['number']}")
-    detail = otto.prepare_release(con, inputs, context, now, actor, release, nav=nav, fitted_plan=flight,
+    return release, inputs, nav, flight, room, eligible
+
+
+def prepare(con, context, plan, step, registration, options, actor, now):
+    release, inputs, nav, flight, room, eligible = sector_inputs(con, context, plan, step, registration, options, actor, now)
+    detail = otto.prepare_release(con, inputs, context, now, actor, release, nav=nav,
+                                  fitted_plan=None if inputs["planning_method"] == "simbrief" else flight,
                                   approved_caution=options.get("caution", {}).get(str(step)))
+    payload, selected = release.payload, release.selected
+    through = release.mission["soc_rotation"]["technical_origin"]
+    room = min(room, detail["room_lbs"])
     manifest = detail["booking"]["dispatch"]
     _, occupied = volume.consignment(manifest)
     usable = volume.effective_capacity_m3(flight[0])
@@ -111,7 +128,7 @@ def launch(con, plan, step, detail, actor, now):
     return flight_id
 
 
-def review(con, context, body, actor, now):
+def opening(con, context, body, now):
     identity = otto.bounded_text(body.get("rotation"), "rotation occurrence", 64)
     fleet = context["schedule_fleet"]()
     plan = rotations.read_opportunity(con, identity, fleet, context["rotation_equipment"](fleet))
@@ -121,6 +138,20 @@ def review(con, context, body, actor, now):
     reg = otto.bounded_text(body.get("registration"), "aircraft registration", 24).upper()
     options = planning(body, plan)
     options["zone_ack"] = body.get("zone_ack")
+    if body.get("first_plan") == "simbrief":
+        options.update(first_plan="simbrief", first_plan_token=body.get("first_plan_token"))
+    elif body.get("first_plan") not in (None, ""):
+        raise ValueError("Choose whether to import a SimBrief OFP for the first sector.")
+    return plan, reg, options
+
+
+def import_inputs(con, context, body, actor, now):
+    plan, reg, options = opening(con, context, body, now)
+    return sector_inputs(con, context, plan, 0, reg, options, actor, now, importing=True)[0]
+
+
+def review(con, context, body, actor, now):
+    plan, reg, options = opening(con, context, body, now)
     detail = prepare(con, context, plan, 0, reg, options, actor, now)
     token = sha256(otto.encode([plan["version"], reg, options, detail["review"]]).encode()).hexdigest()
     return plan, options, detail, token
@@ -138,13 +169,13 @@ def dispatch(con, context, body, actor, now):
     config = otto.policy(con)
     if not config["enabled"]:
         raise ValueError("Otto is disabled in Feature Management.")
-    if con.execute(f"""SELECT (SELECT COUNT(*) FROM otto_flights WHERE {otto.ACTIVE}) +
-        (SELECT COUNT(*) FROM otto_rotation_dispatch WHERE flight IS NULL AND status IN ('ground','hold'))""").fetchone()[0] >= config["maximum"]:
+    if otto.commitment_count(con) >= config["maximum"]:
         raise ValueError("The configured Otto commitment limit has been reached.")
     plan, options, detail, token = review(con, context, body, actor, now)
     if token != body.get("review"):
         raise ValueError("The rotation release changed. Refresh and review current freight and planning.")
-    options.pop("zone_ack", None)
+    for field in ("zone_ack", "first_plan", "first_plan_token"):
+        options.pop(field, None)
     flight_id = launch(con, plan, 0, detail, actor, now)
     con.execute("""INSERT INTO otto_rotation_dispatch(instance,actor,request_key,options,sector,flight,status,updated)
         VALUES(?,?,?,?,0,?,'flight',?)""", (plan["id"], actor, key, otto.encode(options), flight_id, now))
@@ -175,8 +206,11 @@ def due(con, now):
 def continue_sector(con, job, context, now, logger):
     con.execute("SAVEPOINT otto_rotation_sector")
     try:
-        if not otto.policy(con)["enabled"]:
+        policy = otto.policy(con)
+        if not policy["enabled"]:
             raise ValueError("Otto is disabled in Feature Management.")
+        if con.execute(f"SELECT COUNT(*) FROM otto_flights WHERE {otto.ACTIVE}").fetchone()[0] >= policy["maximum"]:
+            raise ValueError("The current Otto concurrent flight limit is reached. Resume when a slot is clear.")
         current = rotations.instance(con, job["instance"])
         plan = json.loads(current["plan"])
         tail = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (current["asset"],)).fetchone()

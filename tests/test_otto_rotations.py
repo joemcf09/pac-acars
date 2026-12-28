@@ -2,9 +2,12 @@
 from contextlib import closing
 from datetime import datetime, timezone
 import json
+import os
+import subprocess
+import sys
 from unittest.mock import patch
 
-from otto_fixtures import stock
+from otto_fixtures import simbrief_document, stock
 from test_otto import policy
 from test_soc_operations import setup
 from test_soc_rotations import definitions, services
@@ -62,9 +65,16 @@ def test_rotation_dispatch_through():
         json_ok(staff.post(routing, headers=headers, json=dict(id=route, version=1, action="archive")))
         blocked = staff.post(path, headers=headers, json=dict(body, action="review", rotation=b_id))
         assert blocked.status_code == 409
-        other_body = dict(body, rotation=b_id, registration=other, request_key="rotation-b")
+        other_body = dict(body, rotation=b_id, registration=other, request_key="rotation-b", first_plan="simbrief")
+        assert staff.post(path, headers=headers, json=dict(other_body, action="review")).status_code == 409
+        document = simbrief_document(A, "PAC7001", other, "B77F", 4000, at, points=[[41.1,168.1]])
+        document["general"]["flight_number"] = "5100"
+        imported = json_ok(staff.post("/api/staff/otto/plan", headers=headers,
+                            json=dict(other_body, action="import", raw=json.dumps(document))))
+        other_body["first_plan_token"] = imported["plan_token"]
         second = json_ok(staff.post(path, headers=headers, json=dict(other_body, action="review")))
         assert [line["awb"] for line in second["release"]["shipments"]] == [other_awb]
+        assert second["release"]["planning_method"] == "simbrief"
         json_ok(staff.post(path, headers=headers, json=dict(other_body, action="dispatch", review=second["review"])))
 
         def tick(when):
@@ -105,10 +115,19 @@ def test_rotation_dispatch_through():
             con.execute("UPDATE otto_policy SET enabled=1")
         json_ok(staff.post(path, headers=headers, json=dict(rotation=a_id, action="retry", confirmed=True,
                                                             reason="Isolated recovery")))
-        processed = tick(ready)
+        restart = """
+import sys
+from unittest.mock import patch
+import app as A
+with patch.object(A.time, 'time', return_value=float(sys.argv[1])) as clock:
+    result = A.otto.advance(A.db, A.app.logger, clock=clock, context=vars(A))
+    assert result == (2, 0), result
+"""
+        subprocess.run([sys.executable, "-c", restart, str(ready)], check=True,
+                       env={**os.environ, "PAC_DATA_DIR":str(A.DATA), "PAC_STAGING":"1"})
         with closing(A.db()) as con:
             state = dict(con.execute("SELECT * FROM otto_rotation_dispatch WHERE instance=?", (a_id,)).fetchone())
-            assert processed == (2,0), state["issue"]
+            assert state["status"] == "flight", state["issue"]
             next_id = con.execute("SELECT flight FROM otto_rotation_dispatch WHERE instance=?", (a_id,)).fetchone()[0]
             onward = con.execute("SELECT * FROM otto_flights WHERE id=?", (next_id,)).fetchone()
             assert onward["registration"] == tail
@@ -146,3 +165,17 @@ def test_rotation_dispatch_through():
             assert tuple(restored) == ("HELD_AT_STATION", None, "PANC")
             assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE shipment_id=? AND event_type='ROTATION_OFFLOADED'",
                                (other_sid,)).fetchone()[0] == 1
+
+def test_estimated_holds_when_detour_cannot_clear():
+    import pytest
+    import otto_navigation
+    from otto_planning import AirspaceError
+
+    a = dict(icao="VHHH", lat=22.31, lon=113.92)
+    b = dict(icao="PANC", lat=61.18, lon=-149.99)
+    blocked = dict(level="restricted", restricted_airport=False, zones=[], text="Synthetic restricted crossing.")
+    context = {"flight_zone":lambda mission, route:blocked}
+    with pytest.raises(AirspaceError, match="No compliant"):
+        otto_navigation.estimated(context, dict(origin=a,destination=b), lambda route: True)
+    direct = otto_navigation.geometry(a,b,[],method="estimated")
+    assert 4000 < direct["distance_nm"] < 5000

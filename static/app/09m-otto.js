@@ -198,7 +198,12 @@ function ottoReview(r, showTimes = true) {
       ...(r.available_volume_m3 ? [["Volume utilization", Math.round(100*r.volume_m3/r.available_volume_m3) + "%"]] : []),
       ["Fuel onboard", r.onboard_fuel_lbs == null ? r.fuel_reason || "Unavailable" : ottoPounds(r.onboard_fuel_lbs)],
       ["Estimated uplift", r.uplift_lbs == null ? "Unavailable" : ottoPounds(r.uplift_lbs)],
-      ["Planned block fuel", ottoPounds(r.fuel.block)], ["Modeled fuel consumption", ottoPounds(r.fuel_used_lbs)]])}
+      ["Planned block fuel", ottoPounds(r.fuel.block)], ["Modeled fuel consumption", ottoPounds(r.fuel_used_lbs)],
+      ...(r.payload_reconciliation ? [["Eligible supply", ottoPounds(r.payload_reconciliation.eligible_lbs)],
+        ["Reserved payload", ottoPounds(r.payload_reconciliation.reserved_lbs)],
+        ["Through payload", ottoPounds(r.payload_reconciliation.through_lbs)],
+        ["Unused capacity", ottoPounds(r.payload_reconciliation.unused_lbs)],
+        ["Capacity constraint", r.payload_reconciliation.constraint]] : [])])}
     ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}
     <h4>Financial estimate</h4>
     ${ottoEntitlementNotice(r)}
@@ -1108,7 +1113,12 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
         <label class="field">Sector planning <select name="method"><option value="auto">Automatic · preferred when available</option>
           <option value="estimated">PAC Estimated Planning</option><option value="preferred">Require preferred routes</option></select></label>
         <label class="field"><input type="checkbox" name="fallback" checked> Allow PAC Estimated fallback</label>
-      </div><div data-sector-options></div><button class="btn" type="submit">Review rotation release</button>
+      </div><div data-sector-options></div>
+      <label class="field"><input type="checkbox" name="first_ofp"> Import SimBrief OFP for the first sector</label>
+      <div data-first-ofp hidden><label class="field">First-sector SimBrief OFP JSON or XML
+        <textarea name="ofp_raw" rows="4"></textarea></label>
+        <button type="button" class="btn ghost small" data-import-ofp>Validate first-sector OFP</button><p data-ofp-state></p></div>
+      <button class="btn" type="submit">Review rotation release</button>
       <div data-rotation-review></div><p role="status"></p></form>` : ""}
     <div class="otto-rotation-list">${result.rotations.map((row, i) => {
       const sector = row.plan.sectors[row.sector], totals = row.results;
@@ -1148,10 +1158,39 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
   if (!form) return;
   const preview = form.querySelector("[data-rotation-review]"), feedback = form.querySelector("[role=status]");
   const alternatives = form.querySelector("[data-sector-options]");
-  let formVersion = 0, caution = null;
+  let formVersion = 0, caution = null, firstToken = null;
+  const ofp = form.querySelector("[data-first-ofp]");
+  const ofpState = ofp.querySelector("[data-ofp-state]");
+  form.elements.ofp_raw.oninput = () => { ++formVersion; firstToken = null; preview.replaceChildren(); ofpState.textContent = ""; };
+  const inputsFor = () => ({
+    rotation:form.elements.rotation.value, registration:form.elements.registration.value,
+    planning_method:form.elements.method.value, allow_estimated:form.elements.fallback.checked,
+    preferred_routes:Object.fromEntries([...alternatives.querySelectorAll("[data-override]")]
+      .filter(node => node.value).map(node => [node.dataset.override,node.value])),
+    zone_ack:caution, first_plan:form.elements.first_ofp.checked ? "simbrief" : null, first_plan_token:firstToken
+  });
+  ofp.querySelector("[data-import-ofp]").onclick = async () => {
+    if (!form.reportValidity()) return;
+    if (!form.elements.ofp_raw.value.trim()) {
+      ofpState.textContent = "Paste the first-sector OFP before validating.";
+      return;
+    }
+    const version = ++formVersion;
+    firstToken = null;
+    preview.replaceChildren();
+    try {
+      const result = await post(OTTO_API + "/plan", {...inputsFor(), action:"import", raw:form.elements.ofp_raw.value});
+      if (version !== formVersion) return;
+      firstToken = result.plan_token;
+      ofpState.textContent = "Validated " + result.plan.identity;
+    } catch (error) { if (version === formVersion) ofpState.textContent = error.message; }
+  };
   form.onchange = async event => {
     ++formVersion;
     caution = null;
+    firstToken = null;
+    ofp.hidden = !form.elements.first_ofp.checked;
+    ofpState.textContent = "";
     preview.replaceChildren();
     if (event.target.name !== "rotation") return;
     const plan = result.opportunities.find(plan => plan.id === form.elements.rotation.value);
@@ -1173,11 +1212,11 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
   form.onsubmit = async event => {
     event.preventDefault();
     const version = ++formVersion;
-    const preferred_routes = Object.fromEntries([...alternatives.querySelectorAll("[data-override]")]
-      .filter(node => node.value).map(node => [node.dataset.override,node.value]));
-    const inputs = {rotation:form.elements.rotation.value, registration:form.elements.registration.value,
-      planning_method:form.elements.method.value, allow_estimated:form.elements.fallback.checked,
-      preferred_routes, zone_ack:caution};
+    const inputs = inputsFor();
+    if (inputs.first_plan && !inputs.first_plan_token) {
+      feedback.textContent = "Validate the first-sector SimBrief OFP before reviewing this release.";
+      return;
+    }
     try {
       const quote = await post(path, {...inputs, action:"review"});
       if (version !== formVersion) return;

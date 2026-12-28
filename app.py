@@ -3582,10 +3582,15 @@ def create_booking():
     return jsonify(booking)
 
 
-def flight_zone(m, ofp=None):
+def flight_zone(m, ofp=None, *, stop_at_restriction=False):
     """Conflict-zone assessment of a planned flight: its airports, and the OFP route (or the great circle without one)."""
     pts = (ofp or {}).get("route_points") or None
-    return conflict_zones.assess(m.get("origin"), m.get("destination"), pts, settings(), RESOURCE_DATA)
+    return conflict_zones.assess(m.get("origin"), m.get("destination"), pts, settings(), RESOURCE_DATA,
+                                 stop_at_restriction=stop_at_restriction)
+
+
+def otto_airspace_check(mission, route):
+    return flight_zone(mission, route, stop_at_restriction=True)
 
 
 @app.get("/api/conflict-zones")

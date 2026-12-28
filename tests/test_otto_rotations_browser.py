@@ -112,6 +112,21 @@ def exercise(app, url, clock):
         expect(card.get_by_text("Completed", exact=True)).to_be_visible()
         expect(card.get_by_text("Contribution", exact=True)).to_be_visible()
         capture(page, "rotation-settlement")
+        if target:
+            # Show the same Staff release controls used by an uncovered single service.
+            new_tail, _, _ = stock(app, 1, now=clock.return_value, destination="PANC")[0]
+            with app.db() as con:
+                con.execute("UPDATE soc_operating_mode SET mode='legacy'")
+            page.get_by_role("button", name="Dispatch Flight").click()
+            page.get_by_label("Origin airport").fill("VHHH")
+            page.get_by_label("Flight number").fill("PAC7001")
+            page.get_by_role("button", name="Find scheduled flights").click()
+            page.get_by_role("row").filter(has_text="PAC7001").get_by_role("button", name="Plan Flight").click()
+            page.get_by_label("Aircraft", exact=True).select_option(new_tail)
+            expect(page.get_by_label("Planning method")).to_have_value("auto")
+            page.get_by_label("Planning method").select_option("preferred")
+            expect(page.locator("select[name=preferred_route]")).to_be_visible()
+            capture(page, "individual-planning-options")
         assert not errors, errors
         browser.close()
 
