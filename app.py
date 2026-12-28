@@ -5691,7 +5691,7 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
 
 
 def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None):
-    """Recommend whole eligible AWBs in promise order, using the release's packing rules."""
+    """Recommend whole AWBs that advance their routing and fit the release."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
         eligible = cargo_network.transfer_options(con, origin, dest, scheduled_connectivity(con), pilot_id,
@@ -5712,6 +5712,8 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             break
         weight = cargo_manifest.positive(item["gross_weight_lbs"])
         if weight is None or weight > remaining or weight > packing["physically_available_lbs"]:
+            continue
+        if not cargo_network.automatic_progress(item, origin, dest):
             continue
         if cargo_manifest.problem(item):
             continue
