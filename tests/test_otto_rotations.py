@@ -19,6 +19,7 @@ def test_rotation_dispatch_through():
     import cargo_network
     import cargo_revenue
     import otto
+    import otto_navigation
     import lanes
     import schedule_rotations
 
@@ -50,6 +51,32 @@ def test_rotation_dispatch_through():
         reviewed_route = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="preview")))
         assert reviewed_route["route"]["points"][1][2] == "PACFIX"
         route = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="save")))["id"]
+        denied = staff.post(routing, headers=headers, json=dict(user_route, action="save", permission_confirmed=False))
+        assert denied.status_code == 409
+        invalid = staff.post(routing, headers=headers, json=dict(user_route, action="preview",
+                             fixes=[*user_route["fixes"], [91, 165, "INVALID"]]))
+        assert invalid.status_code == 409 and "Waypoint 2" in invalid.json["error"]
+        with patch.object(A, "flight_zone", return_value={"level":"restricted", "text":"Synthetic restricted airspace"}):
+            restricted = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="preview")))
+            assert restricted["assessment"]["level"] == "restricted"
+            assert staff.post(routing, headers=headers, json=dict(user_route, action="save")).status_code == 409
+        generic = json_ok(staff.post(routing, headers=headers, json=dict(user_route, action="save",
+                          name="All-aircraft Pacific route", aircraft=[], enroute_min=575, block_min=600)))["id"]
+        library = json_ok(staff.get(routing + "?view=library"))
+        assert "B77F" in library["fleet"] and "Anchorage" in library["airports"]["PANC"]
+        projected = {row["id"]: row for row in library["routings"]}
+        assert projected[route]["types"] == ["B77F"] and projected[generic]["types"] == []
+        assert projected[generic]["waypoint_count"] == 1 and "fixes" not in projected[generic]
+        assert projected[generic]["distance_nm"] > 0 and projected[generic]["updated"] == at
+        detail = json_ok(staff.get(routing + "?id=" + generic))
+        assert detail["routing"]["data"]["reference"] == {"enroute_min":575, "block_min":600}
+        assert detail["route"]["points"][1][2] == "PACFIX"
+        assert A.app.test_client().get(routing + "?view=library").status_code == 401
+        with closing(A.db()) as con:
+            mission = A.ROUTES["PAC7001"]
+            assert otto_navigation.lookup(con, vars(A), mission, "B77F")["identity"] == route
+            assert otto_navigation.lookup(con, vars(A), mission, "B748F")["identity"] == generic
+        json_ok(staff.post(routing, headers=headers, json=dict(id=generic, version=1, action="archive")))
 
         path = "/api/staff/otto/rotations"
         a_id, b_id = (f"{row['id']}:{day}" for row in (a,b))

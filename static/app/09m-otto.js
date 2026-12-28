@@ -1063,7 +1063,7 @@ async function staffOtto() {
       if (tab === "dispatch") showSearch();
       else if (tab === "priorities") showPriorities();
       else if (tab === "rotations") await ottoRotationWorkspace(work, post, refresh, stamp, () => active() && attempt === version);
-      else if (tab === "routings") await ottoRoutingWorkspace(work, post, refresh, data.can_dispatch || data.can_manage_policy,
+      else if (tab === "routings") await ottoRoutingWorkspace(work, post, refresh, data.can_dispatch || data.can_manage_policy, searchAirports,
         () => active() && attempt === version);
       else if (tab === "settings") {
         work.innerHTML = `<h3>Automated Operations settings</h3>${ottoDefinition([
@@ -1254,95 +1254,4 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
       }
     }
   };
-}
-
-async function ottoRoutingWorkspace(root, post, refresh, editable, current) {
-  const path = OTTO_API + "/routings", result = await api(path);
-  if (!current()) return;
-  const dialog = document.createElement("dialog");
-  dialog.className = "otto-dialog";
-  dialog.setAttribute("aria-label", "Preferred route");
-  let map;
-  dialog.onclose = () => { if (map) removeMap(map); map = null; };
-  root.innerHTML = `<div class="staff-page-bar"><h3>Preferred routings</h3>
-    ${editable ? '<button class="btn" type="button" data-add-routing>Add routing</button>' : ""}</div>
-    <p>Enter enroute fixes you have permission to reuse. Per-flight SimBrief import is available from Dispatch Flight.</p>
-    <div class="otto-rotation-list">${result.routings.map((route, i) =>
-      `<article class="panel otto-rotation-card"><div class="staff-page-bar">
-      <h4>${esc(route.data.name)}</h4><button type="button" class="btn ghost small" data-route="${i}">${editable && route.status !== "archived" ? "View or edit" : "View"}</button></div>
-      <p>${esc(route.origin)} → ${esc(route.destination)} · ${esc(route.status)}${route.is_default ? " · Default" : ""}</p>
-      <p>${esc(route.types.join(", ") || "All aircraft types")} · ${fmt(Math.round(route.data.distance_nm))} nm</p></article>`).join("") ||
-      "<p>The library has no saved routings.</p>"}</div>`;
-  root.append(dialog);
-  const edit = row => {
-    const values = row?.data || {}, canSave = editable && row?.status !== "archived";
-    dialog.innerHTML = `<form class="staff-form">
-      <div class="staff-page-bar"><h3>${row ? "Preferred routing" : "Add preferred routing"}</h3>
-        <button type="button" data-close class="btn ghost small">Close</button></div>
-      <div class="otto-config-grid">
-        <label class="field">Name<input name="name" required maxlength="80" value="${esc(values.name || "")}"></label>
-        <label class="field">Origin ICAO<input name="origin" required maxlength="4" value="${esc(row?.origin || "")}"></label>
-        <label class="field">Destination ICAO<input name="destination" required maxlength="4" value="${esc(row?.destination || "")}"></label>
-        <label class="field">Aircraft types<input name="types" value="${esc(row?.types.join(", ") || "")}"></label>
-        <label class="field">Navigation cycle<input name="cycle" value="${esc(values.navigation_cycle || "")}"></label>
-        <label class="field">Reference enroute minutes<input type="number" name="enroute" min="1" max="1500" value="${esc(values.reference?.enroute_min || "")}"></label>
-        <label class="field">Reference block minutes<input type="number" name="block" min="1" max="1500" value="${esc(values.reference?.block_min || "")}"></label>
-        <label class="field">Source<select name="source"><option>Staff-authored</option>
-          <option ${values.source === "Independently licensed" ? "selected" : ""}>Independently licensed</option></select></label>
-        <label class="field">Source provenance<input name="provenance" required maxlength="250" value="${esc(values.source_ref || "")}"></label>
-      </div>
-      <label class="field">Enroute fixes, one per line (name, latitude, longitude)
-        <textarea name="fixes" required rows="4">${esc((values.fixes || []).map(([lat,lon,name]) => `${name}, ${lat}, ${lon}`).join("\n"))}</textarea></label>
-      <label class="field"><input type="checkbox" name="rights" ${row ? "checked" : ""} required> Confirm authority to reuse these enroute coordinates</label>
-      <label class="field"><input type="checkbox" name="default_route" ${row?.is_default ? "checked" : ""}> Set as default for this direction and aircraft scope</label>
-      <div class="otto-header-actions">${canSave ? '<button class="btn ghost small" name="preview">Map preview</button><button class="btn" name="save">Save and validate</button>' : ""}
-        ${canSave && row ? '<button class="btn ghost small" type="button" data-state="deactivate">Deactivate</button><button class="btn ghost small" type="button" data-state="archive">Archive</button>' : ""}</div>
-      <p role="status"></p><div data-preview-map class="otto-route-map" hidden></div></form>`;
-    dialog.querySelector("[data-close]").onclick = () => dialog.close();
-    const form = dialog.querySelector("form"), feedback = form.querySelector("[role=status]");
-    const show = (route, risk, near) => {
-      if (map) removeMap(map);
-      const host = dialog.querySelector("[data-preview-map]");
-      host.hidden = false;
-      const base = makeBaseMap(host, {theme:"dark", style:S.settings.map_style || "dark"});
-      map = base.map;
-      const points = unwrap(route.points.map(point => point.slice(0,2)), near);
-      L.polyline(points, {color:"#22b8cf", weight:3}).addTo(map);
-      for (let i=0; i<points.length; i++) L.circleMarker(points[i], {radius:4}).addTo(map).bindTooltip(esc(route.points[i][2]));
-      map.fitBounds(points, {padding:[18,18], maxZoom:7});
-      feedback.textContent = risk?.text || (route.distance_nm == null ? "" : fmt(Math.round(route.distance_nm))+" nm");
-    };
-    dialog.showModal();
-    if (row && !canSave) {
-      form.querySelectorAll("input,select,textarea").forEach(node => { node.disabled = true; });
-    }
-    form.onsubmit = async event => {
-      event.preventDefault();
-      if (!canSave) return;
-      const e = form.elements, action = event.submitter.name;
-      const fixes = e.fixes.value.trim().split(/\n+/).map(line => {
-        const [name,lat,lon] = line.split(",").map(value => value.trim());
-        return [lat ? Number(lat) : null,lon ? Number(lon) : null,name];
-      });
-      try {
-        const response = await post(path, {id:row?.id, version:row?.version, action,
-          name:e.name.value, origin:e.origin.value, destination:e.destination.value,
-          aircraft:e.types.value.toUpperCase().split(/[,\s]+/).filter(Boolean),
-          source:e.source.value, source_ref:e.provenance.value, fixes, navigation_cycle:e.cycle.value,
-          enroute_min:e.enroute.value ? Number(e.enroute.value) : null, block_min:e.block.value ? Number(e.block.value) : null,
-          permission_confirmed:e.rights.checked, default:e.default_route.checked});
-        if (action === "preview") show(response.route,response.assessment,response.route.points[0][1]);
-        else { dialog.close(); await refresh(); }
-      } catch (error) { feedback.textContent = error.message; }
-    };
-    dialog.querySelectorAll("[data-state]").forEach(button => {
-      button.onclick = async () => {
-        if (button.dataset.state === "archive" && !window.confirm("Archive this preferred routing?")) return;
-        try { await post(path,{id:row.id,version:row.version,action:button.dataset.state}); dialog.close(); await refresh(); }
-        catch (error) { feedback.textContent = error.message; }
-      };
-    });
-  };
-  root.querySelector("[data-add-routing]")?.addEventListener("click", () => edit(null));
-  root.querySelectorAll("[data-route]").forEach(button => button.onclick = () => edit(result.routings[Number(button.dataset.route)]));
 }

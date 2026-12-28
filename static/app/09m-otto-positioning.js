@@ -28,7 +28,7 @@ function ottoAirport(input, label, search, changed = () => {}) {
     input.value = airport.icao;
     input.setCustomValidity("");
     close();
-    changed(airport.icao);
+    changed(airport.icao, airport);
   }
   function highlight(index) {
     focus = index;

@@ -139,16 +139,16 @@ def document(body, context):
     if not isinstance(fixes, list) or not 1 <= len(fixes) <= 128:
         raise ValueError("Enter between 1 and 128 enroute fixes.")
     points = []
-    for fix in fixes:
+    for line, fix in enumerate(fixes, 1):
         if not isinstance(fix, list) or len(fix) != 3:
-            raise ValueError("Each enroute fix needs latitude, longitude and name.")
+            raise ValueError(f"Waypoint {line} needs latitude, longitude and name.")
         lat, lon, name = fix
         if (type(lat) not in (int, float) or type(lon) not in (int, float)
                 or not -90 <= lat <= 90 or not -180 <= lon <= 180):
-            raise ValueError("A fix has invalid coordinates.")
-        name = text(name, "fix name", 10).upper()
+            raise ValueError(f"Waypoint {line} has invalid coordinates.")
+        name = text(name, f"name for waypoint {line}", 10).upper()
         if not re.fullmatch(r"[A-Z0-9]+", name) or name in (origin, dest):
-            raise ValueError("Enter only named enroute fixes, without an airport or procedure.")
+            raise ValueError(f"Waypoint {line} must be a named enroute fix other than the selected airports.")
         points.append([lat, lon, name])
     types = body.get("aircraft", [])
     if not isinstance(types, list) or any(not isinstance(code, str) or code not in context["FLEET"] for code in types):
@@ -159,7 +159,7 @@ def document(body, context):
             raise ValueError("Enter reference times in whole minutes.")
     data = dict(name=text(body.get("name"), "routing name", 80), fixes=points,
                 route=" ".join(point[2] for point in points), source=source,
-                source_ref=text(body.get("source_ref"), "source provenance", 250),
+                source_ref=text(body.get("source_ref"), "source description", 250),
                 reference=reference, navigation_cycle=text(body["navigation_cycle"], "navigation cycle", 12)
                 if body.get("navigation_cycle") else None)
     return origin, dest, sorted(set(types)), data
@@ -174,6 +174,27 @@ def register(app, context, access, clock):
                 return jsonify(error="An authorized Staff browser session is required."), 403
             try:
                 if request.method == "GET":
+                    if key := request.args.get("id"):
+                        row = con.execute("SELECT * FROM otto_preferred_route WHERE id=?", (key,)).fetchone()
+                        if not row:
+                            return jsonify(error="Preferred routing could not be found."), 404
+                        data = json.loads(row["data"])
+                        a, b = (context["AIRPORTS"].get(row[field]) for field in ("origin", "destination"))
+                        route = geometry(a, b, data["fixes"], method="preferred") if a and b else None
+                        risk = assessment(context, {"origin": a, "destination": b}, route) if route else None
+                        return jsonify(routing=dict(row, data=data, types=json.loads(row["types"])),
+                                       route=route, assessment=risk)
+                    if request.args.get("view") == "library":
+                        rows = [dict(row, types=json.loads(row["types"])) for row in con.execute("""
+                            SELECT id,origin,destination,types,status,is_default,updated,
+                                   json_extract(data,'$.name') AS name, json_extract(data,'$.distance_nm') AS distance_nm,
+                                   json_array_length(data,'$.fixes') AS waypoint_count
+                            FROM otto_preferred_route ORDER BY updated DESC,id
+                        """)]
+                        airports = {row[field] for row in rows for field in ("origin", "destination")}
+                        return jsonify(routings=rows, airports={code: context["AIRPORTS"].get(code, {}).get("name", code)
+                                       for code in sorted(airports)},
+                                       fleet={code: aircraft.get("name", code) for code, aircraft in context["FLEET"].items()})
                     values = [str(request.args.get(key, "")).upper() for key in ("origin", "destination")]
                     rows = con.execute("""SELECT * FROM otto_preferred_route WHERE (?='' OR origin=?)
                         AND (?='' OR destination=?) ORDER BY status='archived',updated DESC LIMIT 250""",
