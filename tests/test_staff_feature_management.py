@@ -174,6 +174,35 @@ assert owner.post("/api/settings", json={"shop_enabled": True}).status_code == 2
 assert get(owner)["history"][0]["after"]["reason"] == "Existing PAC settings workflow"
 assert post(owner, before, "shop_enabled", True).status_code == 409
 
+# Daily service evidence is visible before the Site Administrator explicitly
+# enables its contribution to new warehouse demand.
+available = A.cargo_supply.AVAILABILITY_SETTING
+unified = A.cargo_orders.SETTING
+assert entry(get(owner), available)["configured"] is False
+assert post(owner, get(owner), available, True).status_code == 409
+assert owner.post("/api/settings", json={available: True}).status_code == 403
+assert post(owner, get(owner), unified, True).status_code == 200
+
+def service_evidence():
+    response = owner.post("/api/staff/cargo-demand/preview", json={"origin":"VHHH","destination":"KCVG","date":"2026-11-10"})
+    assert response.status_code == 200, response.json
+    return response.json["current"]
+
+pending = service_evidence()
+assert pending["schedule_independent"] is False
+assert all(leg["daily_available"] for leg in pending["routes"][0]["evidence"])
+assert post(owner, get(owner), available, True).status_code == 200
+enabled = service_evidence()
+assert enabled["schedule_independent"] is True
+assert enabled["tender_lbs_day"] == pending["tender_lbs_day"]
+assert enabled["routes"][0]["profiled_lbs_day"] == 0
+assert all(leg["daily_available"] and leg["published_per_day"] == leg["completed"] == 0
+           for leg in enabled["routes"][0]["evidence"])
+assert post(owner, get(owner), unified, False).status_code == 409
+assert post(owner, get(owner), available, False).status_code == 200
+assert post(owner, get(owner), unified, False).status_code == 200
+assert [row["after"]["effective"] for row in get(owner)["history"] if row["id"] == available] == [False, True]
+
 # A newly started process uses the same authoritative values.
 assert post(owner, get(owner), "auto_ferry_enabled", False).status_code == 200
 subprocess.run([sys.executable, "-c", "import app; assert app.settings()['auto_ferry_enabled'] is False"],

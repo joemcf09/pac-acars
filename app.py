@@ -5918,13 +5918,14 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
 
 
 def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None):
-    """Recommend whole eligible AWBs in promise order, using the release's packing rules."""
+    """Recommend whole AWBs that advance their routing and fit the release."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
         eligible = cargo_network.transfer_options(con, origin, dest, scheduled_connectivity(con), pilot_id,
                                                   now=now, release_fields=True, mission=mission)
+    unload = (mission.get("soc_rotation") or {}).get("unload", dest)
     options = sorted(eligible, key=lambda item: (not item["claimed_by_me"], item["customer_deadline"] or math.inf,
-                                                 item["destination"] != dest, item["awb"]))
+                                                 item["destination"] != unload, item["awb"]))
     booking = {"mission": cargo_orders.empty_offer(mission), "aircraft": aircraft, "ofp": None,
                "flight_number": mission["id"], "requested_at": now or time.time(), "manifest_seed": "allocation"}
     captain = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations"}
@@ -5939,6 +5940,8 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             break
         weight = cargo_manifest.positive(item["gross_weight_lbs"])
         if weight is None or weight > remaining or weight > packing["physically_available_lbs"]:
+            continue
+        if not cargo_network.automatic_progress(item, origin, unload):
             continue
         if cargo_manifest.problem(item):
             continue
@@ -8080,8 +8083,14 @@ def stock_payload_limit(route, code, *, con=None):
         return max((min(stock_payload_limit(leg, code, con=con) for leg in option)
                     for option in paths if code in option[0]["aircraft"]), default=0)
     mission = cargo_orders.empty_offer(route)
-    fuel = plan_estimate(mission, code, con=con)["fuel"]
-    if fuel["block"] > FLEET[code].get("usable_fuel_lbs", 0):
+    aircraft = FLEET[code]
+    origin, destination = mission["origin"], mission["destination"]
+    distance = gc_distance_nm(origin["lat"], origin["lon"], destination["lat"], destination["lon"])
+    # Warehouse capacity needs the release fuel estimate, not a cruise recommendation.
+    alternate = scheduled_alternate_nm(destination["icao"], destination["lat"], destination["lon"],
+                                       aircraft.get("min_rwy_ft") or 6000)
+    fuel = planning_fuel(aircraft, distance, alternate)
+    if fuel["block"] > aircraft.get("usable_fuel_lbs", 0):
         return 0
     return transfer_room(mission, code, {
         "block_fuel_lbs": fuel["block"], "taxi_fuel_lbs": fuel["taxi"], "trip_fuel_lbs": fuel["trip"],

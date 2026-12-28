@@ -70,6 +70,8 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
     routes = context["scheduled_connectivity"](con)
     eligible = cargo_network.transfer_options(con, origin, dest, routes, now=now, release_fields=True, mission=mission)
     through = mission["soc_rotation"]["technical_origin"]
+    if not through:
+        eligible = [item for item in eligible if cargo_network.automatic_progress(item, origin, sector["unload"])]
     selected = eligible if through else context["automatic_cargo"](
         con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT)
     for item in selected:

@@ -290,6 +290,14 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(company.capability_for(rule, method) == staff_capabilities.PERSONNEL_AUDIT for method, rule in personnel_reads)
     staff_routes -= personnel_reads
     reviewed_extensions.update(personnel_reads)
+    station_inventory = "/api/staff/cargo-demand/airport/<code>/inventory"
+    station_operations = {(method, station_inventory) for method in ("GET", "POST")}
+    assert station_operations <= staff_routes
+    assert observer_access.classification("GET", station_inventory) == "privileged_read"
+    assert observer_access.classification("POST", station_inventory) == "mutation"
+    assert all(not observer_access.observer_read_allowed(path, method)
+               and company.capability_for(path, method) is None for method, path in station_operations)
+    staff_routes -= station_operations
     integrity = "/api/staff/cargo-demand/integrity"
     integrity_operations = {("GET", integrity), ("POST", integrity + "/scan")}
     integrity_admin = ("POST", integrity + "/repair")

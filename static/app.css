@@ -3151,6 +3151,9 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .cargo-management [hidden] {display:none!important}
 .cargo-export-editor {border:1px solid var(--line);border-radius:8px;margin-block:.75rem;padding:.75rem;background:var(--card)}
 .cargo-export-editor summary {cursor:pointer}
+.cargo-inline label.cargo-station-scope {display:inline-flex;align-items:center;min-width:0;max-width:100%;gap:.35rem}
+.cargo-station-scope input[type="checkbox"] {width:auto;flex:none}
+.cargo-station-scope span {min-width:0;overflow-wrap:anywhere}
 .cargo-export-editor .cargo-export-switch {display:flex;align-items:center;gap:.35rem}
 .cargo-export-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:.5rem}
 .cargo-export-grid label {display:block}

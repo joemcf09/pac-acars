@@ -78,7 +78,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/academy/attachments/<int:attachment_id>
 /api/staff/roster.csv /api/staff/features
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
-/api/staff/cargo-commercial/<shipment_id>
+/api/staff/cargo-commercial/<shipment_id> /api/staff/cargo-demand/airport/<code>/inventory
 /api/staff/acmi/settings
 /api/staff/otto-policy /api/staff/otto/options /api/staff/otto/schedules
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
@@ -184,6 +184,7 @@ def sanitize_response(response):
 # Frozen inventory of all Staff write routes. Keep it in sync with the actual
 # route map; the regression test fails when a new route is unclassified.
 MUTATIONS = frozenset({
+    ("POST", "/api/staff/cargo-demand/airport/<code>/inventory"),
     ("POST", "/api/staff/mx/activation"),
     ("POST", "/api/staff/mx/aircraft/<asset>/adjust"),
     ("POST", "/api/staff/mx/facilities"),

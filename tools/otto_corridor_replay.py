@@ -249,8 +249,14 @@ class Corridor(cargo_export_study.Trial):
                     options = cargo_network.transfer_options(con, "VHHH", mission["destination"]["icao"],
                         self.app.scheduled_connectivity(con), now=now, mission=mission, release_fields=True, blocked=exclusions)
                     excluded = {item["awb"]:item["reason"] for item in exclusions}
+                    unload = mission["soc_rotation"]["unload"]
+                    accepted = set()
+                    for item in options:
+                        if cargo_network.automatic_progress(item, "VHHH", unload):
+                            accepted.add(item["id"])
+                        else:
+                            excluded[item["awb"]] = "The inferred connection does not advance the AWB from its current station."
                     waiting = cargo_network.waiting_transfers(con, "VHHH", now)
-                    accepted = {item["id"] for item in options}
                     reasons = [dict(awb=item["awb"], origin=item["origin"], final=item["destination"],
                                     pounds=item["gross_weight_lbs"], eligible=item["id"] in accepted,
                                     reason=excluded.get(item["awb"]))

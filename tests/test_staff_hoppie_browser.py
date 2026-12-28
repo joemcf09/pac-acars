@@ -438,7 +438,19 @@ def exercise(app, url, sent, poll_count):
         expect(native.locator("#detailMap path.occ-planned")).to_have_count(1)
         expect(native.locator("#detailMap path.occ-actual")).to_have_count(1)
         screenshot(native, "occ-01b-historical-map.png")
-        native.evaluate("closeDetail()")
+        native.evaluate("""async () => {
+            await loadWorld();
+            let renderer;
+            detailMap.eachLayer(layer => {
+                if (layer instanceof L.Canvas && layer.options.pane === "world") renderer = layer;
+            });
+            if (!renderer) throw new Error("Historical map has no offline canvas");
+            // Queue a redraw, redraw synchronously, and close before the queued frame can run.
+            L.polyline([[38, -84], [39, -83]], {renderer}).addTo(detailMap);
+            detailMap.fire("moveend");
+            closeDetail();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }""")
         expect(native.locator("#hccPage")).to_have_text("Page 1")
         picker.select_option(value=picker.locator("option").filter(has_text="PAC863 · KCVG → KCLT").get_attribute("value"))
         expect(timeline).to_have_count(4)

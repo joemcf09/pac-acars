@@ -85,6 +85,112 @@ def test_standard_distribution_excludes_zero_share_without_reallocating_customer
     assert frequencies[2] == original[2]
 
 
+def test_export_forecast_uses_queue_after_ordinary_admissions(monkeypatch):
+    from random import Random
+
+    import app
+    import cargo_management
+    import cargo_markets
+    import cargo_orders
+    import cargo_supply
+
+    route = {**app.ROUTES["PAC7001"], cargo_supply.AVAILABILITY_SETTING: True}
+    origin, final = "VHHH", "PANC"
+    config, _ = cargo_management.inherited(app.DEFAULT_SETTINGS, cargo_orders.policy(app.DEFAULT_SETTINGS))
+    config = cargo_management.proposed(config, {"overrides": {origin: {
+        "organic_export_enabled": True, "organic_export_lbs_day": 100_000,
+        "organic_export_distribution": dict.fromkeys(cargo_markets.REGION_NAMES, 0) | {"NA": 100},
+        "reason": "Queue forecast test",
+    }}}, app.AIRPORTS)
+    initial_queue = cargo_supply.nominal_weight(route, app.FLEET)
+    snapshots = iter(({(origin, final): initial_queue}, {(origin, final): 2 * initial_queue}))
+    monkeypatch.setattr(cargo_supply, "waiting_by_sector", lambda con: next(snapshots))
+    before = []
+    forecast = []
+
+    def ordinary_tender(con, market, demand, target, graph, fleet, pilot, rng, now, customer, admit, **options):
+        if not options["organic_export"]:
+            before.append(market.final)
+        return [], False
+
+    estimate = cargo_supply.ordinary_export_credit
+
+    def capture(choices, rates, actual, **options):
+        result = estimate(choices, rates, actual, **options)
+        forecast.append(result[final])
+        return result
+
+    monkeypatch.setattr(cargo_orders, "stock_tender", ordinary_tender)
+    monkeypatch.setattr(cargo_supply, "ordinary_export_credit", capture)
+    at = datetime(2026, 11, 10, 2, 30, tzinfo=timezone.utc)
+    now = int(at.timestamp())
+    published = {(origin, final, None): 1}
+    fields = config["fields"]
+    graph = cargo_supply.network([route], recurring=cargo_supply.recurring_legs({}, published, now, fields))
+    model = cargo_markets.DemandModel(config["participation"], at.date(), season_factor=1 + fields["season_pct"] / 100)
+    unpressured = cargo_supply.tender_choices(graph, model, origin, {}, {}, now, app.FLEET,
+                                              published, {}, config, cargo_orders.HUBS)[0][3]
+    with closing(app.db()) as con:
+        cargo_orders.unified_stock(con, [route], app.FLEET, {}, config, {}, Random(31), now,
+                                   lambda leg, code: 100_000, published)
+    assert before
+    assert forecast == pytest.approx([unpressured * (1 - 2.5 / 24) * (100_000 / (2 * initial_queue)) ** 2])
+
+
+def test_queue_capacity_uses_feasible_load_and_counts_service_evidence_once():
+    import app
+    import cargo_orders
+    import cargo_supply
+
+    route = {**app.ROUTES["PAC7001"], cargo_supply.AVAILABILITY_SETTING: True}
+    basic = dict(route, soc_basic={"service": "basic"}, aircraft=["B77F", "B748F"])
+    advanced = dict(route, aircraft=["B748F"])
+    lane = ("VHHH", "PANC")
+    at = int(datetime(2026, 11, 10, tzinfo=timezone.utc).timestamp())
+    graph = cargo_supply.network([basic, advanced])
+    with closing(app.db()) as con:
+        def payload_limit(offer, code):
+            return app.stock_payload_limit(offer, code, con=con)
+
+        mission = cargo_orders.empty_offer(route)
+        for code in route["aircraft"]:
+            fuel = app.plan_estimate(mission, code, con=con)["fuel"]
+            release = {f"{part}_fuel_lbs": fuel[part] for part in ("block", "taxi", "trip")}
+            assert payload_limit(route, code) == app.transfer_room(mission, code, release, pilot_id="", con=con)
+
+        conservative = min(payload_limit(basic, code) for code in basic["aircraft"])
+        basic_load = cargo_supply.achievable_queue_load(graph, app.FLEET, payload_limit, {}, {}, at, None)
+        history = {lane: {"service_flights": 28, "service_last": at}}
+        published = {(*lane, None): 2}
+        dated_load = cargo_supply.achievable_queue_load(graph, app.FLEET, payload_limit, {}, published, at, None)
+        established = cargo_supply.achievable_queue_load(graph, app.FLEET, payload_limit, history, published, at, None)
+        assert conservative > route["payload_lbs"]
+        assert basic_load(basic) == basic_load(advanced) == conservative
+        assert dated_load(basic) == pytest.approx(1.1 * conservative)
+        assert established(basic) == 2 * conservative
+        assert cargo_supply.queue_pressure(basic, conservative * 2, app.FLEET, 0,
+                                          queue_load=basic_load) == .25
+
+
+def test_strategic_attempts_use_shared_trunk_capacity_and_remaining_weight():
+    from types import SimpleNamespace
+
+    import app
+    import cargo_orders
+
+    trunk = app.ROUTES["PAC7001"]
+    demand = SimpleNamespace(destination=SimpleNamespace(region="NA"))
+    choices = [(SimpleNamespace(first=trunk, final=final), demand, 10_000, 60_000)
+               for final in ("PANC", "KCVG", "KLAX")]
+    frequencies = [6, 6, 6]
+    capacity = lambda route: 292_900
+    limit = cargo_orders.strategic_tender_limit
+    assert limit(choices, frequencies, 300_000, {"NA": 300_000}, .25, capacity) == 8
+    assert limit(choices, frequencies, 280_000, {"NA": 19_000}, .25, capacity) == 2
+    assert limit(choices, frequencies, 300_000, {"NA": 300_000}, 1, capacity) == cargo_orders.TENDERS_PER_ORIGIN
+    assert limit(choices, [0, 0, 0], 300_000, {"NA": 300_000}, .25, capacity) == 0
+
+
 def test_unattended_export_ceiling_and_restart():
     import app
     import cargo_management

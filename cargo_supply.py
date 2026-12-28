@@ -371,10 +371,36 @@ def waiting_by_sector(con):
     return {(row["origin"], row["onward"]): row["pounds"] for row in rows}
 
 
-def queue_pressure(route, waiting, fleet, frequency, fields=None):
+def achievable_queue_load(graph, fleet, payload_limit, reputations, published, now, fields):
+    """Use one conservative dispatchable load and the existing service evidence."""
+    if not getattr(graph, "schedule_independent", False) or payload_limit is None:
+        return None
+
+    @lru_cache(maxsize=None)
+    def by_lane(origin, destination, customer):
+        offers = graph.alternatives.get((origin, destination, customer), ())
+        rooms = (payload_limit(offer, code) for offer in offers if customer or public_export_route(offer)
+                 for code in offer["aircraft"] if code in fleet and not fleet[code].get("retired"))
+        room = min((room for room in rooms if room > 0), default=0)
+        # A flexible route can stage one feasible load. Only dated departures
+        # and completed service add service evidence, using the strongest once.
+        planned = max(published.get((origin, destination, customer), 0),
+                      max((offer.get("rotation_frequency", 0) for offer in offers), default=0))
+        frequency = service_frequency(reputations.get((origin, destination), {}), planned, now, fields)
+        return room * max(1, frequency)
+
+    def queue_load(route):
+        return by_lane(route["origin"]["icao"], route["destination"]["icao"], route.get("customer_ref"))
+
+    return queue_load
+
+
+def queue_pressure(route, waiting, fleet, frequency, fields=None, *, queue_load=None):
     # A queue of about one commercial departure is normal. When the same lane
     # has accumulated more, incoming orders should leave room for other markets.
-    reference = nominal_weight(route, fleet) * max(1, frequency)
+    if not waiting:
+        return 1.0
+    reference = (queue_load(route) if queue_load else 0) or nominal_weight(route, fleet) * max(1, frequency)
     if fields:
         reference *= fields["queue_tolerance"]
     return (reference / max(reference, waiting)) ** (fields["queue_power"] if fields else 2)
@@ -388,7 +414,7 @@ def transfer_pressure(station, occupied, config):
 
 
 def tender_rate(model, market, reputations, occupied, now, scale, fleet, published, waiting=0, config=None, *,
-                explain=False, daily=frozenset()):
+                explain=False, daily=frozenset(), queue_load=None):
     """Expected local pounds/day. Optionally explain the exact inputs and factors."""
     demand = score(model, market)
     origin = demand.origin.icao
@@ -434,7 +460,7 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
     baseline = baseline_rate * demand.weight * baseline_transport
     profiled = profile_scale * profile_weight(market, fleet) * frequency * commercial
     profiled *= profile_transport
-    queue = queue_pressure(market.first, waiting, fleet, first_frequency, fields)
+    queue = queue_pressure(market.first, waiting, fleet, first_frequency, fields, queue_load=queue_load)
     local = local_factor(origin, market.final, fields["anchorage_pct"] / 100 if fields else ANCHORAGE_LOCAL_FACTOR)
     rate = (baseline + profiled) * local * quality * handling * queue * scale
     if explain:
@@ -447,14 +473,15 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
     return demand, rate
 
 
-def tender_choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs):
+def tender_choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs, *,
+                   queue_load=None):
     """The worker and preview use the same bounded origin portfolio."""
     direct, connecting = [], []
     for market in graph.markets(origin):
         queued = waiting.get((origin, market.path[0]), 0)
         scale = math.prod(cargo_management.market_adjustments(config, origin, market.final, hubs).values())
         demand, rate = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config,
-                                   daily=graph.daily)
+                                   daily=graph.daily, queue_load=queue_load)
         if rate > 0:
             target = typical_weight(market, fleet)
             (connecting if market.onward else direct).append((market, demand, target, rate))
@@ -529,7 +556,7 @@ class StrategicPlan:
 
 
 def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, reference, feasible, *,
-                   ordinary_credit=None):
+                   ordinary_credit=None, queue_load=None):
     """Allocate gross-weight targets by commercial final region and market."""
     strategy = config["overrides"][origin]
     shares = strategy["organic_export_distribution"]
@@ -580,7 +607,8 @@ def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, targe
                 continue
             handling = math.prod(transfer_pressure(stop, occupied, config)[2] for stop in market.path[:-1])
             queue = math.prod(queue_pressure(leg, waiting.get((
-                leg["origin"]["icao"], leg["destination"]["icao"]), 0), fleet, 0, fields) for leg in market.legs)
+                leg["origin"]["icao"], leg["destination"]["icao"]), 0), fleet, 0, fields,
+                queue_load=queue_load) for leg in market.legs)
             rate = gap * share * handling * queue
             if rate:
                 choices.append((market, demand, typical_weight(market, fleet), rate))
