@@ -21,7 +21,9 @@ async function staffSchedules(host = $("#staffBody")) {
   const airportCities = {};
   let sequence = 0;
   const desk = S.scheduleDesk ||= {query: {}, time: {start: date, end: afterDays(date, 6)}, selected: new Map()};
-  let selectedTab = "schedules";
+  const entry = new URLSearchParams(location.hash.split("?")[1]);
+  const legacyEntry = entry.get("legacy");
+  let selectedTab = legacyEntry || entry.get("tab") === "rotations" ? "rotations" : "schedules";
   let scheduleQuery = desk.query;
   let timeQuery = desk.time;
   let timeMode = "dated";
@@ -136,7 +138,7 @@ async function staffSchedules(host = $("#staffBody")) {
     }
   }
   if (!active()) return;
-  const sections = [["schedules", "Schedules"], ["timetable", "Timetable"], ["rotations", "Rotations"]];
+  const sections = [["schedules", "Schedules"], ["timetable", "Timetable"], ["rotations", workspace.operating_mode === "soc" ? "Operational Rotations" : "Rotations"]];
   if ((can("import") && can("create")) || can("export")) sections.push(["csv", "Import and export"]);
   if (grants("policy.manage")) sections.push(["policy", "Scheduling policy"]);
 
@@ -2446,10 +2448,12 @@ async function staffSchedules(host = $("#staffBody")) {
   async function showRotations(current) {
     const data = await api(root + "/rotations");
     if (!current()) return;
-    panel.innerHTML = `${can("edit") ? btn("new-rotation", "New rotation", "primary") : ""}
+    panel.innerHTML = `${can("edit") ? `<div class="staff-actions">${btn("new-rotation", "New rotation", "primary")}
+      ${btn("convert-legacy-rotation", "Prepare from legacy programme")}</div>` : ""}
       <p class="muted">Published rotations appear on the Schedule Network. Aircraft are allocated when a sector is booked.</p>
       ${data.rotations.length ? table(["Rotation", "Effective dates", "Type", "Assigned airframe", "Status", "Execution", ""], data.rotations.map((row, i) => [
-          esc(row.terms.name), esc(dateLabel(row.terms)), esc(row.terms.aircraft),
+          esc(row.terms.name) + (row.terms.legacy_source ? `<small>Legacy ${esc(row.terms.legacy_source.id)} · revision ${row.terms.legacy_source.revision}</small>` : ""),
+          esc(dateLabel(row.terms)), esc(row.terms.aircraft || row.terms.aircraft_types?.join(", ")),
           esc(row.terms.tail || ""), esc(({published: "Published", inactive: "Inactive", archived: "Archived",
             draft: "Draft", planning: row.pending ? "Awaiting service publication" : row.needs_review ? "Needs review" : "Planned"})[row.status] +
             (row.has_draft ? " · Draft edits" : "")),
@@ -2459,8 +2463,78 @@ async function staffSchedules(host = $("#staffBody")) {
             esc(row.terms.legs.length + " sectors")
         ])) : "<p>No planned rotations.</p>"}`;
     clickAction(panel, "new-rotation", () => rotationEditor(null));
+    clickAction(panel, "convert-legacy-rotation", () => legacyConversion());
     panel.querySelectorAll("[data-soc-rotation]").forEach(button => click(
       button, () => rotationEditor(data.rotations[Number(button.dataset.socRotation)])));
+  }
+
+  async function legacyConversion(programme = "") {
+    const {programmes} = await write("/rotation", {action:"legacy_sources"});
+    if (!active()) return;
+    const window = dialog("Prepare SOC rotation draft");
+    const body = window.querySelector(".soc-dialog-body");
+    body.innerHTML = `<form class="soc-fields">
+      ${select("Published legacy rotation", "programme", [["", "Choose a programme"], ...programmes.map(row =>
+        [row.id, `${row.name} · ${row.id}${row.reviewed ? "" : " · Review needed"}`])], programme)}
+      ${field("SOC operating date", "start", "date", date, "required")}
+      <button class="btn ghost" type="submit">Preview service mappings</button>
+      </form><div data-legacy-mappings aria-live="polite"></div>`;
+    const form = body.querySelector("form");
+    const output = body.querySelector("[data-legacy-mappings]");
+    let sequence = 0;
+    form.onchange = () => { sequence++; output.replaceChildren(); };
+    async function preview(fields, mappings = {}) {
+      const requested = ++sequence;
+      if (!fields.programme) { output.textContent = "Choose a published legacy rotation."; return; }
+      output.textContent = "Matching published services…";
+      try {
+        const result = await write("/rotation", {action:"legacy_preview", ...fields, mappings});
+        if (requested !== sequence || !window.isConnected) return;
+        if (result.existing) {
+          output.innerHTML = `<p>This programme already has an SOC rotation.</p>${btn("open-existing", "Open SOC rotation")}`;
+          clickAction(output, "open-existing", async () => {
+            const rows = await api(root + "/rotations");
+            window.close();
+            const item = rows.rotations.find(row => row.id === result.existing.id);
+            if (item) await rotationEditor(item);
+          });
+          return;
+        }
+        output.innerHTML = `<h3>${esc(result.name)}</h3><p>Aircraft · ${esc(result.aircraft.join(", "))}</p>
+          ${table(["Sector", "Arrival stop", "Ground before sector", "Published SOC service"],result.mappings.map((row,i) => [
+            esc(row.origin + " → " + row.destination), esc(row.stop), esc(row.turn + " min"),
+            row.choices.length ? `<select aria-label="SOC service for sector ${i+1}" data-legacy-mapping="${i}">
+              <option value="">${row.choices.length > 1 ? "Choose among matching services" : "Choose a matching service"}</option>
+              ${row.choices.map(c => `<option value="${esc(c.id)}" ${row.selected === c.id ? "selected" : ""}>
+              ${esc(c.number + " · " + c.name + " · " + c.model + (c.offset ? " · Day " + c.offset : "") +
+                (c.dep == null ? "" : " · " + utc(c.dep)))}</option>`).join("")}</select>
+                ${row.resolved_offset ? `<small>Basic service day offset ${row.resolved_offset}</small>` : ""}` :
+              `<span class="notice">Missing published service</span> ${can("create") ?
+                `<button type="button" class="btn ghost small" data-sector-draft="${i}">Prepare schedule draft</button>` : ""}`
+          ]), "Legacy to SOC rotation mappings")}
+          ${groupIssues(result.warnings || [], "notice")}
+          ${result.review ? btn("legacy-save", "Create SOC rotation draft", "primary") : ""}`;
+        const choices = () => Object.fromEntries([...output.querySelectorAll("[data-legacy-mapping]")]
+          .filter(node => node.value).map(node => [node.dataset.legacyMapping, node.value]));
+        output.querySelectorAll("[data-legacy-mapping]").forEach(control => control.onchange = () => preview(fields, choices()));
+        output.querySelectorAll("[data-sector-draft]").forEach(button => click(button, () => {
+          const row = result.mappings[Number(button.dataset.sectorDraft)];
+          const seed = blankService();
+          seed.start = result.start;
+          seed.legs = [{...blankLeg(), origin:row.origin, destination:row.destination, types:result.aircraft}];
+          return editor(null, "advanced", {seed});
+        }));
+        clickAction(output, "legacy-save", async () => {
+          const saved = await write("/rotation", {action:"legacy_convert", ...fields, mappings:choices(), review:result.review});
+          if (!window.isConnected) return;
+          window.close(); await view("rotations");
+          toast(saved.existing ? "This programme already has an SOC rotation." : "SOC rotation draft created.");
+        });
+      } catch (error) {
+        if (requested === sequence) output.textContent = error.message;
+      }
+    }
+    submit(form, preview);
   }
 
   async function rotationFrom(rows) {
@@ -2847,6 +2921,7 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   await view(selectedTab);
+  if (legacyEntry && can("edit") && active()) await legacyConversion(legacyEntry);
   if (S.pendingAcmiSocSeed) {
     const seed = S.pendingAcmiSocSeed;
     S.pendingAcmiSocSeed = null;

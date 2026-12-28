@@ -31,7 +31,7 @@ def exercise(app, url):
         page.goto("/#staff")
         page.locator("#consentOk").click()
         open_staff_page(page, "schedules")
-        page.get_by_role("button", name="Rotations", exact=True).click()
+        page.locator('[data-soc-tab="rotations"]').click()
         row = page.get_by_role("row").filter(has_text="Hong Kong through Anchorage to KLAX")
         expect(row.get_by_text("Published")).to_be_visible()
         if target:

@@ -22,7 +22,9 @@ import schedule_calendar as cal
 import schedule_csv
 import schedule_network_health
 import schedule_planning as planning
+import schedule_operations as dated
 import schedule_rotations as operations
+import legacy_otto_rotations
 import schedules as store
 from staff_capabilities import ACMI_VIEW
 
@@ -194,7 +196,7 @@ def register(app, db, context):
             require(con)
             if auth.same_origin_browser_request(app):
                 auth.ensure_website_csrf_scope()
-            return jsonify(**store.model_policy(con), csrf=seal("csrf", None) if scope()[1] else None,
+            return jsonify(**store.model_policy(con), operating_mode=dated.mode(con)["mode"], csrf=seal("csrf", None) if scope()[1] else None,
                            zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False), epoch=store.generation(con)[0],
                            aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
                            retired_aircraft={code: ac["name"] for code, ac in active.items() if ac.get("retired")},
@@ -1128,6 +1130,14 @@ def register(app, db, context):
     def rotation():
         body = g.schedule_body
         mode = body.get("action")
+        if mode in ("legacy_sources", "legacy_preview", "legacy_convert"):
+            create = mode == "legacy_convert"
+            with closing(connect()) as con, con:
+                con.execute("BEGIN IMMEDIATE" if create else "BEGIN")
+                require(con, EDIT)
+                if mode == "legacy_sources":
+                    return jsonify(programmes=legacy_otto_rotations.conversion_sources(con))
+                return jsonify(legacy_otto_rotations.conversion(con, context, body, auth.current_id(), clock(), create=create))
         if mode == "suggest":
             with closing(connect()) as con, con:
                 con.execute("BEGIN")
@@ -1207,6 +1217,8 @@ def register(app, db, context):
             else:
                 data = body.get("terms")
                 terms = store.rotation_terms(con, cal.record(data, "rotation"), aircraft, operational=True)
+                if saved.get("legacy_source") and action != "duplicate":
+                    terms.update(legacy_source=saved["legacy_source"], aircraft_types=saved["aircraft_types"])
                 result = operations.report(con, terms, aircraft, resolver,
                                            payload=context["rotation_payload"])
                 if action == "preview":

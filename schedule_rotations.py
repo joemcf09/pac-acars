@@ -12,13 +12,31 @@ import schedules as store
 PREFIX = "ROT:"
 
 
+INSTANCE_TERMS = """
+    id TEXT PRIMARY KEY, rotation TEXT REFERENCES soc_rotation(id),
+    service_day TEXT NOT NULL, version INTEGER NOT NULL, plan TEXT NOT NULL CHECK(json_valid(plan)),
+    asset TEXT NOT NULL, aircraft TEXT NOT NULL, pilot TEXT,
+    status TEXT NOT NULL CHECK(status IN ('active','review','completed','interrupted')),
+    updated INTEGER NOT NULL, UNIQUE(rotation,service_day),
+    CHECK(rotation IS NOT NULL OR json_type(plan,'$.legacy_source.id') IS 'text')
+"""
+
+
 def migrate(con):
-    con.execute("""CREATE TABLE IF NOT EXISTS soc_rotation_instance(
-        id TEXT PRIMARY KEY, rotation TEXT NOT NULL REFERENCES soc_rotation(id),
-        service_day TEXT NOT NULL, version INTEGER NOT NULL, plan TEXT NOT NULL CHECK(json_valid(plan)),
-        asset TEXT NOT NULL, aircraft TEXT NOT NULL, pilot TEXT,
-        status TEXT NOT NULL CHECK(status IN ('active','review','completed','interrupted')),
-        updated INTEGER NOT NULL, UNIQUE(rotation,service_day))""")
+    con.execute(f"CREATE TABLE IF NOT EXISTS soc_rotation_instance({INSTANCE_TERMS})")
+    if any(row[1] == "rotation" and row[3] for row in con.execute("PRAGMA table_info(soc_rotation_instance)")):
+        # PAC's backup/startup migration holds a write transaction with SQLite's
+        # default FK mode. Copy parent rows without renaming existing child references.
+        con.execute(f"CREATE TABLE soc_rotation_instance_source({INSTANCE_TERMS})")
+        con.execute("INSERT INTO soc_rotation_instance_source SELECT * FROM soc_rotation_instance")
+        con.execute("DROP TABLE soc_rotation_instance")
+        con.execute("ALTER TABLE soc_rotation_instance_source RENAME TO soc_rotation_instance")
+    con.execute("""CREATE INDEX IF NOT EXISTS legacy_rotation_instance_source ON soc_rotation_instance(
+        json_extract(plan,'$.legacy_source.id'),service_day) WHERE rotation IS NULL""")
+    con.execute("""CREATE TABLE IF NOT EXISTS legacy_rotation_review(
+        programme TEXT PRIMARY KEY REFERENCES operational_programme(id),
+        revision INTEGER NOT NULL, terms TEXT NOT NULL CHECK(json_valid(terms)),
+        actor TEXT NOT NULL, updated REAL NOT NULL)""")
     con.execute("""CREATE UNIQUE INDEX IF NOT EXISTS soc_rotation_live_asset
         ON soc_rotation_instance(asset) WHERE status IN ('active','review')""")
     con.execute("""CREATE TABLE IF NOT EXISTS soc_rotation_execution(
@@ -99,6 +117,8 @@ def occurrence(con, terms, day, fleet, resolve=None, *, releases=None, cache=Non
         chosen.append(dict(sector, turn=reference["turn"], stop=reference["stop"]))
     problems = [row["problem"] for row in chosen if row["problem"]]
     common = set.intersection(*(set(row["types"]) for row in chosen))
+    if terms.get("aircraft_types"):
+        common &= set(terms["aircraft_types"])
     if terms["aircraft"]:
         common &= {terms["aircraft"]}
     if terms["asset"]:
@@ -112,37 +132,52 @@ def occurrence(con, terms, day, fleet, resolve=None, *, releases=None, cache=Non
     for before, after in zip(chosen, chosen[1:]):
         if before["destination"] != after["origin"]:
             problems.append(f"Positioning gap {before['destination']} to {after['origin']}.")
-    anchor = next((i for i, row in enumerate(chosen) if row["dep"] is not None), None)
-    if anchor is not None:
-        for i in range(anchor - 1, -1, -1):
-            row, after = chosen[i], chosen[i+1]
-            row["arr"] = after["dep"] - after["turn"] * 60
-            row["dep"] = row["arr"] - row["block"] * 60
-        for before, after in zip(chosen, chosen[1:]):
-            earliest = before["arr"] + after["turn"] * 60
-            if after["dep"] is None:
-                after["dep"], after["arr"] = earliest, earliest + after["block"] * 60
-            elif after["dep"] < earliest:
-                problems.append(f"Allow {after['turn']} ground minutes before {after['origin']} departure.")
+    timed, timing_problems = align_times(chosen)
+    problems.extend(timing_problems)
+    if timed:
         for row in chosen:
             if row["model"] == "basic" and store.today(row["dep"]).isoformat() != row["service_day"]:
                 problems.append(f"Basic departure from {row['origin']} falls outside its selected UTC service day.")
-    commercial_origin = 0
-    for i, row in enumerate(chosen):
-        row["ground"] = (None if not i else row["turn"] if anchor is None else (row["dep"] - chosen[i-1]["arr"]) // 60)
-        row["rotation_date"] = day.isoformat()
-        row["unload"] = next(after["destination"] for after in chosen[i:] if after["stop"] == "commercial")
-        row["technical_origin"] = i > 0 and chosen[i-1]["stop"] == "technical"
-        row["itinerary_origin"] = chosen[commercial_origin]["origin"]
-        row["load_sector"] = commercial_origin
-        if row["stop"] == "commercial":
-            commercial_origin = i + 1
+    describe_chain(chosen, day, timed=timed)
     models = {row["model"] for row in chosen}
     plan = dict(sectors=chosen, aircraft=sorted(common), asset=terms["asset"], name=terms["name"],
                 mode=next(iter(models)) if len(models) == 1 else "mixed", service_day=day.isoformat(),
                 block=sum(row["block"] for row in chosen), ground=sum(row["ground"] or 0 for row in chosen),
                 routing=[chosen[0]["origin"], *(row["destination"] for row in chosen)])
     return plan, problems
+
+
+def align_times(sectors):
+    """Place flexible sectors around the first timed anchor using the ground minima."""
+    anchor = next((i for i, row in enumerate(sectors) if row["dep"] is not None), None)
+    if anchor is None:
+        return False, []
+    problems = []
+    for i in range(anchor - 1, -1, -1):
+        row, after = sectors[i], sectors[i+1]
+        row["arr"] = after["dep"] - after["turn"] * 60
+        row["dep"] = row["arr"] - row["block"] * 60
+    for before, after in zip(sectors, sectors[1:]):
+        earliest = before["arr"] + after["turn"] * 60
+        if after["dep"] is None:
+            after["dep"], after["arr"] = earliest, earliest + after["block"] * 60
+        elif after["dep"] < earliest:
+            problems.append(f"Allow {after['turn']} ground minutes before {after['origin']} departure.")
+    return True, problems
+
+
+def describe_chain(sectors, day, *, timed=False):
+    """Attach the commercial span to each physical sector."""
+    commercial_origin = 0
+    for i, row in enumerate(sectors):
+        row["ground"] = (None if not i else row["turn"] if not timed else (row["dep"] - sectors[i-1]["arr"]) // 60)
+        row["rotation_date"] = day.isoformat()
+        row["unload"] = next(after["destination"] for after in sectors[i:] if after["stop"] == "commercial")
+        row["technical_origin"] = i > 0 and sectors[i-1]["stop"] == "technical"
+        row["itinerary_origin"] = sectors[commercial_origin]["origin"]
+        row["load_sector"] = commercial_origin
+        if row["stop"] == "commercial":
+            commercial_origin = i + 1
 
 
 def commercial_spans(plan):
@@ -232,7 +267,7 @@ def opportunities(con, first, last, fleet, resolve=None, *, allocations=False):
     releases = revision_rows(con, (row["terms"] for row in selected))
     cache = {}
     held = {(row["rotation"], row["service_day"]): row for row in con.execute(
-        "SELECT * FROM soc_rotation_instance WHERE service_day BETWEEN ? AND ?", (first.isoformat(), last.isoformat()))}
+        "SELECT * FROM soc_rotation_instance WHERE rotation IS NOT NULL AND service_day BETWEEN ? AND ?", (first.isoformat(), last.isoformat()))}
     live = {}
     if allocations and held:
         live = {row["id"]: dict(asset=row["asset"], aircraft=row["aircraft"], next_sector=row["next_sector"])
@@ -285,7 +320,7 @@ def read_opportunity(con, identity, fleet, resolve=None):
     except (AttributeError, ValueError):
         raise ValueError("Choose a valid rotation and service date.") from None
     row = instance(con, identity)
-    if row:
+    if row and row["rotation"] is not None:
         return dict(json.loads(row["plan"]), id=identity, rotation=rid, version=row["version"], instance_status=row["status"])
     if dated.mode(con)["mode"] != "soc":
         raise ValueError("Operational rotations require the SOC operating mode.")
@@ -347,7 +382,7 @@ def reserve(con, plan, step, asset, aircraft, pilot, booking, now, *, whole=Fals
         raise ValueError("Start with the first sector of this rotation.")
     if not current:
         con.execute("INSERT INTO soc_rotation_instance VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (identity, plan["rotation"], plan["service_day"], plan["version"], store.encode(plan),
+                    (identity, plan.get("rotation"), plan["service_day"], plan["version"], store.encode(plan),
                      asset, aircraft, pilot if whole else None, "active", now))
         con.executemany("INSERT INTO soc_rotation_execution(instance,sector,status) VALUES(?,?,'waiting')",
                         ((identity, i) for i in range(len(plan["sectors"]))))

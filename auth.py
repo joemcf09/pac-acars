@@ -256,7 +256,7 @@ def may_staff_path(con, pilot, path, method):
             or (website_session and (rule == "/api/staff/mx" or rule.startswith("/api/staff/mx/"))
                 and scheduling_administrator(con, pilot))
             or (website_session and otto_operation(rule, method) and staff_roles.has_ceo(con, pid))
-            or (website_session and (rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules")
+            or (website_session and (rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules", "/api/staff/programmes")
                 or rule.startswith(("/api/staff/schedules/", "/api/staff/cargo-commercial/"))
                 or cargo_workspace_rule(rule)) and scheduling_administrator(con, pilot))
             or (website_session and company.is_observer(con, pid)
@@ -301,7 +301,7 @@ def gatekeeper():
                     with closing(C["db"]()) as con, con:
                         if may_staff_path(con, p, path, method):
                             rule = request.url_rule.rule if request.url_rule else path
-                            scheduling = rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules") or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)
+                            scheduling = rule in ("/api/staff/features", "/api/staff/scheduled-mode", "/api/staff/schedules", "/api/staff/programmes") or rule.startswith("/api/staff/schedules/") or cargo_workspace_rule(rule)
                             g.observer_access = company.is_observer(con, p["id"]) and not (
                                 scheduling and scheduling_administrator(con, p))
                             return None

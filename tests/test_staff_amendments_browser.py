@@ -175,7 +175,11 @@ try:
         page.locator(".relief-draft summary").first.click()
         round_trip(page, page.get_by_role("button", name="Relief mission artwork"), "relief-artwork")
         open_staff_page(page, "programmes")
+        page.locator(f'[data-programme-inspect="{tour_id}"]').click()
         round_trip(page, page.locator(f'[data-artwork-key="{tour_id}"]'), "tour-badge-artwork")
+        page.locator(".programme-editor").get_by_role("button", name="Close", exact=True).click()
+        page.get_by_role("tab", name="Legacy Rotations").click()
+        page.get_by_text("Rotation achievements", exact=True).click()
         round_trip(page, page.get_by_role("button", name="Rotation badge artwork"), "rotation-badge-artwork")
         context.close()
 

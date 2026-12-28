@@ -3240,3 +3240,18 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .otto-rotation-card { padding:1rem; }
 .otto-rotation-card h4 { margin:0; }
 .otto-route-map { width:100%; height:clamp(15rem, 38vh, 27rem); border-radius:.5rem; }
+
+.programme-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem; margin:.8rem 0; }
+.programme-counts > div { background:var(--paper); border:1px solid var(--line); padding:.55rem .7rem; }
+.programme-counts dt { color:var(--muted); font-size:.8rem; }
+.programme-counts dd { margin:0; font-size:1.3rem; font-weight:700; }
+.programme-route { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .32rem; font-family:var(--mono); }
+.programme-route i { color:var(--muted); font-style:normal; }
+.programme-table-wrap { margin-block:.6rem; }
+.programme-management .staff-table th[scope="row"] { white-space:normal; }
+.programme-artwork summary { cursor:pointer; font-weight:600; padding:.42rem 0; }
+.programme-operation-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.65rem; }
+.programme-operation-types { display:flex; flex-wrap:wrap; gap:.45rem 1rem; }
+.programme-editor input[type="checkbox"] { width:auto; }
+.otto-duty-chain { display:flex; flex-wrap:wrap; gap:.45rem 1.4rem; }
+@media (max-width:600px) { .programme-counts { grid-template-columns:repeat(2,minmax(0,1fr)); } }

@@ -1213,7 +1213,7 @@ async function staffOtto() {
     }
   }, 1000);
   await selectTab(query.get("tab") === "priorities" && ottoTabs.priorities ? "priorities" :
-    query.get("tab") === "positioning" ? "dispatch" : "active");
+    query.get("tab") === "positioning" ? "dispatch" : query.get("tab") === "rotations" ? "rotations" : "active");
 }
 
 async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
@@ -1224,16 +1224,24 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
     ({flight:{Committed:"Awaiting departure", Enroute:"Airborne", Settling:"Settling"}[row.flight_status],
       ground:"Ground stop · next sector planning queued", hold:"Operational hold",
       completed:"Completed", interrupted:"Interrupted"}[row.status] || row.status);
-  root.innerHTML = `<div class="staff-page-bar"><h3>Operational rotations</h3><a href="#staff/schedules">SOC workspace</a></div>
-    ${result.can_dispatch ? `<form class="staff-form" data-rotation-release>
+  const legacy = result.mode === "legacy";
+  root.innerHTML = `<div class="staff-page-bar"><h3>Operational rotations</h3>
+      <a href="${legacy ? "#staff/programmes?rotation=" : "#staff/schedules?tab=rotations"}">${legacy ? "Legacy programme workspace" : "SOC workspace"}</a></div>
+    <p class="muted">${legacy ? "Legacy · Published rotation programmes with reviewed operating terms" : "SOC · Published operational rotation opportunities"}</p>
+    ${result.blocked?.length ? `<details><summary>${result.blocked.length} legacy programmes need review</summary>
+      <ul>${result.blocked.map(row => `<li><a href="#staff/programmes?rotation=${encodeURIComponent(row.id)}">${esc(row.name)}</a> · ${esc(row.reason)}</li>`).join("")}</ul></details>` : ""}
+    ${result.can_dispatch && !result.cargo_enabled ? '<p class="notice">Enable Unified Persistent Cargo to authorize an Otto rotation.</p>' : ""}
+    ${result.can_dispatch && result.cargo_enabled ? `<form class="staff-form" data-rotation-release>
       <div class="otto-config-grid">
         <label class="field">Published occurrence <select name="rotation" required><option value="">Select rotation</option>
           ${result.opportunities.map(plan => `<option value="${esc(plan.id)}">${esc(plan.name)} · ${esc(plan.service_day)} · ${esc(plan.routing.join(" → "))}</option>`).join("")}</select></label>
-        <label class="field">Assigned registration <input name="registration" maxlength="24" required></label>
+        <label class="field">Assigned registration ${legacy ?
+          '<select name="registration" required><option value="">Choose a rotation first</option></select>' :
+          '<input name="registration" maxlength="24" required>'}</label>
         <label class="field">Sector planning <select name="method"><option value="auto">Automatic · preferred when available</option>
           <option value="estimated">PAC Estimated Planning</option><option value="preferred">Require preferred routes</option></select></label>
         <label class="field"><input type="checkbox" name="fallback" checked> Allow PAC Estimated fallback</label>
-      </div><div data-sector-options></div>
+      </div><div data-rotation-overview></div><div data-sector-options></div>
       <label class="field"><input type="checkbox" name="first_ofp"> Import SimBrief OFP for the first sector</label>
       <div data-first-ofp hidden><label class="field">First-sector SimBrief OFP JSON or XML
         <textarea name="ofp_raw" rows="4"></textarea></label>
@@ -1248,7 +1256,8 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
         row.status === "ground" || row.flight_status === "Committed");
       return `<article class="panel otto-rotation-card"><div class="staff-page-bar">
         <h4>${esc(row.plan.name)}</h4><strong>${esc(phase(row))}</strong></div>
-        <p>${esc(row.plan.routing.join(" → "))} · ${esc(row.plan.service_day)} · ${esc(row.plan.mode)}</p>
+        <p>${esc(row.plan.routing.join(" → "))} · ${esc(row.plan.service_day)} ·
+          ${esc(row.plan.legacy_source ? `Legacy · ${row.plan.legacy_source.id} revision ${row.plan.version}` : row.plan.mode)}</p>
         ${ottoDefinition([["Assigned aircraft", row.reg], ["Sector", `${row.sector+1} of ${row.plan.sectors.length} · ${sector.origin} → ${sector.destination}`],
           [atStop ? "Current stop" : "Arrival stop", stop], ["Minimum ground", aviation.block(sector.turn)],
           ["Next departure", stamp(row.next_at || row.out_at)],
@@ -1282,7 +1291,7 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
   if (!form) return;
   const preview = form.querySelector("[data-rotation-review]"), feedback = form.querySelector("[role=status]");
   const alternatives = form.querySelector("[data-sector-options]");
-  let formVersion = 0, caution = null, firstToken = null;
+  let formVersion = 0, routeVersion = 0, caution = null, dutyCaution = null, firstToken = null;
   const ofp = form.querySelector("[data-first-ofp]");
   const ofpState = ofp.querySelector("[data-ofp-state]");
   form.elements.ofp_raw.oninput = () => { ++formVersion; firstToken = null; preview.replaceChildren(); ofpState.textContent = ""; };
@@ -1291,7 +1300,7 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
     planning_method:form.elements.method.value, allow_estimated:form.elements.fallback.checked,
     preferred_routes:Object.fromEntries([...alternatives.querySelectorAll("[data-override]")]
       .filter(node => node.value).map(node => [node.dataset.override,node.value])),
-    zone_ack:caution, first_plan:form.elements.first_ofp.checked ? "simbrief" : null, first_plan_token:firstToken
+    zone_ack:caution, duty_ack:dutyCaution, first_plan:form.elements.first_ofp.checked ? "simbrief" : null, first_plan_token:firstToken
   });
   ofp.querySelector("[data-import-ofp]").onclick = async () => {
     if (!form.reportValidity()) return;
@@ -1312,21 +1321,32 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
   form.onchange = async event => {
     ++formVersion;
     caution = null;
+    dutyCaution = null;
     firstToken = null;
     ofp.hidden = !form.elements.first_ofp.checked;
     ofpState.textContent = "";
     preview.replaceChildren();
     if (event.target.name !== "rotation") return;
     const plan = result.opportunities.find(plan => plan.id === form.elements.rotation.value);
-    const version = formVersion;
+    const version = ++routeVersion;
     alternatives.replaceChildren();
+    const overview = form.querySelector("[data-rotation-overview]");
+    overview.replaceChildren();
+    if (legacy) {
+      form.elements.registration.innerHTML = `<option value="">${plan ? plan.tails.length ? "Choose an eligible aircraft" :
+        "No eligible available aircraft at origin" : "Choose a rotation first"}</option>` +
+        (plan?.tails || []).map(tail => `<option value="${esc(tail.reg)}">${esc(tail.reg)} · ${esc(tail.type)}</option>`).join("");
+    }
     if (!plan) return;
+    overview.innerHTML = `<h4>${esc(plan.name)}</h4><p>${esc(legacy ? "Legacy" : plan.mode)} ·
+      ${esc(plan.aircraft.join(", "))} · ${aviation.block(plan.block)} estimated flight time · ${aviation.block(plan.ground)} ground</p>
+      <ol class="otto-duty-chain">${plan.sectors.map(sector => `<li>${esc(sector.namespace + sector.number)} ·
+      ${esc(sector.origin)} → ${esc(sector.destination)} · ${esc(sector.stop)} arrival</li>`).join("")}</ol>`;
     try {
       const pairs = await Promise.all(plan.sectors.map(sector => api(OTTO_API + "/routings?" +
         new URLSearchParams({origin:sector.origin,destination:sector.destination}))));
-      if (!current() || version !== formVersion) return;
-      alternatives.innerHTML = `<p>${esc(plan.mode)} · ${esc(plan.aircraft.join(", "))} · ${aviation.block(plan.block)} flight · ${aviation.block(plan.ground)} ground</p>
-        <div class="otto-config-grid">${plan.sectors.map((sector, i) => `<label class="field">
+      if (!current() || version !== routeVersion) return;
+      alternatives.innerHTML = `<div class="otto-config-grid">${plan.sectors.map((sector, i) => `<label class="field">
         ${esc(sector.origin)} → ${esc(sector.destination)} · ${esc(sector.stop)}
         <select data-override="${i}"><option value="">Use planning policy</option>
         ${pairs[i].routings.filter(route => route.status === "active").map(route =>
@@ -1345,7 +1365,13 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
       const quote = await post(path, {...inputs, action:"review"});
       if (version !== formVersion) return;
       const load = quote.release.payload_reconciliation;
-      preview.innerHTML = `<h4>Review first sector</h4>${ottoDefinition([
+      preview.innerHTML = `${quote.duty ? `<h4>Review complete legacy duty</h4><p>${esc(quote.plan.name)} ·
+        Programme revision ${quote.plan.version} · ${aviation.block(quote.duty.reduce((sum, row) => sum+row.block+row.ground,0))} estimated duty</p>
+        <div class="staff-table-scroll" role="region" aria-label="Complete duty" tabindex="0"><table class="staff-table">
+        <thead><tr><th>Flight</th><th>Sector</th><th>Arrival stop</th><th>Ground before departure</th><th>Block</th><th>Planning</th><th>Payload limit</th></tr></thead>
+        <tbody>${quote.duty.map(row => `<tr><th scope="row">${esc(row.number)}</th><td>${esc(row.origin)} → ${esc(row.destination)}</td>
+          <td>${esc(row.stop)}</td><td>${aviation.block(row.ground)}</td><td>${aviation.block(row.block)}</td><td>${esc(row.method)}</td>
+          <td>${ottoPounds(row.room_lbs)}</td></tr>`).join("")}</tbody></table></div>` : ""}<h4>Review first sector</h4>${ottoDefinition([
         ["Assigned", quote.release.registration], ["Flight planning", quote.release.planning_method],
         ["Eligible freight", ottoPounds(load.eligible_lbs)], ["Maximum payload", ottoPounds(load.achievable_lbs)],
         ["Reserved at dispatch", ottoPounds(load.reserved_lbs)], ["Unused payload", ottoPounds(load.unused_lbs)],
@@ -1362,9 +1388,14 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
     } catch (error) {
       if (version !== formVersion) return;
       feedback.textContent = error.message;
-      if (error.data?.zone_ack) {
-        preview.innerHTML = '<button class="btn ghost" type="button">Acknowledge caution and review</button>';
-        preview.querySelector("button").onclick = () => { caution = error.data.zone_ack; form.requestSubmit(); };
+      if (error.data?.zone_ack || error.data?.duty_ack) {
+        preview.innerHTML = `<p>${esc(error.data.assessment?.zones?.map(zone => zone.name).join(", ") || "")}</p>
+          <button class="btn ghost" type="button">Acknowledge caution and review</button>`;
+        preview.querySelector("button").onclick = () => {
+          if (error.data.duty_ack) dutyCaution = error.data.duty_ack;
+          else caution = error.data.zone_ack;
+          form.requestSubmit();
+        };
       }
     }
   };

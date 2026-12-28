@@ -318,7 +318,7 @@ try:
         expect(page.locator(".shop-management-filters input")).to_be_enabled()
         open_staff_page(page, "programmes")
         expect(page.get_by_role("heading", name="Tours & Rotations")).to_be_visible()
-        page.locator("[data-kind]").select_option("tour")
+        page.get_by_role("tab", name="Tours", exact=True).click()
         page.locator("[data-state]").select_option("published")
         page.locator("[data-query]").fill("PAC9101")
         expect(page.locator("[data-programme-inspect]")).to_have_count(1)
