@@ -8,7 +8,7 @@ const mxBtn = (label, attr = "") => `<button type="button" class="btn ghost smal
 const mxInput = (name, value = "", type = "text") => `<input name="${esc(name)}" type="${type}" value="${esc(String(value ?? ""))}" ${type === "number" ? 'step="any" min="0"' : ""}>`;
 const mxField = (label, control) => `<label class="mx-field"><span>${esc(label)}</span>${control}</label>`;
 const mxBox = (name, value) => `<input name="${esc(name)}" type="checkbox" ${value ? "checked" : ""}>`;
-const mxSelect = (name, options, value) => `<select name="${name}">${options.map(([key, label]) =>
+const mxSelect = (name, options, value, label) => `<select name="${name}"${label ? ` aria-label="${esc(label)}"` : ""}>${options.map(([key, label]) =>
   `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
 const mxTable = (columns, rows, empty) => rows.length ? `<div class="table-wrap"><table class="fin-table mx-table">
   <thead><tr>${columns.map(label => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead>
@@ -124,6 +124,7 @@ async function mxAirframe(asset, label, page = 1) {
 }
 
 async function staffMaintenanceControl(host = $("#staffBody"), page = 1, query = "", horizon = 30) {
+  host.classList.add("staff-fleet-page");
   host.innerHTML = '<p role="status">Loading Maintenance Control…</p>';
   const pending = host.firstElementChild;
   try {
@@ -135,7 +136,8 @@ async function staffMaintenanceControl(host = $("#staffBody"), page = 1, query =
     const rows = data.aircraft.map(frame => [
       `<button type="button" class="btn ghost small" data-mx-tail="${esc(frame.asset_id)}" data-label="${esc(frame.reg)}">${esc(frame.reg)}</button>
        <br><small>${esc(frame.type)} · ${esc(frame.location)}</small>`,
-      `<b>${esc(frame.status)}</b>${frame.restrictions.length ? "<br><small>" + esc(frame.restrictions.join(" ")) + "</small>" : ""}`,
+      `${fleetTag(frame.status, frame.restrictions.length ? "amber" : frame.status === "Available" ? "green" : "grey")}
+       ${frame.restrictions.length ? `<small class="fleet-meta fleet-mx-restriction">${esc(frame.restrictions.join(" "))}</small>` : ""}`,
       frame.checks.filter(soon).map(c => `<b>${esc(c.name)}</b> · ${esc(c.status)}${c.forecast_due ? " · " + mxDate(c.forecast_due) : ""}`).join("<br>") || "—",
       esc(String(frame.defects.length)), mxDate(frame.estimated_return)
     ]);
@@ -149,11 +151,11 @@ async function staffMaintenanceControl(host = $("#staffBody"), page = 1, query =
       [data.aircraft.filter(f => ["Heavy check", "MX work order"].includes(f.physical_status)).length, "In maintenance"],
       [data.aircraft.reduce((n, f) => n + f.defects.length, 0), "Open defects"]
     ];
-    host.innerHTML = `<div class="staff-page-bar"><h2>Maintenance Control</h2>
+    host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><h2>Maintenance Control</h2>
       <span class="tag ${data.enabled ? "green" : "grey"}">${data.enabled ? "Enforcement active" : "Legacy enforcement"}</span></div>
       <div class="mx-summary" aria-label="Aircraft on this page">${stats.map(([number, label]) =>
         `<div class="panel"><strong>${number}</strong><span>${label}</span></div>`).join("")}</div>
-      <form class="row mx-toolbar"><label>Aircraft <input name="q" value="${esc(query)}" placeholder="Registration, type or airport"></label>
+      <form class="fleet-toolbar mx-toolbar"><label>Aircraft <input type="search" name="q" value="${esc(query)}" placeholder="Registration, type or airport"></label>
       <label>Forecast ${mxSelect("horizon", [7, 30, 90].map(n => [String(n), n + " days"]), String(horizon))}</label>
       <button class="btn ghost small" type="submit">Apply</button></form>
       ${mxTable(["Aircraft", "Availability", "Upcoming checks", "Open defects", "Estimated return"], rows, "No aircraft match this search.")}`;
@@ -168,6 +170,7 @@ async function staffMaintenanceControl(host = $("#staffBody"), page = 1, query =
 }
 
 async function staffMaintenancePlanning(host = $("#staffBody"), page = 1, closed = false) {
+  host.classList.add("staff-fleet-page");
   host.innerHTML = '<p role="status">Loading Maintenance Planning…</p>';
   const pending = host.firstElementChild;
   try {
@@ -191,8 +194,8 @@ async function staffMaintenancePlanning(host = $("#staffBody"), page = 1, closed
       order.commitments.length ? esc(order.commitments.join(" · ")) : "—",
       mxBtn("Open", `data-mx-order="${esc(order.id)}"`)
     ]);
-    host.innerHTML = `<div class="staff-page-bar"><h2>Maintenance Planning</h2>
-       <div class="row">${mxBtn(closed ? "Active visits" : "Completed and cancelled", "data-mx-toggle")}
+    host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><h2>Maintenance Planning</h2>
+       <div class="staff-actions">${mxBtn(closed ? "Active visits" : "Completed and cancelled", "data-mx-toggle")}
        ${canMaintain("work") ? mxBtn("Plan maintenance", "data-mx-new") : ""}</div></div>
        <p class="muted">${mxNumber(total)} estimated downtime hours across visits on this page. All dates use UTC.</p>
        ${mxTable(["Aircraft", "Facility", "Status", "Induction / return", "Estimated cost", "Commitments", ""], rows, "No maintenance visits.")}
@@ -278,6 +281,7 @@ function mxOrder(order, refresh) {
 }
 
 async function staffMaintenanceConfiguration(host = $("#staffBody")) {
+  host.classList.add("staff-fleet-page");
   host.innerHTML = '<p role="status">Loading maintenance configuration…</p>';
   const pending = host.firstElementChild;
   try {
@@ -286,7 +290,7 @@ async function staffMaintenanceConfiguration(host = $("#staffBody")) {
     if (!pending.isConnected) return;
     maintenanceConfirmation = control.confirmation;
     const refresh = () => staffMaintenanceConfiguration(host);
-    host.innerHTML = `<div class="staff-page-bar"><h2>Maintenance Configuration</h2></div>
+    host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><h2>Maintenance Configuration</h2></div>
       <section><div class="staff-page-bar"><h3>Programs</h3>${canMaintain("program") ? mxBtn("New type or family program", "data-mx-program") : ""}</div>
       ${mxTable(["Program", "Aircraft assignment", "Revision", ""], programs.programs.map(p => [
         esc(p.name), esc(p.selector === "*" ? "Fleet default" : p.selector), String(p.revision),

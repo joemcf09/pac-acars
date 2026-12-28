@@ -285,7 +285,7 @@ def inventory(con, cutoff, schema, ownership):
             if not isinstance(shc, list) or not all(isinstance(c, str) and c in dispatch.SHC_NAMES for c in shc):
                 shc = None
         observations.append({
-            "id": sid, "custody": phase, "reason": reason, "station": current,
+            "id": sid, "awb": row["awb"], "custody": phase, "reason": reason, "station": current,
             "market": sector(origin, final), "station_to_final": sector(current, final),
             "stock_type": "unknown" if "unknown" in (origin, current) else "local" if origin == current else "transfer",
             "legacy_waiting": status in health.WAITING and not row["reserved_booking_key"],

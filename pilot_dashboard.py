@@ -7,6 +7,7 @@ import sqlite3
 from flask import jsonify
 
 import acmi_fleet
+import aircraft_performance
 
 
 def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, offer=None):
@@ -16,15 +17,13 @@ def recommendations(routes, fleet, frames, here, hub, eligible, strict=True, off
     for r in routes:
         types = [t for t in r.get("aircraft", []) if t in eligible and t in fleet
                  and not fleet[t].get("retired")
-                 and fleet[t]["range_nm"] >= r.get("distance_nm", 0) * 1.05
                  and all(not a.get("rwy_ft") or a["rwy_ft"] >= fleet[t]["min_rwy_ft"]
                          for a in (r["origin"], r["destination"]))]
         if not types:
             continue
         r = offer(r) if offer else r
         demand = r.get("scheduled_demand")
-        if not demand:
-            types = [t for t in types if fleet[t]["max_payload_lbs"] >= r.get("payload_lbs", 0)]
+        types = [t for t in types if aircraft_performance.can_lift(t, fleet[t], r.get("distance_nm", 0), r.get("payload_lbs", 0))]
         if not types:
             continue
         available = [f for f in frames if f["type"] in types and f["status"] == "Available"

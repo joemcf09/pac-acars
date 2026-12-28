@@ -19,6 +19,7 @@ ALL = "all_available"
 def test_consolidation_and_unscheduled_cargo():
     import app as A
     import cargo_network
+    import cargo_reconciliation
     import cargo_revenue
     import otto
     import warehouses
@@ -190,6 +191,8 @@ def test_consolidation_and_unscheduled_cargo():
         itinerary["cargo_unloads"] = {unloaded[1]: 0}
         assert staff.post(API + "/dispatch", headers=auth, json=dict(itinerary, cargo_ids=[far[1]], action="preview")).status_code == 409
         original, _, reviewed = dispatch(itinerary)
+        retained = next(item["sector_revenue"] for item in reviewed["shipments"] if item["shipment_id"] == first_tail[1])
+        assert retained["reason"] == "retained_aboard" and retained["amount_cents"] is None
         expected = {sector["flight_number"]: sector for sector in reviewed["positioning"]["sectors"]}
         assert reviewed["positioning"]["revenue"] > reviewed["revenue"] > 0
         prior_id, labels = original, []
@@ -223,6 +226,13 @@ def test_consolidation_and_unscheduled_cargo():
                 assert current["status"] == "BOOKED" and current["reserved_booking_key"] == "OTTO:" + next_sector[0]
                 assert movement(first_tail[1])[-1]["details"]["otto_routing"]["technical_stop"]
                 with closing(A.db()) as con, con:
+                    deferred = cargo_revenue.diagnostic(con, first_tail[1])
+                    assert not deferred["effects"] and deferred["terms"]["maximum_cents"] > 0
+                    tables = cargo_reconciliation.tables_in(con)
+                    stored_awb = dict(con.execute("SELECT * FROM cargo_shipments WHERE id=?", (first_tail[1],)).fetchone())
+                    census = cargo_reconciliation.describe(con, stored_awb, tables, cargo_reconciliation.held_manifests(con, tables), clock.time())
+                    assert census["commercial_movement"] == deferred["movement"] == "retained_aboard"
+                    assert census["remaining_cents"] == deferred["remaining_cents"]
                     onboard = warehouses.onboard_cargo(con)
                     assert onboard[first_tail[1]]["registration"] == first_tail[0]
                     assert onboard[first_tail[1]]["next_station"] == stored(next_sector[0])["arr"]
@@ -256,11 +266,13 @@ def test_consolidation_and_unscheduled_cargo():
             entry = cargo_revenue.diagnostic(con, first_tail[1])
             assert entry["status"] == "DELIVERED" and entry["awb"] == first_tail[2] and entry["remaining_cents"] == 0
             assert entry["recognized_cents"] == entry["terms"]["maximum_cents"]
+            assert len(entry["effects"]) == 1
             period_date = datetime.fromtimestamp(stored(original)["completed_at"], timezone.utc).replace(
                 hour=0, minute=0, second=0, microsecond=0)
             period = Period(period_date, period_date + timedelta(days=1), period_date + timedelta(days=1), "Synthetic")
             tx = transaction_ledger(con, period, {}, detail=("otto",original))["transaction"]
             assert tx["kind"] == "otto_unscheduled_cargo" and tx["treasury_amount"] == stored(original)["revenue"]-stored(original)["cost"]
+            assert tx["cargo_allocation"]["deferred_awbs"] == 1
 
         interrupted = stock(A, 1, now=now, origin="YBBN", destination="VHHH", aircraft="MD11F")[0]
         with patch.dict(A.FLEET["MD11F"], usable_fuel_lbs=150_000):

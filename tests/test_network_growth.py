@@ -45,14 +45,13 @@ check("no lane is listed twice", len({(r["origin"]["icao"], r["destination"]["ic
 for region in ("Americas", "Middle East & Africa", "Asia-Pacific", "Europe", "Transatlantic"):
     check(f"{region} has grown", sum(1 for r in R.values() if r["region"] == region) >= 55)
 F = A.FLEET
-longest = max(f["range_nm"] for f in F.values())
 # the High Arctic gravel-kit operation flies the 737-200 into strips shorter than its usual minimum, on purpose and light
 gravel_kit = lambda r, k: k == "B732F" and "gravel kit" in (r.get("briefing") or "").lower()
-bad = [r["id"] for r in R.values() if r["distance_nm"] <= longest for k in r["aircraft"]
-       if F[k]["range_nm"] < r["distance_nm"] * 1.0 or (F[k]["min_rwy_ft"] > min(A.AIRPORTS[r["origin"]["icao"]]["rwy_ft"] or 99999,
-                                                                                  A.AIRPORTS[r["destination"]["icao"]]["rwy_ft"] or 99999)
-                                                         and not gravel_kit(r, k))]
-check("every recommended aircraft can fly its route (a few long legacy sectors need a tech stop)", not bad, bad[:10])
+bad = [r["id"] for r in R.values() for k in r["aircraft"]
+       if F[k]["min_rwy_ft"] > min(A.AIRPORTS[r["origin"]["icao"]]["rwy_ft"] or 99999,
+                                   A.AIRPORTS[r["destination"]["icao"]]["rwy_ft"] or 99999)
+       and not gravel_kit(r, k)]
+check("recommended aircraft have suitable runways or explicit gravel-kit equipment", not bad, bad[:10])
 sims = {s: sum(1 for r in R.values() if any(s in F[k]["sim"] for k in r["aircraft"])) for s in ("MSFS", "X-Plane")}
 check("MSFS and X-Plane pilots both have most of the network", min(sims.values()) >= 0.85 * len(R), sims)
 check("every station has a proper name", all(r[e]["city"] for r in R.values() for e in ("origin", "destination")))

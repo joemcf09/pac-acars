@@ -32,6 +32,10 @@ COMMENT_LIMIT = 4000
 REASON_LIMIT = 500
 COVERAGE = {
     "economics": "Some completed operations lack recorded economics or scalar costs.",
+    "legacy_expense_basis": "Legacy recorded flight expenses may include hourly aircraft ownership charges.",
+    "fin03_expense_basis": "FIN-03 flight expenses are direct operating costs. Allocated aircraft capacity is a management measure and includes no additional company payment.",
+    "mixed_expense_basis": "Legacy flight expenses and FIN-03 direct costs appear in this period. Changes in operating expenses and margin across accounting bases cannot be attributed to operational performance alone.",
+    "incomplete_entitlements": "Some recorded freight revenue excludes unresolved commercial entitlement.",
     "hours": "Block hours and per-hour results use covered operations. Automatic relocations use modeled hours.",
     "cargo": "Cargo is counted per flown leg. Payload and capacity figures cover eligible retained records only.",
     "fleet": "Aircraft counts use recorded stable identities and type codes. Historical availability and idle time are unavailable.",
@@ -108,6 +112,10 @@ def calculate(con, objects, key, now, late_hours, approved_types, selected=None)
     coverage = []
     if metrics["priced"] < metrics["flights"] or metrics["cost_covered"] < metrics["priced"]:
         coverage.append("economics")
+    if metrics["expense_basis"] != "unavailable":
+        coverage.append(metrics["expense_basis"] + "_expense_basis")
+    if metrics["unresolved_commercial_flights"]:
+        coverage.append("incomplete_entitlements")
     for code, group in (
         ("hours", {"block_hours", "revenue_per_bh", "cost_per_bh"}),
         ("cargo", {"cargo_lbs", "load_factor"}),
@@ -148,8 +156,9 @@ def comparisons(report, read_active, now):
         prior = read_active(key)
         if not prior or prior["version"] != report["version"] or set(prior["coverage"]) != set(report["coverage"]):
             continue
+        comparable = {"revenue"} if "mixed_expense_basis" in report["coverage"] else FINANCIAL
         values = {metric: prior["metrics"][metric] for metric in report["metrics"]
-                  if metric in FINANCIAL and prior["metrics"].get(metric) is not None and report["metrics"][metric] is not None}
+                  if metric in comparable and prior["metrics"].get(metric) is not None and report["metrics"][metric] is not None}
         if values:
             results.append({"kind": label, "key": key, "revision": prior["revision"], "metrics": values})
     return results

@@ -19,6 +19,8 @@ API = "/api/staff/otto"
 def test_positioning_outside_the_scheduled_network(monkeypatch):
     import app as A
     import acmi_fleet
+    import fleet_economics
+    import staff_roles
     import otto
     import va
 
@@ -32,6 +34,10 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
                               ("POS-OFP", "YBBN"), ("POS-MULTI-OFP", "YBBN"), ("POS-MX", "YBBN")):
             con.execute("INSERT INTO airframes(reg,type,location,status) VALUES (?,'MD11F',?,'Available')", (tail, station))
         con.execute("UPDATE airframes SET hours_since_check=? WHERE reg='POS-MX'", (va.A_CHECK_HOURS,))
+        con.execute("UPDATE airframes SET ownership='owned' WHERE reg='POS-MD11'")
+        rates = fleet_economics.amend(con, fleet_economics.initial(), {"action":"reference"}, A.FLEET)
+        staff_roles.audit(con, "PAC0001", fleet_economics.ACTION, fleet_economics.ROLE, None,
+                          {"configuration":rates, "reason":"Isolated itinerary review"})
         original = {table: con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                     for table in ("pireps", "wallet", "cargo_shipments", "soc_sector", "soc_revision")}
 
@@ -88,6 +94,12 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
     body = packet(route)
     review = preview(body)
     assert review["positioning"]["cost"] > review["cost"] > 0 and review["revenue"] == 0
+    itinerary = review["positioning"]
+    assert itinerary["block_min"] == sum(sector["block_min"] for sector in itinerary["sectors"])
+    assert itinerary["finance"]["aircraft_allocation"] == sum(round(750*sector["block_min"]/60) for sector in itinerary["sectors"])
+    assert itinerary["finance"]["fully_allocated_expenses"] == itinerary["cost"] + itinerary["finance"]["aircraft_allocation"]
+    assert itinerary["finance"]["fully_allocated_contribution"] == -itinerary["finance"]["fully_allocated_expenses"]
+    assert route["route"]["finance"]["fully_allocated_expenses"] > 0
     duplicate = A.app.test_client()
     json_ok(duplicate.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
     duplicate_headers = {"X-Otto-Confirmation": json_ok(duplicate.get(API))["confirmation"]}

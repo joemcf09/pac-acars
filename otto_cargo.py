@@ -2,8 +2,8 @@
 
 from functools import cache
 import json
-import math
 
+import cargo_manifest
 import cargo_network
 import cargo_revenue
 import volume
@@ -66,13 +66,10 @@ def cargo_problem(con, row, data, held, mission=None):
     problem = cargo_network.allocation_problem(con, dict(row, data=data), mission or {})
     if problem:
         return problem
-    weight = row["gross_weight_lbs"]
-    if not data.get("unit_details") or not weight or weight <= 0 or not math.isfinite(weight) or not row["pieces"]:
-        return f"AWB {row['awb']} has no usable cargo manifest."
     return None
 
 
-def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None):
+def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None):
     """List available freight or reread the exact requested IDs in caller order."""
     if shipment_ids is not None:
         cargo_network.validate_transfer_ids(shipment_ids)
@@ -84,6 +81,12 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     available = {}
     for row in rows:
         data = cargo_network.shipment_data(row["data"])
+        if problem := cargo_manifest.problem(dict(row, data=data)):
+            if shipment_ids is not None:
+                raise ValueError(problem)
+            if blocked is not None:
+                blocked.append({"awb": row["awb"], "reason": problem})
+            continue
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data))
         if not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:

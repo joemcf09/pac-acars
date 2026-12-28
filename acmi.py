@@ -42,7 +42,7 @@ def validate_soc_association(con, terms):
     row = con.execute("""SELECT COALESCE(json_extract(d.proposal,'$.customer_id'),c.customer_id)
         FROM acmi_contracts c LEFT JOIN acmi_draft_revisions d
         ON c.status='draft' AND d.contract_id=c.id AND d.revision=c.revision WHERE c.id=?""", (key,)).fetchone()
-    if not row and _managed_id(key):
+    if not row and (_managed_id(key) or terms.get("scheduling_model") == "basic"):
         raise ValueError("Choose an existing registered contract.")
     if row and terms.get("customer_ref") != "acmi:" + row[0]:
         raise ValueError("The registered contract must belong to the selected registered customer.")
@@ -145,6 +145,11 @@ def _admin_schema(con):
     for table in ("contracts", "customers"):
         if "revision" not in {row[1] for row in con.execute(f"PRAGMA table_info(acmi_{table})")}:
             con.execute(f"ALTER TABLE acmi_{table} ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+
+    customer_columns = {row[1] for row in con.execute("PRAGMA table_info(acmi_customers)")}
+    if "number_namespace" not in customer_columns:
+        con.execute("ALTER TABLE acmi_customers ADD COLUMN number_namespace TEXT")
+        con.execute("ALTER TABLE acmi_customers ADD COLUMN number_start INTEGER")
     con.execute("""CREATE TABLE IF NOT EXISTS acmi_draft_revisions (
         contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),
         revision INTEGER NOT NULL CHECK(revision > 0),

@@ -138,7 +138,8 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
         if secure:
             expect(rows[0]).to_contain_text("Eligible shipment revenue for this sector")
             expect(rows[1]).to_contain_text("The shipment’s remaining charge is unverified")
-            expect(rows[1].get_by_role("cell", name="$0", exact=True)).to_be_visible()
+            expect(rows[1].get_by_role("cell", name="Unknown", exact=True)).to_be_visible()
+            expect(review.get_by_text("Commercial estimate incomplete", exact=False)).to_be_visible()
         else:
             for row in rows:
                 expect(row).to_contain_text("Included in the flight-level cost-plus quote")
@@ -372,7 +373,9 @@ def verify_positioning_workspace(browser, origin, pilot):
         expect(page.get_by_role("heading", name="Positioning itinerary · YBBN → VHHH")).to_be_visible()
         page.get_by_label("Confirm empty positioning with zero cargo").check()
         page.get_by_role("button", name="Review release").click()
-        expect(page.get_by_text("Estimated total operating expenses", exact=False)).to_be_visible()
+        itinerary = page.locator("[data-positioning-review]")
+        expect(itinerary.get_by_role("heading", name=re.compile(r"Itinerary totals"))).to_be_visible()
+        expect(itinerary.get_by_text("Recorded expenses · legacy basis", exact=True).last).to_be_visible()
         expect(page.get_by_text(f"Confirming this release will withdraw unclaimed ferry {offer['id']}", exact=False)).to_be_visible()
         assert A.va.job_by_id(offer["id"]) == (offer, "open")
         page.get_by_role("button", name="Confirm Otto dispatch and withdraw ferry").click()

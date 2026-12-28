@@ -106,21 +106,26 @@ def quote(con, context, source, network, frame, eligible, pressure, onward, now,
     if any((shipment.get("sector_revenue") or {}).get("treatment") == "interline_reciprocal"
            for shipment in result["shipments"]):
         qualifications.append("May carry reciprocal Interline freight without an internal tariff.")
-    unverified = {"external_unresolved", "unresolved"}
-    incomplete = (result["pricing"] != "Tariff" or any(
-        s["sector_revenue"] is None or s["sector_revenue"]["reason"] in unverified for s in result["shipments"])
-        or any(not isinstance(result[k], (int, float)) or not math.isfinite(result[k]) for k in ("revenue", "cost", "profit")))
+    finance = result["finance"]
+    incomplete = finance["incomplete"] or any(
+        not isinstance(result[key], (int, float)) or not math.isfinite(result[key])
+        for key in ("revenue", "cost", "profit")
+    )
     if incomplete:
         qualifications.append("A material commercial or operating estimate is unverified.")
-    status = "uncertain" if incomplete else "positive" if result["profit"] > 0 else "nonpositive"
+    estimate_profit = result["break_even"]["fully_allocated_profit"]
+    status = "uncertain" if incomplete else "positive" if estimate_profit > 0 else "nonpositive"
     return dict(**load, **{key: result[key] for key in ("schedule", "registration", "aircraft", "flight_number",
                 "origin", "destination", "planned_out", "planned_in", "block_min", "payload_lbs", "room_lbs", "review",
-                "revenue", "cost", "profit", "costs", "volume_m3", "available_volume_m3")},
+                "revenue", "cost", "costs", "volume_m3", "available_volume_m3")},
+                profit=estimate_profit if not incomplete else None,
+                finance=finance, break_even=result["break_even"], unresolved_awbs=result["unresolved_awbs"],
+                deferred_awbs=result["deferred_awbs"], unresolved_lbs=result["unresolved_lbs"],
                 cargo_ids=body["cargo_ids"], range_advisory=result.get("range_advisory"),
                 mode=source.get("scheduling_model", "legacy" if network == "legacy" else "advanced"),
                 revenue_reasons=dict(Counter(s["sector_revenue"]["reason"] if s["sector_revenue"] else "unverified"
                                              for s in result["shipments"])),
-                contribution_hour=round(60*result["profit"]/result["block_min"]) if not incomplete and result["block_min"] else None,
+                contribution_hour=round(60*estimate_profit/result["block_min"]) if not incomplete and result["block_min"] else None,
                 utilization=round(100*result["payload_lbs"]/room, 1) if room else None, estimate=status,
                 origin_shed=pressure[src], destination_shed=destination, onward_covered_awbs=len(covered),
                 onward_awbs=len(waiting), qualifications=qualifications,
@@ -161,14 +166,14 @@ def search(con, context, args, now, actor, *, money=True):
     if (dep and dep not in context["AIRPORTS"]) or (arr and arr not in context["AIRPORTS"]) or (kind and kind not in context["FLEET"]):
         raise ValueError("Choose catalogue ICAO airports and a fleet type.")
     horizon = args.get("hours", "48")
-    mode, outcome = args.get("mode", ""), args.get("outcome", "positive" if money else "all")
+    mode, outcome = args.get("mode", ""), args.get("outcome", "all")
     sort = args.get("sort", "contribution" if money else "weight")
     if (horizon not in ("24", "48", "72", "168") or mode not in ("", "legacy", "basic", "advanced")
             or outcome not in ("positive", "all", "nonpositive", "uncertain") or sort not in (
-            "contribution", "hour", "weight", "urgency", "congestion")):
+            "contribution", "direct", "hour", "utilization", "weight", "urgency", "congestion", "relief")):
         raise ValueError("Choose supported dispatch priority filters.")
     if not money:
-        outcome, sort = "all", sort if sort in ("weight", "urgency", "congestion") else "weight"
+        outcome, sort = "all", sort if sort in ("utilization", "weight", "urgency", "congestion", "relief") else "weight"
     stock = station_stock(con, now, dep)
     top = dict(list(stock.items())[:STATION_LIMIT])
     network = schedule_operations.mode(con)["mode"]
@@ -189,8 +194,7 @@ def search(con, context, args, now, actor, *, money=True):
     ready_types = {code: {f["type"] for f in tails} for code,tails in frames.items()}
 
     def equipment_at_origin(row):
-        return any(not scheduled_aircraft.type_problem(row["mission"], code, context, estimate, fleet=fleet,
-                                                       enforce_nominal_range=not context.get("otto_cargo_consolidation"))
+        return any(not scheduled_aircraft.type_problem(row["mission"], code, context, estimate, fleet=fleet)
                    for code in ready_types.get(row["dep"], ()))
 
     source_rows.sort(key=lambda r: (not equipment_at_origin(r), -queue.get((r["dep"], r["arr"]), 0),
@@ -220,13 +224,11 @@ def search(con, context, args, now, actor, *, money=True):
             coverage["assessed"] += 1
             src, dst, mission = r["dep"], r["arr"], r["mission"]
             matching = [f for f in frames[src] if not scheduled_aircraft.operating_problem(
-                dict(f), mission, context, rules, estimate, fleet=fleet,
-                enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con)]
+                dict(f), mission, context, rules, estimate, fleet=fleet, con=con)]
             matching.sort(key=lambda f: (f["type"] not in r["types"], f["reg"]))
             if not matching:
                 remote = any(f["location"] != src and (not kind or f["type"] == kind)
-                    and not scheduled_aircraft.type_problem(mission, f["type"], context, estimate, fleet=fleet,
-                                                            enforce_nominal_range=not context.get("otto_cargo_consolidation"))
+                    and not scheduled_aircraft.type_problem(mission, f["type"], context, estimate, fleet=fleet)
                     and not scheduled_aircraft.commitment_problem(con, f, now) for f in all_frames)
                 blocked.append(dict(flight=r["flight"], dep=src, arr=dst,
                                     reason="No compatible ready aircraft at origin.", positioning_dependent=remote))
@@ -254,15 +256,24 @@ def search(con, context, args, now, actor, *, money=True):
     tail_counts = Counter(item["registration"] for item in evaluated)
     for item in evaluated:
         item["competing"] = tail_counts[item["registration"]] > 1 or any(cargo_counts[key] > 1 for key in item["cargo_ids"])
-    ranks = {"contribution": lambda x: x["profit"], "hour": lambda x: x["contribution_hour"] or 0,
+    ranks = {"contribution": lambda x: x["profit"], "hour": lambda x: x["contribution_hour"],
+             "direct": lambda x: x["finance"]["direct_contribution"], "utilization": lambda x: x["utilization"],
              "weight": lambda x: x["payload_lbs"], "urgency": lambda x: x["overdue_lbs"] + x["due_soon_lbs"],
-             "congestion": lambda x: x["origin_shed"]["occupied_lbs"] / x["origin_shed"]["capacity_lbs"]}
+             "congestion": lambda x: x["origin_shed"]["occupied_lbs"] / x["origin_shed"]["capacity_lbs"],
+             "relief": lambda x: x["payload_lbs"] / x["origin_shed"]["capacity_lbs"]}
     candidates = [r for r in evaluated if outcome == "all" or r["estimate"] == outcome]
-    candidates.sort(key=lambda x: (x["destination_pressure"] or x["stranded"] if outcome == "positive" else False,
-                                   -ranks[sort](x), x["planned_out"], x["registration"]))
+
+    def rank(item):
+        value = ranks[sort](item)
+        legacy = item["finance"]["basis"] == "legacy" and sort in ("contribution", "hour")
+        congested = outcome == "positive" and (item["destination_pressure"] or item["stranded"])
+        return congested, value is None, legacy, -(value or 0), item["planned_out"], item["registration"]
+
+    candidates.sort(key=rank)
     if not money:
         for item in candidates:
-            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review", "interline_revenue_cents"):
+            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review",
+                        "interline_revenue_cents", "break_even", "finance", "unresolved_awbs", "unresolved_lbs", "deferred_awbs"):
                 item.pop(key, None)
             item["qualifications"] = [s for s in item["qualifications"] if not s.startswith("A material commercial")]
     page, size = otto.page_args(args)

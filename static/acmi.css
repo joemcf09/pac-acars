@@ -80,3 +80,36 @@ dialog.acmi-dialog {
 .acmi-dialog [data-aircraft-candidates] small,
 .acmi-dialog .acmi-aircraft-current small { display: block; color: var(--muted); }
 .acmi-dialog [data-aircraft-candidates] { max-height: min(40dvh, 360px); overflow: auto; }
+
+.acmi-brand { display: inline-flex; align-items: center; gap: .45rem; }
+.acmi-logo {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 3rem;
+  height: 1.9rem;
+  padding: .16rem;
+  object-fit: contain;
+  background: #f7f8fa;
+  border: 1px solid #c8ccd3;
+  border-radius: .35rem;
+  flex: none;
+}
+.acmi-logo-empty { color: #4e5967; font-size: 1rem; }
+.acmi-readiness { list-style: none; padding: 0; }
+.acmi-readiness li {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, auto) 1fr auto;
+  gap: .5rem;
+  align-items: start;
+  margin-block: .5rem;
+}
+.acmi-readiness small { display: block; }
+.acmi-readiness .tag { width: fit-content; text-transform: capitalize; }
+.acmi-state-ready { color: #176246; background: #d4f5e5; }
+.acmi-state-warning { color: #6d4500; background: #ffebbb; }
+.acmi-state-blocked { color: #921e31; background: #ffe0e5; }
+@media (max-width: 520px) {
+  .acmi-readiness li { grid-template-columns: 1fr auto; }
+  .acmi-readiness li .tag { grid-column: 1 / -1; }
+}

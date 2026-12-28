@@ -150,19 +150,18 @@ def scheduled_offer(route, policy, day, fleet, airports, payload_limit, *, daily
         return dict(route, demand_fallback="unknown_region")
     a, b = airports.get(origin, {}), airports.get(dest, {})
     rwy_ft = min(a.get("rwy_ft") or 99999, b.get("rwy_ft") or 99999)
-    dist = route["distance_nm"]
     wanted = route["payload_lbs"]
     feasible = []
     for code in route["aircraft"]:
         ac = fleet.get(code)
-        if (not ac or ac.get("retired") or ac["range_nm"] < dist * 1.05 or ac["min_rwy_ft"] > rwy_ft):
+        if not ac or ac.get("retired") or ac["min_rwy_ft"] > rwy_ft:
             continue
         cube = volume.effective_capacity_m3(ac)
         if cube:
             feasible.append((code, ac, cube))
     if not feasible:
         reason = "missing_volume" if any(
-            fleet.get(code) and not fleet[code].get("retired") and fleet[code]["range_nm"] >= dist * 1.05
+            fleet.get(code) and not fleet[code].get("retired")
             and fleet[code]["min_rwy_ft"] <= rwy_ft for code in route["aircraft"]
         ) else "no_feasible_aircraft"
         return dict(route, demand_fallback=reason)

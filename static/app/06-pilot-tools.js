@@ -217,6 +217,8 @@ async function renderBridgeBox(g) {
     <p class="muted" style="font-size:13px;margin:0 0 6px">${n.waiting || 0} waiting · ${n.claimed || 0} on their way · ${n.delivered || 0} delivered. PRA flies onward to ${Object.values(g.strips || {}).length} strips from ${g.gateways ? Object.values(g.gateways).map(x => esc(x.name)).join(", ") : esc(g.gateway)}.</p>
     <p class="muted" style="font-size:13px;margin:0 0 6px">${(g.partners || []).length ? `Other members PAC flies freight on for: ${g.partners.map(m => `<b>${esc(m.code)}</b> at ${m.gateways.map(esc).join(", ")}`).join(" · ")}.` : "No other member has published its network yet. When one does (on the Bridge's Connection page), PAC flights into its gateways carry freight on for it."}
       Taken in from members for PAC's network: ${(g.inbound || {}).taken || 0} in PAC warehouses · ${(g.inbound || {}).delivered || 0} delivered${(g.inbound || {}).released ? ` · ${g.inbound.released} given back` : ""}.</p>
+    ${g.intake_handling?.count ? `<details><summary>Inbound freight requiring handling review (${fmt(g.intake_handling.count)})</summary>
+      <ul>${g.intake_handling.shipments.map(item => `<li><b>${esc(item.id)} · ${esc(item.gateway)} → ${esc(item.dest)}</b> ${esc(item.reason)}</li>`).join("")}</ul></details>` : ""}
     ${(g.inbound_recent || []).length ? `<div class="table-wrap" style="margin-bottom:8px"><table class="staff-table"><thead><tr><th>From a member</th><th>AWB</th><th>Route</th><th>Status</th></tr></thead><tbody>
       ${g.inbound_recent.map(r => `<tr><td>${esc(r.description)}<br><small class="muted">${esc(r.from_va)} · ${esc(r.bridge_id)}</small></td><td class="mono">${esc(r.awb)}</td><td class="mono">${esc(r.gateway)} → ${esc(r.dest)}</td>
         <td>${esc({ taken: "In PAC's warehouse", delivered: "Delivered", released: "Given back" }[r.status] || r.status)}${r.flight ? `<br><small class="muted">${esc(r.flight)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
@@ -232,15 +234,14 @@ async function renderBridgeBox(g) {
         `<option value="${key}" ${g.commercial.model === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       <label class="field">Tariff multiplier (%) <input name="multiplier" type="number" min="0" max="500" value="${g.commercial.multiplier}" required></label>
       <button class="btn small">Save commercial policy</button><p role="status"></p></form>
-      <p class="muted">Existing inventory · ${g.commercial_backfill?.initialized || 0} initialized ·
-        ${g.commercial_backfill?.review_required || 0} to review · ${g.commercial_backfill?.committed || 0} commitments preserved.</p>
+      <p class="muted">Tariff changes apply when freight is accepted. Review missing historical terms under Manifest integrity in Cargo Demand Management.</p>
       ${g.commercial_awbs?.length ? `<div class="table-wrap"><table class="staff-table">
         <thead><tr><th>AWB</th><th>Internal treatment</th><th>Entitlement</th><th>Recognized</th><th>Remaining</th></tr></thead>
         <tbody>${g.commercial_awbs.map(a => `<tr><td>${esc(a.awb)} · ${esc(a.partner)}</td>
           <td>${esc(models[a.terms?.provenance?.split(":")[0].replace("interline_", "")] ||
                      (a.terms ? "Established commercial terms" : a.review?.disposition || "Commercial reconciliation required"))}</td>
-          <td>${a.terms ? ottoMoney(a.terms.maximum_cents / 100, 2) : "—"}</td>
-          <td>${ottoMoney(a.recognized_cents / 100, 2)}</td>
+          <td>${a.terms && a.terms.model !== "sector_contract" ? ottoMoney(a.terms.maximum_cents / 100, 2) : "—"}</td>
+          <td>${a.recognized_cents == null ? "Unavailable" : ottoMoney(a.recognized_cents / 100, 2)}</td>
           <td>${a.remaining_cents == null ? "—" : ottoMoney(a.remaining_cents / 100, 2)}</td></tr>`).join("")}</tbody></table></div>` : ""}`);
     const form = box.querySelector("[data-interline-commercial]");
     const syncModel = () => { form.elements.multiplier.disabled = form.elements.model.value !== "adjusted"; };
@@ -315,7 +316,6 @@ async function renderBotBox() {
       <div class="field"><label for="botDispHour">Most posts per hour</label><input id="botDispHour" type="number" min="1" max="30" step="1" value="${esc(st.discord_dispatch_per_hour ?? 4)}"></div>
     </div>
     ${[["botDispMissions", "discord_dispatch_missions", "New missions", "Relief, medical, AOG, seasonal and other missions as they open (a few a day)."],
-       ["botDispPartners", "discord_dispatch_partners", "Partner crew requests", "When a partner airline needs a PAC captain (one every hour or two)."],
        ["botDispUrgent", "discord_dispatch_urgent", "Urgent requests", "Short-notice jobs with a deliver-by time (open for a few hours)."]]
       .map(([id, k, t, d]) => `<label class="switch-row"><input type="checkbox" id="${id}" ${st[k] !== false ? "checked" : ""}><span><b>${t}</b><br><span class="muted" style="font-size:13px">${d}</span></span></label>`).join("")}
     <h4 style="margin:18px 0 4px">Butter board</h4>
@@ -354,7 +354,7 @@ async function renderBotBox() {
       discord_ch_news: $("#botChNews").value.trim(), discord_ch_welcome: $("#botChWelcome").value.trim(), discord_ch_notams: $("#botChNotams").value.trim(), discord_ch_honeypot: $("#botChTrap").value.trim(), discord_recap_enabled: $("#botRecap").checked, discord_ch_butter: $("#botChButter").value.trim(), discord_butter_fpm: Math.max(10, Math.min(300, parseInt($("#botButterFpm").value, 10) || 100)), discord_ch_recap: $("#botChRecap").value.trim(), discord_ch_modlog: $("#botChModlog").value.trim(), discord_pilot_role: $("#botPilotRole").value.trim(),
       discord_staff_role: $("#botStaffRole").value.trim(), discord_rank_roles: $("#botRanks").checked,
       discord_ch_dispatch: $("#botChDispatch").value.trim(), discord_dispatch_missions: $("#botDispMissions").checked,
-      discord_dispatch_partners: $("#botDispPartners").checked, discord_dispatch_urgent: $("#botDispUrgent").checked,
+      discord_dispatch_urgent: $("#botDispUrgent").checked,
       discord_dispatch_per_hour: Math.max(1, Math.min(30, parseInt($("#botDispHour").value, 10) || 4)) };
     if ($("#botToken").value.trim()) body.discord_bot_token = $("#botToken").value.trim();
     try { S.settings = await api("/api/settings", { method: "POST", body }); toast("Discord bot settings saved. The bot picks them up within a minute."); renderBotBox(); }
@@ -541,7 +541,7 @@ async function loadBids() {
   const b = S.booking;
   if (!b) {
     root.innerHTML = `<div class="profile-bar"><h1>My bids</h1></div>
-      <div class="bid-empty"><b>No bids right now.</b><p class="muted">Pick a flight on the mission board, the partner crew requests or the job board. It will wait here until you fly it.</p>
+      <div class="bid-empty"><b>No bids right now.</b><p class="muted">Pick a flight on the mission board or the job board. It will wait here until you fly it.</p>
       <button class="btn" onclick="show('missions')">Go to the mission board</button></div>`;
     return;
   }

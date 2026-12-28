@@ -133,7 +133,7 @@ def detail_record(row):
     return flight
 
 
-def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None, ownership=None):
+def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None, ownership=None, terms=None):
     """Estimate a zero-payload flight with PAC's existing performance and cost model."""
     import economics
 
@@ -143,21 +143,28 @@ def estimate_reposition(code, airframe_type, distance_nm, settings, *, fuel=None
     airborne_min = block_min - economics.PLANNED_BLOCK_ALLOWANCE_MIN
     modeled_nm = distance_nm * economics.PLANNED_ROUTE_FACTOR
     fuel_lbs = economics.planned_fuel(airframe_type, block_min)
-    lines = economics.cost_lines(code, airframe_type, distance_nm, block_min, fuel_lbs, 0, fuel_price, ownership=ownership)
+    calibrated = terms is not None and terms.get("version") == 2
+    lines = (economics.operation_costs(code, terms, distance_nm, block_min, fuel_lbs, 0, fuel_price)
+             if calibrated else economics.cost_lines(code, airframe_type, distance_nm, block_min, fuel_lbs, 0,
+                                                      fuel_price, ownership=ownership))
     costs = {k: round(v * multiplier) for k, v in lines.items()}
     inputs = {k: airframe_type.get(k) for k in ("cruise_ktas", "fuel_burn_pph", "range_nm", "min_rwy_ft", "mtow_lbs",
                                                "maint_per_bh", "ownership_per_bh", "max_payload_lbs", "division")}
+    if calibrated:
+        inputs.update(terms["aircraft"])
     if ownership is not None:
         inputs.update(ownership=ownership, cost_policy_version=1)
-        if "crew_per_bh" in airframe_type:
+        if not calibrated and "crew_per_bh" in airframe_type:
             inputs["crew_per_bh"] = airframe_type["crew_per_bh"]
     if fuel:
         inputs["fuel_pricing"] = fuel
     inputs.update(fuel_usd_per_gal=fuel_price, cost_multiplier=multiplier,
                   block_allowance_min=economics.PLANNED_BLOCK_ALLOWANCE_MIN,
                   routing_factor=economics.PLANNED_ROUTE_FACTOR, navigation_distance="great_circle")
+    basis = {"operating_terms": terms, "aircraft_allocation": economics.aircraft_allocation(terms, block_min)} if calibrated else {}
     return dict(distance_nm=distance_nm, modeled_nm=modeled_nm, block_min=block_min, flight_min=airborne_min,
-                fuel_used_lbs=fuel_lbs, cost=sum(costs.values()), costs=costs, inputs=inputs, method_version=1)
+                fuel_used_lbs=fuel_lbs, cost=sum(costs.values()), costs=costs, inputs=inputs, method_version=1,
+                **basis)
 
 
 def analytics(con, since):

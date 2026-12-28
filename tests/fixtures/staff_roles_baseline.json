@@ -182,7 +182,6 @@
     "/api/staff/operations-health": "read",
     "/api/staff/ops-exceptions": "read",
     "/api/staff/overview": "redacted_read",
-    "/api/staff/partner-photos": "read",
     "/api/staff/pilot-support/<pid>": "read",
     "/api/staff/pilots/<pid>/footprint": "read",
     "/api/staff/pra-pass": "redacted_read",
@@ -219,10 +218,6 @@
       ["POST", "/api/staff/featured-shipments/<int:fid>"]
     ],
     "creative": [
-      ["GET", "/api/staff/partner-photos"],
-      ["GET", "/api/staff/partner-photos/<key>/<ac>/browse"],
-      ["GET", "/api/staff/partner-photos/preview"],
-      ["POST", "/api/staff/partner-photos/<key>/<ac>"]
     ],
     "fleet": [
       ["DELETE", "/api/staff/airframes/<reg>"],
@@ -329,9 +324,6 @@
     ["GET", "/api/staff/operations-health"],
     ["GET", "/api/staff/ops-exceptions"],
     ["GET", "/api/staff/overview"],
-    ["GET", "/api/staff/partner-photos"],
-    ["GET", "/api/staff/partner-photos/<key>/<ac>/browse"],
-    ["GET", "/api/staff/partner-photos/preview"],
     ["GET", "/api/staff/pilot-support/<pid>"],
     ["GET", "/api/staff/pilots/<pid>/footprint"],
     ["GET", "/api/staff/pra-pass"],
@@ -411,7 +403,6 @@
     ["POST", "/api/staff/network-logo"],
     ["POST", "/api/staff/news"],
     ["POST", "/api/staff/ops-exceptions/<case_key>/decision"],
-    ["POST", "/api/staff/partner-photos/<key>/<ac>"],
     ["POST", "/api/staff/pilots/<pid>/signin-link"],
     ["POST", "/api/staff/pra-pass"],
     ["POST", "/api/staff/problem-reports/<int:rid>"],

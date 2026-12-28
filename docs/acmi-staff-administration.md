@@ -1,5 +1,7 @@
 # ACMI commercial administration
 
+See [ACMI-04A Staff workflows](acmi-04a/implementation.md#staff-operating-instructions) for current branding, lifecycle, coverage, readiness, number policy and SOC preparation.
+
 ACMI PR2 adds **Staff → Company → ACMI Contracts**. The private server setting `acmi_enabled` defaults to false and requires a Boolean true. PAC ships an empty customer catalogue. [ACMI-02A commercial models, activation and phased roadmap](acmi-02a-commercial-model.md) The commercial limits are `acmi_min_rate_cents` and `acmi_max_rate_cents`, with defaults of 900,000 and 1,050,000 cents per block hour. Both settings apply to new proposals and awards. Established terms retain their agreed rates.
 
 ## Staff workflow

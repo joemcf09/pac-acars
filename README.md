@@ -124,13 +124,6 @@ All three use the same SimBrief, ACARS, PIREP and logbook flow.
   logbook. Staff › Airframes adds, moves and removes individual aircraft.
   Admin changes are stored in `data/fleet_custom.json`, so updates never
   overwrite them.
-* **Partners**: FedEx Express, UPS Airlines, Qatar Airways Cargo, Emirates
-  SkyCargo, Cathay Cargo and Atlas Air hire PAC captains when they're short of
-  qualified crew (Missions › Partners, new requests daily). You fly their
-  aircraft under their ICAO code and callsign (FDX, UPS, QTR, UAE, CPA, GTI);
-  SimBrief opens with their code and a crew-hire remark. Partner jumpseats run
-  across each partner's network. The partnerships are simulated; names and
-  logos are trademarks of their owners (credits in `static/partners/CREDITS.md`).
 * **Messaging dispatch (ACARS)**: during a tracked flight, send delay reports,
   diversions, fuel checks, ETA requests, fault write-ups and free text to PAC
   Operations, who reply in the ACARS log. Reported delays for causes outside
@@ -319,10 +312,9 @@ if they're staff. It posts accepted PIREPs in the flights channel, promotions, n
 liveries in the news channel, and welcomes people who join.
 
 **The dispatch channel** (#dispatch by default): every minute the bot asks PAC for new work and posts it as a card:
-new missions, partner crew requests (with the partner's callsign and shortage bonus) and urgent requests (with a
-deliver-by time, shown in each reader's own time zone). Each card links to the mission board. Asking also keeps the
-boards moving, so new work keeps appearing even when nobody has signed in. Urgent requests go first, then crew
-requests, then missions, up to the hourly limit (4 by default); anything over the limit is skipped rather than
+new missions, eligible freight and urgent requests. Urgent requests include a deliver-by time in the reader's
+time zone. The mission worker keeps the boards moving when nobody has signed in. Urgent requests go first, then
+freight and missions, up to the hourly limit (4 by default). Anything over the limit is skipped rather than
 queued. Choose the channel, the kinds of work and the limit under **Discord bot › Dispatch channel**; leave the
 channel empty to switch it off. When the bot starts it doesn't repost what's already on the board. Everything is set in **Staff › Site and rules › Discord bot**. The bot
 talks to PAC over a private API (`botlink.py`) protected by `data/bot_secret`, which never leaves the server.
@@ -333,8 +325,7 @@ PAC is Polar Air Cargo's ICAO code, so on VATSIM and IVAO PAC flights are filed 
 by default (Staff › Site and rules › Flying online). The SimBrief link fills in PGI and the flight number, with
 `CALLSIGN PAGANI` in the remarks so controllers say "Pagani 9613"; the mission page and the dispatch release
 (**ATC FPL** line) tell pilots what to connect as. Everything on the website, in PAC ACARS and on Discord keeps the
-PAC number (PAC9613): a plan filed as PGI9613 is booked as PAC9613. Partner crew requests are filed under the
-partner's own code, as before.
+PAC number (PAC9613): a plan filed as PGI9613 is booked as PAC9613. Accepted legacy crew bookings retain their original operator code.
 
 After importing a valid SimBrief plan, the planning screen and **My bids** can prepare the VATSIM filing details,
 including PAC's network callsign and remarks, for copying into the pilot's VATSIM client. They can also build an
@@ -483,8 +474,6 @@ and PAC picks a free stand big enough when another aircraft is on it.
 * **Ferry and positioning**: heavy-maintenance ferries, fresh-paint ferries, factory deliveries from Everett and
   Boeing Field (777F, 747-8F and 767 only), seasonal desert storage and empty legs for charters. No cargo; they pay
   your hourly rate plus the ferry bonus.
-* **Partner crew requests** arrive through the day (4 to 8 open, a new one every 45 to 120 minutes), each open for
-  8 to 30 hours, with cargo that fits the partner.
 * Add your own kinds of work by adding a scenario to `missiongen.py`. Optional fields: `ferry` (no cargo),
   `types` (only these aircraft), `challenge` (uses the airport notes in `CHALLENGES`) and `handling`.
 
@@ -502,7 +491,7 @@ and PAC picks a free stand big enough when another aircraft is on it.
 ## Updating
 
 `deploy/update.sh` replaces the program files and leaves everything you've made alone (logbook, settings, pilots,
-uploads, backups). The release zip also ships PAC's routes, airports, runways, fleet, missions, partners,
+uploads, backups). The release zip also ships PAC's routes, airports, runways, fleet, missions, historical crew operators,
 conflict-zone shapes and directional cargo policy. The release's `data/` folder holds these reference files.
 Always install the newest zip so the program and reference data come from the same release.
 

@@ -27,6 +27,7 @@ def compute(con, now=None):
     now = now or time.time()
     rows = con.execute("""SELECT s.shipper, s.status, COUNT(*) n, MAX(s.updated_at) last FROM cargo_shipments s
         WHERE s.status IN ('DELIVERED','DELIVERED_LATE','EXCEPTION','WITHDRAWN') AND s.updated_at>=? AND COALESCE(s.shipper,'')!=''
+        AND CASE WHEN json_valid(s.data) THEN COALESCE(json_extract(s.data,'$.non_commercial'),0)=0 ELSE 1 END
         AND (s.status!='WITHDRAWN' OR NOT EXISTS (SELECT 1 FROM cargo_movements m
             WHERE m.shipment_id=s.id AND m.event_type='BOOKING_CANCELLED'))
         GROUP BY s.shipper, s.status""", (now - WINDOW_S,)).fetchall()
@@ -77,7 +78,9 @@ def flight_effect(con, pirep_id, now=None):
     now = now or time.time()
     rows = con.execute("""SELECT s.shipper, s.awb, s.destination, s.current_station, s.status cur, m.status, m.to_station
         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
-        WHERE m.pirep_id=? AND m.event_type='FLIGHT_ARRIVAL' AND COALESCE(s.shipper,'')!='' ORDER BY s.shipper, s.awb""",
+        WHERE m.pirep_id=? AND m.event_type='FLIGHT_ARRIVAL' AND COALESCE(s.shipper,'')!=''
+        AND CASE WHEN json_valid(s.data) THEN COALESCE(json_extract(s.data,'$.non_commercial'),0)=0 ELSE 1 END
+        ORDER BY s.shipper, s.awb""",
         (pirep_id,)).fetchall()
     if not rows:
         return []

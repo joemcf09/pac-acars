@@ -376,6 +376,19 @@ function staffFinance() {
             const {cargo_allocation: cargo, ...summary} = fields;
             drill.innerHTML = financeTable("", Object.entries(summary).map(([key, value]) =>
               ({metric: financeMeaning(key), value: financeDisplay(key, value)})), ["metric", "value"], "", {region: "Transaction or group details", rowHead: true});
+            if (cargo) {
+              drill.insertAdjacentHTML("beforeend", ottoEntitlementNotice(cargo));
+              const coverage = cargo.shipments?.filter(item => item.awb && item.reason !== "sector_revenue");
+              if (coverage?.length) {
+                drill.insertAdjacentHTML("beforeend", financeTable("AWB commercial status", coverage.map(item =>
+                  ({awb: item.awb, status: ottoRevenueExplanation(item)})), ["awb", "status"]));
+              }
+              const decisions = cargo.shipments?.filter(item => item.awb && item.review_decision);
+              if (decisions?.length) {
+                drill.insertAdjacentHTML("beforeend", financeTable("Approved commercial decisions on this flight", decisions.map(item =>
+                  ({awb: item.awb, status: CARGO_COMMERCIAL_STATUS[item.review_decision.disposition]})), ["awb", "status"]));
+              }
+            }
             if (cargo?.items?.length) {
               const entries = cargo.items.map(item => ({awb: item.awb, cargo_revenue: item.amount_cents / 100}));
               drill.insertAdjacentHTML("beforeend", financeTable("AWB allocations included in this flight", entries,
@@ -402,10 +415,14 @@ function staffFinance() {
                 const result = await api(FINANCE_API + report + "?" + comparisonQuery, {signal, cache: "no-store"});
                 if (!active() || !dialog.open || revision !== requestNumber || !comparison.isConnected) return;
                 const previous = result.drill_comparison[0];
-                comparison.innerHTML = financeTable(result.comparison_period.label,
-                  (report === "network" ? [...FINANCE_GROUP_COLS.slice(1), ...FINANCE_CARGO_COLS] : FINANCE_GROUP_COLS.slice(1))
-                    .map(key => ({metric: financeLabel(key), selected: financeValue(key, result.rows[0]?.[key]),
-                      previous: financeValue(key, previous?.[key])})), ["metric", "selected", "previous"]);
+                const selected = result.rows[0];
+                const comparable = selected?.expense_basis !== "mixed" && selected?.expense_basis === previous?.expense_basis;
+                const costFields = new Set(["flight_cost", "contribution", "flight_margin", "cost_per_bh", "profit_per_bh",
+                  "cost_per_ton_nm", "cost_per_available_ton_nm"]);
+                const columns = report === "network" ? [...FINANCE_GROUP_COLS.slice(1), ...FINANCE_CARGO_COLS] : FINANCE_GROUP_COLS.slice(1);
+                comparison.innerHTML = financeCoverageNote(selected) + financeCoverageNote(previous) + financeTable(result.comparison_period.label,
+                  columns.filter(key => comparable || !costFields.has(key)).map(key => ({metric: financeLabel(key),
+                    selected: financeValue(key, selected?.[key]), previous: financeValue(key, previous?.[key])})), ["metric", "selected", "previous"]);
               } catch (error) {
                 if (dialog.open && comparison.isConnected) {
                   comparison.textContent = error.message;

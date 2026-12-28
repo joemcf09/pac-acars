@@ -1,0 +1,30 @@
+{
+  "edition": "2025-usd-r1",
+  "units": "USD per block hour",
+  "retained_assumptions": {
+    "fuel_density_lb_per_us_gallon": 6.7,
+    "physical_lb_per_kg": 2.20462,
+    "cargo_handling_usd_per_physical_kg": 0.12,
+    "landing_usd_per_1000_lb_mtow": 5,
+    "navigation_usd_per_nm_at_reference_weight": 0.65,
+    "navigation_reference_mtow_lb": 100000,
+    "navigation_weight_exponent": 0.5,
+    "augmented_crew_usd_per_block_hour": 425,
+    "augmented_crew_after_block_hours": 8
+  },
+  "profiles": {
+    "B732F": {"modeled_burn_lb_per_hour": 5600, "owned": 250, "leased": 350, "maintenance": 2200, "crew": 1050, "evidence": "737-400F market proxy discounted for the older JT8D airframe. Legacy maintenance premium.", "confidence": "Low"},
+    "B733F": {"modeled_burn_lb_per_hour": 5000, "owned": 400, "leased": 600, "maintenance": 1900, "crew": 1050, "evidence": "737-400F market proxy adjusted for the shorter 737 Classic.", "confidence": "Low"},
+    "B738F": {"modeled_burn_lb_per_hour": 5300, "owned": 700, "leased": 1100, "maintenance": 1600, "crew": 1050, "evidence": "2025 Alton 737-800BCF example. FAA cargo narrowbody maintenance benchmark.", "confidence": "Medium"},
+    "B722F": {"modeled_burn_lb_per_hour": 9500, "owned": 300, "leased": 450, "maintenance": 3300, "crew": 1550, "evidence": "Legacy charter aircraft proxy. Three engines and a third flight deck position.", "confidence": "Low"},
+    "B752F": {"modeled_burn_lb_per_hour": 7200, "owned": 700, "leased": 1100, "maintenance": 2300, "crew": 1200, "evidence": "IBA converted-freighter value reference. Mature twin with a maintenance premium over the 737NG.", "confidence": "Medium-low"},
+    "B763F": {"modeled_burn_lb_per_hour": 11000, "owned": 950, "leased": 1650, "maintenance": 2500, "crew": 1350, "evidence": "IBA 767-300ERBDSF market lease. FAA cargo widebody twin benchmark.", "confidence": "Medium"},
+    "B77F": {"modeled_burn_lb_per_hour": 16700, "owned": 3150, "leased": 4500, "maintenance": 3000, "crew": 1600, "evidence": "2025 Alton 777-200LRF market example, with a twin-engine maintenance allowance.", "confidence": "Medium"},
+    "B742F": {"modeled_burn_lb_per_hour": 25000, "owned": 600, "leased": 950, "maintenance": 5700, "crew": 1850, "evidence": "Discounted 747-400F proxy. Four older engines and a third flight deck position.", "confidence": "Low"},
+    "B744F": {"modeled_burn_lb_per_hour": 23600, "owned": 1450, "leased": 2450, "maintenance": 4400, "crew": 1600, "evidence": "2025 Alton 747-400F market example, with an age and four-engine maintenance premium.", "confidence": "Medium-low"},
+    "B748F": {"modeled_burn_lb_per_hour": 22500, "owned": 3900, "leased": 5000, "maintenance": 3900, "crew": 1600, "evidence": "777F market proxy with greater capital cost and four-engine maintenance. Market lease confidence is low.", "confidence": "Low"},
+    "MD11F": {"modeled_burn_lb_per_hour": 15700, "owned": 750, "leased": 1200, "maintenance": 5500, "crew": 1500, "evidence": "FAA cargo trijet maintenance benchmark and FedEx fleet impairment disclosures. Thin rental market.", "confidence": "Low"},
+    "A306F": {"modeled_burn_lb_per_hour": 11400, "owned": 550, "leased": 850, "maintenance": 3100, "crew": 1350, "evidence": "767 conversion capital proxy discounted for age. Older widebody engine and airframe allowance.", "confidence": "Low"},
+    "A332F": {"modeled_burn_lb_per_hour": 13400, "owned": 1700, "leased": 2450, "maintenance": 2800, "crew": 1400, "evidence": "2025 Alton A330-300P2F example. PAC retains the A332F type ID for that conversion.", "confidence": "Medium"}
+  }
+}

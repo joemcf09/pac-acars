@@ -14,6 +14,8 @@ from itertools import pairwise, permutations
 from math import asin, atan2, cos, radians, sin
 from pathlib import Path
 from unittest.mock import patch
+from test_multi_leg_ferry import ferry_tank_limit
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -228,7 +230,7 @@ def exhaustive(A, airports, destination, settings, max_legs, market):
             distances = []
             for start, end in pairwise(path):
                 leg_nm = distance(airports[start], airports[end])
-                if leg_nm * economics.PLANNED_ROUTE_FACTOR > ac["range_nm"]:
+                if A.planning_fuel(ac, leg_nm, A.aircraft_performance.MIN_ALTERNATE_NM)["block"] > ac["usable_fuel_lbs"]:
                     break
                 est = system_flights.estimate_reposition("B738F", ac, leg_nm, settings, fuel=pricing.at(start))
                 cost += est["cost"]
@@ -444,7 +446,7 @@ def routes(A):
         airports[codes.split()[-1]]["fuel_available"] = False
         airports[codes.split()[-2]]["rwy_ft"] = 2000
         A.save_json(A.SETTINGS_PATH, dict(A.settings(), auto_ferry_max_legs=max_legs, conflict_zones_enabled=False))
-        with patch.dict(va.C, AIRPORTS=airports), patch.dict(A.FLEET["B738F"], range_nm=distance):
+        with patch.dict(va.C, AIRPORTS=airports), ferry_tank_limit(A, distance):
             for label, p, stops, market in scenarios(codes.split(), defaults):
                 stop_settings(stops)
                 save_fuel(p)

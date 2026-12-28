@@ -2,6 +2,7 @@
 
 Run from the PAC folder:   python tests/test_cargo_folder.py
 """
+import json
 import os
 import copy
 import shutil
@@ -172,7 +173,7 @@ check("cargo inventory rejects malformed station filters",
 
 print("Selecting and completing an onward cargo leg")
 with A.db() as con:
-    transfer_row = con.execute("""SELECT id, awb, destination, gross_weight_lbs FROM cargo_shipments
+    transfer_row = con.execute("""SELECT id, awb, destination, gross_weight_lbs, data FROM cargo_shipments
         WHERE current_station=? AND status='AT_STATION' ORDER BY awb LIMIT 1""", (p["arr"],)).fetchone()
 check("a successful first leg stages a transfer shipment", transfer_row is not None, transfer_row)
 if transfer_row:
@@ -192,8 +193,13 @@ if transfer_row:
         # Dispatch can reduce own freight. A transfer one pound over the entire
         # leg limit must still be refused, even if all own freight is removed.
         oversized = room + 1
+        oversized_data = json.loads(transfer_row["data"])
+        oversized_data["weight_lbs"] = oversized
+        unit = oversized_data["unit_details"][0]
+        unit["weight_lbs"] += oversized - weight
         with A.db() as con:
-            con.execute("UPDATE cargo_shipments SET gross_weight_lbs=? WHERE id=?", (oversized, transfer_row["id"]))
+            con.execute("UPDATE cargo_shipments SET gross_weight_lbs=?,data=? WHERE id=?",
+                        (oversized, json.dumps(oversized_data), transfer_row["id"]))
         try:
             rejected = c.post("/api/plan/loadsheet", json={**onward_plan, "cargo_transfer_ids": [transfer_row["id"]]})
             check("an oversized transfer is rejected by the leg payload limit",
@@ -201,7 +207,8 @@ if transfer_row:
                   rejected.status_code)
         finally:
             with A.db() as con:
-                con.execute("UPDATE cargo_shipments SET gross_weight_lbs=? WHERE id=?", (weight, transfer_row["id"]))
+                con.execute("UPDATE cargo_shipments SET gross_weight_lbs=?,data=? WHERE id=?",
+                            (weight, transfer_row["data"], transfer_row["id"]))
 
         preview = c.post("/api/plan/loadsheet", json={**onward_plan, "cargo_transfer_ids": [transfer_row["id"]]}).json
         check("onward load sheet previews the selected warehouse AWB",

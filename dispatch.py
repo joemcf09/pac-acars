@@ -6,9 +6,14 @@ number and booking time) so the paperwork never changes between prints.
 from __future__ import annotations
 
 from copy import deepcopy
+from decimal import Decimal
 import datetime as dt
+import math
 import random
 import re
+
+import cargo_manifest
+import commodity_catalog
 
 AWB_PREFIX = "901"
 
@@ -69,125 +74,7 @@ DG = {
 # a word: "pharma*" finds "pharmaceuticals"). "not": skip it when any of these appear. "needs": only with one of these.
 # "with": items that come along with it (a race car's pit equipment). Parts of the description that no item covers go on
 # the manifest in the mission's own words, so "shelter kits and solar lanterns" carries both, and nothing else.
-CATALOG = [
-    # medical
-    {"keys": ["vaccine*", "pharma*", "insulin", "biologic*", "clinical trial*", "cold-chain medicine*", "medicines"],
-     "item": ("Pharmaceuticals, +2/+8 °C active containers", ["PIL", "COL"], "ice")},
-    {"keys": ["plasma", "blood product*", "blood"], "item": ("Human plasma and blood products, frozen", ["PIL"], "ice")},
-    {"keys": ["medical supplies", "medical stock", "medical consumables", "medicine", "clinic", "hospital supplies"],
-     "item": ("Medical consumables", ["GEN"], None)},
-    {"keys": ["field hospital*"], "item": ("Field hospital modules", ["BIG"], None)},
-    {"keys": ["surgical"], "item": ("Surgical instruments", ["GEN"], None)},
-    {"keys": ["oxygen"], "not": ["concentrator*"], "item": ("Oxygen cylinders", ["GEN"], "oxy", 2)},
-    {"keys": ["oxygen concentrator*"], "item": ("Oxygen concentrators", ["GEN"], None)},
-    {"keys": ["isotope*"], "item": ("Medical isotopes in shielded containers", ["RRY"], "rry", 99)},
-    {"keys": ["laboratory", "field lab*", "mobile lab*"], "item": ("Containerized field laboratory", ["BIG"], None, 1)},
-    {"keys": ["reagent*", "test kit*", "testing equipment"], "item": ("Test kits and reagents", ["PIL", "COL"], "ice")},
-    {"keys": ["rehydration"], "item": ("Oral rehydration salts", ["GEN"], None)},
-    {"keys": ["protective equipment", "protective gear", "respirator*"], "item": ("Protective equipment", ["GEN"], None)},
-    # relief
-    {"keys": ["tarpaulin*", "tarps", "shelter kit*", "emergency shelter", "shelter", "relief stock", "relief supplies", "relief"],
-     "not": ["firefighting"], "item": ("Relief supplies: tarpaulins and shelter kits", ["GEN"], None)},
-    {"keys": ["tent*"], "item": ("Family tents", ["GEN"], None)},
-    {"keys": ["blanket*"], "item": ("Blankets and sleeping mats", ["GEN"], None)},
-    {"keys": ["water purification", "water treatment", "purification unit*"], "item": ("Water purification units", ["HEA"], None)},
-    {"keys": ["food ration*", "emergency food", "rations", "rice", "fortified food", "therapeutic food", "food kit*", "food aid"],
-     "item": ("Emergency food rations", ["EAT"], None)},
-    {"keys": ["generator*"], "item": ("Portable generators, fuel drained", ["GEN"], None)},
-    {"keys": ["satellite phone*", "radios"], "item": ("Satellite phones and radios", ["RLI"], "rli")},
-    {"keys": ["hygiene kit*", "jerrycan*"], "item": ("Hygiene kits and jerrycans", ["GEN"], None)},
-    {"keys": ["search and rescue", "search-and-rescue", "rescue equipment", "rescue kit"], "item": ("Search and rescue equipment", ["HEA"], None)},
-    {"keys": ["fire retardant*"], "item": ("Fire retardant concentrate", ["HEA"], None)},
-    {"keys": ["firefighting", "fire pump*", "hoses", "pump*"], "needs": ["fire*"], "item": ("Firefighting pumps and hoses", ["GEN"], None)},
-    {"keys": ["pump*"], "not": ["fire*"], "item": ("Pumps", ["GEN"], None)},
-    {"keys": ["boats"], "item": ("Rescue boats", ["BIG"], None)},
-    {"keys": ["water"], "not": ["purification", "treatment", "tanks", "seafood"], "item": ("Bottled drinking water", ["EAT"], None)},
-    # aviation and marine
-    {"keys": ["spare engine*", "replacement engine*", "aircraft engine*"], "not": ["race", "motorsport", "stock car*", "motorcycle*", "ship*", "marine"],
-     "item": ("Spare engine on transport stand", ["AOG", "HEA"], "eng", 1), "with": ["Engine change tooling"]},
-    {"keys": ["aircraft spare*", "aircraft part*", "aog", "landing gear", "avionics", "actuator*"], "item": ("Aircraft spares", ["AOG"], None)},
-    {"keys": ["engine change"], "item": ("Engine change tooling", ["AOG"], None)},
-    {"keys": ["turbocharger*", "marine engine*", "propeller", "ship's"], "item": ("Marine engine spares", ["HEA"], None)},
-    # electronics and semiconductors
-    {"keys": ["consumer electronics", "smartphone*", "electronics", "power bank*", "game console*"], "item": ("Consumer electronics", ["ELI", "VAL"], "rli")},
-    {"keys": ["wafer*", "semiconductors", "chips", "microchip*"], "not": ["fab tool*", "wafer-fab", "tooling", "equipment"], "item": ("Semiconductor wafers", ["VAL", "CRT"], None)},
-    {"keys": ["wafer-fab", "fab tool*", "semiconductor production", "semiconductor equipment", "lithography", "chip-fab"],
-     "item": ("Semiconductor production equipment", ["VAL", "BIG", "CRT"], None)},
-    {"keys": ["electronic components", "electronics components"], "item": ("Electronic components", ["GEN"], None)},
-    {"keys": ["aerospace*"], "item": ("Aerospace components", ["GEN"], None)},
-    {"keys": ["server*", "storage array*", "gpu*", "data-center", "data center"], "item": ("Servers and storage arrays", ["ELI", "VAL"], None)},
-    # parcels and mail
-    {"keys": ["express parcel*", "express freight", "overnight express", "express", "courier parcel*", "documents", "parcel*"],
-     "not": ["e-commerce"], "item": ("Express parcels", ["COU"], None)},
-    {"keys": ["e-commerce", "online order*", "cross-border"], "item": ("E-commerce parcels", ["ECC"], "id8000")},
-    {"keys": ["mail"], "item": ("Mail bags", ["MAL"], None)},
-    # perishables
-    {"keys": ["flower*", "rose*", "carnation*", "tulip*", "bulbs"], "item": ("Fresh-cut flowers", ["PEF", "PER", "COL"], None)},
-    {"keys": ["seafood", "salmon", "fish", "tuna", "shrimp", "perch", "crayfish", "prawn*"], "item": ("Fresh seafood on ice", ["PES", "PER", "COL"], "ice")},
-    {"keys": ["lobster*"], "item": ("Live lobsters in chilled boxes", ["PES", "PER", "COL"], None)},
-    {"keys": ["crab*"], "item": ("Live crab in chilled tanks", ["PES", "PER", "COL"], None)},
-    {"keys": ["fruit*", "cherries", "asparagus", "blueberr*", "berries", "avocado*", "kiwifruit", "produce", "citrus", "grapes",
-              "vegetable*", "mango*", "durian*", "mangosteen*", "perishables", "bananas", "pineapple*"], "not": ["dried"], "item": ("Fresh produce", ["PER", "EAT", "COL"], None)},
-    {"keys": ["meat", "beef", "lamb", "dairy", "chilled meat"], "not": ["heifer*", "cattle", "cow*", "livestock"], "item": ("Chilled meat and dairy", ["PER", "EAT", "COL"], "ice")},
-    {"keys": ["wine*", "champagne"], "not": ["beaujolais"], "item": ("Wine in insulated pallet covers", ["EAT", "CRT"], None)},
-    {"keys": ["beaujolais"], "item": ("Beaujolais Nouveau wine, palletized", ["EAT"], None)},
-    {"keys": ["food", "groceries"], "not": ["ration*", "emergency", "fortified", "therapeutic", "seafood", "aid"], "item": ("Foodstuffs", ["EAT"], None)},
-    # industry and energy
-    {"keys": ["machinery", "industrial equipment", "construction equipment"], "item": ("Industrial machinery", ["HEA"], None)},
-    {"keys": ["crusher*", "drilling tool*", "mine", "mining"], "not": ["truck tire*", "mining-truck"], "item": ("Mining machinery spares", ["HEA"], None)},
-    {"keys": ["oil and gas", "oilfield", "oil-field", "wellhead*", "drilling", "offshore platform"], "not": ["chemical*", "mine", "mining", "copper"],
-     "item": ("Oil and gas equipment", ["HEA"], None)},
-    {"keys": ["spare parts", "spares"], "not": ["aircraft", "race", "team", "motorsport"], "item": ("Spare parts", ["GEN"], None)},
-    {"keys": ["transformer*"], "item": ("Power transformer on a transport frame", ["HEA", "BIG"], None, 1)},
-    {"keys": ["turbine component*", "turbine section*", "industrial turbine*"], "item": ("Turbine components", ["HEA", "BIG"], None)},
-    {"keys": ["wind turbine*", "gearbox*"], "item": ("Wind turbine gearbox", ["HEA", "BIG"], None, 1), "with": ["Blade hub assembly", "Turbine spares"]},
-    {"keys": ["blade hub*"], "item": ("Blade hub assembly", ["HEA", "BIG"], None, 1)},
-    {"keys": ["turbine spares"], "item": ("Turbine spares", ["GEN"], None)},
-    {"keys": ["solar panel*", "solar lantern*"], "item": ("Solar equipment", ["GEN"], None)},
-    {"keys": ["building material*"], "item": ("Building materials", ["GEN"], None)},
-    # vehicles
-    {"keys": ["automotive", "auto parts", "car parts", "wiring harness*", "engine control unit*"], "item": ("Automotive components", ["GEN"], "acid")},
-    {"keys": ["show car*", "motor show", "concept car*"], "item": ("Show cars in climate-controlled crates", ["VAL", "BIG"], None, 3)},
-    # fashion and retail
-    {"keys": ["garment*", "fashion", "apparel", "collection*", "hanging rail*"], "not": ["apparel inputs"], "item": ("Garments on hangers", ["GEN"], None)},
-    {"keys": ["luxury", "designer", "accessories"], "item": ("Luxury goods", ["VAL"], None)},
-    {"keys": ["retail", "consumer goods"], "item": ("Retail stock", ["GEN"], None)},
-    {"keys": ["textile input*", "apparel input*"], "item": ("Apparel inputs: cut panels, trims and packaging", ["GEN"], None)},
-    {"keys": ["textile*", "fabric*"], "not": ["textile input*"], "item": ("Textiles and fabric", ["GEN"], None)},
-    # live animals: the mission's own words go on the manifest (racehorses, chicks, bees, tortoises...), never generic freight
-    {"keys": ["racehorse*", "horse*", "thoroughbred*", "equine"], "item": ("{cargo}", ["AVI"], None), "with": ["Tack, feed and grooms' equipment"]},
-    {"keys": ["tack"], "item": ("Tack, feed and grooms' equipment", ["GEN"], None, 1)},
-    {"keys": ["livestock", "cattle", "heifer*", "rhino*", "zoo", "sheep", "goat*", "chick*", "honeybee*", "bee", "tortoise*", "bird*",
-              "wildlife", "animal*", "dogs"], "not": ["horse*", "racehorse*"], "item": ("{cargo}", ["AVI"], None)},
-    # special and valuable
-    {"keys": ["artwork*", "museum", "painting*", "sculpture*"], "item": ("Artworks in climate-controlled crates, escorted", ["VAL"], None)},
-    {"keys": ["communications satellite", "a satellite", "satellite in"], "item": ("Satellite in a clean-room container", ["BIG", "HEA", "VAL"], None, 1),
-     "with": ["Satellite ground support equipment"]},
-    {"keys": ["ground support equipment"], "item": ("Satellite ground support equipment", ["GEN"], None)},
-    {"keys": ["paints", "resin*", "flammable liquid*"], "item": ("Paints and resins", ["RFL"], "paint", 99)},
-    {"keys": ["diamond*", "jewelry", "jewellery", "precious metal*"], "not": ["mine", "mining"], "item": ("{cargo}, escorted", ["VAL"], None)},
-    {"keys": ["bullion", "banknote*", "gold"], "item": ("Valuable cargo, escorted", ["VAL"], None)},
-    {"keys": ["lithium*", "battery pack*", "un3480"], "item": ("Lithium ion batteries", ["RLI"], "rli0", 99)},
-    {"keys": ["corrosive*", "chemicals"], "item": ("Oil-field chemicals", ["RCM"], "corr", 99)},
-    {"keys": ["industrial gas*", "gas cylinder*", "cylinders"], "not": ["oxygen"], "item": ("Industrial gas cylinders", ["RNG"], "gas", 99)},
-    {"keys": ["helicopter*"], "item": ("Helicopter on skid frame, blades removed", ["BIG", "HEA"], None, 1), "with": ["Rotor blades and spares"]},
-    {"keys": ["rotor blade*"], "item": ("Rotor blades and spares", ["BIG"], None)},
-    {"keys": ["tyre*", "tire*"], "not": ["race", "motorsport"], "item": ("Mining-truck tires", ["BIG", "HEA"], None)},
-    # touring, sport and motorsport
-    {"keys": ["stage", "staging", "lighting", "touring production", "concert", "backline", "sound rig", "video screen*"], "not": ["motorsport"],
-     "item": ("{cargo}", ["GEN"], None)},
-    {"keys": ["formula 1", "formula team", "grand prix", "race team*", "race car*", "motorsport", "paddock", "pit crew", "stock car*",
-              "pit equipment", "racing freight"], "not": ["motorcycle*"],
-     "item": ("Race cars in fitted transport cradles", ["BIG", "VAL"], None, 2),
-     "with": ["Pit wall, garage and paddock equipment", "Tyres, drained fuel cells and spares", "Team hospitality and freight"]},
-    {"keys": ["motorcycle*"], "needs": ["race", "racing", "grand prix", "team*", "paddock"], "item": ("Race motorcycles in transport crates", ["VAL"], None),
-     "with": ["Pit wall, garage and paddock equipment", "Team hospitality and freight"]},
-    {"keys": ["garage equipment", "pit wall"], "item": ("Pit wall, garage and paddock equipment", ["GEN"], None)},
-    {"keys": ["drained fuel cells"], "item": ("Tyres, drained fuel cells and spares", ["GEN"], None, 2)},
-    {"keys": ["hospitality"], "item": ("Team hospitality and freight", ["GEN"], None)},
-    {"keys": ["spare engine*", "race engine*"], "needs": ["race", "motorsport", "stock car*", "motorcycle*", "grand prix"],
-     "item": ("Race engines in transport crates", ["VAL"], None)},
-]
+CATALOG = [dict(entry, item=tuple(entry["item"])) for entry in commodity_catalog.LEGACY["CATALOG"]]
 
 
 def _catalog_item(contents):
@@ -251,6 +138,8 @@ def pool_for(cargo, category, mission=None):
     t = cargo_themes.theme(mission)
     if t:
         return cargo_themes.pool(t)
+    if mission and mission.get("commodity_profile"):
+        return [commodity_catalog.item(mission["commodity_profile"])]
     text = str(cargo or "").lower()
     what = str(cargo or "").strip()
     what = (what[0].upper() + what[1:]) if what else "General cargo"
@@ -273,6 +162,10 @@ def pool_for(cargo, category, mission=None):
             pool.append(it)
             spots.append(first_mention(c))
     if not pool:
+        key = commodity_catalog.classify(what) if (mission or {}).get("commodity_catalogue_version") else None
+        if key and commodity_catalog.PROFILES[key]["valuation"] != "non_commercial":
+            profile = commodity_catalog.PROFILES[key]
+            return [(what, profile["handling"], profile.get("dg"))]
         return [(what, ["GEN"], None)] if cargo and str(cargo).strip() else GENERAL
     # parts of the description that nothing above covers ("solar lanterns" in "shelter kits and solar lanterns")
     if not any("{cargo}" in c["item"][0] for c in chosen):
@@ -332,8 +225,7 @@ def transfer_positions_needed(code, fleet, items):
     """Main-deck positions to keep free for selected warehouse cargo. One per stored unit, more when a unit is heavier
     than this aircraft's positions take (attach_transfers splits it), plus any compact bay at the back of the deck,
     which the load sheet leaves free first but which can't take a full unit."""
-    weights = [int(u.get("weight_lbs") or 0) for item in items or [] for u in ((item.get("data") or {}).get("unit_details") or [])]
-    weights = [w for w in weights if w > 0]
+    weights = [cargo_manifest.weight(u["weight_lbs"]) for item in items or [] for u in item["data"]["unit_details"]]
     if not weights:
         return 0
     deck = DECKS.get(code) or {"main": 0, "uld": "PMC", "cap": 13000}
@@ -342,9 +234,17 @@ def transfer_positions_needed(code, fleet, items):
     caps = wb.position_limits_lbs(code) or {}
     full = [min(int(deck["cap"]), caps.get(p, int(deck["cap"]))) for p in main if _unit_for_position(code, p, deck["uld"]) != "COMPACT"]
     ref = min(full) if full else int(deck.get("cap") or 13000)
-    need = sum(-(-w // ref) for w in weights)
+    need = sum(int((w / ref).to_integral_value(rounding="ROUND_CEILING")) for w in weights)
     compact = sum(1 for p in main[-need:] if _unit_for_position(code, p, deck["uld"]) == "COMPACT") if need else 0
     return need + compact
+
+
+def deck_layout(code, pl_max):
+    deck = DECKS.get(code) or ({"main": max(8, min(40, round(pl_max / 9000))), "uld": "PMC", "cap": 13000, "lower": 8, "luld": "AKE", "lcap": 3500}
+                               if pl_max >= 90000 else
+                               {"main": max(4, min(16, round(pl_max / 4500))), "uld": "PAG", "cap": 7500, "lower": 2, "luld": "BULK", "lcap": 4000})
+    lower = ([f"L{i + 1}" for i in range(deck["lower"])] if deck["luld"] != "BULK" else ["FWD BULK", "AFT BULK"][:deck["lower"]])
+    return dict(deck, main=main_positions(code, deck), lower=lower, main_count=deck["main"])
 
 
 def generate(booking, fleet, pilot, now=None):
@@ -352,9 +252,7 @@ def generate(booking, fleet, pilot, now=None):
     code = booking["aircraft"]
     ac = fleet.get(code, {})
     pl_max = ac.get("max_payload_lbs", 50000)
-    deck = DECKS.get(code) or ({"main": max(8, min(40, round(pl_max / 9000))), "uld": "PMC", "cap": 13000, "lower": 8, "luld": "AKE", "lcap": 3500}
-                               if pl_max >= 90000 else
-                               {"main": max(4, min(16, round(pl_max / 4500))), "uld": "PAG", "cap": 7500, "lower": 2, "luld": "BULK", "lcap": 4000})
+    deck = deck_layout(code, pl_max)
     # a preliminary load sheet hands its seed to the booking, so the release keeps the same units, positions and waybills
     seed = booking.get("manifest_seed") or f"{booking['flight_number']}|{booking.get('requested_at')}"
     rng = random.Random(seed)
@@ -362,10 +260,10 @@ def generate(booking, fleet, pilot, now=None):
     payload_target = min(int(ofp.get("payload_lbs") or m.get("payload_lbs") or 0),
                          int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0))
     unified = m.get("unified_persistent_cargo") is True
-    transfer = int(booking.get("cargo_transfer_weight_lbs") or 0)
+    transfer = math.ceil(booking.get("cargo_transfer_weight_lbs") or 0)
     if unified:
         payload = 0
-    elif transfer and booking.get("cargo_room_lbs"):
+    elif booking.get("cargo_room_lbs") is not None:
         # transfer freight rides on top: the flight keeps its own load as far as the aircraft can lift both. An OFP planned
         # before the freight was added caps the total at its payload (the pilot regenerates it to carry the lot).
         own = min(int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0), int(booking["cargo_room_lbs"]) - transfer)
@@ -376,17 +274,19 @@ def generate(booking, fleet, pilot, now=None):
         payload = 0 if ferry else max(0, payload_target - transfer)
 
     # positions
-    main = main_positions(code, deck)
-    lower = ([f"L{i + 1}" for i in range(deck["lower"])] if deck["luld"] != "BULK" else ["FWD BULK", "AFT BULK"][:deck["lower"]])
+    main, lower = deck["main"], deck["lower"]
     positions, dgs = [], []
     if payload > 0:
         aog = bool(m.get("aog_case"))
         pool = aog_pool(m.get("cargo")) if aog else pool_for(m.get("cargo", ""), m.get("category", ""), m)
-        cap_total = deck["main"] * deck["cap"] + len(lower) * deck["lcap"]
+        main_count = deck["main_count"]
+        cap_total = main_count * deck["cap"] + len(lower) * deck["lcap"]
         fill = min(1.0, payload / max(1, cap_total) * 1.6 + 0.12)
-        reserve_main = min(deck["main"], int(booking.get("cargo_transfer_unit_count") or 0))
-        n_main = max(1, min(deck["main"] - reserve_main, round(deck["main"] * fill)))
+        reserve_main = min(main_count, int(booking.get("cargo_transfer_unit_count") or 0))
+        n_main = max(1, min(main_count - reserve_main, round(main_count * fill)))
         n_low = min(len(lower), round(len(lower) * fill * 0.8))
+        if m.get("empty_uld_stack"):
+            n_main, n_low = 1, 0
         import wb  # documented per-position limits where PAC has the aircraft's weight-and-balance data
         caps = wb.position_limits_lbs(code)
         budget = main_deck_budget(code)
@@ -422,7 +322,7 @@ def generate(booking, fleet, pilot, now=None):
         while sum(c for _, _, c in slots) < payload:
             if n_low < len(own_lower):
                 n_low += 1
-            elif n_main < deck["main"] - reserve_main:
+            elif n_main < main_count - reserve_main:
                 n_main += 1
             else:
                 break
@@ -468,14 +368,18 @@ def generate(booking, fleet, pilot, now=None):
                     used[it[0]] = used.get(it[0], 0) + 1
                     return it
             return GENERAL[0]
+        unit_ids = set()
         for n, ((pos, uld, cap), w) in enumerate(zip(slots, wts)):
             item = pick(n == 0)
             desc, shc, dgkey = item[0], item[1], item[2]
-            pcs = max(1, round(w / rng.uniform(60, 420)))
+            pcs = 2 if m.get("empty_uld_stack") else max(1, round(w / rng.uniform(60, 420)))
             if uld == "BULK":
                 unit_id = "BULK"
             else:
                 unit_id = _unit_id(uld, rng)
+                while unit_id in unit_ids:
+                    unit_id = _unit_id(uld, rng)
+                unit_ids.add(unit_id)
             positions.append({"pos": pos, "uld": uld, "unit": unit_id, "awb": awb(rng), "contents": desc, "shc": list(shc),
                               "pieces": pcs, "weight_lbs": int(w), "dg": None})
             if dgkey:
@@ -515,7 +419,8 @@ def generate(booking, fleet, pilot, now=None):
     sta = std + dt.timedelta(minutes=block)
 
     shc_used = sorted({c for p in positions for c in p["shc"]})
-    fuel = {k: ofp.get(k) for k in ("block_fuel_lbs", "taxi_fuel_lbs", "trip_fuel_lbs", "reserve_fuel_lbs")}
+    plan = booking.get("performance_plan") or {}
+    fuel = plan.get("fuel") or {k: ofp.get(k) for k in ("block_fuel_lbs", "taxi_fuel_lbs", "trip_fuel_lbs", "reserve_fuel_lbs")}
     weights = {"payload_lbs": payload, "zfw_lbs": ofp.get("zfw_lbs"), "tow_lbs": ofp.get("tow_lbs"), "ldw_lbs": ofp.get("ldw_lbs"),
                "mtow_lbs": ac.get("mtow_lbs"), "max_payload_lbs": ac.get("max_payload_lbs")}
     d = {
@@ -543,6 +448,9 @@ def generate(booking, fleet, pilot, now=None):
     d["shipment_seed"] = seed
     if m.get("cargo_density"):
         d["cargo_density"] = m["cargo_density"]
+    if m.get("commodity_catalogue_version"):
+        d["commodity_catalogue_version"] = m["commodity_catalogue_version"]
+        d["commodity_profile"] = m.get("commodity_profile")
     shipments.add(d)
     import group  # freight for Pagani Remote Aviation on flights into its gateways (Anchorage, Athens, Port Moresby, Boise, Keflavík)
     return group.add_onward(d, booking)
@@ -639,10 +547,8 @@ def _is_transfer(d, p):
     return any(sh.get("transfer") and p["pos"] in (sh.get("units") or []) for sh in d.get("shipments") or [])
 
 
-def attach_transfers(d, shipments, booking):
-    """Put previously manifested warehouse shipments into free positions on this flight."""
-    if not shipments:
-        return d
+def transfer_slots(d):
+    """Usable free positions before the main-deck aggregate limit is applied."""
     occupied = {p["pos"] for p in d.get("positions") or []}
     deck = d["deck"]
     import wb
@@ -655,71 +561,86 @@ def attach_transfers(d, shipments, booking):
         if pos not in occupied:
             cap = int(deck["lcap"])
             slots.append((pos, deck["luld"], sim_cap(d["aircraft"], pos, min(cap, caps.get(pos, cap)))))
+    return slots
+
+
+def attach_transfers(d, shipments, booking, *, packing_state=None):
+    """Put previously manifested warehouse shipments into free positions on this flight."""
+    if not shipments:
+        return d
+    for item in shipments:
+        if problem := cargo_manifest.problem(item):
+            raise ValueError(problem)
+    deck = d["deck"]
+    slots = transfer_slots(d)
     budget = main_deck_budget(d["aircraft"])
-    main_left = None if budget is None else budget - sum(int(p.get("weight_lbs") or 0) for p in d.get("positions") or [] if p["pos"] in deck["main"])
+    main_left = None if budget is None else budget - sum(cargo_manifest.weight(p["weight_lbs"])
+        for p in d["positions"] if p["pos"] in deck["main"])
 
     def fits(slot, w):
         return slot[2] >= w and (main_left is None or slot[0] not in deck["main"] or main_left >= w)
 
+    unit_ids = {p["unit"] for p in d["positions"] if p.get("unit") and p["unit"] != "BULK"}
     for item in shipments:
         shipment = deepcopy(item["data"])
         shipment["shipment_id"] = item["id"]
         shipment["transfer"] = True
-        shipment["cargo_source_awb"] = shipment.get("cargo_source_awb") or item["awb"]
+        shipment["cargo_source_awb"] = item.get("source_awb") or shipment.get("cargo_source_awb") or item["awb"]
         shipment["awb"] = item["awb"]
         shipment.setdefault("destination", {"icao": item["destination"]})
-        source_units = shipment.get("unit_details") or []
-        if not source_units:
-            raise ValueError(f"Transfer shipment {item['awb']} has no stored unit manifest and cannot be loaded.")
         loaded_units = []
-        for source in source_units:
-            weight = int(source.get("weight_lbs") or 0)
-            pieces = int(source.get("pieces") or 0)
-            if weight <= 0 or pieces <= 0:
-                raise ValueError(f"Transfer shipment {item['awb']} has an invalid unit manifest.")
-            chunks = []
-            while weight:
-                cap = max((slot[2] if (main_left is None or slot[0] not in deck["main"]) else min(slot[2], max(0, main_left)) for slot in slots), default=0)
-                if cap <= 0:
-                    raise ValueError(f"The {d['aircraft_name']} has no free positions for all selected transfer cargo.")
-                chunk = min(weight, cap)
-                chunks.append(chunk)
-                weight -= chunk
-            if len(chunks) > pieces:
-                raise ValueError(f"AWB {item['awb']} has a unit too heavy for this aircraft's ULD limits.")
-            remaining_pieces = pieces
-            remaining_weight = sum(chunks)
-            for index, chunk in enumerate(chunks):
-                compatible = next((i for i, slot in enumerate(slots) if fits(slot, chunk)), None)
-                if compatible is None:
-                    raise ValueError(f"The {d['aircraft_name']} has no compatible free ULD position for AWB {item['awb']}.")
+        for source in shipment["unit_details"]:
+            remaining_weight = cargo_manifest.weight(source["weight_lbs"])
+            remaining_pieces = source["pieces"]
+            dg_entry = source.get("dg_entry")
+            while remaining_weight:
+                # Keep the current fore/aft assignment when the remaining unit fits.
+                compatible = next((i for i, slot in enumerate(slots) if fits(slot, remaining_weight)), None)
+                if compatible is not None:
+                    chunk = remaining_weight
+                    unit_pieces = remaining_pieces
+                else:
+                    capacities = [max(0, min(slot[2], main_left)) if main_left is not None
+                                  and slot[0] in deck["main"] else slot[2] for slot in slots]
+                    chunk = Decimal(max(capacities, default=0))
+                    if not chunk:
+                        raise ValueError(f"The {d['aircraft_name']} has no free ULD position for AWB {item['awb']}.")
+                    if remaining_pieces <= 1 or source.get("indivisible"):
+                        raise ValueError(f"AWB {item['awb']} has a unit too heavy for this aircraft's free ULD positions.")
+                    compatible = capacities.index(chunk)
+                    unit_pieces = max(1, min(remaining_pieces - 1, round(remaining_pieces * chunk / remaining_weight)))
                 pos, uld, _ = slots.pop(compatible)
                 if main_left is not None and pos in deck["main"]:
                     main_left -= chunk
-                unit_pieces = (remaining_pieces if index == len(chunks) - 1 else
-                               max(1, min(remaining_pieces - len(chunks[index + 1:]),
-                                          round(pieces * chunk / remaining_weight))))
                 remaining_pieces -= unit_pieces
                 remaining_weight -= chunk
                 unit_rng = random.Random("{}|{}|{}".format(booking.get("manifest_seed"), item["awb"], pos))
                 unit_id = "BULK" if uld == "BULK" else _unit_id(uld, unit_rng)
+                while unit_id != "BULK" and unit_id in unit_ids:
+                    unit_id = _unit_id(uld, unit_rng)
+                unit_ids.add(unit_id)
                 position = {
                     "pos": pos, "uld": uld, "unit": unit_id, "awb": item["awb"],
                     "contents": source.get("contents") or shipment.get("contents") or "Transfer cargo",
                     "shc": list(source.get("shc") or shipment.get("shc") or ["GEN"]),
-                    "pieces": unit_pieces, "weight_lbs": chunk, "dg": source.get("dg"),
+                    "pieces": unit_pieces, "weight_lbs": cargo_manifest.pounds(chunk), "dg": source.get("dg"),
                 }
                 d["positions"].append(position)
-                dg_entry = source.get("dg_entry")
-                if dg_entry and index == 0:
+                if source.get("indivisible"):
+                    position["indivisible"] = True
+                if dg_entry:
                     entry = dict(dg_entry)
                     entry.update({"pos": pos, "awb": item["awb"]})
                     d["dg"].append(entry)
+                    dg_entry = None
                 loaded_units.append(position)
+        shipment.setdefault("shc", sorted({code for unit in loaded_units for code in unit["shc"]}))
         shipment["units"] = [p["pos"] for p in loaded_units]
         shipment["unit_details"] = loaded_units
         shipment["pieces"] = sum(p["pieces"] for p in loaded_units)
-        shipment["weight_lbs"] = sum(p["weight_lbs"] for p in loaded_units)
+        shipment["weight_lbs"] = cargo_manifest.total(p["weight_lbs"] for p in loaded_units)
+        if problem := cargo_manifest.problem(dict(item, data=shipment)):
+            raise ValueError(problem.replace("stored", "packed"))
         shipment["no"] = len(d["shipments"]) + 1
         awb_doc = shipment.get("awb_doc") or {}
         handlers = d.get("handlers") or {}
@@ -755,14 +676,22 @@ def attach_transfers(d, shipments, booking):
             shipment["awb_doc"] = awb_doc
         d["shipments"].append(shipment)
 
+    if packing_state is not None:
+        # A new AWB cannot change the deterministic assignments of the fixed
+        # prefix. Record capacity before the weight-and-balance reassignment.
+        caps_left = [min(slot[2], max(0, main_left)) if main_left is not None
+                     and slot[0] in deck["main"] else slot[2] for slot in slots]
+        packing_state.update(positions=len(slots), max_unit_lbs=max(caps_left, default=0),
+                             physically_available_lbs=sum(caps_left))
+
     positions = d["positions"]
-    d["weights"]["payload_lbs"] = sum(p["weight_lbs"] for p in positions)
+    d["weights"]["payload_lbs"] = cargo_manifest.total(p["weight_lbs"] for p in positions)
     d["totals"] = {
         "units": len(positions),
         "pieces": sum(p["pieces"] for p in positions),
-        "weight_lbs": sum(p["weight_lbs"] for p in positions),
-        "main_lbs": sum(p["weight_lbs"] for p in positions if p["pos"].startswith("M")),
-        "lower_lbs": sum(p["weight_lbs"] for p in positions if not p["pos"].startswith("M")),
+        "weight_lbs": d["weights"]["payload_lbs"],
+        "main_lbs": cargo_manifest.total(p["weight_lbs"] for p in positions if p["pos"].startswith("M")),
+        "lower_lbs": cargo_manifest.total(p["weight_lbs"] for p in positions if not p["pos"].startswith("M")),
     }
     used = sorted({code for p in positions for code in p.get("shc") or []})
     d["shc"] = [{"code": code, "name": SHC_NAMES.get(code, code)} for code in used]
@@ -794,8 +723,8 @@ def paperwork(d, fleet, booking=None, notams=None, captain_rank=None, airports=N
     if dow_override:   # the dry operating weight PAC has seen in pilots' SimBrief plans for this type
         dow = round(dow_override, -2)
     w, f = d.get("weights") or {}, d.get("fuel") or {}
-    payload = int(w.get("payload_lbs") or 0)
-    zfw = int(w.get("zfw_lbs") or (dow + payload))
+    payload = w.get("payload_lbs") or 0
+    zfw = w.get("zfw_lbs") or (dow + payload)
     dow = zfw - payload if w.get("zfw_lbs") else dow  # the OFP's dry operating weight when there is one
     burn = ac.get("fuel_burn_pph") or 5000
     block_min = d.get("block_min") or 60
@@ -805,8 +734,8 @@ def paperwork(d, fleet, booking=None, notams=None, captain_rank=None, airports=N
     contingency = round(trip * .05, -1)
     block = int(f.get("block_fuel_lbs") or (trip + taxi + reserve + contingency + round(burn * .5, -1)))
     tof = block - taxi
-    tow = int(w.get("tow_lbs") or (zfw + tof))
-    law = int(w.get("ldw_lbs") or (tow - trip))
+    tow = w.get("tow_lbs") or (zfw + tof)
+    law = w.get("ldw_lbs") or (tow - trip)
     # supernumeraries (grooms, attendants, couriers, AOG engineers) fly as extra crew: like real freighter
     # operators, PAC adds their standard weight to the dry operating weight, not to the cargo payload
     import people

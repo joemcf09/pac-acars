@@ -21,7 +21,7 @@ function selectMissionBoard(board) {
   S.missionSelection = (S.missionSelection || 0) + 1;
   clearTimeout(S._nt);
   S.board = board; S.netLimit = 40;
-  const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "partners" ? (S.jobs || []).filter(m => m.contract) : board === "network" ? [...S.routes, ...datedBoard("network").rows] : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
+  const pool = board === "training" ? allFlights() : board === "all" ? missionBoardPool() : board === "missions" ? S.missions : board === "network" ? [...S.routes, ...datedBoard("network").rows] : board === "rotations" ? rotationBoardList() : board === "events" ? eventsBoardList() : board === "urgent" ? (S.urgent || []) : board === "jobs" ? (S.jobs || []).filter(m => !m.contract) : board === "trips" ? tripBoardList() : (S.charterMission ? [S.charterMission] : []);
   if (!pool.some(m => m.id === S.selected?.id && isTrainingMission(m) === (board === "training"))) { S.selected = board === "charter" ? S.charterMission || null : null; S.ofp = null; S.ofpErrors = []; S.ofpWarnings = []; S.planned = false; if (S.selected) S.aircraft = S.selected.aircraft[0]; }
   renderMissions();
 }
@@ -58,7 +58,7 @@ function eventsBoardList() {
   return out.filter(m => m && !isTrainingMission(m));
 }
 
-/* live missions and partner requests: how new they are and how long they stay open */
+/* live missions: how new they are and how long they stay open */
 function freshTags(m) {
   if (!m.expires || m.urgent) return "";
   const now = Date.now() / 1000, left = m.expires - now;
@@ -163,7 +163,7 @@ function waybillHtml(m) {
   return `<button class="waybill${zoneFor(m)?.level === "restricted" ? " wb-restricted" : ""}" role="option" data-id="${esc(m.id)}" data-priority="${m.priority}" data-kind="${m.charter ? "charter" : ""}" aria-selected="${S.selected?.id === m.id}">
       <span class="tab" aria-hidden="true"></span>
       <span class="wb-body">
-        <span><span class="wb-title">${esc(m.title)}</span><br><span class="wb-meta">${esc(m.id)} · ${esc(m.region === "Live" ? m.category : (m.region || m.category))} · ${m.priority} priority</span>${bonusTags(m)}${freshTags(m)}${m.tour ? `<span class="tag dark">Tour leg ${m.leg}/${m.legs}</span>` : ""}${m.rotation ? `<span class="tag dark">Rotation leg ${m.leg}/${m.legs}</span>` : ""}${m.challenge ? `<span class="tag amber" title="${esc(m.challenge.note)}">${esc(m.challenge.label)}</span>` : ""}${m.handling ? `<span class="tag dark">${esc(m.handling.label.split(" · ")[0])}</span>` : ""}${m.gravel_kit ? `<span class="tag amber" title="Unpaved gravel runway — Boeing 737-200 with the gravel kit required">❄ Gravel kit · 737-200 only</span>` : ""}${m.ferry && !m.job_kind ? `<span class="tag grey">No cargo · +$${fmt(m.ferry_bonus || 0)} ferry bonus</span>` : ""}${m.category === "Checkride" ? `<span class="tag amber">Checkride</span>` : ""}${S.me?.location?.icao === m.origin.icao ? `<span class="tag green">You're here</span>` : ""}${zoneTag(m)}${m.contract ? `${m.operator.logo ? `<img class="wb-partner" src="${esc(m.operator.logo)}" alt="${esc(m.operator.name)}">` : ""}<span class="tag dark">Crew hire · ${esc(m.operator.callsign)}</span><span class="tag green">+$${fmt(m.contract_bonus)} bonus</span>` : ""}${m.job_kind === "ferry" ? `<span class="tag grey">Ferry · ${esc(m.fixed_airframe)}</span>` : ""}${m.job_kind === "cargo" ? `<span class="tag grey">${esc(m.job_type)}</span>` : ""}${m.urgent ? `<br><span class="urgent-strip"><span class="tag" style="margin:0">URGENT ×1.5</span><span>Book by ${whenLocal(m.expires)} (<span class="countdown" data-countdown="${m.expires}"></span> left)</span><span>· deliver by ${whenLocal(m.deliver_by)} (${zulu(m.deliver_by)})</span></span>` : ""}</span>
+        <span><span class="wb-title">${esc(m.title)}</span><br><span class="wb-meta">${esc(m.id)} · ${esc(m.region === "Live" ? m.category : (m.region || m.category))} · ${m.priority} priority</span>${bonusTags(m)}${freshTags(m)}${m.tour ? `<span class="tag dark">Tour leg ${m.leg}/${m.legs}</span>` : ""}${m.rotation ? `<span class="tag dark">Rotation leg ${m.leg}/${m.legs}</span>` : ""}${m.challenge ? `<span class="tag amber" title="${esc(m.challenge.note)}">${esc(m.challenge.label)}</span>` : ""}${m.handling ? `<span class="tag dark">${esc(m.handling.label.split(" · ")[0])}</span>` : ""}${m.gravel_kit ? `<span class="tag amber" title="Unpaved gravel runway — Boeing 737-200 with the gravel kit required">❄ Gravel kit · 737-200 only</span>` : ""}${m.ferry && !m.job_kind ? `<span class="tag grey">No cargo · +$${fmt(m.ferry_bonus || 0)} ferry bonus</span>` : ""}${m.category === "Checkride" ? `<span class="tag amber">Checkride</span>` : ""}${S.me?.location?.icao === m.origin.icao ? `<span class="tag green">You're here</span>` : ""}${zoneTag(m)}${m.job_kind === "ferry" ? `<span class="tag grey">Ferry · ${esc(m.fixed_airframe)}</span>` : ""}${m.job_kind === "cargo" ? `<span class="tag grey">${esc(m.job_type)}</span>` : ""}${m.urgent ? `<br><span class="urgent-strip"><span class="tag" style="margin:0">URGENT ×1.5</span><span>Book by ${whenLocal(m.expires)} (<span class="countdown" data-countdown="${m.expires}"></span> left)</span><span>· deliver by ${whenLocal(m.deliver_by)} (${zulu(m.deliver_by)})</span></span>` : ""}</span>
         <span class="wb-reward num">${m.reward}<small>points</small></span>
         <span class="route"><span class="icao">${m.origin.icao}</span><span class="leg"><span class="num">${fmt(dist)} nm</span></span><span class="icao">${m.destination.icao}</span></span>
         <span class="wb-foot"><span>Cargo <b>${esc(m.cargo)}</b></span><span>Load <b class="num">${m.unified_persistent_cargo ? "From warehouse" : m.payload_lbs ? fmt(m.payload_lbs) + " lb" : "None"}</b></span><span>Block <b>${hm(m.target_block_min)}</b></span><span>${m.charter ? "Aircraft" : "Recommended"} <b>${m.charter ? m.aircraft.map(a => S.fleet[a]?.icao || a).join(", ") : boardTypeList(m)}</b></span></span>
@@ -240,7 +240,7 @@ function renderMissions() {
       if (S.me && (!S._tripsAt || Date.now()-S._tripsAt>60000)) { S._tripsAt = Date.now(); loadTrips(); }
       $("#boardCount").textContent = `${aviation.date(datedState.day || aviation.day(Date.now()/1000),true)} UTC · scheduled departures and available flying`;
     } else {
-      $("#boardCount").textContent = "Missions, scheduled routes, jobs, partner work and your next tour or rotation legs.";
+      $("#boardCount").textContent = "Missions, scheduled routes, jobs and your next tour or rotation legs.";
     }
     list = missionBoardPool();
   } else if (S.board === "missions") {
@@ -293,20 +293,10 @@ function renderMissions() {
     $("#boardTitle").textContent = "Job board";
     const kinds = [["all", "All work"], ["cargo", "Cargo jobs"], ["ferry", "Ferry flights"]];
     $("#filters").innerHTML = kinds.map(([k, l]) => `<button class="chip" aria-pressed="${(S.jobKind || "all") === k}" data-jk="${k}">${l} <small>${k === "all" ? (S.jobs || []).length : (S.jobs || []).filter(j => j.job_kind === k).length}</small></button>`).join("") +
-      `<span class="muted" style="font-size:13px;flex-basis:100%">A new set of cargo and ferry jobs every day at 0000Z; partner crew requests arrive through the day. Contract flying: partner airlines short of crew pay ${1.5}× your hourly rate plus a shortage bonus, flying their aircraft under their callsign.</span>`;
+      `<span class="muted" style="font-size:13px;flex-basis:100%">A new set of cargo and ferry jobs every day at 0000Z.</span>`;
     $("#filters").querySelectorAll("[data-jk]").forEach(b => b.onclick = () => { S.jobKind = b.dataset.jk; renderMissions(); });
     list = (S.jobs || []).filter(j => (S.jobKind || "all") === "all" || j.job_kind === S.jobKind);
     $("#boardCount").textContent = `${list.length} jobs available today`;
-  } else if (S.board === "partners") {
-    $("#boardTitle").textContent = "Partner crew requests";
-    const P = S.partners || {};
-    $("#filters").innerHTML = `<div class="partner-grid" style="width:100%">${Object.values(P).map(p => `<button type="button" class="partner-card ${S.partnerFilter === p.key ? "on" : ""}" data-partner="${p.key}">
-        <img src="${esc(p.logo)}" alt="${esc(p.name)}"><p>${esc(p.relationship)}</p>
-        <div><small class="muted">Hub</small> <b>${esc(p.hub)}</b> <small class="muted">${esc(p.hub_name)}</small></div>
-        <div class="net" title="Jumpseat network">${p.network.map(n => `<span>${n}</span>`).join("")}</div></button>`).join("")}</div>`;
-    document.querySelectorAll("[data-partner]").forEach(b => b.onclick = () => { S.partnerFilter = S.partnerFilter === b.dataset.partner ? null : b.dataset.partner; renderMissions(); });
-    list = (S.jobs || []).filter(m => m.contract && (!S.partnerFilter || m.operator?.key === S.partnerFilter));
-    $("#boardCount").textContent = `${list.length} open crew ${list.length === 1 ? "request" : "requests"}${S.partnerFilter ? " from " + (P[S.partnerFilter]?.name || "") : ""}. Partners short of qualified captains hire PAC pilots to fly their aircraft under their callsign. New requests arrive through the day and each stays open for a day or so. Click a partner to filter.`;
   } else if (S.board === "urgent") {
     $("#boardTitle").textContent = "Urgent requests";
     $("#filters").innerHTML = `<span class="muted" style="font-size:14px">New requests arrive about every 40 minutes, up to six at a time. Each uses an aircraft that's already in position.</span>`;
@@ -812,13 +802,7 @@ function wireVatsimFiling(root, m, aircraft, ofp) {
   };
   refresh();
 }
-/* A partner airline's real tail for a contract flight: the same pick as the server's partner_tail() */
-function partnerTail(m, ac) {
-  if (!m?.contract) return null;
-  const regs = (S.partners || {})[m.operator?.key]?.registrations?.[ac] || [];
-  if (!regs.length) return null;
-  return regs[[...`${m.id}|${ac}`].reduce((a, ch) => a + ch.charCodeAt(0), 0) % regs.length];
-}
+
 /* SimBrief airframes: the pilot's own per simulator, then PAC's, then SimBrief's standard type */
 function dualSim(ac) { return fliesIn(ac, "MSFS") && fliesIn(ac, "X-Plane"); }
 function planSim(ac) {
@@ -863,7 +847,6 @@ function simbriefUrl(m, ac, payload = planPayload(m, ac)) {
     cargo: (payload / 1000).toFixed(m.unified_persistent_cargo ? 3 : 1), pax: "0", units: "LBS", callsign: al + num,
     manualrmk: simbriefRemarks(m) });
   if (S.airframe && (S.airframes || []).some(a => a.reg === S.airframe && tailTypes(ac).includes(a.type))) p.set("reg", S.airframe);
-  else if (partnerTail(m, ac)) p.set("reg", partnerTail(m, ac));      // the partner's own aircraft, not SimBrief's default tail
   if (S.extraFuel > 0) p.set("addedfuel", (S.extraFuel / 1000).toFixed(1));   // the pilot's discretionary extra fuel, in thousands of lb
   const h = S.planHelp?.[`${m.id}|${ac}`];
   if (h && S.usePlanHelp !== false) {  // the planning helper's suggestions, pre-filled in SimBrief

@@ -52,17 +52,16 @@ def full_catalogue(app):
     loaded_routes = json.dumps(app.ROUTES, sort_keys=True)
     with retired_fleet(app):
         plan = write("/legacy-migration", dict(action="preview"))
-        assert plan["total"] == 1078 and plan["counts"] == {"grandfathered": 1068, "invalid": 10}, plan["counts"]
+        assert plan["total"] == 1078 and plan["counts"] == {"grandfathered": 1078}, plan["counts"]
         ready = {row["route"]: row for row in plan["rows"] if row["status"] == "grandfathered"}
         assert sum(bool(r["excluded_retired_aircraft"]) for r in ready.values()) == 734
-        assert all("range" in r["detail"] and r["issue_kind"] == "operational_restriction"
-                   for r in plan["rows"] if r["status"] == "invalid")
-        bulk_migrate(write, 1068)
+        assert any("Range advisory" in str(r["warnings"]) for r in ready.values())
+        bulk_migrate(write, 1078)
         with closing(app.db()) as con:
             records = con.execute("""SELECT m.source,r.terms,r.release,a.detail FROM soc_legacy_migration m
                 JOIN soc_revision r ON r.service=m.service AND r.rev=1
                 JOIN soc_audit a ON a.service=m.service AND a.action='publish'""").fetchall()
-            assert len(records) == 1068
+            assert len(records) == 1078
             for source, terms, release, detail in records:
                 row = ready[source]
                 expected = row["eligible"]
@@ -88,7 +87,7 @@ def full_catalogue(app):
             assert runway["issue_kind"] == "operational_restriction" and "runway" in runway["detail"]
             assert "B733F" not in runway["detail"]
     assert (ROOT / "data/routes.json").read_bytes() == original and json.dumps(app.ROUTES, sort_keys=True) == loaded_routes
-    print("ok 1,078 routes, 1,068 published Basic services, 734 retired-aircraft notices, 10 range failures")
+    print("ok 1,078 routes, 1,078 published Basic services, 734 retired-aircraft notices with advisory-only range")
 
 
 def retired_fleet(app):

@@ -17,13 +17,18 @@ data/settings.json
 data/*
 # ...except PAC's own reference data, which ships with the code
 !data/fleet.json
+!data/fleet_economics.json
 !data/missions.json
 !data/airports.json
 !data/runways.json
 !data/routes.json
 !data/cargo_demand.json
 !data/cargo_markets.json
-!data/partners.json
+!data/commodities.json
+!data/commodity_valuations.json
+!data/commodity_import_expenses.json
+!data/cargo_tariffs.json
+!data/legacy_crew_operators.json
 !data/conflict_zones_shapes.json
 
 # ---- Python and local tooling ----

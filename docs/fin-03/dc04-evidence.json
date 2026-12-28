@@ -1,0 +1,4135 @@
+{
+  "baseline": {
+    "baseline": {
+      "average_flight_revenue": 62470.1,
+      "average_pilot_pay": 1607.99,
+      "loss_making_human": 1452,
+      "loss_making_otto": 1329,
+      "revenue_per_chargeable_kg": 2.6527,
+      "revenue_per_tonne_km": 0.7971,
+      "total_human_contribution": 75211786.65,
+      "total_margin_pct": 25.46,
+      "total_otto_contribution": 83671429
+    },
+    "calibrated": {
+      "average_flight_revenue": 61828.94,
+      "average_pilot_pay": 1582.58,
+      "loss_making_human": 1470,
+      "loss_making_otto": 1343,
+      "revenue_per_chargeable_kg": 2.6254,
+      "revenue_per_tonne_km": 0.7889,
+      "total_human_contribution": 71972283.05,
+      "total_margin_pct": 24.69,
+      "total_otto_contribution": 80298260
+    },
+    "flights": 5261
+  },
+  "baseline_json_sha256": "6124bf67d3d3685e804331018abdbc6547945f4df4c7e78cefc6d32947074783",
+  "command": "python tools/compare_commodity_markets.py --start 2026-11-09 --days 3",
+  "matched": {
+    "existing": {
+      "groups": {
+        "aircraft": {
+          "A306F": {
+            "baseline": {
+              "average_flight_revenue": 49921.41,
+              "average_pilot_pay": 1321.37,
+              "loss_making_human": 120,
+              "loss_making_otto": 108,
+              "revenue_per_chargeable_kg": 2.0411,
+              "revenue_per_tonne_km": 1.0117,
+              "total_human_contribution": 5831138.15,
+              "total_margin_pct": 23.14,
+              "total_otto_contribution": 6584319
+            },
+            "calibrated": {
+              "average_flight_revenue": 49894.79,
+              "average_pilot_pay": 1321.05,
+              "loss_making_human": 121,
+              "loss_making_otto": 110,
+              "revenue_per_chargeable_kg": 2.04,
+              "revenue_per_tonne_km": 1.0111,
+              "total_human_contribution": 5816147.15,
+              "total_margin_pct": 23.1,
+              "total_otto_contribution": 6569145
+            },
+            "flights": 570
+          },
+          "B722F": {
+            "baseline": {
+              "average_flight_revenue": 28402.51,
+              "average_pilot_pay": 730.97,
+              "loss_making_human": 319,
+              "loss_making_otto": 297,
+              "revenue_per_chargeable_kg": 1.8312,
+              "revenue_per_tonne_km": 1.3162,
+              "total_human_contribution": 404476.95,
+              "total_margin_pct": 4.6,
+              "total_otto_contribution": 918348
+            },
+            "calibrated": {
+              "average_flight_revenue": 28402.51,
+              "average_pilot_pay": 730.97,
+              "loss_making_human": 319,
+              "loss_making_otto": 297,
+              "revenue_per_chargeable_kg": 1.8312,
+              "revenue_per_tonne_km": 1.3162,
+              "total_human_contribution": 404476.95,
+              "total_margin_pct": 4.6,
+              "total_otto_contribution": 918348
+            },
+            "flights": 703
+          },
+          "B732F": {
+            "baseline": {
+              "average_flight_revenue": 12855.0,
+              "average_pilot_pay": 494.55,
+              "loss_making_human": 361,
+              "loss_making_otto": 335,
+              "revenue_per_chargeable_kg": 1.6969,
+              "revenue_per_tonne_km": 1.6133,
+              "total_human_contribution": -1070928.9,
+              "total_margin_pct": -11.0,
+              "total_otto_contribution": -793489
+            },
+            "calibrated": {
+              "average_flight_revenue": 12855.0,
+              "average_pilot_pay": 494.55,
+              "loss_making_human": 361,
+              "loss_making_otto": 335,
+              "revenue_per_chargeable_kg": 1.6969,
+              "revenue_per_tonne_km": 1.6133,
+              "total_human_contribution": -1070928.9,
+              "total_margin_pct": -11.0,
+              "total_otto_contribution": -793489
+            },
+            "flights": 561
+          },
+          "B733F": {
+            "baseline": {
+              "average_flight_revenue": 16358.46,
+              "average_pilot_pay": 612.17,
+              "loss_making_human": 289,
+              "loss_making_otto": 265,
+              "revenue_per_chargeable_kg": 1.7636,
+              "revenue_per_tonne_km": 1.4418,
+              "total_human_contribution": 444229.2,
+              "total_margin_pct": 7.82,
+              "total_otto_contribution": 851932
+            },
+            "calibrated": {
+              "average_flight_revenue": 16358.46,
+              "average_pilot_pay": 612.17,
+              "loss_making_human": 289,
+              "loss_making_otto": 265,
+              "revenue_per_chargeable_kg": 1.7636,
+              "revenue_per_tonne_km": 1.4418,
+              "total_human_contribution": 444229.2,
+              "total_margin_pct": 7.82,
+              "total_otto_contribution": 851932
+            },
+            "flights": 666
+          },
+          "B738F": {
+            "baseline": {
+              "average_flight_revenue": 20918.52,
+              "average_pilot_pay": 744.94,
+              "loss_making_human": 221,
+              "loss_making_otto": 193,
+              "revenue_per_chargeable_kg": 1.8521,
+              "revenue_per_tonne_km": 1.2846,
+              "total_human_contribution": 1677088.55,
+              "total_margin_pct": 15.01,
+              "total_otto_contribution": 2198550
+            },
+            "calibrated": {
+              "average_flight_revenue": 20915.69,
+              "average_pilot_pay": 744.94,
+              "loss_making_human": 221,
+              "loss_making_otto": 193,
+              "revenue_per_chargeable_kg": 1.8519,
+              "revenue_per_tonne_km": 1.2844,
+              "total_human_contribution": 1675107.55,
+              "total_margin_pct": 15.0,
+              "total_otto_contribution": 2196569
+            },
+            "flights": 700
+          },
+          "B742F": {
+            "baseline": {
+              "average_flight_revenue": 200434.54,
+              "average_pilot_pay": 3659.13,
+              "loss_making_human": 12,
+              "loss_making_otto": 12,
+              "revenue_per_chargeable_kg": 3.3255,
+              "revenue_per_tonne_km": 0.6701,
+              "total_human_contribution": 6190406.0,
+              "total_margin_pct": 20.66,
+              "total_otto_contribution": 6790503
+            },
+            "calibrated": {
+              "average_flight_revenue": 198521.59,
+              "average_pilot_pay": 3571.19,
+              "loss_making_human": 17,
+              "loss_making_otto": 15,
+              "revenue_per_chargeable_kg": 3.2938,
+              "revenue_per_tonne_km": 0.6637,
+              "total_human_contribution": 5891103.2,
+              "total_margin_pct": 19.89,
+              "total_otto_contribution": 6476779
+            },
+            "flights": 164
+          },
+          "B748F": {
+            "baseline": {
+              "average_flight_revenue": 259410.41,
+              "average_pilot_pay": 5806.56,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6782,
+              "revenue_per_tonne_km": 0.6556,
+              "total_human_contribution": 17813217.6,
+              "total_margin_pct": 32.22,
+              "total_otto_contribution": 19142920
+            },
+            "calibrated": {
+              "average_flight_revenue": 255161.16,
+              "average_pilot_pay": 5626.63,
+              "loss_making_human": 7,
+              "loss_making_otto": 7,
+              "revenue_per_chargeable_kg": 3.6179,
+              "revenue_per_tonne_km": 0.6448,
+              "total_human_contribution": 16881344.45,
+              "total_margin_pct": 31.1,
+              "total_otto_contribution": 18169842
+            },
+            "flights": 229
+          },
+          "B752F": {
+            "baseline": {
+              "average_flight_revenue": 42139.8,
+              "average_pilot_pay": 1334.09,
+              "loss_making_human": 73,
+              "loss_making_otto": 65,
+              "revenue_per_chargeable_kg": 2.0371,
+              "revenue_per_tonne_km": 1.0217,
+              "total_human_contribution": 7943397.35,
+              "total_margin_pct": 30.41,
+              "total_otto_contribution": 8866588
+            },
+            "calibrated": {
+              "average_flight_revenue": 42113.25,
+              "average_pilot_pay": 1332.76,
+              "loss_making_human": 75,
+              "loss_making_otto": 65,
+              "revenue_per_chargeable_kg": 2.0359,
+              "revenue_per_tonne_km": 1.021,
+              "total_human_contribution": 7925943.0,
+              "total_margin_pct": 30.36,
+              "total_otto_contribution": 8848215
+            },
+            "flights": 692
+          },
+          "B763F": {
+            "baseline": {
+              "average_flight_revenue": 66135.98,
+              "average_pilot_pay": 1785.34,
+              "loss_making_human": 19,
+              "loss_making_otto": 19,
+              "revenue_per_chargeable_kg": 2.2384,
+              "revenue_per_tonne_km": 0.9022,
+              "total_human_contribution": 8400809.5,
+              "total_margin_pct": 29.39,
+              "total_otto_contribution": 9250633
+            },
+            "calibrated": {
+              "average_flight_revenue": 66031.75,
+              "average_pilot_pay": 1780.87,
+              "loss_making_human": 21,
+              "loss_making_otto": 20,
+              "revenue_per_chargeable_kg": 2.2349,
+              "revenue_per_tonne_km": 0.9008,
+              "total_human_contribution": 8353323.4,
+              "total_margin_pct": 29.27,
+              "total_otto_contribution": 9201018
+            },
+            "flights": 476
+          },
+          "B77F": {
+            "baseline": {
+              "average_flight_revenue": 218469.05,
+              "average_pilot_pay": 5393.24,
+              "loss_making_human": 14,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.8747,
+              "revenue_per_tonne_km": 0.6547,
+              "total_human_contribution": 19150933.25,
+              "total_margin_pct": 33.66,
+              "total_otto_contribution": 20666435
+            },
+            "calibrated": {
+              "average_flight_revenue": 212434.77,
+              "average_pilot_pay": 5180.33,
+              "loss_making_human": 19,
+              "loss_making_otto": 19,
+              "revenue_per_chargeable_kg": 3.7677,
+              "revenue_per_tonne_km": 0.6366,
+              "total_human_contribution": 17515128.2,
+              "total_margin_pct": 31.78,
+              "total_otto_contribution": 18970801
+            },
+            "flights": 281
+          },
+          "MD11F": {
+            "baseline": {
+              "average_flight_revenue": 151489.26,
+              "average_pilot_pay": 3505.35,
+              "loss_making_human": 20,
+              "loss_making_otto": 17,
+              "revenue_per_chargeable_kg": 3.1719,
+              "revenue_per_tonne_km": 0.6806,
+              "total_human_contribution": 8427019.0,
+              "total_margin_pct": 27.71,
+              "total_otto_contribution": 9194690
+            },
+            "calibrated": {
+              "average_flight_revenue": 150093.87,
+              "average_pilot_pay": 3436.95,
+              "loss_making_human": 20,
+              "loss_making_otto": 17,
+              "revenue_per_chargeable_kg": 3.1427,
+              "revenue_per_tonne_km": 0.6744,
+              "total_human_contribution": 8136408.85,
+              "total_margin_pct": 27.04,
+              "total_otto_contribution": 8889100
+            },
+            "flights": 219
+          }
+        },
+        "commodity_group": {
+          "aviation": {
+            "baseline": {
+              "average_flight_revenue": 252641.5,
+              "average_pilot_pay": 5221.83,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 3.8957,
+              "revenue_per_tonne_km": 0.5521,
+              "total_human_contribution": 123529.35,
+              "total_margin_pct": 26.51,
+              "total_otto_contribution": 133973
+            },
+            "calibrated": {
+              "average_flight_revenue": 252641.5,
+              "average_pilot_pay": 5221.83,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 3.8957,
+              "revenue_per_tonne_km": 0.5521,
+              "total_human_contribution": 123529.35,
+              "total_margin_pct": 26.51,
+              "total_otto_contribution": 133973
+            },
+            "flights": 2
+          },
+          "consumer": {
+            "baseline": {
+              "average_flight_revenue": 95826.85,
+              "average_pilot_pay": 2684.2,
+              "loss_making_human": 56,
+              "loss_making_otto": 52,
+              "revenue_per_chargeable_kg": 2.9644,
+              "revenue_per_tonne_km": 0.8759,
+              "total_human_contribution": 7335660.55,
+              "total_margin_pct": 36.52,
+              "total_otto_contribution": 7944975
+            },
+            "calibrated": {
+              "average_flight_revenue": 95048.82,
+              "average_pilot_pay": 2648.94,
+              "loss_making_human": 58,
+              "loss_making_otto": 54,
+              "revenue_per_chargeable_kg": 2.9403,
+              "revenue_per_tonne_km": 0.8688,
+              "total_human_contribution": 7167053.45,
+              "total_margin_pct": 36.0,
+              "total_otto_contribution": 7768363
+            },
+            "flights": 227
+          },
+          "distribution": {
+            "baseline": {
+              "average_flight_revenue": 52990.9,
+              "average_pilot_pay": 1362.42,
+              "loss_making_human": 816,
+              "loss_making_otto": 734,
+              "revenue_per_chargeable_kg": 2.4453,
+              "revenue_per_tonne_km": 0.8178,
+              "total_human_contribution": 33864542.95,
+              "total_margin_pct": 23.23,
+              "total_otto_contribution": 38078522
+            },
+            "calibrated": {
+              "average_flight_revenue": 52542.39,
+              "average_pilot_pay": 1348.79,
+              "loss_making_human": 821,
+              "loss_making_otto": 739,
+              "revenue_per_chargeable_kg": 2.4246,
+              "revenue_per_tonne_km": 0.8109,
+              "total_human_contribution": 32519484.3,
+              "total_margin_pct": 22.58,
+              "total_otto_contribution": 36691284
+            },
+            "flights": 3093
+          },
+          "food_beverage": {
+            "baseline": {
+              "average_flight_revenue": 100349.55,
+              "average_pilot_pay": 2418.47,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 4.1533,
+              "revenue_per_tonne_km": 0.6903,
+              "total_human_contribution": 413243.5,
+              "total_margin_pct": 23.0,
+              "total_otto_contribution": 461613
+            },
+            "calibrated": {
+              "average_flight_revenue": 100349.55,
+              "average_pilot_pay": 2418.47,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 4.1533,
+              "revenue_per_tonne_km": 0.6903,
+              "total_human_contribution": 413243.5,
+              "total_margin_pct": 23.0,
+              "total_otto_contribution": 461613
+            },
+            "flights": 20
+          },
+          "industrial": {
+            "baseline": {
+              "average_flight_revenue": 98276.3,
+              "average_pilot_pay": 2403.98,
+              "loss_making_human": 30,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 3.3798,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 2601588.9,
+              "total_margin_pct": 27.42,
+              "total_otto_contribution": 2856411
+            },
+            "calibrated": {
+              "average_flight_revenue": 96663.16,
+              "average_pilot_pay": 2323.32,
+              "loss_making_human": 30,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 3.3243,
+              "revenue_per_tonne_km": 0.687,
+              "total_human_contribution": 2439145.55,
+              "total_margin_pct": 26.21,
+              "total_otto_contribution": 2685418
+            },
+            "flights": 106
+          },
+          "life_sciences": {
+            "baseline": {
+              "average_flight_revenue": 118662.08,
+              "average_pilot_pay": 2762.68,
+              "loss_making_human": 62,
+              "loss_making_otto": 61,
+              "revenue_per_chargeable_kg": 3.2824,
+              "revenue_per_tonne_km": 0.6831,
+              "total_human_contribution": 5753811.35,
+              "total_margin_pct": 25.98,
+              "total_otto_contribution": 6320160
+            },
+            "calibrated": {
+              "average_flight_revenue": 116276.63,
+              "average_pilot_pay": 2643.4,
+              "loss_making_human": 64,
+              "loss_making_otto": 61,
+              "revenue_per_chargeable_kg": 3.2164,
+              "revenue_per_tonne_km": 0.6694,
+              "total_human_contribution": 5289245.2,
+              "total_margin_pct": 24.46,
+              "total_otto_contribution": 5831143
+            },
+            "flights": 205
+          },
+          "perishables": {
+            "baseline": {
+              "average_flight_revenue": 80014.58,
+              "average_pilot_pay": 2047.0,
+              "loss_making_human": 64,
+              "loss_making_otto": 59,
+              "revenue_per_chargeable_kg": 2.7637,
+              "revenue_per_tonne_km": 0.7865,
+              "total_human_contribution": 5667071.35,
+              "total_margin_pct": 27.58,
+              "total_otto_contribution": 6246371
+            },
+            "calibrated": {
+              "average_flight_revenue": 78880.02,
+              "average_pilot_pay": 2009.89,
+              "loss_making_human": 68,
+              "loss_making_otto": 62,
+              "revenue_per_chargeable_kg": 2.7245,
+              "revenue_per_tonne_km": 0.7753,
+              "total_human_contribution": 5356492.1,
+              "total_margin_pct": 26.54,
+              "total_otto_contribution": 5925292
+            },
+            "flights": 283
+          },
+          "public_service": {
+            "baseline": {
+              "average_flight_revenue": 41135.28,
+              "average_pilot_pay": 950.1,
+              "loss_making_human": 48,
+              "loss_making_otto": 48,
+              "revenue_per_chargeable_kg": 1.8854,
+              "revenue_per_tonne_km": 0.6058,
+              "total_human_contribution": -105764.4,
+              "total_margin_pct": -1.53,
+              "total_otto_contribution": -42108
+            },
+            "calibrated": {
+              "average_flight_revenue": 41135.28,
+              "average_pilot_pay": 950.1,
+              "loss_making_human": 48,
+              "loss_making_otto": 48,
+              "revenue_per_chargeable_kg": 1.8854,
+              "revenue_per_tonne_km": 0.6058,
+              "total_human_contribution": -105764.4,
+              "total_margin_pct": -1.53,
+              "total_otto_contribution": -42108
+            },
+            "flights": 67
+          },
+          "technology": {
+            "baseline": {
+              "average_flight_revenue": 69158.25,
+              "average_pilot_pay": 2268.44,
+              "loss_making_human": 6,
+              "loss_making_otto": 5,
+              "revenue_per_chargeable_kg": 3.3397,
+              "revenue_per_tonne_km": 1.2096,
+              "total_human_contribution": 3175265.65,
+              "total_margin_pct": 45.4,
+              "total_otto_contribution": 3422526
+            },
+            "calibrated": {
+              "average_flight_revenue": 68891.46,
+              "average_pilot_pay": 2255.1,
+              "loss_making_human": 6,
+              "loss_making_otto": 5,
+              "revenue_per_chargeable_kg": 3.3268,
+              "revenue_per_tonne_km": 1.205,
+              "total_human_contribution": 3147639.65,
+              "total_margin_pct": 45.19,
+              "total_otto_contribution": 3393446
+            },
+            "flights": 109
+          },
+          "unclassified": {
+            "baseline": {
+              "average_flight_revenue": 63366.35,
+              "average_pilot_pay": 1624.15,
+              "loss_making_human": 360,
+              "loss_making_otto": 330,
+              "revenue_per_chargeable_kg": 2.7463,
+              "revenue_per_tonne_km": 0.7815,
+              "total_human_contribution": 16382837.45,
+              "total_margin_pct": 25.06,
+              "total_otto_contribution": 18248986
+            },
+            "calibrated": {
+              "average_flight_revenue": 62670.83,
+              "average_pilot_pay": 1590.62,
+              "loss_making_human": 365,
+              "loss_making_otto": 334,
+              "revenue_per_chargeable_kg": 2.7162,
+              "revenue_per_tonne_km": 0.7729,
+              "total_human_contribution": 15622214.35,
+              "total_margin_pct": 24.23,
+              "total_otto_contribution": 17449836
+            },
+            "flights": 1149
+          }
+        },
+        "direction": {
+          "AF:AF": {
+            "baseline": {
+              "average_flight_revenue": 35397.84,
+              "average_pilot_pay": 943.59,
+              "loss_making_human": 126,
+              "loss_making_otto": 119,
+              "revenue_per_chargeable_kg": 1.9296,
+              "revenue_per_tonne_km": 0.9131,
+              "total_human_contribution": 1794787.9,
+              "total_margin_pct": 14.97,
+              "total_otto_contribution": 2183549
+            },
+            "calibrated": {
+              "average_flight_revenue": 35397.84,
+              "average_pilot_pay": 943.59,
+              "loss_making_human": 126,
+              "loss_making_otto": 119,
+              "revenue_per_chargeable_kg": 1.9296,
+              "revenue_per_tonne_km": 0.9131,
+              "total_human_contribution": 1794787.9,
+              "total_margin_pct": 14.97,
+              "total_otto_contribution": 2183549
+            },
+            "flights": 412
+          },
+          "AF:EU": {
+            "baseline": {
+              "average_flight_revenue": 103758.16,
+              "average_pilot_pay": 2441.33,
+              "loss_making_human": 33,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 2.9056,
+              "revenue_per_tonne_km": 0.6993,
+              "total_human_contribution": 2997703.1,
+              "total_margin_pct": 25.47,
+              "total_otto_contribution": 3302869
+            },
+            "calibrated": {
+              "average_flight_revenue": 103758.16,
+              "average_pilot_pay": 2441.33,
+              "loss_making_human": 33,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 2.9056,
+              "revenue_per_tonne_km": 0.6993,
+              "total_human_contribution": 2997703.1,
+              "total_margin_pct": 25.47,
+              "total_otto_contribution": 3302869
+            },
+            "flights": 125
+          },
+          "AF:ME": {
+            "baseline": {
+              "average_flight_revenue": 67143.0,
+              "average_pilot_pay": 1523.1,
+              "loss_making_human": 28,
+              "loss_making_otto": 25,
+              "revenue_per_chargeable_kg": 2.5416,
+              "revenue_per_tonne_km": 0.6837,
+              "total_human_contribution": 696733.7,
+              "total_margin_pct": 16.1,
+              "total_otto_contribution": 810966
+            },
+            "calibrated": {
+              "average_flight_revenue": 67143.0,
+              "average_pilot_pay": 1523.1,
+              "loss_making_human": 28,
+              "loss_making_otto": 25,
+              "revenue_per_chargeable_kg": 2.5416,
+              "revenue_per_tonne_km": 0.6837,
+              "total_human_contribution": 696733.7,
+              "total_margin_pct": 16.1,
+              "total_otto_contribution": 810966
+            },
+            "flights": 75
+          },
+          "AS:AS": {
+            "baseline": {
+              "average_flight_revenue": 32252.47,
+              "average_pilot_pay": 1030.96,
+              "loss_making_human": 163,
+              "loss_making_otto": 140,
+              "revenue_per_chargeable_kg": 1.935,
+              "revenue_per_tonne_km": 1.4633,
+              "total_human_contribution": 5331186.25,
+              "total_margin_pct": 30.65,
+              "total_otto_contribution": 5951827
+            },
+            "calibrated": {
+              "average_flight_revenue": 32252.47,
+              "average_pilot_pay": 1030.96,
+              "loss_making_human": 163,
+              "loss_making_otto": 140,
+              "revenue_per_chargeable_kg": 1.935,
+              "revenue_per_tonne_km": 1.4633,
+              "total_human_contribution": 5331186.25,
+              "total_margin_pct": 30.65,
+              "total_otto_contribution": 5951827
+            },
+            "flights": 602
+          },
+          "AS:EU": {
+            "baseline": {
+              "average_flight_revenue": 203897.05,
+              "average_pilot_pay": 5135.3,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 3.9804,
+              "revenue_per_tonne_km": 0.7855,
+              "total_human_contribution": 2612785.6,
+              "total_margin_pct": 33.03,
+              "total_otto_contribution": 2828468
+            },
+            "calibrated": {
+              "average_flight_revenue": 200389.36,
+              "average_pilot_pay": 4959.91,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 3.9119,
+              "revenue_per_tonne_km": 0.772,
+              "total_human_contribution": 2472828.75,
+              "total_margin_pct": 31.86,
+              "total_otto_contribution": 2681145
+            },
+            "flights": 42
+          },
+          "AS:ME": {
+            "baseline": {
+              "average_flight_revenue": 89563.36,
+              "average_pilot_pay": 2595.3,
+              "loss_making_human": 32,
+              "loss_making_otto": 31,
+              "revenue_per_chargeable_kg": 3.1295,
+              "revenue_per_tonne_km": 0.8792,
+              "total_human_contribution": 2369417.4,
+              "total_margin_pct": 35.97,
+              "total_otto_contribution": 2577041
+            },
+            "calibrated": {
+              "average_flight_revenue": 89563.36,
+              "average_pilot_pay": 2595.3,
+              "loss_making_human": 32,
+              "loss_making_otto": 31,
+              "revenue_per_chargeable_kg": 3.1295,
+              "revenue_per_tonne_km": 0.8792,
+              "total_human_contribution": 2369417.4,
+              "total_margin_pct": 35.97,
+              "total_otto_contribution": 2577041
+            },
+            "flights": 80
+          },
+          "AS:NA": {
+            "baseline": {
+              "average_flight_revenue": 289002.24,
+              "average_pilot_pay": 7424.62,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.9449,
+              "revenue_per_tonne_km": 0.7344,
+              "total_human_contribution": 3532662.05,
+              "total_margin_pct": 38.52,
+              "total_otto_contribution": 3785099
+            },
+            "calibrated": {
+              "average_flight_revenue": 279426.29,
+              "average_pilot_pay": 6945.82,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.7811,
+              "revenue_per_tonne_km": 0.7101,
+              "total_human_contribution": 3223359.15,
+              "total_margin_pct": 36.41,
+              "total_otto_contribution": 3459517
+            },
+            "flights": 34
+          },
+          "AS:OC": {
+            "baseline": {
+              "average_flight_revenue": 192663.0,
+              "average_pilot_pay": 4832.6,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 4.1856,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 1664565.8,
+              "total_margin_pct": 34.51,
+              "total_otto_contribution": 1795046
+            },
+            "calibrated": {
+              "average_flight_revenue": 192663.0,
+              "average_pilot_pay": 4832.6,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 4.1856,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 1664565.8,
+              "total_margin_pct": 34.51,
+              "total_otto_contribution": 1795046
+            },
+            "flights": 27
+          },
+          "EU:AF": {
+            "baseline": {
+              "average_flight_revenue": 97814.08,
+              "average_pilot_pay": 2159.21,
+              "loss_making_human": 34,
+              "loss_making_otto": 33,
+              "revenue_per_chargeable_kg": 2.8523,
+              "revenue_per_tonne_km": 0.6499,
+              "total_human_contribution": 2306159.65,
+              "total_margin_pct": 21.07,
+              "total_otto_contribution": 2576061
+            },
+            "calibrated": {
+              "average_flight_revenue": 97814.08,
+              "average_pilot_pay": 2159.21,
+              "loss_making_human": 34,
+              "loss_making_otto": 33,
+              "revenue_per_chargeable_kg": 2.8523,
+              "revenue_per_tonne_km": 0.6499,
+              "total_human_contribution": 2306159.65,
+              "total_margin_pct": 21.07,
+              "total_otto_contribution": 2576061
+            },
+            "flights": 125
+          },
+          "EU:AS": {
+            "baseline": {
+              "average_flight_revenue": 162273.55,
+              "average_pilot_pay": 3185.58,
+              "loss_making_human": 13,
+              "loss_making_otto": 13,
+              "revenue_per_chargeable_kg": 3.7774,
+              "revenue_per_tonne_km": 0.5826,
+              "total_human_contribution": 931702.6,
+              "total_margin_pct": 15.63,
+              "total_otto_contribution": 1065497
+            },
+            "calibrated": {
+              "average_flight_revenue": 138426.83,
+              "average_pilot_pay": 2749.94,
+              "loss_making_human": 19,
+              "loss_making_otto": 19,
+              "revenue_per_chargeable_kg": 3.2223,
+              "revenue_per_tonne_km": 0.497,
+              "total_human_contribution": -51562.55,
+              "total_margin_pct": 1.1,
+              "total_otto_contribution": 63935
+            },
+            "flights": 42
+          },
+          "EU:EU": {
+            "baseline": {
+              "average_flight_revenue": 25632.97,
+              "average_pilot_pay": 818.33,
+              "loss_making_human": 152,
+              "loss_making_otto": 129,
+              "revenue_per_chargeable_kg": 1.6901,
+              "revenue_per_tonne_km": 1.6364,
+              "total_human_contribution": 4716632.85,
+              "total_margin_pct": 29.4,
+              "total_otto_contribution": 5291104
+            },
+            "calibrated": {
+              "average_flight_revenue": 25632.97,
+              "average_pilot_pay": 818.33,
+              "loss_making_human": 152,
+              "loss_making_otto": 129,
+              "revenue_per_chargeable_kg": 1.6901,
+              "revenue_per_tonne_km": 1.6364,
+              "total_human_contribution": 4716632.85,
+              "total_margin_pct": 29.4,
+              "total_otto_contribution": 5291104
+            },
+            "flights": 702
+          },
+          "EU:ME": {
+            "baseline": {
+              "average_flight_revenue": 71270.0,
+              "average_pilot_pay": 1537.46,
+              "loss_making_human": 23,
+              "loss_making_otto": 19,
+              "revenue_per_chargeable_kg": 2.4183,
+              "revenue_per_tonne_km": 0.6606,
+              "total_human_contribution": 546927.15,
+              "total_margin_pct": 12.82,
+              "total_otto_contribution": 657624
+            },
+            "calibrated": {
+              "average_flight_revenue": 71270.0,
+              "average_pilot_pay": 1537.46,
+              "loss_making_human": 23,
+              "loss_making_otto": 19,
+              "revenue_per_chargeable_kg": 2.4183,
+              "revenue_per_tonne_km": 0.6606,
+              "total_human_contribution": 546927.15,
+              "total_margin_pct": 12.82,
+              "total_otto_contribution": 657624
+            },
+            "flights": 72
+          },
+          "EU:NA": {
+            "baseline": {
+              "average_flight_revenue": 223344.43,
+              "average_pilot_pay": 5251.96,
+              "loss_making_human": 6,
+              "loss_making_otto": 5,
+              "revenue_per_chargeable_kg": 3.9346,
+              "revenue_per_tonne_km": 0.672,
+              "total_human_contribution": 7022088.0,
+              "total_margin_pct": 32.01,
+              "total_otto_contribution": 7578796
+            },
+            "calibrated": {
+              "average_flight_revenue": 205432.15,
+              "average_pilot_pay": 4386.65,
+              "loss_making_human": 18,
+              "loss_making_otto": 13,
+              "revenue_per_chargeable_kg": 3.619,
+              "revenue_per_tonne_km": 0.6181,
+              "total_human_contribution": 5215109.3,
+              "total_margin_pct": 26.08,
+              "total_otto_contribution": 5680094
+            },
+            "flights": 106
+          },
+          "EU:SA": {
+            "baseline": {
+              "average_flight_revenue": 307823.45,
+              "average_pilot_pay": 7301.5,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.8809,
+              "revenue_per_tonne_km": 0.6289,
+              "total_human_contribution": 1051412.55,
+              "total_margin_pct": 33.42,
+              "total_otto_contribution": 1131729
+            },
+            "calibrated": {
+              "average_flight_revenue": 307823.45,
+              "average_pilot_pay": 7301.5,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.8809,
+              "revenue_per_tonne_km": 0.6289,
+              "total_human_contribution": 1051412.55,
+              "total_margin_pct": 33.42,
+              "total_otto_contribution": 1131729
+            },
+            "flights": 11
+          },
+          "ME:AF": {
+            "baseline": {
+              "average_flight_revenue": 69117.11,
+              "average_pilot_pay": 1758.48,
+              "loss_making_human": 36,
+              "loss_making_otto": 35,
+              "revenue_per_chargeable_kg": 2.6964,
+              "revenue_per_tonne_km": 0.7266,
+              "total_human_contribution": 879173.8,
+              "total_margin_pct": 19.97,
+              "total_otto_contribution": 1007543
+            },
+            "calibrated": {
+              "average_flight_revenue": 69117.11,
+              "average_pilot_pay": 1758.48,
+              "loss_making_human": 36,
+              "loss_making_otto": 35,
+              "revenue_per_chargeable_kg": 2.6964,
+              "revenue_per_tonne_km": 0.7266,
+              "total_human_contribution": 879173.8,
+              "total_margin_pct": 19.97,
+              "total_otto_contribution": 1007543
+            },
+            "flights": 73
+          },
+          "ME:AS": {
+            "baseline": {
+              "average_flight_revenue": 67905.79,
+              "average_pilot_pay": 1505.16,
+              "loss_making_human": 31,
+              "loss_making_otto": 28,
+              "revenue_per_chargeable_kg": 2.4953,
+              "revenue_per_tonne_km": 0.6667,
+              "total_human_contribution": 724031.05,
+              "total_margin_pct": 15.54,
+              "total_otto_contribution": 844444
+            },
+            "calibrated": {
+              "average_flight_revenue": 67905.79,
+              "average_pilot_pay": 1505.16,
+              "loss_making_human": 31,
+              "loss_making_otto": 28,
+              "revenue_per_chargeable_kg": 2.4953,
+              "revenue_per_tonne_km": 0.6667,
+              "total_human_contribution": 724031.05,
+              "total_margin_pct": 15.54,
+              "total_otto_contribution": 844444
+            },
+            "flights": 80
+          },
+          "ME:EU": {
+            "baseline": {
+              "average_flight_revenue": 79315.68,
+              "average_pilot_pay": 1982.93,
+              "loss_making_human": 23,
+              "loss_making_otto": 21,
+              "revenue_per_chargeable_kg": 2.6819,
+              "revenue_per_tonne_km": 0.7536,
+              "total_human_contribution": 1144664.0,
+              "total_margin_pct": 22.83,
+              "total_otto_contribution": 1285452
+            },
+            "calibrated": {
+              "average_flight_revenue": 79315.68,
+              "average_pilot_pay": 1982.93,
+              "loss_making_human": 23,
+              "loss_making_otto": 21,
+              "revenue_per_chargeable_kg": 2.6819,
+              "revenue_per_tonne_km": 0.7536,
+              "total_human_contribution": 1144664.0,
+              "total_margin_pct": 22.83,
+              "total_otto_contribution": 1285452
+            },
+            "flights": 71
+          },
+          "ME:ME": {
+            "baseline": {
+              "average_flight_revenue": 24343.45,
+              "average_pilot_pay": 736.81,
+              "loss_making_human": 52,
+              "loss_making_otto": 50,
+              "revenue_per_chargeable_kg": 1.6064,
+              "revenue_per_tonne_km": 1.2554,
+              "total_human_contribution": 556785.05,
+              "total_margin_pct": 17.69,
+              "total_otto_contribution": 671728
+            },
+            "calibrated": {
+              "average_flight_revenue": 24343.45,
+              "average_pilot_pay": 736.81,
+              "loss_making_human": 52,
+              "loss_making_otto": 50,
+              "revenue_per_chargeable_kg": 1.6064,
+              "revenue_per_tonne_km": 1.2554,
+              "total_human_contribution": 556785.05,
+              "total_margin_pct": 17.69,
+              "total_otto_contribution": 671728
+            },
+            "flights": 156
+          },
+          "ME:NA": {
+            "baseline": {
+              "average_flight_revenue": 287863.33,
+              "average_pilot_pay": 6308.78,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6556,
+              "revenue_per_tonne_km": 0.5641,
+              "total_human_contribution": 229470.65,
+              "total_margin_pct": 28.76,
+              "total_otto_contribution": 248397
+            },
+            "calibrated": {
+              "average_flight_revenue": 287863.33,
+              "average_pilot_pay": 6308.78,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6556,
+              "revenue_per_tonne_km": 0.5641,
+              "total_human_contribution": 229470.65,
+              "total_margin_pct": 28.76,
+              "total_otto_contribution": 248397
+            },
+            "flights": 3
+          },
+          "NA:AS": {
+            "baseline": {
+              "average_flight_revenue": 228826.12,
+              "average_pilot_pay": 4378.51,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.0537,
+              "revenue_per_tonne_km": 0.5803,
+              "total_human_contribution": 1557459.55,
+              "total_margin_pct": 21.93,
+              "total_otto_contribution": 1706329
+            },
+            "calibrated": {
+              "average_flight_revenue": 228826.12,
+              "average_pilot_pay": 4378.51,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.0537,
+              "revenue_per_tonne_km": 0.5803,
+              "total_human_contribution": 1557459.55,
+              "total_margin_pct": 21.93,
+              "total_otto_contribution": 1706329
+            },
+            "flights": 34
+          },
+          "NA:EU": {
+            "baseline": {
+              "average_flight_revenue": 198452.38,
+              "average_pilot_pay": 3997.17,
+              "loss_making_human": 6,
+              "loss_making_otto": 6,
+              "revenue_per_chargeable_kg": 3.7082,
+              "revenue_per_tonne_km": 0.5945,
+              "total_human_contribution": 4514074.35,
+              "total_margin_pct": 23.47,
+              "total_otto_contribution": 4937774
+            },
+            "calibrated": {
+              "average_flight_revenue": 198452.38,
+              "average_pilot_pay": 3997.17,
+              "loss_making_human": 6,
+              "loss_making_otto": 6,
+              "revenue_per_chargeable_kg": 3.7082,
+              "revenue_per_tonne_km": 0.5945,
+              "total_human_contribution": 4514074.35,
+              "total_margin_pct": 23.47,
+              "total_otto_contribution": 4937774
+            },
+            "flights": 106
+          },
+          "NA:ME": {
+            "baseline": {
+              "average_flight_revenue": 279640.33,
+              "average_pilot_pay": 5897.63,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.5226,
+              "revenue_per_tonne_km": 0.548,
+              "total_human_contribution": 206035.1,
+              "total_margin_pct": 26.67,
+              "total_otto_contribution": 223728
+            },
+            "calibrated": {
+              "average_flight_revenue": 279640.33,
+              "average_pilot_pay": 5897.63,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.5226,
+              "revenue_per_tonne_km": 0.548,
+              "total_human_contribution": 206035.1,
+              "total_margin_pct": 26.67,
+              "total_otto_contribution": 223728
+            },
+            "flights": 3
+          },
+          "NA:NA": {
+            "baseline": {
+              "average_flight_revenue": 48434.24,
+              "average_pilot_pay": 1381.47,
+              "loss_making_human": 428,
+              "loss_making_otto": 395,
+              "revenue_per_chargeable_kg": 2.363,
+              "revenue_per_tonne_km": 0.9581,
+              "total_human_contribution": 17449591.75,
+              "total_margin_pct": 27.41,
+              "total_otto_contribution": 19476214
+            },
+            "calibrated": {
+              "average_flight_revenue": 48434.24,
+              "average_pilot_pay": 1381.47,
+              "loss_making_human": 428,
+              "loss_making_otto": 395,
+              "revenue_per_chargeable_kg": 2.363,
+              "revenue_per_tonne_km": 0.9581,
+              "total_human_contribution": 17449591.75,
+              "total_margin_pct": 27.41,
+              "total_otto_contribution": 19476214
+            },
+            "flights": 1467
+          },
+          "NA:OC": {
+            "baseline": {
+              "average_flight_revenue": 107227.64,
+              "average_pilot_pay": 1975.14,
+              "loss_making_human": 4,
+              "loss_making_otto": 3,
+              "revenue_per_chargeable_kg": 2.2463,
+              "revenue_per_tonne_km": 0.572,
+              "total_human_contribution": 191004.05,
+              "total_margin_pct": 14.57,
+              "total_otto_contribution": 218656
+            },
+            "calibrated": {
+              "average_flight_revenue": 107227.64,
+              "average_pilot_pay": 1975.14,
+              "loss_making_human": 4,
+              "loss_making_otto": 3,
+              "revenue_per_chargeable_kg": 2.2463,
+              "revenue_per_tonne_km": 0.572,
+              "total_human_contribution": 191004.05,
+              "total_margin_pct": 14.57,
+              "total_otto_contribution": 218656
+            },
+            "flights": 14
+          },
+          "NA:SA": {
+            "baseline": {
+              "average_flight_revenue": 121039.1,
+              "average_pilot_pay": 3112.31,
+              "loss_making_human": 14,
+              "loss_making_otto": 13,
+              "revenue_per_chargeable_kg": 3.4938,
+              "revenue_per_tonne_km": 0.7455,
+              "total_human_contribution": 3453774.1,
+              "total_margin_pct": 31.99,
+              "total_otto_contribution": 3755668
+            },
+            "calibrated": {
+              "average_flight_revenue": 121039.1,
+              "average_pilot_pay": 3112.31,
+              "loss_making_human": 14,
+              "loss_making_otto": 13,
+              "revenue_per_chargeable_kg": 3.4938,
+              "revenue_per_tonne_km": 0.7455,
+              "total_human_contribution": 3453774.1,
+              "total_margin_pct": 31.99,
+              "total_otto_contribution": 3755668
+            },
+            "flights": 97
+          },
+          "OC:AS": {
+            "baseline": {
+              "average_flight_revenue": 167680.44,
+              "average_pilot_pay": 3583.47,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6515,
+              "revenue_per_tonne_km": 0.6079,
+              "total_human_contribution": 1023763.25,
+              "total_margin_pct": 24.75,
+              "total_otto_contribution": 1120517
+            },
+            "calibrated": {
+              "average_flight_revenue": 167680.44,
+              "average_pilot_pay": 3583.47,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6515,
+              "revenue_per_tonne_km": 0.6079,
+              "total_human_contribution": 1023763.25,
+              "total_margin_pct": 24.75,
+              "total_otto_contribution": 1120517
+            },
+            "flights": 27
+          },
+          "OC:NA": {
+            "baseline": {
+              "average_flight_revenue": 114372.5,
+              "average_pilot_pay": 2302.2,
+              "loss_making_human": 1,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.5291,
+              "revenue_per_tonne_km": 0.6101,
+              "total_human_contribution": 286453.2,
+              "total_margin_pct": 19.9,
+              "total_otto_contribution": 318684
+            },
+            "calibrated": {
+              "average_flight_revenue": 114372.5,
+              "average_pilot_pay": 2302.2,
+              "loss_making_human": 1,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.5291,
+              "revenue_per_tonne_km": 0.6101,
+              "total_human_contribution": 286453.2,
+              "total_margin_pct": 19.9,
+              "total_otto_contribution": 318684
+            },
+            "flights": 14
+          },
+          "OC:OC": {
+            "baseline": {
+              "average_flight_revenue": 45483.74,
+              "average_pilot_pay": 1131.73,
+              "loss_making_human": 97,
+              "loss_making_otto": 93,
+              "revenue_per_chargeable_kg": 2.2799,
+              "revenue_per_tonne_km": 0.778,
+              "total_human_contribution": 1580552.15,
+              "total_margin_pct": 14.81,
+              "total_otto_contribution": 1899701
+            },
+            "calibrated": {
+              "average_flight_revenue": 45483.74,
+              "average_pilot_pay": 1131.73,
+              "loss_making_human": 97,
+              "loss_making_otto": 93,
+              "revenue_per_chargeable_kg": 2.2799,
+              "revenue_per_tonne_km": 0.778,
+              "total_human_contribution": 1580552.15,
+              "total_margin_pct": 14.81,
+              "total_otto_contribution": 1899701
+            },
+            "flights": 282
+          },
+          "SA:EU": {
+            "baseline": {
+              "average_flight_revenue": 300798.45,
+              "average_pilot_pay": 6944.43,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6002,
+              "revenue_per_tonne_km": 0.6042,
+              "total_human_contribution": 976786.25,
+              "total_margin_pct": 31.83,
+              "total_otto_contribution": 1053175
+            },
+            "calibrated": {
+              "average_flight_revenue": 300798.45,
+              "average_pilot_pay": 6944.43,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6002,
+              "revenue_per_tonne_km": 0.6042,
+              "total_human_contribution": 976786.25,
+              "total_margin_pct": 31.83,
+              "total_otto_contribution": 1053175
+            },
+            "flights": 11
+          },
+          "SA:NA": {
+            "baseline": {
+              "average_flight_revenue": 105769.17,
+              "average_pilot_pay": 2387.95,
+              "loss_making_human": 17,
+              "loss_making_otto": 15,
+              "revenue_per_chargeable_kg": 3.0032,
+              "revenue_per_tonne_km": 0.6552,
+              "total_human_contribution": 2095992.65,
+              "total_margin_pct": 22.48,
+              "total_otto_contribution": 2330012
+            },
+            "calibrated": {
+              "average_flight_revenue": 105769.17,
+              "average_pilot_pay": 2387.95,
+              "loss_making_human": 17,
+              "loss_making_otto": 15,
+              "revenue_per_chargeable_kg": 3.0032,
+              "revenue_per_tonne_km": 0.6552,
+              "total_human_contribution": 2095992.65,
+              "total_margin_pct": 22.48,
+              "total_otto_contribution": 2330012
+            },
+            "flights": 98
+          },
+          "SA:SA": {
+            "baseline": {
+              "average_flight_revenue": 34499.07,
+              "average_pilot_pay": 1001.18,
+              "loss_making_human": 115,
+              "loss_making_otto": 107,
+              "revenue_per_chargeable_kg": 2.1292,
+              "revenue_per_tonne_km": 0.972,
+              "total_human_contribution": 767411.1,
+              "total_margin_pct": 11.14,
+              "total_otto_contribution": 1037731
+            },
+            "calibrated": {
+              "average_flight_revenue": 34499.07,
+              "average_pilot_pay": 1001.18,
+              "loss_making_human": 115,
+              "loss_making_otto": 107,
+              "revenue_per_chargeable_kg": 2.1292,
+              "revenue_per_tonne_km": 0.972,
+              "total_human_contribution": 767411.1,
+              "total_margin_pct": 11.14,
+              "total_otto_contribution": 1037731
+            },
+            "flights": 270
+          }
+        }
+      },
+      "network": {
+        "baseline": {
+          "average_flight_revenue": 62470.1,
+          "average_pilot_pay": 1607.99,
+          "loss_making_human": 1452,
+          "loss_making_otto": 1329,
+          "revenue_per_chargeable_kg": 2.6527,
+          "revenue_per_tonne_km": 0.7971,
+          "total_human_contribution": 75211786.65,
+          "total_margin_pct": 25.46,
+          "total_otto_contribution": 83671429
+        },
+        "calibrated": {
+          "average_flight_revenue": 61828.94,
+          "average_pilot_pay": 1582.58,
+          "loss_making_human": 1470,
+          "loss_making_otto": 1343,
+          "revenue_per_chargeable_kg": 2.6254,
+          "revenue_per_tonne_km": 0.7889,
+          "total_human_contribution": 71972283.05,
+          "total_margin_pct": 24.69,
+          "total_otto_contribution": 80298260
+        },
+        "flights": 5261
+      }
+    },
+    "leased": {
+      "groups": {
+        "aircraft": {
+          "A306F": {
+            "baseline": {
+              "average_flight_revenue": 49921.41,
+              "average_pilot_pay": 1271.41,
+              "loss_making_human": 134,
+              "loss_making_otto": 129,
+              "revenue_per_chargeable_kg": 2.0411,
+              "revenue_per_tonne_km": 1.0117,
+              "total_human_contribution": 5108630.95,
+              "total_margin_pct": 20.5,
+              "total_otto_contribution": 5833335
+            },
+            "calibrated": {
+              "average_flight_revenue": 49894.79,
+              "average_pilot_pay": 1271.37,
+              "loss_making_human": 134,
+              "loss_making_otto": 130,
+              "revenue_per_chargeable_kg": 2.04,
+              "revenue_per_tonne_km": 1.0111,
+              "total_human_contribution": 5093480.65,
+              "total_margin_pct": 20.46,
+              "total_otto_contribution": 5818161
+            },
+            "flights": 570
+          },
+          "B722F": {
+            "baseline": {
+              "average_flight_revenue": 28402.51,
+              "average_pilot_pay": 720.61,
+              "loss_making_human": 329,
+              "loss_making_otto": 310,
+              "revenue_per_chargeable_kg": 1.8312,
+              "revenue_per_tonne_km": 1.3162,
+              "total_human_contribution": 88952.9,
+              "total_margin_pct": 2.98,
+              "total_otto_contribution": 595543
+            },
+            "calibrated": {
+              "average_flight_revenue": 28402.51,
+              "average_pilot_pay": 720.61,
+              "loss_making_human": 329,
+              "loss_making_otto": 310,
+              "revenue_per_chargeable_kg": 1.8312,
+              "revenue_per_tonne_km": 1.3162,
+              "total_human_contribution": 88952.9,
+              "total_margin_pct": 2.98,
+              "total_otto_contribution": 595543
+            },
+            "flights": 703
+          },
+          "B732F": {
+            "baseline": {
+              "average_flight_revenue": 12855.0,
+              "average_pilot_pay": 488.95,
+              "loss_making_human": 378,
+              "loss_making_otto": 355,
+              "revenue_per_chargeable_kg": 1.6969,
+              "revenue_per_tonne_km": 1.6133,
+              "total_human_contribution": -1284477.8,
+              "total_margin_pct": -14.01,
+              "total_otto_contribution": -1010178
+            },
+            "calibrated": {
+              "average_flight_revenue": 12855.0,
+              "average_pilot_pay": 488.95,
+              "loss_making_human": 378,
+              "loss_making_otto": 355,
+              "revenue_per_chargeable_kg": 1.6969,
+              "revenue_per_tonne_km": 1.6133,
+              "total_human_contribution": -1284477.8,
+              "total_margin_pct": -14.01,
+              "total_otto_contribution": -1010178
+            },
+            "flights": 561
+          },
+          "B733F": {
+            "baseline": {
+              "average_flight_revenue": 16358.46,
+              "average_pilot_pay": 598.71,
+              "loss_making_human": 316,
+              "loss_making_otto": 290,
+              "revenue_per_chargeable_kg": 1.7636,
+              "revenue_per_tonne_km": 1.4418,
+              "total_human_contribution": 67326.9,
+              "total_margin_pct": 4.28,
+              "total_otto_contribution": 466070
+            },
+            "calibrated": {
+              "average_flight_revenue": 16358.46,
+              "average_pilot_pay": 598.71,
+              "loss_making_human": 316,
+              "loss_making_otto": 290,
+              "revenue_per_chargeable_kg": 1.7636,
+              "revenue_per_tonne_km": 1.4418,
+              "total_human_contribution": 67326.9,
+              "total_margin_pct": 4.28,
+              "total_otto_contribution": 466070
+            },
+            "flights": 666
+          },
+          "B738F": {
+            "baseline": {
+              "average_flight_revenue": 20918.52,
+              "average_pilot_pay": 718.52,
+              "loss_making_human": 269,
+              "loss_making_otto": 239,
+              "revenue_per_chargeable_kg": 1.8521,
+              "revenue_per_tonne_km": 1.2846,
+              "total_human_contribution": 1045008.1,
+              "total_margin_pct": 10.57,
+              "total_otto_contribution": 1547971
+            },
+            "calibrated": {
+              "average_flight_revenue": 20915.69,
+              "average_pilot_pay": 718.52,
+              "loss_making_human": 269,
+              "loss_making_otto": 239,
+              "revenue_per_chargeable_kg": 1.8519,
+              "revenue_per_tonne_km": 1.2844,
+              "total_human_contribution": 1043027.1,
+              "total_margin_pct": 10.56,
+              "total_otto_contribution": 1545990
+            },
+            "flights": 700
+          },
+          "B742F": {
+            "baseline": {
+              "average_flight_revenue": 200434.54,
+              "average_pilot_pay": 3730.62,
+              "loss_making_human": 12,
+              "loss_making_otto": 12,
+              "revenue_per_chargeable_kg": 3.3255,
+              "revenue_per_tonne_km": 0.6701,
+              "total_human_contribution": 6429224.6,
+              "total_margin_pct": 21.42,
+              "total_otto_contribution": 7041047
+            },
+            "calibrated": {
+              "average_flight_revenue": 198521.59,
+              "average_pilot_pay": 3640.92,
+              "loss_making_human": 15,
+              "loss_making_otto": 15,
+              "revenue_per_chargeable_kg": 3.2938,
+              "revenue_per_tonne_km": 0.6637,
+              "total_human_contribution": 6130211.5,
+              "total_margin_pct": 20.66,
+              "total_otto_contribution": 6727323
+            },
+            "flights": 164
+          },
+          "B748F": {
+            "baseline": {
+              "average_flight_revenue": 259410.41,
+              "average_pilot_pay": 5360.07,
+              "loss_making_human": 9,
+              "loss_making_otto": 7,
+              "revenue_per_chargeable_kg": 3.6782,
+              "revenue_per_tonne_km": 0.6556,
+              "total_human_contribution": 15824505.45,
+              "total_margin_pct": 28.7,
+              "total_otto_contribution": 17051961
+            },
+            "calibrated": {
+              "average_flight_revenue": 255161.16,
+              "average_pilot_pay": 5186.97,
+              "loss_making_human": 10,
+              "loss_making_otto": 9,
+              "revenue_per_chargeable_kg": 3.6179,
+              "revenue_per_tonne_km": 0.6448,
+              "total_human_contribution": 14891067.55,
+              "total_margin_pct": 27.52,
+              "total_otto_contribution": 16078883
+            },
+            "flights": 229
+          },
+          "B752F": {
+            "baseline": {
+              "average_flight_revenue": 42139.8,
+              "average_pilot_pay": 1307.12,
+              "loss_making_human": 84,
+              "loss_making_otto": 70,
+              "revenue_per_chargeable_kg": 2.0371,
+              "revenue_per_tonne_km": 1.0217,
+              "total_human_contribution": 7544822.3,
+              "total_margin_pct": 28.98,
+              "total_otto_contribution": 8449352
+            },
+            "calibrated": {
+              "average_flight_revenue": 42113.25,
+              "average_pilot_pay": 1305.87,
+              "loss_making_human": 87,
+              "loss_making_otto": 72,
+              "revenue_per_chargeable_kg": 2.0359,
+              "revenue_per_tonne_km": 1.021,
+              "total_human_contribution": 7527317.85,
+              "total_margin_pct": 28.93,
+              "total_otto_contribution": 8430979
+            },
+            "flights": 692
+          },
+          "B763F": {
+            "baseline": {
+              "average_flight_revenue": 66135.98,
+              "average_pilot_pay": 1721.69,
+              "loss_making_human": 35,
+              "loss_making_otto": 20,
+              "revenue_per_chargeable_kg": 2.2384,
+              "revenue_per_tonne_km": 0.9022,
+              "total_human_contribution": 7794490.25,
+              "total_margin_pct": 27.36,
+              "total_otto_contribution": 8614016
+            },
+            "calibrated": {
+              "average_flight_revenue": 66031.75,
+              "average_pilot_pay": 1717.65,
+              "loss_making_human": 38,
+              "loss_making_otto": 22,
+              "revenue_per_chargeable_kg": 2.2349,
+              "revenue_per_tonne_km": 0.9008,
+              "total_human_contribution": 7746798.15,
+              "total_margin_pct": 27.25,
+              "total_otto_contribution": 8564401
+            },
+            "flights": 476
+          },
+          "B77F": {
+            "baseline": {
+              "average_flight_revenue": 218469.05,
+              "average_pilot_pay": 4911.95,
+              "loss_making_human": 15,
+              "loss_making_otto": 15,
+              "revenue_per_chargeable_kg": 3.8747,
+              "revenue_per_tonne_km": 0.6547,
+              "total_human_contribution": 16471842.7,
+              "total_margin_pct": 29.08,
+              "total_otto_contribution": 17852102
+            },
+            "calibrated": {
+              "average_flight_revenue": 212434.77,
+              "average_pilot_pay": 4711.4,
+              "loss_making_human": 20,
+              "loss_making_otto": 20,
+              "revenue_per_chargeable_kg": 3.7677,
+              "revenue_per_tonne_km": 0.6366,
+              "total_human_contribution": 14832565.05,
+              "total_margin_pct": 27.07,
+              "total_otto_contribution": 16156468
+            },
+            "flights": 281
+          },
+          "MD11F": {
+            "baseline": {
+              "average_flight_revenue": 151489.26,
+              "average_pilot_pay": 3318.8,
+              "loss_making_human": 22,
+              "loss_making_otto": 22,
+              "revenue_per_chargeable_kg": 3.1719,
+              "revenue_per_tonne_km": 0.6806,
+              "total_human_contribution": 7580014.4,
+              "total_margin_pct": 25.04,
+              "total_otto_contribution": 8306831
+            },
+            "calibrated": {
+              "average_flight_revenue": 150093.87,
+              "average_pilot_pay": 3250.4,
+              "loss_making_human": 22,
+              "loss_making_otto": 22,
+              "revenue_per_chargeable_kg": 3.1427,
+              "revenue_per_tonne_km": 0.6744,
+              "total_human_contribution": 7289404.25,
+              "total_margin_pct": 24.34,
+              "total_otto_contribution": 8001241
+            },
+            "flights": 219
+          }
+        },
+        "commodity_group": {
+          "aviation": {
+            "baseline": {
+              "average_flight_revenue": 252641.5,
+              "average_pilot_pay": 4671.93,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 3.8957,
+              "revenue_per_tonne_km": 0.5521,
+              "total_human_contribution": 102633.15,
+              "total_margin_pct": 22.16,
+              "total_otto_contribution": 111977
+            },
+            "calibrated": {
+              "average_flight_revenue": 252641.5,
+              "average_pilot_pay": 4671.93,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 3.8957,
+              "revenue_per_tonne_km": 0.5521,
+              "total_human_contribution": 102633.15,
+              "total_margin_pct": 22.16,
+              "total_otto_contribution": 111977
+            },
+            "flights": 2
+          },
+          "consumer": {
+            "baseline": {
+              "average_flight_revenue": 95826.85,
+              "average_pilot_pay": 2589.54,
+              "loss_making_human": 63,
+              "loss_making_otto": 56,
+              "revenue_per_chargeable_kg": 2.9644,
+              "revenue_per_tonne_km": 0.8759,
+              "total_human_contribution": 6880341.45,
+              "total_margin_pct": 34.33,
+              "total_otto_contribution": 7468168
+            },
+            "calibrated": {
+              "average_flight_revenue": 95048.82,
+              "average_pilot_pay": 2556.13,
+              "loss_making_human": 64,
+              "loss_making_otto": 58,
+              "revenue_per_chargeable_kg": 2.9403,
+              "revenue_per_tonne_km": 0.8688,
+              "total_human_contribution": 6711315.1,
+              "total_margin_pct": 33.79,
+              "total_otto_contribution": 7291556
+            },
+            "flights": 227
+          },
+          "distribution": {
+            "baseline": {
+              "average_flight_revenue": 52990.9,
+              "average_pilot_pay": 1301.24,
+              "loss_making_human": 906,
+              "loss_making_otto": 820,
+              "revenue_per_chargeable_kg": 2.4453,
+              "revenue_per_tonne_km": 0.8178,
+              "total_human_contribution": 29569440.65,
+              "total_margin_pct": 20.5,
+              "total_otto_contribution": 33594180
+            },
+            "calibrated": {
+              "average_flight_revenue": 52542.39,
+              "average_pilot_pay": 1288.69,
+              "loss_making_human": 910,
+              "loss_making_otto": 824,
+              "revenue_per_chargeable_kg": 2.4246,
+              "revenue_per_tonne_km": 0.8109,
+              "total_human_contribution": 28221038.25,
+              "total_margin_pct": 19.82,
+              "total_otto_contribution": 32206942
+            },
+            "flights": 3093
+          },
+          "food_beverage": {
+            "baseline": {
+              "average_flight_revenue": 100349.55,
+              "average_pilot_pay": 2240.48,
+              "loss_making_human": 11,
+              "loss_making_otto": 11,
+              "revenue_per_chargeable_kg": 4.1533,
+              "revenue_per_tonne_km": 0.6903,
+              "total_human_contribution": 335194.45,
+              "total_margin_pct": 18.93,
+              "total_otto_contribution": 380004
+            },
+            "calibrated": {
+              "average_flight_revenue": 100349.55,
+              "average_pilot_pay": 2240.48,
+              "loss_making_human": 11,
+              "loss_making_otto": 11,
+              "revenue_per_chargeable_kg": 4.1533,
+              "revenue_per_tonne_km": 0.6903,
+              "total_human_contribution": 335194.45,
+              "total_margin_pct": 18.93,
+              "total_otto_contribution": 380004
+            },
+            "flights": 20
+          },
+          "industrial": {
+            "baseline": {
+              "average_flight_revenue": 98276.3,
+              "average_pilot_pay": 2269.33,
+              "loss_making_human": 34,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 3.3798,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 2300674.35,
+              "total_margin_pct": 24.39,
+              "total_otto_contribution": 2541223
+            },
+            "calibrated": {
+              "average_flight_revenue": 96663.16,
+              "average_pilot_pay": 2188.67,
+              "loss_making_human": 34,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 3.3243,
+              "revenue_per_tonne_km": 0.687,
+              "total_human_contribution": 2138231.0,
+              "total_margin_pct": 23.13,
+              "total_otto_contribution": 2370230
+            },
+            "flights": 106
+          },
+          "life_sciences": {
+            "baseline": {
+              "average_flight_revenue": 118662.08,
+              "average_pilot_pay": 2605.94,
+              "loss_making_human": 64,
+              "loss_making_otto": 62,
+              "revenue_per_chargeable_kg": 3.2824,
+              "revenue_per_tonne_km": 0.6831,
+              "total_human_contribution": 5092077.0,
+              "total_margin_pct": 23.13,
+              "total_otto_contribution": 5626294
+            },
+            "calibrated": {
+              "average_flight_revenue": 116276.63,
+              "average_pilot_pay": 2486.66,
+              "loss_making_human": 64,
+              "loss_making_otto": 62,
+              "revenue_per_chargeable_kg": 3.2164,
+              "revenue_per_tonne_km": 0.6694,
+              "total_human_contribution": 4627510.85,
+              "total_margin_pct": 21.55,
+              "total_otto_contribution": 5137277
+            },
+            "flights": 205
+          },
+          "perishables": {
+            "baseline": {
+              "average_flight_revenue": 80014.58,
+              "average_pilot_pay": 1950.93,
+              "loss_making_human": 73,
+              "loss_making_otto": 69,
+              "revenue_per_chargeable_kg": 2.7637,
+              "revenue_per_tonne_km": 0.7865,
+              "total_human_contribution": 5071465.65,
+              "total_margin_pct": 24.83,
+              "total_otto_contribution": 5623580
+            },
+            "calibrated": {
+              "average_flight_revenue": 78880.02,
+              "average_pilot_pay": 1917.14,
+              "loss_making_human": 78,
+              "loss_making_otto": 73,
+              "revenue_per_chargeable_kg": 2.7245,
+              "revenue_per_tonne_km": 0.7753,
+              "total_human_contribution": 4759949.4,
+              "total_margin_pct": 23.75,
+              "total_otto_contribution": 5302501
+            },
+            "flights": 283
+          },
+          "public_service": {
+            "baseline": {
+              "average_flight_revenue": 41135.28,
+              "average_pilot_pay": 920.3,
+              "loss_making_human": 50,
+              "loss_making_otto": 50,
+              "revenue_per_chargeable_kg": 1.8854,
+              "revenue_per_tonne_km": 0.6058,
+              "total_human_contribution": -192405.4,
+              "total_margin_pct": -4.74,
+              "total_otto_contribution": -130745
+            },
+            "calibrated": {
+              "average_flight_revenue": 41135.28,
+              "average_pilot_pay": 920.3,
+              "loss_making_human": 50,
+              "loss_making_otto": 50,
+              "revenue_per_chargeable_kg": 1.8854,
+              "revenue_per_tonne_km": 0.6058,
+              "total_human_contribution": -192405.4,
+              "total_margin_pct": -4.74,
+              "total_otto_contribution": -130745
+            },
+            "flights": 67
+          },
+          "technology": {
+            "baseline": {
+              "average_flight_revenue": 69158.25,
+              "average_pilot_pay": 2199.45,
+              "loss_making_human": 6,
+              "loss_making_otto": 6,
+              "revenue_per_chargeable_kg": 3.3397,
+              "revenue_per_tonne_km": 1.2096,
+              "total_human_contribution": 3027793.6,
+              "total_margin_pct": 43.35,
+              "total_otto_contribution": 3267534
+            },
+            "calibrated": {
+              "average_flight_revenue": 68891.46,
+              "average_pilot_pay": 2186.11,
+              "loss_making_human": 6,
+              "loss_making_otto": 6,
+              "revenue_per_chargeable_kg": 3.3268,
+              "revenue_per_tonne_km": 1.205,
+              "total_human_contribution": 3000167.6,
+              "total_margin_pct": 43.13,
+              "total_otto_contribution": 3238454
+            },
+            "flights": 109
+          },
+          "unclassified": {
+            "baseline": {
+              "average_flight_revenue": 63366.35,
+              "average_pilot_pay": 1551.53,
+              "loss_making_human": 396,
+              "loss_making_otto": 365,
+              "revenue_per_chargeable_kg": 2.7463,
+              "revenue_per_tonne_km": 0.7815,
+              "total_human_contribution": 14483125.85,
+              "total_margin_pct": 22.34,
+              "total_otto_contribution": 16265835
+            },
+            "calibrated": {
+              "average_flight_revenue": 62670.83,
+              "average_pilot_pay": 1518.4,
+              "loss_making_human": 401,
+              "loss_making_otto": 370,
+              "revenue_per_chargeable_kg": 2.7162,
+              "revenue_per_tonne_km": 0.7729,
+              "total_human_contribution": 13722039.7,
+              "total_margin_pct": 21.48,
+              "total_otto_contribution": 15466685
+            },
+            "flights": 1149
+          }
+        },
+        "direction": {
+          "AF:AF": {
+            "baseline": {
+              "average_flight_revenue": 35397.84,
+              "average_pilot_pay": 913.4,
+              "loss_making_human": 141,
+              "loss_making_otto": 128,
+              "revenue_per_chargeable_kg": 1.9296,
+              "revenue_per_tonne_km": 0.9131,
+              "total_human_contribution": 1427100.2,
+              "total_margin_pct": 12.37,
+              "total_otto_contribution": 1803421
+            },
+            "calibrated": {
+              "average_flight_revenue": 35397.84,
+              "average_pilot_pay": 913.4,
+              "loss_making_human": 141,
+              "loss_making_otto": 128,
+              "revenue_per_chargeable_kg": 1.9296,
+              "revenue_per_tonne_km": 0.9131,
+              "total_human_contribution": 1427100.2,
+              "total_margin_pct": 12.37,
+              "total_otto_contribution": 1803421
+            },
+            "flights": 412
+          },
+          "AF:EU": {
+            "baseline": {
+              "average_flight_revenue": 103758.16,
+              "average_pilot_pay": 2314.57,
+              "loss_making_human": 36,
+              "loss_making_otto": 34,
+              "revenue_per_chargeable_kg": 2.9056,
+              "revenue_per_tonne_km": 0.6993,
+              "total_human_contribution": 2649404.45,
+              "total_margin_pct": 22.66,
+              "total_otto_contribution": 2938726
+            },
+            "calibrated": {
+              "average_flight_revenue": 103758.16,
+              "average_pilot_pay": 2314.57,
+              "loss_making_human": 36,
+              "loss_making_otto": 34,
+              "revenue_per_chargeable_kg": 2.9056,
+              "revenue_per_tonne_km": 0.6993,
+              "total_human_contribution": 2649404.45,
+              "total_margin_pct": 22.66,
+              "total_otto_contribution": 2938726
+            },
+            "flights": 125
+          },
+          "AF:ME": {
+            "baseline": {
+              "average_flight_revenue": 67143.0,
+              "average_pilot_pay": 1444.06,
+              "loss_making_human": 30,
+              "loss_making_otto": 29,
+              "revenue_per_chargeable_kg": 2.5416,
+              "revenue_per_tonne_km": 0.6837,
+              "total_human_contribution": 554844.6,
+              "total_margin_pct": 13.17,
+              "total_otto_contribution": 663149
+            },
+            "calibrated": {
+              "average_flight_revenue": 67143.0,
+              "average_pilot_pay": 1444.06,
+              "loss_making_human": 30,
+              "loss_making_otto": 29,
+              "revenue_per_chargeable_kg": 2.5416,
+              "revenue_per_tonne_km": 0.6837,
+              "total_human_contribution": 554844.6,
+              "total_margin_pct": 13.17,
+              "total_otto_contribution": 663149
+            },
+            "flights": 75
+          },
+          "AS:AS": {
+            "baseline": {
+              "average_flight_revenue": 32252.47,
+              "average_pilot_pay": 1005.2,
+              "loss_making_human": 180,
+              "loss_making_otto": 163,
+              "revenue_per_chargeable_kg": 1.935,
+              "revenue_per_tonne_km": 1.4633,
+              "total_human_contribution": 4944796.3,
+              "total_margin_pct": 28.58,
+              "total_otto_contribution": 5549925
+            },
+            "calibrated": {
+              "average_flight_revenue": 32252.47,
+              "average_pilot_pay": 1005.2,
+              "loss_making_human": 180,
+              "loss_making_otto": 163,
+              "revenue_per_chargeable_kg": 1.935,
+              "revenue_per_tonne_km": 1.4633,
+              "total_human_contribution": 4944796.3,
+              "total_margin_pct": 28.58,
+              "total_otto_contribution": 5549925
+            },
+            "flights": 602
+          },
+          "AS:EU": {
+            "baseline": {
+              "average_flight_revenue": 203897.05,
+              "average_pilot_pay": 4856.6,
+              "loss_making_human": 11,
+              "loss_making_otto": 11,
+              "revenue_per_chargeable_kg": 3.9804,
+              "revenue_per_tonne_km": 0.7855,
+              "total_human_contribution": 2366503.9,
+              "total_margin_pct": 30.02,
+              "total_otto_contribution": 2570481
+            },
+            "calibrated": {
+              "average_flight_revenue": 200389.36,
+              "average_pilot_pay": 4681.21,
+              "loss_making_human": 11,
+              "loss_making_otto": 11,
+              "revenue_per_chargeable_kg": 3.9119,
+              "revenue_per_tonne_km": 0.772,
+              "total_human_contribution": 2226547.05,
+              "total_margin_pct": 28.79,
+              "total_otto_contribution": 2423158
+            },
+            "flights": 42
+          },
+          "AS:ME": {
+            "baseline": {
+              "average_flight_revenue": 89563.36,
+              "average_pilot_pay": 2517.7,
+              "loss_making_human": 32,
+              "loss_making_otto": 32,
+              "revenue_per_chargeable_kg": 3.1295,
+              "revenue_per_tonne_km": 0.8792,
+              "total_human_contribution": 2225089.95,
+              "total_margin_pct": 33.87,
+              "total_otto_contribution": 2426506
+            },
+            "calibrated": {
+              "average_flight_revenue": 89563.36,
+              "average_pilot_pay": 2517.7,
+              "loss_making_human": 32,
+              "loss_making_otto": 32,
+              "revenue_per_chargeable_kg": 3.1295,
+              "revenue_per_tonne_km": 0.8792,
+              "total_human_contribution": 2225089.95,
+              "total_margin_pct": 33.87,
+              "total_otto_contribution": 2426506
+            },
+            "flights": 80
+          },
+          "AS:NA": {
+            "baseline": {
+              "average_flight_revenue": 289002.24,
+              "average_pilot_pay": 6998.01,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.9449,
+              "revenue_per_tonne_km": 0.7344,
+              "total_human_contribution": 3257077.5,
+              "total_margin_pct": 35.57,
+              "total_otto_contribution": 3495010
+            },
+            "calibrated": {
+              "average_flight_revenue": 279426.29,
+              "average_pilot_pay": 6519.22,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.7811,
+              "revenue_per_tonne_km": 0.7101,
+              "total_human_contribution": 2947774.6,
+              "total_margin_pct": 33.36,
+              "total_otto_contribution": 3169428
+            },
+            "flights": 34
+          },
+          "AS:OC": {
+            "baseline": {
+              "average_flight_revenue": 192663.0,
+              "average_pilot_pay": 4578.26,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 4.1856,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 1527530.1,
+              "total_margin_pct": 31.74,
+              "total_otto_contribution": 1651143
+            },
+            "calibrated": {
+              "average_flight_revenue": 192663.0,
+              "average_pilot_pay": 4578.26,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 4.1856,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 1527530.1,
+              "total_margin_pct": 31.74,
+              "total_otto_contribution": 1651143
+            },
+            "flights": 27
+          },
+          "EU:AF": {
+            "baseline": {
+              "average_flight_revenue": 97814.08,
+              "average_pilot_pay": 2034.11,
+              "loss_making_human": 36,
+              "loss_making_otto": 35,
+              "revenue_per_chargeable_kg": 2.8523,
+              "revenue_per_tonne_km": 0.6499,
+              "total_human_contribution": 1958509.8,
+              "total_margin_pct": 18.1,
+              "total_otto_contribution": 2212774
+            },
+            "calibrated": {
+              "average_flight_revenue": 97814.08,
+              "average_pilot_pay": 2034.11,
+              "loss_making_human": 36,
+              "loss_making_otto": 35,
+              "revenue_per_chargeable_kg": 2.8523,
+              "revenue_per_tonne_km": 0.6499,
+              "total_human_contribution": 1958509.8,
+              "total_margin_pct": 18.1,
+              "total_otto_contribution": 2212774
+            },
+            "flights": 125
+          },
+          "EU:AS": {
+            "baseline": {
+              "average_flight_revenue": 162273.55,
+              "average_pilot_pay": 2916.9,
+              "loss_making_human": 15,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.7774,
+              "revenue_per_tonne_km": 0.5826,
+              "total_human_contribution": 685000.0,
+              "total_margin_pct": 11.85,
+              "total_otto_contribution": 807510
+            },
+            "calibrated": {
+              "average_flight_revenue": 138426.83,
+              "average_pilot_pay": 2576.92,
+              "loss_making_human": 20,
+              "loss_making_otto": 19,
+              "revenue_per_chargeable_kg": 3.2223,
+              "revenue_per_tonne_km": 0.497,
+              "total_human_contribution": -302282.5,
+              "total_margin_pct": -3.34,
+              "total_otto_contribution": -194052
+            },
+            "flights": 42
+          },
+          "EU:EU": {
+            "baseline": {
+              "average_flight_revenue": 25632.97,
+              "average_pilot_pay": 797.07,
+              "loss_making_human": 172,
+              "loss_making_otto": 148,
+              "revenue_per_chargeable_kg": 1.6901,
+              "revenue_per_tonne_km": 1.6364,
+              "total_human_contribution": 4357811.3,
+              "total_margin_pct": 27.33,
+              "total_otto_contribution": 4917356
+            },
+            "calibrated": {
+              "average_flight_revenue": 25632.97,
+              "average_pilot_pay": 797.07,
+              "loss_making_human": 172,
+              "loss_making_otto": 148,
+              "revenue_per_chargeable_kg": 1.6901,
+              "revenue_per_tonne_km": 1.6364,
+              "total_human_contribution": 4357811.3,
+              "total_margin_pct": 27.33,
+              "total_otto_contribution": 4917356
+            },
+            "flights": 702
+          },
+          "EU:ME": {
+            "baseline": {
+              "average_flight_revenue": 71270.0,
+              "average_pilot_pay": 1458.04,
+              "loss_making_human": 25,
+              "loss_making_otto": 21,
+              "revenue_per_chargeable_kg": 2.4183,
+              "revenue_per_tonne_km": 0.6606,
+              "total_human_contribution": 410410.3,
+              "total_margin_pct": 10.04,
+              "total_otto_contribution": 515389
+            },
+            "calibrated": {
+              "average_flight_revenue": 71270.0,
+              "average_pilot_pay": 1458.04,
+              "loss_making_human": 25,
+              "loss_making_otto": 21,
+              "revenue_per_chargeable_kg": 2.4183,
+              "revenue_per_tonne_km": 0.6606,
+              "total_human_contribution": 410410.3,
+              "total_margin_pct": 10.04,
+              "total_otto_contribution": 515389
+            },
+            "flights": 72
+          },
+          "EU:NA": {
+            "baseline": {
+              "average_flight_revenue": 223344.43,
+              "average_pilot_pay": 4926.22,
+              "loss_making_human": 8,
+              "loss_making_otto": 6,
+              "revenue_per_chargeable_kg": 3.9346,
+              "revenue_per_tonne_km": 0.672,
+              "total_human_contribution": 6348482.3,
+              "total_margin_pct": 29.02,
+              "total_otto_contribution": 6870662
+            },
+            "calibrated": {
+              "average_flight_revenue": 205432.15,
+              "average_pilot_pay": 4071.72,
+              "loss_making_human": 18,
+              "loss_making_otto": 16,
+              "revenue_per_chargeable_kg": 3.619,
+              "revenue_per_tonne_km": 0.6181,
+              "total_human_contribution": 4540357.9,
+              "total_margin_pct": 22.83,
+              "total_otto_contribution": 4971960
+            },
+            "flights": 106
+          },
+          "EU:SA": {
+            "baseline": {
+              "average_flight_revenue": 307823.45,
+              "average_pilot_pay": 6662.74,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.8809,
+              "revenue_per_tonne_km": 0.6289,
+              "total_human_contribution": 917911.9,
+              "total_margin_pct": 29.27,
+              "total_otto_contribution": 991202
+            },
+            "calibrated": {
+              "average_flight_revenue": 307823.45,
+              "average_pilot_pay": 6662.74,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.8809,
+              "revenue_per_tonne_km": 0.6289,
+              "total_human_contribution": 917911.9,
+              "total_margin_pct": 29.27,
+              "total_otto_contribution": 991202
+            },
+            "flights": 11
+          },
+          "ME:AF": {
+            "baseline": {
+              "average_flight_revenue": 69117.11,
+              "average_pilot_pay": 1691.21,
+              "loss_making_human": 39,
+              "loss_making_otto": 37,
+              "revenue_per_chargeable_kg": 2.6964,
+              "revenue_per_tonne_km": 0.7266,
+              "total_human_contribution": 746259.4,
+              "total_margin_pct": 17.24,
+              "total_otto_contribution": 869718
+            },
+            "calibrated": {
+              "average_flight_revenue": 69117.11,
+              "average_pilot_pay": 1691.21,
+              "loss_making_human": 39,
+              "loss_making_otto": 37,
+              "revenue_per_chargeable_kg": 2.6964,
+              "revenue_per_tonne_km": 0.7266,
+              "total_human_contribution": 746259.4,
+              "total_margin_pct": 17.24,
+              "total_otto_contribution": 869718
+            },
+            "flights": 73
+          },
+          "ME:AS": {
+            "baseline": {
+              "average_flight_revenue": 67905.79,
+              "average_pilot_pay": 1426.46,
+              "loss_making_human": 34,
+              "loss_making_otto": 31,
+              "revenue_per_chargeable_kg": 2.4953,
+              "revenue_per_tonne_km": 0.6667,
+              "total_human_contribution": 579791.9,
+              "total_margin_pct": 12.77,
+              "total_otto_contribution": 693909
+            },
+            "calibrated": {
+              "average_flight_revenue": 67905.79,
+              "average_pilot_pay": 1426.46,
+              "loss_making_human": 34,
+              "loss_making_otto": 31,
+              "revenue_per_chargeable_kg": 2.4953,
+              "revenue_per_tonne_km": 0.6667,
+              "total_human_contribution": 579791.9,
+              "total_margin_pct": 12.77,
+              "total_otto_contribution": 693909
+            },
+            "flights": 80
+          },
+          "ME:EU": {
+            "baseline": {
+              "average_flight_revenue": 79315.68,
+              "average_pilot_pay": 1907.6,
+              "loss_making_human": 24,
+              "loss_making_otto": 22,
+              "revenue_per_chargeable_kg": 2.6819,
+              "revenue_per_tonne_km": 0.7536,
+              "total_human_contribution": 1014555.2,
+              "total_margin_pct": 20.42,
+              "total_otto_contribution": 1149995
+            },
+            "calibrated": {
+              "average_flight_revenue": 79315.68,
+              "average_pilot_pay": 1907.6,
+              "loss_making_human": 24,
+              "loss_making_otto": 22,
+              "revenue_per_chargeable_kg": 2.6819,
+              "revenue_per_tonne_km": 0.7536,
+              "total_human_contribution": 1014555.2,
+              "total_margin_pct": 20.42,
+              "total_otto_contribution": 1149995
+            },
+            "flights": 71
+          },
+          "ME:ME": {
+            "baseline": {
+              "average_flight_revenue": 24343.45,
+              "average_pilot_pay": 719.18,
+              "loss_making_human": 57,
+              "loss_making_otto": 55,
+              "revenue_per_chargeable_kg": 1.6064,
+              "revenue_per_tonne_km": 1.2554,
+              "total_human_contribution": 466672.2,
+              "total_margin_pct": 15.24,
+              "total_otto_contribution": 578864
+            },
+            "calibrated": {
+              "average_flight_revenue": 24343.45,
+              "average_pilot_pay": 719.18,
+              "loss_making_human": 57,
+              "loss_making_otto": 55,
+              "revenue_per_chargeable_kg": 1.6064,
+              "revenue_per_tonne_km": 1.2554,
+              "total_human_contribution": 466672.2,
+              "total_margin_pct": 15.24,
+              "total_otto_contribution": 578864
+            },
+            "flights": 156
+          },
+          "ME:NA": {
+            "baseline": {
+              "average_flight_revenue": 287863.33,
+              "average_pilot_pay": 5665.7,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6556,
+              "revenue_per_tonne_km": 0.5641,
+              "total_human_contribution": 192814.9,
+              "total_margin_pct": 24.3,
+              "total_otto_contribution": 209812
+            },
+            "calibrated": {
+              "average_flight_revenue": 287863.33,
+              "average_pilot_pay": 5665.7,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6556,
+              "revenue_per_tonne_km": 0.5641,
+              "total_human_contribution": 192814.9,
+              "total_margin_pct": 24.3,
+              "total_otto_contribution": 209812
+            },
+            "flights": 3
+          },
+          "NA:AS": {
+            "baseline": {
+              "average_flight_revenue": 228826.12,
+              "average_pilot_pay": 3957.77,
+              "loss_making_human": 1,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 4.0537,
+              "revenue_per_tonne_km": 0.5803,
+              "total_human_contribution": 1280436.7,
+              "total_margin_pct": 18.19,
+              "total_otto_contribution": 1415001
+            },
+            "calibrated": {
+              "average_flight_revenue": 228826.12,
+              "average_pilot_pay": 3957.77,
+              "loss_making_human": 1,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 4.0537,
+              "revenue_per_tonne_km": 0.5803,
+              "total_human_contribution": 1280436.7,
+              "total_margin_pct": 18.19,
+              "total_otto_contribution": 1415001
+            },
+            "flights": 34
+          },
+          "NA:EU": {
+            "baseline": {
+              "average_flight_revenue": 198452.38,
+              "average_pilot_pay": 3671.47,
+              "loss_making_human": 8,
+              "loss_making_otto": 6,
+              "revenue_per_chargeable_kg": 3.7082,
+              "revenue_per_tonne_km": 0.5945,
+              "total_human_contribution": 3840463.95,
+              "total_margin_pct": 20.11,
+              "total_otto_contribution": 4229640
+            },
+            "calibrated": {
+              "average_flight_revenue": 198452.38,
+              "average_pilot_pay": 3671.47,
+              "loss_making_human": 8,
+              "loss_making_otto": 6,
+              "revenue_per_chargeable_kg": 3.7082,
+              "revenue_per_tonne_km": 0.5945,
+              "total_human_contribution": 3840463.95,
+              "total_margin_pct": 20.11,
+              "total_otto_contribution": 4229640
+            },
+            "flights": 106
+          },
+          "NA:ME": {
+            "baseline": {
+              "average_flight_revenue": 279640.33,
+              "average_pilot_pay": 5254.55,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.5226,
+              "revenue_per_tonne_km": 0.548,
+              "total_human_contribution": 169379.35,
+              "total_margin_pct": 22.07,
+              "total_otto_contribution": 185143
+            },
+            "calibrated": {
+              "average_flight_revenue": 279640.33,
+              "average_pilot_pay": 5254.55,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.5226,
+              "revenue_per_tonne_km": 0.548,
+              "total_human_contribution": 169379.35,
+              "total_margin_pct": 22.07,
+              "total_otto_contribution": 185143
+            },
+            "flights": 3
+          },
+          "NA:NA": {
+            "baseline": {
+              "average_flight_revenue": 48434.24,
+              "average_pilot_pay": 1337.11,
+              "loss_making_human": 476,
+              "loss_making_otto": 431,
+              "revenue_per_chargeable_kg": 2.363,
+              "revenue_per_tonne_km": 0.9581,
+              "total_human_contribution": 15902220.9,
+              "total_margin_pct": 25.14,
+              "total_otto_contribution": 17863754
+            },
+            "calibrated": {
+              "average_flight_revenue": 48434.24,
+              "average_pilot_pay": 1337.11,
+              "loss_making_human": 476,
+              "loss_making_otto": 431,
+              "revenue_per_chargeable_kg": 2.363,
+              "revenue_per_tonne_km": 0.9581,
+              "total_human_contribution": 15902220.9,
+              "total_margin_pct": 25.14,
+              "total_otto_contribution": 17863754
+            },
+            "flights": 1467
+          },
+          "NA:OC": {
+            "baseline": {
+              "average_flight_revenue": 107227.64,
+              "average_pilot_pay": 1847.61,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 2.2463,
+              "revenue_per_tonne_km": 0.572,
+              "total_human_contribution": 150264.5,
+              "total_margin_pct": 11.73,
+              "total_otto_contribution": 176131
+            },
+            "calibrated": {
+              "average_flight_revenue": 107227.64,
+              "average_pilot_pay": 1847.61,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 2.2463,
+              "revenue_per_tonne_km": 0.572,
+              "total_human_contribution": 150264.5,
+              "total_margin_pct": 11.73,
+              "total_otto_contribution": 176131
+            },
+            "flights": 14
+          },
+          "NA:SA": {
+            "baseline": {
+              "average_flight_revenue": 121039.1,
+              "average_pilot_pay": 2971.21,
+              "loss_making_human": 15,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.4938,
+              "revenue_per_tonne_km": 0.7455,
+              "total_human_contribution": 3175218.25,
+              "total_margin_pct": 29.5,
+              "total_otto_contribution": 3463426
+            },
+            "calibrated": {
+              "average_flight_revenue": 121039.1,
+              "average_pilot_pay": 2971.21,
+              "loss_making_human": 15,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.4938,
+              "revenue_per_tonne_km": 0.7455,
+              "total_human_contribution": 3175218.25,
+              "total_margin_pct": 29.5,
+              "total_otto_contribution": 3463426
+            },
+            "flights": 97
+          },
+          "OC:AS": {
+            "baseline": {
+              "average_flight_revenue": 167680.44,
+              "average_pilot_pay": 3329.13,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6515,
+              "revenue_per_tonne_km": 0.6079,
+              "total_human_contribution": 886727.55,
+              "total_margin_pct": 21.57,
+              "total_otto_contribution": 976614
+            },
+            "calibrated": {
+              "average_flight_revenue": 167680.44,
+              "average_pilot_pay": 3329.13,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6515,
+              "revenue_per_tonne_km": 0.6079,
+              "total_human_contribution": 886727.55,
+              "total_margin_pct": 21.57,
+              "total_otto_contribution": 976614
+            },
+            "flights": 27
+          },
+          "OC:NA": {
+            "baseline": {
+              "average_flight_revenue": 114372.5,
+              "average_pilot_pay": 2158.58,
+              "loss_making_human": 2,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.5291,
+              "revenue_per_tonne_km": 0.6101,
+              "total_human_contribution": 245938.85,
+              "total_margin_pct": 17.25,
+              "total_otto_contribution": 276159
+            },
+            "calibrated": {
+              "average_flight_revenue": 114372.5,
+              "average_pilot_pay": 2158.58,
+              "loss_making_human": 2,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.5291,
+              "revenue_per_tonne_km": 0.6101,
+              "total_human_contribution": 245938.85,
+              "total_margin_pct": 17.25,
+              "total_otto_contribution": 276159
+            },
+            "flights": 14
+          },
+          "OC:OC": {
+            "baseline": {
+              "average_flight_revenue": 45483.74,
+              "average_pilot_pay": 1080.28,
+              "loss_making_human": 109,
+              "loss_making_otto": 104,
+              "revenue_per_chargeable_kg": 2.2799,
+              "revenue_per_tonne_km": 0.778,
+              "total_human_contribution": 1206216.65,
+              "total_margin_pct": 11.78,
+              "total_otto_contribution": 1510856
+            },
+            "calibrated": {
+              "average_flight_revenue": 45483.74,
+              "average_pilot_pay": 1080.28,
+              "loss_making_human": 109,
+              "loss_making_otto": 104,
+              "revenue_per_chargeable_kg": 2.2799,
+              "revenue_per_tonne_km": 0.778,
+              "total_human_contribution": 1206216.65,
+              "total_margin_pct": 11.78,
+              "total_otto_contribution": 1510856
+            },
+            "flights": 282
+          },
+          "SA:EU": {
+            "baseline": {
+              "average_flight_revenue": 300798.45,
+              "average_pilot_pay": 6305.67,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6002,
+              "revenue_per_tonne_km": 0.6042,
+              "total_human_contribution": 843285.6,
+              "total_margin_pct": 27.58,
+              "total_otto_contribution": 912648
+            },
+            "calibrated": {
+              "average_flight_revenue": 300798.45,
+              "average_pilot_pay": 6305.67,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6002,
+              "revenue_per_tonne_km": 0.6042,
+              "total_human_contribution": 843285.6,
+              "total_margin_pct": 27.58,
+              "total_otto_contribution": 912648
+            },
+            "flights": 11
+          },
+          "SA:NA": {
+            "baseline": {
+              "average_flight_revenue": 105769.17,
+              "average_pilot_pay": 2248.22,
+              "loss_making_human": 20,
+              "loss_making_otto": 17,
+              "revenue_per_chargeable_kg": 3.0032,
+              "revenue_per_tonne_km": 0.6552,
+              "total_human_contribution": 1816591.55,
+              "total_margin_pct": 19.65,
+              "total_otto_contribution": 2036917
+            },
+            "calibrated": {
+              "average_flight_revenue": 105769.17,
+              "average_pilot_pay": 2248.22,
+              "loss_making_human": 20,
+              "loss_making_otto": 17,
+              "revenue_per_chargeable_kg": 3.0032,
+              "revenue_per_tonne_km": 0.6552,
+              "total_human_contribution": 1816591.55,
+              "total_margin_pct": 19.65,
+              "total_otto_contribution": 2036917
+            },
+            "flights": 98
+          },
+          "SA:SA": {
+            "baseline": {
+              "average_flight_revenue": 34499.07,
+              "average_pilot_pay": 974.73,
+              "loss_making_human": 120,
+              "loss_making_otto": 117,
+              "revenue_per_chargeable_kg": 2.1292,
+              "revenue_per_tonne_km": 0.972,
+              "total_human_contribution": 523030.7,
+              "total_margin_pct": 8.44,
+              "total_otto_contribution": 786209
+            },
+            "calibrated": {
+              "average_flight_revenue": 34499.07,
+              "average_pilot_pay": 974.73,
+              "loss_making_human": 120,
+              "loss_making_otto": 117,
+              "revenue_per_chargeable_kg": 2.1292,
+              "revenue_per_tonne_km": 0.972,
+              "total_human_contribution": 523030.7,
+              "total_margin_pct": 8.44,
+              "total_otto_contribution": 786209
+            },
+            "flights": 270
+          }
+        }
+      },
+      "network": {
+        "baseline": {
+          "average_flight_revenue": 62470.1,
+          "average_pilot_pay": 1535.39,
+          "loss_making_human": 1603,
+          "loss_making_otto": 1469,
+          "revenue_per_chargeable_kg": 2.6527,
+          "revenue_per_tonne_km": 0.7971,
+          "total_human_contribution": 66670340.75,
+          "total_margin_pct": 22.74,
+          "total_otto_contribution": 74748050
+        },
+        "calibrated": {
+          "average_flight_revenue": 61828.94,
+          "average_pilot_pay": 1510.97,
+          "loss_making_human": 1618,
+          "loss_making_otto": 1484,
+          "revenue_per_chargeable_kg": 2.6254,
+          "revenue_per_tonne_km": 0.7889,
+          "total_human_contribution": 63425674.1,
+          "total_margin_pct": 21.94,
+          "total_otto_contribution": 71374881
+        },
+        "flights": 5261
+      }
+    },
+    "owned": {
+      "groups": {
+        "aircraft": {
+          "A306F": {
+            "baseline": {
+              "average_flight_revenue": 49921.41,
+              "average_pilot_pay": 1307.29,
+              "loss_making_human": 127,
+              "loss_making_otto": 115,
+              "revenue_per_chargeable_kg": 2.0411,
+              "revenue_per_tonne_km": 1.0117,
+              "total_human_contribution": 5632358.25,
+              "total_margin_pct": 22.41,
+              "total_otto_contribution": 6377511
+            },
+            "calibrated": {
+              "average_flight_revenue": 49894.79,
+              "average_pilot_pay": 1307.08,
+              "loss_making_human": 128,
+              "loss_making_otto": 117,
+              "revenue_per_chargeable_kg": 2.04,
+              "revenue_per_tonne_km": 1.0111,
+              "total_human_contribution": 5617303.95,
+              "total_margin_pct": 22.37,
+              "total_otto_contribution": 6362337
+            },
+            "flights": 570
+          },
+          "B722F": {
+            "baseline": {
+              "average_flight_revenue": 28402.51,
+              "average_pilot_pay": 729.07,
+              "loss_making_human": 319,
+              "loss_making_otto": 301,
+              "revenue_per_chargeable_kg": 1.8312,
+              "revenue_per_tonne_km": 1.3162,
+              "total_human_contribution": 347629.6,
+              "total_margin_pct": 4.31,
+              "total_otto_contribution": 860169
+            },
+            "calibrated": {
+              "average_flight_revenue": 28402.51,
+              "average_pilot_pay": 729.07,
+              "loss_making_human": 319,
+              "loss_making_otto": 301,
+              "revenue_per_chargeable_kg": 1.8312,
+              "revenue_per_tonne_km": 1.3162,
+              "total_human_contribution": 347629.6,
+              "total_margin_pct": 4.31,
+              "total_otto_contribution": 860169
+            },
+            "flights": 703
+          },
+          "B732F": {
+            "baseline": {
+              "average_flight_revenue": 12855.0,
+              "average_pilot_pay": 491.92,
+              "loss_making_human": 370,
+              "loss_making_otto": 344,
+              "revenue_per_chargeable_kg": 1.6969,
+              "revenue_per_tonne_km": 1.6133,
+              "total_human_contribution": -1167788.75,
+              "total_margin_pct": -12.37,
+              "total_otto_contribution": -891822
+            },
+            "calibrated": {
+              "average_flight_revenue": 12855.0,
+              "average_pilot_pay": 491.92,
+              "loss_making_human": 370,
+              "loss_making_otto": 344,
+              "revenue_per_chargeable_kg": 1.6969,
+              "revenue_per_tonne_km": 1.6133,
+              "total_human_contribution": -1167788.75,
+              "total_margin_pct": -12.37,
+              "total_otto_contribution": -891822
+            },
+            "flights": 561
+          },
+          "B733F": {
+            "baseline": {
+              "average_flight_revenue": 16358.46,
+              "average_pilot_pay": 609.36,
+              "loss_making_human": 292,
+              "loss_making_otto": 274,
+              "revenue_per_chargeable_kg": 1.7636,
+              "revenue_per_tonne_km": 1.4418,
+              "total_human_contribution": 368885.2,
+              "total_margin_pct": 7.11,
+              "total_otto_contribution": 774721
+            },
+            "calibrated": {
+              "average_flight_revenue": 16358.46,
+              "average_pilot_pay": 609.36,
+              "loss_making_human": 292,
+              "loss_making_otto": 274,
+              "revenue_per_chargeable_kg": 1.7636,
+              "revenue_per_tonne_km": 1.4418,
+              "total_human_contribution": 368885.2,
+              "total_margin_pct": 7.11,
+              "total_otto_contribution": 774721
+            },
+            "flights": 666
+          },
+          "B738F": {
+            "baseline": {
+              "average_flight_revenue": 20918.52,
+              "average_pilot_pay": 748.08,
+              "loss_making_human": 217,
+              "loss_making_otto": 191,
+              "revenue_per_chargeable_kg": 1.8521,
+              "revenue_per_tonne_km": 1.2846,
+              "total_human_contribution": 1747129.6,
+              "total_margin_pct": 15.51,
+              "total_otto_contribution": 2270785
+            },
+            "calibrated": {
+              "average_flight_revenue": 20915.69,
+              "average_pilot_pay": 748.08,
+              "loss_making_human": 217,
+              "loss_making_otto": 191,
+              "revenue_per_chargeable_kg": 1.8519,
+              "revenue_per_tonne_km": 1.2844,
+              "total_human_contribution": 1745148.6,
+              "total_margin_pct": 15.5,
+              "total_otto_contribution": 2268804
+            },
+            "flights": 700
+          },
+          "B742F": {
+            "baseline": {
+              "average_flight_revenue": 200434.54,
+              "average_pilot_pay": 3841.84,
+              "loss_making_human": 12,
+              "loss_making_otto": 12,
+              "revenue_per_chargeable_kg": 3.3255,
+              "revenue_per_tonne_km": 0.6701,
+              "total_human_contribution": 6800715.8,
+              "total_margin_pct": 22.61,
+              "total_otto_contribution": 7430778
+            },
+            "calibrated": {
+              "average_flight_revenue": 198521.59,
+              "average_pilot_pay": 3749.53,
+              "loss_making_human": 15,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.2938,
+              "revenue_per_tonne_km": 0.6637,
+              "total_human_contribution": 6502131.8,
+              "total_margin_pct": 21.86,
+              "total_otto_contribution": 7117054
+            },
+            "flights": 164
+          },
+          "B748F": {
+            "baseline": {
+              "average_flight_revenue": 259410.41,
+              "average_pilot_pay": 5769.18,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6782,
+              "revenue_per_tonne_km": 0.6556,
+              "total_human_contribution": 17647533.3,
+              "total_margin_pct": 31.93,
+              "total_otto_contribution": 18968675
+            },
+            "calibrated": {
+              "average_flight_revenue": 255161.16,
+              "average_pilot_pay": 5589.84,
+              "loss_making_human": 7,
+              "loss_making_otto": 7,
+              "revenue_per_chargeable_kg": 3.6179,
+              "revenue_per_tonne_km": 0.6448,
+              "total_human_contribution": 16715523.8,
+              "total_margin_pct": 30.8,
+              "total_otto_contribution": 17995597
+            },
+            "flights": 229
+          },
+          "B752F": {
+            "baseline": {
+              "average_flight_revenue": 42139.8,
+              "average_pilot_pay": 1364.24,
+              "loss_making_human": 65,
+              "loss_making_otto": 62,
+              "revenue_per_chargeable_kg": 2.0371,
+              "revenue_per_tonne_km": 1.0217,
+              "total_human_contribution": 8383695.95,
+              "total_margin_pct": 31.99,
+              "total_otto_contribution": 9327750
+            },
+            "calibrated": {
+              "average_flight_revenue": 42113.25,
+              "average_pilot_pay": 1362.91,
+              "loss_making_human": 65,
+              "loss_making_otto": 62,
+              "revenue_per_chargeable_kg": 2.0359,
+              "revenue_per_tonne_km": 1.021,
+              "total_human_contribution": 8366241.6,
+              "total_margin_pct": 31.94,
+              "total_otto_contribution": 9309377
+            },
+            "flights": 692
+          },
+          "B763F": {
+            "baseline": {
+              "average_flight_revenue": 66135.98,
+              "average_pilot_pay": 1849.63,
+              "loss_making_human": 15,
+              "loss_making_otto": 13,
+              "revenue_per_chargeable_kg": 2.2384,
+              "revenue_per_tonne_km": 0.9022,
+              "total_human_contribution": 9006844.8,
+              "total_margin_pct": 31.41,
+              "total_otto_contribution": 9887270
+            },
+            "calibrated": {
+              "average_flight_revenue": 66031.75,
+              "average_pilot_pay": 1844.9,
+              "loss_making_human": 16,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 2.2349,
+              "revenue_per_tonne_km": 0.9008,
+              "total_human_contribution": 8959484.7,
+              "total_margin_pct": 31.3,
+              "total_otto_contribution": 9837655
+            },
+            "flights": 476
+          },
+          "B77F": {
+            "baseline": {
+              "average_flight_revenue": 218469.05,
+              "average_pilot_pay": 5424.83,
+              "loss_making_human": 14,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.8747,
+              "revenue_per_tonne_km": 0.6547,
+              "total_human_contribution": 19326439.15,
+              "total_margin_pct": 33.96,
+              "total_otto_contribution": 20850817
+            },
+            "calibrated": {
+              "average_flight_revenue": 212434.77,
+              "average_pilot_pay": 5211.11,
+              "loss_making_human": 19,
+              "loss_making_otto": 19,
+              "revenue_per_chargeable_kg": 3.7677,
+              "revenue_per_tonne_km": 0.6366,
+              "total_human_contribution": 17690861.6,
+              "total_margin_pct": 32.09,
+              "total_otto_contribution": 19155183
+            },
+            "flights": 281
+          },
+          "MD11F": {
+            "baseline": {
+              "average_flight_revenue": 151489.26,
+              "average_pilot_pay": 3449.28,
+              "loss_making_human": 21,
+              "loss_making_otto": 20,
+              "revenue_per_chargeable_kg": 3.1719,
+              "revenue_per_tonne_km": 0.6806,
+              "total_human_contribution": 8174744.65,
+              "total_margin_pct": 26.92,
+              "total_otto_contribution": 8930136
+            },
+            "calibrated": {
+              "average_flight_revenue": 150093.87,
+              "average_pilot_pay": 3380.87,
+              "loss_making_human": 21,
+              "loss_making_otto": 20,
+              "revenue_per_chargeable_kg": 3.1427,
+              "revenue_per_tonne_km": 0.6744,
+              "total_human_contribution": 7884134.5,
+              "total_margin_pct": 26.24,
+              "total_otto_contribution": 8624546
+            },
+            "flights": 219
+          }
+        },
+        "commodity_group": {
+          "aviation": {
+            "baseline": {
+              "average_flight_revenue": 252641.5,
+              "average_pilot_pay": 5218.07,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 3.8957,
+              "revenue_per_tonne_km": 0.5521,
+              "total_human_contribution": 123386.85,
+              "total_margin_pct": 26.48,
+              "total_otto_contribution": 133823
+            },
+            "calibrated": {
+              "average_flight_revenue": 252641.5,
+              "average_pilot_pay": 5218.07,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 3.8957,
+              "revenue_per_tonne_km": 0.5521,
+              "total_human_contribution": 123386.85,
+              "total_margin_pct": 26.48,
+              "total_otto_contribution": 133823
+            },
+            "flights": 2
+          },
+          "consumer": {
+            "baseline": {
+              "average_flight_revenue": 95826.85,
+              "average_pilot_pay": 2703.07,
+              "loss_making_human": 54,
+              "loss_making_otto": 51,
+              "revenue_per_chargeable_kg": 2.9644,
+              "revenue_per_tonne_km": 0.8759,
+              "total_human_contribution": 7411626.55,
+              "total_margin_pct": 36.89,
+              "total_otto_contribution": 8025223
+            },
+            "calibrated": {
+              "average_flight_revenue": 95048.82,
+              "average_pilot_pay": 2666.9,
+              "loss_making_human": 56,
+              "loss_making_otto": 53,
+              "revenue_per_chargeable_kg": 2.9403,
+              "revenue_per_tonne_km": 0.8688,
+              "total_human_contribution": 7243223.7,
+              "total_margin_pct": 36.38,
+              "total_otto_contribution": 7848611
+            },
+            "flights": 227
+          },
+          "distribution": {
+            "baseline": {
+              "average_flight_revenue": 52990.9,
+              "average_pilot_pay": 1372.5,
+              "loss_making_human": 817,
+              "loss_making_otto": 749,
+              "revenue_per_chargeable_kg": 2.4453,
+              "revenue_per_tonne_km": 0.8178,
+              "total_human_contribution": 34407388.15,
+              "total_margin_pct": 23.58,
+              "total_otto_contribution": 38652525
+            },
+            "calibrated": {
+              "average_flight_revenue": 52542.39,
+              "average_pilot_pay": 1358.82,
+              "loss_making_human": 822,
+              "loss_making_otto": 754,
+              "revenue_per_chargeable_kg": 2.4246,
+              "revenue_per_tonne_km": 0.8109,
+              "total_human_contribution": 33062461.5,
+              "total_margin_pct": 22.93,
+              "total_otto_contribution": 37265287
+            },
+            "flights": 3093
+          },
+          "food_beverage": {
+            "baseline": {
+              "average_flight_revenue": 100349.55,
+              "average_pilot_pay": 2416.73,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 4.1533,
+              "revenue_per_tonne_km": 0.6903,
+              "total_human_contribution": 412053.4,
+              "total_margin_pct": 22.94,
+              "total_otto_contribution": 460388
+            },
+            "calibrated": {
+              "average_flight_revenue": 100349.55,
+              "average_pilot_pay": 2416.73,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 4.1533,
+              "revenue_per_tonne_km": 0.6903,
+              "total_human_contribution": 412053.4,
+              "total_margin_pct": 22.94,
+              "total_otto_contribution": 460388
+            },
+            "flights": 20
+          },
+          "industrial": {
+            "baseline": {
+              "average_flight_revenue": 98276.3,
+              "average_pilot_pay": 2419.48,
+              "loss_making_human": 30,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 3.3798,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 2630237.55,
+              "total_margin_pct": 27.71,
+              "total_otto_contribution": 2886702
+            },
+            "calibrated": {
+              "average_flight_revenue": 96663.16,
+              "average_pilot_pay": 2338.82,
+              "loss_making_human": 30,
+              "loss_making_otto": 30,
+              "revenue_per_chargeable_kg": 3.3243,
+              "revenue_per_tonne_km": 0.687,
+              "total_human_contribution": 2467794.2,
+              "total_margin_pct": 26.5,
+              "total_otto_contribution": 2715709
+            },
+            "flights": 106
+          },
+          "life_sciences": {
+            "baseline": {
+              "average_flight_revenue": 118662.08,
+              "average_pilot_pay": 2781.72,
+              "loss_making_human": 63,
+              "loss_making_otto": 61,
+              "revenue_per_chargeable_kg": 3.2824,
+              "revenue_per_tonne_km": 0.6831,
+              "total_human_contribution": 5824676.0,
+              "total_margin_pct": 26.29,
+              "total_otto_contribution": 6394929
+            },
+            "calibrated": {
+              "average_flight_revenue": 116276.63,
+              "average_pilot_pay": 2662.45,
+              "loss_making_human": 63,
+              "loss_making_otto": 61,
+              "revenue_per_chargeable_kg": 3.2164,
+              "revenue_per_tonne_km": 0.6694,
+              "total_human_contribution": 5360109.85,
+              "total_margin_pct": 24.78,
+              "total_otto_contribution": 5905912
+            },
+            "flights": 205
+          },
+          "perishables": {
+            "baseline": {
+              "average_flight_revenue": 80014.58,
+              "average_pilot_pay": 2060.23,
+              "loss_making_human": 67,
+              "loss_making_otto": 60,
+              "revenue_per_chargeable_kg": 2.7637,
+              "revenue_per_tonne_km": 0.7865,
+              "total_human_contribution": 5740739.65,
+              "total_margin_pct": 27.93,
+              "total_otto_contribution": 6323786
+            },
+            "calibrated": {
+              "average_flight_revenue": 78880.02,
+              "average_pilot_pay": 2023.2,
+              "loss_making_human": 69,
+              "loss_making_otto": 63,
+              "revenue_per_chargeable_kg": 2.7245,
+              "revenue_per_tonne_km": 0.7753,
+              "total_human_contribution": 5430141.25,
+              "total_margin_pct": 26.89,
+              "total_otto_contribution": 6002707
+            },
+            "flights": 283
+          },
+          "public_service": {
+            "baseline": {
+              "average_flight_revenue": 41135.28,
+              "average_pilot_pay": 956.07,
+              "loss_making_human": 48,
+              "loss_making_otto": 48,
+              "revenue_per_chargeable_kg": 1.8854,
+              "revenue_per_tonne_km": 0.6058,
+              "total_human_contribution": -87310.6,
+              "total_margin_pct": -0.84,
+              "total_otto_contribution": -23254
+            },
+            "calibrated": {
+              "average_flight_revenue": 41135.28,
+              "average_pilot_pay": 956.07,
+              "loss_making_human": 48,
+              "loss_making_otto": 48,
+              "revenue_per_chargeable_kg": 1.8854,
+              "revenue_per_tonne_km": 0.6058,
+              "total_human_contribution": -87310.6,
+              "total_margin_pct": -0.84,
+              "total_otto_contribution": -23254
+            },
+            "flights": 67
+          },
+          "technology": {
+            "baseline": {
+              "average_flight_revenue": 69158.25,
+              "average_pilot_pay": 2276.82,
+              "loss_making_human": 6,
+              "loss_making_otto": 5,
+              "revenue_per_chargeable_kg": 3.3397,
+              "revenue_per_tonne_km": 1.2096,
+              "total_human_contribution": 3192239.25,
+              "total_margin_pct": 45.64,
+              "total_otto_contribution": 3440413
+            },
+            "calibrated": {
+              "average_flight_revenue": 68891.46,
+              "average_pilot_pay": 2263.48,
+              "loss_making_human": 6,
+              "loss_making_otto": 5,
+              "revenue_per_chargeable_kg": 3.3268,
+              "revenue_per_tonne_km": 1.205,
+              "total_human_contribution": 3164613.25,
+              "total_margin_pct": 45.43,
+              "total_otto_contribution": 3411333
+            },
+            "flights": 109
+          },
+          "unclassified": {
+            "baseline": {
+              "average_flight_revenue": 63366.35,
+              "average_pilot_pay": 1635.43,
+              "loss_making_human": 361,
+              "loss_making_otto": 336,
+              "revenue_per_chargeable_kg": 2.7463,
+              "revenue_per_tonne_km": 0.7815,
+              "total_human_contribution": 16613150.75,
+              "total_margin_pct": 25.4,
+              "total_otto_contribution": 18492255
+            },
+            "calibrated": {
+              "average_flight_revenue": 62670.83,
+              "average_pilot_pay": 1601.41,
+              "loss_making_human": 365,
+              "loss_making_otto": 339,
+              "revenue_per_chargeable_kg": 2.7162,
+              "revenue_per_tonne_km": 0.7729,
+              "total_human_contribution": 15853083.2,
+              "total_margin_pct": 24.57,
+              "total_otto_contribution": 17693105
+            },
+            "flights": 1149
+          }
+        },
+        "direction": {
+          "AF:AF": {
+            "baseline": {
+              "average_flight_revenue": 35397.84,
+              "average_pilot_pay": 951.92,
+              "loss_making_human": 130,
+              "loss_making_otto": 122,
+              "revenue_per_chargeable_kg": 1.9296,
+              "revenue_per_tonne_km": 0.9131,
+              "total_human_contribution": 1855157.95,
+              "total_margin_pct": 15.41,
+              "total_otto_contribution": 2247349
+            },
+            "calibrated": {
+              "average_flight_revenue": 35397.84,
+              "average_pilot_pay": 951.92,
+              "loss_making_human": 130,
+              "loss_making_otto": 122,
+              "revenue_per_chargeable_kg": 1.9296,
+              "revenue_per_tonne_km": 0.9131,
+              "total_human_contribution": 1855157.95,
+              "total_margin_pct": 15.41,
+              "total_otto_contribution": 2247349
+            },
+            "flights": 412
+          },
+          "AF:EU": {
+            "baseline": {
+              "average_flight_revenue": 103758.16,
+              "average_pilot_pay": 2462.75,
+              "loss_making_human": 35,
+              "loss_making_otto": 32,
+              "revenue_per_chargeable_kg": 2.9056,
+              "revenue_per_tonne_km": 0.6993,
+              "total_human_contribution": 3046573.75,
+              "total_margin_pct": 25.86,
+              "total_otto_contribution": 3354418
+            },
+            "calibrated": {
+              "average_flight_revenue": 103758.16,
+              "average_pilot_pay": 2462.75,
+              "loss_making_human": 35,
+              "loss_making_otto": 32,
+              "revenue_per_chargeable_kg": 2.9056,
+              "revenue_per_tonne_km": 0.6993,
+              "total_human_contribution": 3046573.75,
+              "total_margin_pct": 25.86,
+              "total_otto_contribution": 3354418
+            },
+            "flights": 125
+          },
+          "AF:ME": {
+            "baseline": {
+              "average_flight_revenue": 67143.0,
+              "average_pilot_pay": 1540.4,
+              "loss_making_human": 28,
+              "loss_making_otto": 27,
+              "revenue_per_chargeable_kg": 2.5416,
+              "revenue_per_tonne_km": 0.6837,
+              "total_human_contribution": 717878.15,
+              "total_margin_pct": 16.55,
+              "total_otto_contribution": 833408
+            },
+            "calibrated": {
+              "average_flight_revenue": 67143.0,
+              "average_pilot_pay": 1540.4,
+              "loss_making_human": 28,
+              "loss_making_otto": 27,
+              "revenue_per_chargeable_kg": 2.5416,
+              "revenue_per_tonne_km": 0.6837,
+              "total_human_contribution": 717878.15,
+              "total_margin_pct": 16.55,
+              "total_otto_contribution": 833408
+            },
+            "flights": 75
+          },
+          "AS:AS": {
+            "baseline": {
+              "average_flight_revenue": 32252.47,
+              "average_pilot_pay": 1035.53,
+              "loss_making_human": 164,
+              "loss_making_otto": 142,
+              "revenue_per_chargeable_kg": 1.935,
+              "revenue_per_tonne_km": 1.4633,
+              "total_human_contribution": 5368280.75,
+              "total_margin_pct": 30.86,
+              "total_otto_contribution": 5991667
+            },
+            "calibrated": {
+              "average_flight_revenue": 32252.47,
+              "average_pilot_pay": 1035.53,
+              "loss_making_human": 164,
+              "loss_making_otto": 142,
+              "revenue_per_chargeable_kg": 1.935,
+              "revenue_per_tonne_km": 1.4633,
+              "total_human_contribution": 5368280.75,
+              "total_margin_pct": 30.86,
+              "total_otto_contribution": 5991667
+            },
+            "flights": 602
+          },
+          "AS:EU": {
+            "baseline": {
+              "average_flight_revenue": 203897.05,
+              "average_pilot_pay": 5158.81,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 3.9804,
+              "revenue_per_tonne_km": 0.7855,
+              "total_human_contribution": 2635341.05,
+              "total_margin_pct": 33.3,
+              "total_otto_contribution": 2852011
+            },
+            "calibrated": {
+              "average_flight_revenue": 200389.36,
+              "average_pilot_pay": 4983.42,
+              "loss_making_human": 10,
+              "loss_making_otto": 10,
+              "revenue_per_chargeable_kg": 3.9119,
+              "revenue_per_tonne_km": 0.772,
+              "total_human_contribution": 2495384.2,
+              "total_margin_pct": 32.14,
+              "total_otto_contribution": 2704688
+            },
+            "flights": 42
+          },
+          "AS:ME": {
+            "baseline": {
+              "average_flight_revenue": 89563.36,
+              "average_pilot_pay": 2612.71,
+              "loss_making_human": 32,
+              "loss_making_otto": 31,
+              "revenue_per_chargeable_kg": 3.1295,
+              "revenue_per_tonne_km": 0.8792,
+              "total_human_contribution": 2394559.45,
+              "total_margin_pct": 36.34,
+              "total_otto_contribution": 2603576
+            },
+            "calibrated": {
+              "average_flight_revenue": 89563.36,
+              "average_pilot_pay": 2612.71,
+              "loss_making_human": 32,
+              "loss_making_otto": 31,
+              "revenue_per_chargeable_kg": 3.1295,
+              "revenue_per_tonne_km": 0.8792,
+              "total_human_contribution": 2394559.45,
+              "total_margin_pct": 36.34,
+              "total_otto_contribution": 2603576
+            },
+            "flights": 80
+          },
+          "AS:NA": {
+            "baseline": {
+              "average_flight_revenue": 289002.24,
+              "average_pilot_pay": 7456.31,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.9449,
+              "revenue_per_tonne_km": 0.7344,
+              "total_human_contribution": 3553135.5,
+              "total_margin_pct": 38.74,
+              "total_otto_contribution": 3806650
+            },
+            "calibrated": {
+              "average_flight_revenue": 279426.29,
+              "average_pilot_pay": 6977.51,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.7811,
+              "revenue_per_tonne_km": 0.7101,
+              "total_human_contribution": 3243832.6,
+              "total_margin_pct": 36.64,
+              "total_otto_contribution": 3481068
+            },
+            "flights": 34
+          },
+          "AS:OC": {
+            "baseline": {
+              "average_flight_revenue": 192663.0,
+              "average_pilot_pay": 4857.5,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 4.1856,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 1676130.45,
+              "total_margin_pct": 34.74,
+              "total_otto_contribution": 1807283
+            },
+            "calibrated": {
+              "average_flight_revenue": 192663.0,
+              "average_pilot_pay": 4857.5,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 4.1856,
+              "revenue_per_tonne_km": 0.6985,
+              "total_human_contribution": 1676130.45,
+              "total_margin_pct": 34.74,
+              "total_otto_contribution": 1807283
+            },
+            "flights": 27
+          },
+          "EU:AF": {
+            "baseline": {
+              "average_flight_revenue": 97814.08,
+              "average_pilot_pay": 2179.26,
+              "loss_making_human": 34,
+              "loss_making_otto": 34,
+              "revenue_per_chargeable_kg": 2.8523,
+              "revenue_per_tonne_km": 0.6499,
+              "total_human_contribution": 2354969.05,
+              "total_margin_pct": 21.49,
+              "total_otto_contribution": 2627377
+            },
+            "calibrated": {
+              "average_flight_revenue": 97814.08,
+              "average_pilot_pay": 2179.26,
+              "loss_making_human": 34,
+              "loss_making_otto": 34,
+              "revenue_per_chargeable_kg": 2.8523,
+              "revenue_per_tonne_km": 0.6499,
+              "total_human_contribution": 2354969.05,
+              "total_margin_pct": 21.49,
+              "total_otto_contribution": 2627377
+            },
+            "flights": 125
+          },
+          "EU:AS": {
+            "baseline": {
+              "average_flight_revenue": 162273.55,
+              "average_pilot_pay": 3209.86,
+              "loss_making_human": 12,
+              "loss_making_otto": 11,
+              "revenue_per_chargeable_kg": 3.7774,
+              "revenue_per_tonne_km": 0.5826,
+              "total_human_contribution": 954225.7,
+              "total_margin_pct": 15.98,
+              "total_otto_contribution": 1089040
+            },
+            "calibrated": {
+              "average_flight_revenue": 138426.83,
+              "average_pilot_pay": 2770.03,
+              "loss_making_human": 18,
+              "loss_making_otto": 17,
+              "revenue_per_chargeable_kg": 3.2223,
+              "revenue_per_tonne_km": 0.497,
+              "total_human_contribution": -28863.3,
+              "total_margin_pct": 1.5,
+              "total_otto_contribution": 87478
+            },
+            "flights": 42
+          },
+          "EU:EU": {
+            "baseline": {
+              "average_flight_revenue": 25632.97,
+              "average_pilot_pay": 821.67,
+              "loss_making_human": 152,
+              "loss_making_otto": 134,
+              "revenue_per_chargeable_kg": 1.6901,
+              "revenue_per_tonne_km": 1.6364,
+              "total_human_contribution": 4744149.85,
+              "total_margin_pct": 29.57,
+              "total_otto_contribution": 5320960
+            },
+            "calibrated": {
+              "average_flight_revenue": 25632.97,
+              "average_pilot_pay": 821.67,
+              "loss_making_human": 152,
+              "loss_making_otto": 134,
+              "revenue_per_chargeable_kg": 1.6901,
+              "revenue_per_tonne_km": 1.6364,
+              "total_human_contribution": 4744149.85,
+              "total_margin_pct": 29.57,
+              "total_otto_contribution": 5320960
+            },
+            "flights": 702
+          },
+          "EU:ME": {
+            "baseline": {
+              "average_flight_revenue": 71270.0,
+              "average_pilot_pay": 1559.58,
+              "loss_making_human": 21,
+              "loss_making_otto": 21,
+              "revenue_per_chargeable_kg": 2.4183,
+              "revenue_per_tonne_km": 0.6606,
+              "total_human_contribution": 580319.15,
+              "total_margin_pct": 13.5,
+              "total_otto_contribution": 692609
+            },
+            "calibrated": {
+              "average_flight_revenue": 71270.0,
+              "average_pilot_pay": 1559.58,
+              "loss_making_human": 21,
+              "loss_making_otto": 21,
+              "revenue_per_chargeable_kg": 2.4183,
+              "revenue_per_tonne_km": 0.6606,
+              "total_human_contribution": 580319.15,
+              "total_margin_pct": 13.5,
+              "total_otto_contribution": 692609
+            },
+            "flights": 72
+          },
+          "EU:NA": {
+            "baseline": {
+              "average_flight_revenue": 223344.43,
+              "average_pilot_pay": 5274.75,
+              "loss_making_human": 6,
+              "loss_making_otto": 5,
+              "revenue_per_chargeable_kg": 3.9346,
+              "revenue_per_tonne_km": 0.672,
+              "total_human_contribution": 7068768.15,
+              "total_margin_pct": 32.22,
+              "total_otto_contribution": 7627892
+            },
+            "calibrated": {
+              "average_flight_revenue": 205432.15,
+              "average_pilot_pay": 4402.87,
+              "loss_making_human": 13,
+              "loss_making_otto": 12,
+              "revenue_per_chargeable_kg": 3.619,
+              "revenue_per_tonne_km": 0.6181,
+              "total_human_contribution": 5262485.95,
+              "total_margin_pct": 26.31,
+              "total_otto_contribution": 5729190
+            },
+            "flights": 106
+          },
+          "EU:SA": {
+            "baseline": {
+              "average_flight_revenue": 307823.45,
+              "average_pilot_pay": 7311.35,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.8809,
+              "revenue_per_tonne_km": 0.6289,
+              "total_human_contribution": 1053472.15,
+              "total_margin_pct": 33.49,
+              "total_otto_contribution": 1133897
+            },
+            "calibrated": {
+              "average_flight_revenue": 307823.45,
+              "average_pilot_pay": 7311.35,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.8809,
+              "revenue_per_tonne_km": 0.6289,
+              "total_human_contribution": 1053472.15,
+              "total_margin_pct": 33.49,
+              "total_otto_contribution": 1133897
+            },
+            "flights": 11
+          },
+          "ME:AF": {
+            "baseline": {
+              "average_flight_revenue": 69117.11,
+              "average_pilot_pay": 1773.74,
+              "loss_making_human": 36,
+              "loss_making_otto": 35,
+              "revenue_per_chargeable_kg": 2.6964,
+              "revenue_per_tonne_km": 0.7266,
+              "total_human_contribution": 901004.8,
+              "total_margin_pct": 20.42,
+              "total_otto_contribution": 1030488
+            },
+            "calibrated": {
+              "average_flight_revenue": 69117.11,
+              "average_pilot_pay": 1773.74,
+              "loss_making_human": 36,
+              "loss_making_otto": 35,
+              "revenue_per_chargeable_kg": 2.6964,
+              "revenue_per_tonne_km": 0.7266,
+              "total_human_contribution": 901004.8,
+              "total_margin_pct": 20.42,
+              "total_otto_contribution": 1030488
+            },
+            "flights": 73
+          },
+          "ME:AS": {
+            "baseline": {
+              "average_flight_revenue": 67905.79,
+              "average_pilot_pay": 1522.67,
+              "loss_making_human": 30,
+              "loss_making_otto": 29,
+              "revenue_per_chargeable_kg": 2.4953,
+              "revenue_per_tonne_km": 0.6667,
+              "total_human_contribution": 749165.4,
+              "total_margin_pct": 16.03,
+              "total_otto_contribution": 870979
+            },
+            "calibrated": {
+              "average_flight_revenue": 67905.79,
+              "average_pilot_pay": 1522.67,
+              "loss_making_human": 30,
+              "loss_making_otto": 29,
+              "revenue_per_chargeable_kg": 2.4953,
+              "revenue_per_tonne_km": 0.6667,
+              "total_human_contribution": 749165.4,
+              "total_margin_pct": 16.03,
+              "total_otto_contribution": 870979
+            },
+            "flights": 80
+          },
+          "ME:EU": {
+            "baseline": {
+              "average_flight_revenue": 79315.68,
+              "average_pilot_pay": 2006.1,
+              "loss_making_human": 22,
+              "loss_making_otto": 22,
+              "revenue_per_chargeable_kg": 2.6819,
+              "revenue_per_tonne_km": 0.7536,
+              "total_human_contribution": 1178683.85,
+              "total_margin_pct": 23.46,
+              "total_otto_contribution": 1321117
+            },
+            "calibrated": {
+              "average_flight_revenue": 79315.68,
+              "average_pilot_pay": 2006.1,
+              "loss_making_human": 22,
+              "loss_making_otto": 22,
+              "revenue_per_chargeable_kg": 2.6819,
+              "revenue_per_tonne_km": 0.7536,
+              "total_human_contribution": 1178683.85,
+              "total_margin_pct": 23.46,
+              "total_otto_contribution": 1321117
+            },
+            "flights": 71
+          },
+          "ME:ME": {
+            "baseline": {
+              "average_flight_revenue": 24343.45,
+              "average_pilot_pay": 741.86,
+              "loss_making_human": 50,
+              "loss_making_otto": 49,
+              "revenue_per_chargeable_kg": 1.6064,
+              "revenue_per_tonne_km": 1.2554,
+              "total_human_contribution": 568659.55,
+              "total_margin_pct": 18.02,
+              "total_otto_contribution": 684390
+            },
+            "calibrated": {
+              "average_flight_revenue": 24343.45,
+              "average_pilot_pay": 741.86,
+              "loss_making_human": 50,
+              "loss_making_otto": 49,
+              "revenue_per_chargeable_kg": 1.6064,
+              "revenue_per_tonne_km": 1.2554,
+              "total_human_contribution": 568659.55,
+              "total_margin_pct": 18.02,
+              "total_otto_contribution": 684390
+            },
+            "flights": 156
+          },
+          "ME:NA": {
+            "baseline": {
+              "average_flight_revenue": 287863.33,
+              "average_pilot_pay": 6321.02,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6556,
+              "revenue_per_tonne_km": 0.5641,
+              "total_human_contribution": 230167.95,
+              "total_margin_pct": 28.85,
+              "total_otto_contribution": 249131
+            },
+            "calibrated": {
+              "average_flight_revenue": 287863.33,
+              "average_pilot_pay": 6321.02,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6556,
+              "revenue_per_tonne_km": 0.5641,
+              "total_human_contribution": 230167.95,
+              "total_margin_pct": 28.85,
+              "total_otto_contribution": 249131
+            },
+            "flights": 3
+          },
+          "NA:AS": {
+            "baseline": {
+              "average_flight_revenue": 228826.12,
+              "average_pilot_pay": 4410.56,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.0537,
+              "revenue_per_tonne_km": 0.5803,
+              "total_human_contribution": 1578162.9,
+              "total_margin_pct": 22.21,
+              "total_otto_contribution": 1728122
+            },
+            "calibrated": {
+              "average_flight_revenue": 228826.12,
+              "average_pilot_pay": 4410.56,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.0537,
+              "revenue_per_tonne_km": 0.5803,
+              "total_human_contribution": 1578162.9,
+              "total_margin_pct": 22.21,
+              "total_otto_contribution": 1728122
+            },
+            "flights": 34
+          },
+          "NA:EU": {
+            "baseline": {
+              "average_flight_revenue": 198452.38,
+              "average_pilot_pay": 4019.72,
+              "loss_making_human": 6,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.7082,
+              "revenue_per_tonne_km": 0.5945,
+              "total_human_contribution": 4560779.75,
+              "total_margin_pct": 23.71,
+              "total_otto_contribution": 4986870
+            },
+            "calibrated": {
+              "average_flight_revenue": 198452.38,
+              "average_pilot_pay": 4019.72,
+              "loss_making_human": 6,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.7082,
+              "revenue_per_tonne_km": 0.5945,
+              "total_human_contribution": 4560779.75,
+              "total_margin_pct": 23.71,
+              "total_otto_contribution": 4986870
+            },
+            "flights": 106
+          },
+          "NA:ME": {
+            "baseline": {
+              "average_flight_revenue": 279640.33,
+              "average_pilot_pay": 5909.87,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.5226,
+              "revenue_per_tonne_km": 0.548,
+              "total_human_contribution": 206732.4,
+              "total_margin_pct": 26.76,
+              "total_otto_contribution": 224462
+            },
+            "calibrated": {
+              "average_flight_revenue": 279640.33,
+              "average_pilot_pay": 5909.87,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.5226,
+              "revenue_per_tonne_km": 0.548,
+              "total_human_contribution": 206732.4,
+              "total_margin_pct": 26.76,
+              "total_otto_contribution": 224462
+            },
+            "flights": 3
+          },
+          "NA:NA": {
+            "baseline": {
+              "average_flight_revenue": 48434.24,
+              "average_pilot_pay": 1392.01,
+              "loss_making_human": 429,
+              "loss_making_otto": 398,
+              "revenue_per_chargeable_kg": 2.363,
+              "revenue_per_tonne_km": 0.9581,
+              "total_human_contribution": 17718728.8,
+              "total_margin_pct": 27.81,
+              "total_otto_contribution": 19760807
+            },
+            "calibrated": {
+              "average_flight_revenue": 48434.24,
+              "average_pilot_pay": 1392.01,
+              "loss_making_human": 429,
+              "loss_making_otto": 398,
+              "revenue_per_chargeable_kg": 2.363,
+              "revenue_per_tonne_km": 0.9581,
+              "total_human_contribution": 17718728.8,
+              "total_margin_pct": 27.81,
+              "total_otto_contribution": 19760807
+            },
+            "flights": 1467
+          },
+          "NA:OC": {
+            "baseline": {
+              "average_flight_revenue": 107227.64,
+              "average_pilot_pay": 2001.15,
+              "loss_making_human": 4,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.2463,
+              "revenue_per_tonne_km": 0.572,
+              "total_human_contribution": 199651.9,
+              "total_margin_pct": 15.17,
+              "total_otto_contribution": 227668
+            },
+            "calibrated": {
+              "average_flight_revenue": 107227.64,
+              "average_pilot_pay": 2001.15,
+              "loss_making_human": 4,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.2463,
+              "revenue_per_tonne_km": 0.572,
+              "total_human_contribution": 199651.9,
+              "total_margin_pct": 15.17,
+              "total_otto_contribution": 227668
+            },
+            "flights": 14
+          },
+          "NA:SA": {
+            "baseline": {
+              "average_flight_revenue": 121039.1,
+              "average_pilot_pay": 3133.02,
+              "loss_making_human": 14,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.4938,
+              "revenue_per_tonne_km": 0.7455,
+              "total_human_contribution": 3493736.85,
+              "total_margin_pct": 32.35,
+              "total_otto_contribution": 3797640
+            },
+            "calibrated": {
+              "average_flight_revenue": 121039.1,
+              "average_pilot_pay": 3133.02,
+              "loss_making_human": 14,
+              "loss_making_otto": 14,
+              "revenue_per_chargeable_kg": 3.4938,
+              "revenue_per_tonne_km": 0.7455,
+              "total_human_contribution": 3493736.85,
+              "total_margin_pct": 32.35,
+              "total_otto_contribution": 3797640
+            },
+            "flights": 97
+          },
+          "OC:AS": {
+            "baseline": {
+              "average_flight_revenue": 167680.44,
+              "average_pilot_pay": 3608.37,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6515,
+              "revenue_per_tonne_km": 0.6079,
+              "total_human_contribution": 1035327.9,
+              "total_margin_pct": 25.02,
+              "total_otto_contribution": 1132754
+            },
+            "calibrated": {
+              "average_flight_revenue": 167680.44,
+              "average_pilot_pay": 3608.37,
+              "loss_making_human": 4,
+              "loss_making_otto": 4,
+              "revenue_per_chargeable_kg": 3.6515,
+              "revenue_per_tonne_km": 0.6079,
+              "total_human_contribution": 1035327.9,
+              "total_margin_pct": 25.02,
+              "total_otto_contribution": 1132754
+            },
+            "flights": 27
+          },
+          "OC:NA": {
+            "baseline": {
+              "average_flight_revenue": 114372.5,
+              "average_pilot_pay": 2336.66,
+              "loss_making_human": 1,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.5291,
+              "revenue_per_tonne_km": 0.6101,
+              "total_human_contribution": 294982.75,
+              "total_margin_pct": 20.47,
+              "total_otto_contribution": 327696
+            },
+            "calibrated": {
+              "average_flight_revenue": 114372.5,
+              "average_pilot_pay": 2336.66,
+              "loss_making_human": 1,
+              "loss_making_otto": 1,
+              "revenue_per_chargeable_kg": 2.5291,
+              "revenue_per_tonne_km": 0.6101,
+              "total_human_contribution": 294982.75,
+              "total_margin_pct": 20.47,
+              "total_otto_contribution": 327696
+            },
+            "flights": 14
+          },
+          "OC:OC": {
+            "baseline": {
+              "average_flight_revenue": 45483.74,
+              "average_pilot_pay": 1142.2,
+              "loss_making_human": 97,
+              "loss_making_otto": 95,
+              "revenue_per_chargeable_kg": 2.2799,
+              "revenue_per_tonne_km": 0.778,
+              "total_human_contribution": 1628038.5,
+              "total_margin_pct": 15.2,
+              "total_otto_contribution": 1950140
+            },
+            "calibrated": {
+              "average_flight_revenue": 45483.74,
+              "average_pilot_pay": 1142.2,
+              "loss_making_human": 97,
+              "loss_making_otto": 95,
+              "revenue_per_chargeable_kg": 2.2799,
+              "revenue_per_tonne_km": 0.778,
+              "total_human_contribution": 1628038.5,
+              "total_margin_pct": 15.2,
+              "total_otto_contribution": 1950140
+            },
+            "flights": 282
+          },
+          "SA:EU": {
+            "baseline": {
+              "average_flight_revenue": 300798.45,
+              "average_pilot_pay": 6954.29,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6002,
+              "revenue_per_tonne_km": 0.6042,
+              "total_human_contribution": 978845.85,
+              "total_margin_pct": 31.9,
+              "total_otto_contribution": 1055343
+            },
+            "calibrated": {
+              "average_flight_revenue": 300798.45,
+              "average_pilot_pay": 6954.29,
+              "loss_making_human": 0,
+              "loss_making_otto": 0,
+              "revenue_per_chargeable_kg": 4.6002,
+              "revenue_per_tonne_km": 0.6042,
+              "total_human_contribution": 978845.85,
+              "total_margin_pct": 31.9,
+              "total_otto_contribution": 1055343
+            },
+            "flights": 11
+          },
+          "SA:NA": {
+            "baseline": {
+              "average_flight_revenue": 105769.17,
+              "average_pilot_pay": 2408.74,
+              "loss_making_human": 17,
+              "loss_making_otto": 15,
+              "revenue_per_chargeable_kg": 3.0032,
+              "revenue_per_tonne_km": 0.6552,
+              "total_human_contribution": 2135774.15,
+              "total_margin_pct": 22.88,
+              "total_otto_contribution": 2371831
+            },
+            "calibrated": {
+              "average_flight_revenue": 105769.17,
+              "average_pilot_pay": 2408.74,
+              "loss_making_human": 17,
+              "loss_making_otto": 15,
+              "revenue_per_chargeable_kg": 3.0032,
+              "revenue_per_tonne_km": 0.6552,
+              "total_human_contribution": 2135774.15,
+              "total_margin_pct": 22.88,
+              "total_otto_contribution": 2371831
+            },
+            "flights": 98
+          },
+          "SA:SA": {
+            "baseline": {
+              "average_flight_revenue": 34499.07,
+              "average_pilot_pay": 1009.01,
+              "loss_making_human": 118,
+              "loss_making_otto": 110,
+              "revenue_per_chargeable_kg": 2.1292,
+              "revenue_per_tonne_km": 0.972,
+              "total_human_contribution": 806783.15,
+              "total_margin_pct": 11.59,
+              "total_otto_contribution": 1079215
+            },
+            "calibrated": {
+              "average_flight_revenue": 34499.07,
+              "average_pilot_pay": 1009.01,
+              "loss_making_human": 118,
+              "loss_making_otto": 110,
+              "revenue_per_chargeable_kg": 2.1292,
+              "revenue_per_tonne_km": 0.972,
+              "total_human_contribution": 806783.15,
+              "total_margin_pct": 11.59,
+              "total_otto_contribution": 1079215
+            },
+            "flights": 270
+          }
+        }
+      },
+      "network": {
+        "baseline": {
+          "average_flight_revenue": 62470.1,
+          "average_pilot_pay": 1619.2,
+          "loss_making_human": 1456,
+          "loss_making_otto": 1350,
+          "revenue_per_chargeable_kg": 2.6527,
+          "revenue_per_tonne_km": 0.7971,
+          "total_human_contribution": 76268187.55,
+          "total_margin_pct": 25.8,
+          "total_otto_contribution": 84786790
+        },
+        "calibrated": {
+          "average_flight_revenue": 61828.94,
+          "average_pilot_pay": 1593.63,
+          "loss_making_human": 1469,
+          "loss_making_otto": 1363,
+          "revenue_per_chargeable_kg": 2.6254,
+          "revenue_per_tonne_km": 0.7889,
+          "total_human_contribution": 73029556.6,
+          "total_margin_pct": 25.03,
+          "total_otto_contribution": 81413621
+        },
+        "flights": 5261
+      }
+    }
+  },
+  "revision": "851a743a4e0befddbb878d4e15e6ba266dbe2ab4",
+  "stock": {
+    "baseline": {
+      "daily": [
+        {
+          "created": 5944,
+          "expired": 0,
+          "on_hand": 5944,
+          "on_hand_lbs": 49834698.0
+        },
+        {
+          "created": 656,
+          "expired": 0,
+          "on_hand": 6600,
+          "on_hand_lbs": 54723938.0
+        },
+        {
+          "created": 282,
+          "expired": 9,
+          "on_hand": 6873,
+          "on_hand_lbs": 56669046.0
+        }
+      ],
+      "totals": {
+        "awbs": 6882,
+        "chargeable_kg": 27613838.565743003,
+        "cube_m3": 145379.6409999999,
+        "declared_usd": 10690174092.920025,
+        "equipment_kg": 0,
+        "gross_lbs": 56737252,
+        "projected_full_od_usd": 85210259.0299998,
+        "valued_awbs": 6882
+      }
+    },
+    "both": {
+      "daily": [
+        {
+          "created": 5992,
+          "expired": 0,
+          "on_hand": 5992,
+          "on_hand_lbs": 50164246.0
+        },
+        {
+          "created": 624,
+          "expired": 0,
+          "on_hand": 6616,
+          "on_hand_lbs": 54821035.0
+        },
+        {
+          "created": 326,
+          "expired": 94,
+          "on_hand": 6848,
+          "on_hand_lbs": 56289345.0
+        }
+      ],
+      "totals": {
+        "awbs": 6942,
+        "chargeable_kg": 27095721.413169418,
+        "cube_m3": 134877.20699999956,
+        "declared_usd": 12634583578.439987,
+        "equipment_kg": 17145.81197666719,
+        "gross_lbs": 57058901,
+        "projected_full_od_usd": 87386552.45000014,
+        "valued_awbs": 4482
+      }
+    },
+    "mix_only": {
+      "daily": [
+        {
+          "created": 5992,
+          "expired": 0,
+          "on_hand": 5992,
+          "on_hand_lbs": 50164246.0
+        },
+        {
+          "created": 624,
+          "expired": 0,
+          "on_hand": 6616,
+          "on_hand_lbs": 54821035.0
+        },
+        {
+          "created": 326,
+          "expired": 94,
+          "on_hand": 6848,
+          "on_hand_lbs": 56289345.0
+        }
+      ],
+      "totals": {
+        "awbs": 6942,
+        "chargeable_kg": 27095721.413169418,
+        "cube_m3": 134877.20699999956,
+        "declared_usd": 12634583578.439987,
+        "equipment_kg": 17145.81197666719,
+        "gross_lbs": 57058901,
+        "projected_full_od_usd": 88938064.37000011,
+        "valued_awbs": 4482
+      }
+    }
+  }
+}

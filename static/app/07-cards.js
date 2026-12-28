@@ -488,6 +488,7 @@ function reviewFerryItinerary(q) {
     <p>${esc(S.fleet[q.type]?.name || q.type)} · ${fmt(q.distance_nm)} nm · Technical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}</p>
     ${fallback.length ? `<p class="ferry-alert">Warning: Last-resort stop at ${esc(fallback.join(", "))}. No normal itinerary was found within the current planning limits.</p>` : ""}
     ${q.cautions.length ? `<p class="ferry-alert">Caution areas: ${esc(q.cautions.join(", "))}</p>` : ""}
+    ${(q.range_advisories || []).map(text => `<p class="ferry-alert">${esc(text)}</p>`).join("")}
     <ol>${legs}</ol>
     ${policy.enabled ? `<p>Preferred stop limits · ${policy.corridor_nm} nm corridor · up to ${policy.max_extra_distance_pct}% extra distance and ${policy.max_extra_cost_pct}% extra cost</p>` : ""}
     ${substituted ? `<p>Preferred stop within company operating limits.<br>Reference · ${esc(reference.itinerary.join(" → "))} · ${fmt(Math.round(reference.distance_nm))} nm · ${money(reference.cost,true)}</p>` : ""}
@@ -522,7 +523,7 @@ async function confirmReposition(preselect, after, destination) {
     const withdrawal = q.withdrawn_mission ? `\n\n${ferryWithdrawalNotice(q)} Choose OK to accept withdrawal and purchase the ferry.` : "";
     if (q.legs) {
       if (!await reviewFerryItinerary(q)) return;
-    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.${withdrawal}`)) return;
+    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${(q.range_advisories || []).map(text => text + "\n").join("")}${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.${withdrawal}`)) return;
     const r = await api("/api/shop/reposition", { method: "POST", body: {
       reg: q.reg, quote: q.token, withdraw_mission: q.withdrawn_mission?.id
     } });
@@ -549,16 +550,30 @@ function fuelLabel(p) {
 }
 function econBox(e, title = "PAC's flight economics", note = "", settled = false) {
   if (!e) return "";
+  const allocated = e.fully_allocated_profit != null;
+  const cargo = e.cargo_revenue;
+  const incomplete = cargo && (cargo.unresolved_awbs || cargo.exceptions?.external_unresolved || cargo.exceptions?.unresolved);
+  const contribution = incomplete ? "Unavailable" : money(e.profit, true);
+  const allocatedContribution = incomplete ? "Unavailable" : money(e.fully_allocated_profit, true);
   return `<div class="econ-box"><div class="econ-head">
       <div><span>${esc(title)}</span><b style="font-size:15px">${e.yield_per_kg != null ? `$${e.yield_per_kg}/kg` : ""}</b></div>
-      <div><span>Revenue</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
-      <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
-    ${e.cargo_revenue ? `<div class="econ-lines" data-cargo-revenue><span>${settled && !e.cargo_provisional ? "Settled" : "Estimated"} AWB revenue for this sector <b>${money(e.cargo_revenue.revenue_cents / 100, true)}</b></span>
+      <div><span>${e.cargo_provisional ? "Provisional revenue" : incomplete ? "Known revenue" : "Revenue"}</span><b>${money(e.revenue, true)}</b></div>
+      <div><span>${allocated ? "Direct operating expenses" : "Recorded expenses"}</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
+      <div><span>${allocated ? "Direct contribution" : "Contribution on recorded basis"}</span><b class="${incomplete ? "" : moneyCls(e.profit)}">${contribution}</b></div></div>
+    ${allocated ? `<div class="econ-lines"><span>Aircraft allocation <b>${money(e.aircraft_allocation, true)}</b></span>
+      <span>Fully allocated expenses <b>${money(e.fully_allocated_cost ?? (e.total_cost ?? e.cost) + e.aircraft_allocation, true)}</b></span>
+      <span>Fully allocated contribution <b class="${incomplete ? "" : moneyCls(e.fully_allocated_profit)}">${allocatedContribution}</b></span></div>` : ""}
+    ${cargo ? `<div class="econ-lines" data-cargo-revenue><span>${settled || e.cargo_provisional ? "Recorded" : "Estimated"} AWB revenue for this sector <b>${money(cargo.revenue_cents / 100, true)}</b></span>
       ${e.cargo_revenue.interline_revenue_cents != null ?
         `<span>Internal Interline revenue <b>${money(e.cargo_revenue.interline_revenue_cents / 100, true)}</b></span>` : ""}
       ${e.non_shipment_revenue ? `<span>Flight contract <b>${money(e.non_shipment_revenue, true)}</b></span>` : ""}
       ${e.prepaid_weight_lbs ? `<span>Prepaid recovery <b>${fmt(e.prepaid_weight_lbs)} lb</b></span>` : ""}
-      ${e.cargo_revenue.exceptions?.external_unresolved || e.cargo_revenue.exceptions?.unresolved ? "<span>Freight awaiting commercial reconciliation</span>" : ""}
+      ${incomplete ? "<span>Commercial estimate incomplete · Freight awaiting reconciliation</span>" : ""}
+      ${cargo.deferred_awbs ? `<span>Recognition deferred <b>${fmt(cargo.deferred_awbs)} AWBs</b></span>` : ""}
+      ${cargo.shipments?.some(row => row.awb && ottoRevenueReasons[row.reason] && row.reason !== "sector_revenue") ?
+        `<details><summary>AWB commercial status</summary><ul>${cargo.shipments.filter(row =>
+          row.awb && ottoRevenueReasons[row.reason] && row.reason !== "sector_revenue").map(row =>
+          `<li>${esc(row.awb)} · ${esc(ottoRevenueExplanation(row))}</li>`).join("")}</ul></details>` : ""}
       ${e.cargo_estimate_difference ? `<span>AWB change at settlement <b>${money(e.cargo_estimate_difference, true)}</b></span>` : ""}</div>` : ""}
     ${e.fuel_pricing ? `<div class="econ-lines"><span>${settled ? "Settled" : "Estimated"} fuel · ${esc(fuelLabel(e.fuel_pricing))}</span></div>` : ""}
     ${e.fuel_settlement?.method === "weighted_average" ? `<div class="econ-lines"><span>Weighted average acquisition cost · $${Number(e.fuel_settlement.blended_usd_per_lb).toFixed(4)}/lb</span><b>${money(e.fuel_settlement.recognized_expense_usd, true)}</b></div>` : ""}
@@ -1031,7 +1046,7 @@ async function openLicence() {
 // a partner flight's number is the partner's code plus digits (UPS2414, FDX123, CPA020)
 function partnerForFlight(flight) {
   const f = String(flight || "");
-  return Object.values(S.partners || {}).find(p => p.code && f.startsWith(p.code) && /^\d+$/.test(f.slice(p.code.length))) || null;
+  return Object.values(S.legacyCrewOperators || {}).find(p => p.code && f.startsWith(p.code) && /^\d+$/.test(f.slice(p.code.length))) || null;
 }
 async function partnerCard(c) {
   const partner = partnerForFlight(c.flight);

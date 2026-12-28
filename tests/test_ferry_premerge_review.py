@@ -155,7 +155,7 @@ def dispatch_retirement_and_reporting(A):
     assert "wallet_fee" not in delegated.json and "receipt" not in delegated.json["detail"]
     assert delegated.headers["Cache-Control"] == "private, no-store"
     assert c.delete(f"/api/staff/airframes/{tail}").status_code == 200
-    assert c.post("/api/staff/airframes", json={"reg": tail, "type": "B738F", "location": "KCVG"}).status_code == 200
+    assert c.post("/api/staff/airframes", json={"reg": tail, "type": "B738F", "location": "KCVG", "ownership": "owned"}).status_code == 200
     assert c.get(f"/api/airframes/{tail}").json["totals"]["operations"] == 0
     assert c.get("/api/maintenance", query_string={"reg": tail, "all": 1}).json["items"] == []
     with A.db() as con:

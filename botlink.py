@@ -220,7 +220,7 @@ def dispatch_settings(st=None):
         per_hour = max(1, min(30, int(float(st.get("discord_dispatch_per_hour", 4)))))
     except (TypeError, ValueError):
         per_hour = 4
-    return {"missions": bool(st.get("discord_dispatch_missions", True)), "partners": bool(st.get("discord_dispatch_partners", True)),
+    return {"missions": bool(st.get("discord_dispatch_missions", True)),
             "urgent": bool(st.get("discord_dispatch_urgent", True)), "per_hour": per_hour}
 
 
@@ -241,10 +241,6 @@ def _work_item(kind, m, created):
                            (m.get("handling") or {}).get("label")) if x]
     if special:
         out["special"] = " · ".join(special)
-    if kind == "partner":
-        op = m.get("operator") or {}
-        num = "".join(ch for ch in str(m.get("id", "")) if ch.isdigit())
-        out.update(operator=op.get("name", ""), callsign=f"{op.get('callsign', '')} {num}".strip(), bonus=m.get("contract_bonus") or 0)
     if kind == "urgent":
         out.update(deliver_by=m.get("deliver_by"), airframe=m.get("suggested_airframe", ""))
         if m.get("relief"):
@@ -254,7 +250,7 @@ def _work_item(kind, m, created):
 
 @bp.get("/api/bot/dispatch")
 def bot_dispatch():
-    """New missions, partner crew requests and urgent requests since `after` (a time), oldest first.
+    """New missions and urgent requests since `after` (a time), oldest first.
     The scheduled mission worker keeps the boards moving even on quiet days. Without `after` (the bot has just started) it returns nothing and the time to start from."""
     va = C["va"]
     now = time.time()  # The scheduled worker publishes offers independently.
@@ -267,7 +263,6 @@ def bot_dispatch():
     items = []
     with C["db"]() as con:
         for kind, sql in (("mission", "SELECT data, created FROM live_missions WHERE status='open' AND created>?"),
-                          ("partner", "SELECT data, created FROM jobs WHERE kind='contract' AND status='open' AND created>?"),
                           ("urgent", "SELECT data, created FROM urgent WHERE status='open' AND created>?")):
             for r in con.execute(sql, (after,)):
                 data = json.loads(r["data"])

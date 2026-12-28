@@ -12,6 +12,10 @@ const FINANCE_FIELDS = {
   pilot_accepted: ["Your accepted flights"], pilot_operations: ["Operations this month"],
 
   revenue: ["Operating revenue", "$"], flight_cost: ["Flight cost", "$"], contribution: ["Flight contribution", "$"],
+  direct_contribution: ["Direct operating contribution", "$"], aircraft_allocation: ["Aircraft allocation", "$"],
+  direct_expenses: ["Direct operating expenses", "$"], expense_basis: ["Expense basis"], legacy_flights: ["Legacy flights"],
+  fin03_flights: ["FIN-03 flights"], unresolved_commercial_flights: ["Unresolved commercial flights"],
+  fully_allocated_profit: ["Fully allocated flight profit", "$"],
   flight_margin: ["Flight margin", "%"], operating_expense: ["Operating expense", "$"],
   operating_result: ["Management operating result", "$"], operating_margin: ["Operating margin", "%"],
   treasury_movement: ["Treasury movement", "$"], opening: ["Opening treasury", "$"], closing: ["Closing treasury", "$"],
@@ -315,15 +319,24 @@ const FINANCE_COST_COLS = ["source", "priced", "detail_covered", "fuel", "crew",
 const FINANCE_POSTINGS = ["kind", "class", "count", "amount_count", "amount"];
 const FINANCE_PRIMARY = ["revenue", "operating_expense", "operating_result", "operating_margin"];
 
+function financeCoverageNote(data) {
+  if (!data || !((data.fin03_flights || 0) + (data.legacy_flights || 0))) return "";
+  return `<p class="finance-caption">Expense basis · ${fmt(data.legacy_flights || 0)} legacy flights · ${fmt(data.fin03_flights || 0)} FIN-03 flights.
+    ${data.legacy_flights && data.fin03_flights ? "Recorded totals combine legacy costs and FIN-03 direct expenses." : ""}
+    ${data.fin03_flights ? "FIN-03 aircraft allocations are management figures. Contractual rent remains in company postings." : ""}
+    ${data.unresolved_commercial_flights ? `${fmt(data.unresolved_commercial_flights)} flights have unresolved commercial entitlement.` : ""}</p>`;
+}
+
 function financeOverview(data) {
   const current = {...data.metrics, label: data.period.label, incomplete: data.period.incomplete};
-  const prior = data.comparison && FINANCE_PRIMARY.some(key => financeNumberIsSet(data.comparison[key])) ?
+  const compatible = !data.comparison || data.metrics.expense_basis === data.comparison.expense_basis && data.metrics.expense_basis !== "mixed";
+  const prior = compatible && data.comparison && FINANCE_PRIMARY.some(key => financeNumberIsSet(data.comparison[key])) ?
     {...data.comparison, label: data.comparison_period.label, incomplete: data.comparison_period.incomplete} : null;
   const missingPrior = data.comparison_period && !prior ? '<p class="finance-caption">No comparable prior-period observations.</p>' : "";
   const operations = data.operations.map(row => ({...row, source: financeMeaning(row.source)}));
   const available = financeSections().map(([key]) => key);
   const jump = (key, title) => available.includes(key) ? `<button type="button" class="finance-inline-link" data-fin-jump="${key}">${title} →</button>` : "";
-  return financeCards(data.metrics, FINANCE_PRIMARY, {changes: data.changes, definitions: data.definitions})
+  return financeCoverageNote(data.metrics) + financeCards(data.metrics, FINANCE_PRIMARY, {changes: data.changes, definitions: data.definitions})
     + `<div class="finance-split finance-executive">
         <div>${financePlot("Operating comparison", prior ? [prior, current] : [current],
           FINANCE_PRIMARY.slice(0, 3), {kind: "bar", detail: true})}${missingPrior}</div>
@@ -340,6 +353,11 @@ function financeOverview(data) {
       ${financeTable("Human and modeled operations", operations,
         ["source", "flights", "block_hours", "revenue", "flight_cost", "contribution"],
         "", {labels: {source: "Operation type"}})}
+      ${data.metrics.allocation_covered ? `<section class="finance-panel"><h3>Covered flight economics</h3>
+        <p class="finance-caption">${fmt(data.metrics.allocation_covered)} flights with approved hourly profiles.
+        Aircraft allocations are management figures. Contractual rent remains in company postings.</p>
+        ${financeCards(data.metrics, ["direct_expenses", "direct_contribution", "aircraft_allocation", "fully_allocated_profit"],
+          {definitions: data.definitions})}</section>` : ""}
       ${financeDisclosure("Flight coverage and efficiency", financeTable("Operational detail", operations,
         ["source", "priced", "cost_covered", "block_covered", "average_block_hours", "revenue_per_bh",
           "cost_per_bh", "profit_per_bh", "fuel_burn_lbs", "fuel_lbs_per_bh", "ferry_legs", "ferry_cost",
@@ -360,16 +378,17 @@ function financeStatementRows(keys, current, prior = null) {
 function financeStatements(data) {
   const statement = ["revenue", "flight_cost", "contribution", "operating_ledger", "treasury_wallet", "operating_expense",
     "operating_result", "operating_margin"];
-  const columns = data.comparison ? ["metric", "selected", "previous", "delta"] : ["metric", "selected"];
+  const prior = data.metrics.expense_basis !== "mixed" && data.metrics.expense_basis === data.comparison?.expense_basis ? data.comparison : null;
+  const columns = prior ? ["metric", "selected", "previous", "delta"] : ["metric", "selected"];
   const options = {layout: "statement", rowHead: true, labels: {metric: "Line item", selected: "Selected period",
     previous: data.comparison_period?.label || "Comparison", delta: "Variance"}};
   const movement = ["opening", "contribution", "profit_variance", "operating_ledger", "treasury_wallet", "investing",
     "unclassified", "treasury_movement", "bridge_difference", "closing"];
   const balances = {...data.metrics, ...data.treasury};
-  return financeCards(balances, ["current_legacy_treasury", "closing", "reserve_months"], {
+  return financeCoverageNote(data.metrics) + financeCards(balances, ["current_legacy_treasury", "closing", "reserve_months"], {
     captions: {current_legacy_treasury: "Legacy treasury basis", closing: "Selected period ending balance", reserve_months: "Modeled expense coverage"}
   }) + `<div class="finance-split finance-statements">
-      ${financeTable("Management statement", financeStatementRows(statement, data.metrics, data.comparison), columns, "", options)}
+      ${financeTable("Management statement", financeStatementRows(statement, data.metrics, prior), columns, "", options)}
       ${financeTable("Simulated treasury bridge", financeStatementRows(movement, balances), ["metric", "selected"], "",
         {...options, description: "Investing includes acquisitions, conversions and sales."})}</div>`
     + financeTable("Financial position · current fleet", data.position.holdings, ["ownership", "status", "aircraft", "fuel_observed", "fuel_value"],
@@ -393,15 +412,15 @@ function financeGroup(report, data, query) {
     .map(row => ({label: row.key, contribution: row.contribution}));
   const origin = fleet ? "Historical fleet economics" : "Historical network economics";
   const group = query.get("group");
-  const columns = ["key", ...(fleet && group === "asset" ? ["aircraft"] : []), "flights", "block_hours",
-    ...(fleet ? ["cost_per_bh"] : ["load_factor"]), "revenue", "flight_cost", "contribution", "flight_margin"];
+  const columns = ["key", ...(fleet && group === "asset" ? ["aircraft"] : []), "flights", "expense_basis", "fin03_flights", "block_hours",
+    ...(fleet ? ["cost_per_bh"] : ["load_factor"]), "revenue", "flight_cost", "contribution", "fully_allocated_profit"];
   const sort = {key: "key", flights: "flights", block_hours: "hours", revenue: "revenue", flight_cost: "cost", contribution: "contribution"};
   const qualifier = fleet ? "Contribution before unallocated company spend. Inspect a row for recorded unit economics and coverage." :
     "Directional flown activity. Inspect a row for weight, distance, yield and capacity coverage.";
   const tables = financeTable(origin, rows, columns, "Inspect", {server: sort, sort: query.get("sort"),
     direction: query.get("direction"), pinned: true, labels: {key: {type: "Aircraft type", asset: "Aircraft", ownership: "Ownership",
       route: "Route", service: "Service", activity: "Activity"}[group] || "Group"}, description: qualifier});
-  const chart = financeBars("Contribution by shown group", ranking, "contribution",
+  const chart = financeBars("Contribution on recorded expense basis", ranking, "contribution",
     {note: data.truncated ? "Highest and lowest contributions on the displayed page." : "Highest and lowest recorded contributions."});
   const unallocated = financeDisclosure("Unallocated company postings",
     financeTable("Company postings", data.unallocated_breakdown, FINANCE_POSTINGS));
@@ -444,6 +463,8 @@ function financeCommercial(data) {
 
 function financeCosts(data) {
   const lines = data.flight_costs.map(row => ({...row, ownership_cost: row.ownership, source: financeMeaning(row.source)}));
+  const coverage = Object.fromEntries(["fin03_flights", "legacy_flights", "unresolved_commercial_flights"].map(key =>
+    [key, lines.reduce((sum, row) => sum + (row[key] || 0), 0)]));
   const variance = data.variances.flatMap(row => [["Operating cost", row.flight], ["Fuel", row.fuel]]
     .filter(([, values]) => values).map(([driver, values]) => ({source: financeMeaning(row.source), driver, ...values})));
   const keys = ["fuel", "crew", "maintenance", "ownership_cost", "landing_fees", "navigation", "handling", "incidents", "unclassified_flight_cost"];
@@ -451,7 +472,7 @@ function financeCosts(data) {
     const values = lines.map(row => row[key]).filter(financeNumberIsSet);
     return values.length ? [{label: financeMeaning(key), flight_cost: values.reduce((a, b) => a + b)}] : [];
   }).sort((a, b) => b.flight_cost - a.flight_cost);
-  return `<div class="finance-split finance-cost-grid">
+  return financeCoverageNote(coverage) + `<div class="finance-split finance-cost-grid">
     ${financeBars("Recorded flight cost by category", categories, "flight_cost", {expense: true,
       note: "Covered flight costs. Company postings and treasury payroll are shown separately."})}
     ${financeTable("Comparable-period cost drivers", variance, ["source", "driver", "quantity_effect", "unit_effect", "change"],
@@ -469,13 +490,14 @@ function financeTrends(data) {
     + financeTable("Quarterly recorded costs", rows, ["quarter", "fuel", "maintenance"]);
   if (data.dataset === "network") return financePlot("Cargo carried and covered capacity", rows, ["cargo_lbs", "capacity_lbs"],
     {kind: "bar", chartUnit: "lb"}) + financeTable("Quarterly cargo productivity", rows, ["quarter", ...FINANCE_CARGO_COLS]);
-  return `<div class="finance-split finance-even">
+  return `<p class="finance-caption">Quarterly results use the expense basis recorded in each period. Review model coverage before comparing margins.</p>
+    <div class="finance-split finance-even">
       ${financePlot("Quarterly operating results", rows, ["revenue", "operating_expense", "operating_result"])}
       ${financePlot("Quarterly reconstructed treasury", rows, ["treasury"])}
       ${financePlot("Operating margin", rows, ["operating_margin"], {chartUnit: "%"})}
       ${financePlot("Cost per block hour", rows, ["cost_per_bh"], {chartUnit: "USD / block hour"})}</div>`
     + financeDisclosure("Quarterly values", financeTable("Quarterly metrics", rows,
-      ["quarter", "flights", "priced", "block_hours", "revenue", "operating_expense", "operating_result", "operating_margin",
+      ["quarter", "flights", "expense_basis", "fin03_flights", "priced", "block_hours", "revenue", "operating_expense", "operating_result", "operating_margin",
         "cost_per_bh", "profit_per_bh", "treasury"]));
 }
 

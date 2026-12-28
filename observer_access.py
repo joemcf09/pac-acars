@@ -22,12 +22,12 @@ SAFE_READ = _rules("""
 /api/staff/relief-art/<key> /api/staff/relief-art/<key>/<version>
 /api/staff/programme-art/<key> /api/staff/programme-art/<key>/<version>
 /api/staff/academy
-/api/staff/acmi /api/staff/acmi/contracts/<key>
+/api/staff/acmi /api/staff/acmi/contracts/<key> /api/staff/acmi/customers/<key>/logo/<asset>
 /api/staff/accounts /api/staff/activity /api/staff/airframes
 /api/staff/automated-operations /api/staff/automated-operations/analytics
 /api/staff/cargo-campaigns /api/staff/cargo-campaigns/history /api/staff/cargo-campaigns/<int:cid>/analytics
 /api/staff/cargo-demand /api/staff/cargo-demand/management /api/staff/cargo-demand/status /api/staff/cargo-demand/preview
-/api/staff/cargo-demand/performance /api/staff/cargo-demand/recommendations /api/staff/cargo-demand/recommendations/forecast /api/staff/cargo-demand/airport/<code> /api/staff/cargo-stock /api/staff/ceo
+/api/staff/cargo-demand/performance /api/staff/cargo-demand/integrity /api/staff/cargo-demand/recommendations /api/staff/cargo-demand/recommendations/forecast /api/staff/cargo-demand/airport/<code> /api/staff/cargo-stock /api/staff/ceo
 /api/staff/ceo/travel /api/staff/complaints /api/staff/conflict-zones
 /api/staff/discord-bot /api/staff/engagement/roster /api/staff/events
 /api/staff/featured-shipments /api/staff/fleet-catalog /api/staff/fleet-recs
@@ -40,7 +40,7 @@ SAFE_READ = _rules("""
 /api/staff/notifications
 /api/staff/personnel/directory /api/staff/personnel/links /api/staff/personnel/record/<subject>
 /api/staff/personnel/record/<subject>/<section> /api/staff/personnel/record/<subject>/flights/<int:report_id>
-/api/staff/partner-photos /api/staff/pilot-support/<pid>
+/api/staff/pilot-support/<pid>
 /api/staff/pilots/<pid>/footprint /api/staff/problem-reports
 /api/staff/relief /api/staff/roles /api/staff/shop/artwork/<asset>/<variant>
 /api/staff/shop/history /api/staff/statements /api/staff/transfers
@@ -63,6 +63,7 @@ REDACTED_READ = _rules("""
 # monthly preview includes an unsubscribe token, and the self-test reaches an
 # external service. Photo browse/preview may make external requests.
 PRIVILEGED_READ = _rules("""
+/api/staff/fleet-types/economics
 /api/staff/mx
 /api/staff/mx/activation
 /api/staff/mx/aircraft/<asset>
@@ -75,8 +76,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
-/api/staff/partner-photos/<key>/<ac>/browse
-/api/staff/partner-photos/preview /api/staff/roster.csv /api/staff/features
+/api/staff/roster.csv /api/staff/features
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id>
 /api/staff/acmi/settings
@@ -84,6 +84,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
+/api/staff/schedules/network-health
 """)
 SIDE_EFFECT_GET = _rules("""
 /api/staff/monthly-report/send-test /api/staff/unicom/atc-selftest
@@ -208,6 +209,8 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/acmi/contracts/<key>/numbers'),
     ('POST', '/api/staff/acmi/contracts/<key>/operations'),
     ('POST', '/api/staff/acmi/contracts/<key>/operations/approve'),
+    ('POST', '/api/staff/acmi/contracts/<key>/operations/withdraw'),
+    ('POST', '/api/staff/acmi/contracts/<key>/lifecycle'),
     ('POST', '/api/staff/acmi/contracts/<key>/award'),
     ('POST', '/api/staff/acmi/contracts/<key>/discard'),
     ('POST', '/api/staff/acmi/contracts/<key>/tier'),
@@ -231,6 +234,8 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/academy/<int:item_id>/file'),
     ('POST', '/api/staff/acars/build'),
     ('POST', '/api/staff/airframes'),
+    ('POST', '/api/staff/airframes/economics'),
+    ('POST', '/api/staff/airframes/ownership'),
     ('POST', '/api/staff/airframes/<reg>/rename'),
     ('POST', '/api/staff/applications/<int:aid>'),
     ('POST', '/api/staff/applications/clear-old'),
@@ -244,6 +249,8 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/cargo-stock/restock'),
     ('POST', '/api/staff/cargo-demand'),
     ('POST', '/api/staff/cargo-demand/management'),
+    ('POST', '/api/staff/cargo-demand/integrity/scan'),
+    ('POST', '/api/staff/cargo-demand/integrity/repair'),
     ('POST', '/api/staff/ceo/hub'),
     ('POST', '/api/staff/ceo/letter'),
     ('POST', '/api/staff/ceo/travel'),
@@ -260,6 +267,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/featured-shipments/<int:fid>'),
     ('POST', '/api/staff/fleet-recs'),
     ('POST', '/api/staff/fleet-types'),
+    ('POST', '/api/staff/fleet-types/economics'),
     ('POST', '/api/staff/fleet-types/<code>/heritage'),
     ('POST', '/api/staff/fleet-types/<code>/retire'),
     ('POST', '/api/staff/flight-incidents'),
@@ -292,7 +300,6 @@ MUTATIONS = frozenset({
     ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/news'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
-    ('POST', '/api/staff/partner-photos/<key>/<ac>'),
     ('POST', '/api/staff/pilots/<pid>/signin-link'),
     ('POST', '/api/staff/pra-pass'),
     ('POST', '/api/staff/programmes'),

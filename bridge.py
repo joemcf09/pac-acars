@@ -19,6 +19,7 @@ import calendar
 from contextlib import closing
 import json
 import logging
+import re
 import threading
 import uuid
 import time
@@ -28,8 +29,10 @@ from urllib.parse import quote
 
 from flask import Blueprint, current_app, jsonify, request, session
 
+import cargo_manifest
 import cargo_network
 import cargo_revenue
+import dispatch
 import group
 import interline_commercial
 import interline_handoffs
@@ -165,8 +168,12 @@ def refresh_networks(con, force=False):
         if " 404" not in str(e):
             raise
         members = []       # a Bridge from before networks (December 2026): nothing to read yet, and nothing wrong
-    _set_meta(con, "networks", {"members": members, "at": time.time()})
-    group.PARTNERS.update(members=members, at=time.time())
+    pulled_at = time.time()
+    # Route discovery can open a second SQLite connection. Publish the cache
+    # before reading the schedule or waiting for a partner acknowledgement.
+    with con:
+        _set_meta(con, "networks", {"members": members, "at": pulled_at})
+    group.PARTNERS.update(members=members, at=pulled_at)
     try:
         import hubs
         sched = [r for r in C["routes"]() if r.get("category") == "Scheduled"]
@@ -174,10 +181,10 @@ def refresh_networks(con, force=False):
                 for g in publish_gateways(sched, hubs.codes(), members)}
         if mine and (_meta(con, "published", {}) or {}).get("gateways") != mine:
             _call("POST", "/api/v1/network", {"gateways": mine})
-            _set_meta(con, "published", {"gateways": mine})
+            with con:
+                _set_meta(con, "published", {"gateways": mine})
     except RuntimeError:
         pass          # an older Bridge without /api/v1/network: members still see PAC's freight, PAC just isn't listed
-    con.commit()
 
 
 # ---------------------------------------------------------------- freight from other members, into PAC's warehouses
@@ -204,48 +211,104 @@ def publish_gateways(sched, hub_codes, members):
     return out[:GATEWAY_LIMIT]
 
 
-def _pac_can_fly(routes, gateway, dest):
-    """PAC flies it there from the gateway: a scheduled route straight there, or one stop on PAC's network."""
-    sched = [r for r in routes if r.get("category") == "Scheduled"]
-    out = {(r.get("origin") or {}).get("icao") for r in sched if (r.get("destination") or {}).get("icao") == dest}
-    if gateway in out:
-        return True
-    return any((r.get("origin") or {}).get("icao") == gateway and (r.get("destination") or {}).get("icao") in out for r in sched)
+def _intake_lanes(routes):
+    lanes = {}
+    for route in routes:
+        if route.get("category") == "Scheduled":
+            origin, destination = (route[key]["icao"] for key in ("origin", "destination"))
+            lanes.setdefault(origin, {}).setdefault(destination, set()).update(route.get("aircraft") or ())
+    return lanes
 
 
-INBOUND_PIECE_LB = 2000    # a member's "1 piece, 33,069 lb" is a consolidation: PAC handles it as pieces of at most this
+INBOUND_PIECE_LB = 2000
+LEGACY_PACKAGED_FREIGHT = {"express parcels", "consolidated express parcels", "parcel consolidation", "consolidated parcels"}
+OUTSIZED = re.compile(r"\b(?:oversize[d]?|outsize[d]?|out[- ]of[- ]gauge)\b", re.I)
+KEEP_INTACT = re.compile(r"\b(?:indivisible|do not (?:split|break|open)|single (?:crate|unit|engine))\b", re.I)
 
 
 def handling_pieces(lb, pcs):
     """The pieces PAC handles a member's consignment as. Members often send a whole load as 1 piece; one piece can't be
     split between positions, so a 33,069 lb "piece" fits no PAC aircraft. Broken into pieces of at most 2,000 lb it
     loads like PAC's own freight."""
-    return max(int(pcs or 1), -(-int(lb or 0) // INBOUND_PIECE_LB), 1)
+    return max(pcs, int((cargo_manifest.weight(lb) / INBOUND_PIECE_LB).to_integral_value(rounding="ROUND_CEILING")))
 
 
-def fix_inbound_pieces(con):
-    """Partner freight already in PAC's warehouses as one huge piece (taken before handling_pieces): break it down."""
-    for r in con.execute("""SELECT s.id, s.pieces, s.gross_weight_lbs, s.data FROM bridge_inbound i JOIN cargo_shipments s ON s.id = i.shipment_id
-                            WHERE i.status='taken' AND s.status IN ('AT_STATION','HELD_AT_STATION')""").fetchall():
-        want = handling_pieces(r["gross_weight_lbs"], r["pieces"])
-        if want == int(r["pieces"] or 0):
+def _intake_quantities(piece):
+    lb, pcs = cargo_manifest.positive(piece.get("lb")), piece.get("pcs")
+    if lb is None or not cargo_manifest.piece_count(pcs):
+        raise ValueError(f"Interline shipment {piece.get('id')} has invalid weight or piece count.")
+    return cargo_manifest.pounds(lb), pcs
+
+
+def _intake_handling(piece, lb, pcs):
+    form = piece.get("handling_form")
+    codes = piece.get("shc") or []
+    if not isinstance(codes, list) or any(not isinstance(code, str) for code in codes):
+        raise ValueError("Confirm the partner's handling codes before claiming.")
+    codes = {code.strip().upper() for code in codes}
+    if codes & ({entry["imp"] for entry in dispatch.DG.values()} | {"ELI"}):
+        raise ValueError("Obtain dangerous-goods documentation and arrange carriage before claiming.")
+    description = " ".join(str(piece.get("description") or "").casefold().split())
+    note = str(piece.get("note") or "").strip()
+    if "BIG" in codes or OUTSIZED.search(f"{description} {note}"):
+        raise ValueError("Confirm the outsized consignment's dimensions and arrange compatible equipment before claiming.")
+    if form == "indivisible" or codes - {"GEN", "COU", "ECC"} or KEEP_INTACT.search(f"{description} {note}"):
+        return pcs, "intact"
+    if form == "aggregate":
+        return handling_pieces(lb, pcs), "declared_aggregate"
+    if form is None and not note and description in LEGACY_PACKAGED_FREIGHT:
+        return handling_pieces(lb, pcs), "legacy_packaged_freight"
+    return pcs, "declared_pieces"
+
+
+def _can_carry(code, lb, pieces, layouts):
+    if code not in layouts:
+        ceiling = (C.get("fleet") or {}).get(code, {}).get("max_payload_lbs") or 0
+        positions = []
+        if ceiling > 0:
+            deck = dispatch.deck_layout(code, ceiling)
+            positions = sorted(((capacity, pos in deck["main"]) for pos, _, capacity in
+                dispatch.transfer_slots(dict(aircraft=code, deck=deck))), reverse=True)
+        layouts[code] = ceiling, positions
+    ceiling, positions = layouts[code]
+    main_left = dispatch.main_deck_budget(code) or ceiling
+    carried = 0
+    free = list(positions)
+    for _ in range(min(pieces, len(free))):
+        index = max(range(len(free)), key=lambda i: min(main_left, free[i][0]) if free[i][1] else free[i][0])
+        capacity, main = free.pop(index)
+        if main:
+            capacity = min(main_left, capacity)
+            main_left -= capacity
+        carried += capacity
+        if lb <= min(ceiling, carried):
+            return True
+    return lb <= min(ceiling, carried)
+
+
+def _transportable(piece, lanes, layouts):
+    lb, declared = _intake_quantities(piece)
+    pcs, method = _intake_handling(piece, lb, declared)
+    departures, dest = lanes.get(piece["gateway"], {}), piece["dest"]
+    for onward, types in departures.items():
+        if onward != dest and dest not in lanes.get(onward, {}):
             continue
-        try:
-            data = json.loads(r["data"] or "{}")
-        except (TypeError, ValueError):
-            continue
-        data["pieces"] = want
-        for u in data.get("unit_details") or []:
-            u["pieces"] = max(int(u.get("pieces") or 1), handling_pieces(u.get("weight_lbs"), u.get("pieces")))
-        con.execute("UPDATE cargo_shipments SET pieces=?, data=?, updated_at=? WHERE id=?", (want, json.dumps(data), time.time(), r["id"]))
+        slots = 1 if method == "intact" else pcs
+        if any(_can_carry(code, lb, slots, layouts) for code in types) and (
+                onward == dest or any(_can_carry(code, lb, slots, layouts) for code in lanes[onward][dest])):
+            return pcs, method
+    raise ValueError("No scheduled aircraft can carry the retained handling units end to end. Confirm packed weights and dimensions or arrange compatible equipment.")
 
 
-def _record_intake(con, x, now):
+def _record_intake(con, x, now, *, handling=None):
     gw, dest = x["gateway"], x["dest"]
+    lb, original_pieces = _intake_quantities(x)
     sid, awb = uuid.uuid4().hex, cargo_network._next_awb(con, set())
-    lb, pcs = max(1, int(x.get("lb") or 1)), max(1, int(x.get("pcs") or 1))
-    original_pieces = pcs
-    pcs = handling_pieces(lb, pcs)
+    if handling is None:
+        # Direct receipt imports keep declared pieces unless the sender documented an aggregate.
+        handling = (handling_pieces(lb, original_pieces), "declared_aggregate") if x.get("handling_form") == "aggregate" else (
+            original_pieces, "declared_pieces")
+    pcs, method = handling
     shc = list(x.get("shc") or []) or ["GEN"]
     source = x.get("from_va")
     from_name = next((m.get("name") for m in group.PARTNERS.get("members") or [] if m.get("code") == source), source)
@@ -261,16 +324,20 @@ def _record_intake(con, x, now):
             "unit_details": [{"weight_lbs": lb, "pieces": pcs, "contents": x.get("description") or "Interline freight", "shc": shc}],
             "awb_doc": {"terms": "PREPAID BY INTERLINE PARTNER", "track": []},
             "interline": {"bridge_id": x["id"], "from_va": source, "from_name": from_name,
-                          "arrived_flight": x.get("arrived_flight") or "", "original_pieces": original_pieces}}
+                          "arrived_flight": x.get("arrived_flight") or "", "original_pieces": original_pieces,
+                          "handling_method": method, "partner_reference": x.get("ref")}}
+    if method == "intact":
+        data["unit_details"][0]["indivisible"] = True
     for key in ("deadline", "due_at", "delivery_due"):
         raw = x.get(key)
         due = raw if cargo_network.valid_deadline(raw) else _iso(raw, None)
         if cargo_network.valid_deadline(due):
             data["deadline"] = due
             break
-    frozen = interline_commercial.terms(data, x["id"], gw, dest, cargo_network.station_distance,
-                                         interline_commercial.policy(con))
-    chargeable = frozen["chargeable_kg"] if frozen else round(lb / 2.20462, 1)
+    config = interline_commercial.policy(con)
+    frozen = interline_commercial.terms(data, x["id"], gw, dest, cargo_network.station_distance, config)
+    chargeable = frozen["chargeable_kg"] if frozen else cargo_revenue.chargeable_kg(data, {})
+    data["awb_doc"]["chg_kg"] = chargeable
     con.execute("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,current_station,status,
         shipper,consignee,commodity,pieces,gross_weight_lbs,chargeable_weight_kg,priority,handling,data,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,'AT_STATION',?,?,?,?,?,?,'GENERAL','[]',?,?,?)""",
@@ -279,7 +346,10 @@ def _record_intake(con, x, now):
     con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,to_station,flight_number,status,details)
         VALUES (?,?,'INTERLINE_RECEIVED',?,?,?,'AT_STATION',?)""",
         (sid, f"interline:{x['id']}", now, gw, x.get("arrived_flight") or None,
-         json.dumps({"bridge_id": x["id"], "from_va": source, "deadline": data.get("deadline")})))
+         json.dumps({"bridge_id": x["id"], "from_va": source, "deadline": data.get("deadline"),
+                     "weight_lbs": lb, "original_pieces": original_pieces, "pieces": pcs,
+                     "handling_form": x.get("handling_form"), "handling_method": method, "partner_reference": x.get("ref"),
+                     "intake_policy": config})))
     con.execute("""INSERT INTO bridge_inbound (bridge_id,shipment_id,awb,from_va,gateway,dest,description,lb,status,taken_at)
         VALUES (?,?,?,?,?,?,?,?,'taken',?)""", (x["id"], sid, awb, source, gw, dest, data["contents"], lb, now))
     cargo_revenue.remember(con, frozen)
@@ -287,10 +357,8 @@ def _record_intake(con, x, now):
 
 def take_inbound(con):
     """Persist eligible intake before contacting the Bridge so a successful claim can be retried."""
-    fix_inbound_pieces(con)
-    con.commit()
     routes = C["routes"]()
-    stations = {(r.get("origin") or {}).get("icao") for r in routes if r.get("category") == "Scheduled"}
+    lanes, layouts, blocked = _intake_lanes(routes), {}, {}
     village = {k for g in group.GATEWAYS.values() for k in g["strips"]}
     try:
         waiting = _call("GET", "/api/v1/shipments/waiting").get("shipments") or []
@@ -299,31 +367,80 @@ def take_inbound(con):
             raise
         waiting = []
     now = time.time()
-    with con:
-        for piece in waiting:
-            gw, dest = piece.get("gateway"), piece.get("dest")
-            if gw not in stations or dest in village or not _pac_can_fly(routes, gw, dest):
-                continue
-            if _members_for(gw, dest) and now - _iso(piece.get("handed_at")) < INBOUND_TAKE_AFTER_H * 3600:
-                continue
-            con.execute("""INSERT OR IGNORE INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
-                (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)""", (piece["id"], json.dumps(piece), piece["id"]))
-    taken = 0
-    for row in con.execute("SELECT * FROM bridge_intake ORDER BY rowid LIMIT ?", (BATCH,)).fetchall():
+    def explain(piece, exc):
+        blocked[piece["id"]] = dict(id=piece["id"], gateway=piece["gateway"], dest=piece["dest"], reason=str(exc))
+
+    admitted, refused = [], []
+    for piece in waiting:
+        gw, dest = piece.get("gateway"), piece.get("dest")
+        hops = lanes.get(gw, {})
+        if (not isinstance(piece.get("id"), str) or dest in village
+                or dest not in hops and not any(dest in lanes.get(hop, {}) for hop in hops)):
+            continue
+        if _members_for(gw, dest) and now - _iso(piece.get("handed_at")) < INBOUND_TAKE_AFTER_H * 3600:
+            continue
         try:
-            _call("POST", f"/api/v1/shipments/{quote(row['id'], safe='')}/claim", {"pilot": "PAC OCC", "flight": ""})
+            _transportable(piece, lanes, layouts)
+        except ValueError as exc:
+            explain(piece, exc)
+            refused.append((piece["id"],))
+        else:
+            admitted.append((piece["id"], json.dumps(piece), piece["id"]))
+    if refused or admitted:
+        with con:
+            if refused:
+                con.executemany("DELETE FROM bridge_intake WHERE id=?", refused)
+            if admitted:
+                con.executemany("""INSERT INTO bridge_intake SELECT ?,? WHERE NOT EXISTS
+                    (SELECT 1 FROM bridge_inbound WHERE bridge_id=?)
+                    ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload!=excluded.payload""", admitted)
+    taken = attempted = 0
+    for row in con.execute("""SELECT * FROM bridge_intake WHERE CASE WHEN json_valid(payload) THEN
+        json_type(payload,'$.lb') IN ('integer','real') AND json_extract(payload,'$.lb')>0
+        AND json_type(payload,'$.pcs')='integer' AND json_extract(payload,'$.pcs')>0 END
+        ORDER BY rowid""").fetchall():
+        if attempted >= BATCH:
+            break
+        piece = cargo_network.shipment_data(row["payload"])
+        try:
+            handling = _transportable(piece, lanes, layouts)
+        except (ValueError, KeyError) as exc:
+            if all(key in piece for key in ("id", "gateway", "dest")):
+                explain(piece, exc)
+            continue
+        try:
+            attempted += 1
+            confirmed = _call("POST", f"/api/v1/shipments/{quote(row['id'], safe='')}/claim", {"pilot": "PAC OCC", "flight": ""})
         except BridgeError as exc:
             if exc.code in (404, 409):
                 with con:
                     con.execute("DELETE FROM bridge_intake WHERE id=?", (row["id"],))
                 continue
             raise
+        if isinstance(confirmed.get("shipment"), dict):
+            actual = confirmed["shipment"]
+            if actual.get("id") != row["id"]:
+                explain(piece, ValueError("The Bridge claim returned a different reference. Verify custody before retrying."))
+                continue
+            piece = actual
+            try:
+                handling = _transportable(piece, lanes, layouts)
+            except ValueError as exc:
+                explain(piece, exc)
+                with con:
+                    con.execute("UPDATE bridge_intake SET payload=? WHERE id=?", (json.dumps(piece), row["id"]))
+                continue
         with con:
             con.execute("BEGIN IMMEDIATE")
             if not con.execute("SELECT 1 FROM bridge_inbound WHERE bridge_id=?", (row["id"],)).fetchone():
-                _record_intake(con, json.loads(row["payload"]), time.time())
+                _record_intake(con, piece, time.time(), handling=handling)
                 taken += 1
             con.execute("DELETE FROM bridge_intake WHERE id=?", (row["id"],))
+    notices = list(blocked.values())
+    with con:
+        report = dict(count=len(notices), shipments=notices[:12])
+        if report != _meta(con, "intake_handling", {"count": 0, "shipments": []}):
+            _set_meta(con, "intake_handling", report)
     return taken
 
 
@@ -394,9 +511,11 @@ def _iso(t, fallback=True):
 def send_handoffs(con):
     sent = 0
     for _ in range(2):
+        if not interline_handoffs.pending(con, limit=1):
+            break
         with con:
             con.execute("BEGIN IMMEDIATE")
-            pending = interline_handoffs.pending(con)[:BATCH]
+            pending = interline_handoffs.pending(con, limit=BATCH)
             con.executemany("UPDATE bridge_handoffs SET state='sending' WHERE shipment_id=?",
                             ((row["shipment_id"],) for row in pending))
         if not pending:
@@ -442,6 +561,7 @@ def sync():
                 try:
                     step(con)
                 except Exception as e:      # one direction failing never stops the other
+                    con.rollback()
                     step_err = f"{step.__name__}: {e}"
             todo = pieces_to_send(con)
             sent = send_handoffs(con)
@@ -514,7 +634,7 @@ def _commercial_view(con):
 
     if not _commercial_administrator(con):
         return {}
-    saved = _meta(con, interline_commercial.BACKFILL, {})
+    saved = _meta(con, "commercial_inventory_v1", {})
     ids = con.execute("""SELECT b.shipment_id,b.from_va FROM bridge_inbound b
         JOIN cargo_shipments s ON s.id=b.shipment_id ORDER BY b.taken_at DESC LIMIT 12""").fetchall()
     return {"commercial": interline_commercial.policy(con), "commercial_backfill": saved,
@@ -533,11 +653,13 @@ def _staff_view():
         inbound_recent = [dict(r) for r in con.execute(
             "SELECT bridge_id, awb, from_va, gateway, dest, description, lb, status, flight FROM bridge_inbound ORDER BY taken_at DESC LIMIT 8")]
         commercial = _commercial_view(con)
+        intake_handling = _meta(con, "intake_handling", {"count": 0, "shipments": []})
         pending = con.execute("SELECT COUNT(*) FROM bridge_handoffs WHERE state IN ('pending','sending')").fetchone()[0]
     finally:
         con.close()
     return {**commercial, "pending_handoffs": pending, "enabled": on, "url": url, "has_key": bool(key), "key_hint": (key[:7] + "…" + key[-4:]) if len(key) > 14 else "",
             "counts": counts, "recent": recent, "status": STATUS, "inbound": inbound, "inbound_recent": inbound_recent,
+            "intake_handling": intake_handling,
             "partners": [{"code": m.get("code"), "name": m.get("name"), "gateways": sorted((m.get("gateways") or {}).keys())}
                          for m in group.PARTNERS.get("members") or [] if m.get("code") not in group.NOT_PARTNERS], "strips": {k: v for g in group.GATEWAYS.values() for k, v in g["strips"].items()},
             "gateway": group.GATEWAY, "gateways": {k: {"name": g["name"], "region": g["region"], "strips": len(g["strips"])} for k, g in group.GATEWAYS.items()}}

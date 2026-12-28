@@ -194,8 +194,8 @@ def test_operating_parity_and_handoffs():
             assert len(audit["effects"]) == 2 and audit["remaining_cents"] == 0
 
     native = stock(A, 1, now=now, origin="KCVG", destination="KRDU", aircraft="B738F")[0]
-    prepaid, recognized, approved, external, unconfirmed, left_behind = stock(
-        A, 6, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")
+    prepaid, recognized, approved, external, unconfirmed, left_behind, equipment = stock(
+        A, 7, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")
     with closing(A.db()) as con, con:
         con.execute("UPDATE cargo_shipments SET booking_key=? WHERE id=?", ("RECOVERY:" + prepaid[1], prepaid[1]))
         cargo_revenue.record_review(con, recognized[1], "recognized_legacy", None, "Synthetic prior sale", "PAC0001")
@@ -205,29 +205,36 @@ def test_operating_parity_and_handoffs():
             con.execute("""INSERT INTO bridge_inbound (bridge_id, shipment_id, awb, status, gateway, dest, taken_at)
                            VALUES (?,?,?,'taken','KCVG','KCLT',?)""", (fixture[1],fixture[1],fixture[2],now))
         cargo_revenue.record_review(con, approved[1], "approved_charge", 12_345, "Synthetic approved fee", "PAC0001")
+        cargo_revenue.record_review(con, external[1], "unpaid", None, "Synthetic prior review without partner pricing", "PAC0001")
+        cargo_revenue.record_review(con, equipment[1], "no_charge", None, "Synthetic approved empty ULD repositioning", "PAC0001")
     choices = json_ok(client.get("/api/staff/otto/options?network=legacy&source_id=PAC1022"))["cargo"]
     assert {approved[1], external[1]} <= {item["id"] for item in choices}
     assert unconfirmed[1] not in {item["id"] for item in choices}
     rejected = client.post("/api/staff/otto/dispatch", headers=headers,
                            json=dict(dispatch_body("PAC1022", unconfirmed), action="preview"))
     assert rejected.status_code == 409 and "confirmed local Interline custody" in rejected.json["error"]
-    operation, row, preview = auto("PAC1022", native, ids=[x[1] for x in (native, prepaid, recognized, approved, external)])
+    operation, row, preview = auto("PAC1022", native, ids=[x[1] for x in (native, prepaid, recognized, approved, external, equipment)])
     by_awb = {item["awb"]: item["sector_revenue"] for item in preview["shipments"]}
     assert by_awb[native[2]]["amount_cents"] > 0
     assert by_awb[approved[2]] == {"amount_cents": 12_345, "reason": "sector_revenue"}
+    assert by_awb[equipment[2]] == {"amount_cents": 0, "reason": "no_charge"}
     for fixture, reason in ((prepaid, "prepaid_recovery"), (recognized, "recognized_legacy"),
                             (external, "external_unresolved")):
-        assert by_awb[fixture[2]] == {"amount_cents": 0, "reason": reason}
+        assert by_awb[fixture[2]] == {"amount_cents": None if reason == "external_unresolved" else 0, "reason": reason}
     with closing(A.db()) as con:
         audit = cargo_revenue.diagnostic(con, native[1])
         assert (audit["station"], audit["status"], audit["remaining_cents"]) == ("KRDU", "DELIVERED", 0)
         assert cargo_revenue.diagnostic(con, approved[1])["recognized_cents"] == 12_345
+        assert cargo_revenue.diagnostic(con, external[1])["recognized_cents"] is None
+        zero = cargo_revenue.diagnostic(con, equipment[1])
+        assert zero["recognized_cents"] == zero["remaining_cents"] == zero["terms"]["maximum_cents"] == 0
         for fixture in (prepaid, recognized, external):
             assert not cargo_revenue.diagnostic(con, fixture[1])["effects"]
         assert cargo_revenue.diagnostic(con, left_behind[1])["status"] == "AT_STATION"
         effects = json.loads(row["settlement"])["cargo_revenue"]
         assert effects == preview["cargo_revenue"]
-        assert set(i["shipment_id"] for i in effects["items"]) == {native[1], approved[1]}
+        assert effects["unresolved_awbs"] == 1
+        assert set(i["shipment_id"] for i in effects["items"]) == {native[1], approved[1], equipment[1]}
         assert con.execute("SELECT COUNT(*) FROM cargo_commercial_operations WHERE operation=?", (operation,)).fetchone()[0] == 1
 
     # Ready, independently traceable fragments from a previously frozen commercial split.
