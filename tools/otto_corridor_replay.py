@@ -42,7 +42,8 @@ B748 = "B748F"
 THROUGH = (("PAC7001", "PAC7008", "PAC1469", "PAC7014"),
            ("PAC7001", "PAC7009", "PAC1470", "PAC7014"))
 SHIFTS = {"A": (), "B": THROUGH[:1], "C": THROUGH[:1], "D": THROUGH, "unload": THROUGH,
-          "E": (THROUGH[0][:2]+("PAC3025","PAC3011","PAC3002","PAC1389","PAC6094"),), "F": THROUGH}
+          "E": (THROUGH[0][:2]+("PAC3025","PAC3011","PAC3002","PAC1389","PAC6094"),), "F": THROUGH,
+          "G": (THROUGH[0], ("PAC7001", "PAC7020", "PAC1476", "PAC7014"))}
 LOGGER = logging.getLogger("otto-corridor")
 
 
@@ -157,6 +158,8 @@ class Corridor(cargo_export_study.Trial):
         paths = SHIFTS[self.scenario]
         self.qualification_edits = sorted({key for path in paths for key in path
                                           if B748 not in app.ROUTES[key]["aircraft"]})
+        if self.scenario == "G" and self.qualification_edits:
+            raise ValueError("The published multi-market case requires catalogue-eligible aircraft on every leg.")
         for key in self.qualification_edits:
             app.ROUTES[key] = dict(app.ROUTES[key], aircraft=[*app.ROUTES[key]["aircraft"], B748])
         first = schedules.today(start)

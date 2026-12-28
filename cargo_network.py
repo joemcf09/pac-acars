@@ -207,8 +207,9 @@ def eligible_sector(routes, origin, destination, final, data):
 
 
 def transfer_exclusion(row, kind, reason):
+    weight = cargo_manifest.positive(row["gross_weight_lbs"])
     return dict(awb=row["awb"], origin=row["origin"], destination=row["destination"],
-                gross_weight_lbs=cargo_manifest.positive(row["gross_weight_lbs"]), kind=kind, reason=reason)
+                gross_weight_lbs=float(weight) if weight is not None else None, kind=kind, reason=reason)
 
 
 def release_priority(item, unload, arrival_at):

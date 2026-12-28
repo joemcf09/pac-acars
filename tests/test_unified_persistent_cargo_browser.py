@@ -33,6 +33,8 @@ def exercise(app, url):
                                  aircraft="B738F", weight_lbs=1000)[0]
         _, backward_id, _ = stock(app, 1, now=time.time(), origin="KCVG", destination="KLEX",
                                   aircraft="B738F", weight_lbs=1000)[0]
+        for final in ("VHHH", "RKSI"):
+            stock(app, 1, now=time.time(), origin="KCVG", destination=final, aircraft="B738F", weight_lbs=2000)
         page = context.new_page()
         page.set_default_timeout(15000)
         page.goto("/#staff")
@@ -59,6 +61,12 @@ def exercise(app, url):
         expect(dossier.get_by_text("Range advisory", exact=True)).to_be_visible()
         dossier.get_by_role("tab", name="Load sheet", exact=False).click()
         expect(dossier.get_by_text("Range advisory (B738F)", exact=False)).to_be_visible()
+        exclusions = dossier.locator("details").filter(has_text="2 AWBs not eligible for this route · 4,000 lb")
+        expect(exclusions).to_have_count(1)
+        exclusions.locator("summary").click()
+        expect(exclusions.get_by_text("final VHHH", exact=False)).to_be_visible()
+        expect(exclusions.get_by_text("final RKSI", exact=False)).to_be_visible()
+        expect(dossier.get_by_text("need manifest review", exact=False)).to_have_count(0)
         transfer = dossier.locator(f'[data-transfer-id="{shipment_id}"]')
         forward = dossier.locator(f'[data-transfer-id="{forward_id}"]')
         backward = dossier.locator(f'[data-transfer-id="{backward_id}"]')
