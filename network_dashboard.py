@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 from threading import Condition
 import time
+from time import thread_time
 
 from flask import jsonify, request, session
 
@@ -32,6 +33,8 @@ JOIN_TIMEOUT = 2.4
 JOIN_LIMIT = 3
 BUSY_TIMEOUT = 0.075
 BUDGET = 2.25
+LONG_BUDGET = 8
+LONG_CPU_BUDGET = 1.8
 WRITER_CHECK_INTERVAL = 0.025
 MATERIALIZED = "MATERIALIZED" if sqlite3.sqlite_version_info >= (3, 35) else ""
 COMPLETED = "status IN ('Delivered','Delivered late','Diverted','Manual')"
@@ -312,10 +315,19 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
     now = time.time()
     start, planned_end, step = bounds(str(period), now)
     args = dict(start=start, end=now, step=step, bucket_start=start // step * step if str(period) == "24h" else start)
-    deadline = time.monotonic() + BUDGET
+    long_window = now-start > 30*DAY
+    deadline = time.monotonic() + (LONG_BUDGET if long_window else BUDGET)
+    cpu_deadline = thread_time() + LONG_CPU_BUDGET if long_window else None
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     failures = []
     interruption = None
+
+    def out_of_budget(clock):
+        if clock >= deadline:
+            return "read_budget"
+        if cpu_deadline is not None and thread_time() >= cpu_deadline:
+            return "read_cpu_budget"
+        return None
 
     def section(name, read, fallback=None):
         try:
@@ -323,16 +335,16 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
         except (sqlite3.Error, ValueError, KeyError, OverflowError) as exc:
             if interruption:
                 raise SnapshotInterrupted(interruption, name) from exc
-            if time.monotonic() >= deadline:
-                raise SnapshotInterrupted("read_budget", name) from exc
+            if reason := out_of_budget(time.monotonic()):
+                raise SnapshotInterrupted(reason, name) from exc
             if isinstance(exc, sqlite3.OperationalError) and str(exc) in ("interrupted", "database is locked"):
                 raise
             failures.append(name)
             if logger:
                 logger.warning("Network dashboard section %s unavailable (%s)", name, type(exc).__name__)
             return fallback
-        if time.monotonic() >= deadline:
-            raise SnapshotInterrupted("read_budget", name)
+        if reason := out_of_budget(time.monotonic()):
+            raise SnapshotInterrupted(reason, name)
         return result
 
     with closing(sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT)) as con, \
@@ -342,8 +354,8 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
         def interrupted():
             nonlocal check_at, interruption
             clock = time.monotonic()
-            if clock >= deadline:
-                interruption = "read_budget"
+            if reason := out_of_budget(clock):
+                interruption = reason
                 return True
             if clock >= check_at:
                 check_at = clock + WRITER_CHECK_INTERVAL
@@ -401,8 +413,8 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
             if item["kind"] == "stranded":
                 item["otto_station"] = item["icao"] in airport_codes
     display_sections = sections if acmi_visible else sections - {"acmi"}
-    if time.monotonic() >= deadline:
-        raise SnapshotInterrupted("read_budget", "projection")
+    if reason := out_of_budget(time.monotonic()):
+        raise SnapshotInterrupted(reason, "projection")
     result = dict(period=str(period), source=source, snapshot_at=now, since=start, end=now, planned_end=planned_end,
                   partial=now < planned_end, history=history, activity=activity, lanes=lanes,
                   stations=prioritized_stations(stations), attention=attention, unavailable=failures,
