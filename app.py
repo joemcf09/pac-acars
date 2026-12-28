@@ -5964,7 +5964,7 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
                                    "problem": problem}
 
 
-def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None):
+def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None, check_manifest=None):
     """Recommend whole AWBs that advance their routing and fit the release."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
@@ -6003,6 +6003,8 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
             trial = {}
             manifest = build_dispatch_with_transfers(booking, [*selected, item], room_lbs=room,
                                                      captain=captain, packing_state=trial)
+            if check_manifest:
+                check_manifest(manifest)
         except ValueError:
             continue
         selected.append(item)
@@ -6190,15 +6192,7 @@ def plan_loadsheet():
         pass
     paper = dispatch.paperwork(d, FLEET, None, [], None, AIRPORTS, dow_override=(learned or {}).get("dow"))
     ls, lim = paper["loadsheet"], paper["limits"]
-    checks = [
-        {"name": "Zero fuel weight", "value": ls["zfw"], "limit": lim["mzfw"], "code": "MZFW"},
-        {"name": "Take-off weight", "value": ls["tow"], "limit": lim["mtow"], "code": "MTOW"},
-        {"name": "Landing weight", "value": ls["law"], "limit": lim["mlw"], "code": "MLW"},
-        {"name": "Payload", "value": ls["payload"], "limit": lim["max_payload"], "code": "MAX PL"},
-    ]
-    for c in checks:
-        c["margin"] = c["limit"] - c["value"]
-        c["ok"] = c["margin"] >= 0
+    checks = dispatch.loadsheet_checks(ls, lim)
     keep = ("ferry", "aircraft", "aircraft_name", "icao", "tail", "origin", "destination", "deck", "positions", "dg", "shc",
             "totals", "shipments", "onward", "international", "block_min")
     out = {k: d.get(k) for k in keep}
