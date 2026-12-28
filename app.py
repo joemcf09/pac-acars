@@ -586,6 +586,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
         import schedules
         schedules.migrate(con)
         dated.migrate(con)
+        rotations.migrate(con)
         acmi_numbers.migrate(con)
         acmi_operations.migrate(con)
         import acmi_lifecycle
@@ -910,7 +911,7 @@ def economic_rules(rules):
 
 def prepare_cargo_commercial(con, booking):
     if booking.get("cargo_accounting_version") == cargo_revenue.VERSION:
-        routing = booking.get("otto_cargo_routing")
+        routing = cargo_network.rotation_routing(booking)
         ground_ids = None if routing is None else {sid for sid, line in routing.items()
             if line["classification"] == "ground" and not line.get("technical_stop")}
         booking["cargo_commercial"] = cargo_revenue.prepare(
@@ -1353,6 +1354,11 @@ def resolve_mission(body):
         if m_:
             return m_
     mid = body.get("mission_id")
+    if isinstance(mid, str) and mid.startswith(rotations.PREFIX):
+        if booked and booked["mission"]["id"] == mid:
+            return booked["mission"]
+        with closing(db()) as con:
+            return rotation_mission(con, mid, time.time(), va.current_pilot_id())
     if isinstance(mid, str) and mid.startswith(schedule_basic.PREFIX):
         if booked and booked["mission"]["id"] == mid:
             return booked["mission"]
@@ -1415,7 +1421,9 @@ _DISCOVERY_DEMAND_UNSET = object()
 @lru_cache(maxsize=6)
 def _scheduled_connectivity(mode_stamp, epoch, day, fleet_stamp):
     with closing(db()) as con:
-        return schedule_basic.connectivity(con, day, ROUTES, FLEET, AIRPORTS, gc_distance_nm)
+        routes = schedule_basic.connectivity(con, day, ROUTES, FLEET, AIRPORTS, gc_distance_nm)
+        at = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
+        return rotations.projection(con, routes, at, FLEET, AIRPORTS, gc_distance_nm, rotation_equipment(FLEET))
 
 
 def scheduled_connectivity(con=None):
@@ -1545,6 +1553,152 @@ def dated_equipment_resolver(fleet):
     return resolve
 
 
+
+def rotation_equipment(fleet):
+    estimate = scheduled_aircraft.estimator(globals(), fleet)
+    advanced = dated_equipment_resolver(fleet)
+
+    @lru_cache(maxsize=2048)
+    def types(service, rev, index, terms_json, release_json):
+        terms, release = json.loads(terms_json), json.loads(release_json)
+        if schedule_calendar.model(terms) == "basic":
+            row = dict(service=service, rev=rev, terms=terms, release=release,
+                       legacy_migrated=bool(release.get("legacy")))
+            return tuple((basic_mission(row, fleet, estimate=estimate) or {}).get("aircraft", ()))
+        return tuple(json.loads(advanced(json.dumps(release["eligible"][index-1]), json.dumps(terms["legs"][index-1]),
+                                         terms.get("aircraft_assignment"), terms.get("contract_id"))))
+
+    stop_policy = settings()["technical_stop_policy"]["airports"]
+
+    def resolve(con, revision, index, stop):
+        airport = revision["terms"]["legs"][index-1]["destination"]
+        if stop == "technical" and stop_policy.get(airport) == "prohibited":
+            return (), f"{airport} is prohibited by the technical stop policy."
+        return types(revision["service"], revision["rev"], index, schedules.encode(revision["terms"]),
+                     schedules.encode(revision["release"])), None
+    return resolve
+
+
+def rotation_mission(con, identity, now, pilot, *, resolve_equipment=True, fleet=None):
+    try:
+        opportunity, index = identity[len(rotations.PREFIX):].rsplit(":", 1)
+        index = int(index)
+    except ValueError:
+        raise ValueError("Choose a valid rotation sector.") from None
+    fleet = schedule_fleet() if fleet is None else fleet
+    config = dated.policy(settings())
+    plan = rotations.read_opportunity(con, opportunity, fleet, rotation_equipment(fleet))
+    step, sector = rotations.next_sector(con, plan, now, config, pilot=pilot)
+    if step != index:
+        raise ValueError("Only the next sector of this rotation can be booked.")
+    source = rotations.sector_current(con, sector)
+    if source:
+        mission = dated_mission(source, fleet, demand_context=None, resolve_equipment=resolve_equipment)
+    else:
+        row = next(schedule_basic.active(con, sector["service_day"], sector["service"]), None)
+        mission = basic_mission(row, fleet, resolve_equipment=resolve_equipment) if row else None
+        if mission and sector["dep"] is not None:
+            leg = row["terms"]["legs"][0]
+            snapshot = dict(sector, id=sector["id"], leg_count=1, dep_local=None, arr_local=None,
+                            customer=row["terms"]["customer"], contract_id=None)
+            mission["soc"] = dated.snapshot(snapshot, leg, mission["soc_basic"]["baseline_payload"])
+    if not mission:
+        raise ValueError("This rotation sector has no eligible aircraft.")
+    current = rotations.instance(con, opportunity)
+    asset = current["asset"] if current else plan["asset"]
+    reg = con.execute("SELECT reg FROM airframes WHERE asset_id=?", (asset,)).fetchone() if asset else None
+    if sector["dep"] is not None:
+        mission["soc"].update(id=identity[len(rotations.PREFIX):], source_id=sector["id"] if source else None)
+    traffic = dict(id=opportunity, index=index, version=plan["version"], stop=sector["stop"], count=len(plan["sectors"]),
+                   technical_origin=sector["technical_origin"], unload=sector["unload"],
+                   itinerary_origin=sector["itinerary_origin"], asset=asset, registration=reg["reg"] if reg else None)
+    mission.update(id=identity, title=plan["name"], soc_rotation=traffic, direct_cargo=True,
+                   fixed_airframe=traffic["registration"],
+                   aircraft=[code for code in plan["aircraft"] if not current or code == current["aircraft"]])
+    if sector["stop"] == "technical":
+        following = []
+        traffic["technical_stops"] = [sector["destination"]]
+        for row in plan["sectors"][index+1:]:
+            origin, dest = AIRPORTS[row["origin"]], AIRPORTS[row["destination"]]
+            following.append(dict(origin=origin, destination=dest, target_block_min=row["block"],
+                                  distance_nm=_airport_nm(row["origin"], row["destination"])))
+            if row["stop"] == "commercial":
+                break
+            traffic["technical_stops"].append(row["destination"])
+        mission["rotation_payload_sectors"] = following
+    if cargo_orders.enabled(settings()):
+        return cargo_orders.empty_offer(mission)
+    return dict(mission, payload_lbs=0) if traffic["technical_origin"] or traffic["stop"] == "technical" else mission
+
+
+@app.get("/api/scheduled-network/rotations")
+def pilot_rotations():
+    if not auth.current():
+        return jsonify(error="Sign in to view operational rotations."), 401
+    pilot = va.current_pilot_id()
+    now = time.time()
+    day = schedules.today(now)
+    fleet = schedule_fleet()
+    with closing(db()) as con:
+        plans = {p["id"]: p for p in rotations.opportunities(con, day, day+6*schedule_calendar.DAY,
+                                                               fleet, rotation_equipment(fleet))}
+        for row in con.execute("SELECT id FROM soc_rotation_instance WHERE status IN ('active','review')"):
+            try:
+                plans[row["id"]] = rotations.read_opportunity(con, row["id"], fleet, rotation_equipment(fleet))
+            except ValueError:
+                continue
+        visible = []
+        for plan in plans.values():
+            current = rotations.instance(con, plan["id"])
+            if current and current["pilot"] not in (None, pilot):
+                continue
+            item = {k: plan[k] for k in ("id", "name", "routing", "mode", "service_day", "instance_status")}
+            try:
+                step, row = rotations.next_sector(con, plan, now, dated.policy(settings()), pilot=pilot)
+                if row["origin"] != va.pilot_location(pilot, con) and settings().get("enforce_pilot_location", True):
+                    continue
+                item["flight"] = rotation_mission(con, f"{rotations.PREFIX}{plan['id']}:{step}", now, pilot, fleet=fleet)
+            except ValueError as exc:
+                item["reason"] = str(exc)
+            if current:
+                item["can_release"] = current["status"] == "active" and rotations.pilot_holds(con, current, pilot)
+                item["sectors"] = [dict(row) for row in con.execute("""SELECT sector,status,payload FROM soc_rotation_execution
+                      WHERE instance=? ORDER BY sector""", (plan["id"],))]
+            visible.append(item)
+    return jsonify(rotations=visible)
+
+
+@app.get("/api/scheduled-network/rotations/sector/<identity>")
+def pilot_rotation_sector(identity):
+    if not auth.current():
+        return jsonify(error="Sign in to view operational rotations."), 401
+    try:
+        with closing(db()) as con:
+            mission = rotation_mission(con, rotations.PREFIX + identity, time.time(), va.current_pilot_id())
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 409
+    return jsonify(mission)
+
+
+@app.post("/api/scheduled-network/rotations/release")
+def release_rotation():
+    if not auth.current() or not auth.same_origin_browser_request(app):
+        return jsonify(error="Reload the Schedule Network before releasing a rotation."), 403
+    identity = (request.json or {}).get("id")
+    if not isinstance(identity, str):
+        return jsonify(error="Choose an active rotation."), 400
+    pilot = va.current_pilot_id()
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        row = rotations.instance(con, identity)
+        if not row or row["status"] != "active" or not rotations.pilot_holds(con, row, pilot):
+            return jsonify(error="You do not hold this rotation."), 409
+        if con.execute("SELECT 1 FROM soc_rotation_execution WHERE instance=? AND status='booked'", (identity,)).fetchone():
+            return jsonify(error="Release the sector booking first."), 409
+        rotations.interrupt(con, identity, time.time())
+    return jsonify(ok=True)
+
+
 def dated_pilot_types(pid, rules, fleet, con=None, *, include_basic=False):
     import shop
     ratings = va.type_ratings(pid, con)
@@ -1614,6 +1768,11 @@ def scheduled_network():
                 type_resolver=dated_equipment_resolver(fleet))
             flexible = basic_network(con, now, fleet, types, location, ready, restricted, query, search_airports
                                      ) if model != "advanced" and request.args.get("operational") != "1" else []
+            resolver = rotation_equipment(fleet)
+            held_in_rotation = {row["id"] for row in rows if rotations.covering(
+                con, row["service"], row["leg"], row["service_day"], fleet, resolver)}
+            basic_in_rotation = {mission["id"] for mission in flexible if rotations.covering(
+                con, mission["soc_basic"]["service"], 1, schedules.today(now).isoformat(), fleet, resolver)}
             next_change = None
             if request.args.get("operational") == "1":
                 early = (config.advance_hours if config.early_hours is None else config.early_hours) * 3600
@@ -1645,7 +1804,8 @@ def scheduled_network():
         mission["overdue"] = row["dep"] < now
         mission["departure_window"] = dated.window_status(row["dep"], row["effective_expiry"], config, now)
         mission["booking_opens"] = row["dep"] - config.advance_hours * 3600
-        mission["bookable"] = (row["dep"] <= config.booking_limit(now) and not held
+        mission["rotation_only"] = row["id"] in held_in_rotation
+        mission["bookable"] = (not mission["rotation_only"] and row["dep"] <= config.booking_limit(now) and not held
                                and (not rules.get("enforce_pilot_location", True) or location == origin)
                                and any(code in types and code in available for code in qualified))
         flights.append(volume.with_mission_load_estimate(mission, rules))
@@ -1656,8 +1816,9 @@ def scheduled_network():
         if at_departure and not types.intersection(available):
             continue
         qualified = [code for code in mission["aircraft"] if code in eligible]
+        mission["rotation_only"] = mission["id"] in basic_in_rotation
         mission.update(qualified_aircraft=qualified, available_aircraft=available,
-                       bookable=not held and (not rules.get("enforce_pilot_location", True) or location == origin)
+                       bookable=not mission["rotation_only"] and not held and (not rules.get("enforce_pilot_location", True) or location == origin)
                        and bool(types.intersection(available, qualified)))
         offers.append(mission)
     sorts = {"origin": lambda m: m["origin"]["icao"], "destination": lambda m: m["destination"]["icao"],
@@ -1691,6 +1852,11 @@ def scheduled_basic_offer(identity):
         return jsonify(error=str(exc)), 404
     if not mission.get("soc_basic"):
         return jsonify(error="Choose a Basic service."), 404
+    with closing(db()) as con:
+        fleet = schedule_fleet()
+        if rotations.covering(con, mission["soc_basic"]["service"], 1, schedules.today(time.time()).isoformat(),
+                              fleet, rotation_equipment(fleet)):
+            mission.update(bookable=False, rotation_only=True)
     return jsonify(volume.with_mission_load_estimate(mission, settings()))
 
 
@@ -1710,6 +1876,10 @@ def pilot_dated_offer(con, identity, pid, *, qualified_only=True):
     now, config = time.time(), dated.policy(rules)
     row = dated.find(con, identity, now, config, bookable=qualified_only)
     mission = dated_mission(row, fleet) if row else None
+    if mission and rotations.covering(con, row["service"], row["leg"], row["service_day"], fleet, rotation_equipment(fleet)):
+        mission.update(bookable=False, rotation_only=True)
+        if qualified_only:
+            return None
     if mission:
         eligible = dated_pilot_types(pid, rules, fleet, con)
         qualified = [code for code in mission["aircraft"] if code in eligible]
@@ -3325,6 +3495,11 @@ def create_booking():
         heritage = {"tail_type": tail}
     rules = settings()
     scheduled = m.get("soc") or m.get("soc_basic")
+    if rotation := m.get("soc_rotation"):
+        if body.get("rotation_version") != rotation["version"]:
+            return jsonify(error="This rotation changed. Reopen it on the Schedule Network."), 409
+        if rotation["registration"] and reg_in != rotation["registration"]:
+            return jsonify(error=f"Continue with {rotation['registration']} on this rotation."), 409
     if scheduled:
         if type(body.get("soc_revision")) is not int or body["soc_revision"] != scheduled["rev"]:
             return jsonify(error="This scheduled service changed. Reopen it on the Schedule Network."), 409
@@ -3358,6 +3533,8 @@ def create_booking():
     fn = scheduled["number"] if scheduled else site_flight_number(ofp, m["id"])
     booking = {"mission": m, "aircraft": ac, "ofp": ofp, "flight_number": fn, "requested_at": time.time(),
                "airframe": frame["reg"] if frame else None}
+    if rotation:
+        booking["reserve_rotation"] = body.get("reserve_rotation") is True
     if heritage:
         booking["heritage"] = heritage
     if frame:
@@ -4539,7 +4716,9 @@ def persist_booking(con, booking, pid, *, new=False):
                                       or quantities(dispatch_data) != quantities(prior_dispatch)))
     if amended and booking_cargo_in_use(con, pid, previous):
         raise BookingConflict("An active flight's manifest cannot be changed.")
+    cargo_network.check_rotation_manifest(booking)
     listed = cargo_network.register_booking(con, booking, pid, amend=amended)
+    cargo_network.prepare_rotation_routing(booking)
     prepare_cargo_commercial(con, booking)
     if current:
         previous_shipments = prior_dispatch.get("shipments") or []
@@ -4568,7 +4747,9 @@ def commit_booking(booking, frame, rules, offer=None):
         con.execute("BEGIN IMMEDIATE")
         if legacy_partner.offer(mission):
             raise BookingConflict(legacy_partner.RETIRED)
-        dated.require_mode(con, mission, ROUTES.get(mission["id"]))
+        rotation = mission.get("soc_rotation")
+        if not (rotation and rotations.instance(con, rotation["id"])):
+            dated.require_mode(con, mission, ROUTES.get(mission["id"]))
         if cargo_orders.scheduled(mission) and bool(mission.get(cargo_orders.SETTING)) != cargo_orders.enabled(settings()):
             raise ValueError("The scheduled cargo mode changed. Reopen the load sheet and review the freight.")
         now = time.time()
@@ -4577,7 +4758,14 @@ def commit_booking(booking, frame, rules, offer=None):
         estimate = scheduled_aircraft.estimator(globals(), fleet)
         equipment = tail_type(booking)
         current_mission = mission
-        if mission.get("soc"):
+        if rotation:
+            current_mission = rotation_mission(con, mission["id"], now, pid, resolve_equipment=False, fleet=fleet)
+            if (current_mission["soc_rotation"] != rotation or
+                    equipment not in current_mission["aircraft"] or
+                    (current_mission.get("soc") or current_mission["soc_basic"])["rev"] !=
+                    (mission.get("soc") or mission["soc_basic"])["rev"]):
+                raise ValueError("This rotation changed. Refresh its sector on the Schedule Network.")
+        elif mission.get("soc"):
             row = dated.validate_booking(con, mission, now, dated.policy(settings()))
             current_mission = dated_mission(row, fleet, demand_context=None, resolve_equipment=False)
         elif basic := mission.get("soc_basic"):
@@ -4586,6 +4774,10 @@ def commit_booking(booking, frame, rules, offer=None):
         if ordinary:
             if current_mission is None:
                 raise ValueError("The scheduled service has no eligible aircraft. Refresh the Schedule Network.")
+            if not rotation and (sector := mission.get("soc") or mission.get("soc_basic")) and rotations.covering(
+                    con, sector["service"], sector.get("leg", 1), sector.get("service_day", schedules.today(now).isoformat()),
+                    fleet, rotation_equipment(fleet)):
+                raise ValueError("This sector is offered through an operational rotation. Open Rotations on the Schedule Network.")
             problem = scheduled_aircraft.type_problem(current_mission, equipment, globals(), estimate, fleet=fleet)
             if problem:
                 raise ValueError(problem)
@@ -4604,7 +4796,8 @@ def commit_booking(booking, frame, rules, offer=None):
             if problem:
                 raise ValueError(problem)
             if ordinary:
-                problem = scheduled_aircraft.commitment_problem(con, current, now)
+                problem = scheduled_aircraft.commitment_problem(con, current, now,
+                                                                 rotation=rotation["id"] if rotation else None)
                 if problem:
                     raise ValueError(problem)
             elif va.blocking_airframe_writeup(con, current["asset_id"]):
@@ -4636,6 +4829,11 @@ def commit_booking(booking, frame, rules, offer=None):
             if table != "urgent" or not relief.event_key(current_offer):
                 con.execute(f"UPDATE {table} SET status='booked', pilot_id=?, data=? WHERE id=?",
                             (pid, data, mission["id"]))
+        if rotation:
+            plan = rotations.read_opportunity(con, rotation["id"], fleet, rotation_equipment(fleet))
+            rotations.reserve(con, plan, rotation["index"], booking.get("asset_id"), equipment, pid,
+                              cargo_network.booking_cargo_key(booking, pid), now, whole=booking["reserve_rotation"])
+            cargo_network.claim_rotation_cargo(con, booking, pid)
         persist_booking(con, booking, pid, new=True)
     if "SI" in globals():
         SI.notify(pid, "flight booked or changed")
@@ -4722,6 +4920,10 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, 
                     dated.record_cancellation(con, expired, now, booking)
     manual_pireps.remember_booking(con, pid, booking)
     if canceled:
+        cargo_network.return_rotation_cargo(con, booking, pid)
+        if rotation := (booking.get("mission") or {}).get("soc_rotation"):
+            rotations.cancel_sector(con, rotation["id"], rotation["index"],
+                                    cargo_network.booking_cargo_key(booking, pid), time.time())
         cargo_network.release_booking(con, booking, pid,
                                       reason="expired" if scheduled_expiry is not None else "cancelled",
                                       actor=actor or ("PAC SOC" if scheduled_expiry is not None else pid))
@@ -4760,8 +4962,20 @@ def maintain_dated_bookings():
                     except BookingConflict:
                         continue
                     released.append(row["pilot_id"])
+                elif rotations.covering(con, row["service"], row["leg"], row["service_day"], schedule_fleet()):
+                    con.execute("INSERT OR IGNORE INTO soc_rotation_accounted_sector VALUES(?,?)", (row["id"], row["dep"]))
                 else:
                     dated.record_cancellation(con, row, now)
+            expired = con.execute(f"""SELECT pilot_id,data,requested_at FROM bookings
+                WHERE {dated.BOOKED_DEPARTURE} + ? <= ? AND json_extract(data,'$.mission.soc_rotation.id') IS NOT NULL
+                    AND json_extract(data,'$.soc_started_at') IS NULL LIMIT ?""",
+                (dated.policy(settings()).late_hours*3600, now, batch_size)).fetchall()
+            for row in expired:
+                try:
+                    remove_booking(con, row["pilot_id"], BookingSnapshot(row), canceled=True)
+                except BookingConflict:
+                    continue
+                released.append(row["pilot_id"])
         if len(candidates) < batch_size:
             complete = True
             break
@@ -4771,6 +4985,10 @@ def maintain_dated_bookings():
         con.execute("PRAGMA busy_timeout=500")
         con.execute("BEGIN IMMEDIATE")
         dated.prune(con, now)
+        con.execute("""DELETE FROM soc_rotation_accounted_sector WHERE departure<?
+            AND NOT EXISTS (SELECT 1 FROM soc_sector WHERE id=soc_rotation_accounted_sector.id)""",
+            (now - dated.RETENTION_SECONDS,))
+        rotations.expire_waiting(con, now, dated.policy(settings()), cargo_network.IDLE_RELEASE_S)
     return complete
 
 
@@ -5678,6 +5896,8 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
             room = transfer_room(mission, code, fuel, require_empty_fit=True, dry_weight_lbs=dry_weight)
         except ValueError as exc:
             problem = str(exc)
+    if following := mission.get("rotation_payload_sectors"):
+        room = min(room, *(stock_payload_limit(leg, code) for leg in following))
     if validated:
         room = min(room, int(float(ofp["payload_lbs"])))
     if problem:
@@ -5739,6 +5959,12 @@ def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, el
 def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None, *, room=None):
     ids = body.get("cargo_transfer_ids")
     unified = mission.get(cargo_orders.SETTING) is True
+    rotation = mission.get("soc_rotation")
+    if rotation and rotation["technical_origin"] and not booking_key:
+        with closing(db()) as con:
+            selected = cargo_network.transfer_options(con, mission["origin"]["icao"], mission["destination"]["icao"],
+                                                       (), va.current_pilot_id(), mission=mission)
+        return selected, cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     automatic = unified and ids is None and not booking_key
     if not ids and not automatic:
         return [], 0
@@ -5753,7 +5979,7 @@ def cargo_transfer_selection(body, mission, aircraft, ofp=None, booking_key=None
             selected = automatic_cargo(con, mission, aircraft, room=room, pilot_id=va.current_pilot_id())
         else:
             selected = cargo_network.selected_transfers(con, ids, origin, destination, scheduled_connectivity(con),
-                booking_key, va.current_pilot_id(), mission=mission if unified else None)
+                booking_key, va.current_pilot_id(), mission=mission if unified or rotation else None)
     weight = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     if weight > room:
         raise ValueError(f"Selected transfer cargo weighs {round(weight):,} lb, more than this aircraft can lift on this leg "
@@ -7133,7 +7359,19 @@ def file_pirep():
                 p["economics"] = previous
         if asset_id:
             con.execute("UPDATE pireps SET asset_id=? WHERE id=? AND asset_id IS NULL", (asset_id, pid))
-        cargo_network.record_flight(con, booking, p, pid, pid_)
+        rotation = booking["mission"].get("soc_rotation")
+        if rotation and p.get("demo"):
+            if inserted.rowcount:
+                cargo_network.return_rotation_cargo(con, booking, pid_)
+                cargo_network.release_booking(con, booking, pid_)
+                rotations.cancel_sector(con, rotation["id"], rotation["index"],
+                                        cargo_network.booking_cargo_key(booking, pid_), time.time())
+        else:
+            cargo_network.record_flight(con, booking, p, pid, pid_)
+            if rotation and inserted.rowcount:
+                rotations.settle(con, rotation["id"], rotation["index"], pid,
+                    rotations.report_outcome(booking, p, booking["mission"]["destination"]["icao"]),
+                    int(time.time()), payload=round(p.get("payload_lbs") or 0))
         if inserted.rowcount:
             snapshot = cargo_revenue.remember_filing(con, pid, booking, p, _airport_nm)
             if snapshot:
@@ -7815,13 +8053,16 @@ def commercial_connectivity(con, now):
 
     day = schedules.today(now).isoformat()
     if dated.mode(con)["mode"] != "legacy":
-        return schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
+        routes = schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
+        return rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet))
     return [dict(route, aircraft=[code for code in route["aircraft"] if not
                  scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
             for route in ROUTES.values() if cargo_orders.scheduled(route)]
 
 
 def stock_payload_limit(route, code, *, con=None):
+    if path := route.get("rotation_path"):
+        return min(stock_payload_limit(leg, code, con=con) for leg in path)
     mission = cargo_orders.empty_offer(route)
     fuel = plan_estimate(mission, code, con=con)["fuel"]
     if fuel["block"] > FLEET[code].get("usable_fuel_lbs", 0):
@@ -8601,6 +8842,7 @@ import programme_admin
 programme_admin.register(app, db, va.C)
 import schedule_admin
 import schedule_basic
+import schedule_rotations as rotations
 import schedules
 
 
@@ -8615,6 +8857,10 @@ schedule_admin.register(app, db, {
     "distance": gc_distance_nm, "fleet": schedule_fleet,
     "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "planning_fuel": planning_fuel,
     "fleet_division": fleet_division,
+    "rotation_equipment": rotation_equipment,
+    "rotation_payload": lambda row, code: stock_payload_limit(dict(
+        origin=AIRPORTS[row["origin"]], destination=AIRPORTS[row["destination"]],
+        target_block_min=row["block"], distance_nm=_airport_nm(row["origin"], row["destination"])), code),
     "divisions": {division["name"] for division in DIVISIONS},
 })
 shop_art.register(app, db, DATA / shop_art.DIRECTORY)

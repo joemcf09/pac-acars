@@ -136,7 +136,8 @@ SELECT = """SELECT s.*, json_extract(r.terms,'$.name') AS title,
     FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev"""
 AVAILABLE_TAIL = """f.status='Available' AND NOT EXISTS (
     SELECT 1 FROM maint m WHERE m.asset_id=f.asset_id AND m.status='open'
-    AND (m.severity='grounding' OR m.due<?))"""
+    AND (m.severity='grounding' OR m.due<?))
+    AND NOT EXISTS (SELECT 1 FROM soc_rotation_instance i WHERE i.asset=f.asset_id AND i.status IN ('active','review'))"""
 ORDINARY_AVAILABLE_TAIL = AVAILABLE_TAIL + " AND " + acmi_fleet.ordinary_sql("f.asset_id")
 
 
@@ -195,13 +196,17 @@ def route_key(number, origin, destination):
 
 
 def protected_day(con, service, day):
-    return con.execute("""SELECT 1 FROM soc_sector s
+    return con.execute("""SELECT 1 FROM soc_rotation_instance i,json_each(i.plan,'$.sectors') leg
+        WHERE i.status IN ('active','review') AND json_extract(leg.value,'$.service')=?
+          AND json_extract(leg.value,'$.service_day')=?
+        UNION ALL
+        SELECT 1 FROM soc_sector s
         JOIN manual_pirep_booking_snapshots h ON h.soc IS NOT NULL AND json_extract(h.soc,'$.id')=s.id
         WHERE s.service=? AND s.service_day=?
         UNION ALL
         SELECT 1 FROM soc_sector s JOIN otto_flights o ON o.source_id=s.id
         WHERE s.service=? AND s.service_day=? AND o.network='soc' AND o.status!='Cancelled'
-        LIMIT 1""", (service, day, service, day)).fetchone() is not None
+        LIMIT 1""", (service, day, service, day, service, day)).fetchone() is not None
 
 
 def remember(con, pid, booking):
@@ -227,6 +232,7 @@ def cancellation_candidates(con, now, config, limit=24):
         LEFT JOIN acars_checkpoints c ON c.pilot_id=b.pilot_id AND c.booking_at=b.requested_at
         WHERE s.state='planned' AND s.dep<=? AND {expiry}<=?
           AND NOT EXISTS (SELECT 1 FROM {LEDGER} x WHERE x.id=s.id)
+          AND NOT EXISTS (SELECT 1 FROM soc_rotation_accounted_sector x WHERE x.id=s.id)
           AND NOT EXISTS (SELECT 1 FROM otto_flights WHERE source_id=s.id AND {SOC_HELD})
           AND NOT EXISTS (SELECT 1 FROM pireps p WHERE p.mission_id=? || s.id AND COALESCE(p.demo,0)=0)
           AND (b.pilot_id IS NOT NULL OR (s.dep>=? AND (

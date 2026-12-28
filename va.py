@@ -2213,8 +2213,10 @@ def airframe_has_human_booking(con, reg):
                           AND json_extract(data, '$.airframe')=? LIMIT 1""", (reg,)).fetchone() is not None
 
 
-def airframe_has_booking(con, reg):
-    return airframe_has_human_booking(con, reg) or con.execute(f"""SELECT 1 FROM otto_flights
+def airframe_has_booking(con, reg, *, rotation=None):
+    import schedule_rotations
+    frame = con.execute("SELECT asset_id FROM airframes WHERE reg=?", (reg,)).fetchone()
+    return bool(frame and schedule_rotations.asset_problem(con, frame["asset_id"], rotation)) or airframe_has_human_booking(con, reg) or con.execute(f"""SELECT 1 FROM otto_flights
         WHERE asset_id=(SELECT asset_id FROM airframes WHERE reg=?) AND {OTTO_ACTIVE}""",
         (reg,)).fetchone() is not None
 
@@ -2223,7 +2225,8 @@ def claim_airframe(con, reg, aircraft, origin, status="Available", *, mission=No
     """Claim the prepared tail in the transaction that saves its new booking."""
     import heavy_check
     row = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
-    if not row or airframe_has_booking(con, reg) or mx.restrictions(
+    rotation = ((mission or {}).get("soc_rotation") or {}).get("id")
+    if not row or airframe_has_booking(con, reg, rotation=rotation) or mx.restrictions(
             con, row, legacy_ferry=heavy_check.authorized_ferry(dict(row), mission or {})):
         return False
     if mission and mx.enabled(con) and maintenance_planning.dispatch_problem(con, dict(row), mission, C, C["settings"]()):
@@ -2234,13 +2237,18 @@ def claim_airframe(con, reg, aircraft, origin, status="Available", *, mission=No
                        (time.time(), int(status == heavy_check.DUE), reg, aircraft, origin, status)).rowcount == 1
 
 
+def _rotation_asset_claim(con, asset):
+    row = con.execute("SELECT id FROM soc_rotation_instance WHERE asset=? AND status IN ('active','review')", (asset,)).fetchone()
+    return row["id"] if row else None
+
+
 def release_airframe(con, reg, *, now=None, older_than=None):
     if not reg:
         return False
     if not con.in_transaction:
         con.execute("BEGIN IMMEDIATE")
     frame = con.execute("SELECT * FROM airframes WHERE reg=? AND status='Booked'", (reg,)).fetchone()
-    if not frame or (older_than is not None and (frame["updated"] or 0) >= older_than) or airframe_has_booking(con, reg):
+    if not frame or (older_than is not None and (frame["updated"] or 0) >= older_than) or airframe_has_booking(con, reg, rotation=_rotation_asset_claim(con, frame["asset_id"])):
         return False
     now = time.time() if now is None else now
     status, note = mx.available_status(con, frame, now)
@@ -3531,6 +3539,8 @@ def staff_review(pid):
                     ("Accepted" if accepted else "Rejected", C["clean_text"](b.get("note"), 500), time.time(), pid))
         import aog
         aog.reconcile_incident(con, pid)
+        import schedule_rotations
+        schedule_rotations.review(con, pid, accepted, time.time())
         if detail.get("cargo_settlement"):
             cargo_network.set_flight_outcome(con, pid, accepted=accepted, keep_cargo=bool(b.get("keep_cargo", True)))
             cargo_revenue.settle_pirep(con, pid, detail, accepted)

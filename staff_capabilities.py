@@ -173,7 +173,7 @@ POST schedules/convert
 POST schedules/legacy-migration
 """, (SCHEDULE_VIEW,)),
     capability("schedules.flights.edit", "Edit and validate schedules", "Operations", "Edit",
-               "Edit drafts, preview numbers, validate conflicts and manage advisory rotations.", "operations", """
+               "Edit drafts, preview numbers, validate conflicts and manage rotation definitions.", "operations", """
 POST schedules/edits
 POST schedules/bulk-selection
 POST schedules/bulk-preview

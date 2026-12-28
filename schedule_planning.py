@@ -281,6 +281,9 @@ def rotation_seed(con, definitions, now):
             matches = [(offset, rows) for offset in range(8 if i else 1)
                        if (rows := calendars[service].get((service, (anchor + offset * cal.DAY).isoformat())))
                        and (previous is None or rows[0]["dep"] >= previous + 30 * 60)]
+            if cal.model(definitions[service]) == "basic":
+                trial[service] = 0
+                continue
             if not matches:
                 break
             offset, rows = matches[0]
@@ -291,7 +294,7 @@ def rotation_seed(con, definitions, now):
             break
     end = min([start + (cal.ROTATION_DAYS - 1) * cal.DAY] + [
         cal.local_date(terms["end"]) - offsets[service] * cal.DAY for service, terms in definitions.items() if terms["end"]])
-    weekdays = [day for day in range(7) if all(str((day + offsets[service]) % 7) in terms["numbers"]
+    weekdays = [day for day in range(7) if all(cal.model(terms) == "basic" or str((day + offsets[service]) % 7) in terms["numbers"]
                                                 for service, terms in definitions.items())]
     return dict(name=definitions[ordered[0]]["name"][:74] + " rotation", start=start.isoformat(),
                 end=max(start,end).isoformat(), weekdays=weekdays, aircraft="", tail="",

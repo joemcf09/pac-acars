@@ -278,7 +278,7 @@ def prepare(con, booking, distance, *, road_delivery=None, ground_delivery_ids=N
         line = dict(id=sid, awb=shipment["awb"], weight_lbs=weight, kind=kind, terms=terms, prepaid_lbs=shipment.get("recovery_prepaid_lbs") or 0)
         if review and review["operation"]:
             line["review_decision"] = {"operation": review["operation"], "disposition": review["disposition"]}
-        routing = (booking.get("otto_cargo_routing") or {}).get(sid) or {}
+        routing = (booking.get("rotation_cargo_routing", booking.get("otto_cargo_routing")) or {}).get(sid) or {}
         if routing.get("technical_stop"):
             line["deferred"] = "retained_aboard"
         if terms and terms["model"] in ("tariff", "agreed"):
@@ -379,7 +379,9 @@ def actual(plan, movements, distance, *, continued_from=None):
             line["lower"] = line["upper"] = None
             line["has_movement"] = bool(movement and movement["status"] != "EXCEPTION")
             if line["has_movement"]:
-                lower_station = (continued_from or {}).get(line["id"], movement["from_station"])
+                evidence = json.loads(movement["details"] or "{}")
+                lower_station = (continued_from or {}).get(line["id"],
+                    evidence.get("continued_rotation_from") or movement["from_station"])
                 line["lower"] = _fraction(distance, lower_station, terms)
                 line["upper"] = (SCALE if movement["status"] in ("DELIVERED", "DELIVERED_LATE")
                                  else _fraction(distance, movement["to_station"], terms))

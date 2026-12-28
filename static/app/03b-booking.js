@@ -76,6 +76,9 @@ function paneBook(m) {
   return `<div class="bk">
     <div class="bk-main">
       ${bookRule(m)}${gravelNote(m)}${missionCargoBrief(m)}
+      ${m.soc_rotation ? `<p class="notice"><b>Rotation sector ${m.soc_rotation.index + 1} of ${m.soc_rotation.count}</b> ·
+        ${m.soc_rotation.stop === "technical" ? `Technical stop. Through cargo stays aboard for ${esc(m.soc_rotation.unload)}.` : "Commercial arrival."}
+        ${S.reserveRotationFor === m.id ? "The remaining sectors will be held for you on this airframe." : ""}</p>` : ""}
       <div id="zoneBrief" data-for="${esc(m.id)}">${zoneBriefing(m, null)}</div>
       ${m.rotation ? rotationStrip(m) : ""}${specialBoxes(m)}
       ${m.contract && m.operator?.logo ? `<div class="dp-operator"><img src="${esc(m.operator.logo)}" alt=""><span><b>${esc(m.operator.name)}</b> is short of a qualified captain: ${esc(m.shortage_reason || "crew shortage")}. PAC pilot hired to fill in.</span></div>` : ""}

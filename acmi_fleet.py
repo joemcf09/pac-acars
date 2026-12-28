@@ -143,6 +143,8 @@ def _dependencies(con, now):
             booked_assets.add(asset)
         if not reg and not external:
             booked_types.add(aircraft)
+    booked_assets.update(row[0] for row in con.execute(
+        "SELECT asset FROM soc_rotation_instance WHERE status IN ('active','review')"))
     pending = {(r[0], r[1]) for r in con.execute("""SELECT asset_id,registration FROM pireps
         WHERE source='Manual' AND review_status='Pending' AND COALESCE(demo,0)=0""")}
     pending_assets = {asset for asset, _ in pending if asset}

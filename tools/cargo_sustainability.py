@@ -31,12 +31,14 @@ import dispatch
 import economics
 import otto
 import otto_positioning
+import schedule_basic
 import schedule_calendar
 import va
 import volume
 import warehouses
 from tools import cargo_calibrate as calibration
-from tools import cargo_demand_study, cargo_export_study
+from tools import cargo_demand_study, cargo_export_study, soc_rotation_replay
+import schedule_rotations
 from tools.cargo_capacity_replay import seeded_uuid
 
 INPUT = ROOT / "docs/dc-04/sustainability-inputs.json"
@@ -247,6 +249,7 @@ def release(con, app, departure, route, frame, room, fuel, selected, settings, *
         booking["otto_cargo_routing"] = {item["id"]: dict(
             classification="onward" if remains or item["destination"] != final else "direct", unload_station=final,
             itinerary_origin=itinerary_origin, technical_stop=remains) for item in selected}
+    cargo_network.prepare_rotation_routing(booking)
     app.prepare_cargo_commercial(con, booking)
     if previous:
         intervals = cargo_revenue.project(previous["booking"]["cargo_commercial"])["items"]
@@ -289,6 +292,10 @@ def finish(con, app, operation):
         frame = con.execute("SELECT * FROM airframes WHERE reg=?", (departure.tail,)).fetchone()
         va.apply_airframe_movement(con, frame, report["arr"], report["flight_min"],
                                    booking["flight_number"], when, pilot_id="CAL", pirep_id=identity)
+    if (binding := booking["mission"].get("soc_rotation")):
+        schedule_rotations.settle(con, binding["id"], binding["index"], identity, "completed", when,
+                                  payload=round(report["payload_lbs"]),
+                                  automated_operation=owner if departure.operator == "otto" else None)
     return identity, flight_result(departure, detail, settled, offered, identity)
 
 
@@ -346,14 +353,17 @@ def patch_replay(app, routes, rng, stack):
     scheduled = app.scheduled_connectivity
     static_connectivity = {}
 
-    @lru_cache(maxsize=64)
-    def graph_for(recurring):
-        return network(routes, recurring=recurring)
+    graphs = {}
+    source_snapshot = list(routes)
 
     def fixed_network(source, *, recurring=frozenset()):
-        if len(source) != len(routes) or any(a is not b for a, b in zip(source, routes)):
-            return network(source, recurring=recurring)
-        return graph_for(recurring)
+        nonlocal source_snapshot
+        if len(source) != len(source_snapshot) or any(a is not b for a, b in zip(source, source_snapshot)):
+            source_snapshot = list(source)
+            graphs.clear()
+        if recurring not in graphs:
+            graphs[recurring] = network(source, recurring=recurring)
+        return graphs[recurring]
 
     scores = {}
     def fixed_score(model, shipment_market):
@@ -559,7 +569,7 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
     recognized = 0
     for row in flights:
         operation = f"PIREP:{row['pirep_id']}" if row["pirep_id"] else f"OTTO:{row['tail']}-{row['time']}"
-        if row["activity"] == "technical_continue":
+        if row["operator"] == "otto" and row["activity"] == "technical_continue":
             operation = row["database_operation"]
         recognized += con.execute("""SELECT COALESCE(SUM(amount_cents),0) FROM cargo_commercial_effects
                                       WHERE operation=? AND voided_at IS NULL""", (operation,)).fetchone()[0]
@@ -596,7 +606,8 @@ def analysis(con, flights, inputs, begin, end, daily, missed, roster_manifest, e
 
 
 def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
-             experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None):
+             experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None,
+             soc_rotations=False):
     from contextlib import ExitStack
     mix, tariff = CONTROLS[control]
     start = int(datetime.fromisoformat(inputs["measured_start_utc"]).replace(tzinfo=UTC).timestamp())
@@ -633,17 +644,25 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
             active_rotations = export_trial.rotations(app, con, active_rotations, begin)
         with con:
             published = calibration.stage_timetable(con,app,datetime.fromtimestamp(begin,UTC),
-                         datetime.fromtimestamp(end+14*DAY,UTC),random.Random(seed),rotations=active_rotations,extra=EXTRA,
+                         datetime.fromtimestamp(end+14*DAY,UTC),random.Random(seed),rotations=active_rotations,
+                         extra=(*EXTRA, *soc_rotation_replay.EXTRA) if soc_rotations else EXTRA,
                          extra_basic=extra_basic,
                          sampled_basic=12 if roster_scope=="representative" else 80)
             con.execute("INSERT INTO pilots (id,name,status) VALUES ('CAL','Calibration Captain','Active')")
         schedule = roster(published,active_rotations,begin,end,seed,export_trial=export_trial)
+        bindings, publications = {}, []
+        if soc_rotations:
+            soc_rotation_replay.with_shared_sector(schedule)
+            with con:
+                bindings, publications = soc_rotation_replay.publish(con, app, schedule, begin)
         if export_trial:
             schedule = export_trial.operational(schedule, start, seed)
             if export_trial.stress == "lower-yield":
                 stack.enter_context(patch.object(cargo_tariffs, "quote", export_trial.quote(cargo_tariffs.quote)))
         routes = app.commercial_connectivity(con,begin)
-        by_route = {(row["id"],row.get("customer_ref")):row for row in routes}
+        physical = schedule_basic.connectivity(con, app.schedules.today(begin).isoformat(),
+            app.ROUTES, app.schedule_fleet(), app.AIRPORTS, app.gc_distance_nm) if soc_rotations else ()
+        by_route = {(row["id"],row.get("customer_ref")):row for row in (*physical, *routes)}
         if experiment:
             schedule=study_roster(schedule,start,seed,environment)
         fixed_routes = tuple(app.scheduled_connectivity(con))
@@ -660,7 +679,13 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         def performance(key,customer,code):
             return plan_limits(app,by_route[key,customer],code)
 
+        @lru_cache(maxsize=2048)
+        def path_limit(encoded, code):
+            return app.stock_payload_limit(json.loads(encoded), code)
+
         def payload_limit(route,code):
+            if path := route.get("rotation_path"):
+                return path_limit(json.dumps({"rotation_path": path}, sort_keys=True), code)
             if (route["id"],route.get("customer_ref")) not in by_route:
                 return app.stock_payload_limit(route,code)
             return performance(route["id"],route.get("customer_ref"),code)[0]
@@ -675,6 +700,13 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         stack.enter_context(patch.object(cargo_orders,"make_order",observe_admission(
             cargo_orders.make_order,accepted,lambda: now >= start)))
         rotation_count = Counter(d.rotation for values in schedule.values() for d in values)
+        binding_step = {(name, sector["route"], sector["dep"]): (plan, step)
+                        for name, plan in bindings.items() for step, sector in enumerate(plan["sectors"])
+                        if sector["dep"] is not None}
+        for name, plan in bindings.items():
+            legs = sorted((d for values in schedule.values() for d in values if d.rotation==name), key=lambda d: d.time)
+            for step, d in enumerate(legs):
+                binding_step[name, d.route, d.time] = (plan, step)
         tail_types = {}
         expected = defaultdict(list)
         for values in schedule.values():
@@ -689,6 +721,9 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                 export_trial.initialize_finance(con, app, tail_types, begin)
         for day in range(warmup+measure):
             lo = begin+day*DAY
+            if soc_rotations:
+                routes = app.commercial_connectivity(con, lo)
+                fixed_routes = tuple(routes)
             for tick in range(DAY//cargo_orders.TICK_S):
                 now = lo+tick*cargo_orders.TICK_S
                 paid = []
@@ -725,7 +760,13 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                         route = by_route[item.route,item.customer]
                         room,burn = performance(item.route,item.customer,item.code)
                         tail = con.execute("SELECT * FROM airframes WHERE reg=?", (item.tail,)).fetchone()
-                        if item.activity == "technical_continue":
+                        binding = binding_step.get((item.rotation, item.route, item.time))
+                        if binding:
+                            plan, step = binding
+                            route = soc_rotation_replay.mission(route, plan, step)
+                            if item.tail.startswith("CALTECH"):
+                                item = Departure(**(asdict(item)|{"operator":"human"}))
+                        if item.activity == "technical_continue" and not binding:
                             row=con.execute("""SELECT * FROM otto_flights WHERE source_id=? AND status='Committed'""",
                                             (otto_positioning.PREFIX+item.rotation,)).fetchone()
                             if row:
@@ -737,11 +778,22 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                 missed.append(dict(**asdict(item), reason="Through rotation did not reach the stop"))
                                 continue
                             item = Departure(**(asdict(item)|{"activity":"commercial"}))
+                        if binding and step and not con.execute("""SELECT 1 FROM soc_rotation_execution
+                             WHERE instance=? AND sector=? AND status='completed'""", (plan["id"], step-1)).fetchone():
+                            missed.append(dict(**asdict(item), reason="SOC predecessor did not complete"))
+                            continue
                         if room <= 0 or not va.claim_airframe(con,item.tail,item.code,market(route)[0],mission=route):
                             missed.append(dict(**asdict(item), reason="Unavailable tail or no payload allowance"))
                             continue
                         selected, offered, future = [],0,None
-                        if item.activity=="technical_start":
+                        if binding and item.activity != "positioning" and not (
+                                export_trial and export_trial.stress == "empty-return" and item.route in export_trial.returns):
+                            if item.activity == "technical_start":
+                                future = next(d for d in expected[item.tail] if d.rotation==item.rotation and
+                                              d.activity=="technical_continue")
+                                room = min(room, payload_limit(by_route[future.route,None], future.code))
+                            selected, offered = soc_rotation_replay.cargo(con, app, route, item.code, room, now, fixed_routes)
+                        elif not binding and item.activity=="technical_start":
                             future = next(d for d in expected[item.tail] if d.rotation==item.rotation and
                                           d.activity=="technical_continue")
                             next_route=by_route[future.route,None]
@@ -749,10 +801,10 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                             selected,offered = options(con,app,route,item.code,room,now,fixed_routes,
                                                        final=market(next_route)[1],next_room=next_room,
                                                        onward_exports=bool(export_trial))
-                        elif item.activity!="positioning" and not (
+                        elif not binding and item.activity!="positioning" and not (
                                 export_trial and export_trial.stress == "empty-return" and item.route in export_trial.returns):
                             selected,offered=options(con,app,route,item.code,room,now,fixed_routes)
-                        first_technical=(market(next_route)[1],True) if future and selected else None
+                        first_technical=(market(next_route)[1],True) if not binding and future and selected else None
                         owner=f"{item.tail}-{now}"
                         detail=release(con,app,item,route,tail,room,burn,selected,settings,technical=first_technical,
                                        export_trial=export_trial)
@@ -761,6 +813,9 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                               selected,settings,technical=(first_technical[0],False),previous=detail,
                                               export_trial=export_trial)
                             detail["remaining"]=[following]
+                        if binding:
+                            schedule_rotations.reserve(con, plan, step, tail["asset_id"], item.code, "CAL", owner, now, whole=True)
+                            cargo_network.claim_rotation_cargo(con, detail["booking"], "CAL", owner_key=owner)
                         if item.operator=="otto":
                             otto.save_sector(con,detail,owner,owner,"CAL",now)
                             calibration.step_otto(con,owner,now,"Committed")
@@ -804,6 +859,22 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                               measured_ticks=len(timings),admitted=dict(accepted)),
                     **analysis(con,flights,inputs,start,end,daily,missed,
                                [asdict(d) for rows in schedule.values() for d in rows],rotation_count))
+        if soc_rotations:
+            shared = [row for row in con.execute("""SELECT i.id,i.asset,i.plan,e.report FROM soc_rotation_instance i
+                JOIN soc_rotation_execution e ON i.id=e.instance AND e.sector=0
+                WHERE json_extract(i.plan,'$.routing[0]')='VHHH'
+                  AND json_extract(i.plan,'$.sectors[0].stop')='technical' ORDER BY i.service_day,i.id""")]
+            samples = defaultdict(list)
+            for row in shared:
+                plan = json.loads(row["plan"])
+                samples[plan["sectors"][0]["id"]].append(dict(instance=row["id"], asset=row["asset"], report=row["report"],
+                                                               commercial_final=plan["sectors"][0]["unload"]))
+            evidence = {source: rows for source, rows in samples.items() if {r["commercial_final"] for r in rows} == {"KLAX", "KCVG"}}
+            assert evidence and all(len({r["asset"] for r in rows}) == 2 for rows in evidence.values())
+            result["soc_rotations"] = dict(publications=publications, bindings=len(bindings), shared_departures=evidence,
+                instances=dict(con.execute("SELECT status,COUNT(*) FROM soc_rotation_instance GROUP BY status")),
+                sectors=dict(con.execute("SELECT status,COUNT(*) FROM soc_rotation_execution GROUP BY status")),
+                retained_legs=con.execute("SELECT COUNT(*) FROM cargo_movements WHERE json_extract(details,'$.retained_aboard')=1").fetchone()[0])
         if export_trial:
             result["strategic_export"] = export_trial.result(con, flights, start, end)
         return result
@@ -822,6 +893,7 @@ def main():
     parser.add_argument("--parameter",type=float,default=1)
     parser.add_argument("--environment",choices=("recurring","mixed","cold"),default="recurring")
     parser.add_argument("--roster",choices=("broad","representative"),default="broad")
+    parser.add_argument("--soc-rotations", action="store_true")
     parser.add_argument("--strategic-export", choices=cargo_export_study.BANDS)
     parser.add_argument("--export-distribution", choices=cargo_export_study.DISTRIBUTION, default="diversified")
     parser.add_argument("--export-frequency", type=int, choices=(1, 2), default=1)
@@ -857,7 +929,7 @@ def main():
             import app
             result=simulate(app,inputs,args.demand,args.control,args.seed,warmup,measure,args.floor,
                             experiment=args.experiment,parameter=args.parameter,environment=args.environment,
-                            roster_scope=args.roster,export_trial=export_trial)
+                            roster_scope=args.roster,export_trial=export_trial,soc_rotations=args.soc_rotations)
     with TemporaryDirectory(prefix="cargo-result-",dir=args.output.resolve().parent) as staging:
         complete=Path(staging)/"result.json"
         with complete.open("w",encoding="utf-8") as file:

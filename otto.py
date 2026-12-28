@@ -28,6 +28,7 @@ import otto_planning
 import otto_positioning as positioning
 from otto_state import ACTIVE, HISTORY_TIME
 import schedule_basic
+import schedule_rotations
 import schedule_calendar
 import schedule_operations as dated
 import scheduled_aircraft
@@ -113,12 +114,17 @@ def source(con, body, context, now, rules):
         current = schedule_basic.find(con, source_id, now)
         if not mission or not current or current["rev"] != row["rev"]:
             raise ValueError("Choose an active Basic service with a valid release date.")
+        if schedule_rotations.covering(con, row["service"], 1, schedules.today(planned if planned is not None else now).isoformat(),
+                                       context["schedule_fleet"]()):
+            raise ValueError("This Basic service is reserved for an operational SOC rotation.")
         return network, source_id, mission, planned, None, mission["soc_basic"]["number"]
     if body.get("departure") not in (None, ""):
         raise ValueError("Dated SOC releases use the published departure time.")
     row = dated.find(con, source_id, now, dated.policy(rules))
     if not row or row["contract_id"]:
         raise ValueError("Choose an eligible, unclaimed ordinary SOC departure.")
+    if schedule_rotations.covering(con, row["service"], row["leg"], row["service_day"], context["schedule_fleet"]()):
+        raise ValueError("This dated departure is reserved for an operational SOC rotation.")
     mission = advanced_dispatch_mission(row, context, context["schedule_fleet"]())
     if not mission:
         raise ValueError("This published sector has an airport missing from the PAC catalogue.")

@@ -2447,10 +2447,12 @@ async function staffSchedules(host = $("#staffBody")) {
     const data = await api(root + "/rotations");
     if (!current()) return;
     panel.innerHTML = `${can("edit") ? btn("new-rotation", "New rotation", "primary") : ""}
-      <p class="muted">A preferred tail is a planning hint. Actual bookings reserve aircraft.</p>
-      ${data.rotations.length ? table(["Rotation", "Effective dates", "Type", "Preferred tail", "Status", ""], data.rotations.map((row, i) => [
+      <p class="muted">Published rotations appear on the Schedule Network. Aircraft are allocated when a sector is booked.</p>
+      ${data.rotations.length ? table(["Rotation", "Effective dates", "Type", "Assigned airframe", "Status", ""], data.rotations.map((row, i) => [
           esc(row.terms.name), esc(dateLabel(row.terms)), esc(row.terms.aircraft),
-          esc(row.terms.tail || ""), row.terms.retired ? "Retired" : row.pending ? "Awaiting publication" : row.needs_review ? "Needs review" : "Planned",
+          esc(row.terms.tail || ""), esc(({published: "Published", inactive: "Inactive", archived: "Archived",
+            draft: "Draft", planning: row.pending ? "Awaiting service publication" : "Planning"})[row.status] +
+            (row.has_draft ? " · Draft edits" : "")),
           can("edit") ? `<button class="btn ghost" type="button" data-soc-rotation="${i}">Inspect plan</button>` :
             esc(row.terms.legs.length + " sectors")
         ])) : "<p>No planned rotations.</p>"}`;
@@ -2482,7 +2484,14 @@ async function staffSchedules(host = $("#staffBody")) {
 
   function rotationReport(target,result) {
     const metrics=result.metrics;
-    target.innerHTML = table(["Complete operating dates","Sectors","Block","Ground","Elapsed","Block hours / day"], [[
+    const routeSummary = result.routing?.length ? `<h3>${esc(result.routing.join(" → "))}</h3>
+      <p>${esc({basic:"Basic · daily on demand", advanced:"Advanced · timed", mixed:"Mixed · timed with Basic sectors"}[result.scheduling_model])}
+      · ${esc(hm(result.sectors[0] ? result.sectors.filter(row => row.rotation_date === result.sectors[0].rotation_date)
+        .reduce((sum, row) => sum + row.block, 0) : 0))} flight time per sample
+      · ${esc(result.eligible.join(", "))}</p>
+      <p>Commercial service ${esc(result.markets.map(pair => pair.join("–")).join(", "))}.
+      Estimated maximum ${Number(result.estimated_payload_lbs).toLocaleString()} lb per opportunity.</p>` : "";
+    target.innerHTML = routeSummary + table(["Complete operating dates","Sectors","Block","Ground","Elapsed","Block hours / day"], [[
       result.days+" of "+metrics.operating_days,metrics.sectors,hm(metrics.block),hm(metrics.ground),hm(metrics.elapsed),
       metrics.block_hours_per_day ?? "—"]])+
       `<p class="muted">${metrics.calendar_days} calendar days · ${esc(aviation.date(metrics.from_utc))} through ${esc(aviation.date(metrics.through_utc))} UTC.
@@ -2494,12 +2503,15 @@ async function staffSchedules(host = $("#staffBody")) {
     if (!result.sectors.length) return;
     datePages(target.querySelector("[data-rotation-dates]"),result.sectors,row=>row.rotation_date,(node,rows,dates)=>{
       node.innerHTML = select("Timeline date","timeline",dates.map(day=>[day,aviation.date(day)]),dates[0])+
-        "<div data-rotation-timeline></div>"+table(["Date","Sector","Departure UTC","Arrival UTC","Block","Ground before sector"],rows.map(row=>[
-          esc(aviation.date(row.rotation_date)),esc(number(row)+" · "+route(row)),esc(utc(row.dep)),esc(utc(row.arr)),hm((row.arr-row.dep)/60),
-          row.ground==null?"—":row.ground+" min"]));
+        "<div data-rotation-timeline></div>"+table(["Date","Sector","Departure UTC","Arrival UTC","Block","Ground before sector","Arrival stop"],rows.map(row=>[
+          esc(aviation.date(row.rotation_date)),esc(number(row)+" · "+route(row)),
+          row.dep == null ? "On demand" : esc(utc(row.dep)),row.arr == null ? "On demand" : esc(utc(row.arr)),
+          hm(row.block ?? (row.arr-row.dep)/60), row.ground==null?"—":row.ground+" min",
+          esc(row.stop === "technical" ? "Technical" : "Commercial")]));
       const day=node.querySelector('[name="timeline"]');
       const timeline=node.querySelector("[data-rotation-timeline]");
-      const draw=()=>{timeline.innerHTML=rotationTimeline(rows.filter(row=>row.rotation_date===day.value));};
+      const draw=()=>{const sample=rows.filter(row=>row.rotation_date===day.value);
+        timeline.innerHTML=sample[0]?.dep == null ? "" : rotationTimeline(sample);};
       day.onchange=draw;
       draw();
     });
@@ -2533,7 +2545,8 @@ async function staffSchedules(host = $("#staffBody")) {
         legs: [...form.querySelectorAll("[data-soc-rotleg]")].map(node => ({
           service: node.querySelector('[name="service"]').value.split(":")[0],
           leg: node.querySelector('[name="service"]').value.split(":")[1],
-          offset: node.querySelector('[name="offset"]').value, turn: node.querySelector('[name="turn"]').value
+          offset: node.querySelector('[name="offset"]').value, turn: node.querySelector('[name="turn"]').value,
+          stop: node.querySelector('[name="stop"]').value
         }))};
     };
     const draw = () => {
@@ -2543,7 +2556,7 @@ async function staffSchedules(host = $("#staffBody")) {
           ${field("First operating date", "start", "date", terms.start, "required")}
           ${field("Last operating date", "end", "date", terms.end, "required")}
           ${select("Aircraft type", "aircraft", [["", "Any compatible type"], ...Object.keys(workspace.aircraft || {}).map(k => [k, k])], terms.aircraft)}
-          ${field("Preferred registration (optional)", "tail", "text", terms.tail)}
+          ${field("Airframe assignment (optional)", "tail", "text", terms.tail)}
         </div>
         <fieldset><legend>Operating days</legend><div class="soc-fields">
           ${weekdays.map((d, i) => `<label><span><input type="checkbox" name="rotDay${i}" ${terms.weekdays.includes(i) ? "checked" : ""}> ${d}</span></label>`).join("")}
@@ -2552,20 +2565,25 @@ async function staffSchedules(host = $("#staffBody")) {
         <div class="row soc-toolbar">${field("Find services", "find", "search")}${btn("find", "Search")}</div>
         ${terms.legs.map((leg, i) => `<fieldset data-soc-rotleg><legend>Rotation sector ${i + 1} ${i === 0 ? staffHelp("Rotation sequencing", "Build the rotation in flying order. Each sector must depart from the previous sector’s arrival airport with enough ground time between them.") : ""}</legend><div class="soc-fields">
           ${select("Schedule sector", "service", [["", "Select a service sector"], ...[...options.entries()].flatMap(([id,doc])=>
-            doc.legs.map((sector,j)=>[`${id}:${j+1}`,`${doc.name} · ${route(sector)} · ${sector.departure || "TBD"} · ${flightDays(doc)}`]))], leg.service ? `${leg.service}:${leg.leg}` : "")}
+            doc.legs.map((sector,j)=>[`${id}:${j+1}`,`${doc.name} · ${route(sector)} · ${doc.scheduling_model === "basic" ? "Basic on demand" : sector.departure || "TBD"} · ${flightDays(doc)}`]))], leg.service ? `${leg.service}:${leg.leg}` : "")}
           ${field("Service-day offset", "offset", "number", leg.offset, 'min="-2" max="7"')}
+          ${select("Arrival stop", "stop", i === terms.legs.length - 1 ? [["commercial", "Commercial"]] :
+            [["commercial", "Commercial"], ["technical", "Technical · cargo stays aboard"]], leg.stop || "commercial")}
           ${i ? field("Minimum ground minutes", "turn", "number", leg.turn, 'min="0" max="1440"') : '<input type="hidden" name="turn" value="0">'}
         </div>${i ? btn("rot-up", "Move up") : ""}${terms.legs.length > 2 ? btn("rot-remove", "Remove sector") : ""}</fieldset>`).join("")}
         <div class="row soc-toolbar">
           ${btn("rot-add", "Add sector")}
           ${btn("rot-days", "Use compatible days")}
           ${btn("rot-preview", "Validate rotation")}
-          <button class="btn primary" type="submit">Save rotation</button>
-          ${item && !item.terms.retired ? btn("rot-retire", "Retire rotation") : ""}
+          ${item?.status !== "archived" ? '<button class="btn" type="submit">Save draft</button>' : ""}
+          ${can("publish") && item?.status !== "archived" ? btn("rot-publish", "Publish", "primary") : ""}
+          ${item ? btn("rot-duplicate", "Duplicate") : ""}
+          ${can("retire") && item?.status === "published" ? btn("rot-deactivate", "Deactivate") : ""}
+          ${can("retire") && item && item.status !== "archived" ? btn("rot-archive", "Archive") : ""}
         </div><div data-soc-rotation-result aria-live="polite"></div>
       </form>`;
       const form = body.querySelector("form");
-      const payload = action => ({action, id: item?.id, version: item?.version, terms: read(form)});
+      const payload = action => ({action, operational:true, id:item?.id, version:item?.version, terms:read(form)});
       const mutate = change => () => { Object.assign(terms, read(form)); change(terms.legs); draw(); };
       clickAction(form, "find", async () => {
         const found = await api(queries("", {q: form.elements.find.value}));
@@ -2579,7 +2597,8 @@ async function staffSchedules(host = $("#staffBody")) {
         Object.assign(terms,read(form));
         terms.weekdays=weekdays.flatMap((_,i)=>terms.legs.every(leg=> {
           const day=((i+Number(leg.offset))%7+7)%7;
-          return options.get(leg.service)?.numbers[day];
+          const service = options.get(leg.service);
+          return service?.scheduling_model === "basic" || service?.numbers[day];
         })?[i]:[]);
         draw();
       });
@@ -2599,8 +2618,13 @@ async function staffSchedules(host = $("#staffBody")) {
         if (dlg.isConnected && active()) { dlg.close(); await view("rotations"); }
       };
       submit(form, () => save("save"));
-      clickAction(form, "rot-retire", () => confirmAction("Retire rotation","<p>Retire this aircraft plan?</p>",
-        "Retire rotation",()=>save("retire")));
+      clickAction(form, "rot-publish", () => confirmAction("Publish rotation",
+        "<p>Make this rotation available to pilots and cargo planning for the selected dates?</p>", "Publish", () => save("publish")));
+      clickAction(form, "rot-deactivate", () => confirmAction("Deactivate rotation",
+        "<p>Close future opportunities. Booked rotations can continue.</p>", "Deactivate", () => save("deactivate")));
+      clickAction(form, "rot-archive", () => confirmAction("Archive rotation",
+        "<p>Close future opportunities and keep the rotation in history.</p>", "Archive", () => save("archive")));
+      clickAction(form, "rot-duplicate", () => save("duplicate"));
       if (item?.needs_review && !body.dataset.autoReview) {
         body.dataset.autoReview = "1";
         form.querySelector('[data-soc-action="rot-preview"]').click();

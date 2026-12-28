@@ -225,7 +225,7 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=()
                    numbers={str(day): number for day in weekdays} if dated else {"basic": number},
                    aircraft_assignment="restricted", customer_ref=customer)
         terms = schedule_calendar.definition(doc, app.AIRPORTS, app.ROUTES, app.FLEET, set())
-        release = {"eligible": [[code]], "legacy": {k: route[k] for k in schedule_basic.LEGACY_FIELDS if k in route}}
+        release = {"eligible": [[code]], "zones": {}, "legacy": {k: route[k] for k in schedule_basic.LEGACY_FIELDS if k in route}}
         con.execute("INSERT INTO soc_service VALUES(?,2,NULL,?,'CAL')", (identity, first.timestamp()))
         con.execute("""INSERT INTO soc_revision VALUES(?,1,?,'','published',?,?,'CAL',?,'Isolated simulation')""",
                     (identity, terms["start"], schedules.encode(terms), schedules.encode(release), first.timestamp()))

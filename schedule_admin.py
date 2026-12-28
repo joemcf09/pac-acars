@@ -22,6 +22,7 @@ import schedule_calendar as cal
 import schedule_csv
 import schedule_network_health
 import schedule_planning as planning
+import schedule_rotations as operations
 import schedules as store
 from staff_capabilities import ACMI_VIEW
 
@@ -1099,11 +1100,17 @@ def register(app, db, context):
         visible = []
         for row in rows:
             terms = row["terms"]
+            row["status"] = operations.status(terms)
+            if terms.get("draft"):
+                row["has_draft"] = True
+                if include_tail:
+                    row["terms"] = terms["draft"]
+            terms.pop("draft", None)
             sources = {leg["service"]: released.get(leg["service"]) for leg in terms["legs"]}
             row["pending"] = any(version is None for version in sources.values())
             row["needs_review"] = row["pending"] or terms.pop("reviewed_releases", None) != sources
             if not include_tail:
-                if terms["retired"] or row["pending"]:
+                if row["status"] != "published" and (terms["retired"] or row["pending"] or row["status"] != "planning"):
                     continue
                 for k in ("asset", "tail"):
                     terms.pop(k, None)
@@ -1120,8 +1127,14 @@ def register(app, db, context):
                 require(con, EDIT)
                 choices = selection(body, cal.MAX_LEGS)
                 return jsonify(planning.rotation_seed(con, {row["id"]:source_terms(con,row) for row in choices}, clock()))
-        if mode not in ("preview", "save", "retire"):
-            raise ValueError("Choose preview, save or retire rotation.")
+        if mode not in ("preview", "save", "retire", "publish", "deactivate", "archive", "duplicate"):
+            raise ValueError("Choose a rotation action.")
+        operational = body.get("operational") is True or mode in ("publish", "deactivate", "archive", "duplicate")
+        if operational:
+            grants = (PUBLISH,) if mode == "publish" else (RETIRE,) if mode in ("deactivate", "archive") else ()
+            with closing(connect()) as con:
+                require(con, EDIT, *grants)
+            return operational_rotation(body, mode, grants)
         rid = cal.text(body.get("id", ""), 32, "Rotation ID")
         with closing(connect()) as con, con:
             con.execute("BEGIN")
@@ -1129,6 +1142,8 @@ def register(app, db, context):
             old = con.execute("SELECT * FROM soc_rotation WHERE id=?", (rid,)).fetchone() if rid else None
             if rid and (not old or old["version"] != body.get("version")):
                 raise cal.Conflict("The rotation changed. Reload it before editing.")
+            if old and "status" in json.loads(old["terms"]):
+                raise cal.Conflict("Use the operational rotation editor to update this rotation.")
             if mode == "retire":
                 if not old:
                     raise ValueError("Choose a rotation to retire.")
@@ -1160,5 +1175,59 @@ def register(app, db, context):
             store.changed(con)
             store.audit(con, None, auth.current_id(), clock(), f"rotation_{mode}", dict(id=rid, version=version))
             return jsonify(id=rid, version=version, **result)
+
+    def operational_rotation(body, action, grants):
+        rid = cal.text(body.get("id", ""), 32, "Rotation ID")
+        now, actor = clock(), auth.current_id()
+        aircraft = fleet()
+        resolver = context["rotation_equipment"](aircraft)
+        with closing(connect()) as con, con:
+            con.execute("BEGIN" if action == "preview" else "BEGIN IMMEDIATE")
+            require(con, EDIT, *grants)
+            old = con.execute("SELECT * FROM soc_rotation WHERE id=?", (rid,)).fetchone() if rid else None
+            if rid and (not old or old["version"] != body.get("version")):
+                raise cal.Conflict("The rotation changed. Reload it before editing.")
+            saved = json.loads(old["terms"]) if old else {}
+            current = operations.status(saved)
+            if current == "archived" and action not in ("preview", "duplicate"):
+                raise ValueError("Duplicate this archived rotation to reuse it.")
+            if action in ("deactivate", "archive"):
+                if not old or action == "deactivate" and current != "published":
+                    raise ValueError("Choose a published rotation to deactivate.")
+                terms = dict(saved.get("draft", saved), status="inactive" if action == "deactivate" else "archived")
+                terms["retired"] = action == "archive"
+                result = {}
+            else:
+                data = body.get("terms")
+                terms = store.rotation_terms(con, cal.record(data, "rotation"), aircraft, operational=True)
+                result = operations.report(con, terms, aircraft, resolver,
+                                           payload=context["rotation_payload"])
+                if action == "preview":
+                    return jsonify(result)
+                if action == "publish":
+                    if not result["days"] or result["warnings"]:
+                        raise ValueError(result["warnings"][0] if result["warnings"] else "Choose an operating date.")
+                    operations.check_publication(con, rid, terms, aircraft, resolver)
+                    terms["status"] = "published"
+                elif action == "duplicate":
+                    rid, old = "", None
+                    terms.update(name=(terms["name"][:83] + " (copy)"), status="draft")
+                elif current == "published":
+                    terms = dict(saved, draft=terms)
+                else:
+                    terms["status"] = "draft"
+                sources = {leg["service"] for leg in terms["legs"]}
+                releases = store.rotation_releases(con, sources)
+                terms["reviewed_releases"] = {service: releases.get(service) for service in sources}
+            rid = rid or uuid4().hex
+            version = old["version"] + 1 if old else 1
+            if old:
+                con.execute("UPDATE soc_rotation SET version=?,terms=?,updated_by=?,updated_at=? WHERE id=?",
+                            (version, store.encode(terms), actor, now, rid))
+            else:
+                con.execute("INSERT INTO soc_rotation VALUES(?,?,?,?,?)", (rid, version, store.encode(terms), actor, now))
+            store.changed(con)
+            store.audit(con, None, actor, now, f"rotation_{action}", dict(id=rid, version=version))
+            return jsonify(id=rid, version=version, status=operations.status(terms), **result)
 
     app.register_blueprint(bp)

@@ -684,6 +684,7 @@ def _changes(existing, proposed, covered, now, commercial, booked=()):
 def conversion_problem(con, service, terms):
     if con.execute("""SELECT 1 FROM soc_rotation p,json_each(p.terms,'$.legs') l
         WHERE NOT COALESCE(json_extract(p.terms,'$.retired'),0)
+        AND COALESCE(json_extract(p.terms,'$.status'),'planning') IN ('planning','published')
         AND json_extract(l.value,'$.service')=? LIMIT 1""", (service,)).fetchone():
         return "Resolve the active planned rotation before converting the scheduling model."
     if cal.model(terms) == "advanced" and (con.execute("""SELECT 1 FROM bookings
@@ -808,6 +809,10 @@ def publication(con, commands, action, effective, now, fleet, context, *, legacy
         JOIN otto_flights o ON o.source_id=s.id AND o.network='soc' AND o.status!='Cancelled'
         WHERE s.service IN (SELECT value FROM json_each(?)) AND s.service_day>=?""",
                                                    (encode(sorted(ids)), effective)))
+    booked.update(tuple(row) for row in con.execute("""SELECT json_extract(l.value,'$.service'),
+        json_extract(l.value,'$.service_day') FROM soc_rotation_instance i,json_each(i.plan,'$.sectors') l
+        WHERE i.status IN ('active','review') AND json_extract(l.value,'$.service') IN (SELECT value FROM json_each(?))
+         AND json_extract(l.value,'$.service_day')>=?""", (encode(sorted(ids)), effective)))
     if action != "retire":
         cal.check_projection_size([terms for terms in proposed_terms if terms], begin)
 
@@ -1477,7 +1482,7 @@ def _epoch_value(value):
     raise ValueError("Invalid timetable cursor timestamp.")
 
 
-def rotation_terms(con, data, fleet):
+def rotation_terms(con, data, fleet, *, operational=False):
     if not isinstance(data, dict):
         raise ValueError("Enter a rotation plan.")
     start, end = (cal.local_date(data.get(key)) for key in ("start", "end"))
@@ -1505,10 +1510,19 @@ def rotation_terms(con, data, fleet):
                                 FROM soc_service s WHERE id=?""", (service,)).fetchone()
         if not latest or not latest[0] or len(json.loads(latest[0])["legs"]) < leg:
             raise ValueError("Choose an existing service and sector.")
-        if cal.model(json.loads(latest[0])) == "basic":
+        if not operational and cal.model(json.loads(latest[0])) == "basic":
             raise ValueError("Planned rotations require Advanced services.")
         legs.append(dict(service=service, leg=leg, offset=cal.bounded(row.get("offset", 0), -2, 7, "Service-day offset"),
                          turn=cal.bounded(row.get("turn", 0), 0, 1440, "Minimum ground minutes")))
+    if operational:
+        for reference, row in zip(legs, data["legs"]):
+            stop = row.get("stop", "commercial")
+            if stop not in ("technical", "commercial"):
+                raise ValueError("Choose a technical or commercial stop for each sector.")
+            reference["stop"] = stop
+        if legs[-1]["stop"] != "commercial":
+            raise ValueError("The final arrival must be a commercial stop.")
+        legs[0]["turn"] = 0
     return dict(name=cal.text(data.get("name"), 90, "Rotation name", required=True), start=start.isoformat(),
                 end=end.isoformat(), weekdays=days, aircraft=aircraft, tail=tail, asset=asset["asset_id"] if asset else None,
                 legs=legs, retired=False)

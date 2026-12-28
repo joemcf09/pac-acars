@@ -159,7 +159,7 @@ def eligible_sector(routes, origin, destination, final, data):
         # changes, another eligible onward flight or the road feeder can take it.
         routes = [r for r in routes if not r.get("contract_id")
                   and r.get("customer_ref") in (None, data.get("customer_ref"))]
-        export_path = data.get("organic_export_path")
+        export_path = data.get("organic_export_path") or data.get("strategic_export_path")
         if isinstance(export_path, list) and export_path and export_path[-1] == final:
             itinerary = [(data.get("origin") or {}).get("icao"), *export_path]
             if origin in itinerary:
@@ -207,10 +207,23 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     (held for their next flight, up to 24 hours) is left out; the pilot's own claims come first."""
     origin, destination = str(origin or "").upper(), str(destination or "").upper()
     now = now or time.time()
+    rotation = (mission or {}).get("soc_rotation")
+    if rotation and rotation["technical_origin"]:
+        key = "ROT:" + rotation["id"]
+        ids = [row[0] for row in con.execute("SELECT id FROM cargo_shipments WHERE reserved_booking_key=? ORDER BY awb", (key,))]
+        if selected_ids is not None and set(selected_ids) != set(ids):
+            raise ValueError("Only the complete through manifest can continue from this technical stop.")
+        return [dict(item, claimed_by_me=True, customer_deadline=customer_deadline(con, item["id"],
+                     item["booking_key"].startswith("ORDER:"), item["data"]))
+                for item in selected_transfers(con, ids, origin, destination, routes, key, pilot_id, mission=mission)]
+    if rotation:
+        destination = rotation["unload"]
     rows = waiting_transfers(con, origin, now, pilot_id, release_fields=release_fields, shipment_ids=selected_ids)
     available, itinerary = [], {}
     routes = list(routes)
     for row in rows:
+        if rotation and row["destination"] in rotation.get("technical_stops", ()):
+            continue
         item = dict(row)
         item.pop("updated_at")
         item.pop("handling")
@@ -227,7 +240,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         if external and mission is None and not local_bridge_custody(con, row["id"]):
             continue
         # Route compatibility is market-level. Custody and ownership still validate each AWB.
-        path = data.get("organic_export_path")
+        path = data.get("organic_export_path") or data.get("strategic_export_path")
         routing = tuple(path) if isinstance(path, list) and all(isinstance(code, str) for code in path) else ()
         key = (row["destination"], external, bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
                (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"), routing)
@@ -663,6 +676,50 @@ def register_booking(con, booking, pilot_id, *, amend=False, owner_key=None, now
     return [shipment_id for _, shipment_id, _, _, _, _ in registered]
 
 
+
+def rotation_routing(booking):
+    return booking.get("rotation_cargo_routing", booking.get("otto_cargo_routing"))
+
+
+def prepare_rotation_routing(booking):
+    if not (rotation := booking["mission"].get("soc_rotation")):
+        return
+    booking["rotation_cargo_routing"] = {
+        line["shipment_id"]: dict(technical_stop=rotation["stop"] == "technical",
+                                  itinerary_origin=rotation["itinerary_origin"],
+                                  classification="ground" if line.get("truck_from") == rotation["unload"] else "air")
+        for line in (booking.get("dispatch") or {}).get("shipments") or []
+    }
+
+
+def check_rotation_manifest(booking):
+    required = booking.get("rotation_aboard") or {}
+    listed = {line.get("shipment_id"): [line.get("weight_lbs"), line.get("pieces")]
+              for line in (booking.get("dispatch") or {}).get("shipments") or []}
+    if required and (listed != required or set(booking.get("cargo_released_ids") or ()) & required.keys()):
+        raise ValueError("The through manifest must stay aboard intact at a technical stop.")
+
+
+def claim_rotation_cargo(con, booking, pilot, *, owner_key=None):
+    rotation = booking["mission"]["soc_rotation"]
+    if not rotation["technical_origin"]:
+        return
+    owner = "ROT:" + rotation["id"]
+    booking["rotation_aboard"] = {row["id"]: [row["gross_weight_lbs"], row["pieces"]]
+        for row in con.execute("SELECT id,gross_weight_lbs,pieces FROM cargo_shipments WHERE reserved_booking_key=?", (owner,))}
+    check_rotation_manifest(booking)
+    con.execute("UPDATE cargo_shipments SET reserved_booking_key=? WHERE reserved_booking_key=?",
+                (owner_key or booking_cargo_key(booking, pilot), owner))
+
+
+def return_rotation_cargo(con, booking, pilot):
+    if booking.get("rotation_aboard"):
+        owner = "ROT:" + booking["mission"]["soc_rotation"]["id"]
+        con.execute("""UPDATE cargo_shipments SET reserved_booking_key=? WHERE reserved_booking_key=?
+            AND id IN (SELECT key FROM json_each(?))""",
+            (owner, booking_cargo_key(booking, pilot), json.dumps(booking["rotation_aboard"])))
+
+
 def record_flight(con, booking, pirep, pirep_id, pilot_id):
     dispatch = booking.get("dispatch") or {}
     released = set(booking.get("cargo_released_ids") or [])
@@ -685,7 +742,8 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
     actual_station = str(pirep.get("arr") or "").upper()
     otto_id = otto_id or (key.removeprefix("OTTO:") if key.startswith("OTTO:") else None)
     flight_status = str(pirep.get("status") or "")
-    otto_routing = booking.get("otto_cargo_routing") or {}
+    otto_routing = rotation_routing(booking) or {}
+    rotation = (booking.get("mission") or {}).get("soc_rotation")
     routes = None
     care_by_awb = {c.get("awb"): {"label": c.get("label"), "status": c.get("status"), "log": c.get("log")}
                    for c in pirep.get("cargo_care") or [] if c.get("awb")}
@@ -703,6 +761,7 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         partner = None
         if (_ctx["handoff"] and shipment.get("transfer") and (pirep_id or otto_id) and not pirep.get("demo") and actual_station == planned_station
                 and actual_station != row["destination"] and not external_custody(row["booking_key"], data)
+                and not (rotation and rotation["stop"] == "technical")
                 and (not otto_id or (routing and routing.get("classification") == "partner" and not routing.get("technical_stop")))):
             partner = gateway_partner(actual_station, row["destination"])
             if partner and not otto_id:
@@ -734,13 +793,20 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
         else:
             status = "EXCEPTION"
         event_key = f"{arrival_key}:{shipment_id}"
-        new_native_arrival = (status == "AT_STATION" and station_code(actual_station)
+        retained = bool(rotation and routing and routing.get("technical_stop") and actual_station == planned_station
+                        and flight_status in ("Delivered", "Delivered late") and not pirep.get("demo")
+                        and pirep.get("review_status") != "Rejected")
+        new_native_arrival = (not retained and status == "AT_STATION" and station_code(actual_station)
                               and actual_station not in (previous_station, row["origin"])
                               and row["booking_key"].startswith("ORDER:") and not pirep.get("demo"))
         details = json.dumps({"flight_status": flight_status, "planned_destination": dispatch.get("destination", {}).get("icao"),
                               "final_destination": row["destination"], "cargo_status": status,
                               **({"otto_routing": routing, "aircraft": booking["aircraft"], "registration": booking["airframe"]}
                                  if routing else {}),
+                              **({"soc_rotation": rotation["id"], "retained_aboard": retained} if rotation else {}),
+                              **({"continued_rotation_from": rotation["itinerary_origin"]}
+                                 if rotation and shipment_id in (booking.get("rotation_aboard") or {})
+                                 and actual_station == planned_station and flight_status in ("Delivered", "Delivered late") else {}),
                               **({"trucked_from": actual_station} if trucked else {}),
                               **({"onward_partner": partner} if status == AWAITING_HANDOFF else {}),
                               **({"native_intermediate_arrival": True} if new_native_arrival else {}),
@@ -757,9 +823,10 @@ def record_arrival(con, booking, shipments, pirep, key, arrival_key, now, *, pil
             if status == AWAITING_HANDOFF:
                 _ctx["handoff"](con, row, shipment, actual_station, partner, dispatch.get("flight"),
                                            event_key, now, pirep_id, otto_id)
-            con.execute("""UPDATE cargo_shipments SET current_station=?, status=?, reserved_booking_key=NULL,
+            con.execute("""UPDATE cargo_shipments SET current_station=?, status=?, reserved_booking_key=?,
                 reserved_previous_status=NULL, claimed_by=NULL, claimed_until=NULL, updated_at=? WHERE id=?""",
-                (row["destination"] if trucked else (actual_station or previous_station), status, now, shipment_id))
+                (row["destination"] if trucked else (actual_station or previous_station),
+                 "BOOKED" if retained else status, "ROT:" + rotation["id"] if retained else None, now, shipment_id))
 
 
 def _save_recovery(con, booking, key, pirep_id, pilot_id, shipment, units, source_awbs, source_ref):
@@ -888,7 +955,7 @@ def release_idle(con, bookings, flying=(), now=None, idle_s=IDLE_RELEASE_S, *, p
     out = {}
     for pilot_id, booking in bookings:
         req = booking.get("requested_at")
-        if req is None or pilot_id in flying or now - float(req) < idle_s:
+        if req is None or pilot_id in flying or now - float(req) < idle_s or booking.get("rotation_aboard"):
             continue
         key = booking_cargo_key(booking, pilot_id)
         if protect is not None and con.execute("""SELECT 1 FROM cargo_shipments

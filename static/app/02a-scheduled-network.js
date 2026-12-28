@@ -15,7 +15,8 @@ function bookedDepartureDetails(sector, window) {
     <div>Booking expires if unstarted ${esc(aviation.stamp(window.expires))}</div></div>`;
 }
 function scheduledTimes(m, compact = false) {
-  if (m.soc_basic) return '<span class="soc-card-times">Basic · Flexible departure</span>';
+  if (m.rotation_only) return '<span class="soc-card-times">Available through Rotations</span>';
+  if (m.soc_basic && !m.soc) return '<span class="soc-card-times">Basic · Flexible departure</span>';
   if (!m.soc) return "";
   const s = m.soc, operatingDate = aviation.day(s.dep);
   const departureLocal = aviation.storedLocal(s.dep_local)?.day || operatingDate;
@@ -186,10 +187,12 @@ function datedNetworkControls(state) {
       <label class="field">Flight number <input name="number" maxlength="12"></label>
       <button class="btn small">Find flights</button>
       <button type="button" id="datedReset" class="btn ghost small">Reset</button>
+      <button type="button" class="btn ghost small" id="pilotRotations">Rotations</button>
       <span id="datedNetworkStatus" role="status"></span>
     </form></section>`);
   const controls = $("#datedNetworkControls");
   controls.hidden = false;
+  $("#pilotRotations").onclick = showPilotRotations;
   const form = $("#datedNetworkSearch");
   const custom = $("#datedCustom"), start = form.elements.start, end = form.elements.end;
   const day = state.day || aviation.day(Date.now()/1000);
@@ -275,7 +278,49 @@ function orderedFlights(list, by) {
     .sort((a,b)=>compareFlightOrders(a.key,b.key)).map(item=>item.flight);
 }
 
+async function showPilotRotations() {
+  try {
+    const {rotations} = await api("/api/scheduled-network/rotations");
+    let dlg = $("#pilotRotationDialog");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "pilotRotationDialog";
+      dlg.className = "detail-dlg";
+      document.body.append(dlg);
+    }
+    dlg.innerHTML = `<button class="close" aria-label="Close">×</button><h2>Operational rotations</h2>
+      <div class="stack">${rotations.length ? rotations.map((row, i) => `<section class="notice">
+      <b>${esc(row.name)}</b> · ${esc(row.routing.join(" → "))}<br>
+      ${esc(row.service_day)} · ${esc({mixed:"Mixed timed", advanced:"Advanced timed", basic:"Basic on demand"}[row.mode])}
+      ${row.reason ? `<p>${esc(row.reason)}</p>` : ""}${row.flight ? `<p>Next sector ${esc(row.flight.origin.icao)} →
+      ${esc(row.flight.destination.icao)} · ${row.flight.soc_rotation.stop === "technical" ? "Technical arrival" : "Commercial arrival"}</p>
+      <button class="btn small" data-sector="${i}">Plan sector</button>
+      ${!row.instance_status ? `<button class="btn small ghost" data-whole="${i}">Reserve complete rotation</button>` : ""}` : ""}
+      ${row.can_release ? `<button class="btn small ghost" data-release="${i}">Release rotation</button>` : ""}
+      </section>`).join("") : "<p>No operational rotations are available.</p>"}</div>`;
+    dlg.querySelector(".close").onclick = () => dlg.close();
+    for (const button of dlg.querySelectorAll("[data-sector], [data-whole]")) {
+      button.onclick = async () => {
+        const flight = rotations[Number(button.dataset.sector ?? button.dataset.whole)].flight;
+        S.reserveRotationFor = button.hasAttribute("data-whole") ? flight.id : null;
+        dlg.close();
+        await selectMission(flight.id);
+      };
+    }
+    for (const button of dlg.querySelectorAll("[data-release]")) {
+      button.onclick = async () => {
+        try {
+          await api("/api/scheduled-network/rotations/release", {method:"POST", body:{id:rotations[Number(button.dataset.release)].id}});
+          await showPilotRotations();
+        } catch (error) { toast(error.message); }
+      };
+    }
+    if (!dlg.open) dlg.showModal();
+  } catch (error) { toast(error.message); }
+}
+
 async function getDatedOffer(id) {
+  if (id.startsWith("ROT:")) return api("/api/scheduled-network/rotations/sector/" + encodeURIComponent(id.slice(4)));
   if (id.startsWith("BSC-")) return api("/api/scheduled-network/basic/" + encodeURIComponent(id));
   return api("/api/scheduled-network/sector/" + encodeURIComponent(id.slice(4)));
 }
