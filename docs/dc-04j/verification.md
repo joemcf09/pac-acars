@@ -19,20 +19,22 @@ The server issues a five-minute preview bound to the administrator and exact com
 | Orphaned reservation, invalid route reference, external receipt or pending settlement | Retained evidence appears for manual review. Unmatched ownership, current partner state and missing archive evidence require operational verification. |
 | Audit integrity | Unauthorized requests, unsigned or forged approvals, concurrent changes, archival evidence and a forced later-row failure were tested. The forced failure rolled back earlier changes. Exact repeats preserved the result. |
 
-These fixtures confirm the behavior of the diagnostics and repairs. They do not establish that current production occupancy is incorrect. The [DC-04I report](../dc-04i/audit.md) retains the HAAB synthetic 23-record example and the known limitations of the PAC1002 and warehouse observations. No authorized staging snapshot was available for determining actual AWB-level causes at LIMC, HAAB, KONT, KSJC or EDDP.
+These fixtures confirm the behavior of the diagnostics and repairs. They do not establish that current production occupancy is incorrect. The [DC-04I report](../dc-04i/audit.md) retains the HAAB synthetic 23-record example and the known limitations of the PAC1002 and warehouse observations. No authorized staging snapshot was available for determining actual AWB-level causes at LIMC, HAAB, KONT, KSJC, EDDP, EGKK or YBBN. See the [final investigation and staging assessment](../dc-04i/final-acceptance.md).
 
 ## Owner staging procedure
 
-1. Create an approved consistent SQLite backup with its capture timestamp and matching redacted settings. Preserve an untouched baseline, store generated AWB evidence privately, and use a clone for visual inspection and repair tests. Confirm the isolated application and workers use that clone. Partner network services and actual notifications should remain isolated from staging.
+1. Create an approved consistent SQLite backup with its capture timestamp and matching redacted settings. Preserve an untouched baseline, store generated AWB evidence privately, and use a clone for visual inspection and repair tests. Confirm the isolated application and workers use that clone. Disable `bridge_enabled`, remove provider credentials and isolate network egress before enabling staging workers. The staging banner alone does not isolate Interline. Use the [DC-04K diagnostic export](../dc-04k/diagnostic-snapshots.md) for read-only audits once it is accepted. Use a separate approved staging clone for repair tests.
 2. Record the baseline integrity check, AWB counts and weight, pending settlements, booked and expired claims, the treasury and commercial terms/effects. Run the offline reports from the PR checkout using the backup path and capture timestamp in UTC or with an explicit offset.
 
    ```bash
    python tools/cargo_schema_audit.py "$PAC_STAGING_BACKUP" --all > staging-schema.json
    python tools/cargo_inventory_audit.py "$PAC_STAGING_BACKUP" --as-of "$PAC_CAPTURE_TIME" \
-     --settings "$PAC_STAGING_SETTINGS" --station LIMC --station HAAB --station KONT --station KSJC --station EDDP \
+     --settings "$PAC_STAGING_SETTINGS" --station LIMC --station HAAB --station KONT --station KSJC --station EDDP --station EGKK --station YBBN \
      > staging-custody.json
    python tools/cargo_manifest_audit.py "$PAC_STAGING_BACKUP" --captured-at "$PAC_CAPTURE_TIME" \
      --json staging-awbs.json --csv staging-findings.csv
+   python tools/cargo_integrity.py "$PAC_STAGING_BACKUP" --snapshot-at "$PAC_CAPTURE_TIME" \
+     --json staging-legacy.json
    ```
 
 3. In Cargo Demand Management, inspect the AWBs in each custody category for those stations. Confirm physical pounds, admission headroom and waiting freight against Freight Opportunities. Match claims and manifests to their actual booking, tail, rotation or ACARS checkpoint. Check partner acknowledgements and pending human and Otto settlements with their operators. Escalate unresolved records for an owning-flight decision.
@@ -48,4 +50,4 @@ These fixtures confirm the behavior of the diagnostics and repairs. They do not 
 
 ## Roadmap proposal
 
-Associate DC-04I Commercial Network Balance and Cargo Delivery Performance and DC-04J Cargo Integrity and Legacy Data Reconciliation with [draft PR #248](https://github.com/joemcf09/pac-acars/pull/248). Record the replay limitations under DC-04I, owner staging and repair acceptance under DC-04J, and add a separate future cutover decision gated by the [retirement assessment](legacy-retirement.md). The GitHub credential available in this workspace could not read or update the private PAC Roadmap project.
+Associate DC-04I Commercial Network Balance and Cargo Delivery Performance and DC-04J Cargo Integrity and Legacy Data Reconciliation with [draft PR #248](https://github.com/joemcf09/pac-acars/pull/248). Record the replay limitations under DC-04I, owner staging and repair acceptance under DC-04J, and add a separate future cutover decision gated by the [retirement assessment](legacy-retirement.md). Associate DC-04K Secure Diagnostic Snapshot Export and Database Storage Analysis with the same PR and record owner acceptance as pending. The GitHub credential available in this workspace could not read or update the private PAC Roadmap project.

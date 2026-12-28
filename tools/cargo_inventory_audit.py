@@ -20,6 +20,7 @@ STATIONS = ("LIMC", "HAAB", "KONT", "KSJC", "EGKK", "YBBN", "EDDP")
 
 
 def reconcile(con, stations, now, *, settings):
+    diagnostic = cargo_reconciliation.diagnostic_evidence(con, cargo_reconciliation.tables_in(con))
     config, _, _ = cargo_management.current(con, settings, cargo_orders.policy(settings))
     unified = cargo_orders.enabled(settings)
     published = warehouses.station_inventory(con, config, now=now, unified=unified, stations=stations)
@@ -96,7 +97,7 @@ def reconcile(con, stations, now, *, settings):
                 stock_due=cargo_orders.due(con, now, unified=unified),
                 intermediate_rollover=settings.get("cargo_intermediate_rollover_enabled", True),
                 worker_heartbeat="Process-local heartbeat is only available from the running Staff endpoint.",
-                stations=result)
+                stations=result, **diagnostic)
 
 
 def main():
@@ -112,8 +113,12 @@ def main():
     with closing(sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True)) as con:
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA query_only=ON")
+        con.execute("PRAGMA trusted_schema=OFF")
         con.execute("BEGIN")
-        result = reconcile(con, args.station or STATIONS, args.as_of.timestamp(), settings=settings)
+        try:
+            result = reconcile(con, args.station or STATIONS, args.as_of.timestamp(), settings=settings)
+        except ValueError as error:
+            parser.exit(2, f"{error}\n")
         result["inherited_policy_defaults"] = not args.settings
         print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
 

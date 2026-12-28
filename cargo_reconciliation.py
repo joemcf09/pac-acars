@@ -31,6 +31,16 @@ def tables_in(con):
     return {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
+def diagnostic_evidence(con, tables):
+    if "diagnostic_snapshot" not in tables:
+        return {}
+    profile, version = con.execute("SELECT profile,projection_version FROM diagnostic_snapshot").fetchone()
+    if profile != "cargo":
+        raise ValueError("Use the Cargo Integrity Diagnostic Snapshot for cargo audits.")
+    return {"diagnostic_export": {"profile": profile, "projection_version": version,
+            "coverage": "Consult diagnostic-manifest.json. Missing projected evidence requires source verification."}}
+
+
 def held_manifests(con, tables):
     ids, awbs = cargo_network.current_manifest_refs(con)
     if "otto_flights" in tables:

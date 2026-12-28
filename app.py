@@ -9240,6 +9240,8 @@ staff_hoppie.register(app, db, DATA, _hoppie_booking_index, _hoppie_callsign,
                       _communications_tracking, uplink_important)
 occ_flight_context.register(app, globals())
 fuel_admin.register(app, db, settings, lambda s: save_json(SETTINGS_PATH, s), AIRPORTS)
+import diagnostic_backups
+diagnostic_backups.register(app, globals())
 import acmi_settings  # noqa: E402
 acmi_settings.register(app, db, lambda: load_json(SETTINGS_PATH, None) if SETTINGS_PATH.exists() else {},
                        lambda stored: save_json(SETTINGS_PATH, stored))
@@ -9275,6 +9277,10 @@ def start_background_workers():
 if __name__ == "__main__":
     DATA.mkdir(exist_ok=True)
     db().close()
+    try:
+        diagnostic_backups.expire_exports(DATA)
+    except OSError:
+        app.logger.warning("Expired diagnostic workspaces could not be checked.")
     try:
         b = backup_data("startup")
         if b:

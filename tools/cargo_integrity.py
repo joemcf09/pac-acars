@@ -43,6 +43,7 @@ def booking_index(con, tables):
 
 def inspect(con, snapshot_at):
     tables = cargo_reconciliation.tables_in(con)
+    diagnostic = cargo_reconciliation.diagnostic_evidence(con, tables)
     index = cargo_legacy.evidence_index(con, tables)
     held = cargo_reconciliation.held_manifests(con, tables)
     from warehouses import onboard_cargo
@@ -120,7 +121,7 @@ def inspect(con, snapshot_at):
     return {"snapshot_at": datetime.fromtimestamp(snapshot_at, timezone.utc).isoformat(),
             "optional_tables": sorted(tables), "status_counts": dict(counts), "finding_counts": dict(summary),
             "findings": issues, "potential_duplicate_flight_pay_groups": duplicates,
-            "live_activity_coverage": False}
+            "live_activity_coverage": False, **diagnostic}
 
 
 def analyze(snapshot, snapshot_at):
@@ -144,7 +145,9 @@ def main():
             with args.json.open("x", encoding="utf-8") as output:
                 json.dump(report, output, sort_keys=True, indent=2)
                 output.write("\n")
-    except (OSError, ValueError, TypeError, sqlite3.Error):
+    except ValueError as error:
+        parser.exit(2, f"{error}\n")
+    except (OSError, TypeError, sqlite3.Error):
         parser.exit(2, "Cannot read that snapshot or create the requested new output file.\n")
     print(f'Cargo snapshot {report["snapshot_at"]} · {sum(report["status_counts"].values()):,} AWBs')
     for key, count in sorted(report["finding_counts"].items()):

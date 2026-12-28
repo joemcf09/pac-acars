@@ -26,11 +26,17 @@ def main():
         if output.exists():
             parser.error(f"Choose a new output path. {output} already exists.")
     uri = args.snapshot.resolve(strict=True).as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as con, con:
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA query_only=ON")
-        con.execute("BEGIN")
-        report = cargo_reconciliation.inspect(con, args.captured_at)
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as con, con:
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA query_only=ON")
+            con.execute("PRAGMA trusted_schema=OFF")
+            con.execute("BEGIN")
+            diagnostic = cargo_reconciliation.diagnostic_evidence(con, cargo_reconciliation.tables_in(con))
+            report = cargo_reconciliation.inspect(con, args.captured_at)
+            report["summary"].update(diagnostic)
+    except ValueError as error:
+        parser.exit(2, f"{error}\n")
     report["summary"]["completed_at"] = time.time()
     with args.json.open("x", encoding="utf-8") as target:
         json.dump(report, target, indent=2, ensure_ascii=False)
