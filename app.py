@@ -1628,6 +1628,7 @@ def rotation_mission(con, identity, now, pilot, *, resolve_equipment=True, fleet
         for row in plan["sectors"][index+1:]:
             origin, dest = AIRPORTS[row["origin"]], AIRPORTS[row["destination"]]
             following.append(dict(origin=origin, destination=dest, target_block_min=row["block"],
+                                  ground_before_min=row["ground"] or row["turn"],
                                   distance_nm=_airport_nm(row["origin"], row["destination"])))
             if row["stop"] == "commercial":
                 break
@@ -5964,15 +5965,22 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
                                    "problem": problem}
 
 
-def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None):
+def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None,
+                    arrival_at=None):
     """Recommend whole AWBs that advance their routing and fit the release."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
         eligible = cargo_network.transfer_options(con, origin, dest, scheduled_connectivity(con), pilot_id,
                                                   now=now, release_fields=True, mission=mission)
     unload = (mission.get("soc_rotation") or {}).get("unload", dest)
-    options = sorted(eligible, key=lambda item: (not item["claimed_by_me"], item["customer_deadline"] or math.inf,
-                                                 item["destination"] != unload, item["awb"]))
+    if not eligible:
+        return []
+    if arrival_at is None:
+        block = mission.get("target_block_min") or plan_estimate(mission, aircraft, con=con)["fuel"]["est_block_min"]
+        arrival_at = (now if now is not None else time.time()) + block * 60
+    arrival_at += sum(leg["target_block_min"] + leg["ground_before_min"]
+                      for leg in mission.get("rotation_payload_sectors", ())) * 60
+    options = sorted(eligible, key=lambda item: cargo_network.release_priority(item, unload, arrival_at))
     booking = {"mission": cargo_orders.empty_offer(mission), "aircraft": aircraft, "ofp": None,
                "flight_number": mission["id"], "requested_at": now or time.time(), "manifest_seed": "allocation"}
     captain = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations"}

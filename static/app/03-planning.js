@@ -433,8 +433,7 @@ function loadsheetHTML(ls, m) {
     <div class="ls-payload-total"><span>Total payload</span><b>${fmt(totalPayload)} lb</b><small>Used in the weight and limit checks below</small></div>
   </div>` : ""}
   ${S.cargoChange ? `<p class="ls-change" role="status"><b>What changed?</b> ${esc(S.cargoChange)}</p>` : ""}
-  ${ls.cargo_manifest_exclusions?.length ? `<details class="notice warn"><summary>${ls.cargo_manifest_exclusions.length} AWBs need manifest review</summary>
-    <ul>${ls.cargo_manifest_exclusions.map(item => `<li>${esc(item.reason)}</li>`).join("")}</ul></details>` : ""}
+  ${cargoExclusionDetails(ls.cargo_manifest_exclusions)}
   ${transferOptions.length ? `<section class="ls-transfer"><h4>${ls.unified_persistent_cargo ? "Allocate warehouse cargo" : "Choose transfer cargo"} at ${esc(ls.origin.icao)}</h4><p class="muted">Select freight already at this station and routed through ${esc(ls.destination.icao)}. It keeps its original AWB and is delivered only when it reaches its final destination.</p>
     ${ls.unified_persistent_cargo ? `<button type="button" class="btn ghost small" data-auto-cargo>Allocate automatically</button>
       <p class="ls-transfer-breakdown">${fmt(transferWeight)} lb selected of ${fmt(ls.cargo_room_lbs || 0)} lb available aircraft payload.</p>`
@@ -1041,3 +1040,22 @@ function confirmZone(z, go) {
   if (!dlg.open) dlg.showModal();
 }
 
+function cargoExclusionDetails(exclusions = []) {
+  const groups = new Map();
+  for (const item of exclusions) {
+    const kind = item.kind || "integrity";
+    const key = JSON.stringify([kind, item.reason]);
+    if (!groups.has(key)) groups.set(key, {kind, reason: item.reason, items: []});
+    groups.get(key).items.push(item);
+  }
+  const labels = {route: "not eligible for this route", restriction: "restricted on this flight", integrity: "need manifest review"};
+  return [...groups.values()].map(({kind, reason, items}) => {
+    const known = items.filter(item => Number.isFinite(item.gross_weight_lbs));
+    const pounds = known.reduce((sum, item) => sum + item.gross_weight_lbs, 0);
+    const weight = known.length ? ` · ${fmt(pounds)} lb${known.length < items.length ? " recorded" : ""}` : "";
+    const help = kind === "route" ? "Use a flight that can serve the AWB’s final destination or its valid onward connection."
+      : kind === "integrity" ? "Ask Staff to review the AWB and its recorded units before loading it." : "Check the AWB’s custody, security or service requirements.";
+    return `<details class="notice${kind === "integrity" ? " warn" : ""}"><summary>${items.length} ${items.length === 1 ? "AWB" : "AWBs"} ${labels[kind]}${weight}</summary>
+      <p>${esc(reason)} ${esc(help)}</p><ul>${items.map(item => `<li>${esc(item.awb)}${item.destination ? ` · final ${esc(item.destination)}` : ""}${Number.isFinite(item.gross_weight_lbs) ? ` · ${fmt(item.gross_weight_lbs)} lb` : ""}</li>`).join("")}</ul></details>`;
+  }).join("");
+}

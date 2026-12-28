@@ -33,6 +33,7 @@ import schedule_basic
 import schedule_calendar as cal
 import schedule_rotations as rotations
 import schedules
+from tools.cargo_inventory_audit import STATIONS as AUDIT_STATIONS, reconcile as warehouse_reconciliation
 from tools import cargo_export_study, cargo_sustainability as replay
 from tools.cargo_capacity_replay import seeded_uuid
 
@@ -43,6 +44,30 @@ THROUGH = (("PAC7001", "PAC7008", "PAC1469", "PAC7014"),
 SHIFTS = {"A": (), "B": THROUGH[:1], "C": THROUGH[:1], "D": THROUGH, "unload": THROUGH,
           "E": (THROUGH[0][:2]+("PAC3025","PAC3011","PAC3002","PAC1389","PAC6094"),), "F": THROUGH}
 LOGGER = logging.getLogger("otto-corridor")
+
+
+def cargo_accounting(con, start, end):
+    flows = defaultdict(Counter)
+    north_america_to_asia = defaultdict(Counter)
+    for row in con.execute("""SELECT origin,destination,status,COALESCE(priority,'Unspecified') AS service,
+        CASE WHEN json_valid(data) AND json_type(data,'$.organic_export_path')='array' THEN 'strategic' ELSE 'ordinary' END kind,
+        COUNT(*) awbs,SUM(gross_weight_lbs) lbs FROM cargo_shipments
+        WHERE created_at>=? AND created_at<? AND booking_key LIKE 'ORDER:%'
+        AND COALESCE(json_extract(CASE WHEN json_valid(data) THEN data END,'$.non_commercial'),0)=0
+        GROUP BY origin,destination,status,service,kind""", (start,end)):
+        key = f"{row['kind']} {row['status']}"
+        values = {"awbs": row["awbs"], "lbs": row["lbs"]}
+        flows[key].update(values)
+        if cargo_demand.market_region(row["origin"]) == "NA" and cargo_demand.market_region(row["destination"]) == "AS":
+            north_america_to_asia[f"{row['origin']}-{row['destination']} {row['service']} {key}"].update(values)
+    yields = [dict(row) for row in con.execute("""SELECT s.origin,s.destination,
+        COALESCE(json_extract(CASE WHEN json_valid(s.data) THEN s.data END,'$.commodity_group'),s.priority,'Unspecified') commodity,
+        SUM(e.amount_cents) cents,SUM(t.chargeable_kg*(e.upper_bound-e.lower_bound)/1000000.0) kg
+        FROM soc_rotation_automated_execution a JOIN otto_flights f ON f.id=a.operation
+        JOIN cargo_commercial_effects e ON e.operation='OTTO:' || f.id AND e.voided_at IS NULL
+        JOIN cargo_commercial_terms t ON t.shipment_id=e.shipment_id JOIN cargo_shipments s ON s.id=t.shipment_id
+        GROUP BY s.origin,s.destination,commodity ORDER BY cents DESC""")]
+    return dict(network_native=flows, north_america_to_asia=north_america_to_asia, recognized_yields=yields)
 
 
 class Corridor(cargo_export_study.Trial):
@@ -400,7 +425,11 @@ class Corridor(cargo_export_study.Trial):
         finance = finance_reporting.summary(con, Period(*window,window[-1],"Isolated combined rotation replay"),
                                             None, economics.DEFAULT_START_CAPITAL, end)
         assert not finance["treasury"]["bridge_difference"]
+        cargo = cargo_accounting(con, start, self.end)
+        assert sum(row["cents"] for row in cargo["recognized_yields"]) == sum(s["cents"] for s in sectors)
         return dict(scenario=self.scenario, seed=self.seed, days=self.days, target_airport=self.target,
+            cargo_accounting=cargo,
+            warehouse_reconciliation=warehouse_reconciliation(con, AUDIT_STATIONS, end, settings=self.app.settings()),
             daily_intake=daily_intake, all_destination_balance=all_destinations,
             target_na=self.target*self.na_share/100, checked_in_available_b748=self.catalogue,
             isolated_equipment_overrides=self.qualification_edits, planned_tails=sorted(self.tails), daily=daily,
@@ -425,14 +454,20 @@ def main():
     parser.add_argument("--target", type=int, choices=(15000,50000,100000,120000,150000,200000,300000), default=150000)
     parser.add_argument("--na-share", type=int, choices=(80,100), default=100)
     parser.add_argument("--full-network", action="store_true")
+    parser.add_argument("--catalogue", action="store_true", help="Use every eligible published Basic catalogue service.")
+    parser.add_argument("--basic-only", action="store_true", help="Publish the background catalogue without dated departures.")
     parser.add_argument("--output", type=Path, required=True)
     admissions = parser.add_mutually_exclusive_group()
     admissions.add_argument("--capture-admissions", type=Path)
     admissions.add_argument("--matched-admissions", type=Path)
     args = parser.parse_args()
+    if args.basic_only and args.scenario == "F":
+        parser.error("Scenario F requires a dated departure.")
     if args.output.exists() or args.capture_admissions and args.capture_admissions.exists():
         parser.error("Choose fresh output files.")
     meta = dict(seed=args.seed, days=args.days, target=args.target, na_share=args.na_share, full_network=args.full_network)
+    if args.basic_only or args.catalogue:
+        meta.update(basic_only=args.basic_only, catalogue=args.catalogue)
     matched = None
     if args.matched_admissions:
         with gzip.open(args.matched_admissions, "rt") as stream:
@@ -451,8 +486,11 @@ def main():
                                                           matched=matched["orders"] if matched else None)), \
              patch.object(otto_rotations, "uuid4", seeded_uuid(f"{args.seed}|rotation").uuid4):
             result = replay.simulate(app, inputs, "balanced", "D", args.seed, 0, args.days+2, 0,
-                roster_scope="broad" if args.full_network else "representative", export_trial=trial, autonomy=trial)
+                roster_scope=("catalogue-basic" if args.basic_only else "catalogue" if args.catalogue else
+                              "broad" if args.full_network else "representative"),
+                export_trial=trial, autonomy=trial)
     summary = result["strategic_export"]
+    summary["fixture"] = meta
     summary["matched_admissions"] = bool(matched)
     if args.capture_admissions:
         with gzip.open(args.capture_admissions, "xt") as stream:

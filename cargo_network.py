@@ -96,6 +96,7 @@ def has_route(routes, origin, destination):
 
 
 NEAR_NM = 300
+MAX_DETOUR = 1.45
 _ctx = {"near": None, "routes": None, "partner": None, "handoff": None}
 
 
@@ -167,7 +168,7 @@ def eligible_sector(routes, origin, destination, final, data):
             return True, False
         # A new connection uses the commercial network. If its planned connection
         # changes, another eligible onward flight or the road feeder can take it.
-        routes = [r for r in routes if not r.get("contract_id")
+        routes = [r for r in routes if not (r.get("contract_id") or r.get("contract"))
                   and r.get("customer_ref") in (None, data.get("customer_ref"))]
         export_path = data.get("organic_export_path") or data.get("strategic_export_path")
         if isinstance(export_path, list) and export_path and export_path[-1] == final:
@@ -190,7 +191,32 @@ def eligible_sector(routes, origin, destination, final, data):
                 return destination == via, False
             if has_route(routes, origin, final):
                 return False, False
+        compatible, truck = reachable(routes, destination, final)
+        if not compatible:
+            return False, False
+        before = station_distance(origin, final)
+        after = station_distance(destination, final)
+        incoming = station_distance(origin, destination)
+        if before is not None and after is not None and incoming is not None:
+            # Preserve booked paths and explicit road feeders above. An inferred
+            # diversion must make progress within the stocking detour limit.
+            if after >= before or incoming + after > MAX_DETOUR * before:
+                return False, False
+        return True, truck
     return reachable(routes, destination, final)
+
+
+def transfer_exclusion(row, kind, reason):
+    return dict(awb=row["awb"], origin=row["origin"], destination=row["destination"],
+                gross_weight_lbs=cargo_manifest.positive(row["gross_weight_lbs"]), kind=kind, reason=reason)
+
+
+def release_priority(item, unload, arrival_at):
+    due = item["customer_deadline"]
+    # Already unachievable promises remain loadable. First protect consignments
+    # that can still meet their promise, preserving pilot holds and whole AWBs.
+    return (not item["claimed_by_me"], due is not None and due < arrival_at, due or float("inf"),
+            item["destination"] != unload, item["awb"])
 
 
 def automatic_progress(item, origin, destination):
@@ -261,7 +287,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     for row in rows:
         if rotation and row["destination"] in rotation.get("technical_stops", ()):
             if blocked is not None:
-                blocked.append({"awb": row["awb"], "reason": "Final destination is a technical stop on this rotation."})
+                blocked.append(transfer_exclusion(row, "route", "Final destination is a technical stop on this rotation."))
             continue
         item = dict(row)
         item.pop("updated_at")
@@ -273,7 +299,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
             if selected_ids is not None:
                 raise ValueError(problem)
             if blocked is not None:
-                blocked.append({"awb": item["awb"], "reason": problem})
+                blocked.append(transfer_exclusion(row, "integrity", problem))
             continue
         external = external_custody(row["booking_key"], data)
         if external and mission is None and not local_bridge_custody(con, row["id"]):
@@ -299,7 +325,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
                    if not ok else None)
         if problem:
             if blocked is not None:
-                blocked.append({"awb": row["awb"], "reason": problem})
+                blocked.append(transfer_exclusion(row, "restriction" if ok else "route", problem))
             continue
         item["truck"] = truck
         if partner:

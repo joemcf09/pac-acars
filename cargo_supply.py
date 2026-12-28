@@ -23,7 +23,7 @@ MAX_CONNECTING_MARKETS = 24
 MAX_EXPORT_MARKETS_PER_REGION = 16
 EXPORT_GATEWAYS = {"PANC", "KLAX", "KCVG", "KMIA"}
 ROAD_FACTOR = .12
-MAX_DETOUR = 1.45
+MAX_DETOUR = cargo_network.MAX_DETOUR
 SERVICE_DAYS = 14
 AVAILABILITY_SETTING = "cargo_schedule_availability_enabled"
 DAY = 86_400
@@ -508,14 +508,31 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
 def tender_choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs, *,
                    queue_load=None, feasible=None):
     """The worker and preview use the same bounded origin portfolio."""
-    direct, connecting = [], []
+    choices, span_demand, span_capacity = [], defaultdict(float), {}
     for market in graph.markets(origin, feasible=feasible):
         queued = waiting.get((origin, market.path[0]), 0)
         scale = math.prod(cargo_management.market_adjustments(config, origin, market.final, hubs).values())
-        demand, rate = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config,
-                                   daily=graph.daily, queue_load=queue_load)
+        through = bool(queue_load and len(market.first.get("rotation_path", ())) > 1)
+        result = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config,
+                             daily=graph.daily, queue_load=queue_load, explain=through)
+        demand, rate = result[:2]
         if rate > 0:
-            target = typical_weight(market, fleet)
+            span, uplift = None, 0
+            if through:
+                detail = result[2]
+                span = market.path[0], market.customer_ref
+                profile = detail["profiled_lbs_day"]
+                uplift = rate * profile / (detail["baseline_lbs_day"] + profile)
+                span_demand[span] += uplift
+                span_capacity[span] = queue_load(market.first) * min(1, detail["evidence"][0]["effective_per_day"])
+            choices.append((market, demand, typical_weight(market, fleet), rate, span, uplift))
+    direct, connecting = [], []
+    for market, demand, target, rate, span, uplift in choices:
+        # A through dispatch offers one load shared by the commercial unload
+        # market and its feeders. Retain incidental demand and relative weights.
+        if uplift and span_demand[span] > span_capacity[span]:
+            rate -= uplift * (1 - span_capacity[span] / span_demand[span])
+        if rate > 0:
             (connecting if market.onward else direct).append((market, demand, target, rate))
     connecting.sort(key=lambda item: (-item[3], item[0].final))
     return direct + connecting[:MAX_CONNECTING_MARKETS]

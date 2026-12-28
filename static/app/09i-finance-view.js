@@ -441,7 +441,7 @@ function financeGroup(report, data, query) {
           ["status", "shipment_records", "stock_lbs", "recorded_promises", "overdue_promises", "dwell_covered", "dwell_hours", "dwell_over_72h"],
           "", {empty: "No current stock for this view.", description: "Current inventory and covered delivery promises."})}
         ${financeTable("Retained delivery records", data.retained_deliveries ? [data.retained_deliveries] : [],
-          ["shipment_records", "delivered_weight_lbs"], "", {empty: "No retained delivery records for this view."})}
+          ["shipment_records", "delivered_weight_lbs", "late_awbs", "late_weight_lbs"], "", {empty: "No retained delivery records for this view."})}
       </div>` + unallocated;
 }
 

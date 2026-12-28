@@ -241,11 +241,12 @@ def release_inputs(con, body, context, now):
     eligible = []
     if auto:
         nav = navigation(con, frame, mission, body, context) if body.get("planning_method") != "simbrief" else None
-        room = flight_plan(con, frame, mission, network, context, rules, now, nav=nav)[4]
+        _, _, _, block, room, _, _ = flight_plan(con, frame, mission, network, context, rules, now, nav=nav)
         routes = context["scheduled_connectivity"](con)
         eligible = cargo_network.transfer_options(con, origin, destination, routes, now=now, mission=mission, release_fields=True)
         selected = context["automatic_cargo"](con, mission, frame["type"], room=room, now=now, eligible=eligible,
-                                              max_shipments=cargo_network.TRANSFER_LIMIT)
+                                              max_shipments=cargo_network.TRANSFER_LIMIT,
+                                              arrival_at=max(now, planned or now) + block * 60)
         for item in selected:
             stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
             item.update(dict(stored), routing=otto_cargo.classification(routes, origin, destination, item["destination"], item["data"]))

@@ -68,7 +68,8 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
     if not through:
         eligible = [item for item in eligible if cargo_network.automatic_progress(item, origin, sector["unload"])]
     selected = eligible if through else context["automatic_cargo"](
-        con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT)
+        con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT,
+        arrival_at=now + flight[3] * 60)
     for item in selected:
         stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
         if through:

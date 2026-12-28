@@ -20,8 +20,7 @@ function wireOttoCargo(host, choices, getLimits, onSelection) {
     <label>Cargo selection <select data-cargo-view><option value="route">Route-compatible cargo</option>
       <option value="all">All available cargo</option></select></label></div>
     <p class="muted" data-cargo-selection></p>
-    ${choices.cargo_manifest_exclusions?.length ? `<details class="notice warn"><summary>${choices.cargo_manifest_exclusions.length} AWBs need manifest review</summary>
-      <ul>${choices.cargo_manifest_exclusions.map(item => `<li>${esc(item.reason)}</li>`).join("")}</ul></details>` : ""}
+    ${cargoExclusionDetails(choices.cargo_manifest_exclusions)}
     <div class="staff-filters ops-filters">
       <label>Filter cargo <input type="search" data-cargo-filter placeholder="AWB or cargo description"></label>
       <label>Final destination <select data-cargo-destination>${options([["","All destinations"], ...destinations.map(d => [d,d])])}</select></label>

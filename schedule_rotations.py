@@ -503,11 +503,12 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
                 markets[a, b, span[0]["customer_ref"]].append((span, dict(plan, aircraft=[allocation["aircraft"]])))
     def physical_path(span, types):
         results = []
-        for row in span:
+        for index, row in enumerate(span):
             origin, dest = airports[row["origin"]], airports[row["destination"]]
             results.append(dict(source.get((row["service"], row["leg"]), {}), origin=origin, destination=dest,
                                 id=row["route"] or f"SOC-LANE:{row['service']}:{row['leg']}",
                                 aircraft=types, target_block_min=row["block"],
+                                ground_before_min=(row["ground"] or row["turn"]) if index else 0,
                                 distance_nm=round(distance(origin["lat"], origin["lon"], dest["lat"], dest["lon"]))))
         return results
 

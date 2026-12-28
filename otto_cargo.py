@@ -85,7 +85,7 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             if shipment_ids is not None:
                 raise ValueError(problem)
             if blocked is not None:
-                blocked.append({"awb": row["awb"], "reason": problem})
+                blocked.append(cargo_network.transfer_exclusion(row, "integrity", problem))
             continue
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data))

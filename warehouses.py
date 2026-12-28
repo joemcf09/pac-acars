@@ -65,7 +65,7 @@ def admission_inventory(con):
     airborne = "AND COALESCE(f.status,'')!='Enroute'" if otto else ""
     return {r["station"]: (r["n"], r["lbs"]) for r in con.execute(f"""
         SELECT {destination} AS station, COUNT(*) AS n, SUM(s.gross_weight_lbs) AS lbs
-        FROM cargo_shipments s {flight} WHERE s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED')
+        FROM cargo_shipments s {flight} WHERE s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED','AWAITING_PARTNER')
         {airborne}
         GROUP BY station""")}
 
@@ -112,7 +112,9 @@ def onboard_cargo(con):
             JOIN soc_rotation_instance i ON s.reserved_booking_key='ROT:' || i.id
             JOIN airframes f ON f.asset_id=i.asset AND f.location=s.current_station
             JOIN soc_rotation_execution e ON e.instance=i.id AND e.status IN ('completed','review')
-            JOIN cargo_movements m ON m.shipment_id=s.id AND m.pirep_id=e.report
+            LEFT JOIN soc_rotation_automated_execution a ON a.instance=e.instance AND a.sector=e.sector
+            JOIN cargo_movements m ON m.shipment_id=s.id AND (m.pirep_id=e.report OR
+                m.event_key='OTTO:' || a.operation || ':arrival:' || s.id)
               AND m.to_station=s.current_station AND m.event_type='FLIGHT_ARRIVAL'
             WHERE s.status='BOOKED' AND i.status IN ('active','review')
               AND json_extract(m.details,'$.retained_aboard')=1"""))
@@ -204,6 +206,8 @@ def station_inventory(con, config, *, now, unified=True, stations=()):
         FROM otto_flights f JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
         WHERE f.status IN ('Enroute','Settling') AND s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED')
         GROUP BY f.arr,f.status""")}
+    handoffs = dict(con.execute("""SELECT current_station,SUM(gross_weight_lbs) FROM cargo_shipments
+        WHERE status='AWAITING_PARTNER' GROUP BY current_station"""))
     commitments = cargo_intelligence.known_inbound(con)
     admission_stock = conservative if unified else legacy_shelf_inventory(con)
     result = {}
@@ -224,7 +228,8 @@ def station_inventory(con, config, *, now, unified=True, stations=()):
         row.update(station_capacity(code, config, pounds, admission_stock.get(code, (0,0))[1], unified=unified),
                    icao=code, physical_awbs=count, level=level(occupancy),
                    onboard_awbs=onboard_count, onboard_lbs=onboard_weight,
-                   reserved_lbs=round(max(0, pounds-row["waiting_lbs"]-settling)),
+                   awaiting_partner_lbs=round(handoffs.get(code, 0)),
+                   reserved_lbs=round(max(0, pounds-row["waiting_lbs"]-settling-handoffs.get(code, 0))),
                    settling_lbs=round(settling), airborne_inbound_lbs=round(airborne),
                    human_committed_lbs=round(human), otto_committed_lbs=round(otto),
                    inbound_lbs=inbound, projected_pct=round(100*(pounds+inbound)/cap, 1))
