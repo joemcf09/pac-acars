@@ -1126,6 +1126,9 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
         ${row.flight_issue || row.issue ? `<p role="status" class="notice">${esc(row.flight_issue || row.issue)}</p>` : ""}
         ${recover ? `<form data-recover="${i}" class="staff-form"><label class="field">Recovery reason
           <input name="reason" required maxlength="240"></label>${row.caution ? "<p>Retry confirms the caution areas in the reported hold.</p>" : ""}
+          ${row.status === "hold" && !row.flight_id ? `<label class="field">Planning for remaining sectors
+            <select name="replan"><option value="">Continue existing plan policy</option><option value="auto">Automatic</option>
+              <option value="estimated">PAC Estimated Planning</option><option value="preferred">Require preferred routes</option></select></label>` : ""}
           ${row.flight_issue || row.status === "hold" ? '<button class="btn ghost small" name="retry">Resume</button>' : ""}
           <button class="btn ghost small" name="cancel">Interrupt rotation</button><p role="status"></p></form>` : ""}
         </article>`;
@@ -1135,7 +1138,8 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
       event.preventDefault();
       try {
         await post(path, {action:event.submitter.name, confirmed:true, reason:form.elements.reason.value,
-          rotation:result.rotations[Number(form.dataset.recover)].instance});
+          rotation:result.rotations[Number(form.dataset.recover)].instance,
+          planning_method:event.submitter.name === "retry" ? form.elements.replan?.value || null : null});
         await refresh();
       } catch (error) { form.querySelector("[role=status]").textContent = error.message; }
     };

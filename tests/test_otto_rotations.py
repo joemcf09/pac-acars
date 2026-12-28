@@ -16,6 +16,7 @@ def test_rotation_dispatch_through():
     import cargo_network
     import cargo_revenue
     import otto
+    import lanes
     import schedule_rotations
 
     utc = timezone.utc
@@ -132,6 +133,9 @@ def test_rotation_dispatch_through():
             assert record["status"].startswith("DELIVERED")
             assert (record["station"], record["awb"], record["remaining_cents"]) == ("KCVG", awb, 0)
             assert len(record["effects"]) == 1
+            recent = lanes.compute(con, clock.return_value, include_otto=True, rotation_history=True)
+            assert recent[("VHHH","KCVG")]["service_flights"] == 1
+            assert recent[("VHHH","PANC")]["service_flights"] == 2
             assert schedule_rotations.instance(con, a_id)["status"] == "completed"
             values = json_ok(staff.get(path))["rotations"]
             report = next(row for row in values if row["instance"] == a_id)["results"]

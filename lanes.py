@@ -23,7 +23,7 @@ def tier(score):
     return next(name for floor, name in TIERS if score >= floor)
 
 
-def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S // 86400):
+def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S // 86400, rotation_history=False):
     """{(origin, destination): {...}} for lanes with at least one recent accepted cargo flight."""
     now = now or time.time()
     rows = con.execute("""SELECT m.pirep_id AS flight, m.from_station, m.to_station, m.status, m.details, m.event_time
@@ -93,6 +93,13 @@ def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S 
                 FROM ({service}) WHERE dep!=arr GROUP BY dep,arr""", params):
             lane = lanes.setdefault((row["dep"], row["arr"]), {"score": BASE, "flights": 0})
             lane.update(service_flights=row["flights"], service_last=row["last"])
+        if rotation_history:
+            from schedule_rotations import commercial_completions
+
+            for row in commercial_completions(con, start, now):
+                lane = lanes.setdefault((row["dep"], row["arr"]), {"score": BASE, "flights": 0})
+                lane["service_flights"] = lane.get("service_flights", 0)+row["flights"]
+                lane["service_last"] = max(lane.get("service_last", 0), row["last"])
     return lanes
 
 

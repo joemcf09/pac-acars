@@ -212,13 +212,18 @@ def recover(con, job, actor, body, now):
             if job["status"] != "hold":
                 raise ValueError("The minimum ground stop or scheduled departure time still applies.")
             options = json.loads(job["options"])
+            if body.get("planning_method"):
+                plan = json.loads(rotations.instance(con, job["instance"])["plan"])
+                options.update(planning({**options, "planning_method":body["planning_method"],
+                                         "preferred_routes":{key: value for key,value in options["preferred_routes"].items()
+                                                             if int(key) < job["sector"]}}, plan))
             if job["caution"]:
                 options.setdefault("caution", {})[str(job["sector"])] = json.loads(job["caution"])["zones"]
             con.execute("""UPDATE otto_rotation_dispatch SET options=?,status='ground',issue=NULL,caution=NULL,
                 next_at=?,updated=? WHERE instance=?""", (otto.encode(options), now, now, job["instance"]))
         else:
             interrupt(con, job["instance"], now)
-        otto.audit(con, None, actor, "rotation_"+action, now, now, {"rotation": job["instance"], "reason": reason})
+        otto.audit(con, None, actor, "rotation_"+action, now, now, {"rotation": job["instance"], "reason": reason, "planning_method":body.get("planning_method")})
     else:
         raise ValueError("The rotation is already closed.")
 

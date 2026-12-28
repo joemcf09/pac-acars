@@ -692,7 +692,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
     if config is None:
         config, _ = cargo_management.inherited(st, pol)
     try:
-        reps = lane_rep.compute(con, now, include_otto=unified,
+        reps = lane_rep.compute(con, now, include_otto=unified, rotation_history=unified and cargo_supply.availability_enabled(st),
                                 service_days=config["fields"]["history_days"] if unified else 14)
         accounts.refresh(con, now)
     except Exception as e:            # reputation shapes demand; it must never stop stocking

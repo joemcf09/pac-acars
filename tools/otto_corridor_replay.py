@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
 from contextlib import closing, redirect_stdout
+from dataclasses import replace
 from datetime import datetime, timezone
 from functools import lru_cache
 import json
@@ -23,7 +24,9 @@ import cargo_management
 import cargo_markets
 import cargo_network
 import cargo_orders
-import cargo_supply
+import economics
+import finance_reporting
+from finance_periods import Period
 import otto
 import otto_rotations
 import schedule_basic
@@ -117,7 +120,12 @@ class Corridor(cargo_export_study.Trial):
         return tuple(row for row in existing if self.scenario in ("A", "C", "F") or row[0] != "PAC7001")
 
     def operational(self, schedule, start, seed):
-        return {when:[row for row in rows if row.tail != "CALTECH"] for when, rows in schedule.items()}
+        return {
+            when: [replace(row, operator="human") if self.scenario in ("C","F") and row.code in ("B77F","MD11F")
+                   and row.route in {"PAC7001","PAC7014","PAC7008","PAC1469","PAC7009","PAC1470"} else row
+                   for row in rows if row.tail != "CALTECH"]
+            for when, rows in schedule.items()
+        }
 
     def publish(self, con, start, end):
         self.start = start
@@ -263,10 +271,13 @@ class Corridor(cargo_export_study.Trial):
             cents = con.execute("""SELECT COALESCE(SUM(amount_cents),0) FROM cargo_commercial_effects
                 WHERE operation=? AND voided_at IS NULL""", (operation,)).fetchone()[0]
             assert cents == (recorded.get("cargo_revenue") or {}).get("revenue_cents", 0)
+            allocated = economics.expense_view(recorded, row["block_min"],
+                incomplete=bool((recorded.get("cargo_revenue") or {}).get("unresolved_awbs")))
             sectors.append(dict(id=row["id"], instance=row["instance"], sector=row["sector"], tail=row["registration"],
                 origin=row["dep"], destination=row["arr"], departed=row["departed_at"], arrived=row["arrived_at"],
                 block_min=row["block_min"], revenue=row["revenue"], cost=row["cost"], cents=cents,
                 contribution=row["revenue"]-row["cost"], costs=recorded["costs"], payload=row["payload_lbs"],
+                allocated=allocated["fully_allocated_contribution"],
                 reconciliation=detail["payload_reconciliation"], award=[line["awb"] for line in manifest]))
         reached = defaultdict(list)
         by_sector = {row["id"]:row for row in sectors}
@@ -359,6 +370,10 @@ class Corridor(cargo_export_study.Trial):
         daily = Counter(schedules.today(f["departed"]).isoformat() for f in outbound)
         jobs = [dict(row) for row in con.execute("""SELECT j.instance,j.status,j.issue,j.sector,j.next_at,f.status AS flight_state,
             f.issue AS flight_issue FROM otto_rotation_dispatch j LEFT JOIN otto_flights f ON f.id=j.flight ORDER BY j.instance""")]
+        window = [datetime.fromtimestamp(at, timezone.utc) for at in (start,end)]
+        finance = finance_reporting.summary(con, Period(*window,window[-1],"Isolated combined rotation replay"),
+                                            None, economics.DEFAULT_START_CAPITAL, end)
+        assert not finance["treasury"]["bridge_difference"]
         return dict(scenario=self.scenario, seed=self.seed, days=self.days, target_airport=self.target,
             target_na=self.target*self.na_share/100, checked_in_available_b748=self.catalogue,
             isolated_equipment_overrides=self.qualification_edits, planned_tails=sorted(self.tails), daily=daily,
@@ -371,6 +386,7 @@ class Corridor(cargo_export_study.Trial):
                            if self.measures else None, total=round(sum(self.measures)*1000, 2)),
             contribution=sum(s["contribution"] for s in sectors), revenue=sum(s["revenue"] for s in sectors),
             cost=sum(s["cost"] for s in sectors), reconciled_awb_cents=sum(s["cents"] for s in sectors),
+            treasury=finance["treasury"],
             fleet_cash=con.execute("SELECT COALESCE(SUM(amount),0) FROM company_ledger WHERE kind='lease'").fetchone()[0])
 
 

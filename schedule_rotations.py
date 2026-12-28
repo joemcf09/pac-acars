@@ -26,6 +26,8 @@ def migrate(con):
         status TEXT NOT NULL CHECK(status IN ('waiting','booked','review','completed','interrupted')),
         booking TEXT UNIQUE, report INTEGER UNIQUE, arrived INTEGER, payload INTEGER,
         PRIMARY KEY(instance,sector)) WITHOUT ROWID""")
+    con.execute("""CREATE INDEX IF NOT EXISTS soc_rotation_completed_arrival ON soc_rotation_execution(arrived,instance)
+        WHERE status='completed'""")
     con.execute("""CREATE TABLE IF NOT EXISTS soc_rotation_automated_execution(
         instance TEXT NOT NULL, sector INTEGER NOT NULL, operation TEXT NOT NULL UNIQUE,
         PRIMARY KEY(instance,sector),
@@ -150,6 +152,21 @@ def commercial_spans(plan):
             yield plan["sectors"][first:i+1]
             first = i+1
 
+
+
+def commercial_completions(con, start, end):
+    """Count completed commercial spans that included at least one technical stop."""
+    return con.execute("""SELECT json_extract(i.plan,'$.sectors[' || e.sector || '].itinerary_origin') AS dep,
+            json_extract(i.plan,'$.sectors[' || e.sector || '].destination') AS arr,
+            COUNT(*) AS flights,MAX(e.arrived) AS last
+        FROM soc_rotation_execution e JOIN soc_rotation_instance i ON i.id=e.instance
+        WHERE e.status='completed' AND e.sector>0 AND e.arrived BETWEEN ? AND ?
+          AND json_extract(i.plan,'$.sectors[' || e.sector || '].stop')='commercial'
+          AND json_extract(i.plan,'$.sectors[' || e.sector || '].technical_origin')=1
+          AND NOT EXISTS (SELECT 1 FROM soc_rotation_execution prior WHERE prior.instance=e.instance
+                          AND prior.sector>=json_extract(i.plan,'$.sectors[' || e.sector || '].load_sector')
+                          AND prior.sector<e.sector AND prior.status!='completed')
+        GROUP BY dep,arr HAVING dep!=arr""", (start, end))
 
 def report(con, terms, fleet, resolve=None, *, payload=None):
     start, end = (cal.local_date(terms[key]) for key in ("start", "end"))
