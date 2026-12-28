@@ -224,3 +224,9 @@ def test_otto_reference_review(tmp_path):
     verified = staff.get(routing+"?id="+keep["id"]).get_json()
     assert verified["route"]["points"] == saved["route"]["points"]
     assert verified["routing"]["data"]["navigation_reference"] == saved["routing"]["data"]["navigation_reference"]
+
+    oceanic_route = dict(origin="VHHH",destination="PANC",name="Coordinate route",
+                         route_string="5230N17930E DCT 5230N17930W",dataset=data["dataset"])
+    response = staff.post(routing,headers=headers,json=dict(oceanic_route,action="preview"))
+    assert response.status_code == 200,response.get_json()
+    assert [point[2] for point in response.get_json()["route"]["points"]][1:-1] == ["5230N17930E","5230N17930W"]

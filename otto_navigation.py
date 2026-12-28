@@ -143,6 +143,8 @@ def document(body, context, resolved=None, snapshot=None):
         fixes = body.get("fixes")
     if not isinstance(fixes, list) or not 1 <= len(fixes) <= 128:
         raise ValueError("Enter between 1 and 128 enroute fixes.")
+    provenance_points = (snapshot["navigation_reference"]["points"] if snapshot else resolved["fixes"] if resolved else [])
+    coordinate_names = {point["ident"] for point in provenance_points if point["kind"] == "COORDINATE"}
     points = []
     for line, fix in enumerate(fixes, 1):
         if not isinstance(fix, list) or len(fix) != 3:
@@ -151,7 +153,7 @@ def document(body, context, resolved=None, snapshot=None):
         if (type(lat) not in (int, float) or type(lon) not in (int, float)
                 or not -90 <= lat <= 90 or not -180 <= lon <= 180):
             raise ValueError(f"Waypoint {line} has invalid coordinates.")
-        name = text(name, f"name for waypoint {line}", 10).upper()
+        name = text(name, f"name for waypoint {line}", 11 if isinstance(name,str) and name in coordinate_names else 10).upper()
         if not re.fullmatch(r"[A-Z0-9]+", name) or name in (origin, dest):
             raise ValueError(f"Waypoint {line} must be a named enroute fix other than the selected airports.")
         points.append([lat, lon, name])
