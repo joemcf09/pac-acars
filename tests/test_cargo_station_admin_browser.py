@@ -24,6 +24,7 @@ def test_station_inventory_and_zero_allocation_editor(tmp_path, monkeypatch):
         con.execute("UPDATE cargo_shipments SET claimed_by='PAC0001', claimed_until=? WHERE id=?",
                     (time.time()+3600, existing[0][1]))
     server = make_server("127.0.0.1", 0, A.app, threaded=True)
+    server.daemon_threads = False
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -57,8 +58,9 @@ def test_station_inventory_and_zero_allocation_editor(tmp_path, monkeypatch):
                     editor.locator("summary").first.click()
                 return editor
 
-            def save():
-                page.once("dialog", lambda dialog: dialog.accept())
+            def save(*, confirm=False):
+                if confirm:
+                    page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button",name="Save changes",exact=True).click()
                 expect(status).to_contain_text("Saved.")
 
@@ -83,7 +85,7 @@ def test_station_inventory_and_zero_allocation_editor(tmp_path, monkeypatch):
                 expect(editor.get_by_label(region+" percent",exact=True)).to_have_value("0")
             expect(editor.locator("[data-export-total]")).to_contain_text("100%")
             page.get_by_role("button",name="Add override draft",exact=True).click()
-            save()
+            save(confirm=True)
             expected = {"NA":70,"EU":20,"ME":0,"AS":10,"AF":0,"SA":0,"OC":0}
             assert json_ok(admin.get(CARGO+"/management"))["configuration"]["overrides"]["VHHH"][
                 "organic_export_distribution"] == expected
@@ -104,7 +106,7 @@ def test_station_inventory_and_zero_allocation_editor(tmp_path, monkeypatch):
             enabled = editor.get_by_label("Enable strategic export source")
             enabled.uncheck()
             page.get_by_role("button",name="Update override draft",exact=True).click()
-            save()
+            save(confirm=True)
             saved = json_ok(admin.get(CARGO+"/management"))["configuration"]["overrides"]["VHHH"]
             assert not saved["organic_export_enabled"]
             assert saved["organic_export_distribution"] == expected | {"NA":69.99,"EU":20.01}
@@ -157,3 +159,4 @@ def test_station_inventory_and_zero_allocation_editor(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         thread.join(timeout=5)
+        server.server_close()
