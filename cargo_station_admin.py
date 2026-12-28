@@ -219,8 +219,7 @@ def plan_stock(con, context, config, inv, request_data, now):
         return preview, None
 
     routes = context["commercial_connectivity"](con, now)
-    history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"],
-                            rotation_history=any(route.get(cargo_supply.AVAILABILITY_SETTING) for route in routes))
+    history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
@@ -234,7 +233,7 @@ def plan_stock(con, context, config, inv, request_data, now):
         return caps[key]
 
     def feasible(route):
-        return any(code in fleet and limit(route, code) > 0 for code in route["aircraft"])
+        return any(cargo_orders.order_capacity(route, code, fleet, limit) > 0 for code in route["aircraft"])
 
     queue_load = cargo_supply.achievable_queue_load(network, fleet, limit, history, published, now, fields)
     strategic = inv.details["strategic"]["enabled"]
@@ -245,10 +244,9 @@ def plan_stock(con, context, config, inv, request_data, now):
         choices = plan.choices
         budgets = {key: row["allocated_lbs_day"] for key, row in plan.report["distribution"].items()}
     else:
-        choices = [row for row in cargo_supply.tender_choices(
+        choices = cargo_supply.tender_choices(
             network, model, code, history, inv.occupied, now, fleet, published, waiting, config, cargo_orders.HUBS,
-            queue_load=queue_load)
-                   if all(feasible(leg) for leg in row[0].legs)]
+            queue_load=queue_load, feasible=feasible)
     customers = {ref: schedule_planning.customer(con, ref)
                  for ref in {row[0].customer_ref for row in choices} if ref}
     choices = [row for row in choices if not row[0].customer_ref or customers[row[0].customer_ref]]
@@ -320,7 +318,7 @@ def stock(con, context, config, settings, code, preview, plan, now, actor, nonce
 
             made, _ = cargo_orders.stock_tender(con, market, demand, min(size, cap), network, fleet, operator,
                                                randomizer, now, customers.get(market.customer_ref), admit,
-                                               settings=settings, manual_stock=provenance, maximum_lbs=cap)
+                                               settings=settings, manual_stock=provenance, maximum_lbs=cap, payload_limit=limit)
             result["awbs"] += len(made)
             rejected[region] = 0 if made else rejected[region]+1
         if tries >= STOCK_ATTEMPTS or time.monotonic() >= deadline:

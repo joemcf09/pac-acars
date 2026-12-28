@@ -60,12 +60,7 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
     # Check downstream lift before accepting a through manifest. Each release still
     # replans with actual conditions and actual retained fuel at its departure.
     for leg in mission.get("rotation_payload_sectors", ()):
-        profile = context["FLEET"][frame["type"]]
-        planned = context["plan_estimate"](leg, frame["type"], con=con)["fuel"]
-        if planned["block"] > profile["usable_fuel_lbs"]:
-            raise ValueError("The aircraft cannot carry sufficient fuel for the onward through sector.")
-        fuel = dict(block_fuel_lbs=planned["block"], taxi_fuel_lbs=planned["taxi"], trip_fuel_lbs=planned["trip"])
-        room = min(room, context["transfer_room"](leg, frame["type"], fuel, pilot_id="", con=con))
+        room = min(room, context["stock_payload_limit"](leg, frame["type"], con=con))
     origin, dest = sector["origin"], sector["destination"]
     routes = context["scheduled_connectivity"](con)
     eligible = cargo_network.transfer_options(con, origin, dest, routes, now=now, release_fields=True, mission=mission)

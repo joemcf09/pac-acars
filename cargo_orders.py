@@ -101,6 +101,10 @@ def _waiting(con, station):
 
 
 def payload_ceiling(route, code, profile):
+    if route.get("rotation_path"):
+        from schedule_rotations import path_payload
+
+        return path_payload(route, code, lambda leg, kind: payload_ceiling(leg, kind, profile))
     if not profile or profile.get("retired"):
         return 0
     origin, dest = route["origin"], route["destination"]
@@ -110,6 +114,17 @@ def payload_ceiling(route, code, profile):
     if not distance and all(a.get(key) is not None for a in (origin, dest) for key in ("lat", "lon")):
         distance = gc_distance_nm(origin["lat"], origin["lon"], dest["lat"], dest["lon"])
     return (aircraft_performance.estimated_payload(code, profile, distance) or 0) if distance else 0
+
+
+def order_capacity(route, code, fleet, payload_limit=None):
+    """The usable payload shared by tender selection, paperwork and admission."""
+    profile = fleet.get(code)
+    if not profile or profile.get("retired"):
+        return 0
+    if payload_limit and route.get("rotation_path"):
+        return payload_limit(route, code)
+    ceiling = payload_ceiling(route, code, profile)
+    return min(ceiling, payload_limit(route, code)) if ceiling and payload_limit else ceiling
 
 
 _net = {"airports": [], "routes": []}
@@ -134,10 +149,10 @@ def _truck_final(route, rng):
 
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
-               distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None):
+               distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None, payload_limit=None):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     capacities = {code: room for code in route.get("aircraft") or []
-                  if (room := payload_ceiling(route, code, fleet.get(code)))}
+                  if (room := order_capacity(route, code, fleet, payload_limit))}
     if not capacities:
         return []
     code = rng.choice(list(capacities))
@@ -437,10 +452,11 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
     item = {"data": dict(shipment, unit_details=units), "id": "stock", "awb": shipment["awb"],
             "destination": shipment["destination"]["icao"]}
     for code in route["aircraft"]:
-        profile = fleet[code]
-        capacity = volume.effective_capacity_m3(profile)
-        ceiling = payload_limit(route, code) if payload_limit else payload_ceiling(route, code, profile)
-        if weight > ceiling or (capacity and cube > capacity):
+        ceiling = order_capacity(route, code, fleet, payload_limit)
+        if not ceiling or weight > ceiling:
+            continue
+        capacity = volume.effective_capacity_m3(fleet[code])
+        if capacity and cube > capacity:
             continue
         booking = dict(fake, aircraft=code)
         try:
@@ -452,7 +468,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
 
 
 def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission, *, settings=None,
-                 organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None):
+                 organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None, payload_limit=None):
     if market.customer_ref and not customer:
         return [], False
     profile = market.profile
@@ -484,6 +500,7 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
                       customer=customer, truck_final=market.final if market.truck else None, target_weight=target,
                       commodity_mix=eligible and commodity_catalog.enabled(settings),
                       revised_tariff=eligible and cargo_tariffs.enabled(settings),
+                      **({"payload_limit": lambda _, code: payload_limit(market.first, code)} if payload_limit else {}),
                       **({"manual_stock": manual_stock, "distribution": market.distribution,
                           "maximum_lbs": maximum_lbs} if manual_stock else {}),
                       **({"strategic_native": True} if strategic_native and public else {}),
@@ -529,6 +546,14 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         return route_limits[key]
 
     load_limit = dispatch_limit if payload_limit else None
+    feasible_routes = {}
+
+    def feasible(route):
+        key = id(route)
+        if key not in feasible_routes:
+            feasible_routes[key] = any(order_capacity(route, code, fleet, load_limit) > 0 for code in route["aircraft"])
+        return feasible_routes[key]
+
     queue_load = cargo_supply.achievable_queue_load(network, fleet, load_limit, reps, published, now, fields)
     queue_options = {"queue_load": queue_load} if queue_load else {}
     stations = sorted(network.edges)
@@ -578,19 +603,10 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
 
             made, seasonal = stock_tender(con, market, demand, target, network, fleet, pilot, randomizer, now,
                                           customers.get(ref), admit, settings=settings, organic_export=organic,
-                                          strategic_native=strategic_native)
+                                          strategic_native=strategic_native, payload_limit=load_limit)
             result["created"] += len(made)
             result["season"] += len(made) if seasonal else 0
         return budget
-
-    feasible_routes = {}
-
-    def feasible(route):
-        key = id(route)
-        if key not in feasible_routes:
-            feasible_routes[key] = any(code in fleet and (load_limit(route, code) if load_limit else
-                fleet[code]["max_payload_lbs"]) > 0 for code in route["aircraft"])
-        return feasible_routes[key]
 
     sources = {}
     for origin in (stations[offset:] + stations[:offset])[:visits]:
@@ -599,12 +615,12 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             result["embargoed"].append(origin)
             continue
         choices = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
-                                              fleet, published, waiting, config, HUBS, **queue_options)
+                                              fleet, published, waiting, config, HUBS, feasible=feasible, **queue_options)
         target = cargo_supply.export_target(config, origin, HUBS)
         rates = None
         if target:
             reference = cargo_supply.tender_choices(network, model, origin, reps, {}, now, fleet, published, {}, config,
-                                                    HUBS, **queue_options)
+                                                    HUBS, feasible=feasible, **queue_options)
             sources[origin] = target, choices, reference
             strategy = config["overrides"][origin]
             if strategy.get("organic_export_apply_standard"):
@@ -651,7 +667,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         if revised_credit:
             # Ordinary admissions changed the queues since the first draw.
             ordinary = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
-                                                   fleet, published, waiting, config, HUBS, **queue_options)
+                                                   fleet, published, waiting, config, HUBS, feasible=feasible, **queue_options)
             strategy = config["overrides"][origin]
             rates, _, _ = cargo_supply.standard_export_rates(network, ordinary, reference, strategy, feasible)
             credit["ordinary_credit"] = cargo_supply.ordinary_export_credit(
@@ -723,7 +739,7 @@ def due(con, now, *, unified=False, force=False):
     return (force and not guarded) or not last or now - last >= TICK_S
 
 
-def lane_reputation(con, now, unified, config, *, rotation_history=False):
+def lane_reputation(con, now, unified, config, *, rotation_history=True):
     return lane_rep.compute(con, now, include_otto=unified, rotation_history=rotation_history,
                             service_days=config["fields"]["history_days"] if unified else 14)
 
@@ -748,9 +764,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
     if config is None:
         config, _ = cargo_management.inherited(st, pol)
     try:
-        reps = (lane_reputation(con, now, unified, config,
-                                rotation_history=unified and cargo_supply.availability_enabled(st))
-                if reputation is None else reputation)
+        reps = lane_reputation(con, now, unified, config) if reputation is None else reputation
         accounts.refresh(con, now)
     except Exception as e:            # reputation shapes demand; it must never stop stocking
         print("lane reputation:", e)

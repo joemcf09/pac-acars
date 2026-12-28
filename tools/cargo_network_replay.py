@@ -271,10 +271,10 @@ def preliminary_engine():
         graph.schedule_independent = False
         return graph
 
-    def boosted(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs):
+    def boosted(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs, **kwargs):
         conversion = .20 / (config["fields"]["published_pct"] / 100)
         evidence = published | {lane: max(published.get(lane, 0), conversion) for lane in graph.daily}
-        return tender_choices(graph, model, origin, reputations, occupied, now, fleet, evidence, waiting, config, hubs)
+        return tender_choices(graph, model, origin, reputations, occupied, now, fleet, evidence, waiting, config, hubs, **kwargs)
 
     return patch.multiple(cargo_supply, network=projected, tender_choices=boosted)
 

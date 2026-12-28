@@ -301,6 +301,32 @@ class Corridor(cargo_export_study.Trial):
                 retained=info.get("retained_aboard", False), registration=info.get("registration")))
         flow = Counter()
         endpoint = defaultdict(Counter)
+        daily_intake = defaultdict(lambda: defaultdict(Counter))
+        all_destinations = defaultdict(Counter)
+        for item in trace.values():
+            if item["origin"] != "VHHH" or not start <= item["created"] < self.end:
+                continue
+            final, weight = item["final"], item["pounds"]
+            day = schedules.today(item["created"]).isoformat()
+            intake = daily_intake[day][final]
+            kind = "strategic" if item["supplemental"] else "ordinary"
+            intake.update({kind+"_lbs": weight, kind+"_awbs": 1})
+            balance = all_destinations[final]
+            balance["admitted_lbs"] += weight
+            outcome = ("delivered" if item["status"].startswith("DELIVERED") else
+                       "expired" if item["status"] == "WITHDRAWN" else "remaining")
+            balance[outcome+"_lbs"] += weight
+            arrivals = [event for event in item["events"] if event["event"] == "FLIGHT_ARRIVAL"]
+            if any(event["dep"] == "VHHH" for event in arrivals):
+                balance["collected_lbs"] += weight
+            if final != "PANC":
+                stops = [event for event in arrivals if event["arr"] == "PANC"]
+                if any(event["retained"] for event in stops):
+                    balance["panc_through_lbs"] += weight
+                elif stops:
+                    balance["panc_warehouse_lbs"] += weight
+        for balance in all_destinations.values():
+            assert balance["admitted_lbs"] == sum(balance[key+"_lbs"] for key in ("delivered", "expired", "remaining"))
         for awb, item in trace.items():
             weight = item["pounds"]
             native = item["origin"] == "VHHH" and start <= item["created"] < self.end and cargo_demand.market_region(item["final"])=="NA"
@@ -375,6 +401,7 @@ class Corridor(cargo_export_study.Trial):
                                             None, economics.DEFAULT_START_CAPITAL, end)
         assert not finance["treasury"]["bridge_difference"]
         return dict(scenario=self.scenario, seed=self.seed, days=self.days, target_airport=self.target,
+            daily_intake=daily_intake, all_destination_balance=all_destinations,
             target_na=self.target*self.na_share/100, checked_in_available_b748=self.catalogue,
             isolated_equipment_overrides=self.qualification_edits, planned_tails=sorted(self.tails), daily=daily,
             daily_missed=sum(len(items) for items in self.launches.values())-len(outbound),

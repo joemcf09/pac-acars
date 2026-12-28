@@ -151,10 +151,39 @@ class Network:
         cargo = self.regional.get((self.regions[origin], self.regions[final]), "General freight")
         return dict(first, cargo=cargo, priority="Standard")
 
-    def markets(self, origin):
-        if origin in self._markets:
-            return self._markets[origin]
-        candidates = {}
+    def markets(self, origin, *, feasible=None):
+        if origin not in self._markets:
+            self._markets[origin] = self._market_paths(origin)
+        chosen = []
+        for options in self._markets[origin].values():
+            usable = [(rank, candidate) for rank, market in options
+                      if (candidate := self._usable_market(market, feasible)) is not None]
+            if not usable:
+                continue
+            through = [market for _, market in usable if len(market.first.get("rotation_path", ())) > 1 and not market.onward and not market.truck]
+            def preference(choice):
+                rank, market = choice
+                return (any(market.onward and market.path == tuple(leg["destination"]["icao"] for leg in direct.first["rotation_path"])
+                            for direct in through), rank)
+            chosen.append(min(usable, key=preference)[1])
+        return tuple(chosen)
+
+    def _usable_market(self, market, feasible, *, public_only=False):
+        if feasible is None:
+            return market
+        legs = []
+        for route in market.legs:
+            lane = (route["origin"]["icao"], route["destination"]["icao"], route.get("customer_ref"))
+            selected = next((option for option in self.alternatives[lane]
+                             if (not public_only or public_export_route(option)) and feasible(option)), None)
+            if selected is None:
+                return None
+            legs.append(selected)
+        first, onward, distribution = (*legs, None, None)[:3]
+        return replace(market, first=first, onward=onward, distribution=distribution)
+
+    def _market_paths(self, origin):
+        candidates = defaultdict(list)
 
         def offer(final, ref, first, onward=None, *, truck=False):
             if final == origin:
@@ -167,10 +196,8 @@ class Network:
                     return
             supported = (origin, via, ref) in self.recurring and (not onward or (via, final, None) in self.recurring)
             order = (not supported, final != via, truck, cost, via, first["id"])
-            previous = candidates.get((final, ref))
-            if not previous or order < previous[0]:
-                candidates[final, ref] = (order, Market(final, first, onward, truck, ref,
-                                                        self._profile(origin, final, first, ref)))
+            candidates[final, ref].append((order, Market(final, first, onward, truck, ref,
+                                                           self._profile(origin, final, first, ref))))
 
         for (via, ref), first in self.edges.get(origin, {}).items():
             offer(via, ref, first)
@@ -184,9 +211,7 @@ class Network:
                         offer(final, ref, first, onward)
             for final in self.road.get(via, ()):
                 offer(final, ref, first, truck=True)
-        result = tuple(value[1] for _, value in sorted(candidates.items(), key=lambda item: (item[0][0], item[0][1] or "")))
-        self._markets[origin] = result
-        return result
+        return dict(sorted(candidates.items(), key=lambda item: (item[0][0], item[0][1] or "")))
 
     def export_markets(self, origin, *, preferred=(), regions=None, feasible=None):
         """Choose a public, feasible path per commercial final destination."""
@@ -194,26 +219,12 @@ class Network:
         if key not in self._export_markets:
             self._export_markets[key] = self._export_paths(origin, preferred)
         available = []
-        resolved = {}
-
-        def usable(leg):
-            lane = leg["origin"]["icao"], leg["destination"]["icao"], leg.get("customer_ref")
-            if lane not in resolved:
-                alternatives = self.alternatives[lane]
-                resolved[lane] = next((route for route in alternatives if public_export_route(route) and feasible(route)), None)
-            return resolved[lane]
-
         for final, options in self._export_markets[key].items():
             if regions is not None and self.regions[final] not in regions:
                 continue
             for _, market in options:
-                if feasible is None:
-                    available.append(market)
-                    break
-                legs = tuple(usable(route) for route in market.legs)
-                if all(legs):
-                    first, onward, distribution = (*legs, None, None)[:3]
-                    available.append(replace(market, first=first, onward=onward, distribution=distribution))
+                if candidate := self._usable_market(market, feasible, public_only=True):
+                    available.append(candidate)
                     break
         return tuple(available)
 
@@ -238,7 +249,8 @@ class Network:
                 region = self.regions.get(final)
                 overseas = region and (region != origin_region or self.airports[final].get("country") != origin_country)
                 if overseas and (not legs or cost <= self.distance(origin, final)*MAX_DETOUR):
-                    preference = min((priorities.get(stop, len(preferred)) for stop in stops), default=len(preferred))
+                    technical = tuple(sector["destination"]["icao"] for leg in path for sector in leg.get("rotation_path", ())[:-1])
+                    preference = min((priorities.get(stop, len(preferred)) for stop in (*stops, *technical)), default=len(preferred))
                     rank = preference, len(path), cost, tuple(leg["id"] for leg in path)
                     first, onward, distribution = (*path, None, None)[:3]
                     options[final].append((rank, Market(final, first, onward, False, None,
@@ -494,10 +506,10 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
 
 
 def tender_choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs, *,
-                   queue_load=None):
+                   queue_load=None, feasible=None):
     """The worker and preview use the same bounded origin portfolio."""
     direct, connecting = [], []
-    for market in graph.markets(origin):
+    for market in graph.markets(origin, feasible=feasible):
         queued = waiting.get((origin, market.path[0]), 0)
         scale = math.prod(cargo_management.market_adjustments(config, origin, market.final, hubs).values())
         demand, rate = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config,

@@ -25,9 +25,17 @@ def tier(score):
     return next(name for floor, name in TIERS if score >= floor)
 
 
-def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S // 86400, rotation_history=False):
+def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S // 86400, rotation_history=None):
     """{(origin, destination): {...}} for lanes with at least one recent accepted cargo flight."""
     now = now or time.time()
+    if rotation_history is None:
+        rotation_history = include_otto
+    rotation_history = rotation_history and con.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='soc_rotation_execution'").fetchone()
+    if rotation_history:
+        from schedule_rotations import commercial_completions, commercial_reports
+
+    reports = commercial_reports(con, now - WINDOW_S, now) if rotation_history else {}
     rows = con.execute("""SELECT m.pirep_id AS flight, m.from_station, m.to_station, m.status, m.details, m.event_time
         FROM cargo_movements m JOIN pireps p ON p.id=m.pirep_id
         WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_time>=? AND COALESCE(p.demo,0)=0
@@ -54,7 +62,7 @@ def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S 
         key = r["flight"]
         f = flights.get(key)
         if f is None:
-            f = flights[key] = {"lane": (r["from_station"], r["to_station"]), "t": r["event_time"],
+            f = flights[key] = {"lane": reports.get(key, (r["from_station"], r["to_station"])), "t": r["event_time"],
                                 "late": False, "delivered": False, "exception": False, "bad": 0, "watch": 0}
         st = r["status"] or ""
         f["late"] |= st == "DELIVERED_LATE"
@@ -95,19 +103,21 @@ def compute(con, now=None, *, include_otto=False, service_days=SERVICE_WINDOW_S 
             WHERE demo=0 AND review_status='Accepted' AND category='Scheduled'
               AND status IN ('Delivered','Delivered late') AND filed_at BETWEEN ? AND ?"""
         start = now - service_days * 86400
+        if rotation_history:
+            service += " AND NOT EXISTS (SELECT 1 FROM soc_rotation_execution e WHERE e.report=pireps.id)"
         params = [start, now]
         if has_otto:
             service += """ UNION ALL SELECT dep,arr,completed_at FROM otto_flights
                 WHERE status='Completed' AND loading_mode='commercial'
                   AND completed_at BETWEEN ? AND ?"""
+            if rotation_history:
+                service += " AND NOT EXISTS (SELECT 1 FROM soc_rotation_automated_execution e WHERE e.operation=otto_flights.id)"
             params.extend((start, now))
         for row in con.execute(f"""SELECT dep,arr,COUNT(*) AS flights,MAX(arrived) AS last
                 FROM ({service}) WHERE dep!=arr GROUP BY dep,arr""", params):
             lane = lanes.setdefault((row["dep"], row["arr"]), {"score": BASE, "flights": 0})
             lane.update(service_flights=row["flights"], service_last=row["last"])
         if rotation_history:
-            from schedule_rotations import commercial_completions
-
             for row in commercial_completions(con, start, now):
                 lane = lanes.setdefault((row["dep"], row["arr"]), {"score": BASE, "flights": 0})
                 lane["service_flights"] = lane.get("service_flights", 0)+row["flights"]

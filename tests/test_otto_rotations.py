@@ -154,7 +154,7 @@ with patch.object(A.time, 'time', return_value=float(sys.argv[1])) as clock:
             assert len(record["effects"]) == 1
             recent = lanes.compute(con, clock.return_value, include_otto=True, rotation_history=True)
             assert recent[("VHHH","KCVG")]["service_flights"] == 1
-            assert recent[("VHHH","PANC")]["service_flights"] == 2
+            assert ("VHHH","PANC") not in recent and ("PANC","KCVG") not in recent
             assert schedule_rotations.instance(con, a_id)["status"] == "completed"
             values = json_ok(staff.get(path))["rotations"]
             report = next(row for row in values if row["instance"] == a_id)["results"]

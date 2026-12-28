@@ -8173,10 +8173,8 @@ def commercial_connectivity(con, now):
 
 
 def stock_payload_limit(route, code, *, con=None):
-    if path := route.get("rotation_path"):
-        paths = route.get("rotation_paths") or [path]
-        return max((min(stock_payload_limit(leg, code, con=con) for leg in option)
-                    for option in paths if code in option[0]["aircraft"]), default=0)
+    if route.get("rotation_path"):
+        return rotations.path_payload(route, code, lambda leg, kind: stock_payload_limit(leg, kind, con=con))
     mission = cargo_orders.empty_offer(route)
     aircraft = FLEET[code]
     origin, destination = mission["origin"], mission["destination"]
@@ -8236,11 +8234,10 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 return {"created": 0, "withdrawn": 0}
             planned_config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
             reputation = None
-            rotation_history = unified and cargo_supply.availability_enabled(rules)
             if background:
                 try:
                     reputation = cargo_orders.lane_reputation(con, planning_time, unified, planned_config,
-                                                              rotation_history=rotation_history)
+                                                              rotation_history=True)
                 except (sqlite3.Error, ValueError, TypeError, AttributeError):
                     # The stock transaction still runs its established fallback if planning fails.
                     pass
@@ -8259,7 +8256,6 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             # Rollover emits withdrawals, while lane reputation uses arrival events and their flight records.
             # Reuse the earlier view only when the writer sees the same database and calculation policy.
             if (reputation is None or unified != planned_mode
-                    or rotation_history != (unified and cargo_supply.availability_enabled(rules))
                     or config["fields"]["history_days"] != planned_config["fields"]["history_days"]
                     or now // cargo_orders.TICK_S != planning_time // cargo_orders.TICK_S
                     or con.execute("PRAGMA data_version").fetchone()[0] != version):

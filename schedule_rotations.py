@@ -154,15 +154,34 @@ def commercial_spans(plan):
 
 
 
+def commercial_reports(con, start, end):
+    """Map rotation reports to commercial endpoints, with no market for intermediate legs."""
+    return {("OTTO:" + row["operation"] if row["operation"] else row["report"]):
+            (row["dep"], row["arr"]) if row["stop"] == "commercial" and row["status"] == "completed" else (None, None)
+            for row in con.execute("""SELECT e.report,e.status,a.operation,
+                json_extract(i.plan,'$.sectors[' || e.sector || '].itinerary_origin') AS dep,
+                json_extract(i.plan,'$.sectors[' || e.sector || '].destination') AS arr,
+                json_extract(i.plan,'$.sectors[' || e.sector || '].stop') AS stop
+                FROM soc_rotation_execution e JOIN soc_rotation_instance i ON i.id=e.instance
+                LEFT JOIN soc_rotation_automated_execution a ON a.instance=e.instance AND a.sector=e.sector
+                WHERE e.arrived BETWEEN ? AND ? AND e.report IS NOT NULL""", (start, end))}
+
+
+def path_payload(route, code, sector_payload):
+    """Return the best compatible path's limiting physical sector payload."""
+    paths = route.get("rotation_paths") or [route["rotation_path"]]
+    return max((min(sector_payload(leg, code) for leg in path)
+                for path in paths if all(code in leg["aircraft"] for leg in path)), default=0)
+
+
 def commercial_completions(con, start, end):
-    """Count completed commercial spans that included at least one technical stop."""
+    """One service for each completed span between commercial airports."""
     return con.execute("""SELECT json_extract(i.plan,'$.sectors[' || e.sector || '].itinerary_origin') AS dep,
             json_extract(i.plan,'$.sectors[' || e.sector || '].destination') AS arr,
             COUNT(*) AS flights,MAX(e.arrived) AS last
         FROM soc_rotation_execution e JOIN soc_rotation_instance i ON i.id=e.instance
-        WHERE e.status='completed' AND e.sector>0 AND e.arrived BETWEEN ? AND ?
+        WHERE e.status='completed' AND e.arrived BETWEEN ? AND ?
           AND json_extract(i.plan,'$.sectors[' || e.sector || '].stop')='commercial'
-          AND json_extract(i.plan,'$.sectors[' || e.sector || '].technical_origin')=1
           AND NOT EXISTS (SELECT 1 FROM soc_rotation_execution prior WHERE prior.instance=e.instance
                           AND prior.sector>=json_extract(i.plan,'$.sectors[' || e.sector || '].load_sector')
                           AND prior.sector<e.sector AND prior.status!='completed')
