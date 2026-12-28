@@ -221,7 +221,7 @@ def recover(source, target):
             "verification_ms": round(verification, 2), "evidence": evidence}
 
 
-def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault_busy_seconds=0):
+def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault_busy_seconds=0, recovery_polls=0):
     """A fixed ramp followed by paced in-process requests. Each client has its own session."""
     import otto
     import schedules
@@ -424,20 +424,32 @@ def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault
         time.sleep(max(0, start + seconds/2 - 2 - time.monotonic()))
         command = """import sqlite3, sys, time
 from contextlib import closing
-with closing(sqlite3.connect(sys.argv[1], timeout=5)) as con:
-    con.execute('BEGIN IMMEDIATE')
-    print('held', flush=True)
-    time.sleep(float(sys.argv[2]))
-    con.rollback()
+with closing(sqlite3.connect(sys.argv[1], timeout=.25)) as con:
+    deadline = time.monotonic() + 20
+    while True:
+        try:
+            con.execute('BEGIN IMMEDIATE')
+        except sqlite3.OperationalError as exc:
+            if (exc.sqlite_errorcode & 255) != sqlite3.SQLITE_BUSY or time.monotonic() >= deadline:
+                print('unavailable', flush=True)
+                break
+            time.sleep(.05)
+        else:
+            print('held', flush=True)
+            time.sleep(float(sys.argv[2]))
+            con.rollback()
+            break
 """
         with subprocess.Popen([sys.executable, "-c", command, str(app.DB_PATH), str(fault_busy_seconds)],
                               stdout=subprocess.PIPE, text=True) as child:
             if child.stdout.readline().strip() != "held":
-                raise RuntimeError("The synthetic competing process did not obtain its writer")
+                faults.append({"acquired": False, "finished_at_s": round(time.monotonic()-start, 3)})
+                return
             held_at = time.monotonic()-start
             if child.wait(timeout=fault_busy_seconds+10):
                 raise RuntimeError("The synthetic competing process failed")
-        faults.append({"held_at_s": round(held_at, 3), "released_at_s": round(time.monotonic()-start, 3)})
+        faults.append({"acquired": True, "held_at_s": round(held_at, 3),
+                       "released_at_s": round(time.monotonic()-start, 3)})
 
     body_observations = defaultdict(list)
     original_transition = otto.transition
@@ -483,6 +495,7 @@ with closing(sqlite3.connect(sys.argv[1], timeout=5)) as con:
         if fault:
             fault.result()
     elapsed = time.monotonic()-start
+    cpu_s = time.process_time()-cpu_before
     # Only the harness progression task advances Otto. After it stops, drain in-flight
     # HTTP and maintenance work before reading final states to avoid losing the run
     # to a benchmark inspection competing with a still-pending write.
@@ -522,10 +535,25 @@ with closing(sqlite3.connect(sys.argv[1], timeout=5)) as con:
                 final["transition_observations"] = body_observations[flight_id]
                 final["commits"] = commits[flight_id]
                 flights.append(final)
-    return {"wall_s": round(elapsed, 3), "cpu_s": round(time.process_time()-cpu_before, 3),
+    after_load = []
+    pending = worker_stats["remaining_due"]
+    for _ in range(recovery_polls):
+        if not pending:
+            break
+        tick = time.monotonic()
+        with actor("otto_after_load"):
+            moved, failed = otto.advance(app.db, app.app.logger, clock=lambda: cutoff)
+        with closing(readonly(app.DB_PATH)) as con:
+            pending = con.execute("""SELECT COUNT(*) FROM otto_flights
+                WHERE status IN ('Committed','Enroute','Settling') AND next_at<=?""", (cutoff,)).fetchone()[0]
+        after_load.append({"started_after_drain_s": round(tick-start-elapsed, 3), "committed": moved,
+                           "retry_failures": failed, "due_remaining": pending})
+        if pending:
+            time.sleep(max(0, tick + schedules.OTTO_INTERVAL_S - time.monotonic()))
+    return {"wall_s": round(elapsed, 3), "cpu_s": round(cpu_s, 3),
             "users": users, "statuses": statuses, "rss_kib": rss, "workers": worker_stats,
             "wal_peak_bytes": max(wal_bytes, default=0), "flights": flights,
-            "competing_writer": faults,
+            "competing_writer": faults, "recovery_after_load": after_load,
             "writer_probe": distribution(writer_ms) | {"busy": busy},
             "io_bytes": {key: io_after.get(key, 0)-io_before.get(key, 0) for key in ("read_bytes", "write_bytes")},
             "requests_per_s": round(len(results)/elapsed, 2),
@@ -675,11 +703,13 @@ def run(args, directory):
         if trace:
             with patch.object(sqlite3, "connect", trace.connect):
                 workload = mixed(app, users, args.seconds, [(name, PATHS[name]) for name in mix], now,
-                                 operations=operations, trace=trace, fault_busy_seconds=args.fault_busy_seconds)
+                                 operations=operations, trace=trace, fault_busy_seconds=args.fault_busy_seconds,
+                                 recovery_polls=args.recovery_polls)
             args.trace.write_text(json.dumps(trace.result(), indent=2, sort_keys=True)+"\n")
         else:
             workload = mixed(app, users, args.seconds, [(name, PATHS[name]) for name in mix], now,
-                             operations=operations, fault_busy_seconds=args.fault_busy_seconds)
+                             operations=operations, fault_busy_seconds=args.fault_busy_seconds,
+                             recovery_polls=args.recovery_polls)
         workload["logbook_before_bytes"] = before_bytes
         workload["logbook_after_bytes"] = app.DB_PATH.stat().st_size
         workload["server_slots"] = args.server_slots or None
@@ -714,12 +744,13 @@ def main():
     parser.add_argument("--server-slots", type=int, default=0, help="Model this many Waitress handler slots including request queue time")
     parser.add_argument("--trace", type=Path, help="Write an opt-in SQLite contention timeline for the isolated fixture")
     parser.add_argument("--fault-busy-seconds", type=float, default=0, help="Hold a second process's writer around modeled arrival")
+    parser.add_argument("--recovery-polls", type=int, default=0, help="Observe bounded Otto recovery after request drain")
     parser.add_argument("--settlement-inventory", action="store_true", help="Run one station read alongside eligible Otto settlement")
     parser.add_argument("--skip-recovery", action="store_true", help="Skip the separate offline recovery timing")
     args = parser.parse_args()
     args.checkout = args.checkout.resolve()
-    if args.seconds < 0 or args.repeats < 1 or args.server_slots < 0 or args.fault_busy_seconds < 0:
-        parser.error("seconds, server slots and fault length must be non-negative and repeats must be positive")
+    if args.seconds < 0 or args.repeats < 1 or args.server_slots < 0 or args.fault_busy_seconds < 0 or args.recovery_polls < 0:
+        parser.error("seconds, server slots, recovery polls and fault length must be non-negative and repeats must be positive")
     with TemporaryDirectory(prefix="pac-opt-01-") as work:
         results = run(args, Path(work))
     args.output.write_text(json.dumps(results, indent=2, sort_keys=True)+"\n")
