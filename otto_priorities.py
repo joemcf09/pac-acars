@@ -106,16 +106,16 @@ def quote(con, context, source, network, frame, eligible, pressure, onward, now,
     if any((shipment.get("sector_revenue") or {}).get("treatment") == "interline_reciprocal"
            for shipment in result["shipments"]):
         qualifications.append("May carry reciprocal Interline freight without an internal tariff.")
-    unverified = {"external_unresolved", "unresolved"}
-    incomplete = (result["pricing"] != "Tariff" or any(
-        s["sector_revenue"] is None or s["sector_revenue"]["reason"] in unverified for s in result["shipments"])
+    unverified = result["unresolved_awbs"]
+    incomplete = (result["pricing"] != "Tariff" or unverified or any(
+        s["sector_revenue"] is None for s in result["shipments"])
         or any(not isinstance(result[k], (int, float)) or not math.isfinite(result[k]) for k in ("revenue", "cost", "profit")))
     if incomplete:
         qualifications.append("A material commercial or operating estimate is unverified.")
     status = "uncertain" if incomplete else "positive" if result["profit"] > 0 else "nonpositive"
     return dict(**load, **{key: result[key] for key in ("schedule", "registration", "aircraft", "flight_number",
                 "origin", "destination", "planned_out", "planned_in", "block_min", "payload_lbs", "room_lbs", "review",
-                "revenue", "cost", "profit", "costs", "volume_m3", "available_volume_m3")},
+                "revenue", "cost", "profit", "costs", "volume_m3", "available_volume_m3", "unresolved_awbs", "unresolved_lbs", "deferred_awbs")},
                 cargo_ids=body["cargo_ids"], range_advisory=result.get("range_advisory"),
                 mode=source.get("scheduling_model", "legacy" if network == "legacy" else "advanced"),
                 revenue_reasons=dict(Counter(s["sector_revenue"]["reason"] if s["sector_revenue"] else "unverified"
@@ -259,10 +259,11 @@ def search(con, context, args, now, actor, *, money=True):
              "congestion": lambda x: x["origin_shed"]["occupied_lbs"] / x["origin_shed"]["capacity_lbs"]}
     candidates = [r for r in evaluated if outcome == "all" or r["estimate"] == outcome]
     candidates.sort(key=lambda x: (x["destination_pressure"] or x["stranded"] if outcome == "positive" else False,
-                                   -ranks[sort](x), x["planned_out"], x["registration"]))
+                                   x["estimate"] == "uncertain" if sort in ("contribution", "hour") else False,
+                                   -(ranks[sort](x) or 0), x["planned_out"], x["registration"]))
     if not money:
         for item in candidates:
-            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review", "interline_revenue_cents"):
+            for key in ("revenue", "cost", "profit", "contribution_hour", "costs", "estimate", "revenue_reasons", "review", "interline_revenue_cents", "unresolved_awbs", "unresolved_lbs", "deferred_awbs"):
                 item.pop(key, None)
             item["qualifications"] = [s for s in item["qualifications"] if not s.startswith("A material commercial")]
     page, size = otto.page_args(args)

@@ -108,13 +108,16 @@ def test_charter_form_quote_and_saved_booking_share_reservation():
             "payload_lbs": 4500, "cargo": "Mail bags", "dedicated_aircraft": True}
     charter = client.post("/api/charter/quote", json=spec).get_json()["mission"]["charter"]
     assert charter["dedicated_aircraft"] is True
-    preview = client.post("/api/economics/estimate", json={"charter": charter}).get_json()
+    # This seed would put the charter's mail bags on an onward sector from KMIA.
+    request = {"charter": charter, "manifest_seed": "PRE|PACX934|B738F|PAC0001|20815"}
+    preview = client.post("/api/economics/estimate", json=request).get_json()
     assert preview["reservation_floor_usd"] == preview["revenue"]
-    booked = client.post("/api/booking", json={"charter": charter, "zone_ack": True})
+    booked = client.post("/api/booking", json=dict(request, zone_ack=True))
     assert booked.status_code == 200, booked.get_json()
     locked = booked.get_json()
     assert locked["charter_reservation_factor"] == 0.95
     assert locked["reservation_floor_usd"] == preview["reservation_floor_usd"]
+    assert {line["terms"]["destination"] for line in locked["cargo_commercial"]["lines"]} == {"KMIA"}
     assert client.post("/api/settings", json={"charter_reservation_factor": 0.25}).status_code == 200
     requote = client.post("/api/economics/estimate", json={"charter": charter}).get_json()
     assert requote["revenue"] == preview["revenue"]

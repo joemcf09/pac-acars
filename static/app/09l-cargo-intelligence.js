@@ -58,7 +58,99 @@ function cargoAnalytics(data, snapshot, airport, canOverride) {
       <h5>Commercial airport destinations</h5>${cargoTable(["Airport","Admitted","Intermediate movements","Final deliveries","Expired","Current settings"],byRole("airports","final"))}</details>
     <details><summary>Scheduled capacity and flight economics</summary>
       ${cargoTable(["Operator","Flights","Freight","Weighted utilization","Empty","Flight contribution"],sources)}
-      <h5>Direction</h5>${groupTable("directions")}<h5>Aircraft type</h5>${groupTable("aircraft")}<h5>Scheduled service</h5>${groupTable("services")}</details>`;
+      <h5>Direction</h5>${groupTable("directions")}<h5>Aircraft type</h5>${groupTable("aircraft")}<h5>Scheduled service</h5>${groupTable("services")}</details>
+    ${data.strategic_exports?.length ? cargoExportAnalytics(data.strategic_exports,snapshot.regions) : ""}
+    ${data.commodities ? cargoCommodityAnalytics(data.commodities, data.commodity_reference, data.financial_access) : ""}`;
+}
+
+function cargoExportAnalytics(sources, regions) {
+  return `<details><summary>Strategic export performance</summary>
+    <p class="muted">Gross weight of AWBs created under a strategic distribution in the selected period, including standard demand where configured. The current configuration is shown for comparison.
+      Transported freight has at least one recorded flight arrival and counts once. Use the airport filter to inspect an individual source.</p>
+    ${sources.map(source => `<details><summary>${esc(source.source)} · ${source.target_lbs_day ? `${cargoLb(source.target_lbs_day)}/day` : "disabled"}</summary>
+      ${cargoTable(["Commercial final region","Configured share","Realized share","Generated","Supplemental","Transported","Final delivery","Outstanding","Expired"],
+        source.regions.map(row=>[esc(regions[row.region]), cargoPct(row.configured_pct),cargoPct(row.realized_pct),
+          cargoLb(row.generated_lbs),cargoLb(row.supplemental_lbs),cargoLb(row.transported_lbs),cargoLb(row.delivered_lbs),cargoLb(row.outstanding_lbs),cargoLb(row.expired_lbs)]))}
+      </details>`).join("")}</details>`;
+}
+
+function cargoCommodityAnalytics(data, reference, money) {
+  const names = Object.fromEntries(reference.rows.map(row => [row.id, row.name]));
+  const label = key => esc(names[key] || key.replaceAll("_", " "));
+  const operations = (rows, heading) => cargoTable([heading, "Generated AWBs", "Gross / chargeable kg", "Cube m³",
+    "On hand / available AWBs", "On time / delivered", "Rolled",
+    ...(money ? ["Declared merchandise avg / total", "Quoted transport", "Recognized native / Interline"] : [])],
+    rows.map(r => [label(r.key), fmt(r.generated),
+      `${cargoNumber(r.physical_kg,0)} / ${cargoNumber(r.chargeable_kg,0)}`, cargoNumber(r.cube_m3),
+      `${fmt(r.on_hand)} / ${fmt(r.available)} · ${cargoNumber(r.on_hand_kg,0)} kg`,
+      `${fmt(r.on_time)} / ${fmt(r.delivered)}`, fmt(r.rolled),
+      ...(money ? [`${cargoMoney(r.declared_average_usd)} / ${cargoMoney(r.declared_usd)} · ${fmt(r.declared_count)} with values`,
+        cargoMoney(r.quoted_usd), `${cargoMoney(r.native_recognized_usd)} / ${cargoMoney(r.interline_usd)}`] : [])]));
+  const source = url => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(url).hostname)}</a>`;
+  return `<details open><summary>Commodity performance</summary>
+    <p class="muted">Activity uses the selected window and original commercial endpoints. On-hand stock is current. Unclassified AWBs have no retained commodity ID.</p>
+    ${operations(data.groups,"Commodity group")}
+    <details><summary>Individual commodities</summary>${operations(data.items,"Commodity")}</details>
+    <details><summary>Directional commodity traffic</summary>${operations(data.markets,"Origin → destination")}</details>
+    ${money ? `<h5>Realized freight yields and market benchmarks</h5>
+      <p class="muted">USD per chargeable kg. The matched comparison uses the same recognized native cargo intervals.
+        Published market samples can include surcharges. Treasury results are shown in Staff Finance.</p>
+      ${cargoTable(["Direction", "Realized native yield", "Matched realized / calibrated PAC", "Published market sample"],
+        data.markets.map(r => [esc(r.key), cargoNumber(r.realized_usd_kg),
+          `${cargoNumber(r.matched_realized_usd_kg)} / ${cargoNumber(r.benchmark_usd_kg)}`,
+          r.published_proxy ? `${cargoNumber(r.published_proxy.low)}–${cargoNumber(r.published_proxy.high)} · ${esc(r.published_proxy.label)}` : "No comparable sample"]))}` : ""}
+    ${money ? `<details><summary>Lane profitability and commercial coverage</summary>
+       <label>Sort lanes <select data-commercial-sort>
+        <option value="activity">Flight count</option><option value="profit">Contribution, highest first</option>
+        <option value="loss">Contribution, lowest first</option><option value="unknown">Unresolved AWB legs</option>
+       </select></label><div data-commercial-lanes></div>
+       <div class="row">
+        <button type="button" class="btn ghost small" data-commercial-back>Previous</button>
+        <button type="button" class="btn ghost small" data-commercial-next>Next</button>
+       </div>
+     </details>` : ""}
+    <details><summary>Commodity catalogue and calibration sources</summary>
+      <p>Catalogue ${esc(reference.version)} · Valuations ${esc(reference.valuation_version)}</p>
+      <p>Valuation evidence ${reference.valuation_sources.map(row => source(row.url)).join(" · ")}</p>
+      <p>Market evidence ${Object.values(reference.tariff_sources).map(source).join(" · ")}</p>
+      ${cargoTable(["Commodity", "Group", "HS reference", "Service", "Nominal kg/m³", "Valuation basis", "USD per gross kg"],
+        reference.rows.map(r => [esc(r.name), label(r.group), esc(r.hs || "—"), esc(r.service), cargoNumber(r.density), label(r.basis),
+          r.range ? r.range.map(value => cargoNumber(value)).join("–") : "—"]))}
+    </details>
+  </details>`;
+}
+
+function showCommercialLanes(target, rows) {
+  const area = target.querySelector("[data-commercial-lanes]");
+  if (!area) return;
+  const order = target.querySelector("[data-commercial-sort]");
+  const back = target.querySelector("[data-commercial-back]");
+  const next = target.querySelector("[data-commercial-next]");
+  const size = 15;
+  let page = 0;
+  function render() {
+    const sorted = [...rows];
+    if (order.value === "unknown") sorted.sort((a,b) => b.unresolved-a.unresolved);
+    if (order.value === "profit" || order.value === "loss") {
+      const direction = order.value === "profit" ? -1 : 1;
+      sorted.sort((a,b) => {
+        if (a.complete_contribution == null) return b.complete_contribution == null ? 0 : 1;
+        if (b.complete_contribution == null) return -1;
+        return direction*(a.complete_contribution-b.complete_contribution);
+      });
+    }
+    area.innerHTML = rows.length === 0 ? "<p>No scheduled flight observations in this period.</p>" :
+      cargoTable(["Sector","Flights","Complete / profitable","Unresolved AWB legs",
+      "Missing coverage","Complete contribution"], sorted.slice(page*size,(page+1)*size).map(r =>
+      [esc(r.key),fmt(r.flights),`${fmt(r.complete)} / ${fmt(r.profitable)}`,fmt(r.unresolved),
+        fmt(r.coverage_missing),cargoMoney(r.complete_contribution)]));
+    back.disabled = page === 0;
+    next.disabled = (page+1)*size >= rows.length;
+  }
+  order.onchange = () => {page=0; render();};
+  back.onclick = () => {page--; render();};
+  next.onclick = () => {page++; render();};
+  render();
 }
 
 function cargoProjection(result) {

@@ -103,3 +103,24 @@ def test_historical_report_uses_readonly_snapshot(tmp_path):
     assert result["candidate_direct_tariff_cents"] == 90_719
     assert result["candidate_share_cents"] == 2036
     assert path.read_bytes() == before
+
+
+def test_retained_aboard_at_commercial_destination_and_pending_review():
+    quote = plan(0, revenue.SCALE)
+    movement = dict(shipment_id="proof", from_station="ORIG", to_station="DEST", status="AT_STATION",
+                    details=json.dumps({"otto_routing": {"technical_stop": True}}))
+
+    def distance(origin, destination):
+        return 100 if origin == "ORIG" else 40
+
+    deferred = revenue.project(revenue.actual(quote, [movement], distance))
+    assert deferred["deferred_awbs"] == 1 and deferred["unresolved_awbs"] == 0
+    assert deferred["shipments"][0]["amount_cents"] is None and deferred["items"] == []
+    onward = dict(movement, from_station="DEST", to_station="OTHER", details="{}")
+    result = revenue.project(revenue.actual(quote, [onward], distance, continued_from={"proof": "ORIG"}))
+    assert result["revenue_cents"] == 60_001
+    projected = revenue.project(quote)
+    pending = revenue.unposted(projected, "pending_review")
+    assert pending["revenue_cents"] == 0 and pending["deferred_awbs"] == 1
+    assert pending["shipments"][0]["reason"] == "pending_review" and pending["shipments"][0]["amount_cents"] is None
+    assert projected["shipments"][0]["amount_cents"] == 100_001

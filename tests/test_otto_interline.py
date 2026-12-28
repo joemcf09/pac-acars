@@ -15,7 +15,6 @@ def test_otto_interline_policy_custody_and_bridge_retries():
     import bridge
     import cargo_revenue
     import group
-    import interline_commercial
     import interline_handoffs
     import otto
 
@@ -156,16 +155,11 @@ def test_otto_interline_policy_custody_and_bridge_retries():
             assert con.execute("SELECT COUNT(*) FROM cargo_movements WHERE event_type='INTERLINE_PARTNER_DELIVERED'").fetchone()[0] == 2
             assert con.execute("SELECT COUNT(*) FROM cargo_commercial_terms WHERE provenance LIKE 'interline_%'").fetchone()[0] == 3
 
-        # Simulate installation with legacy waiting stock; preserve reviewed, carried and reserved records.
+        # A missing historical tariff stays unresolved even when an intake receipt exists.
         legacy, _ = receive("ORIG-LEGACY")
-        ambiguous, _ = receive("ORIG-AMBIGUOUS")
-        committed, _ = receive("ORIG-COMMITTED")
         with closing(A.db()) as con, con:
-            con.executemany("DELETE FROM cargo_commercial_terms WHERE shipment_id=?", ((sid,) for sid in (legacy, ambiguous, committed)))
-            con.execute("DELETE FROM bridge_meta WHERE key=?", (interline_commercial.BACKFILL,))
-            con.execute("UPDATE cargo_shipments SET current_station='KSEA' WHERE id=?", (ambiguous,))
-            con.execute("UPDATE cargo_shipments SET status='BOOKED',reserved_booking_key='other' WHERE id=?", (committed,))
-            result = interline_commercial.backfill(con, A._airport_nm)
-            assert result == {"initialized": 1, "review_required": 1, "committed": 1, "preserved": 0}
-            assert cargo_revenue.diagnostic(con, ambiguous)["terms"] is None
-            assert cargo_revenue.diagnostic(con, committed)["terms"] is None
+            con.execute("DELETE FROM cargo_commercial_terms WHERE shipment_id=?", (legacy,))
+        change("standard", 100)
+        assert options()[legacy]["commercial"] == {"amount_cents": None, "reason": "external_unresolved"}
+        with closing(A.db()) as con:
+            assert cargo_revenue.diagnostic(con, legacy)["terms"] is None
