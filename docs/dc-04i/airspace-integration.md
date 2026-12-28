@@ -2,7 +2,7 @@
 
 ## Merge compatibility
 
-The trials started from #248 at `60e0eee`, #253 at `61eafba` and ADM-02 as merged in `bfe1bd9`. Both ADM-02 then AIRSPACE-01 and AIRSPACE-01 then ADM-02 produced one textual conflict in `otto.release_inputs`. After resolution both produced the same tracked tree, `30374beaa5f68c772e5d86a993ce225a73d6a5e3`, before this review document. The final reconciliation uses upstream main `a0ec2de`, containing both independently merged PRs.
+The trials started from #248 at `60e0eee`, #253 at `61eafba` and ADM-02 as merged in `bfe1bd9`. Both ADM-02 then AIRSPACE-01 and AIRSPACE-01 then ADM-02 produced one textual conflict in `otto.release_inputs`. After resolution both produced the same tracked tree, `2f1ce98fdd6e52f2bdbb9cf6956105f10fa3359d`, before this review document. The final reconciliation uses upstream main `a0ec2de`, containing both independently merged PRs.
 
 | Area | Integrated behavior |
 | --- | --- |

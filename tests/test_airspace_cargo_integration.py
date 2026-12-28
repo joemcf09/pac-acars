@@ -98,7 +98,7 @@ def test_ofp_review_checks_arrival_window_with_both_commercial_flags_off(monkeyp
 
     now = datetime(2026, 12, 28, 10, tzinfo=timezone.utc).timestamp()
     departure = now + 3600
-    mission = {"id": "timed-fixture", "origin": app.AIRPORTS["VHHH"], "destination": app.AIRPORTS["PANC"]}
+    mission = {"id": "timed-fixture", "origin": app.AIRPORTS["KCVG"], "destination": app.AIRPORTS["KLAX"]}
     release = SimpleNamespace(mission=mission, schedule={"out": departure, "in_at": departure + 3600})
     plan = {"points": [], "block_seconds": 3600}
     rules = app.settings() | {"conflict_zones_enabled": True, "unified_persistent_cargo": True}
@@ -106,7 +106,7 @@ def test_ofp_review_checks_arrival_window_with_both_commercial_flags_off(monkeyp
     assert not app.cargo_supply.allocation_enabled(rules) and not app.cargo_network.dispatch_enabled(rules)
     with closing(app.db()) as con, con:
         airspace_policy.append(con, dict(id="ofp-fixture", name="Timed OFP arrival fixture", effective=departure + 3300,
-                                         expires=departure + 3900, level="restricted", pct=0, airports=["PANC"],
+                                         expires=departure + 3900, level="restricted", pct=0, airports=["KLAX"],
                                          prefixes=[]), "published", "test", "publish")
         with pytest.raises(otto.otto_planning.AirspaceError) as held:
             otto.assess_plan(vars(app), release, plan, "test", now=now, con=con)
