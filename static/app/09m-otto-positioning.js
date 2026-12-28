@@ -28,7 +28,7 @@ function ottoAirport(input, label, search, changed = () => {}) {
     input.value = airport.icao;
     input.setCustomValidity("");
     close();
-    changed(airport.icao);
+    changed(airport.icao, airport);
   }
   function highlight(index) {
     focus = index;
@@ -299,7 +299,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
       const setEstimate = sectors => { estimate = sectors; updateSummary(); };
       const setQuote = reviewed => { stale ||= !!quote; quote = reviewed; updateSummary(); };
       renderPositioningPlan(result, plan, method, post, () => ticket === revision && form.isConnected, finished,
-        load, picker?.selected() || [], setQuote, setEstimate, id => picker?.remove(id));
+        load, picker?.selected() || [], setQuote, setEstimate, lookup, id => picker?.remove(id));
     } catch (error) {
       if (ticket === revision && form.isConnected) feedback.textContent = error.message;
     } finally { button.disabled = false; }
@@ -308,29 +308,51 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   return updateTimes;
 }
 
-function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate, remove) {
+function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate, lookup, remove) {
   const commercial = load.loading_mode === "commercial";
   const input = {network:"positioning", route_token:planned.token, confirm_empty:!commercial, planning_method:method, ...load};
   const tokens = {}, acknowledgements = {}, generated = {}, validatedPlans = {};
-  const useSimBrief = method === "simbrief";
+  const sectorMethods = Object.fromEntries(planned.route.sectors.map((s,i) => [i,
+    method==="preferred" && !s.preferred.some(p => !p.assessment || p.assessment.level!=="restricted") ? "" : method]));
+  const sectorRoutings = Object.fromEntries(planned.route.sectors.flatMap((s,i) => {
+    const choice = s.preferred.find(p => p.default && p.assessment?.level!=="restricted") ||
+      s.preferred.find(p => p.assessment?.level!=="restricted");
+    return choice ? [[i,choice.id]] : [];
+  }));
+  let useSimBrief = method === "simbrief";
   const stops = planned.route.sectors.slice(0, -1);
   host.innerHTML = `<div data-draft-itinerary></div>
+    <div class="otto-routing-section"><h4>Sector planning methods</h4>
+    ${planned.route.sectors.map((s,i) => `<fieldset class="otto-routing-section" data-sector-config="${i}">
+      <legend>${esc(s.flight_number)} · ${esc(s.origin)} → ${esc(s.destination)}</legend>
+      <label class="field">Planning method <select data-sector-method>${[["","Choose a planning method"],["estimated","PAC Estimated Flight Plan"],["preferred","Preferred Routing"],["simbrief","SimBrief Operational Flight Plan"]]
+        .map(([key,label]) => `<option value="${key}" ${sectorMethods[i]===key ? "selected" : ""} ${key==="preferred" && !sectorRoutings[i] ? "disabled" : ""}>${label}</option>`).join("")}</select></label>
+      <div data-sector-preferred ${sectorMethods[i]==="estimated" || !s.preferred.length ? "hidden" : ""}><label class="field">Saved preferred routing
+        <select data-sector-route>${s.preferred.map(p => `<option value="${esc(p.id)}" ${sectorRoutings[i]===p.id ? "selected" : ""} ${p.assessment?.level==="restricted" ? "disabled" : ""}>
+          ${esc(p.name)} · ${fmt(Math.round(p.distance_nm))} nm${p.cycle ? " · "+esc(p.cycle) : ""}${p.default ? " · default" : ""}</option>`).join("")}</select></label>
+        <button class="btn ghost small" type="button" data-sector-map>Preview preferred routing</button><p data-sector-reference></p></div>
+      ${s.preferred.length ? "" : '<small class="muted">No compatible preferred routing is available.</small>'}
+    </fieldset>`).join("")}
+    <button class="btn ghost small" type="button" data-discard-positioning>Discard draft and release numbers</button></div>
     <section aria-label="Preliminary loadsheets"><p role="status" data-itinerary-load-status></p><div data-itinerary-load></div></section>
     ${commercial && stops.length ? `<details class="otto-unload"><summary>Plan intermediate cargo unloading</summary>
       <div class="otto-config-grid">${shipments.map(awb => `<label class="field">Unload AWB ${esc(awb.awb)} · for ${esc(awb.destination)}
         <select data-unload="${esc(awb.id)}"><option value="">${esc(planned.route.destination)} · itinerary destination</option>
           ${stops.map((sector, index) => `<option value="${index}">${esc(sector.destination)} · technical stop ${index+1}</option>`).join("")}</select>
       </label>`).join("")}</div></details>` : ""}
-    ${useSimBrief ? `<section class="otto-plan-section"><h4>SimBrief plans by sector</h4>
+    ${`<section data-sector-ofp class="otto-plan-section" ${useSimBrief ? "" : "hidden"}><h4>SimBrief plans by sector</h4>
       <label class="field">Positioning sector <select data-sector>${planned.route.sectors.map((s, i) =>
         `<option value="${i}">${i + 1} · ${esc(s.origin)} → ${esc(s.destination)} · Filing ${esc(s.filing_number)}</option>`).join("")}</select></label>
       <div class="staff-actions"><button type="button" class="btn ghost" data-generate>Generate SimBrief OFP</button>
         <button type="button" class="btn ghost" data-import="generated" disabled>Import generated OFP</button>
         <button type="button" class="btn ghost" data-import="latest">Import my latest OFP</button></div>
+      <label class="otto-routing-check"><input type="checkbox" data-share-preferred> Send the selected saved route to SimBrief. I have permission to share it.</label>
       <details class="ops-details"><summary>Manual OFP import</summary><label class="field">SimBrief OFP ID <input data-position-ofp-id maxlength="32"></label>
       <label class="field">SimBrief JSON or XML <textarea data-position-ofp rows="3"></textarea></label>
       <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button></details>
-      <p role="status" data-ofp-status></p></section>` : ""}
+      <p role="status" data-ofp-status></p>
+      <button type="button" class="btn ghost small" data-create-routing hidden>Save as Preferred Routing</button>
+      <p role="status" data-create-routing-status></p></section>`}
     ${commercial ? `<p>${ottoPounds(planned.route.payload_lbs)} of selected cargo</p>` :
       '<label class="otto-check"><input type="checkbox" data-confirm-empty> Confirm empty positioning with zero cargo</label>'}
     <p role="status" data-review-status></p><div data-positioning-caution></div>
@@ -343,12 +365,16 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
   const draftLoads = host.querySelector("[data-itinerary-load]");
   const loadStatus = host.querySelector("[data-itinerary-load-status]");
   let loadTimer, loadVersion = 0, loadBusy = false, loadQueued = false;
+  const sectorInputs = () => ({...input, plan_tokens:{...tokens},
+    sector_methods:{...sectorMethods}, sector_routings:{...sectorRoutings}});
   function queueLoads(error) {
     clearTimeout(loadTimer);
     ++loadVersion;
     loadQueued = false;
     const affected = new Set(error?.data?.loading?.awbs || []);
-    loadStatus.textContent = (error ? error.message : "Packing the itinerary…") +
+    const missingMethod = Object.values(sectorMethods).some(method => !method);
+    loadStatus.textContent = (error ? error.message : missingMethod ? "Choose a planning method for every sector." :
+      "Packing the itinerary…") +
       (draftLoads.childElementCount ? " Last valid preview · current itinerary not packed." : "");
     const previous = host.querySelector("[data-itinerary-load-errors]");
     previous?.remove();
@@ -356,7 +382,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       ${shipments.filter(item => affected.has(item.awb)).map(item =>
         `<button type="button" class="btn ghost small" data-id="${esc(item.id)}">Deselect ${esc(item.awb)}</button>`).join("")}</div>`);
     host.querySelectorAll("[data-itinerary-load-errors] button").forEach(button => button.onclick = () => remove(button.dataset.id));
-    if (!error) loadTimer = setTimeout(loadSectors, 220);
+    if (!error && !missingMethod) loadTimer = setTimeout(loadSectors, 220);
   }
   async function loadSectors() {
     if (!active()) return;
@@ -364,9 +390,9 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     const requested = loadVersion;
     loadBusy = true;
     try {
-      const result = await post(OTTO_API + "/loadsheet", {...input, plan_tokens:{...tokens}});
+      const result = await post(OTTO_API + "/loadsheet", sectorInputs());
       if (!active() || requested !== loadVersion) return;
-      loadStatus.textContent = useSimBrief && !result.sectors.every(s => s.ofp_validated)
+      loadStatus.textContent = result.sectors.some(s => s.estimated_ofp_fuel)
         ? "Preliminary loadsheets include estimated fuel for sectors awaiting a SimBrief OFP."
         : "Preliminary loadsheets valid for the current itinerary.";
       draftLoads.innerHTML = result.sectors.map(sector => `<details data-itinerary-sector>
@@ -404,7 +430,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
   updateTiming();
   const readiness = () => {
     reviewButton.disabled = busy || (!commercial && !empty.checked)
-      || (useSimBrief && Object.keys(tokens).length !== planned.route.sectors.length);
+      || planned.route.sectors.some((s,i) => !sectorMethods[i] || sectorMethods[i]==="simbrief" && !tokens[i]);
   };
   const clearReview = () => { review.replaceChildren(); draft.hidden = false; setQuote(null); };
   if (empty) empty.onchange = () => { clearReview(); readiness(); };
@@ -425,11 +451,27 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     readiness();
   });
   readiness();
-  if (useSimBrief) {
+  {
     const sector = host.querySelector("[data-sector]"), ofpStatus = host.querySelector("[data-ofp-status]");
+    const create = host.querySelector("[data-create-routing]");
+    create.onclick = async () => {
+      const index = Number(sector.value), token = tokens[index];
+      if (!token) return;
+      const leg = planned.route.sectors[index];
+      await ottoRoutingFromDispatch(host.closest("form").parentElement,create,
+        host.querySelector("[data-create-routing-status]"),
+        {origin:leg.origin,destination:leg.destination,type:planned.route.aircraft,plan_token:token},lookup,post,
+        () => active() && tokens[index] === token && Number(sector.value) === index);
+    };
     const generatedButton = host.querySelector('[data-import="generated"]');
     const update = () => {
+      const first = planned.route.sectors.findIndex((_,i) => sectorMethods[i]==="simbrief");
+      if (first>=0 && sectorMethods[sector.value]!=="simbrief") sector.value = String(first);
+      for (const option of sector.options) option.disabled = sectorMethods[option.value]!=="simbrief";
+      host.querySelector("[data-sector-ofp]").hidden = first<0;
+      useSimBrief = first>=0;
       generatedButton.disabled = !generated[sector.value];
+      create.hidden = !tokens[sector.value];
       ofpStatus.textContent = tokens[sector.value] ? "Validation passed for this sector." : "Awaiting an OFP for this sector.";
     };
     updatePlans = update;
@@ -442,7 +484,10 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     host.querySelector("[data-generate]").onclick = async () => {
       const index = Number(sector.value), attempt = version;
       try {
-        const id = await ottoGenerateSimBrief(post, {...input, sector:index}, () => active() && attempt === version);
+        const authorized = host.querySelector("[data-share-preferred]").checked;
+        const id = await ottoGenerateSimBrief(post, {...input,sector:index,
+          preferred_for_simbrief:authorized ? sectorRoutings[index] : undefined,
+          simbrief_route_authorized:authorized}, () => active() && attempt === version);
         if (id == null || !active() || attempt !== version) return;
         generated[index] = id;
         if (index === Number(sector.value)) {
@@ -457,6 +502,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       delete tokens[index];
       delete acknowledgements[index];
       delete validatedPlans[index];
+      update();
       clearReview();
       updateTiming();
       clearTimeout(loadTimer);
@@ -485,6 +531,50 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       }
     });
   }
+  host.querySelectorAll("[data-sector-config]").forEach(panel => {
+    const index = Number(panel.dataset.sectorConfig);
+    const choice = panel.querySelector("[data-sector-route]");
+    const preferred = panel.querySelector("[data-sector-preferred]");
+    const methodField = panel.querySelector("[data-sector-method]");
+    const selected = () => planned.route.sectors[index].preferred.find(row => row.id===sectorRoutings[index]);
+    const timing = () => {
+      const route = selected();
+      panel.querySelector("[data-sector-reference]").textContent = route ? [
+        route.reference?.enroute_min ? "Airborne " + aviation.block(route.reference.enroute_min) : "",
+        route.reference?.block_min ? "Block " + aviation.block(route.reference.block_min) : ""
+      ].filter(Boolean).join(" · ") : "";
+    };
+    timing();
+    choice.onchange = () => {
+      sectorRoutings[index] = choice.value;
+      delete acknowledgements[index];
+      version++;
+      clearReview();
+      timing();
+      queueLoads();
+    };
+    methodField.onchange = () => {
+      sectorMethods[index] = methodField.value;
+      preferred.hidden = methodField.value==="estimated" || !planned.route.sectors[index].preferred.length;
+      delete acknowledgements[index];
+      version++;
+      clearReview();
+      updatePlans();
+      queueLoads();
+      readiness();
+    };
+    panel.querySelector("[data-sector-map]").onclick = () => {
+      const route = selected();
+      if (route) ottoOpenNavigationPreview(host,route);
+    };
+  });
+  host.querySelector("[data-discard-positioning]").onclick = async () => {
+    if (!window.confirm("Discard the uncommitted itinerary and release its SOC flight numbers?")) return;
+    try {
+      await post(OTTO_API+"/plan",{action:"discard",route_token:planned.token});
+      if (active()) host.innerHTML = '<p role="status">Draft discarded. Plan a new positioning itinerary when ready.</p>';
+    } catch (error) { if (active()) status.textContent = error.message; }
+  };
   reviewButton.onclick = async () => {
     busy = true;
     readiness();
@@ -493,17 +583,19 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     const caution = host.querySelector("[data-positioning-caution]");
     caution.replaceChildren();
     const attempt = version;
-    const packet = {...input, plan_tokens:{...tokens}, zone_acks:{...acknowledgements}};
+    const packet = {...sectorInputs(), zone_acks:{...acknowledgements}};
     try {
       const reviewed = await post(OTTO_API + "/dispatch", {...packet, action:"preview"});
       if (!active() || attempt !== version) return;
       setQuote(reviewed);
       draft.hidden = true;
       const offer = reviewed.positioning.ferry_offer;
+      const methodLabels = {estimated:"PAC estimated", preferred:"Preferred routing", simbrief:"SimBrief OFP"};
+      const reviewedMethods = [...new Set(reviewed.positioning.sectors.map(sector => methodLabels[sector.planning_method]))];
       review.innerHTML = `<h3>${commercial ? "Review Unscheduled Cargo release" : "Review positioning release"}</h3>
         ${ottoDefinition([["Registration", reviewed.registration], ["Aircraft type", reviewed.aircraft],
           ["Current station", reviewed.origin], ["Serviceability", "Available"],
-          ["Planning method", useSimBrief ? "SimBrief OFP" : "PAC estimated"],
+          ["Planning method", reviewedMethods.join(" / ")],
           ["Fuel onboard", reviewed.onboard_fuel_lbs == null ? reviewed.fuel_reason : ottoPounds(reviewed.onboard_fuel_lbs)],
           ["First-sector block fuel including reserves", ottoPounds(reviewed.fuel.block)]])}
         ${ottoItinerary(reviewed.positioning, reviewed.airport_zones)}

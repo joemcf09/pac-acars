@@ -3240,6 +3240,48 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .otto-rotation-card { padding:1rem; }
 .otto-rotation-card h4 { margin:0; }
 .otto-route-map { width:100%; height:clamp(15rem, 38vh, 27rem); border-radius:.5rem; }
+.otto-routing-filters { margin-block: .85rem; }
+@container otto (min-width: 49rem) {
+  .otto-routing-filters { grid-template-columns: minmax(12rem,1.4fr) repeat(4,minmax(7rem,1fr)); }
+}
+.otto-routing-table { font-size: .86rem; min-width: 54rem; }
+.otto-routing-table small { white-space: normal; }
+.otto-routing-table td:last-child .btn { white-space: nowrap; padding-inline: .45rem; }
+.otto-routing-dialog { width: min(55rem, calc(100% - 1.5rem)); border-radius: .65rem; }
+.otto-routing-form { display: grid; gap: 1rem; }
+.otto-routing-title { position: sticky; top: 0; z-index: 5; background: var(--card); padding-block: .25rem; }
+.otto-routing-section {
+  min-width: 0; margin: 0; padding: clamp(.65rem, 2vw, 1rem);
+  border: 1px solid var(--line); border-radius: .5rem;
+}
+.otto-routing-section legend, .otto-routing-section summary { font-weight: 700; }
+.otto-routing-section legend { padding-inline: .3rem; }
+.otto-routing-section summary { cursor: pointer; }
+.otto-routing-section .field { min-width: 0; margin-block: .55rem; }
+.otto-routing-section .field > small { display: block; margin-top: .2rem; color: var(--muted); }
+.otto-routing-section .otto-airport-options { z-index: 3; }
+.otto-routing-options { min-width: 0; margin-block: .35rem; }
+.otto-routing-check { display: flex; align-items: flex-start; gap: .55rem; margin-block: .3rem; }
+.otto-routing-form .otto-routing-check input { width: auto; flex: none; margin: .25em 0 0; }
+.otto-routing-form textarea { width: 100%; resize: vertical; }
+.otto-routing-form [data-mode][aria-pressed="true"] { background: var(--card); box-shadow: inset 0 -2px var(--ink); }
+.otto-waypoint-scroll { overflow: auto; max-width: 100%; margin-block: .55rem; }
+.otto-waypoint-table { min-width: 28rem; }
+.otto-waypoint-table :is(td, th) { padding: .35rem; }
+.otto-waypoint-errors { color: var(--red); margin-block: .45rem; }
+.otto-routing-form [data-editor-feedback] { margin: 0; color: var(--red); }
+.otto-routing-form [data-editor-feedback]:empty,
+.otto-routing-form [data-map-status]:empty { display: none; }
+.otto-routing-form .otto-route-map { isolation: isolate; }
+
+.otto-routing-element { display:grid; gap:.35rem; padding:.55rem 0; border-bottom:1px solid var(--line); }
+.otto-routing-element .btn { margin:.15rem; }
+.otto-nav-marker { font-size:1rem; text-align:center; line-height:1rem; text-shadow:0 0 3px #000; }
+.otto-nav-fix { color:#81e6ff; }
+.otto-nav-navaid { color:#ffcc78; font-weight:700; }
+.otto-nav-arrow span { display:block; color:#38c7df; text-shadow:0 0 3px #000; }
+[data-map-layers] { gap:.4rem 1rem; margin:.4rem 0; }
+.otto-routing-section [hidden] { display:none !important; }
 
 .programme-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem; margin:.8rem 0; }
 .programme-counts > div { background:var(--paper); border:1px solid var(--line); padding:.55rem .7rem; }

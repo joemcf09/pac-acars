@@ -25,6 +25,7 @@ import schedule_planning as planning
 import schedule_operations as dated
 import schedule_rotations as operations
 import legacy_otto_rotations
+import soc_positioning_numbers
 import schedules as store
 from staff_capabilities import ACMI_VIEW
 
@@ -196,8 +197,10 @@ def register(app, db, context):
             require(con)
             if auth.same_origin_browser_request(app):
                 auth.ensure_website_csrf_scope()
-            return jsonify(**store.model_policy(con), operating_mode=dated.mode(con)["mode"], csrf=seal("csrf", None) if scope()[1] else None,
-                           zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False), epoch=store.generation(con)[0],
+            blocks = soc_positioning_numbers.describe_blocks(con, store.policies(con, include_acmi=False), context, clock())
+            return jsonify(**store.model_policy(con), operating_mode=dated.mode(con)["mode"],
+                           csrf=seal("csrf", None) if scope()[1] else None,
+                           zones=store.zone_map(con, overrides_only=True), blocks=blocks, epoch=store.generation(con)[0],
                            aircraft={code: ac["name"] for code, ac in active.items() if not ac.get("retired")},
                            retired_aircraft={code: ac["name"] for code, ac in active.items() if ac.get("retired")},
                            groups=list(store.schedule_labels(con, "group").values()),
@@ -859,14 +862,22 @@ def register(app, db, context):
         with closing(connect()) as con, con:
             con.execute("BEGIN IMMEDIATE")
             require(con, POLICY)
+            con.execute("DELETE FROM soc_positioning_number WHERE expires IS NOT NULL AND expires<=?",(clock(),))
             if store.generation(con)[0] != cal.bounded(body.get("epoch"), 0, 999999999, "Policy version"):
                 raise cal.Conflict("Scheduling policy changed. Reload and try again.")
             if mode == "zone":
                 con.execute("""INSERT INTO soc_airport_zone VALUES(:airport,:zone)
                                ON CONFLICT(airport) DO UPDATE SET zone=excluded.zone""", entry)
             elif mode == "remove_range":
+                if con.execute("SELECT 1 FROM soc_positioning_number WHERE block=:id",entry).fetchone():
+                    raise ValueError("Release this block's positioning reservations before removing it.")
                 con.execute("DELETE FROM soc_number_block WHERE id=:id", entry)
             else:
+                if entry["id"] and con.execute("""SELECT 1 FROM soc_positioning_number WHERE block=:id
+                        AND (number<:first OR number>:last OR :namespace<>'PAC' OR :reserved<>1
+                             OR :label<>'Unscheduled Positioning and Ferry'
+                             OR (:parity='odd' AND number%2=0) OR (:parity='even' AND number%2=1))""",entry).fetchone():
+                    raise ValueError("The change conflicts with existing positioning reservations.")
                 if entry["reserved"] and con.execute("""SELECT 1 FROM soc_acmi_block
                         WHERE namespace=:namespace AND released IS NULL AND first<=:last AND last>=:first""",
                         entry).fetchone():
@@ -881,7 +892,7 @@ def register(app, db, context):
                                reserved=excluded.reserved,parity=excluded.parity,customer=excluded.customer,label=excluded.label""", entry)
             store.changed(con)
             store.audit(con, None, auth.current_id(), clock(), mode, entry)
-            return jsonify(epoch=store.generation(con)[0], zones=store.zone_map(con, overrides_only=True), blocks=store.policies(con, include_acmi=False))
+            return jsonify(epoch=store.generation(con)[0], zones=store.zone_map(con, overrides_only=True), blocks=soc_positioning_numbers.describe_blocks(con, store.policies(con, include_acmi=False), context, clock()))
 
     def csv_response(source, name):
         return Response(source, mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
