@@ -82,7 +82,7 @@ def run(data):
             review.get_by_role("button", name="Preview decision").click()
             expect(review.locator("[data-commercial-comparison]")).to_contain_text("Synthetic commercial record 018")
             review.get_by_role("button", name="Approve decision").click()
-            expect(review).to_contain_text("Verified zero-charge carriage")
+            expect(review.locator("p").filter(has_text="Effective decision")).to_contain_text("Synthetic carrier waiver 019")
             saved = session.request.get(f"/api/staff/cargo-commercial/{sid}").json()
             assert [item["disposition"] for item in saved["review_history"]] == ["approved_charge", "no_charge"]
             assert browser.new_context(base_url=url).request.get(
