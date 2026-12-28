@@ -25,6 +25,7 @@ function cargoAnalytics(data, snapshot, airport, canOverride) {
       <div><span>Shed inventory</span><strong>${fmt(i.physical_awbs)} AWBs · ${cargoLb(i.physical_lbs)}</strong>${i.near_admission} sheds near or above admission threshold</div>
       <div><span>Unreserved local / transfer</span><strong>${cargoLb(i.local_lbs)} / ${cargoLb(i.transfer_lbs)}</strong></div>
       <div><span>Reserved / settling / airborne</span><strong>${cargoLb(i.reserved_lbs)} / ${cargoLb(i.settling_lbs)} / ${cargoLb(i.airborne_inbound_lbs)}</strong></div>
+      ${i.awaiting_partner_lbs ? `<div><span>Awaiting partner pickup</span><strong>${cargoLb(i.awaiting_partner_lbs)}</strong></div>` : ""}
       <div><span>Known human / Otto commitments</span><strong>${cargoLb(i.human_committed_lbs)} / ${cargoLb(i.otto_committed_lbs)}</strong></div>
       <div><span>Overdue / due within 24h</span><strong>${i.overdue_awbs} / ${i.due_awbs} AWBs</strong></div>
       <div><span>Admitted / delivered / expired</span><strong>${data.admitted.awbs} / ${data.delivered.awbs} / ${data.expired.awbs} AWBs</strong>

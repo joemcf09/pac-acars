@@ -241,6 +241,8 @@ def exercise_cargo(app):
         assert other.get(f"/api/scheduled-network/rotations/sector/{identity}:1").status_code == 409
         onward = book(1, [])
         assert [row["awb"] for row in onward["dispatch"]["shipments"]] == [awb]
+        with closing(app.db()) as con:
+            assert warehouses.onboard_cargo(con)[sid]["station"] == "PANC"
         def ulds(booking):
             return sorted((unit["unit"], unit["weight_lbs"], unit["pieces"]) for unit in booking["dispatch"]["positions"])
         assert ulds(onward) == ulds(first)
@@ -252,6 +254,7 @@ def exercise_cargo(app):
             assert status["status"].startswith("DELIVERED")
             assert (status["station"], status["awb"], status["remaining_cents"]) == ("KCVG", awb, 0), status
             assert len(status["effects"]) == 1
+            assert sid not in warehouses.onboard_cargo(con)
             assert con.execute("SELECT status FROM soc_rotation_instance WHERE id=?", (identity,)).fetchone()[0] == "completed"
             assert con.execute("SELECT payload FROM soc_rotation_execution WHERE report=?", (result["id"],)).fetchone()[0] == 4000
     print("ok human ACARS through freight, technical custody, reserve and retry, legacy rollback, final settlement")

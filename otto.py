@@ -231,7 +231,7 @@ def selected_cargo(con, body, context, now, origin, destination, mode, *, missio
     return selected, payload
 
 
-def allocate_cargo(con, context, mission, code, room, rules, now):
+def allocate_cargo(con, context, mission, code, room, rules, now, *, arrival_at):
     origin, destination = mission["origin"]["icao"], mission["destination"]["icao"]
     routes = context["scheduled_connectivity"](con)
     available = {item["id"]: item for item in otto_cargo.shipments(
@@ -240,7 +240,7 @@ def allocate_cargo(con, context, mission, code, room, rules, now):
         con, origin, destination, routes, now=now, mission=mission, release_fields=True) if item["id"] in available]
     usable = volume.effective_capacity_m3(context["FLEET"][code])
     suggested = context["automatic_cargo"](con, mission, code, room=room, now=now, eligible=candidates,
-        max_shipments=cargo_network.TRANSFER_LIMIT,
+        max_shipments=cargo_network.TRANSFER_LIMIT, arrival_at=arrival_at,
         check_manifest=(lambda manifest: otto_load.cube(manifest, usable, True)) if usable and volume.enabled(rules) else None)
     return [available[item["id"]] for item in suggested], candidates
 
@@ -260,9 +260,12 @@ def release_inputs(con, body, context, now, *, measure=True):
     auto = unified and mode == "commercial" and body.get("cargo_ids") is None
     eligible = []
     if auto:
-        nav = navigation(con, frame, mission, body, context, at=planned or now) if body.get("planning_method") != "simbrief" else None
-        room = flight_plan(con, frame, mission, network, context, rules, now, nav=nav)[4]
-        selected, eligible = allocate_cargo(con, context, mission, frame["type"], room, rules, now)
+        departure = max(now, planned or now)
+        nav = (navigation(con, frame, mission, body, context, at=departure)
+               if body.get("planning_method") != "simbrief" else None)
+        _, _, _, block, room, _, _ = flight_plan(con, frame, mission, network, context, rules, now, nav=nav)
+        selected, eligible = allocate_cargo(con, context, mission, frame["type"], room, rules, now,
+                                            arrival_at=departure + block * 60)
         payload = cargo_manifest.total(item["gross_weight_lbs"] for item in selected)
     else:
         selected, payload = selected_cargo(con, body, context, now, origin, destination, mode, mission=rules_mission)
@@ -283,11 +286,13 @@ def plan_inputs(release, actor):
                 loading_mode=release.mode, flight_number=release.number)
 
 
-def assess_plan(context, release, ofp, actor, *, now, con=None, departure=None):
+def assess_plan(context, release, ofp, actor, *, now, con=None, departure=None, arrival=None):
     route = dict(ofp or {}, route_points=ofp["points"] if ofp else None)
-    departure = departure if departure is not None else release.schedule["out"]
-    assessment = context["flight_zone"](release.mission, route, at=departure if departure is not None else now,
-                                        end_at=release.schedule.get("in_at"), con=con)
+    departure = max(now, departure or release.schedule["out"] or now)
+    if arrival is None:
+        duration = (ofp or {}).get("block_seconds")
+        arrival = departure + duration if duration else release.schedule.get("in_at")
+    assessment = context["flight_zone"](release.mission, route, at=departure, end_at=arrival, con=con)
     if not assessment:
         return None, None
     if assessment["level"] == "restricted":
@@ -325,15 +330,18 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
     ofp = otto_planning.bound_plan(body.get("plan_token"), plan_inputs(release, actor)) if method == "simbrief" else None
     if method == "simbrief" and not ofp:
         raise ValueError("Import and validate a SimBrief OFP before dispatch.")
+    departure = max(now, departure or release.schedule["out"] or now)
     if ofp:
         otto_planning.check_timing(ofp["generated"], ofp["scheduled_departure"], release.schedule["out"], now)
     elif nav is None:
-        nav = navigation(con, frame, mission, body, context, at=departure or release.schedule["out"] or now)
-    assessment, caution = assess_plan(context, release, ofp or nav, actor, now=now, con=con, departure=departure)
-    if caution and not load_only and body.get("zone_ack") != caution and approved_caution != assessment["zones"]:
-        raise otto_planning.AirspaceError(assessment, caution)
+        nav = navigation(con, frame, mission, body, context, at=departure)
     frame_profile, mission, plan, block_min, room, fob, fuel_reason = fitted_plan or flight_plan(
         con, frame, mission, network, context, rules, now, ofp, projected_fuel, nav=nav)
+    arrival = departure + (ofp["block_seconds"] if ofp else block_min * 60)
+    assessment, caution = assess_plan(context, release, ofp or nav, actor, now=now, con=con,
+                                     departure=departure, arrival=arrival)
+    if caution and not load_only and body.get("zone_ack") != caution and approved_caution != assessment["zones"]:
+        raise otto_planning.AirspaceError(assessment, caution)
     if network == positioning.MODE:
         positioning.check_maintenance(con, frame, mission["destination"], block_min, context, now)
     fuel, distance = plan["fuel"], plan["distance"]
@@ -757,8 +765,9 @@ def transition(con, row, now):
         detail = json.loads(row["detail"])
         mission = detail["booking"]["mission"]
         rotation = mission.get("soc_rotation")
-        check_released_airspace(con, va.C, detail, max(now, row["out_at"]),
-                                planned_arrival(detail, max(now, row["out_at"])))
+        validation_out = max(now, row["out_at"])
+        check_released_airspace(con, va.C, detail, validation_out,
+                                row["in_at"] + validation_out - row["out_at"])
         if rotation:
             current = schedule_rotations.instance(con, rotation["id"])
             sector = json.loads(current["plan"])["sectors"][rotation["index"]]
@@ -784,12 +793,6 @@ def transition(con, row, now):
             fob, _ = aircraft_fuel.retained_inventory(con, frame, row["dep"], detail["capacity"], now)
             if fob is not None and fob > detail["fuel"]["block"]:
                 raise ValueError("Fuel onboard exceeds the approved positioning ramp fuel.")
-            plan = detail["ofp"]
-            zone = va.C["flight_zone"](detail["booking"]["mission"], {"route_points": plan["points"]} if plan else None,
-                                      at=now, end_at=planned_arrival(detail, now), con=con)
-            if zone and (zone["level"] == "restricted" or
-                         zone["zones"] != (detail["zone_ack"] or {}).get("assessment", {}).get("zones")):
-                raise ValueError("Airspace restrictions changed after this positioning sector was released.")
             if frame["status"] == "Available" and frame["asset_id"] == row["asset_id"] and frame["location"] == row["dep"]:
                 con.execute("UPDATE airframes SET status='Booked' WHERE asset_id=?", (row["asset_id"],))
         frame = owned_tail(con, row)
@@ -1492,7 +1495,8 @@ def register(app, context, clock=None):
                 network, _, mission, out, arrive, flight = source(con, request.args, context, now, rules)
                 mission, unified = scheduled_cargo_offer(context, mission, rules)
                 option_details = {}
-                zone = context["flight_zone"](mission, at=out or now, end_at=arrive, con=con)
+                departure = max(now, out or now)
+                zone = context["flight_zone"](mission, at=departure, end_at=arrive, con=con)
                 if zone and zone["level"] == "caution":
                     zone = dict(zone, text="Caution area (" + ", ".join(item["name"] for item in zone["zones"]) + ").")
                 registration = request.args.get("registration")
@@ -1507,16 +1511,20 @@ def register(app, context, clock=None):
                         planning["allow_estimated"] = request.args.get("allow_estimated") != "false"
                         if planning.get("planning_method") == "simbrief":
                             planning["planning_method"] = "estimated"
-                        nav = navigation(con, frame, mission, planning, context, at=out or now)
+                        nav = navigation(con, frame, mission, planning, context, at=departure)
                         _, _, plan, block, room, fob, reason = flight_plan(con, frame, mission, network, context, rules, now, nav=nav)
-                        zone = otto_navigation.assessment(context, mission, nav, at=out or now, con=con)
+                        route = dict(nav, route_points=nav["points"])
+                        zone = context["flight_zone"](mission, route, at=departure, end_at=departure + block * 60, con=con)
+                        if zone and zone["level"] == "restricted":
+                            raise otto_planning.AirspaceError(zone)
                     except ValueError as exc:
                         return jsonify(estimated_error=str(exc), room_lbs=profile["max_payload_lbs"], max_payload_lbs=profile["max_payload_lbs"],
                                        volume_m3=volume_m3, location=frame["location"], zone=zone, **option_details)
-                    suggestion = (allocate_cargo(con, context, mission, frame["type"], room, rules, now)[0]
+                    suggestion = (allocate_cargo(con, context, mission, frame["type"], room, rules, now,
+                                                 arrival_at=departure + block * 60)[0]
                                   if unified and request.args.get("automatic") == "1" else [])
                     return jsonify(automatic_cargo_ids=[item["id"] for item in suggestion],
-                                   block_min=block, estimated_in=(out if out is not None else now) + block * 60,
+                                   block_min=block, estimated_in=departure + block * 60,
                                    room_lbs=room, max_payload_lbs=profile["max_payload_lbs"],
                                    fuel=plan["fuel"], location=frame["location"],
                                    onboard_fuel_lbs=fob, fuel_reason=reason, zone=zone,
@@ -1621,7 +1629,7 @@ def register(app, context, clock=None):
                         preferred = otto_navigation.lookup(con,context,release.mission,frame["type"],key)
                     if not preferred or not preferred["route"]:
                         raise ValueError("The selected preferred routing is unavailable for this sector.")
-                    risk = otto_navigation.assessment(context,release.mission,preferred, at=depart or now)
+                    risk = otto_navigation.assessment(context, release.mission, preferred, at=max(now, depart or now))
                     if risk and risk["level"]=="restricted":
                         raise ValueError(risk["text"])
                     from nav_reference import route_tokens

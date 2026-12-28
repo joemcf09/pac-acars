@@ -404,3 +404,79 @@ def test_saved_gateway_and_unavailable_allocation(station, monkeypatch):
             assert data["strategic_export_path"] == ["PANC","KCVG"]
             assert cargo_network.eligible_sector(app.ROUTES.values(), "VHHH", "PANC", "KCVG", data)[0]
         assert cargo_supply.waiting_by_sector(con)["VHHH","PANC"] == generated["lbs"]
+
+
+def test_haab_filtered_station_counts_and_distinct_awbs(station):
+    app, owner, _, _ = station
+    now = time.time()
+    loads = stock(app, 23, now=now, origin="HAAB", destination="LIMC", weight_lbs=36_890)
+    with closing(app.db()) as con, con:
+        con.execute("UPDATE cargo_shipments SET reserved_booking_key='unresolved-reservation' WHERE id=?", (loads[2][1],))
+        con.execute("UPDATE cargo_shipments SET claimed_by='PAC0002',claimed_until=? WHERE id=?", (now+3600, loads[3][1]))
+        con.executemany("UPDATE cargo_shipments SET status='DELIVERED',updated_at=? WHERE id=?",
+                        ((now if n==4 else now-8*86400, load[1]) for n, load in enumerate(loads[4:], 4)))
+        con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,to_station,status,details)
+            VALUES (?,'haab-multiple-movements','FLIGHT_ARRIVAL',?,'HAAB','AT_STATION','{}')""", (loads[0][1], now))
+    old = json_ok(owner.client.get("/api/cargo/stations"))
+    assert next(r for r in old if r["icao"]=="HAAB")["shipments"]==23
+
+    def list_at(view, **options):
+        return json_ok(owner.client.get("/api/cargo/shipments", query_string=dict(
+            station="HAAB", station_counts="1", view=view, **options)))
+
+    available = list_at("opportunities")
+    assert available["total"] == 2 and available["total_weight_lbs"] == 73_780
+    assert next(row for row in available["station_counts"] if row["icao"] == "HAAB")["shipments"] == 2
+    assert any(row["icao"] == "VHHH" and row["shipments"] == 0 for row in available["station_counts"])
+    assert available["can_manage_inventory"]
+    assert list_at("opportunities", availability="all")["total"] == 4
+    assert list_at("delivered")["total"] == 1
+    older = list_at("delivered", all="1", page=2, size=10)
+    assert older["total"] == 19 and older["page"] == 2 and len(older["shipments"]) == 9
+    assert next(row for row in older["station_counts"] if row["icao"] == "HAAB")["shipments"] == 19
+    assert list_at("opportunities", destination="PANC")["total"] == 0
+
+    diagnostic = owner.inspect("HAAB")
+    categories = diagnostic["custody"]["categories"]
+    assert categories["historical"]["awbs"] == 19 and categories["historical"]["physical_lbs"] == 0
+    assert categories["claimed"]["awbs"] == categories["unresolved"]["awbs"] == 1
+    assert sum(item["physical_lbs"] for item in categories.values()) == diagnostic["physical_lbs"]
+    assert [row["id"] for row in diagnostic["custody"]["rows"]] == [load[1] for load in loads[:2]]
+    with closing(app.db()) as con, con:
+        con.execute("INSERT INTO pilots(id,name,status,location) VALUES('PAC0002','Synthetic Observer','Active','HAAB')")
+        app.company.assign(con, "PAC0002", "staff_observer")
+    app.auth._set_password("PAC0002", PASSWORD)
+    observer = app.app.test_client()
+    json_ok(observer.post("/api/auth/login", json=dict(pilot_id="PAC0002", password=PASSWORD)))
+    access = json_ok(observer.get("/api/cargo/shipments?view=opportunities&station=HAAB&station_counts=1"))
+    assert not access["can_manage_inventory"] and access["total"] == 3
+    assert observer.get(BASE+"/airport/HAAB/inventory").status_code == 403
+
+
+def test_custody_distinguishes_observed_airborne_from_aged_and_orphaned_reservations(station, monkeypatch):
+    app, owner, _, _ = station
+    now = int(time.time())
+    _, booked, booked_awb = stock(app, 1, now=now, origin="LIMC", destination="KONT", weight_lbs=7_000)[0]
+    _, airborne, airborne_awb = stock(app, 1, now=now, origin="LIMC", destination="KONT", weight_lbs=9_000)[0]
+    _, orphan, _ = stock(app, 1, now=now, origin="LIMC", destination="KONT", weight_lbs=5_000)[0]
+    _, partner, _ = stock(app, 1, now=now, origin="LIMC", destination="KONT", weight_lbs=4_000)[0]
+    at = now-4*86400
+    with closing(app.db()) as con, con:
+        con.execute("INSERT INTO bookings(pilot_id,requested_at,data) VALUES('PAC0001',?,?)",
+                    (at, json.dumps(dict(requested_at=at, dispatch={"shipments":[
+                        dict(shipment_id=booked, awb=booked_awb),dict(shipment_id=airborne, awb=airborne_awb)]}))))
+        owner_key = app.cargo_network.booking_cargo_key(dict(requested_at=at), "PAC0001")
+        con.execute("UPDATE cargo_shipments SET status='BOOKED',reserved_booking_key=? WHERE id IN (?,?)", (owner_key, booked, airborne))
+        con.execute("UPDATE cargo_shipments SET status='BOOKED',reserved_booking_key='orphan' WHERE id=?", (orphan,))
+        con.execute("UPDATE cargo_shipments SET status='AWAITING_PARTNER' WHERE id=?", (partner,))
+    monkeypatch.setattr(app, "cargo_airborne_shipments", lambda con, now: {airborne})
+    payload = json_ok(owner.client.get(BASE+"/airport/LIMC/inventory?category=booked"))
+    assert payload["physical_lbs"] == 16_000 and payload["admission_used_lbs"] == 25_000
+    custody = payload["custody"]
+    assert custody["categories"]["transit"]["lbs"] == 9_000
+    assert custody["categories"]["unresolved"]["physical_lbs"] == 5_000
+    assert custody["categories"]["partner"]["physical_lbs"] == 4_000
+    assert custody["rows"][0]["id"] == booked and "aged booking" in custody["rows"][0]["note"]
+    assert not owner.preview("LIMC", action="clear")["preview"]["selected"]["awbs"]
+    with closing(app.db()) as con:
+        assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (booked,)).fetchone()[0] == owner_key

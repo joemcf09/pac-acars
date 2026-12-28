@@ -36,6 +36,7 @@ import dispatch
 import group
 import interline_commercial
 import interline_handoffs
+import worker_health
 
 bp = Blueprint("bridge", __name__)
 C = {}  # db, settings, save_settings
@@ -591,7 +592,8 @@ def sync():
                 con.commit()
         finally:
             con.close()
-        STATUS.update(last_ok=time.time(), last_error=step_err, sent=STATUS["sent"] + sent)
+        STATUS.update(last_ok=STATUS["last_ok"] if step_err else time.time(), last_error=step_err,
+                      sent=STATUS["sent"] + sent)
         return {"sent": sent}
     except Exception as e:  # a Bridge outage must never touch PAC itself
         STATUS["last_error"] = str(e)
@@ -601,14 +603,19 @@ def sync():
 
 
 def watcher(*, sleep=None):
-    sleep = sleep or time.sleep
-    while True:
-        sleep(SYNC_EVERY_S)
+    def poll():
         try:
-            sync()
+            result = sync()
         except Exception:
             STATUS.update(last_try=time.time(), last_error="Interline synchronization could not start.")
-            logging.getLogger(__name__).exception("Interline background synchronization failed")
+            raise
+        if result.get("skipped") or result.get("busy"):
+            return worker_health.IDLE
+        if result.get("error") or STATUS["last_error"]:
+            return worker_health.Outcome("retry", "Interline synchronization needs a retry. See the Interline status.")
+
+    worker_health.periodic("interline", "Interline synchronization", poll, SYNC_EVERY_S, SYNC_EVERY_S,
+                           logging.getLogger(__name__), clock=time, sleep=sleep, first_delay=SYNC_EVERY_S)
 
 
 def piece_status(con, pirep_id):

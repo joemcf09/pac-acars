@@ -57,9 +57,9 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
                   zone_ack=options.get("zone_ack") if step == 0 else None)
     if step == 0 and options.get("first_plan") == "simbrief":
         inputs.update(planning_method="simbrief", plan_token=options.get("first_plan_token"))
-    nav = None
-    if not importing and inputs["planning_method"] != "simbrief":
-        nav = otto.navigation(con, frame, mission, inputs, context, at=sector["dep"] or now)
+    departure = max(now, sector["dep"] or now)
+    nav = (None if importing or inputs["planning_method"] == "simbrief"
+           else otto.navigation(con, frame, mission, inputs, context, at=departure))
     network = "legacy" if plan.get("legacy_source") else "soc"
     flight = otto.flight_plan(con, frame, mission, network, context, rules, now, nav=nav)
     room = flight[4]
@@ -74,7 +74,8 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
     if not through:
         eligible = [item for item in eligible if cargo_network.automatic_progress(item, origin, sector["unload"])]
     selected = eligible if through else context["automatic_cargo"](
-        con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT)
+        con, mission, frame["type"], room=room, now=now, eligible=eligible, max_shipments=cargo_network.TRANSFER_LIMIT,
+        arrival_at=departure + flight[3] * 60)
     for item in selected:
         stored = con.execute("SELECT updated_at,handling FROM cargo_shipments WHERE id=?", (item["id"],)).fetchone()
         if through:

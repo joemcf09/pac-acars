@@ -137,11 +137,13 @@ def test_audit_manifest_repair_atomic_and_reversible(tmp_path, monkeypatch):
 
     repair = endpoint + "/repair"
     assert staff.post(repair, json={"awbs": names}).status_code == 403
-    comparison = staff.post(repair, headers=headers, json={"awbs": names}).get_json()["comparison"]
+    preview = staff.post(repair, headers=headers, json={"awbs": names}).get_json()
+    comparison = preview["comparison"]
     assert comparison[0]["before"] == {"weight_lbs": 40_000}
     assert comparison[0]["after"] == {"weight_lbs": 41_299}
-    operation = str(uuid4())
-    approval = dict(apply=True, operation=operation, approved=comparison)
+    operation = preview["operation"]
+    approval = dict(apply=True, operation=operation, approved=comparison, preview=preview["preview"],
+                    confirmed=True, reason="Verify against the synthetic intake receipt")
     with closing(A.db()) as con, con:
         con.execute("""CREATE TRIGGER synthetic_repair_abort BEFORE UPDATE OF data ON cargo_shipments
             WHEN NEW.id='1' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END""")
@@ -157,9 +159,10 @@ def test_audit_manifest_repair_atomic_and_reversible(tmp_path, monkeypatch):
     applied = staff.post(repair, headers=headers, json=approval)
     assert applied.status_code == 200, applied.get_json()
     assert staff.post(repair, headers=headers, json=approval).get_json() == applied.get_json()
-    reversed_ = staff.post(repair, headers=headers, json={"reverse": operation}).get_json()["comparison"]
+    reversed_ = staff.post(repair, headers=headers, json={"reverse": operation}).get_json()
     assert staff.post(repair, headers=headers, json=dict(apply=True, reverse=operation,
-        operation=str(uuid4()), approved=reversed_)).status_code == 200
+        operation=reversed_["operation"], approved=reversed_["comparison"], preview=reversed_["preview"],
+        confirmed=True, reason="Verify the synthetic reversal")).status_code == 200
     with closing(A.db()) as con:
         assert [entry["before"] for entry in R.repair_plan(con, names, time.time())] == [comparison[0]["before"]] * 2
         assert con.execute("SELECT COUNT(*) FROM cargo_manifest_repairs").fetchone()[0] == 2

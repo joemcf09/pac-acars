@@ -573,6 +573,7 @@ function wireWarehouseStock(host, endpoint, initial) {
   };
   form.onreset = () => queueMicrotask(() => form.requestSubmit());
   draw(initial);
+  return draw;
 }
 
 async function loadCargo(route = location.hash.slice(1)) {
@@ -604,7 +605,9 @@ async function loadCargo(route = location.hash.slice(1)) {
         <button class="btn ghost small">Apply filters</button>
         <button class="btn ghost small" type="reset">Clear filters</button>
       </form>
-      <p class="muted cargo-results" id="cargoResults" role="status">Loading cargo…</p>
+      <div class="row cargo-inline"><p class="muted cargo-results" id="cargoResults" role="status">Loading cargo…</p>
+        <div class="row cargo-inline" id="cgoInventoryActions" hidden></div></div>
+      <div id="cgoInventoryOperation" hidden></div>
       <div class="cgo-table-wrap" tabindex="0" aria-label="Air waybill records"><table class="cgo-table ops-table"><thead><tr><th>Air waybill</th><th>Shipment journey</th><th>Commodity</th><th>Pieces · weight</th><th>Status</th><th>Customer deadline</th><th id="cargoSectorHeader">Eligible next sector</th></tr></thead>
         <tbody id="cargoList"></tbody></table></div>
       <div id="cargoPages"></div>
@@ -617,7 +620,21 @@ async function loadCargo(route = location.hash.slice(1)) {
   const station = $("#cargoStation"), search = $("#cargoSearch"), destination = $("#cargoDestination");
   const active = () => current() && search.isConnected;
   let tab = "waiting", page = 1, size = 25, requestNo = 0;
-  let warehouseLoaded = false;
+  let refreshWarehouse;
+  let inventoryAccess = false, inventoryStation = null, inventorySnapshot, inventoryStations = new Set();
+  const inventoryActions = $("#cgoInventoryActions"), inventoryOperation = $("#cgoInventoryOperation");
+  function stationTools() {
+    const show = inventoryAccess && tab === "waiting";
+    inventoryActions.hidden = inventoryOperation.hidden = !show;
+    const code = show && inventoryStations.has(station.value) ? station.value : null;
+    if (inventoryStation === code && inventoryActions.childNodes.length) return;
+    inventoryStation = code;
+    cargoStationInventory(inventoryOperation, code, inventorySnapshot, {actions:inventoryActions, onComplete:() => {
+      if (!active()) return;
+      refreshWarehouse?.();
+      return refresh();
+    }});
+  }
   function cargoTab(value) {
     tab = value;
     page = 1;
@@ -628,9 +645,9 @@ async function loadCargo(route = location.hash.slice(1)) {
     $("#cgoAvailability").hidden = tab !== "waiting";
     $("#cargoSectorHeader").hidden = tab !== "waiting";
     $("#cargoSort").value = tab === "waiting" ? "deadline" : "recent";
-    if (tab === "network" && !warehouseLoaded) {
-      warehouseLoaded = true;
-      wireWarehouseStock($("#cgoSheds"), "/api/cargo/stations?warehouse=1");
+    stationTools();
+    if (tab === "network" && !refreshWarehouse) {
+      refreshWarehouse = wireWarehouseStock($("#cgoSheds"), "/api/cargo/stations?warehouse=1");
     }
   }
   cargoTab("waiting");
@@ -640,15 +657,14 @@ async function loadCargo(route = location.hash.slice(1)) {
     let lastSeen = 0;
     try { lastSeen = Number(localStorage.getItem(seenKey)) || 0; } catch (e) { /* private window */ }
     if (!Number.isFinite(lastSeen)) lastSeen = 0;
-    const [stations, ov] = await Promise.all([api("/api/cargo/stations"), api("/api/cargo/overview?workspace=1" + (lastSeen ? `&since=${encodeURIComponent(lastSeen)}` : ""))]);
+    const ov = await api("/api/cargo/overview?workspace=1" + (lastSeen ? `&since=${encodeURIComponent(lastSeen)}` : ""));
     if (!active()) return;
     overview = ov;
     renderCargoActivity(ov, lastSeen);
     try { localStorage.setItem(seenKey, String(ov.activity_at)); } catch (e) { /* private window */ }
-    station.innerHTML = `<option value="ALL">All stations</option>` + stations.map(x => `<option value="${esc(x.icao)}">${esc(x.icao)} · ${fmt(x.shipments)}</option>`).join("");
     const linked = link.get("station");
     if (linked && /^[A-Z0-9]{3,4}$/.test(linked)) {
-      if (!stations.some(x => x.icao === linked)) station.add(new Option(linked, linked));
+      station.add(new Option(linked, linked));
       station.value = linked;
     }
   } catch (e) { if (active()) $("#cargoResults").textContent = e.message; return; }
@@ -728,15 +744,28 @@ async function loadCargo(route = location.hash.slice(1)) {
     $("#cgoAllWrap").hidden = tab !== "shipments" || S.cargoView !== "delivered";
     const params = new URLSearchParams({view:tab === "waiting" ? "opportunities" : S.cargoView,
       station:station.value, q:search.value.trim(), destination:destination.value,
-      sort:$("#cargoSort").value, availability:$("#cargoAvailability").value, page, size});
+      sort:$("#cargoSort").value, availability:$("#cargoAvailability").value, page, size, station_counts:"1"});
     if ($("#cgoAll").checked) params.set("all", "1");
     $("#cargoResults").textContent = "Loading cargo…";
     try {
       const result = await api(`/api/cargo/shipments?${params}`);
       if (request !== requestNo || !active()) return;
+      const selected = station.value;
+      const counts = result.station_counts || [];
+      station.replaceChildren(new Option("All stations", "ALL"), ...counts.map(x => new Option(`${x.icao} · ${fmt(x.shipments)}`, x.icao)));
+      if (selected !== "ALL" && !counts.some(x => x.icao === selected)) station.add(new Option(`${selected} · 0`, selected));
+      station.value = selected;
+      inventoryAccess = !!result.can_manage_inventory;
+      inventoryStations = new Set(counts.map(x => x.icao));
+      if (inventoryAccess && !inventorySnapshot) {
+        try { inventorySnapshot = await api(CARGO_STAFF + "/management"); }
+        catch (_) { if (request === requestNo) inventoryAccess = false; }
+        if (request !== requestNo || !active()) return;
+      }
+      stationTools();
       const shown = result.shipments || [];
       page = result.page;
-      $("#cargoResults").textContent = result.total ? `${fmt(result.total)} shipments · ${fmt(result.total_weight_lbs)} lb` : "No shipments match these filters.";
+      $("#cargoResults").textContent = result.total ? `${fmt(result.total)} ${result.total === 1 ? "shipment" : "shipments"} · ${fmt(result.total_weight_lbs)} lb` : "No shipments match these filters.";
       const pages = $("#cargoPages");
       pages.innerHTML = operationsPagination(page, result.pages, size);
       pages.querySelectorAll("[data-step]").forEach(button => button.onclick = () => { page += Number(button.dataset.step); refresh(); });
@@ -783,7 +812,7 @@ async function loadCargo(route = location.hash.slice(1)) {
     refresh();
   };
   const form = $("#cargoFilters");
-  form.onsubmit = event => { event.preventDefault(); page = 1; refresh(); };
+  form.onsubmit = event => { event.preventDefault(); page = 1; stationTools(); refresh(); };
   form.onreset = () => queueMicrotask(() => {
     $("#cargoSort").value = tab === "waiting" ? "deadline" : "recent";
     form.requestSubmit();

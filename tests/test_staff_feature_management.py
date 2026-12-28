@@ -181,7 +181,19 @@ unified = A.cargo_orders.SETTING
 assert entry(get(owner), available)["configured"] is False
 assert post(owner, get(owner), available, True).status_code == 409
 assert owner.post("/api/settings", json={available: True}).status_code == 403
+allocation, dispatch = A.cargo_supply.ALLOCATION_SETTING, A.cargo_network.DISPATCH_SETTING
+for policy in (allocation, dispatch):
+    assert entry(get(owner), policy)["effective"] is False
+    assert post(owner, get(owner), policy, True).status_code == 409
+    assert owner.post("/api/settings", json={policy: True}).status_code == 403
 assert post(owner, get(owner), unified, True).status_code == 200
+for policy, other in ((allocation, dispatch), (dispatch, allocation)):
+    assert post(admin, get(admin), policy, True).status_code == 200
+    assert entry(get(admin), policy)["effective"] is True
+    assert entry(get(admin), other)["effective"] is False
+    assert post(admin, get(admin), unified, False).status_code == 409
+    assert post(admin, get(admin), policy, False).status_code == 200
+    assert entry(get(admin), policy)["effective"] is False
 
 def service_evidence():
     response = owner.post("/api/staff/cargo-demand/preview", json={"origin":"VHHH","destination":"KCVG","date":"2026-11-10"})

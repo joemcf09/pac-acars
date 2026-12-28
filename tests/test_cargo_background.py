@@ -1,4 +1,5 @@
 """Production startup and unattended, simulated-elapsed-time worker acceptance."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 from threading import Condition, Thread, current_thread
 import time
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -99,6 +101,46 @@ def test_idle_stock_poll_does_not_need_the_writer(tmp_path, monkeypatch):
         with patch.object(A, "settings", return_value={cargo_orders.SETTING: True}):
             assert A.stock_cargo_orders(background=True, release_reservations=False) == {
                 "created": 0, "withdrawn": 0}
+
+
+def test_stock_planning_yields_to_human_acars_checkpoint(tmp_path, monkeypatch):
+    import app as A
+    import acars_checkpoints
+    import cargo_orders
+
+    monkeypatch.setattr(A, "DB_PATH", tmp_path / "concurrent-warehouse.sqlite")
+    monkeypatch.setattr(A, "SETTINGS_PATH", tmp_path / "concurrent-warehouse-settings.json")
+    A.save_json(A.SETTINGS_PATH, {cargo_orders.SETTING: True})
+    monkeypatch.setattr(A, "ROUTES", {"PAC1022": A.ROUTES["PAC1022"]})
+    monkeypatch.setattr(A, "stock_payload_limit", lambda *args, **kwargs: 40_000)
+    now = time.time()
+    with closing(A.db()) as con, con:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("INSERT INTO pilots(id,name,status,joined) VALUES ('PAC0010','Fixture pilot','Active',?)", (now-60,))
+        con.execute("INSERT INTO bookings(pilot_id,requested_at,data) VALUES ('PAC0010',?,'{}')", (now,))
+    planning, proceed = Event(), Event()
+    read_reputation = cargo_orders.lane_reputation
+
+    def pause_planning(*args, **kwargs):
+        planning.set()
+        assert proceed.wait(10)
+        return read_reputation(*args, **kwargs)
+
+    monkeypatch.setattr(cargo_orders, "lane_reputation", pause_planning)
+    checkpoint = {"requested_at": now, "record": {"phase": "TAXI_OUT"}}
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        stocking = worker.submit(A.stock_cargo_orders, background=True, release_reservations=False)
+        try:
+            assert planning.wait(10)
+            with closing(A.db()) as con, con:
+                con.execute("PRAGMA busy_timeout=150")
+                assert acars_checkpoints.save(con, "PAC0010", checkpoint)
+        finally:
+            proceed.set()
+        assert stocking.result(timeout=15) is not None
+    with closing(A.db()) as con:
+        assert acars_checkpoints.load(con, "PAC0010", now) == checkpoint
+        assert cargo_orders._stock_clock(con)[0] >= now
 
 
 def test_unattended_workers_recover_and_preserve_commits(tmp_path):
@@ -239,11 +281,11 @@ def test_unattended_workers_recover_and_preserve_commits(tmp_path):
         assert data["last_stocked"] == committed[-1][0]
         assert data["last_cycle"] == committed[-1][1]
         assert data["last_attempt"]["result"] == "success"
-        assert data["worker"]["state"] == "healthy" and data["interline"]["last_sync"] == bridge_reads[-1]
+        assert data["worker"]["activity"] == "stopped" and data["interline"]["last_sync"] == bridge_reads[-1]
         assert A.app.test_client().get("/api/staff/cargo-demand/status").status_code in (401,403)
         clock.now += cargo_orders.TICK_S+schedules.TIMETABLE_INTERVAL_S+30
         data = json_ok(staff.get("/api/staff/cargo-demand/status"))
-        assert data["state"] == "overdue" and data["worker"]["state"] == "stale"
+        assert data["state"] == "overdue" and data["worker"]["activity"] == "stopped"
 
 
 def test_public_service_entry_starts_stocking_without_a_request(tmp_path):

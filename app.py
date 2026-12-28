@@ -73,6 +73,7 @@ import paperwork_release as releases
 import schedule_calendar
 import scheduled_aircraft
 import schedule_operations as dated
+import worker_health
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_artifacts
 import acars_checkpoints
@@ -269,6 +270,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "enforce_ranks": False, "enforce_airframes": True,
                     **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
                     commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
+                    cargo_supply.ALLOCATION_SETTING: False, cargo_network.DISPATCH_SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -1640,6 +1642,7 @@ def apply_rotation_terms(mission, identity, plan, index, asset, registration, ai
         for row in plan["sectors"][index+1:]:
             origin, dest = AIRPORTS[row["origin"]], AIRPORTS[row["destination"]]
             following.append(dict(origin=origin, destination=dest, target_block_min=row["block"],
+                                  ground_before_min=row["ground"] or row["turn"],
                                   distance_nm=_airport_nm(row["origin"], row["destination"])))
             if row["stop"] == "commercial":
                 break
@@ -3258,7 +3261,8 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING}:
+    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING,
+                 cargo_supply.ALLOCATION_SETTING, cargo_network.DISPATCH_SETTING}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
@@ -4410,6 +4414,8 @@ def _hoppie_store_batch(messages, received_at, bindings, code, station=hoppie.ST
 def _hoppie_claim(station=hoppie.STATION):
     """Claim a single request before any side effects."""
     with closing(db()) as con, con:
+        if not con.execute("SELECT 1 FROM hoppie_inbox WHERE station=? AND status='pending' LIMIT 1", (station,)).fetchone():
+            return None
         con.execute("BEGIN IMMEDIATE")
         if not staff_hoppie.enabled(con, station):
             return None
@@ -4500,32 +4506,36 @@ def _hoppie_drain(code, station=hoppie.STATION):
             time.sleep(2)
 
 
+def _hoppie_poll_eligible(con, station, code, now):
+    gate = con.execute("""SELECT g.next_poll_at,p.enabled FROM hoppie_station g JOIN hoppie_station_policy p
+                          ON p.station=g.station WHERE g.station=?""", (station,)).fetchone()
+    return (gate and gate["enabled"] and now >= gate["next_poll_at"]
+            and not con.execute("SELECT 1 FROM hoppie_inbox WHERE station=? AND status='pending'", (station,)).fetchone()
+            and not con.execute("SELECT 1 FROM hoppie_station_policy WHERE last_attempt>?", (now - 3,)).fetchone()
+            and hoppie.logon(DATA) == code)
+
+
 def _hoppie_poll_cycle(code, station=hoppie.STATION):
     if station not in staff_hoppie.STATIONS:
-        return
+        return worker_health.IDLE
     with hoppie.station_lock(DATA, station) as owner:
         if not owner:
-            return
+            return worker_health.IDLE
         with closing(db()) as con, con:
             backlog = _hoppie_prune(con, time.time(), station)
             enabled = staff_hoppie.enabled(con, station)
         if backlog:
             app.logger.warning("Hoppie %s inbox has %d unresolved receipts", station, backlog)
         if not enabled:
-            return
+            return worker_health.IDLE
         _hoppie_drain(code, station)
         with closing(db()) as con, con:
+            if not _hoppie_poll_eligible(con, station, code, time.time()):
+                return worker_health.IDLE
             con.execute("BEGIN IMMEDIATE")
             now = time.time()
-            gate = con.execute("""SELECT g.next_poll_at,p.enabled FROM hoppie_station g JOIN hoppie_station_policy p
-                                  ON p.station=g.station WHERE g.station=?""", (station,)).fetchone()
-            if (not gate["enabled"] or now < gate["next_poll_at"]
-                    or con.execute("SELECT 1 FROM hoppie_inbox WHERE station=? AND status='pending'", (station,)).fetchone()):
-                return
-            if con.execute("SELECT 1 FROM hoppie_station_policy WHERE last_attempt>?", (now - 3,)).fetchone():
-                return
-            if hoppie.logon(DATA) != code:
-                return
+            if not _hoppie_poll_eligible(con, station, code, now):
+                return worker_health.IDLE
             bindings = _hoppie_booking_index(con)
             con.execute("UPDATE hoppie_station SET next_poll_at=? WHERE station=?", (now + 45, station))
             con.execute("UPDATE hoppie_station_policy SET last_attempt=? WHERE station=?", (now, station))
@@ -4544,22 +4554,22 @@ def _hoppie_poll_cycle(code, station=hoppie.STATION):
             con.execute("""UPDATE hoppie_station_policy SET last_error=?,last_success=COALESCE(?,last_success) WHERE station=?""",
                         (staff_hoppie.redacted(problem, code), time.time() if not problem else None, station))
         _hoppie_drain(code, station)
+        if problem:
+            return worker_health.Outcome("retry", "Hoppie poll did not complete. See the station status.")
 
 
 def hoppie_watcher(station):
     """Use independent station watchers without sharing a network wait."""
     import random
-    if station != hoppie.STATION:
-        time.sleep(20)
-    while True:
-        time.sleep(random.uniform(45, 75))
+    def poll():
         code = hoppie.logon(DATA)
-        if not code:
-            continue
-        try:
-            _hoppie_poll_cycle(code, station)
-        except Exception as exc:
-            print("hoppie watcher: local failure", station, type(exc).__name__)
+        return _hoppie_poll_cycle(code, station) if code else worker_health.IDLE
+
+    def interval():
+        return random.uniform(45, 75)
+
+    worker_health.periodic("hoppie:"+station, "Hoppie "+station, poll, interval, 330, app.logger, clock=time,
+                           first_delay=interval()+(20 if station != hoppie.STATION else 0))
 
 
 def hoppie_auto_pref(pid=None):
@@ -6042,15 +6052,25 @@ def review_human_performance(booking, *, preliminary=False, estimate=None):
                                    "problem": problem}
 
 
-def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None, check_manifest=None):
+def automatic_cargo(con, mission, aircraft, *, room, pilot_id=None, now=None, eligible=None, max_shipments=None,
+                    arrival_at=None, check_manifest=None):
     """Recommend whole AWBs that advance their routing and fit the release."""
     origin, dest = mission["origin"]["icao"], mission["destination"]["icao"]
     if eligible is None:
         eligible = cargo_network.transfer_options(con, origin, dest, scheduled_connectivity(con), pilot_id,
                                                   now=now, release_fields=True, mission=mission)
     unload = (mission.get("soc_rotation") or {}).get("unload", dest)
-    options = sorted(eligible, key=lambda item: (not item["claimed_by_me"], item["customer_deadline"] or math.inf,
-                                                 item["destination"] != unload, item["awb"]))
+    if not eligible:
+        return []
+    if cargo_network.revised_dispatch():
+        if arrival_at is None:
+            block = mission.get("target_block_min") or plan_estimate(mission, aircraft, con=con)["fuel"]["est_block_min"]
+            arrival_at = (now if now is not None else time.time()) + block * 60
+        arrival_at += sum(leg["target_block_min"] + leg["ground_before_min"]
+                          for leg in mission.get("rotation_payload_sectors", ())) * 60
+    else:
+        arrival_at = None
+    options = sorted(eligible, key=lambda item: cargo_network.release_priority(item, unload, arrival_at))
     booking = {"mission": cargo_orders.empty_offer(mission), "aircraft": aircraft, "ofp": None,
                "flight_number": mission["id"], "requested_at": now or time.time(), "manifest_seed": "allocation"}
     captain = {"id": cargo_orders.ORDER_PILOT, "name": "PAC Operations"}
@@ -6415,13 +6435,23 @@ def check_ofp_watch(pid=None):
 
 def ofp_watcher():
     """Checks SimBrief for every pilot who is waiting for a plan."""
-    while True:
-        time.sleep(45)
-        for pid in [p for p, sess in list(SESSIONS.items()) if sess.get("ofp_watch")]:
+    def poll():
+        waiting = [p for p, sess in list(SESSIONS.items()) if sess.get("ofp_watch")]
+        if not waiting:
+            return worker_health.IDLE
+        retry = False
+        for pid in waiting:
             try:
                 check_ofp_watch(pid)
-            except Exception as e:
-                print("OFP watch:", e)
+                retry |= bool((SESSIONS.get(pid, {}).get("ofp_watch") or {}).get("last_error"))
+            except Exception as exc:
+                retry = True
+                app.logger.warning("SimBrief watch interrupted (%s)", type(exc).__name__)
+        if retry:
+            return worker_health.Outcome("retry", "One or more flight plans are pending or could not be read.")
+
+    worker_health.periodic("simbrief", "SimBrief flight-plan watch", poll, 45, 120, app.logger,
+                           clock=time, first_delay=45)
 
 
 @app.post("/api/ofp/watch")
@@ -8158,8 +8188,9 @@ def cargo_stations():
             con.execute("BEGIN")
             st = settings()
             config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
-            rows = warehouses.station_inventory(con, config, now=time.time(), unified=cargo_orders.enabled(st),
-                                                 stations=cargo_warehouse_stations(scheduled_connectivity(con)))
+            now = time.time()
+            rows = warehouses.station_inventory(con, config, now=now, unified=cargo_orders.enabled(st),
+                stations=cargo_warehouse_stations(scheduled_connectivity(con)), human_airborne=cargo_airborne_shipments(con, now))
         return jsonify(warehouses.station_page(rows, AIRPORTS, request.args))
     with db() as con:
         rows = con.execute("""SELECT current_station AS icao, COUNT(*) AS shipments
@@ -8176,7 +8207,8 @@ def _airport_nm(a, b):
 
 import interline_handoffs
 cargo_network.set_context(near=_airport_nm, routes=scheduled_connectivity,
-                          partner=interline_handoffs.partner_for, handoff=interline_handoffs.enqueue)
+                          partner=interline_handoffs.partner_for, handoff=interline_handoffs.enqueue,
+                          dispatch_policy=lambda: cargo_network.dispatch_enabled(settings()))
 
 
 def release_idle_cargo(*, now=None):
@@ -8234,11 +8266,13 @@ def commercial_connectivity(con, now):
         routes = schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
         config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
         offers = rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet),
-                                      days=config["fields"]["history_days"])
+                                      days=config["fields"]["history_days"],
+                                      airport_allowed=cargo_orders.stock_airport_filter(con, rules, now))
     else:
         offers = [dict(route, cargo_legacy_available=True, aircraft=[code for code in route["aircraft"] if not
                       scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
                   for route in ROUTES.values() if cargo_orders.scheduled(route)]
+    offers = cargo_orders.airspace_eligible_routes(con, offers, rules, now)
     if cargo_supply.availability_enabled(rules):
         return [dict(offer, **{cargo_supply.AVAILABILITY_SETTING: True}) for offer in offers]
     return offers
@@ -8368,7 +8402,8 @@ def sheds_api():
     with closing(db()) as con, con:
         con.execute("BEGIN")
         config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
-        sheds = warehouses.fill(con, physical=cargo_orders.enabled(st), config=config)
+        sheds = warehouses.fill(con, physical=cargo_orders.enabled(st), config=config,
+                                human_airborne=cargo_airborne_shipments(con, time.time()))
         return jsonify(sheds=[x for x in sheds.values() if x["pct"] >= 60])
 
 
@@ -8431,8 +8466,9 @@ def staff_cargo_stock():
         routes = scheduled_connectivity(con)
         names = sorted({r["origin"]["icao"] for r in routes if cargo_orders.scheduled(r)}) if unified else (
             cargo_orders.stations(routes, pol["stations"]))
-        inventory = warehouses.station_inventory(con, config, now=time.time(), unified=unified,
-                                                 stations=cargo_warehouse_stations(routes) | set(names))
+        now = time.time()
+        inventory = warehouses.station_inventory(con, config, now=now, unified=unified,
+            stations=cargo_warehouse_stations(routes) | set(names), human_airborne=cargo_airborne_shipments(con, now))
         rollover = cargo_orders.intermediate_rollover_report(con, time.time())
         last = None
         if cargo_orders._table(con, "cargo_orders_state"):
@@ -8600,7 +8636,8 @@ def cargo_overview():
             con.execute("BEGIN")
             st = settings()
             config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
-            sheds = sorted(warehouses.fill(con, physical=True, config=config).values(), key=lambda x: -x["pct"])
+            sheds = sorted(warehouses.fill(con, physical=True, config=config,
+                human_airborne=cargo_airborne_shipments(con, now)).values(), key=lambda x: -x["pct"])
     for x in sheds:
         x["city"] = (AIRPORTS.get(x["station"]) or {}).get("city")
     coming = [{"id": s["id"], "name": s["name"], "blurb": s["blurb"], "cargo": s["cargo"], "starts": d.isoformat()} for d, s in seasons.upcoming()]
@@ -8621,6 +8658,7 @@ def cargo_shipments_api():
         return jsonify({"error": "Choose a valid cargo status."}), 400
 
     where, params = [], []
+    now, pilot_id = time.time(), auth.current_id()
     view = (request.args.get("view") or "").strip().lower()
     if view in ("waiting", "opportunities"):
         where.append("s.status IN ('AT_STATION','HELD_AT_STATION')")
@@ -8628,14 +8666,14 @@ def cargo_shipments_api():
         where.append("""s.reserved_booking_key IS NULL AND (s.claimed_by IS NULL OR s.claimed_until < ? OR s.claimed_by=?)
             AND (s.security_status IS NULL OR s.security_status IN ('','SPX','SCO','SHR'))
             AND s.gross_weight_lbs>0 AND s.pieces>0""")
-        params.extend((time.time(), auth.current_id()))
+        params.extend((now, pilot_id))
     elif view == "transit":
         where.append("s.status='BOOKED'")
     elif view == "delivered":
         where.append("s.status IN ('DELIVERED','DELIVERED_LATE')")
         if request.args.get("all") != "1":
             where.append("s.updated_at>=?")
-            params.append(time.time() - 7 * 86400)
+            params.append(now - 7 * 86400)
     elif view == "exceptions":
         where.append("s.status='EXCEPTION'")
     elif view == "external":
@@ -8644,9 +8682,6 @@ def cargo_shipments_api():
     if dest and re.fullmatch(r"[A-Z0-9]{3,4}", dest):
         where.append("s.destination=?")
         params.append(dest)
-    if station and station != "ALL":
-        where.append("s.current_station=?")
-        params.append(station)
     if status and status != "ALL":
         where.append("s.status=?")
         params.append(status)
@@ -8662,11 +8697,27 @@ def cargo_shipments_api():
     sort = {"deadline": "deadline IS NULL, deadline ASC", "weight": "s.gross_weight_lbs DESC",
             "station": "s.current_station ASC", "recent": "s.updated_at DESC"}
     order = sort.get(request.args.get("sort"), sort["deadline" if view == "opportunities" else "recent"])
-    clause = " WHERE " + " AND ".join(where) if where else ""
+    filter_clause = " WHERE " + " AND ".join(where) if where else ""
+    selected = station and station != "ALL"
+    clause = filter_clause + ((" AND " if where else " WHERE ") + "s.current_station=?" if selected else "")
+    scoped_params = [*params, station] if selected else params
+    counts = {}
     with db() as con:
         con.execute("BEGIN")
-        total, total_lbs = con.execute(
-            "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0) FROM cargo_shipments s" + clause, params).fetchone()
+        if request.args.get("station_counts") == "1":
+            groups = {row[0]: (row[1], row[2]) for row in con.execute(
+                "SELECT s.current_station,COUNT(*),COALESCE(SUM(s.gross_weight_lbs),0) FROM cargo_shipments s" +
+                filter_clause + " GROUP BY s.current_station", params)}
+            total, total_lbs = groups.get(station, (0, 0)) if selected else (
+                sum(n for n, _ in groups.values()), sum(lbs for _, lbs in groups.values()))
+            admin = view == "opportunities" and auth.scheduling_administrator(con, auth.session_pilot(con))
+            can_manage = bool(admin and cargo_orders.enabled(settings()))
+            stations = sorted(groups.keys() | (AIRPORTS.keys() if can_manage else set()))
+            counts = dict(station_counts=[dict(icao=code, shipments=groups.get(code, (0, 0))[0]) for code in stations],
+                          can_manage_inventory=can_manage)
+        else:
+            total, total_lbs = con.execute(
+                "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0) FROM cargo_shipments s" + clause, scoped_params).fetchone()
         page = min(page, max(1, (total+size-1)//size))
         rows = con.execute("""SELECT s.id, s.awb, s.origin, s.destination, s.current_station, s.status,
             s.shipper, s.consignee, s.commodity, s.pieces, s.gross_weight_lbs, s.chargeable_weight_kg,
@@ -8697,8 +8748,8 @@ def cargo_shipments_api():
             LEFT JOIN cargo_movements m ON m.id=(
                 SELECT m2.id FROM cargo_movements m2 WHERE m2.shipment_id=s.id ORDER BY m2.event_time DESC,m2.id DESC LIMIT 1
             )""" + clause + f" ORDER BY {order},s.awb,s.id LIMIT ? OFFSET ?",
-            (time.time(), auth.current_id(), time.time(), auth.current_id(), *params, size, (page-1)*size)).fetchall()
-        observed = cargo_airborne_shipments(con, time.time()) if view != "opportunities" else set()
+            (now, pilot_id, now, pilot_id, *scoped_params, size, (page-1)*size)).fetchall()
+        observed = cargo_airborne_shipments(con, now) if view != "opportunities" else set()
         retained = warehouses.onboard_cargo(con) if any(row["otto_status"] in ("Committed","Settling") for row in rows) else {}
         lanes = scheduled_connectivity(con) if view == "opportunities" and rows else []
         routes_by_origin = {}
@@ -8706,6 +8757,7 @@ def cargo_shipments_api():
             if route.get("category") == "Scheduled":
                 routes_by_origin.setdefault(route["origin"]["icao"], []).append(route)
         routing = {}
+        dispatch_policy = cargo_network.revised_dispatch() if lanes else False
         for row in rows if view == "opportunities" else ():
             if row["reserved"] or row["held"]:
                 continue
@@ -8723,7 +8775,8 @@ def cargo_shipments_api():
                 if target in sectors or cargo_network.allocation_problem(con, item, route):
                     continue
                 eligible, truck = cargo_network.eligible_sector(lanes, item["current_station"], target,
-                                                                 item["destination"], data)
+                                                                 item["destination"], data,
+                                                                 dispatch_policy=dispatch_policy)
                 if eligible:
                     sectors[target] = "Direct" if target == item["destination"] else "Road feeder" if truck else "Onward"
             routing[item["id"]] = sectors
@@ -8747,7 +8800,7 @@ def cargo_shipments_api():
         x["leg_block_min"] = round(25 + nm / 440 * 60) if nm else None
         out.append(x)
     return jsonify(shipments=out, total=total, limit=size, total_weight_lbs=total_lbs, truncated=total > size,
-                   page=page, pages=max(1, (total+size-1)//size))
+                   page=page, pages=max(1, (total+size-1)//size), **counts)
 
 
 @app.get("/api/cargo/shipments/<shipment_id>")
@@ -9217,7 +9270,7 @@ company.register(app, globals())
 import cargo_management_api
 cargo_management_api.register(app, globals())
 import cargo_integrity_api
-cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity")
+cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity", airports=AIRPORTS)
 import finance_api
 finance_api.register(app, lambda: DB_PATH, settings)
 import investor_relations

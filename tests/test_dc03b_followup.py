@@ -116,7 +116,8 @@ def test_interline_legacy_aggregate_repair_preserves_partner_receipt_and_tariff(
     args = dict(awbs=[awb], handling_evidence={awb: comparison})
     plan = staff.post(BASE + "/repair", json=args, headers=headers)
     assert plan.status_code == 200, plan.json
-    body = dict(apply=True, operation=plan.json["operation"], approved=plan.json["comparison"])
+    body = dict(apply=True, operation=plan.json["operation"], approved=plan.json["comparison"],
+                preview=plan.json["preview"], confirmed=True, reason="Verified partner handling breakdown")
     assert staff.post(BASE + "/repair", json=body, headers=headers).status_code == 200
     assert staff.post(BASE + "/repair", json=body, headers=headers).status_code == 200
     with closing(A.db()) as con:
@@ -136,7 +137,8 @@ def test_interline_legacy_aggregate_repair_preserves_partner_receipt_and_tariff(
     undo = staff.post(BASE + "/repair", json={"reverse": body["operation"]}, headers=headers)
     assert undo.status_code == 200, undo.json
     reversed_ = dict(apply=True, operation=undo.json["operation"], reverse=body["operation"],
-                     approved=undo.json["comparison"])
+                     approved=undo.json["comparison"], preview=undo.json["preview"],
+                     confirmed=True, reason="Verify the retained partner receipt can be restored")
     assert staff.post(BASE + "/repair", json=reversed_, headers=headers).status_code == 200
     with closing(A.db()) as con:
         assert con.execute("SELECT pieces FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0] == 1
@@ -192,6 +194,7 @@ def test_integrity_finance_authorization_matches_csv_and_screen(tmp_path, monkey
         screen = client.get(BASE)
         assert screen.status_code == 200, screen.json
         assert screen.json["can_repair"] is repair
+        assert client.get(BASE + "/history").status_code == (200 if repair else 403)
         assert ("recognized_cents" in screen.json["findings"][0]) is finance
         raw = client.get(BASE + "?format=csv")
         assert raw.status_code == 200

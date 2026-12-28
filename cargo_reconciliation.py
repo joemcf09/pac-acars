@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 import csv
 import json
 
+import cargo_legacy
 import cargo_manifest
 import cargo_network
 import cargo_revenue
@@ -28,6 +29,16 @@ def migrate(con):
 
 def tables_in(con):
     return {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def diagnostic_evidence(con, tables):
+    if "diagnostic_snapshot" not in tables:
+        return {}
+    profile, version = con.execute("SELECT profile,projection_version FROM diagnostic_snapshot").fetchone()
+    if profile != "cargo":
+        raise ValueError("Use the Cargo Integrity Diagnostic Snapshot for cargo audits.")
+    return {"diagnostic_export": {"profile": profile, "projection_version": version,
+            "coverage": "Consult diagnostic-manifest.json. Missing projected evidence requires source verification."}}
 
 
 def held_manifests(con, tables):
@@ -164,9 +175,10 @@ def source_of(row, data, bridge, history):
 
 
 def protection(row, data, held, bridge, now, *, permit_inbound=False):
+    claim = row.get("claimed_until")
     if (row["status"] not in cargo_network.WAITING_STATES or row.get("reserved_booking_key")
             or row["id"] in held[0] or row["awb"] in held[1]
-            or row.get("claimed_by") and (row.get("claimed_until") or 0) >= now):
+            or row.get("claimed_by") and (not cargo_network.valid_deadline(claim) or claim >= now)):
         return "Custody state, claim or flight commitment requires review."
     if data.get("contract") or data.get("contract_id") or data.get("customer_ref"):
         return "Customer or contract commitments require separate review."
@@ -240,7 +252,7 @@ def receipt_supports(row, history, unit_lbs, unit_pieces):
             == cargo_manifest.weight(unit_lbs) and receipt.get("pieces") == row["pieces"] == unit_pieces)
 
 
-def describe(con, row, tables, held, now, *, effect_index=None, review_index=None, onboard=None):
+def describe(con, row, tables, held, now, *, effect_index=None, review_index=None, onboard=None, legacy=None, airports=None):
     data = safe_object(row["data"])
     findings, unit_lbs, unit_pieces = cargo_manifest.inspect(dict(row, data=data))
     manifest_findings = bool(findings)
@@ -334,6 +346,16 @@ def describe(con, row, tables, held, now, *, effect_index=None, review_index=Non
         from warehouses import onboard_cargo
 
         onboard = onboard_cargo(con)
+    if legacy is None:
+        legacy = cargo_legacy.evidence_index(con, tables)
+    custody_findings, custody = cargo_legacy.assess(row, data, history, legacy, held, now,
+        onboard=sid in (onboard or ()), airports=airports,
+        protected=bool(bridge or source in ("Interline inbound", "Interline outbound", "ACMI or contract", "Recovery")
+                       or data.get("customer_ref") or effects or review or terms and terms["model"] != "tariff"))
+    if custody["recovery"] and (custody_findings.get("invalid_routing_reference") or
+                                custody["recovery"] != "release_expired_claim" and (terms or manifest_findings)):
+        custody["recovery"] = None
+    findings.update(custody_findings)
     movement = "retained_aboard" if sid in (onboard or ()) else "pending_review" if any(
         (record["flight"] or {}).get("review_status") == "Pending" for record in settled_flights) else None
 
@@ -341,9 +363,11 @@ def describe(con, row, tables, held, now, *, effect_index=None, review_index=Non
     classification = "Valid"
     protected = protection(row, data, held, bridge, now)
     if findings:
-        if row["status"] in HISTORICAL:
+        if row["status"] in cargo_legacy.CLOSED:
             classification, action = "Historical", "Reconcile retained records separately. Preserve the historical shipment and ledger."
-        elif protected or effects or terms or review:
+        elif custody["recovery"]:
+            classification, action = "Repairable", "Review the verified custody recovery and confirm it with an administrative reason."
+        elif protected or custody["active"] or effects or terms or review:
             classification, action = "Protected", protected or "Commercial terms, review or recognition require separate approval."
         elif (set(findings) <= QUANTITY_FIELDS.keys() and
               {"bookings", "bridge_inbound", "bridge_handoffs", "cargo_commercial_terms",
@@ -370,7 +394,7 @@ def describe(con, row, tables, held, now, *, effect_index=None, review_index=Non
                            | {"quantities": {k: v for k, v in safe_object(event["details"]).items()
                                               if k in ("weight_lbs", "pieces", "intake_policy", "source_awbs", "otto_id")}}
                            for event in history],
-                findings=findings, classification=classification, severity=severity, action=action,
+                findings=findings, custody=custody, classification=classification, severity=severity, action=action,
                 operational_implication="Dispatch requires a reconciled unit manifest." if manifest_findings else None,
                 financial_implication="Entitlement is unverified. Review retained terms and coverage."
                 if unknown else "Recorded charges require reconciliation." if recognition_conflict else None)
@@ -476,13 +500,14 @@ def archived_awbs(con, tables, known_ids, known_awbs, linked):
         yield row
 
 
-def inspect(con, now, *, affected_only=False):
+def inspect(con, now, *, affected_only=False, airports=None):
     """Enumerate the entire retained shipment table in one consistent read transaction."""
     tables = tables_in(con)
     required = {"cargo_shipments", "cargo_movements"}
     if not required <= tables:
         raise ValueError("Snapshot is missing cargo shipment or movement tables.")
     held = held_manifests(con, tables)
+    legacy = cargo_legacy.evidence_index(con, tables)
     from warehouses import onboard_cargo
 
     onboard = onboard_cargo(con) if {"airframes", "otto_flights", "otto_audit"} <= tables else {}
@@ -507,7 +532,8 @@ def inspect(con, now, *, affected_only=False):
 
     def evidence():
         for stored in con.execute("SELECT * FROM cargo_shipments ORDER BY awb"):
-            row = describe(con, dict(stored), tables, held, now, effect_index=effect_index, review_index=reviews, onboard=onboard)
+            row = describe(con, dict(stored), tables, held, now, effect_index=effect_index, review_index=reviews,
+                           onboard=onboard, legacy=legacy, airports=airports)
             refs = []
             for ref in linked.get(stored["id"], ()):
                 checks = ref["checks"]
@@ -522,9 +548,15 @@ def inspect(con, now, *, affected_only=False):
                 if checks:
                     refs.append(dict(ref, checks=checks))
                     row["findings"].update(dict.fromkeys(checks, True))
+            if row["custody"]["recovery"] and any(ref["source"] in ("Human PIREP", "Otto")
+                                                   for ref in linked.get(stored["id"], ())):
+                row["custody"]["recovery"] = None
+                row["classification"] = "Protected"
+                row["action"] = "Retained manifests reference this AWB. Verify custody against the flight records."
             if refs:
                 row["archive_references"] = refs
                 if row["classification"] in ("Valid", "Repairable"):
+                    row["custody"]["recovery"] = None
                     row["classification"] = "Protected" if row["held"] or row["reservation"] else (
                         "Historical" if row["status"] in HISTORICAL else "Conflicting")
                     row["severity"] = "reconciliation"
@@ -555,7 +587,7 @@ def inspect(con, now, *, affected_only=False):
 
 
 def publication_rows(report):
-    columns = set(CSV_FIELDS) | {"shipment_id"}
+    columns = set(CSV_FIELDS) | {"shipment_id", "custody", "movements", "archive_references"}
     return [(row["shipment_id"], row["awb"], row["station"], row["source"], row["classification"],
              row["gross_weight_lbs"], json.dumps({key: row.get(key) for key in columns}))
             for row in report["rows"] if row["findings"]]
@@ -582,13 +614,17 @@ def repair_plan(con, awbs, now, *, handling=None):
         raise ValueError("Handling evidence must reference a selected AWB.")
     tables = tables_in(con)
     held = held_manifests(con, tables)
+    legacy = cargo_legacy.evidence_index(con, tables)
+    selected = dict(con.execute("SELECT id,awb FROM cargo_shipments WHERE awb IN (SELECT value FROM json_each(?))",
+                                (json.dumps(awbs),)))
+    retained = None
     results = []
     for awb in awbs:
         row = con.execute("SELECT * FROM cargo_shipments WHERE awb=?", (awb,)).fetchone()
         if not row:
             raise ValueError(f"AWB {awb} was not found.")
         identity = dict(awb=awb, shipment_id=row["id"], revision=row["updated_at"])
-        diagnostic = describe(con, dict(row), tables, held, now)
+        diagnostic = describe(con, dict(row), tables, held, now, legacy=legacy)
         if handling and awb in handling:
             data = safe_object(row["data"])
             original = interline_handling_receipt(dict(row), data, movements(con, row["id"]),
@@ -603,12 +639,53 @@ def repair_plan(con, awbs, now, *, handling=None):
         if diagnostic["classification"] != "Repairable":
             results.append(dict(identity, classification=diagnostic["classification"], action=diagnostic["action"]))
             continue
+        if recovery := diagnostic["custody"]["recovery"]:
+            if retained is None:
+                retained = retained_manifest_references(con, tables, selected)
+            if row["id"] in retained:
+                results.append(dict(identity, classification="Protected",
+                                    action="Retained manifests reference this AWB. Verify custody against the flight records."))
+                continue
+            before = {key: row[key] for key in ("status", "reserved_booking_key", "reserved_previous_status", "claimed_by", "claimed_until")}
+            after = dict(before)
+            if recovery == "release_expired_claim":
+                after.update(claimed_by=None, claimed_until=None)
+            else:
+                after.update(status=row["reserved_previous_status"] if row["reserved_booking_key"] else "WITHDRAWN",
+                             reserved_booking_key=None, reserved_previous_status=None)
+            results.append(dict(identity, classification="Repairable", recovery=recovery, before=before, after=after,
+                                prerequisite=diagnostic["custody"]))
+            continue
         data = safe_object(row["data"])
         after = {field: diagnostic["findings"][code]["expected"] for code, field in QUANTITY_FIELDS.items()
                  if code in diagnostic["findings"]}
         results.append(dict(identity, classification="Repairable", before={k: data[k] for k in after if k in data},
                             after=after))
     return results
+
+
+def retained_manifest_references(con, tables, selected):
+    """Check selected identities in retained manifests before a custody change."""
+    references = defaultdict(list)
+    identities = json.dumps([{"id": sid, "awb": awb} for sid, awb in selected.items()])
+    for table, column, path in (("pireps", "detail", "$.dispatch.shipments"),
+                                ("otto_flights", "detail", "$.booking.dispatch.shipments"),
+                                ("manual_pirep_booking_snapshots", "dispatch", "$.shipments")):
+        if table not in tables:
+            continue
+        columns = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+        if column not in columns:
+            continue
+        for row in con.execute(f"""
+            SELECT DISTINCT json_extract(wanted.value,'$.id') AS sid
+            FROM {table} AS source
+            JOIN json_each(CASE WHEN json_valid(source.{column}) THEN json_extract(source.{column},?) END) AS line
+            JOIN json_each(?) AS wanted
+              ON line.type='object' AND CASE WHEN line.type='object' THEN
+                 json_extract(line.value,'$.shipment_id')=json_extract(wanted.value,'$.id') OR
+                 json_extract(line.value,'$.awb')=json_extract(wanted.value,'$.awb') END""", (path, identities)):
+            references[row["sid"]].append(table)
+    return references
 
 
 def reversal_plan(con, reverse, now):
@@ -619,6 +696,8 @@ def reversal_plan(con, reverse, now):
     tables = tables_in(con)
     held = held_manifests(con, tables)
     for old in json.loads(original["changes"]):
+        if old.get("recovery"):
+            raise ValueError("Custody recovery cannot recreate a cancelled booking or expired claim. Use normal allocation.")
         stored = con.execute("SELECT * FROM cargo_shipments WHERE id=?", (old["shipment_id"],)).fetchone()
         if not stored or stored["updated_at"] != old["applied_at"]:
             raise ValueError(f"AWB {old['awb']} changed after the repair.")
@@ -637,9 +716,9 @@ def reversal_plan(con, reverse, now):
     return changes
 
 
-def apply(con, operation, actor, approved, now, *, reverse=None):
+def apply(con, operation, actor, approved, now, *, reverse=None, reason=None):
     """Caller holds an IMMEDIATE write transaction. Return the recorded result on exact retry."""
-    request = json.dumps(approved, sort_keys=True)
+    request = json.dumps({"approved": approved, "reason": reason} if reason is not None else approved, sort_keys=True)
     existing = con.execute("SELECT * FROM cargo_manifest_repairs WHERE operation=?", (operation,)).fetchone()
     if existing:
         if (existing["actor"], existing["request"], existing["reverses"]) != (actor, request, reverse):
@@ -657,6 +736,20 @@ def apply(con, operation, actor, approved, now, *, reverse=None):
     if changes != approved:
         raise ValueError("The approved comparison has changed. Run a new dry-run.")
     for change in changes:
+        if recovery := change.get("recovery"):
+            sid = change["shipment_id"]
+            if recovery == "release_expired_claim":
+                cargo_network.release_claim(con, sid, change["before"]["claimed_by"])
+                con.execute("UPDATE cargo_shipments SET updated_at=? WHERE id=?", (now, sid))
+            else:
+                cargo_network.release_booking(con, {}, None, actor=actor, only_ids={sid}, now=now,
+                                              owner_key=change["prerequisite"]["owner"])
+            columns = ",".join(change["after"])
+            actual = con.execute(f"SELECT {columns} FROM cargo_shipments WHERE id=?", (sid,)).fetchone()
+            if actual is None or dict(actual) != change["after"]:
+                raise ValueError("The custody lifecycle did not produce the reviewed result.")
+            change["applied_at"] = now
+            continue
         row = con.execute("SELECT data FROM cargo_shipments WHERE id=?", (change["shipment_id"],)).fetchone()
         data = safe_object(row["data"])
         for key in change["before"].keys() - change["after"].keys():
@@ -674,6 +767,7 @@ def apply(con, operation, actor, approved, now, *, reverse=None):
     return changes
 
 CSV_FIELDS = ("awb", "shipment_id", "station", "source", "classification", "severity", "status",
+              "custody_category", "verified_recovery",
               "gross_weight_lbs", "affected_weight_lbs", "metadata_weight_lbs", "unit_weight_lbs", "pieces", "metadata_pieces",
               "unit_pieces", "volume_m3", "chargeable_kg", "commercial_disposition", "commercial_movement",
               "recognized_cents", "remaining_cents",
@@ -696,6 +790,8 @@ def write_csv(target, rows, *, finance=True):
     writer.writeheader()
     for row in rows:
         values = {key: row.get(key) for key in columns}
+        custody = row.get("custody") or {}
+        values.update(custody_category=custody.get("category"), verified_recovery=custody.get("recovery"))
         findings = row["findings"] if finance else operational_findings(row["findings"])
         values["findings"] = json.dumps(findings, ensure_ascii=False)
         if not finance and row["findings"].keys() & FINANCIAL_FINDINGS:

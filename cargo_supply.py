@@ -23,13 +23,18 @@ MAX_CONNECTING_MARKETS = 24
 MAX_EXPORT_MARKETS_PER_REGION = 16
 EXPORT_GATEWAYS = {"PANC", "KLAX", "KCVG", "KMIA"}
 ROAD_FACTOR = .12
-MAX_DETOUR = 1.45
+MAX_DETOUR = cargo_network.MAX_DETOUR
 SERVICE_DAYS = 14
 AVAILABILITY_SETTING = "cargo_schedule_availability_enabled"
+ALLOCATION_SETTING = "cargo_revised_allocation_enabled"
 DAY = 86_400
 # The DC-02 Anchorage weight includes transit and Alaska distribution. Discount
 # its local commercial endpoint only on markets outside Alaska.
 ANCHORAGE_LOCAL_FACTOR = .35
+
+
+def allocation_enabled(settings):
+    return bool(settings and settings.get("unified_persistent_cargo") is True and settings.get(ALLOCATION_SETTING) is True)
 
 
 def availability_enabled(settings):
@@ -78,7 +83,7 @@ def public_export_route(route):
 
 class Network:
     """One commercial edge per sector and customer, with feasible equipment alternatives."""
-    def __init__(self, routes, recurring):
+    def __init__(self, routes, recurring, revised_allocation=False):
         lookup = cargo_demand.load_policy()
         self.edges = defaultdict(dict)
         self.alternatives = defaultdict(list)
@@ -107,6 +112,7 @@ class Network:
             alternatives.sort(key=_route_key)
         self.daily = frozenset(daily)
         self.recurring = recurring
+        self.revised_allocation = revised_allocation
         self.regions = {code: cargo_demand.market_region(code) for code in self.airports}
         for origin, edges in self.edges.items():
             for (dest, ref), route in edges.items():
@@ -264,14 +270,14 @@ class Network:
 
 
 @lru_cache(maxsize=6)
-def _network(fingerprint, reference_revision, recurring):
-    return Network(json.loads(fingerprint), recurring)
+def _network(fingerprint, reference_revision, recurring, revised_allocation):
+    return Network(json.loads(fingerprint), recurring, revised_allocation)
 
 
-def network(routes, *, recurring=frozenset()):
+def network(routes, *, recurring=frozenset(), revised_allocation=False):
     policy = cargo_demand.load_policy()
     return _network(json.dumps(routes, sort_keys=True, separators=(",", ":")), policy.revision if policy else None,
-                    recurring)
+                    recurring, revised_allocation)
 
 
 def score(model, market):
@@ -508,14 +514,31 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
 def tender_choices(graph, model, origin, reputations, occupied, now, fleet, published, waiting, config, hubs, *,
                    queue_load=None, feasible=None):
     """The worker and preview use the same bounded origin portfolio."""
-    direct, connecting = [], []
+    choices, span_demand, span_capacity = [], defaultdict(float), {}
     for market in graph.markets(origin, feasible=feasible):
         queued = waiting.get((origin, market.path[0]), 0)
         scale = math.prod(cargo_management.market_adjustments(config, origin, market.final, hubs).values())
-        demand, rate = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config,
-                                   daily=graph.daily, queue_load=queue_load)
+        through = bool(graph.revised_allocation and queue_load and len(market.first.get("rotation_path", ())) > 1)
+        result = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config,
+                             daily=graph.daily, queue_load=queue_load, explain=through)
+        demand, rate = result[:2]
         if rate > 0:
-            target = typical_weight(market, fleet)
+            span, uplift = None, 0
+            if through:
+                detail = result[2]
+                span = market.path[0], market.customer_ref
+                profile = detail["profiled_lbs_day"]
+                uplift = rate * profile / (detail["baseline_lbs_day"] + profile)
+                span_demand[span] += uplift
+                span_capacity[span] = queue_load(market.first) * min(1, detail["evidence"][0]["effective_per_day"])
+            choices.append((market, demand, typical_weight(market, fleet), rate, span, uplift))
+    direct, connecting = [], []
+    for market, demand, target, rate, span, uplift in choices:
+        # A through dispatch offers one load shared by the commercial unload
+        # market and its feeders. Retain incidental demand and relative weights.
+        if uplift and span_demand[span] > span_capacity[span]:
+            rate -= uplift * (1 - span_capacity[span] / span_demand[span])
+        if rate > 0:
             (connecting if market.onward else direct).append((market, demand, target, rate))
     connecting.sort(key=lambda item: (-item[3], item[0].final))
     return direct + connecting[:MAX_CONNECTING_MARKETS]

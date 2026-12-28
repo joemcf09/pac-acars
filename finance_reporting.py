@@ -630,16 +630,23 @@ def retained_deliveries(con, objects, period):
     # A delivered status alone has no historical timestamp. Confirm the
     # retained, currently accepted arrival, and count its shipment once across
     # repeat filing or reinstatement. Counts describe records, not orders.
-    row = con.execute("""SELECT COUNT(*) shipment_records,SUM(CASE WHEN gross_weight_lbs>=0 THEN gross_weight_lbs END) delivered_weight_lbs
-        FROM cargo_shipments s WHERE s.status IN ('DELIVERED','DELIVERED_LATE') AND s.id IN (
-            SELECT m.shipment_id FROM cargo_movements m JOIN pireps p ON p.id=m.pirep_id
-            WHERE m.event_time>=:start AND m.event_time<:end AND m.event_type='FLIGHT_ARRIVAL'
-              AND m.status IN ('DELIVERED','DELIVERED_LATE') AND p.demo=0 AND p.review_status='Accepted'
-              AND NOT EXISTS (SELECT 1 FROM cargo_movements earlier JOIN pireps ep ON ep.id=earlier.pirep_id
-                  WHERE earlier.shipment_id=m.shipment_id AND earlier.event_time<:start
-                  AND earlier.event_type='FLIGHT_ARRIVAL' AND earlier.status IN ('DELIVERED','DELIVERED_LATE')
-                  AND ep.demo=0 AND ep.review_status='Accepted')
-        )""", parameters(period)).fetchone()
+    otto = """OR (m.pirep_id IS NULL AND m.event_key LIKE 'OTTO:%' AND EXISTS (
+        SELECT 1 FROM otto_flights f WHERE f.status='Completed'
+        AND f.id=json_extract(CASE WHEN json_valid(m.details) THEN m.details END,'$.otto_id')
+        AND m.event_key='OTTO:' || f.id || ':arrival:' || m.shipment_id))""" if "otto_flights" in objects else ""
+    row = con.execute(f"""WITH arrivals AS (
+        SELECT m.shipment_id,m.status,m.event_time,
+               ROW_NUMBER() OVER (PARTITION BY m.shipment_id ORDER BY m.event_time,m.id) AS first_arrival
+        FROM cargo_movements m LEFT JOIN pireps p ON p.id=m.pirep_id
+        WHERE m.event_time<:end AND m.event_type='FLIGHT_ARRIVAL'
+        AND m.status IN ('DELIVERED','DELIVERED_LATE') AND ((p.demo=0 AND p.review_status='Accepted') {otto})
+    ) SELECT COUNT(*) shipment_records,
+        SUM(CASE WHEN s.gross_weight_lbs>=0 THEN s.gross_weight_lbs END) delivered_weight_lbs,
+        COUNT(CASE WHEN a.status='DELIVERED_LATE' THEN 1 END) late_awbs,
+        SUM(CASE WHEN a.status='DELIVERED_LATE' AND s.gross_weight_lbs>=0 THEN s.gross_weight_lbs ELSE 0 END) late_weight_lbs
+    FROM arrivals a JOIN cargo_shipments s ON s.id=a.shipment_id
+    WHERE a.first_arrival=1 AND a.event_time>=:start AND s.status IN ('DELIVERED','DELIVERED_LATE')""",
+                      parameters(period)).fetchone()
     return dict(row) if row["shipment_records"] else None
 
 
