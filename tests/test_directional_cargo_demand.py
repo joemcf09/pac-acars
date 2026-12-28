@@ -154,8 +154,11 @@ def exercise(A, root):
     print("ok tampering, expiry, shared cache loss, rollover and old booking economics")
 
     vhh = A.ROUTES["PAC6003"]
-    fallback = D.scheduled_offer(vhh, policy, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit)
-    assert fallback["demand_fallback"] == "no_feasible_aircraft" and fallback["payload_lbs"] == vhh["payload_lbs"]
+    long_offer = D.scheduled_offer(vhh, policy, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit)
+    cap = long_offer["scheduled_demand"]["operational_cap_lbs"]
+    assert 0 < long_offer["payload_lbs"] <= cap
+    fallback = D.scheduled_offer(vhh, policy, "2026-12-09", A.FLEET, A.AIRPORTS, lambda route, code: 0)
+    assert fallback["demand_fallback"] == "no_operational_payload"
     assert D.scheduled_offer(A.ROUTES["PAC2097"], policy, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit) is A.ROUTES["PAC2097"]
     zero = D.parse_policy(dict(config, multipliers={"NA": {"AS": 0}}))
     no_cargo = D.scheduled_offer(A.ROUTES["PAC7014"], zero, "2026-12-09", A.FLEET, A.AIRPORTS, A.scheduled_payload_limit)

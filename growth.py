@@ -19,6 +19,7 @@ import json
 import time
 import zlib
 
+import aircraft_performance
 HUBS = ("KCVG", "LIMC", "KMIA", "OMDW", "VHHH", "PANC")
 MILESTONES = (100, 250, 500, 1000, 2500, 5000, 10000)
 COMPETITORS = ("FedEx Express", "UPS Airlines", "DHL Aviation", "Atlas Air", "Cargolux", "Kalitta Air")
@@ -54,15 +55,18 @@ def build_route(pid_, origin, dest, g):
     if dist < 150:
         raise ValueError("That's too short for an air route. Freight that close goes by truck.")
     fleet = g["FLEET"]
-    types = [k for k, a in fleet.items() if not a.get("retired") and (a.get("range_nm") or 0) >= dist * 1.05]
-    if not types:
+    runway = min(o.get("rwy_ft") or 99999, d.get("rwy_ft") or 99999)
+    capacities = {code: room for code, profile in fleet.items() if not profile.get("retired")
+                  and (profile.get("min_rwy_ft") or 0) <= runway
+                  and (room := aircraft_performance.estimated_payload(code, profile, dist)) and room >= 500}
+    if not capacities:
         raise ValueError(f"No PAC type can fly {dist:,.0f} nm nonstop.")
-    types.sort(key=lambda k: fleet[k].get("max_payload_lbs") or 0)
+    types = sorted(capacities, key=lambda k: fleet[k].get("max_payload_lbs") or 0)
     import economics
     first = fleet[types[0]]
     return {"id": f"PAC{8000 + pid_}", "title": f"{o.get('city') or origin} to {d.get('city') or dest}", "category": "Scheduled",
             "region": "New route", "priority": "Normal", "origin": o, "destination": d, "aircraft": types[:5],
-            "cargo": "General freight", "payload_lbs": int(round((first.get("max_payload_lbs") or 40000) * 0.7, -3)),
+            "cargo": "General freight", "payload_lbs": min(int(round(first["max_payload_lbs"] * 0.7, -3)), capacities[types[0]]),
             "target_block_min": round(economics.planned_block(first, dist)), "reward": int(round(dist * 0.2 / 10) * 10) + 30,
             "distance_nm": round(dist), "briefing": f"A route PAC opened after a proving flight. {round(dist):,} nm of general freight."}
 

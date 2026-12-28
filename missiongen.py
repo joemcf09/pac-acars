@@ -584,7 +584,7 @@ SCENARIOS = [
 
 # Grand Prix season: each round's race date (month, day) and the airport serving that circuit, in calendar order.
 # The "motorsport" flyaway leg appears in the days right after each race, routing from the circuit that just hosted
-# to the next round's circuit, so a pilot can follow the season. Legs beyond a freighter's range simply don't appear.
+# to the next round's circuit, so a pilot can follow the season. Candidate legs still need a feasible estimated load.
 RACE_CALENDAR = [
     (3, 8, "YMML"),    # Australia (Melbourne)
     (3, 22, "ZSPD"),   # China (Shanghai)

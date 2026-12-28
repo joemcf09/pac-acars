@@ -16,6 +16,7 @@ from unittest.mock import patch
 from uuid import UUID
 
 import accounts
+import aircraft_performance
 import cargo_demand
 import cargo_markets
 import schedule_calendar
@@ -396,7 +397,7 @@ def lift_eligible(slot, route, inputs):
         return False
     origin, dest = ends
     nm = gc_distance_nm(origin["lat"], origin["lon"], dest["lat"], dest["lon"])
-    return (profile.get("range_nm", 0) >= nm and
+    return (aircraft_performance.can_lift(slot.aircraft, profile, nm, slot.lb) and
             (bool(route.get("gravel_kit")) or schedule_calendar.runways_fit([a.get("rwy_ft") for a in ends], profile)))
 
 

@@ -1,6 +1,6 @@
 /* ---------------- Flight planning, step 1: "Mission & aircraft" ----------------
    One screen for what used to be the Briefing and Aircraft tabs: the mission and its one rule that matters, the
-   aircraft types with their range (and whether they reach the destination with the load), the tail at the station,
+   aircraft types with their nominal range, the tail at the station,
    a load bar, when to go, and a map with the chosen type's range from the departure airport. The Load sheet and
    SimBrief steps that follow are unchanged. */
 
@@ -19,28 +19,27 @@ function bookRule(m) {   // the one thing about this mission that changes how it
 function bookTime(t) {
   return new Date(t * 1000).toLocaleString("en-US", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + "Z";
 }
-function bookReach(m, ac) {   // can this type fly the sector, and with how much of the load?
+function bookReach(m, ac) {
   const f = S.fleet[ac] || {}, dist = m.distance_nm || gcnm(m.origin, m.destination);
   const range = Number(f.range_nm) || 0, cap = Number(f.max_payload_lbs) || 0, load = Number(m.payload_lbs) || 0;
-  return { range, cap, dist, tooFar: range > 0 && range < dist, partial: load > 0 && cap > 0 && cap < load };
+  return { range, cap, dist, aboveNominal: range > 0 && range < dist, partial: load > 0 && cap > 0 && cap < load };
 }
 function bookTypes(m) {
   if (m.charter) return `<p class="dp-lead">Charter aircraft: <b>${esc(S.fleet[m.aircraft[0]].name)}</b>. Change it in the charter form and rebuild.</p>${capacityNote(m, S.aircraft)}`;
   const limited = m.tour || m.rotation || m.types_only || m.category === "Checkride";
   const types = fleetOrder(m);
-  const fits = types.filter(a => !bookReach(m, a).tooFar && !lockedByRank(m, a));
   const dist = m.distance_nm || gcnm(m.origin, m.destination);
-  return `<p class="muted dp-sub">${limited ? "This flight is for the types listed here." : `${fits.length} of ${types.length} types reach ${esc(m.destination.icao)} (${fmt(dist)} nm)${m.payload_lbs ? ` with ${fmt(m.payload_lbs)} lb` : ""}. Starred types are the best fit for the load and airports.`}</p>
+  return `<p class="muted dp-sub">${limited ? "This flight is for the types listed here." : `Route to ${esc(m.destination.icao)} · ${fmt(dist)} NM. Starred types are recommended for this flight.`}</p>
     <div class="bk-types" role="radiogroup" aria-label="Aircraft">${types.map(a => {
-      const f = S.fleet[a], her = heritageFor(a), lock = lockedByRank(m, a) || (her.length && bookReach(m, a).tooFar), r = bookReach(m, a);
-      const note = lockedByRank(m, a) ? `Unlocks at ${rankFor(her[0] || a)}` : r.tooFar ? `Too far: ${fmt(r.range)} nm range${her.length ? " (heritage aircraft can't plan a fuel stop)" : ""}`
+      const f = S.fleet[a], her = heritageFor(a), lock = lockedByRank(m, a), r = bookReach(m, a);
+      const note = lock ? `Unlocks at ${rankFor(her[0] || a)}` : r.aboveNominal ? "Above nominal range"
         : her.length ? `Heritage: flown on a ${her.map(t => S.fleet[t].icao || t).join(" or ")} tail${r.partial ? `, carries ${fmt(r.cap)} lb` : ""}` : r.partial ? `Partial load: carries ${fmt(r.cap)} lb` : "";
-      return `<label class="bk-type ${S.aircraft === a ? "on" : ""} ${lock || r.tooFar ? "dim" : ""}" title="${esc(note)}">
+      return `<label class="bk-type ${S.aircraft === a ? "on" : ""} ${lock ? "dim" : ""}" title="${esc(note)}">
         <input type="radio" name="ac" value="${a}" ${S.aircraft === a ? "checked" : ""} ${lock ? "disabled" : ""}>
-        <b>${esc(f.icao || a)}${(m.preferred_aircraft || m.aircraft).includes(a) ? " ★" : ""}${her.length ? ` <span class="bk-tag blue">heritage</span>` : ""}</b><small>${r.range ? `${fmt(r.range)} nm` : ""}${f.sim === "MSFS" ? " · MSFS" : f.sim === "X-Plane" ? " · X-Plane" : ""}</small>
+        <b>${esc(f.icao || a)}${(m.preferred_aircraft || m.aircraft).includes(a) ? " ★" : ""}${her.length ? ` <span class="bk-tag blue">heritage</span>` : ""}</b><small>${r.range ? `${fmt(r.range)} NM nominal` : ""}${f.sim === "MSFS" ? " · MSFS" : f.sim === "X-Plane" ? " · X-Plane" : ""}</small>
         ${note ? `<em>${esc(note)}</em>` : ""}</label>`;
     }).join("")}</div>
-    ${(() => { const r = bookReach(m, S.aircraft); return r.tooFar ? `<div class="notice" style="margin-bottom:10px">The ${esc(S.fleet[S.aircraft]?.name || S.aircraft)} reaches about ${fmt(r.range)} nm and ${esc(m.destination.icao)} is ${fmt(r.dist)} nm away. Plan a fuel stop in SimBrief or pick a longer-range type.</div>` : ""; })()}
+    ${(() => { const r = bookReach(m, S.aircraft); return r.aboveNominal ? `<div class="notice"><b>Range advisory</b> · The ${esc(S.fleet[S.aircraft]?.name || S.aircraft)} has a nominal range of ${fmt(r.range)} NM. This route is ${fmt(r.dist)} NM. Review fuel and payload before release.</div>` : ""; })()}
     ${capacityNote(m, S.aircraft)}`;
 }
 function bookLoad(m) {
@@ -90,8 +89,8 @@ function paneBook(m) {
       <details class="dp-more"><summary>PAC's economics <span class="muted">· what the company earns on this flight</span></summary><div id="econPanel"><span class="muted" style="font-size:13px">Estimating…</span></div></details>
       <details class="journey-help"><summary>Aircraft missing? Understand travel and ferry options</summary>${travelGuideHTML()}</details>
     </div>
-    <aside class="bk-side"><div class="bk-map" id="bkMap" role="img" aria-label="Route ${esc(m.origin.icao)} to ${esc(m.destination.icao)}${r.range ? ` and the ${esc(S.fleet[S.aircraft]?.name || "")}'s ${fmt(r.range)} nm range` : ""}"></div>
-      <div class="bk-legend"><span><i class="rt"></i>Route · ${fmt(r.dist)} nm</span>${r.range ? `<span><i class="rg"></i>${esc(S.fleet[S.aircraft]?.icao || S.aircraft)} range · ${fmt(r.range)} nm${r.tooFar ? " (short)" : ""}</span>` : ""}</div></aside>
+    <aside class="bk-side"><div class="bk-map" id="bkMap" role="img" aria-label="Route ${esc(m.origin.icao)} to ${esc(m.destination.icao)}${r.range ? ` and the ${esc(S.fleet[S.aircraft]?.name || "")}'s ${fmt(r.range)} NM nominal range` : ""}"></div>
+      <div class="bk-legend"><span><i class="rt"></i>Route · ${fmt(r.dist)} NM</span>${r.range ? `<span><i class="rg"></i>${esc(S.fleet[S.aircraft]?.icao || S.aircraft)} nominal range · ${fmt(r.range)} NM</span>` : ""}</div></aside>
   </div>`;
 }
 function bookRangeRing(o, nm) {   // {line, fill}: the ring at `nm` from o; when it encloses a pole, the fill closes along the map's edge
@@ -119,7 +118,7 @@ function drawBookMap(m) {
   S.bkMap = map;
   const r = bookReach(m, S.aircraft), o = m.origin, dst = m.destination, layers = [];
   if (r.range) {
-    const ring = bookRangeRing(o, r.range), tone = r.tooFar ? "#B87900" : "#2D4F7C";
+    const ring = bookRangeRing(o, r.range), tone = r.aboveNominal ? "#B87900" : "#2D4F7C";
     layers.push(L.polygon(ring.fill, { stroke: false, fillColor: tone, fillOpacity: .07, interactive: false }).addTo(map));
     L.polyline(ring.line, { color: tone, weight: 2, dashArray: "6 5", interactive: false }).addTo(map);
   }

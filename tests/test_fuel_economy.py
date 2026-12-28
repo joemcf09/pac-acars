@@ -12,6 +12,8 @@ from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from test_multi_leg_ferry import ferry_tank_limit
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -354,28 +356,29 @@ def exercise(A):
             print(leg["from"], leg["to"], v["price"], e["costs"]["fuel"])
         return q
 
-    old = quote()
-    assert len({leg["estimate"]["inputs"]["fuel_pricing"]["region"] for leg in old["legs"]}) >= 2
-    assert refresh(4)["status"] == "corrected"
-    new = quote()
-    assert new["estimate"]["costs"]["fuel"] > old["estimate"]["costs"]["fuel"]
-    last = refresh(None)
-    assert last["benchmark"] == 4 and last["status"] == "failed" and lookup("EGLL")["price"] == 4.9
-    save(fuel.defaults())
-    assert estimate() == 2850
+    with ferry_tank_limit(A, 2000):
+        old = quote()
+        assert len({leg["estimate"]["inputs"]["fuel_pricing"]["region"] for leg in old["legs"]}) >= 2
+        assert refresh(4)["status"] == "corrected"
+        new = quote()
+        assert new["estimate"]["costs"]["fuel"] > old["estimate"]["costs"]["fuel"]
+        last = refresh(None)
+        assert last["benchmark"] == 4 and last["status"] == "failed" and lookup("EGLL")["price"] == 4.9
+        save(fuel.defaults())
+        assert estimate() == 2850
 
-    def pay(token):
-        return staff.post("/api/shop/reposition", json={"reg": "N738PC", "quote": token, "fuel_price": 0.01})
+        def pay(token):
+            return staff.post("/api/shop/reposition", json={"reg": "N738PC", "quote": token, "fuel_price": 0.01})
 
-    assert pay(old["token"] + "tampered").status_code == 400
-    receipt = pay(old["token"])
-    assert receipt.status_code == 200, receipt.json
-    assert receipt.json["estimate"] == old["estimate"]
-    assert pay(old["token"]).json == receipt.json
-    assert historical() == settled
-    with closing(A.db()) as con:
-        assert con.execute("SELECT count(*) FROM system_flights").fetchone()[0] == len(old["legs"])
-        assert con.execute("SELECT sum(cost) FROM system_flights").fetchone()[0] == old["estimate"]["cost"]
+        assert pay(old["token"] + "tampered").status_code == 400
+        receipt = pay(old["token"])
+        assert receipt.status_code == 200, receipt.json
+        assert receipt.json["estimate"] == old["estimate"]
+        assert pay(old["token"]).json == receipt.json
+        assert historical() == settled
+        with closing(A.db()) as con:
+            assert con.execute("SELECT count(*) FROM system_flights").fetchone()[0] == len(old["legs"])
+            assert con.execute("SELECT sum(cost) FROM system_flights").fetchone()[0] == old["estimate"]["cost"]
     backup = A.backup_data("fuel")
     with closing(sqlite3.connect(backup / "logbook.db")) as con:
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

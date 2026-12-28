@@ -20,6 +20,7 @@ import random
 import time
 import uuid
 
+import aircraft_performance
 import cargo_demand
 import cargo_markets
 import cargo_management
@@ -37,6 +38,7 @@ import seasons
 import warehouses
 import shipments
 import volume
+from sim_sources import gc_distance_nm
 
 ORDER_PILOT = "PAC-OPS"
 TICK_S = 30 * 60
@@ -97,9 +99,16 @@ def _waiting(con, station):
         AND reserved_booking_key IS NULL""", (station,)).fetchone()[0]
 
 
-def _fits(fleet, route, weight):
-    caps = [(fleet.get(a) or {}).get("max_payload_lbs") or 0 for a in route.get("aircraft") or []]
-    return any(c >= weight for c in caps)
+def payload_ceiling(route, code, profile):
+    if not profile or profile.get("retired"):
+        return 0
+    origin, dest = route["origin"], route["destination"]
+    if not route.get("gravel_kit") and any(a.get("rwy_ft") and a["rwy_ft"] < profile.get("min_rwy_ft", 0) for a in (origin, dest)):
+        return 0
+    distance = route.get("distance_nm")
+    if not distance and all(a.get(key) is not None for a in (origin, dest) for key in ("lat", "lon")):
+        distance = gc_distance_nm(origin["lat"], origin["lon"], dest["lat"], dest["lon"])
+    return (aircraft_performance.estimated_payload(code, profile, distance) or 0) if distance else 0
 
 
 _net = {"airports": [], "routes": []}
@@ -126,10 +135,11 @@ def _truck_final(route, rng):
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
                distribution=None, organic_export=False, strategic_native=False):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
-    ac = [a for a in route.get("aircraft") or [] if a in fleet]
-    if not ac:
+    capacities = {code: room for code in route.get("aircraft") or []
+                  if (room := payload_ceiling(route, code, fleet.get(code)))}
+    if not capacities:
         return []
-    code = rng.choice(ac)
+    code = rng.choice(list(capacities))
     seed = f"order-{rng.getrandbits(64):016x}" if admission else f"order-{uuid.uuid4().hex[:12]}"
     if season:
         route = dict(route, cargo=season["cargo"])      # the dispatcher builds that season's freight
@@ -152,7 +162,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             if key == "empty_uld":
                 route.update(payload_lbs=420, empty_uld_stack=True)
     fake = {"mission": route, "aircraft": code, "ofp": None, "flight_number": route["id"], "requested_at": now,
-            "airframe": None, "manifest_seed": seed}
+            "airframe": None, "manifest_seed": seed, "cargo_room_lbs": capacities[code]}
     d = dispatch.generate(fake, fleet, pilot)
     if d.get("ferry") or not d.get("shipments"):
         return []
@@ -165,7 +175,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
     if not admission and config and config["overrides"].get(origin, {}).get("capacity_lbs") is not None:
         legacy_lbs = warehouses.legacy_shelf_inventory(con, origin).get(origin, (0, 0))[1]
         legacy_limit = warehouses.capacity(origin, config)*warehouses.LEGACY_ADMISSION
-    small_cap = min((fleet.get(a) or {}).get("max_payload_lbs") or 1e9 for a in ac)
+    small_cap = min(capacities.values())
     pool = [s for s in d["shipments"] if (s.get("weight_lbs") or 0) <= small_cap * 0.5 and (s.get("destination") or {}).get("icao") in (None, dest)]
     rng.shuffle(pool)
     made = []
@@ -417,7 +427,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
     for code in route["aircraft"]:
         profile = fleet[code]
         capacity = volume.effective_capacity_m3(profile)
-        ceiling = payload_limit(route, code) if payload_limit else profile["max_payload_lbs"]
+        ceiling = payload_limit(route, code) if payload_limit else payload_ceiling(route, code, profile)
         if weight > ceiling or (capacity and cube > capacity):
             continue
         booking = dict(fake, aircraft=code)
@@ -761,19 +771,21 @@ def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, 
         learn(routes)
     if warehouses.embargoed(con, origin, config=config):
         return 0
+    cap = payload_ceiling(route, aircraft, fleet.get(aircraft))
+    if not cap:
+        return 0
     con.execute("CREATE TABLE IF NOT EXISTS cargo_orders_route (route_id TEXT PRIMARY KEY, last REAL NOT NULL)")
     last = con.execute("SELECT last FROM cargo_orders_route WHERE route_id=?", (route["id"],)).fetchone()
     if last and now - last[0] < ROUTE_TOPUP_S:
         return 0
     con.execute("INSERT INTO cargo_orders_route (route_id, last) VALUES (?, ?) ON CONFLICT(route_id) DO UPDATE SET last=excluded.last",
                 (route["id"], now))
-    cap = (fleet.get(aircraft) or {}).get("max_payload_lbs") or 0
     n, w = con.execute("""SELECT COUNT(*), COALESCE(SUM(gross_weight_lbs),0) FROM cargo_shipments WHERE current_station=? AND destination=?
         AND status IN ('AT_STATION','HELD_AT_STATION') AND reserved_booking_key IS NULL""", (origin, dest)).fetchone()
     rng = random.Random(f"route|{route['id']}|{int(now // ROUTE_TOPUP_S)}")
 
     made, tries = 0, 0
-    while (n < 2 and (not cap or w < cap * 0.2)) and tries < 4:
+    while n < 2 and w < cap * 0.2 and tries < 4:
         tries += 1
         try:
             new = make_order(con, route, fleet, pilot, rng, now, config=config)

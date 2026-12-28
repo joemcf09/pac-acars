@@ -140,4 +140,4 @@ def ferry_job(frame, airport_obj, gc_distance_nm, fleet, job_id, expires, bonus)
             "reward": int(round(dist * 0.06 / 10) * 10) + 30, "ferry_bonus": bonus, "heavy_check": True,
             "briefing": (f"{frame['reg']} ({ac.get('name', frame['type'])}) is due its heavy (C) check. Ferry it from {o['icao']} to the maintenance "
                          f"base at {base}, where it will spend {check_days(frame['reg'])} days in the hangar. No cargo. "
-                         f"{round(dist):,} nm{' (beyond normal range: plan a fuel stop)' if dist > (ac.get('range_nm') or 9e9) * 0.95 else ''}.")}
+                         f"{round(dist):,} nm. Review fuel and weight in flight planning.")}

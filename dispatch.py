@@ -263,7 +263,7 @@ def generate(booking, fleet, pilot, now=None):
     transfer = math.ceil(booking.get("cargo_transfer_weight_lbs") or 0)
     if unified:
         payload = 0
-    elif transfer and booking.get("cargo_room_lbs"):
+    elif booking.get("cargo_room_lbs") is not None:
         # transfer freight rides on top: the flight keeps its own load as far as the aircraft can lift both. An OFP planned
         # before the freight was added caps the total at its payload (the pilot regenerates it to carry the lot).
         own = min(int(m.get("payload_lbs") or 0), int(ac.get("max_payload_lbs") or 0), int(booking["cargo_room_lbs"]) - transfer)
@@ -419,7 +419,8 @@ def generate(booking, fleet, pilot, now=None):
     sta = std + dt.timedelta(minutes=block)
 
     shc_used = sorted({c for p in positions for c in p["shc"]})
-    fuel = {k: ofp.get(k) for k in ("block_fuel_lbs", "taxi_fuel_lbs", "trip_fuel_lbs", "reserve_fuel_lbs")}
+    plan = booking.get("performance_plan") or {}
+    fuel = plan.get("fuel") or {k: ofp.get(k) for k in ("block_fuel_lbs", "taxi_fuel_lbs", "trip_fuel_lbs", "reserve_fuel_lbs")}
     weights = {"payload_lbs": payload, "zfw_lbs": ofp.get("zfw_lbs"), "tow_lbs": ofp.get("tow_lbs"), "ldw_lbs": ofp.get("ldw_lbs"),
                "mtow_lbs": ac.get("mtow_lbs"), "max_payload_lbs": ac.get("max_payload_lbs")}
     d = {

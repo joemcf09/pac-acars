@@ -1,14 +1,13 @@
 """Validate staff-supplied OFPs and seal their operational inputs until commitment."""
 
 import json
-import math
 import re
 from xml.etree import ElementTree
 
 from flask import current_app
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-import dispatch
+from aircraft_performance import fuel_problem, inconsistent_weights, number, ofp_weight_problem
 
 MAX_DOCUMENT = 2_000_000
 MAX_FIXES = 600
@@ -37,21 +36,6 @@ def bound_plan(token, inputs):
     except (BadData, TypeError, ValueError, KeyError):
         pass
     raise ValueError("The OFP review expired or the flight inputs changed. Import and validate the plan again.")
-
-
-def number(value):
-    try:
-        value = float(value)
-        return value if math.isfinite(value) else None
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
-def range_advisory(profile, distance_nm):
-    nominal_nm = number(profile.get("range_nm"))
-    if nominal_nm and nominal_nm > 0 and distance_nm > nominal_nm:
-        return {"distance_nm": distance_nm, "nominal_nm": nominal_nm}
-    return None
 
 
 def load_document(context, body, actor):
@@ -166,15 +150,14 @@ def normalize(doc, provenance, mission, frame, profile, payload, departure, now,
         raise ValueError("The OFP taxi and block timings are inconsistent.")
     ramp, trip, taxi_fuel, reserve = (ofp[key] for key in
         ("block_fuel_lbs", "trip_fuel_lbs", "taxi_fuel_lbs", "reserve_fuel_lbs"))
-    capacity = profile.get("usable_fuel_lbs")
-    if (not capacity or not 0 < trip <= ramp <= capacity or taxi_fuel < 0 or reserve < 0
-            or number(fuel.get("taxi")) is None or trip + taxi_fuel + reserve > ramp + 2):
-        raise ValueError("The OFP fuel breakdown is inconsistent or exceeds verified tank capacity.")
+    if number(fuel.get("taxi")) is None:
+        raise ValueError("The OFP is missing planned taxi fuel.")
+    if problem := fuel_problem(profile, ramp, trip, taxi_fuel, reserve, tolerance=2):
+        raise ValueError(problem)
     check_weights(ofp, code, profile, payload)
 
     zfw, tow, ldw = (ofp[key] for key in ("zfw_lbs", "tow_lbs", "ldw_lbs"))
-    if (not zfw <= ldw <= tow or abs(tow - zfw - (ramp - taxi_fuel)) > 100
-            or abs(tow - ldw - trip) > 100):
+    if inconsistent_weights(zfw, tow, ldw, ramp, taxi_fuel, trip):
         raise ValueError("The OFP zero-fuel, takeoff and landing weights disagree with its fuel plan.")
     points, route_distance = route_points(doc, mission, airborne, context)
     distance = ofp["distance_nm"]
@@ -193,13 +176,8 @@ def normalize(doc, provenance, mission, frame, profile, payload, departure, now,
 
 
 def check_weights(ofp, code, profile, payload):
-    mzfw, mlw = dispatch.LIMITS.get(code, (None, None))
-    for value, limits in (
-            (ofp["zfw_lbs"], (mzfw, ofp["max_zfw_lbs"])),
-            (ofp["tow_lbs"], (profile.get("mtow_lbs"), ofp["max_tow_lbs"])),
-            (ofp["ldw_lbs"], (mlw, ofp["max_ldw_lbs"]))):
-        if not value > payload or any(limit and value > limit for limit in limits):
-            raise ValueError("The OFP is missing weights or exceeds a PAC or SimBrief airframe weight limit.")
+    if problem := ofp_weight_problem(ofp, code, profile, payload=payload):
+        raise ValueError(problem)
 
 
 def generation_params(context, profile, number, frame, mission, payload, departure, actor):

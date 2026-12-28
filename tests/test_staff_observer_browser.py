@@ -88,7 +88,7 @@ def open_airframes(page):
 def check_airframe_controls(page):
     errors = []
     requests = []
-    page.on("pageerror", errors.append)
+    page.on("pageerror", lambda error: errors.append(error))
     body = open_airframes(page)
     expect(body.locator("tr[data-reg='NQAT2']")).to_be_visible()
     if images and os.environ.get("PAC_AIRFRAMES_BASELINE"):
@@ -116,7 +116,7 @@ def check_airframe_controls(page):
                     and frame["status"] != "Booked") for frame in frames)
     expect(retired).not_to_be_checked()
     expect(count).to_have_text(f"Showing {shown} of {total} airframes")
-    expect(table.locator("th[aria-sort]")).to_have_text("Registration ▲")
+    expect(table.locator("th[aria-sort]")).to_contain_text("Registration")
     expect(table.locator("thead button")).to_have_count(10)
 
     record = lambda request: requests.append(request.url) if "/api/staff/" in request.url else None
@@ -130,7 +130,7 @@ def check_airframe_controls(page):
     assert registrations() == ["NQAT40", "NQAT20", "NQAT10", "NQAT2"]
     retired.check()
     assert registrations() == ["NQAT40", "NQAT30", "NQAT20", "NQAT10", "NQAT2"]
-    expect(rows.locator("[data-f='status'] option:checked").filter(has_text="Retired")).to_have_count(1)
+    expect(rows.get_by_text("Airframe retired", exact=True)).to_have_count(1)
     retired.uncheck()
     assert registrations() == ["NQAT40", "NQAT20", "NQAT10", "NQAT2"]
     for key, ascending, descending in (
@@ -164,22 +164,24 @@ def check_airframe_controls(page):
     expect(count).to_have_text(f"Showing {shown} of {total} airframes")
 
     target = table.locator("tr[data-reg='NQAT2']")
-    location = target.get_by_label("Location", exact=True)
-    location.fill("kjfk")
     sort("reg").click()
     search.fill("nqat10")
     expect(target).to_have_count(0)
     search.fill("nqat")
-    expect(location).to_have_value("kjfk")
+    expect(target.locator("input, select")).to_have_count(0)
     assert not requests, requests
     page.remove_listener("request", record)
+    target.get_by_role("button", name="Actions for NQAT2", exact=True).click()
+    page.get_by_role("button", name="Edit airframe", exact=True).click()
+    editor = page.get_by_role("dialog", name="Edit airframe · NQAT2")
+    editor.get_by_label("Location (ICAO)").fill("kjfk")
     with page.expect_response(lambda response: response.url.endswith("/api/staff/airframes") and
                               response.request.method == "POST") as saved:
-        target.get_by_role("button", name="Save", exact=True).click()
+        editor.get_by_role("button", name="Save airframe", exact=True).click()
     assert saved.value.ok
     # The save response precedes a fresh table render. Wait for the normalized
     # location from the server before interacting with the replacement controls.
-    expect(location).to_have_value("KJFK")
+    expect(target).to_contain_text("KJFK")
     expect(count).to_have_text(f"Showing 4 of {total} airframes")
     expect(sort("reg").locator("..")).to_have_attribute("aria-sort", "ascending")
     expect(search).to_have_value("nqat")
@@ -209,11 +211,16 @@ try:
         airframes = open_airframes(page)
         airframes.get_by_role("searchbox", name="Search aircraft").fill("nqat30")
         airframes.get_by_role("checkbox", name="Show retired aircraft").check()
-        airframes.get_by_role("button", name="Fuel inventory").click()
-        expect(airframes.locator("tr[data-reg='NQAT30']")).to_be_visible()
-        expect(airframes.get_by_role("button", name="Add airframe")).to_be_disabled()
-        for selector in ("[data-f]", "[data-af-save]", "[data-af-rename]", "[data-af-check]", "[data-af-del]"):
-            expect(airframes.locator("tr[data-reg='NQAT30']").locator(selector).first).to_be_disabled()
+        row = airframes.locator("tr[data-reg='NQAT30']")
+        expect(row).to_be_visible()
+        expect(airframes.get_by_role("button", name="Add airframe", exact=True)).to_have_count(0)
+        row.get_by_role("button", name="Actions for NQAT30").click()
+        menu = page.locator(".fleet-actions-menu:popover-open")
+        expect(menu.get_by_role("button")).to_have_count(3)
+        menu.get_by_role("button", name="View fuel inventory").click()
+        inventory = page.get_by_role("dialog", name="Fuel inventory · NQAT30")
+        expect(inventory).to_contain_text("Unknown")
+        inventory.get_by_role("button", name="Close").click()
         assert context.request.post("/api/staff/airframes", data={"reg": "NQAT30", "type": "B738F", "location": "KJFK"}).status == 403
         open_staff_group(page, "Company")
         expect(page.locator('[data-st="ceo"]')).to_be_visible()

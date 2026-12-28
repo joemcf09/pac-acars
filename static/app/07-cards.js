@@ -487,6 +487,7 @@ function reviewFerryItinerary(q) {
     <p>${esc(S.fleet[q.type]?.name || q.type)} · ${fmt(q.distance_nm)} nm · Technical stops: ${q.leg_count - 1} · Aircraft cycles: +${q.leg_count}</p>
     ${fallback.length ? `<p class="ferry-alert">Warning: Last-resort stop at ${esc(fallback.join(", "))}. No normal itinerary was found within the current planning limits.</p>` : ""}
     ${q.cautions.length ? `<p class="ferry-alert">Caution areas: ${esc(q.cautions.join(", "))}</p>` : ""}
+    ${(q.range_advisories || []).map(text => `<p class="ferry-alert">${esc(text)}</p>`).join("")}
     <ol>${legs}</ol>
     ${policy.enabled ? `<p>Preferred stop limits · ${policy.corridor_nm} nm corridor · up to ${policy.max_extra_distance_pct}% extra distance and ${policy.max_extra_cost_pct}% extra cost</p>` : ""}
     ${substituted ? `<p>Preferred stop within company operating limits.<br>Reference · ${esc(reference.itinerary.join(" → "))} · ${fmt(Math.round(reference.distance_nm))} nm · ${money(reference.cost,true)}</p>` : ""}
@@ -521,7 +522,7 @@ async function confirmReposition(preselect, after, destination) {
     const withdrawal = q.withdrawn_mission ? `\n\n${ferryWithdrawalNotice(q)} Choose OK to accept withdrawal and purchase the ferry.` : "";
     if (q.legs) {
       if (!await reviewFerryItinerary(q)) return;
-    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.${withdrawal}`)) return;
+    } else if (!confirm(`Ferry ${q.reg} · ${S.fleet[q.type]?.name || q.type} from ${q.from} to ${q.to} (${fmt(q.distance_nm)} nm)?\nModeled flight: ${hm(estimate.flight_min)} airborne · ${hm(estimate.block_min)} block\nEstimated fuel: ${fmt(Math.round(estimate.fuel_used_lbs))} lb · ${money(estimate.costs.fuel,true)}\nLocked rate · ${fuelLabel(estimate.inputs.fuel_pricing)}\nCompany operating cost: ${money(estimate.cost)}\n${(q.range_advisories || []).map(text => text + "\n").join("")}${q.arrival_note ? q.arrival_note + "\n" : ""}${q.cautions.length ? "Caution areas: " + q.cautions.join(", ") + "\n" : ""}Regular wallet fee: ${money(q.regular_cost)}\n${q.use_pass ? `Ferry pass: save ${money(q.savings)} (25%). One pass will be used.\n` : ""}Final wallet charge: ${money(q.cost)}\nThe aircraft moves immediately after confirmation.${withdrawal}`)) return;
     const r = await api("/api/shop/reposition", { method: "POST", body: {
       reg: q.reg, quote: q.token, withdraw_mission: q.withdrawn_mission?.id
     } });

@@ -249,11 +249,16 @@ function openFaultAfter(reg, pirepId, flight) {
   dlg.showModal();
 }
 async function staffMx(host = $("#staffBody")) {
+  host.classList.add("staff-fleet-page");
   let open = [], all = [];
   try { [open, all] = await Promise.all([api("/api/maintenance").then(r => r.items), api("/api/maintenance?all=1").then(r => r.items)]); } catch (e) { toast(e.message); }
-  host.innerHTML = `<div class="notice" style="margin-bottom:12px"><b>When an aircraft is grounded:</b> ACARS automatically opens a write-up for a recorded hard landing or tail strike; you do not need to issue a second report. Open Flight details for the touchdown measurements, PIREP state, recovery mission and freight record. Keep the aircraft grounded while the inspection or repair is pending. Record the rectification before clearing a write-up; the AOG recovery flow can clear it automatically when repairs finish. Operations owns pilot instructions and cargo rerouting.</div>
-    <h3 style="margin:0 0 8px">Open (${open.length})</h3>${mxItems(open, true)}
-    <h3 style="margin:18px 0 8px">Recently cleared</h3>${mxItems(all.filter(i => i.status === "cleared").slice(0, 15), true)}`;
+  if (!host.isConnected) return;
+  host.innerHTML = `<div class="staff-page-bar fleet-toolbar"><h2>Maintenance</h2><span class="muted">${open.length} open write-ups</span></div>
+    <details class="notice fleet-guidance"><summary>Grounding and rectification guidance</summary>
+      <p>ACARS opens a write-up after a recorded hard landing or tail strike. Open Flight details for touchdown measurements, PIREP state, recovery and freight. Keep the aircraft grounded during inspection or repair and record rectification before clearing the write-up. AOG recovery can clear it after repairs. Operations handles pilot instructions and cargo rerouting.</p>
+    </details>
+    <h3>Open write-ups</h3>${mxItems(open, true)}
+    <h3>Recently cleared</h3>${mxItems(all.filter(i => i.status === "cleared").slice(0, 15), true)}`;
   const act = async (id, body, msg) => { try { await api("/api/staff/maintenance/" + id, { method: "POST", body }); refreshStaffNotifications(true); toast(msg); await refreshCore(); staffMx(host); } catch (e) { toast(e.message); } };
   host.querySelectorAll("[data-mxclear]").forEach(b => b.onclick = () => act(b.dataset.mxclear, { action: "clear", note: host.querySelector(`[data-mxnote="${b.dataset.mxclear}"]`).value }, "Write-up cleared."));
   host.querySelectorAll("[data-mxdefer]").forEach(b => b.onclick = () => act(b.dataset.mxdefer, { action: "defer", category: "C" }, "Deferred for 10 days."));

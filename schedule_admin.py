@@ -20,6 +20,7 @@ import schedule_basic
 import schedule_bulk
 import schedule_calendar as cal
 import schedule_csv
+import schedule_network_health
 import schedule_planning as planning
 import schedules as store
 from staff_capabilities import ACMI_VIEW
@@ -86,6 +87,7 @@ def register(app, db, context):
         full, current = permissions(con)
         if not full and not {VIEW, *grants} <= current:
             raise cal.Denied("Your Staff account does not have the required scheduling grants.")
+        return full, current
 
     def detailed(con):
         full, grants = permissions(con)
@@ -152,7 +154,10 @@ def register(app, db, context):
             require_filter_access(con, filters)
             if filters.get("mode") == "recurring":
                 return jsonify(store.recurring(con, filters, detailed(con), clock()))
-            return jsonify(store.summary_query(con, filters, detailed(con), clock(), airports=context["airports"]))
+            result = store.summary_query(con, filters, detailed(con), clock(), airports=context["airports"])
+            result["cities"] = {code: context["airports"].get(code, {}).get("city", "") for row in result["services"]
+                                for leg in row["terms"]["legs"] for code in (leg["origin"], leg["destination"])}
+            return jsonify(result)
 
     def require_filter_access(con, filters):
         if filters.get("customer_ref") or filters.get("contract_id"):
@@ -172,6 +177,14 @@ def register(app, db, context):
     def timetable():
         with closing(connect()) as con:
             return jsonify(store.timetable(con, request.args, clock()))
+
+    @bp.get("/network-health")
+    def network_health():
+        with closing(connect()) as con, con:
+            con.execute("BEGIN")
+            full, grants = require(con)
+            return jsonify(schedule_network_health.audit(con, request.args, clock(), fleet(), context,
+                                                         commercial=full or ACMI_VIEW in grants))
 
     @bp.get("/workspace")
     def workspace():
@@ -213,7 +226,9 @@ def register(app, db, context):
     @bp.post("/bulk-selection")
     def bulk_selection():
         filters = dict(cal.record(g.schedule_body.get("filters", {}), "Schedule filters"), page=1)
-        filters.pop("ids", None)
+        for_names = g.schedule_body.get("for_names") is True
+        if not for_names:
+            filters.pop("ids", None)
         with closing(connect()) as con, con:
             con.execute("BEGIN")
             require(con, EDIT)
@@ -222,13 +237,19 @@ def register(app, db, context):
                                          airports=context["airports"])
             if result["more"]:
                 raise ValueError("More than 5,000 services match. Refine the filters before selecting all.")
+            if for_names:
+                return jsonify(services=[{k: row[k] for k in ("id", "version")} for row in result["services"]],
+                               matching=result["matching"], excluded=0)
             rows = [row for row in result["services"] if not row["terms"].get("contract_id")]
             return jsonify(services=rows, matching=result["matching"], excluded=result["matching"] - len(rows))
 
     def bulk_plan(con, body):
         reason = cal.text(body.get("reason", ""), 300, "Bulk edit reason")
         selected = selection(body, schedule_bulk.MAX_SELECTION)
-        report, proposed = schedule_bulk.preview(con, selected, body, context, fleet(), clock())
+        if body.get("regenerate_names") is True:
+            report, proposed = schedule_bulk.name_preview(con, selected, body, context["routes"], clock())
+        else:
+            report, proposed = schedule_bulk.preview(con, selected, body, context, fleet(), clock())
         return reason, report, proposed
 
     @bp.post("/bulk-preview")
@@ -238,7 +259,8 @@ def register(app, db, context):
             reason, report, proposed = bulk_plan(con, g.schedule_body)
             claim = store.signature([reason, report, proposed])
             return jsonify(**report, review=seal("bulk-export", claim),
-                           token=seal("bulk-edit", claim) if proposed and not report["counts"]["blocked"] else None)
+                           token=seal("bulk-edit", claim) if proposed and
+                           (report.get("regenerate_names") or not report["counts"]["blocked"]) else None)
 
     @bp.post("/bulk-apply")
     def bulk_apply():
@@ -253,7 +275,8 @@ def register(app, db, context):
             if prior := store.replay(con, actor, command):
                 return jsonify(prior)
             reason, report, proposed = bulk_plan(con, body)
-            if claim != store.signature([reason, report, proposed]) or report["counts"]["blocked"] or not proposed:
+            names = report.get("regenerate_names")
+            if claim != store.signature([reason, report, proposed]) or (report["counts"]["blocked"] and not names) or not proposed:
                 raise cal.Conflict("The selection, allocation or operational state changed. Run the bulk preview again.")
             now = clock()
             saved = [store.save_draft(con, actor, now, terms, service, version, normalize_group=False)
@@ -261,14 +284,15 @@ def register(app, db, context):
             versions = {row["id"]: row["version"] for row in saved}
             for row in report["rows"]:
                 if row["id"] in proposed:
-                    store.audit(con, row["id"], actor, now, "bulk_edit", dict(
+                    store.audit(con, row["id"], actor, now, "regenerate_service_name" if names else "bulk_edit", dict(
                         batch=command, draft_version=versions[row["id"]], reason=reason,
                         effective=report["effective"], outcome="draft saved",
                         previous={key: row["before"][key] for key in row["fields"]},
                         new={key: row["after"][key] for key in row["fields"]}))
             return jsonify(store.receipt(con, actor, command, dict(
                 schedules=saved, updated=len(saved), unchanged=report["counts"]["unchanged"],
-                excluded=report["counts"]["excluded"], failed=0, audit=command)))
+                excluded=report["counts"]["excluded"], skipped=report["counts"].get("skipped", 0),
+                failed=report["counts"]["blocked"] if names else 0, audit=command)))
 
     @bp.post("/bulk-export")
     def bulk_export():
@@ -276,7 +300,7 @@ def register(app, db, context):
             con.execute("BEGIN")
             require(con, EDIT, EXPORT)
             reason, report, proposed = bulk_plan(con, g.schedule_body)
-            if "rows" not in report or unseal(g.schedule_body.get("review"), "bulk-export") != store.signature([reason, report, proposed]):
+            if "rows" not in report or report.get("regenerate_names") or unseal(g.schedule_body.get("review"), "bulk-export") != store.signature([reason, report, proposed]):
                 raise cal.Conflict("The change plan changed. Refresh the preview before exporting.")
             source = StringIO()
             writer = csv.writer(source)
@@ -351,7 +375,12 @@ def register(app, db, context):
                 terms.update(legs=reversed_legs, exceptions=[])
             if mode == "reverse" and cal.model(terms) == "basic":
                 terms["numbers"] = {}
-            terms["name"] = cal.text(body.get("name", f"{terms['name'][:76]} ({mode})"), 90, "Service name", True)
+            if body.get("name"):
+                terms.update(name=body["name"], name_mode="custom")
+            elif not (terms.get("contract_id") or
+                      terms.get("name_mode") != "auto" and (terms.get("customer_ref") or terms.get("customer")) or
+                      mode != "reverse" and terms.get("name_mode") == "custom"):
+                terms["name_mode"] = "auto"
             terms = validate(terms, fleet(), incomplete=True)
             with con:
                 con.execute("BEGIN IMMEDIATE")
@@ -382,7 +411,11 @@ def register(app, db, context):
                     submitted = cal.record(body["terms"], "schedule")
                     previous = source_terms(con, choice)
                     retained = {key: previous[key] for key in
-                                ("customer", "customer_ref", "contract_id", "aircraft_assignment") if key in previous}
+                                ("customer", "customer_ref", "contract_id", "aircraft_assignment", "name", "name_mode") if key in previous}
+                    if "name_mode" not in submitted and submitted.get("name") and submitted["name"] != previous["name"]:
+                        retained.pop("name_mode", None)
+                    if previous.get("contract_id") and previous.get("name_mode") != "auto" and submitted.get("name_mode") == "auto":
+                        raise ValueError("Retain or explicitly edit the custom name for this contracted service.")
                     terms = validate({**retained, **submitted}, aircraft, incomplete=True)
                 else:
                     current = store.draft(con, choice["id"], choice["version"])
@@ -749,7 +782,7 @@ def register(app, db, context):
                 route = planning.route_option(context["routes"][key])
                 changes = cal.record(overrides.get(key, {}), "route override")
                 types = [t for t in route["types"] if t in aircraft and not aircraft[t].get("retired")]
-                terms = validate(dict(shared, name=route["name"][:90], numbers={}, legs=[dict(
+                terms = validate(dict(shared, name_mode="auto", numbers={}, legs=[dict(
                     origin=route["origin"], destination=route["destination"], route=key,
                     departure=changes.get("departure", body.get("departure") or ""),
                     block=route["minutes"], types=types)]), aircraft, incomplete=True)
@@ -888,7 +921,20 @@ def register(app, db, context):
             return csv_response(schedule_csv.write((row["id"], store.equipment_terms(con, row["id"], row["terms"]))
                                                    for row in result["services"]), "pac-schedules.csv")
 
-    def import_preview(con, parsed, errors, source, aircraft):
+    def import_number_rows(entry, proposed, problems, unresolved):
+        terms = entry["terms"]
+        service, prefix = "csv:" + entry["key"], terms["namespace"]
+        result = []
+        for number in dict.fromkeys(terms["numbers"].values()):
+            days = [day for day, value in terms["numbers"].items() if value == number]
+            resolved = proposed.get(days[0])
+            slot = service, number
+            result.append(dict(requested=f"{prefix}{number}", proposed=f"{prefix}{resolved}" if resolved is not None else None,
+                               days=[cal.WEEKDAYS[int(day)] for day in days if day != "basic"],
+                               reason=problems.get(slot), unresolved=unresolved.get(slot)))
+        return result
+
+    def import_preview(con, parsed, errors, source, aircraft, resolve):
         con.execute("BEGIN")
         require(con, IMPORT, CREATE)
         epoch, _ = store.generation(con)
@@ -897,59 +943,101 @@ def register(app, db, context):
         new = [row for row in entries if row["status"] == "new"]
         today = store.today(clock())
         cal.check_projection_size([row["terms"] for row in new], today)
-        zones, policy, occupied = store.zone_map(con), store.policies(con), store.occupied_pac(con, context)
-        releases = store.import_releases(con, new)
-        con.commit()
-        projected, findings = [], list(errors)
+        planner = schedule_bulk.NumberPlan(con, context, today.isoformat(), None,
+                                          namespaces={row["terms"]["namespace"] for row in new})
+        findings, warnings, projected, eligible = list(errors), [], {}, []
         for row in new:
             terms = row["terms"]
+            service = "csv:" + row["key"]
             try:
-                eligible, _ = cal.suitable_types(terms, context["airports"], aircraft, context["distance"], context["routes"])
+                store.check_model_policy(con, terms, None)
+                aircraft_types, notices = cal.suitable_types(terms, context["airports"], aircraft, context["distance"], context["routes"])
+                warnings.extend({"row": row["row"], "message": notice} for notice in notices)
                 complete = bool(terms["numbers"]) and (cal.model(terms) == "basic" or all(leg["departure"] for leg in terms["legs"]))
-                compiled, problems = cal.calendar(terms, zones, eligible, first=today) if complete else ([], [])
-                projected.extend(dict(sector, service="csv:" + row["key"]) for sector in compiled)
+                compiled, problems = cal.calendar(terms, planner.zones, aircraft_types, first=today) if complete else ([], [])
                 if problems:
                     findings.append(dict(row=row["row"], field="departure", message=problems[0]["message"]))
-                for n in sorted(set(terms["numbers"].values())):
-                    if problem := store.number_problem(terms, n, policy, occupied):
-                        findings.append(dict(row=row["row"], field="weekday_numbers", status="conflicting",
-                                             message=f"{terms['namespace']}{n} {problem}"))
+                    continue
+                projected[service] = [dict(sector, service=service) for sector in compiled]
+                if overlapping := store._collisions(projected[service], []):
+                    findings.append(dict(row=row["row"], field="weekday_numbers", status="conflicting",
+                                         message=overlapping[0]["message"]))
+                    continue
+                eligible.append(row)
             except ValueError as exc:
                 findings.append(dict(row=row["row"], field="types/divisions", message=str(exc)))
-        findings.extend(dict(problem, status="conflicting") for problem in store.import_conflicts(
-            con, new, projected, releases=releases))
-        by_row = {row["row"]: row.get("status", "invalid") for row in findings}
-        for row in entries:
-            row["status"] = by_row.get(row["row"], row["status"])
-        rows = [{**{k: entry[k] for k in ("key","row","status","existing")},
-                 "name": entry["terms"]["name"], "origin": entry["terms"]["legs"][0]["origin"],
-                 "destination": entry["terms"]["legs"][-1]["destination"],
-                 "unresolved": (["Departure time"] if cal.model(entry["terms"]) == "advanced" and any(not leg["departure"] for leg in entry["terms"]["legs"]) else [])
-                               + (["Flight number"] if not entry["terms"]["numbers"] else []),
-                 "season": [entry["terms"]["start"], entry["terms"]["end"]]} for entry in entries]
-        rows.extend(dict(row=i, status=status) for i, status in by_row.items() if not any(r["row"] == i for r in rows))
-        counts = dict(created=0, new=sum(r["status"] == "new" for r in rows),
+        assignments, number_problems, unresolved = schedule_bulk.resolve_import_numbers(
+            con, planner, eligible, projected, enabled=resolve)
+        reviewed = {}
+        for row in eligible:
+            service, terms = "csv:" + row["key"], row["terms"]
+            numbers = {}
+            for day, number in terms["numbers"].items():
+                if (service, number) in assignments:
+                    numbers[day] = assignments[service, number]
+            if len(numbers) == len(terms["numbers"]):
+                reviewed[row["row"]] = dict(terms, numbers=numbers)
+            else:
+                for number in dict.fromkeys(terms["numbers"].values()):
+                    slot = service, number
+                    if slot in unresolved:
+                        original = number_problems[slot]
+                        prefix = f"{terms['namespace']}{number}"
+                        message = f"{prefix} {original}" if original.startswith("is ") else f"{prefix} · {original}"
+                        findings.append(dict(row=row["row"], field="weekday_numbers", status="conflicting",
+                                             message=f"{message} {unresolved[slot]}"))
+        statuses = {row["row"]: row.get("status", "invalid") for row in findings}
+        rows, identical = [], {}
+        for entry in entries:
+            terms, line = entry["terms"], entry["row"]
+            status = statuses.get(line, entry["status"])
+            service = "csv:" + entry["key"]
+            matched = entry["matched_terms"]
+            if matched is not None:
+                identical[str(line)] = matched["numbers"]
+                proposed = matched["numbers"]
+            else:
+                proposed = {day: assignments[service, number] for day, number in terms["numbers"].items()
+                            if (service, number) in assignments}
+            renumbered = status == "new" and terms["numbers"] != proposed
+            rows.append(dict(key=entry["key"], row=line, status=status, existing=entry["existing"],
+                             name=terms["name"], origin=terms["legs"][0]["origin"], destination=terms["legs"][-1]["destination"],
+                             unresolved=(["Departure time"] if cal.model(terms) == "advanced" and any(not leg["departure"] for leg in terms["legs"]) else [])
+                                        + (["Flight number"] if not terms["numbers"] else []),
+                             season=[terms["start"], terms["end"]], renumbered=renumbered,
+                             numbers=import_number_rows(entry, proposed, number_problems, unresolved)))
+        parsed_lines = {row["row"] for row in rows}
+        rows.extend(dict(row=line, status=status) for line, status in statuses.items() if line not in parsed_lines)
+        counts = dict(created=0, new=len(reviewed), reassigned=sum(row.get("renumbered", False) for row in rows),
                       unchanged=sum(r["status"].startswith("identical_") or r["status"] == "duplicate_in_file" for r in rows),
                       skipped=sum(r["status"] == "modified" for r in rows),
                       conflicting=sum(r["status"] == "conflicting" for r in rows),
                       invalid=sum(r["status"] == "invalid" for r in rows))
-        fingerprint = store.signature([source, epoch, parsed, store.signature(aircraft), sorted(occupied)])
-        preview = dict(count=counts["new"], services=[r["terms"]["name"] for r in new], rows=sorted(rows, key=lambda r: r["row"]),
-                       summary=counts, errors=findings)
-        return preview, fingerprint, epoch, draft_epoch
+        preview = dict(count=counts["new"], services=[terms["name"] for terms in reviewed.values()],
+                       rows=sorted(rows, key=lambda r: r["row"]), summary=counts, errors=findings, warnings=warnings,
+                       partial=bool(counts["new"] and counts["conflicting"] and not counts["invalid"]))
+        # Active operational claims and programme updates can change without a SOC draft epoch.
+        keys = {(terms["namespace"], number) for terms in reviewed.values() for number in terms["numbers"].values()}
+        claims = {key: planner.claims.get(key, []) for key in keys}
+        numbering_policy = store.signature([sorted(planner.occupied), planner.blocks, store.model_policy(con)])
+        fingerprint = store.signature([source, parsed, resolve, epoch, today.isoformat(), store.signature(aircraft), numbering_policy])
+        con.commit()
+        return preview, reviewed, identical, (epoch, draft_epoch), fingerprint, claims, numbering_policy
 
     @bp.post("/import")
     def csv_import():
         body = g.schedule_body
-        source = body.get("csv")
-        mode = body.get("action")
+        source, mode = body.get("csv"), body.get("action")
         aircraft = fleet()
         if mode not in ("preview", "apply"):
             raise ValueError("Choose preview or apply.")
-        token = body.get("token")
-        actor = auth.current_id()
-        frozen = unseal(token, "import-v2") if mode == "apply" else None
-        command = store.signature([token, source]) if mode == "apply" else None
+        token, actor = body.get("token"), auth.current_id()
+        frozen = unseal(token, "import-v3") if mode == "apply" else None
+        resolve = body.get("resolve_conflicts", frozen[1] if frozen else True)
+        if type(resolve) is not bool:
+            raise ValueError("Choose whether to resolve flight-number conflicts automatically.")
+        skip = body.get("skip_conflicts") is True
+        command = store.signature([token, source, resolve, skip]) if frozen else None
         with closing(connect()) as con:
             if command and (previous := store.replay(con, actor, command)):
                 require(con, IMPORT, CREATE)
@@ -960,24 +1048,40 @@ def register(app, db, context):
             by_line = {row["row"]: row for row in parsed}
             for _ in range(2):
                 with con:
-                    plan, fingerprint, epoch, draft_epoch = import_preview(con, parsed, errors, source, aircraft)
-                    add = [row["row"] for row in plan["rows"] if row["status"] == "new"]
+                    plan, reviewed, identical, epochs, fingerprint, claims, numbering_policy = import_preview(
+                        con, parsed, errors, source, aircraft, resolve)
+                    excluded = [row["row"] for row in plan["rows"] if row["status"] == "conflicting"]
+                    numbers = {str(line): store.signature(terms["numbers"]) for line, terms in reviewed.items()}
+                    allowed = not plan["errors"] or plan["partial"]
                     if mode == "preview":
-                        token = None if plan["errors"] else seal("import-v2", [fingerprint, add])
+                        token = seal("import-v3", [fingerprint, resolve, numbers, excluded]) if allowed else None
                         return jsonify(**plan, token=token)
-                    if frozen[0] != fingerprint or plan["errors"] or set(add) - set(frozen[1]):
-                        raise cal.Conflict("The import file or scheduling policy changed. Run the dry run again.")
+                    if frozen[3] and not skip:
+                        raise cal.Conflict("Confirm that the unresolved services will be excluded from this import.")
+                    original = frozen[2]
+                    if (not allowed or frozen[0] != fingerprint or excluded != frozen[3]
+                            or any(original.get(line) != digest for line, digest in numbers.items())
+                            or any(line not in identical or store.signature(identical[line]) != original[line]
+                                   for line in original.keys() - numbers.keys())):
+                        raise cal.Conflict("The reviewed import or flight-number availability changed. Run the dry run again.")
                     con.execute("BEGIN IMMEDIATE")
                     require(con, IMPORT, CREATE)
                     if previous := store.replay(con, actor, command):
                         return jsonify(previous)
-                    if store.generation(con)[0] != epoch or store.draft_generation(con) != draft_epoch:
+                    current_claims = store.operational_number_claims(con) if claims else {}
+                    policy_now = store.signature([sorted(store.occupied_pac(con, context)), store.policies(con), store.model_policy(con)])
+                    if ((store.generation(con)[0], store.draft_generation(con)) != epochs
+                            or policy_now != numbering_policy
+                            or any(current_claims.get(key, []) != held for key, held in claims.items())):
                         con.rollback()
                         continue
                     drafts = []
-                    for line in add:
+                    for line, terms in reviewed.items():
                         row = by_line[line]
-                        saved = store.save_draft(con, actor, clock(), row["terms"])
+                        provenance = dict(key=row["key"], requested=store._import_signature(row["terms"]))
+                        if row["terms"]["numbers"] != terms["numbers"]:
+                            provenance.update(previous=row["terms"]["numbers"], proposed=terms["numbers"])
+                        saved = store.save_draft(con, actor, clock(), terms, csv_source=provenance)
                         con.execute("INSERT INTO soc_import_source VALUES(?,?)", (row["key"], saved["id"]))
                         drafts.append(saved)
                     plan["summary"]["created"] = len(drafts)

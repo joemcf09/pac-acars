@@ -1,6 +1,6 @@
 """Real routes and atomic multi-leg accounting through the Shop API."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 import datetime as dt
 from pathlib import Path
 import os
@@ -14,6 +14,16 @@ from werkzeug.security import generate_password_hash
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+
+@contextmanager
+def ferry_tank_limit(app, modeled_nm):
+    """Give the fixture enough fuel for the selected leg length and a nearby alternate."""
+    profile = app.FLEET["B738F"]
+    alternate = app.aircraft_performance.MIN_ALTERNATE_NM
+    capacity = app.planning_fuel(profile, modeled_nm / app.economics.PLANNED_ROUTE_FACTOR, alternate)["block"]
+    with patch.dict(profile, usable_fuel_lbs=capacity), patch.dict(app.va.C, scheduled_alternate_nm=lambda *args: alternate):
+        yield
 
 
 def exercise_search():
@@ -112,11 +122,11 @@ def exercise(A):
     career = {key: value for key, value in va.career(pilot).items() if key != "pilot"}
     pilot_location = va.pilot_location(pilot)
     before = state()
-    with patch.dict(A.FLEET["B738F"], range_nm=800):
+    with ferry_tank_limit(A, 800):
         assert quote().json["leg_count"] == 3
-    with patch.dict(A.FLEET["B738F"], range_nm=1220):
+    with ferry_tank_limit(A, 1220):
         assert client.post("/api/settings", json={"auto_ferry_max_legs":1}).status_code == 200
-        assert "single-leg" in quote().json["error"]
+        assert "nonstop fuel and weight" in quote().json["error"]
         assert client.post("/api/settings", json={"auto_ferry_max_legs":2}).status_code == 200
         # Run the full rollback and financial reconciliation on a costlier preferred route.
         policy = dict(A.settings()["technical_stop_policy"], airports=[{"icao": "KABQ", "classification": "preferred"}])
@@ -201,7 +211,7 @@ def exercise(A):
     with closing(A.db()) as con, con:
         con.execute("UPDATE airframes SET location='KCVG' WHERE reg=?", (tail,))
     assert client.post("/api/settings", json={"auto_ferry_max_legs":3}).status_code == 200
-    with patch.dict(A.FLEET["B738F"], range_nm=800):
+    with ferry_tank_limit(A, 800):
         preliminary = quote().json
         pre_final_hours = sum(leg["estimate"]["flight_min"] for leg in preliminary["legs"][:-1]) / 60
         start_hours = va.A_CHECK_HOURS - pre_final_hours - preliminary["legs"][-1]["estimate"]["flight_min"] / 120
@@ -299,7 +309,7 @@ def authorization(A):
     with closing(A.db()) as con, con:
         con.execute("UPDATE airframes SET status='Available' WHERE reg=?", (tail,))
 
-    with patch.dict(A.FLEET["B738F"], range_nm=1220):
+    with ferry_tank_limit(A, 1220):
         q = quote(pilot).json
         assert q["to"] == "KSFO" and q["leg_count"] == 2
         va.set_location(pilot_id, "KSEA")
@@ -344,7 +354,9 @@ def route_constraints(A):
         a, b = (A.AIRPORTS[leg[key]] for key in ("from", "to"))
         assessment = conflict_zones.assess(a, b, None, A.settings(), A.RESOURCE_DATA)
         assert not assessment or assessment["level"] != "restricted"
-        assert leg["estimate"]["modeled_nm"] <= A.FLEET["B738F"]["range_nm"]
+        alternate = A.va.C["scheduled_alternate_nm"](b["icao"], b["lat"], b["lon"], A.FLEET["B738F"]["min_rwy_ft"])
+        fuel = A.planning_fuel(A.FLEET["B738F"], leg["estimate"]["distance_nm"], alternate)
+        assert fuel["block"] <= A.FLEET["B738F"]["usable_fuel_lbs"]
 
     with closing(A.db()) as con, con:
         con.execute("UPDATE airframes SET location='LIMC' WHERE reg='N738PC'")
@@ -375,5 +387,6 @@ if __name__ == "__main__":
 
         exercise(app)
         authorization(app)
-        route_constraints(app)
+        with ferry_tank_limit(app, 2000):
+            route_constraints(app)
     print("Multi-leg authorization, transaction rollback, financial and maintenance reconciliation passed.")

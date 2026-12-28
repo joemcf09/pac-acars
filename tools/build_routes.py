@@ -7,11 +7,14 @@ Usage: python tools/build_routes.py
 """
 import json
 import math
+import sys
 from itertools import zip_longest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
+sys.path.insert(0, str(ROOT))
+import aircraft_performance
 
 # Clean city names for station titles
 CITY = {
@@ -727,7 +730,7 @@ def balanced_types(o, d, dist, shortest_rwy, fleet):
     msfs, xp = next((m, x) for top, m, x in BANDS if dist <= top)
 
     def ok(k):
-        return k in fleet and fleet[k]["range_nm"] >= dist * 1.05 and fleet[k]["min_rwy_ft"] <= shortest_rwy
+        return k in fleet and fleet[k]["min_rwy_ft"] <= shortest_rwy and aircraft_performance.can_lift(k, fleet[k], dist, 500)
 
     def pick(types):
         fit = [k for k in types if ok(k)]
@@ -771,15 +774,18 @@ def main():
                 missing.update(x for x in (o, d) if x not in airports)
                 continue
             seen.add((o, d))
+            n += 1
             A, B = airports[o], airports[d]
             dist = gc(A, B)
             shortest_rwy = min(A["rwy_ft"] or 99999, B["rwy_ft"] or 99999)
             trunk = A["size"] == "L" and B["size"] == "L" and dist > 700
             order = (["A306F", "B752F", "B738F", "B722F", "B763F", "MD11F", "B77F", "B748F"] if trunk and dist < 2200
                      else order_short if dist < 2200 else order_long)
-            fits = [k for k in order if k in fleet and fleet[k]["range_nm"] >= dist * 1.05 and fleet[k]["min_rwy_ft"] <= shortest_rwy]
+            capacities = {k: room for k, ac in fleet.items() if not ac.get("retired") and ac["min_rwy_ft"] <= shortest_rwy
+                          and (room := aircraft_performance.estimated_payload(k, ac, dist)) and room >= 500}
+            fits = [k for k in dict.fromkeys(order + order_long + list(fleet)) if k in capacities]
             if not fits:
-                fits = [k for k in order_long if fleet[k]["range_nm"] >= dist * 0.9][:1] or ["B77F"]
+                continue
             fits = fits[:4]
             if i >= legacy:
                 fits = balanced_types(o, d, dist, shortest_rwy, fleet) or fits
@@ -790,10 +796,9 @@ def main():
                 lf *= 0.75
             elif dist > 3500:
                 lf *= 0.88
-            payload = int(round(lead["max_payload_lbs"] * lf / 500) * 500)
+            payload = min(int(round(lead["max_payload_lbs"] * lf / 500) * 500), capacities[fits[0]] // 500 * 500)
             block = round(25 + 20 + dist / lead["cruise_ktas"] * 60 * 1.05)
             reward = int(round((dist * 0.14 + payload / 1000 * 1.2) * (1.15 if prio == "High" else 1.0) / 10) * 10)
-            n += 1
             ca, cb = CITY.get(o, A["city"]), CITY.get(d, B["city"])
             routes.append({
                 "id": f"PAC{n}", "title": f"{ca} to {cb}", "category": "Scheduled", "region": region, "priority": prio,

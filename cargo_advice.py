@@ -68,8 +68,7 @@ def evidence(con, context, now, origin, destination, actor, *, want_quote=False,
         eligible = [item for item in eligible if not cargo_network.allocation_problem(con, item, mission)]
         waiting = sum(x["gross_weight_lbs"] for x in eligible)
         for f in frames[:12]:
-            if scheduled_aircraft.operating_problem(dict(f), mission, context, rules, estimate, fleet=fleet,
-                                                    enforce_nominal_range=not context.get("otto_cargo_consolidation"), con=con):
+            if scheduled_aircraft.operating_problem(dict(f), mission, context, rules, estimate, fleet=fleet, con=con):
                 continue
             try:
                 zone = context["flight_zone"](mission)

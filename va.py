@@ -9,6 +9,7 @@ a hosted server later without a rewrite. Today it runs locally for one pilot.
 """
 from __future__ import annotations
 import aircraft_fuel
+import aircraft_performance
 import maintenance as mx
 import maintenance_planning
 import acmi_fleet
@@ -189,7 +190,8 @@ def programme_snapshot():
             identity = C["programme_database_identity"]()
             fleet = C["programme_fleet"]()
             fleet_signature = tuple((code, tuple(aircraft.get(field) for field in
-                                    ("name", "retired", "range_nm", "min_rwy_ft", "max_payload_lbs", "cruise_ktas")))
+                                    ("name", "retired", "min_rwy_ft", "max_payload_lbs", "cruise_ktas",
+                                     "fuel_burn_pph", "usable_fuel_lbs", "mtow_lbs")))
                                     for code, aircraft in fleet.items())
             with closing(C["db"]()) as con:
                 con.execute("BEGIN")
@@ -887,7 +889,7 @@ def _fit_types(o, d, payload, dist, allowed=None, *, fleet=None):
     F = C["FLEET"] if fleet is None else fleet
     rwy = min(o.get("rwy_ft") or 99999, d.get("rwy_ft") or 99999)
     out = [k for k, v in F.items() if not v.get("retired") and (allowed is None or k in allowed)
-           and v["range_nm"] >= dist * 1.05 and v["min_rwy_ft"] <= rwy and v["max_payload_lbs"] >= payload]
+           and v["min_rwy_ft"] <= rwy and aircraft_performance.can_lift(k, v, dist, payload)]
     return sorted(out, key=lambda k: F[k]["max_payload_lbs"])
 
 
@@ -923,7 +925,8 @@ def _cargo_job(rng, o, stations_all, big_airports, used, con, now=None):
     import mission_places
     full = lambda icao: C["AIRPORTS"].get(icao) or {}
     themes = [t for t in JOB_TEMPLATES if mission_places.origin_fits(t[0], full(o["icao"]))]
-    reach = max(f["range_nm"] for f in C["FLEET"].values() if not f.get("retired"))
+    reach = max((aircraft_performance.estimated_distance_bound(code, f)
+                 for code, f in C["FLEET"].items() if not f.get("retired")), default=0)
     def near(i):
         a = full(i)
         return i != o["icao"] and a and 150 <= C["gc_distance_nm"](o["lat"], o["lon"], a["lat"], a["lon"]) <= reach
@@ -957,7 +960,10 @@ def _cargo_job_to(rng, o, t, near_stations, near_big, used, con):
         if not lead:
             continue
         base = rng.choice(lead[: max(1, len(lead) // 2 + 1)])
-        payload = int(round(F[base]["max_payload_lbs"] * rng.uniform(*frac) / 500) * 500)
+        room = aircraft_performance.estimated_payload(base, F[base], dist)
+        payload = min(int(round(F[base]["max_payload_lbs"] * rng.uniform(*frac) / 500) * 500), room // 500 * 500)
+        if not payload:
+            continue
         fits = _fit_types(o, d, payload, dist)
         if not fits:
             continue
@@ -1009,7 +1015,7 @@ def _ferry_job(rng, frame, used, con):
     for h in hubs:
         d = C["airport_obj"](h)
         dist = C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"])
-        if 150 < dist <= ac["range_nm"] * 0.95 and (d.get("rwy_ft") or 99999) >= ac["min_rwy_ft"]:
+        if 150 < dist and (d.get("rwy_ft") or 99999) >= ac["min_rwy_ft"] and aircraft_performance.can_lift(frame["type"], ac, dist):
             why = rng.choice([f"for tomorrow's sort at {h}", f"for scheduled maintenance at {h}", f"to cover a busy week of departures from {h}",
                               f"to balance the fleet at {h}"])
             jid = _next_job_id(con, used)
@@ -1073,7 +1079,6 @@ def _bring_home_jobs(con, used, new=()):
         if fr["reg"] in held or len(jobs) >= 10:
             continue
         o, d, ac = C["airport_obj"](fr["location"]), C["airport_obj"](dest), F[fr["type"]]
-        far = nm > (ac.get("range_nm") or 9e9) * 0.95
         jobs.append({"id": _next_job_id(con, used), "title": f"Bring {fr['reg']} home: {o['icao']} to {d.get('city') or dest}",
                      "category": "Ferry", "priority": "High", "job": True, "job_kind": "ferry", "bring_home": True,
                      "bring_home_instance": uuid4().hex,
@@ -1083,7 +1088,7 @@ def _bring_home_jobs(con, used, new=()):
                      "reward": int(round(nm * 0.06 / 10) * 10) + 30, "ferry_bonus": BRING_HOME_BONUS,
                      "briefing": (f"{fr['reg']} ({ac['name']}) is parked at {o['icao']}{' (' + o['city'] + ')' if o.get('city') else ''}, where no PAC "
                                   f"{ac['name']} flights depart, so it's earning nothing. Bring it back to {dest}, the nearest station with "
-                                  f"{ac['name']} flights. No cargo. {round(nm):,} nm{' (beyond normal range: plan a fuel stop)' if far else ''}. "
+                                  f"{ac['name']} flights. No cargo. {round(nm):,} nm. "
                                   f"Pays your hourly rate plus a ${BRING_HOME_BONUS} ferry bonus.")})
     return jobs
 
@@ -1120,7 +1125,10 @@ def refresh_jobs_today(here=None):
                 j = heavy_check.ferry_job(fr, C["airport_obj"], C["gc_distance_nm"], C["FLEET"], _next_job_id(con, used), _day_end(), FERRY_BONUS)
                 if j:
                     new.append(j)
+            recovery = _bring_home_jobs(con, used, new)
+            recovery_tails = {j["fixed_airframe"] for j in recovery}
             frames = [dict(r) for r in con.execute(f"SELECT reg, type, location FROM airframes WHERE status='Available' AND {acmi_fleet.ordinary_sql('airframes.asset_id')}")]
+            frames = [frame for frame in frames if frame["reg"] not in recovery_tails]
             rng.shuffle(frames)
             frames.sort(key=lambda f: f["location"] in LIVE_HUBS)
             for fr in frames[: JOBS_PER_DAY["ferry"] * 2]:
@@ -1129,6 +1137,7 @@ def refresh_jobs_today(here=None):
                 j = _ferry_job(rng, fr, used, con)
                 if j:
                     new.append(j)
+            new.extend(recovery)
         else:
             # make sure there's always something leaving from where the pilot is
             here_open = sum(1 for (d_,) in con.execute("SELECT data FROM jobs WHERE day=? AND status='open'", (day,))
@@ -1138,7 +1147,7 @@ def refresh_jobs_today(here=None):
                 j = o and _cargo_job(rng, o, stations, big, used, con)
                 if j:
                     new.append(j)
-        new.extend(_bring_home_jobs(con, used, new))
+            new.extend(_bring_home_jobs(con, used, new))
         # The existing worker generates/publishes these alongside normal jobs.
         import short_heavy_jobs
         new.extend(short_heavy_jobs.generate(C, con, day, here, used, _next_job_id, _day_end(), new))
@@ -1310,7 +1319,7 @@ def downloads_simbrief(code):
              f"Empty weight (OEW)       {f(sh['oew_lbs'])}", f"Max zero fuel weight     {f(sh['mzfw_lbs'])}", f"Max takeoff weight       {f(sh['mtow_lbs'])}",
              f"Max landing weight       {f(sh['mlw_lbs'])}", f"Max payload              {f(sh['max_payload_lbs'])}",
              f"Typical fuel burn        {sh['fuel_burn_pph']:,} lb/h" if sh.get("fuel_burn_pph") else "", f"Cruise speed (TAS)       {sh['cruise_ktas']} kt" if sh.get("cruise_ktas") else "",
-             f"Range                    {sh['range_nm']:,} nm" if sh.get("range_nm") else "",
+             f"Nominal range            {sh['range_nm']:,} NM (planning reference)" if sh.get("range_nm") else "",
              f"PAC registrations        {', '.join(sh['registrations']) or 'none yet'}", "",
              "In SimBrief: Account > Airframes > New airframe, choose the aircraft type, then enter these values.",
              "Weights are PAC's planning figures for flight simulation; your aircraft add-on may differ slightly.", "For flight simulation use only."]
@@ -1603,6 +1612,7 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None, *, d
             continue
         ferry = bool(scen.get("ferry"))
         max_payload = F[lead]["max_payload_lbs"]
+        room = aircraft_performance.estimated_payload(lead, F[lead], dist)
         shipment_limit = scen.get("max_lbs", 10 ** 9)
         capacity = volume.effective_capacity_m3(F[lead]) if by_volume else None
         if capacity:
@@ -1618,7 +1628,7 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None, *, d
                 target_factor = demand["adjusted_target_volume_factor"]
             target_payload = capacity * target_factor * density * volume.LB_PER_KG
             binding_limit, payload_limit = min(
-                (("volume", target_payload), ("weight", max_payload), ("consignment", consignment_limit)),
+                (("volume", target_payload), ("weight", room), ("consignment", consignment_limit)),
                 key=lambda limit: limit[1])
             payload = int(payload_limit // 500 * 500)
             if not payload:
@@ -1626,6 +1636,10 @@ def _scenario_mission(rng, scen, con, here, recent, origin=None, dest=None, *, d
         else:
             payload = 0 if ferry else max(2000, int(round(min(max_payload * rng.uniform(*scen["load"]),
                                                               shipment_limit * rng.uniform(0.6, 1.0)) / 500) * 500))
+            if not ferry:
+                payload = min(payload, room // 500 * 500)
+                if not payload:
+                    continue
         types = _fit_types(o, d, payload, dist, allowed)
         if capacity:
             types = [code for code in types if (cap := volume.volume_cap_lbs(F[code], density)) is None or cap >= payload]
@@ -1817,7 +1831,8 @@ def _make_urgent(con, rng, now):
         if not o or not ac:
             continue
         cands = [a for a in stations.values() if a["icao"] != o["icao"]
-                 and 250 <= C["gc_distance_nm"](o["lat"], o["lon"], a["lat"], a["lon"]) <= ac["range_nm"] * 0.85]
+                 and (nm := C["gc_distance_nm"](o["lat"], o["lon"], a["lat"], a["lon"])) >= 250
+                 and aircraft_performance.can_lift(fr["type"], ac, nm, 500)]
         if not cands:
             continue
         k = rng.choice(URGENT_KINDS)
@@ -1830,7 +1845,8 @@ def _make_urgent(con, rng, now):
             continue
         dist = C["gc_distance_nm"](o["lat"], o["lon"], d["lat"], d["lon"])
         block = round(45 + dist / ac["cruise_ktas"] * 60 * 1.05)
-        payload = int(round(ac["max_payload_lbs"] * rng.uniform(*k["load"]) / 500) * 500)
+        room = aircraft_performance.estimated_payload(fr["type"], ac, dist)
+        payload = min(int(round(ac["max_payload_lbs"] * rng.uniform(*k["load"]) / 500) * 500), room // 500 * 500)
         expires = now + rng.randint(3 * 60, 9 * 60) * 60
         deliver_by = expires + block * 60 + rng.choice([45, 60, 75, 90, 120]) * 60
         # a free number: not open or booked, and not used in the last two days (so recent PIREPs stay unambiguous)
@@ -1881,9 +1897,9 @@ def set_urgent_status(mid, status):
 
 
 # ---------------------------------------------------------------- ranks
-def type_unlock_rank(code):
+def type_unlock_rank(code, fleet=None):
     """The rank that unlocks an aircraft type: set by admins per type, otherwise the built-in ladder."""
-    ac = C["FLEET"].get(code, {})
+    ac = (C["FLEET"] if fleet is None else fleet).get(code, {})
     if ac.get("unlock_rank") in [r["name"] for r in RANKS]:
         return ac["unlock_rank"]
     return next((r["name"] for r in RANKS if code in r["unlocks"]), "Second Officer")
@@ -2017,14 +2033,15 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
         print("AOG list:", e)
     commitments = acmi_fleet.fleet_projection(con, staff=staff)
     expanded_maintenance = mx.enabled(con)
+    now = time.time()
+    if expanded_maintenance or staff:
+        held = {r[0] for r in con.execute("SELECT asset_id FROM mx_orders WHERE state IN ('in_maintenance','awaiting_approval')")}
     if expanded_maintenance:
-        now = time.time()
         programs = {code: mx.program(con, code) for code in {r["type"] for r in rows}}
         baselines = {}
         query = """SELECT b.* FROM mx_baselines b JOIN airframes a ON a.asset_id=b.asset_id"""
         for row in con.execute(query + (" WHERE a.reg=?" if reg else ""), args):
             baselines.setdefault(row["asset_id"], {})[row["check_code"]] = row
-        held = {r[0] for r in con.execute("SELECT asset_id FROM mx_orders WHERE state IN ('in_maintenance','awaiting_approval')")}
     for r in rows:
         commitment = commitments.get(r["asset_id"])
         if commitment:
@@ -2037,6 +2054,9 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
                 r.pop(key, None)
         r["open_items"] = items.get(r["reg"], [])
         r["aog"] = aog_open.get(r["reg"])
+        if staff:
+            r["recorded_status"] = r["status"]
+            r["maintenance_hold"] = r["asset_id"] in held
         if expanded_maintenance:
             if staff:
                 r["physical_status"] = r["status"]
@@ -2051,6 +2071,15 @@ def airframes(con=None, reg=None, *, include_fuel=False, staff=False):
                     r["status"] = "Maintenance"
                     r["note"] = flags[0]
             r["maintenance_hours"] = {c["code"]: c["hours_left"] for c in checks}
+            if staff:
+                r["maintenance_intervals"] = [{k: c[k] for k in ("code", "status", "hours_left", "cycles_left", "calendar_due")}
+                                              for c in checks if c["code"] != "UNSCHEDULED"]
+        elif staff:
+            evidence = (any(it["severity"] == "grounding" or it["overdue"] for it in r["open_items"]),
+                        bool(r["aog"]), r["maintenance_hold"])
+            flags = mx.restrictions(con, r, now, expanded=False, evidence=evidence)
+            if flags:
+                r["maintenance_restriction"] = flags[0]
         if r.get("named_by"):
             r["named_by_name"] = namers.get(r["named_by"], r["named_by"])
     if own:
@@ -4351,28 +4380,50 @@ def jumpseat_go():
 @bp.get("/api/staff/airframes")
 def staff_airframes_list():
     """The fleet roster for the Fleet section, so a scoped Fleet Manager doesn't need the admin overview feed."""
-    return jsonify({"airframes": airframes(include_fuel=True, staff=True)})
+    fleet = C["programme_fleet"]()
+    types = {code: {"name": aircraft.get("name", code), "icao": aircraft.get("icao"),
+                    "retired": bool(aircraft.get("retired"))} for code, aircraft in fleet.items()}
+    return jsonify({"airframes": airframes(include_fuel=True, staff=True), "types": types})
 
 
 @bp.post("/api/staff/airframes")
 def staff_airframe_save():
+    import auth
+    import company
+
     b = request.json or {}
     reg = "".join(ch for ch in str(b.get("reg") or "").upper() if ch.isalnum() or ch == "-")[:10]
     typ, loc = b.get("type"), str(b.get("location") or "").upper()
-    if not reg or typ not in C["FLEET"]:
+    lifecycle = b.get("lifecycle")
+    if lifecycle not in (None, "retire", "restore") or (lifecycle and b.get("reset_check")):
+        return jsonify(error="Choose retire or restore."), 400
+    if not reg or (lifecycle is None and typ not in C["programme_fleet"]()):
         return jsonify({"error": "Enter a registration and pick an aircraft type."}), 400
-    if loc not in C["AIRPORTS"]:
+    if lifecycle is None and loc not in C["AIRPORTS"]:
         return jsonify({"error": f"{loc or 'That location'} isn't a known airport."}), 400
     status = b.get("status") if b.get("status") in ("Available", "Maintenance", "Inspection", "A-check due", "Damaged", "Stored") else "Available"
     with C["db"]() as con:
         con.execute("BEGIN IMMEDIATE")
         old = con.execute("SELECT * FROM airframes WHERE reg=?", (reg,)).fetchone()
+        reset = b.get("reset_check")
+        if reset and not (auth.is_staff() or "fleet.maintenance.manage" in company.grants_of(con, current_pilot_id())):
+            return jsonify(error="Maintenance authority is required to sign off a check."), 403
+        if old and b.get("create_only"):
+            return jsonify(error="That registration already exists."), 409
+        if (lifecycle or reset) and not old:
+            return jsonify(error="Unknown airframe."), 404
         if old and (old["status"] == "Booked" or airframe_has_booking(con, reg)):
             return jsonify({"error": f"{reg} is booked on a flight. Finish or cancel that flight first."}), 409
         if old:
-            if old["status"] == "Retired" and b.get("status") == "Retired":
-                status = "Retired"
-            reset = b.get("reset_check")
+            if b.get("status") == old["status"]:
+                status = old["status"]
+            if lifecycle:
+                expected, status = ("Available", "Retired") if lifecycle == "retire" else ("Retired", "Available")
+                if old["status"] != expected:
+                    return jsonify(error=f"Only an airframe recorded as {expected.lower()} can be changed this way."), 409
+                typ, loc = old["type"], old["location"]
+                if mx.restrictions(con, dict(old, status="Available")):
+                    return jsonify(error="Resolve aircraft maintenance restrictions before changing its retirement status."), 409
             if mx.occupied(con, old["asset_id"]) and (reset or (typ, loc, status) != (old["type"], old["location"], old["status"])):
                 return jsonify(error="An inducted work order holds this aircraft."), 409
             if mx.enabled(con):
@@ -4380,7 +4431,8 @@ def staff_airframe_save():
                     return jsonify(error="Use a maintenance work order or protected counter adjustment."), 409
                 if (typ, loc, status) != (old["type"], old["location"], old["status"]):
                     if status == "Available" and (
-                            old["status"] in ("Inspection", "Damaged", "Maintenance") or mx.restrictions(con, old)):
+                            old["status"] in ("Inspection", "Damaged", "Maintenance") or
+                            mx.restrictions(con, dict(old, status="Available") if lifecycle == "restore" else old)):
                         return jsonify(error="Resolve aircraft maintenance restrictions before editing its status."), 409
                     if (typ, loc) != (old["type"], old["location"]) and (mx.restrictions(con, old) or con.execute(
                             "SELECT 1 FROM mx_orders WHERE asset_id=? AND state='reserved'", (old["asset_id"],)).fetchone()):
@@ -4392,6 +4444,9 @@ def staff_airframe_save():
                         (typ, loc, status, None if status == "Available" else old["note"], time.time(), 1 if reset else 0, reg))
             if (typ, loc) != (old["type"], old["location"]):
                 aircraft_fuel.invalidate(con, old["asset_id"], time.time(), "Staff location or type change")
+            if lifecycle:
+                mx.event(con, uuid4().hex, "airframe_" + lifecycle, current_pilot_id(), time.time(),
+                         {"previous_status": old["status"], "status": status}, old)
         else:
             con.execute("INSERT INTO airframes (reg, type, location, status, updated) VALUES (?,?,?,?,?)", (reg, typ, loc, status, time.time()))
     return jsonify(airframes(include_fuel=True, staff=True))

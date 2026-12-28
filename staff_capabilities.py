@@ -158,6 +158,7 @@ GET schedules
 GET schedules/service/<service>
 GET schedules/timetable
 GET schedules/workspace
+GET schedules/network-health
 GET schedules/rotations
 GET schedules/catalogue
 POST schedules/editor-check

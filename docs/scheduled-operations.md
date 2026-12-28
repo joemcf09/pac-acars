@@ -16,6 +16,18 @@ The [SOC-01A acceptance guide](soc-01a/owner-acceptance.md) covers the inline ed
 
 The scheduler’s coverage date uses each service’s operating calendar and the dated timetable filters use UTC departure dates. Seasonal schedules may span up to 366 inclusive days. Indefinite schedules have no last date. Published sectors retain their ID if service, anchor date and sector ordinal are unchanged. **Elapsed** is a planning label.
 
+## Network Health
+
+In **Scheduled Operations Center → Schedules**, select **Network Health**. The first report covers today through the next six service days and combines published Basic and Advanced services. Choose **Proposed network** to preview draft changes, or set **Analysis start** and **Days** for an inclusive period of up to 31 service days. Filter by scheduling model, active aircraft type or fleet division and select **Run audit**. The SOC View grant is required.
+
+- **No entry** and **No exit** identify airports missing a scheduled arrival or departure, respectively. **Limited connectivity** means exactly one distinct inbound or outbound airport. A row can have more than one advisory. Repeated flights between the same ordered airports count as one connection.
+- **Isolated network** identifies components with no link in either direction to the main network. **Directional isolation** identifies airports reachable from the main network’s mutually connected core without a scheduled path back.
+- **Affected aircraft** lists active types that are eligible on at least one arriving sector and have no eligible departing sector in the selected network and period.
+
+Select an airport’s ICAO to filter the schedule list for that airport. The list shows current definitions and revision history. Reopen the audit to compare a different period. Use the shared help buttons beside the report and exception table for definitions.
+
+Advanced services use their anchor service date. The report includes later sectors in that service and applies days of operation, suspensions, dated skips and cancellations. Proposed drafts replace their released definitions from today or the draft’s start date, whichever comes later. Incomplete drafts retain their applicable release, and withdrawn services stay retired. The audit is advisory. Intentional one-way or positioning services can produce findings. It uses scheduled connectivity and current structural aircraft eligibility. Tail availability, unrestricted ferry options and managed ACMI preparations are outside its scope. [Network Health verification and example results](fleet-01/network-health.md)
+
 ## Permissions and number ranges
 
 Full Staff can use the SOC. The CEO assigns separately reviewed grants in **Staff → Company → Roles**. Grant **View** for draft access plus the capabilities needed for the person’s job. **Create**, **Edit**, **Discard**, **Publish**, **Withdraw**, **Import**, **Export** and **Scheduling policy** are separate. Only Full Staff or a publisher with an explicit grant can publish. Import also requires **Create**. A Staff Observer session can filter published services, inspect revisions and see the dated timetable. The Observer role alone has no access to drafts, export or write controls. A separately assigned functional grant retains its own authority.
@@ -25,6 +37,10 @@ In **Scheduling policy**, set allowed and reserved blocks in an operating namesp
 ## CSV and rotations
 
 **Import and export** provides the version 1 UTF-8 CSV template. Use one row per sector and repeat shared fields for every row with the same `service_key`. Use `Mon=410|Wed=412` for weekday numbers, `|` to separate aircraft types or divisions, explicit ISO dates, `local` or `utc` for basis, `HH:MM` times, and integer minutes and offsets. Use `[]` or an empty cell for unused exception or suspension arrays. Download an existing schedule page as a working example. Free text is emitted with spreadsheet formula protection and can round-trip through the PAC importer. The timetable page CSV is a separate UTC/local report. Each export reflects the current page and filters.
+
+**Automatically resolve flight-number conflicts** is on by default. The dry run keeps valid numbers for the whole file before proposing replacements in the same operating namespace. It reviews existing drafts, published schedules, active operations and configured number blocks. The preview shows the requested and proposed numbers, operating days, and conflict reasons. Turn the option off to review the CSV as written. A managed contract uses its commercial allocation workflow.
+
+Review the changes and choose **Import drafts**. When the dry run can save some services and number conflicts remain, **Import eligible drafts and skip unresolved** explicitly excludes those services. Correct any invalid CSV rows before importing. Run a new dry run if number availability changes. After the drafts are saved, review and publish them from **Schedules**.
 
 Review row and field errors in **Dry run**, then choose **Import drafts**. A replay returns the original result and a fresh dry run recognizes identical existing drafts or releases. Changed definitions are flagged for staff to revise. Imports create new drafts and require explicit publication. Select saved drafts on **Schedules** to shift their dates or discard them as a group.
 

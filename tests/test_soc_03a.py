@@ -72,10 +72,8 @@ def exercise(app):
     legacy = json_ok(pilot.post("/api/booking", json=dict(mission_id="PAC1021", aircraft="B733F", airframe=frames[0])))
     plan = migration()
     assert plan["total"] == 1078
-    assert plan["counts"] == {"grandfathered": 1067, "invalid": 10, "linked_advanced": 1}, plan["counts"]
+    assert plan["counts"] == {"grandfathered": 1077, "linked_advanced": 1}, plan["counts"]
     assert {r["route"] for r in plan["rows"] if r["status"] == "linked_advanced"} == {"PAC1022"}
-    assert all(r["detail"] and r["issue_kind"] and "alternatives" in r
-               for r in plan["rows"] if r["status"] == "invalid")
     context = dict(routes=app.ROUTES, missions=app.MISSIONS, airports=app.AIRPORTS,
                    divisions={d["name"] for d in app.DIVISIONS}, distance=app.gc_distance_nm)
     with closing(app.db()) as con:
@@ -92,7 +90,7 @@ def exercise(app):
         "is reserved by an ACMI allocation.")
     assert "distinct PAC mission" in app.schedules.number_problem(
         terms, 1014, [], set(app.ROUTES), legacy=True, other_pac={"PAC1014"})
-    print("Reproduced staging policy outcome: 1067 legacy numbers outside allowed blocks, 10 invalid, 1 covered Advanced.")
+    print("Reproduced staging policy outcome: 1077 legacy numbers outside allowed blocks, 1 covered Advanced.")
     assert switch(site, "soc", 409)["legacy_uncovered"] == 1077
 
     # A differently formatted claim on another operation is a genuine conflict.
@@ -106,50 +104,50 @@ def exercise(app):
 
     before = time.perf_counter()
     prepared = migration("apply", token=plan["token"])
-    assert prepared["count"] == 1067
+    assert prepared["count"] == 1077
     assert migration("apply", token=plan["token"]) == prepared
-    print(f"Prepared 1067 grandfathered drafts in {time.perf_counter() - before:.3f}s.")
+    print(f"Prepared 1077 grandfathered drafts in {time.perf_counter() - before:.3f}s.")
     drafts = migration()
-    assert drafts["counts"] == {"draft": 1067, "invalid": 10, "linked_advanced": 1}
-    assert drafts["publishable"] == 1067
+    assert drafts["counts"] == {"draft": 1077, "linked_advanced": 1}
+    assert drafts["publishable"] == 1077
     review = migration("validate_publication", reason="Verified legacy operating numbers")
-    assert review["count"] == 1067 and review["token"], review
+    assert review["count"] == 1077 and review["token"], review
     request = dict(token=review["token"], reason="Verified legacy operating numbers", confirmed=True)
     write("/legacy-migration", dict(request, action="publish_all", confirmed=False), 409)
     before = time.perf_counter()
     published = migration("publish_all", **request)
-    assert len(published["revisions"]) == 1067
+    assert len(published["revisions"]) == 1077
     assert migration("publish_all", **request) == published
-    print(f"Published 1067 Basic releases in {time.perf_counter() - before:.3f}s.")
+    print(f"Published 1077 Basic releases in {time.perf_counter() - before:.3f}s.")
     reconciled = migration()
     print("Reconciliation:", reconciled["counts"], "uncovered", reconciled["uncovered"])
     for row in reconciled["rows"]:
         if row["status"] == "invalid":
             print(row["route"], row["origin"], row["destination"], row["aircraft"], row["detail"], row["alternatives"])
-    assert reconciled["counts"] == {"linked_basic": 1067, "linked_advanced": 1, "invalid": 10}
-    assert sum(bool(r.get("grandfathered")) for r in reconciled["rows"]) == 1067
-    assert reconciled["uncovered"] == 10
+    assert reconciled["counts"] == {"linked_basic": 1077, "linked_advanced": 1}
+    assert sum(bool(r.get("grandfathered")) for r in reconciled["rows"]) == 1077
+    assert reconciled["uncovered"] == 0
     with closing(app.db()) as source, closing(sqlite3.connect(":memory:")) as restored:
         source.backup(restored)
         restored.row_factory = sqlite3.Row
         app.prepare_database(restored)
-        assert restored.execute("SELECT COUNT(DISTINCT service) FROM soc_legacy_migration").fetchone()[0] == 1067
+        assert restored.execute("SELECT COUNT(DISTINCT service) FROM soc_legacy_migration").fetchone()[0] == 1077
         assert restored.execute("""SELECT COUNT(*) FROM soc_revision r JOIN soc_legacy_migration m ON m.service=r.service
             WHERE r.rev=1 AND json_extract(r.terms,'$.namespace') || json_extract(r.terms,'$.numbers.basic')=m.source
-              AND json_extract(r.release,'$.legacy_number.source')=m.source""").fetchone()[0] == 1067
+              AND json_extract(r.release,'$.legacy_number.source')=m.source""").fetchone()[0] == 1077
         assert [tuple(r) for r in restored.execute("SELECT * FROM soc_sector WHERE service=? ORDER BY id", (advanced,))] == sectors_before
     assert json_ok(pilot.get("/api/dispatch"))["flight"] == legacy["flight_number"]
-    assert switch(site, "soc", 409)["legacy_uncovered"] == 10
     json_ok(pilot.delete("/api/booking", json={"requested_at": legacy["requested_at"]}))
 
-    # None of the deployed fleet references can correct these long sectors.
-    # Exercise repair against an explicitly synthetic alternative without
-    # changing the production-equivalent reconciliation above.
-    assert not any(r["alternatives"] for r in reconciled["rows"] if r["status"] == "invalid")
-    with patch.dict(app.FLEET["B763F"], range_nm=5600, min_rwy_ft=5000):
+    # Create a runway-specific failure independently of the original catalogue.
+    # The repair still requires Staff to select an eligible replacement.
+    synthetic = dict(app.ROUTES["PAC1021"], id="PAC18888", aircraft=["B763F"])
+    with patch.dict(app.ROUTES, {synthetic["id"]: synthetic}, clear=True), patch.dict(app.FLEET["B763F"], min_rwy_ft=30_000):
         alternate_report = migration()
-        correction = next(r for r in alternate_report["rows"] if r["status"] == "invalid" and "B763F" in r["alternatives"])
-        corrected = migration("repair", token=alternate_report["token"], route=correction["route"], aircraft=["B763F"],
+        correction, = alternate_report["rows"]
+        assert correction["status"] == "invalid" and "runway" in correction["detail"]
+        assert "B738F" in correction["alternatives"]
+        corrected = migration("repair", token=alternate_report["token"], route=correction["route"], aircraft=["B738F"],
                               reason="Synthetic acceptance of a listed alternative")
         assert corrected["count"] == 1
         detail = json_ok(site.get(URL + "/service/" + corrected["drafts"][0]["id"]))

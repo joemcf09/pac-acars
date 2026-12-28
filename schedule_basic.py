@@ -106,7 +106,6 @@ def eligibility_diagnostic(route, context, fleet):
     if not origin or not destination:
         return dict(issue_kind="missing_reference", detail="An endpoint is missing from the airport catalogue.",
                     alternatives=[])
-    nm = context["distance"](origin["lat"], origin["lon"], destination["lat"], destination["lon"])
     gravel = set(route["aircraft"]) if route.get("gravel_kit") else set()
     failures = {}
     alternatives = []
@@ -118,10 +117,6 @@ def eligibility_diagnostic(route, context, fleet):
         if ac.get("retired"):
             continue
         reasons = []
-        if not ac.get("range_nm"):
-            reasons.append("range is missing from the aircraft reference")
-        elif nm > ac["range_nm"]:
-            reasons.append(f"route {nm:,.0f} NM exceeds the listed {ac['range_nm']:,.0f} NM range")
         if gravel and code not in gravel:
             reasons.append("source requires a listed gravel-kit type")
         elif not gravel:
