@@ -373,13 +373,14 @@ def actual(plan, movements, distance, *, continued_from=None):
         terms = line["terms"]
         movement = by_id.get(line["id"])
         line.pop("deferred", None)
-        if movement and movement["status"] == "AT_STATION" and _retained_aboard(movement["details"]):
+        details = movement["details"] if movement and "details" in movement.keys() else None
+        if movement and movement["status"] == "AT_STATION" and _retained_aboard(details):
             line["deferred"] = "retained_aboard"
         if terms and terms["model"] in ("tariff", "agreed"):
             line["lower"] = line["upper"] = None
             line["has_movement"] = bool(movement and movement["status"] != "EXCEPTION")
             if line["has_movement"]:
-                evidence = json.loads(movement["details"] or "{}")
+                evidence = json.loads(details or "{}") or {}
                 lower_station = (continued_from or {}).get(line["id"],
                     evidence.get("continued_rotation_from") or movement["from_station"])
                 line["lower"] = _fraction(distance, lower_station, terms)

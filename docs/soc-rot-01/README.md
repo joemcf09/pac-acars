@@ -38,3 +38,9 @@ python tools/cargo_sustainability.py --soc-rotations --strategic-export moderate
 Repeat with `--measured-days 90` and a fresh result path. Compare `soc_rotations.shared_departures`, completed aircraft operations, strategic export outcomes and the ledger reconciliation. Each shared departure has one underlying schedule sector and two distinct aircraft allocations. The strategic worker keeps one tender portfolio entry for each final OD and carries forward the existing usable capacity and whole-AWB checks.
 
 There is no recurring dispatch step in the staging workflow. The owner controls publication, deployment, and activation.
+
+### Recorded 30-day result
+
+The seed-231 broad run completed 1,132 measured sectors, carrying 63,315,534 sector lb at 44.63% of released payload allowance. The recognized freight effects reconciled to $84,454,057.68 across the measured network. The stock worker took 247 ms at the median and 418 ms at the 95th percentile across 1,440 measured cycles on the isolated replay host. These timings include the normal stock tick and exclude the daily SOC snapshot.
+
+The 14-day warm-up and measurement window published 36 rotation definitions. Six timed departures had both commercial opportunities on the same source sector. For example, the October 28 VHHH–PANC sector backed one allocated aircraft reporting onward to KCVG and a second reporting onward to KLAX. Across both periods, the replay completed 814 allocated rotations and recorded 118 technical AWB movements that retained deck custody. The underlying SOC sectors were reused. Aircraft allocations and sector pounds remain separate from the commercial OD and AWB totals.
