@@ -9,6 +9,7 @@ from contextlib import closing
 from datetime import date, datetime, timezone
 from http.client import HTTPSConnection
 from urllib.parse import urlencode
+import worker_health
 
 log = logging.getLogger(__name__)
 SERIES = "EER_EPJK_PF4_RGC_DPG"
@@ -163,12 +164,12 @@ def refresh(db, settings, attempt):
         con.execute("BEGIN IMMEDIATE")
         old = read(con)
         if old["attempted_at"] != attempt or old["status"] != "refreshing":
-            return
+            return worker_health.IDLE
         if result and result[0] < (old["observation_date"] or ""):
             result, error = None, "Older observation ignored."
         if not result:
             con.execute("UPDATE fuel_market SET status='failed', error=? WHERE id=1", (error,))
-            return
+            return worker_health.Outcome("failed", "Fuel benchmark refresh failed. See the fuel market status.")
         status = "updated"
         if result[0] == old["observation_date"]:
             status = "unchanged" if result[1] == old["benchmark"] else "corrected"
@@ -180,11 +181,8 @@ def refresh(db, settings, attempt):
 
 
 def watcher(db, settings):
-    while True:
-        try:
-            attempt = claim(db, settings)
-            if attempt:
-                refresh(db, settings, attempt)
-        except Exception:  # noqa: BLE001 - keep the watcher alive without logging request details.
-            log.warning("Fuel refresh interrupted. Check the market status in Staff.")
-        time.sleep(COOLDOWN)
+    def poll():
+        attempt = claim(db, settings)
+        return refresh(db, settings, attempt) if attempt else worker_health.IDLE
+
+    worker_health.periodic("fuel", "EIA fuel benchmark", poll, COOLDOWN, COOLDOWN, log, clock=time)

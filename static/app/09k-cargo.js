@@ -29,7 +29,7 @@ async function staffCargoStock() {
   let airports = {...snapshot.airports};
   let busy = false;
   const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides",
-    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Manifest integrity"};
+    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Cargo Integrity"};
   root.innerHTML = `<div class="cargo-heading"><div><h2>Cargo Demand Management</h2><p class="muted" data-mode></p></div>
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
     </div><nav class="row cargo-navigation" aria-label="Cargo management sections">
@@ -51,20 +51,31 @@ async function staffCargoStock() {
       const states = {legacy:"Legacy · On demand", disabled:"Stocking disabled", error:"Last attempt failed",
         paused:"New freight paused", overdue:"Background stock overdue", running:"Stocking", ready:"Waiting for worker pass",
         waiting:"Waiting for next eligibility window"};
-      const worker = {healthy:"Reporting", stale:"Heartbeat overdue", unavailable:"No heartbeat yet"}[data.worker.state];
+      const worker = workerActivityLabel(data.worker.activity || data.worker.state);
       const attempt = data.last_attempt;
       const cycle = data.last_cycle;
       const stamp = value => esc(cargoClock(value));
+      const heartbeatAge = data.worker.heartbeat_age_seconds;
+      const stockCheck = data.worker.stocking || {};
+      const checkAt = stockCheck.next_at;
+      const needsAttention = value => ["stopped","delayed","failed","retry"].includes(value);
       const check = [attempt?.at ? `Last attempt ${stamp(attempt.at)} · ${esc({running:"Running",success:"Completed",error:"Failed"}[attempt.result] || "")}` : "",
-        data.worker.otto_checked_at ? `Otto ${data.worker.otto_error ? "reported an error" : "checked"} ${stamp(data.worker.otto_checked_at)}` : "",
-        data.interline.last_attempt ? `Interline ${data.interline.error ? "reported an error · attempted " : "synchronized "}${stamp(data.interline.error ? data.interline.last_attempt : data.interline.last_sync)}` : ""
+        needsAttention(data.worker.otto_activity) ? `Otto · ${esc(workerActivityLabel(data.worker.otto_activity))}`
+          : data.worker.otto_checked_at ? `Otto ${data.worker.otto_error ? "reported an error" : "checked"} ${stamp(data.worker.otto_checked_at)}` : "",
+        needsAttention(data.interline.activity) ? `Interline · ${esc(workerActivityLabel(data.interline.activity))}`
+          : data.interline.error ? `Interline reported an error · attempted ${stamp(data.interline.last_attempt)}`
+            : data.interline.last_sync ? `Interline synchronized ${stamp(data.interline.last_sync)}` : ""
       ].filter(Boolean);
       stockHealth.innerHTML = `<div class="cargo-summary">
         <div><span>Cargo stocking</span><strong class="${["error","overdue"].includes(data.state) ? "cgo-late" : ""}">${esc(states[data.state] || "Unavailable")}</strong></div>
-        <div><span>Maintenance worker</span><strong>${esc(worker)}</strong><small>${stamp(data.worker.heartbeat_at)}</small></div>
+        <div><span>Maintenance worker</span><strong>${esc(worker)}</strong>
+          <small>${data.worker.current_task ? esc(data.worker.current_task) + " · " : ""}Last heartbeat ${stamp(data.worker.heartbeat_at)}
+            ${heartbeatAge == null ? "" : " · " + fmt(Math.floor(heartbeatAge)) + " s ago"}</small></div>
         <div><span>Last successful stock</span><strong>${stamp(data.last_stocked)}</strong>
           ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}</div>
-        <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong></div>
+        <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong>
+          ${checkAt && !["disabled","legacy"].includes(data.state) ? `<small>Next worker check ${stamp(checkAt)}</small>` : ""}
+          ${stockCheck.state === "retry" && stockCheck.last_error ? `<small>${esc(stockCheck.last_error)}</small>` : ""}</div>
         </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}`;
     } catch (error) {
       if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;
@@ -683,7 +694,7 @@ async function renderCargoIntegrity(panel) {
   const section = document.createElement("section");
   panel.replaceChildren(section);
   const classes = ["Repairable","Incomplete","Conflicting","Protected","Historical"];
-  section.innerHTML = `<h3>Manifest integrity</h3>
+  section.innerHTML = `<h3>Cargo Integrity</h3>
     <form class="row staff-filters" data-integrity-filters>
       <label>Search AWB or station <input type="search" name="q"></label>
       <label>Classification <select name="classification"><option value="">All findings</option>
@@ -733,7 +744,7 @@ async function renderCargoIntegrity(panel) {
         data.findings.map(row => [/^[a-f0-9]{32}$/.test(row.shipment_id)
           ? `<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`
           : esc(row.awb), esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
-          esc(row.classification), Object.keys(row.findings).map(key => esc(key.replaceAll("_", " "))).join(", "), esc(row.action), ...(data.financial_access ? [esc([
+          esc(row.classification), renderEvidence(row), esc(row.action), ...(data.financial_access ? [esc([
             CARGO_COMMERCIAL_STATUS[row.commercial_disposition] || row.commercial_disposition,
             ottoRevenueReasons[row.commercial_movement]].filter(Boolean).join(" · ") || "—"),
             row.recognized_cents == null ? "Unavailable" : cargoMoney(row.recognized_cents / 100)] : [])]));
@@ -753,6 +764,20 @@ async function renderCargoIntegrity(panel) {
       if (requestRevision === revision) status.textContent = error.message;
     }
   };
+  const label = value => esc(String(value ?? "—").replaceAll("_", " "));
+  function renderEvidence(row) {
+    const findings = Object.keys(row.findings).map(label).join(", ");
+    const movements = (row.events || []).map(event => `<li>${label(event.event_type)} · ${esc(cargoClock(event.event_time))} ·
+      ${esc([event.from_station,event.to_station].filter(Boolean).join(" → "))}</li>`).join("");
+    const archives = (row.archives || []).map(record => `<li>${esc(record.source)} · ${esc(cargoClock(record.at))} ·
+      ${esc(record.status)} · ${(record.checks || []).map(label).join(", ")}</li>`).join("");
+    return `<details><summary>${findings || "Restricted finding"}</summary>
+      <p>${label(row.status)} · ${label(row.custody?.category)}</p>
+      ${row.custody?.recovery ? `<p>Verified recovery available · ${label(row.custody.recovery)}</p>` : ""}
+      ${movements || archives ? `<ul>${movements}${archives}</ul>` : ""}</details>`;
+  }
+  const quantities = values => Object.entries(values || {}).map(([key,value]) =>
+    label(key) + " " + label(typeof value === "object" && value !== null ? JSON.stringify(value) : value)).join(" · ") || "—";
   function wireRepair() {
     const box = get("[data-integrity-repair]");
     box.innerHTML = `<details><summary>Review a repair or reversal</summary>
@@ -760,12 +785,39 @@ async function renderCargoIntegrity(panel) {
         <label>AWBs (up to 25, separated by spaces or commas) <input name="awbs"></label>
         <label>Original operation ID for a reversal <input name="reverse"></label>
         <button type="submit" class="btn small">Preview</button>
-      </form><div data-comparison></div><p role="status" data-repair-result></p></details>`;
+      </form><div data-comparison></div><p role="status" data-repair-result></p></details>
+      <details data-repair-history><summary>Administrative repair history</summary><div data-history-results></div></details>`;
     const review = box.querySelector("form");
     const comparison = box.querySelector("[data-comparison]");
     const result = box.querySelector("[data-repair-result]");
     const repair = body => api(endpoint + "/repair", {method:"POST",
       headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":confirmation}, body});
+    const history = box.querySelector("[data-repair-history]");
+    const historyResults = history.querySelector("[data-history-results]");
+    async function loadHistory(pageNumber = 1) {
+      try {
+        const data = await api(endpoint + "/history?page=" + pageNumber);
+        historyResults.innerHTML = data.history.length ? cargoTable(["Recorded", "Administrator", "Operation", "Reason", "Changes"],
+          data.history.map(row => [esc(cargoClock(row.recorded_at)), esc(row.actor), esc(row.operation),
+            esc(row.reason || "—"), `<details><summary>${row.changes.length} AWBs</summary><ul>${row.changes.map(change =>
+              `<li>${esc(change.awb)} · ${quantities(change.before)} → ${quantities(change.after)}</li>`).join("")}</ul></details>`]))
+          : "<p>No recorded repairs.</p>";
+        if (data.pages > 1) {
+          const controls = document.createElement("div");
+          controls.className = "row";
+          controls.innerHTML = `<button type="button" class="btn ghost small" ${data.page <= 1 ? "disabled" : ""}>Previous</button>
+            <span>Page ${data.page} of ${data.pages}</span>
+            <button type="button" class="btn ghost small" ${data.page >= data.pages ? "disabled" : ""}>Next</button>`;
+          historyResults.append(controls);
+          const [previousPage, nextPage] = controls.querySelectorAll("button");
+          previousPage.onclick = () => loadHistory(data.page - 1);
+          nextPage.onclick = () => loadHistory(data.page + 1);
+        }
+      } catch (error) {
+        historyResults.textContent = error.message;
+      }
+    }
+    history.ontoggle = () => { if (history.open) loadHistory(); };
     review.onsubmit = async event => {
       event.preventDefault();
       const button = review.querySelector("button");
@@ -775,24 +827,25 @@ async function renderCargoIntegrity(panel) {
       const reverse = review.elements.reverse.value.trim();
       try {
         const data = await repair(reverse ? {reverse} : {awbs:review.elements.awbs.value.trim().split(/[\s,]+/)});
-        const fieldNames = {weight_lbs:"Weight (lb)", pieces:"Pieces"};
-        const quantities = values => Object.entries(values || {}).map(([key,value]) =>
-          esc(fieldNames[key] || key) + " " + esc(String(value))).join(" · ") || "—";
         comparison.innerHTML = cargoTable(["AWB", "Before", "Proposed", "Review"], data.comparison.map(row =>
-          [esc(row.awb), quantities(row.before), quantities(row.after), esc(row.action || row.classification)]));
-        if (data.comparison.every(row => row.after)) {
-          const approve = document.createElement("button");
-          approve.className = "btn small";
-          approve.textContent = reverse ? "Approve reversal" : "Approve repair";
-          approve.type = "button";
-          comparison.append(approve);
+          [esc(row.awb), quantities(row.before), quantities(row.after), label(row.recovery || row.action || row.classification)]));
+        if (data.preview) {
+          const approval = document.createElement("form");
+          approval.className = "row";
+          approval.innerHTML = `<label>Administrative reason <input name="reason" required maxlength="240"></label>
+            <button type="submit" class="btn small">${reverse ? "Confirm reversal" : "Confirm repair"}</button>`;
+          comparison.append(approval);
+          const approve = approval.querySelector("button");
           const operation = data.operation;
-          approve.onclick = async () => {
+          approval.onsubmit = async event => {
+            event.preventDefault();
             approve.disabled = true;
             button.disabled = true;
             try {
-              await repair({apply:true, operation, approved:data.comparison, ...(reverse ? {reverse} : {})});
+              await repair({apply:true, confirmed:true, reason:approval.elements.reason.value,
+                operation, approved:data.comparison, preview:data.preview, ...(reverse ? {reverse} : {})});
               comparison.replaceChildren();
+              if (history.open) loadHistory();
               result.textContent = `Recorded operation ${operation}. Run the audit to refresh the findings.`;
             } catch (error) {
               result.textContent = error.message;
@@ -834,24 +887,28 @@ async function renderCargoIntegrity(panel) {
   await load();
 }
 
-function cargoStationInventory(host, code, snapshot) {
-  host.innerHTML = `<details class="cargo-export-editor" data-station-tools>
+function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {}) {
+  const buttons = `<button type="button" class="btn small" data-station-stock ${code ? "" : "disabled"}>Stock Station</button>
+    <button type="button" class="btn ghost small" data-station-clear ${code ? "" : "disabled"}>Clear Station Inventory</button>`;
+  const panels = `<div data-station-summary></div><div data-station-operation></div><div data-station-result aria-live="polite"></div>`;
+  if (actions) {
+    actions.innerHTML = buttons;
+    host.innerHTML = code ? panels : "";
+  } else {
+    host.innerHTML = `<details class="cargo-export-editor" data-station-tools>
     <summary><strong>Station Inventory Management</strong></summary>
     ${snapshot.modes.unified ? `<p class="muted">These actions use saved settings for ${esc(code)}.</p>
-      <div data-station-summary></div>
-      <div class="row cargo-inline">
-        <button type="button" class="btn small" data-station-stock>Stock Station</button>
-        <button type="button" class="btn ghost small" data-station-clear>Clear Station Inventory</button>
-      </div><div data-station-operation></div><div data-station-result aria-live="polite"></div>`
+      <div class="row cargo-inline">${buttons}</div>${panels}`
       : '<p class="muted">Station inventory management requires Unified Persistent Cargo.</p>'}
-  </details>`;
-  if (!snapshot.modes.unified) return;
+    </details>`;
+  }
+  if (!code || !snapshot?.modes.unified) return;
   const section = host.querySelector("details");
   const summary = host.querySelector("[data-station-summary]");
   const operation = host.querySelector("[data-station-operation]");
   const result = host.querySelector("[data-station-result]");
-  const stock = host.querySelector("[data-station-stock]");
-  const clear = host.querySelector("[data-station-clear]");
+  const stock = (actions || host).querySelector("[data-station-stock]");
+  const clear = (actions || host).querySelector("[data-station-clear]");
   const endpoint = CARGO_STAFF + "/airport/" + encodeURIComponent(code) + "/inventory";
   const amounts = row => `${fmt(row.awbs)} ${row.awbs === 1 ? "AWB" : "AWBs"} · ${cargoLb(Math.round(row.lbs))}`;
   const position = row => `${cargoLb(Math.round(row.physical_lbs))} on hand · ${cargoPct(row.occupancy_pct)} occupied
@@ -862,28 +919,47 @@ function cargoStationInventory(host, code, snapshot) {
     headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":snapshot.confirmation}, body});
   let pending = false;
   let loaded = false;
+  let custodyCategory = "available", custodyPage = 1;
   async function refresh() {
     summary.innerHTML = '<p class="muted">Reading station custody…</p>';
     stock.disabled = clear.disabled = true;
     try {
-      const data = await api(endpoint);
-      if (!host.isConnected) return;
+      const data = await api(`${endpoint}?${new URLSearchParams({category:custodyCategory, page:custodyPage})}`);
+      if (!summary.isConnected) return;
       summary.innerHTML = `<p>${position(data)} · ${cargoLb(data.capacity_lbs)} physical capacity
         · ${cargoLb(data.admission_lbs)} native ceiling (${cargoPct(data.admission_pct)})
         · ${cargoLb(data.admission_used_lbs)} counted for admission</p>
         <p>Local eligible ${amounts(data.eligible_local)} · Eligible transfers ${amounts(data.eligible_transfer)}
         · Protected ${amounts(data.protected)}</p>
         <p>Saved strategic source ${data.strategic.enabled ? "enabled" : "disabled"} ·
-          ${cargoLb(data.strategic.target_lbs_day)}/day</p>`;
+          ${cargoLb(data.strategic.target_lbs_day)}/day</p>
+        <label class="cargo-custody-filter">Inventory category <select data-custody-category>${Object.entries(data.custody.categories).map(([key, group]) =>
+          `<option value="${esc(key)}" ${key === data.custody.category ? "selected" : ""}>${esc(group.label)} · ${amounts(group)}</option>`).join("")}</select></label>
+        <p class="muted">${cargoLb(data.custody.categories[data.custody.category].physical_lbs)} in this category counts toward physical occupancy.</p>
+        ${data.custody.rows.length ? `<div class="cgo-table-wrap"><table class="ops-table"><thead><tr><th>Air waybill</th><th>Commercial journey</th><th>Gross weight</th><th>Custody</th></tr></thead><tbody>${data.custody.rows.map(awb =>
+          `<tr><td>${trackAwb(awb.awb)}</td><td>${esc(awb.origin)} → ${esc(awb.destination)}</td><td>${cargoLb(awb.gross_weight_lbs)}</td><td>${esc(awb.note || awb.status)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">No AWBs in this category.</p>'}
+        ${data.custody.pages > 1 ? `<div class="row cargo-inline"><button type="button" class="btn ghost small" data-custody-step="-1" ${data.custody.page === 1 ? "disabled" : ""}>Previous AWBs</button><span>Page ${data.custody.page} of ${data.custody.pages}</span><button type="button" class="btn ghost small" data-custody-step="1" ${data.custody.page === data.custody.pages ? "disabled" : ""}>Next AWBs</button></div>` : ""}`;
+      custodyPage = data.custody.page;
+      summary.querySelector("[data-custody-category]").onchange = event => { custodyCategory = event.target.value; custodyPage = 1; refresh(); };
+      summary.querySelectorAll("[data-custody-step]").forEach(button => button.onclick = () => {
+        custodyPage += Number(button.dataset.custodyStep);
+        refresh();
+      });
       loaded = true;
       stock.disabled = clear.disabled = false;
     } catch (error) {
-      if (host.isConnected) summary.innerHTML = `<p class="notice err">${esc(error.message)}</p>`;
+      if (summary.isConnected) summary.innerHTML = `<p class="notice err">${esc(error.message)}</p>`;
+    } finally {
+      if (summary.isConnected && !pending) stock.disabled = clear.disabled = false;
     }
   }
-  section.addEventListener("toggle", () => { if (section.open && !loaded) refresh(); });
-  stock.onclick = () => openForm("stock");
-  clear.onclick = () => openForm("clear");
+  section?.addEventListener("toggle", () => { if (section.open && !loaded) refresh(); });
+  const start = async action => {
+    if (actions && !loaded) await refresh();
+    if (operation.isConnected && (!actions || loaded)) openForm(action);
+  };
+  stock.onclick = () => start("stock");
+  clear.onclick = () => start("clear");
 
   function openForm(action) {
     if (pending) return;
@@ -965,7 +1041,7 @@ function cargoStationInventory(host, code, snapshot) {
           submit.disabled = button.disabled = stock.disabled = clear.disabled = pending = true;
           try {
             const response = await post({preview:token, confirmed:true, reason});
-            if (!host.isConnected) return;
+            if (!operation.isConnected) { await onComplete?.(); return; }
             const outcome = response.result;
             operation.replaceChildren();
             result.innerHTML = `<div class="notice"><h4>${intake ? "Stocking result" : "Clearing result"} · ${esc(code)}</h4>
@@ -976,14 +1052,17 @@ function cargoStationInventory(host, code, snapshot) {
                 ${outcome.shortfall_lbs > 0 ? `<ul>${outcome.reasons.map(note => `<li>${esc(note)}</li>`).join("")}</ul>` : ""}`
               : `<p>Protected freight remaining ${amounts(outcome.protected)} ·
                 ${fmt(outcome.remaining_eligible_awbs)} eligible AWBs remaining in the selected scope</p>
-                <button type="button" class="btn small" data-stock-after-clear>Stock Station</button>`}
+                <button type="button" class="btn small" data-stock-after-clear disabled>Stock Station</button>`}
             </div>`;
             result.querySelector("[data-stock-after-clear]")?.addEventListener("click", () => openForm("stock"));
             await refresh();
+            await onComplete?.();
           } catch (error) {
             if (message.isConnected) message.textContent = error.message;
           } finally {
             submit.disabled = button.disabled = stock.disabled = clear.disabled = pending = false;
+            const followup = result.querySelector("[data-stock-after-clear]");
+            if (followup) followup.disabled = false;
           }
         };
       } catch (error) {

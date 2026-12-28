@@ -3151,6 +3151,8 @@ html[data-theme="dark"] .fleet-action.btn { color: var(--ink); border-color: var
 .cargo-management [hidden] {display:none!important}
 .cargo-export-editor {border:1px solid var(--line);border-radius:8px;margin-block:.75rem;padding:.75rem;background:var(--card)}
 .cargo-export-editor summary {cursor:pointer}
+.cargo-custody-filter {display:block;min-width:0}
+.cargo-custody-filter select {max-width:100%;min-width:0}
 .cargo-inline label.cargo-station-scope {display:inline-flex;align-items:center;min-width:0;max-width:100%;gap:.35rem}
 .cargo-station-scope input[type="checkbox"] {width:auto;flex:none}
 .cargo-station-scope span {min-width:0;overflow-wrap:anywhere}

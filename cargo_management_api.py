@@ -27,6 +27,7 @@ import schedule_operations
 import schedule_planning
 import schedules
 import warehouses
+import worker_health
 
 BASE = "/api/staff/cargo-demand"
 CAPABILITY = "cargo.demand.manage"
@@ -55,8 +56,10 @@ def stock_clock(con, now, unified):
 def stock_status(con, config, legacy, now, unified, attempt):
     clock = stock_clock(con, now, unified)
     health = dict(schedules.WORKER_HEALTH)
-    heartbeat = health.get("heartbeat_at")
-    worker_ready = heartbeat is not None and 0 <= now-heartbeat <= schedules.WORKER_STALE_S
+    maintenance = worker_health.snapshot("maintenance")
+    stock_check = maintenance["tasks"].get("Cargo stocking", {})
+    activity = maintenance["state"]
+    worker_ready = activity not in ("unavailable", "stopped", "delayed")
     next_eligible = clock["next_eligible"]
     last_success = clock["last_stocked"]
     due = next_eligible is None or next_eligible <= now
@@ -65,31 +68,37 @@ def stock_status(con, config, legacy, now, unified, attempt):
         state = "legacy" if legacy["enabled"] else "disabled"
     elif attempt.get("result") == "error" and attempt_at >= (last_success or 0):
         state = "error"
-    elif due and (not worker_ready or now-(next_eligible or health.get("started_at", now)) > schedules.TIMETABLE_INTERVAL_S+30):
-        state = "overdue"
     elif attempt.get("result") == "running" and worker_ready and unified:
         state = "running"
     elif not config["fields"]["global_pct"]:
         state = "paused"
+    elif due and (not worker_ready or stock_check.get("state") == "delayed" or next_eligible and now-next_eligible >
+                  schedules.TIMETABLE_INTERVAL_S+worker_health.DEADLINE_GRACE_S):
+        state = "overdue"
     elif due:
         state = "ready"
     else:
         state = "waiting"
     return dict(**clock, state=state, last_cycle=cargo_orders.last_stock_result(con), last_attempt=attempt or None,
-                worker=dict(heartbeat_at=heartbeat, state="healthy" if worker_ready else "stale" if heartbeat else "unavailable",
-                            otto_checked_at=health.get("otto_checked_at"), otto_error=health.get("otto_error")),
+                worker=dict(heartbeat_at=maintenance["heartbeat_at"], heartbeat_age_seconds=maintenance["heartbeat_age_seconds"],
+                            activity=activity, current_task=maintenance["current_task"], stocking=stock_check,
+                            state="healthy" if worker_ready else "stale" if activity == "delayed" else "unavailable",
+                            otto_checked_at=health.get("otto_checked_at"), otto_error=health.get("otto_error"),
+                            otto_activity=worker_health.snapshot("otto")["state"]),
                 interline=dict(last_sync=bridge.STATUS.get("last_ok"), last_attempt=bridge.STATUS.get("last_try"),
-                               error=bool(bridge.STATUS.get("last_error"))))
+                               error=bool(bridge.STATUS.get("last_error")),
+                               activity=worker_health.snapshot("interline")["state"]))
 
 
 def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,
-               payload_limit=None):
+               payload_limit=None, revised_allocation=False):
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"], routes=routes)
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
-    graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
+    graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields),
+                                 revised_allocation=revised_allocation)
     queue_load = cargo_supply.achievable_queue_load(graph, context["FLEET"], payload_limit, history, published, now, fields)
     factors = management.market_adjustments(config, origin, destination, cargo_orders.HUBS)
     scale = prod(factors.values())
@@ -181,8 +190,9 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
                 dc02=asdict(model.lane(origin, destination)))
 
 
-def inventory(con, config, *, now=None, days=7, unified=True):
-    rows = warehouses.station_inventory(con, config, now=now if now is not None else time.time(), unified=unified)
+def inventory(con, config, *, now=None, days=7, unified=True, human_airborne=()):
+    rows = warehouses.station_inventory(con, config, now=now if now is not None else time.time(), unified=unified,
+                                         human_airborne=human_airborne)
     activity = intelligence.warehouse_activity(con, now, now-days*86400) if now is not None else {}
     for code, row in rows.items():
         turnaround = activity.get(code, {})
@@ -261,7 +271,8 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
     return result
 
 
-def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None, region=None, unified=True):
+def retained(con, airports, config, now, days, *, money=True, executive=False, detail=False, station=None, region=None,
+             unified=True, human_airborne=()):
     args = dict(start=now-days*86400, end=now)
     endpoint = con.execute("""SELECT origin,destination,COUNT(*) awbs,SUM(gross_weight_lbs) lbs
         FROM cargo_shipments WHERE booking_key LIKE 'ORDER:%' AND created_at>=:start AND created_at<:end
@@ -325,7 +336,8 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
                 utilization_covered=capacity["covered"] or 0, utilization_total=capacity["flights"],
                 regions=regions, airports=[dict(metadata(airports[code]), **stats)
                     for code, stats in sorted(cities.items(), key=lambda item: -sum(item[1].values()))[:25] if code in airports],
-                inventory=inventory(con, config, now=now if detail else None, days=days, unified=unified))
+                inventory=inventory(con, config, now=now if detail else None, days=days, unified=unified,
+                                    human_airborne=human_airborne))
     if not money:
         report["scheduled"] = {"flights": financial["flights"], "flown_lbs": financial["flown_lbs"]}
         report.pop("forfeited_quote_usd")
@@ -372,7 +384,8 @@ def register(app, context):
     cargo_station_admin.register(app, context, BASE, read, PRIVATE)
 
     def airport_metadata(con, config, codes, unified):
-        capacities = warehouses.airport_capacities(con, config, codes, unified=unified)
+        capacities = warehouses.airport_capacities(con, config, codes, unified=unified,
+            human_airborne=context["cargo_airborne_shipments"](con, time.time()))
         return {code: metadata(context["AIRPORTS"][code]) | values for code, values in capacities.items()
                 if code in context["AIRPORTS"]}
 
@@ -465,7 +478,7 @@ def register(app, context):
                 con.execute("BEGIN")
                 if not auth.session_pilot(con) or not auth.same_origin_browser_request(app):
                     return jsonify(error="Open Cargo Demand Management on the PAC website."), 403
-                _, _, (config, revision, _) = read(con)
+                st, _, (config, revision, _) = read(con)
                 data = body() if request.method == "POST" else request.args
                 if any(not isinstance(data.get(key), str) for key in ("origin","destination","date")):
                     raise ValueError("Enter an origin, destination and UTC date.")
@@ -480,7 +493,8 @@ def register(app, context):
                 con.set_progress_handler(lambda deadline=time.monotonic()+2.8: int(time.monotonic()>deadline), 2000)
                 routes = context["commercial_connectivity"](con, now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
-                physical = warehouses.physical_inventory(con, conservative=occupied)
+                physical = warehouses.physical_inventory(con, conservative=occupied,
+                    human_airborne=context["cargo_airborne_shipments"](con, now))
                 fit_cache = {}
 
                 def payload_limit(route, code):
@@ -492,11 +506,12 @@ def register(app, context):
                 def fit(route):
                     return any(cargo_orders.order_capacity(route, code, context["FLEET"], payload_limit) > 0 for code in route["aircraft"])
 
+                revised_allocation = cargo_supply.allocation_enabled(st)
                 return jsonify(revision=revision,
                     current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
-                                       physical=physical, payload_limit=payload_limit),
+                                       physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation),
                     proposed=measure_od(con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,
-                                        physical=physical, payload_limit=payload_limit)), 200, PRIVATE
+                                        physical=physical, payload_limit=payload_limit, revised_allocation=revised_allocation)), 200, PRIVATE
         except (TypeError, ValueError) as error:
             return jsonify(error=str(error)), 400
         except (sqlite3.Error, OSError):
@@ -528,7 +543,8 @@ def register(app, context):
                     raise ValueError("Choose a saved recommendation to preview.")
                 if forecast and data["revision"] != revision:
                     return jsonify(error="Saved settings changed. Refresh the recommendation."), 409
-                cards, message = cargo_advice.advisory(con,context,config,inventory(con,config),now,pilot["id"],money)
+                airborne = context["cargo_airborne_shipments"](con, now)
+                cards, message = cargo_advice.advisory(con,context,config,inventory(con,config,human_airborne=airborne),now,pilot["id"],money)
                 if not forecast:
                     return jsonify(revision=revision,cards=cards,message=message,as_of=now,forecast_access=money), 200, PRIVATE
                 card = next((r for r in cards if r["id"]==data["id"] and "setting" in r),None)
@@ -536,7 +552,7 @@ def register(app, context):
                     return jsonify(error="The recommendation changed. Refresh the evidence before editing settings."), 409
                 routes = context["commercial_connectivity"](con,now)
                 occupied, waiting = warehouses.admission_inventory(con), cargo_supply.waiting_by_sector(con)
-                physical = warehouses.physical_inventory(con, conservative=occupied)
+                physical = warehouses.physical_inventory(con, conservative=occupied, human_airborne=airborne)
                 day = cargo_markets.scenario_date(time.strftime("%Y-%m-%d",time.gmtime(now)))
                 fit_cache = {}
 
@@ -551,7 +567,8 @@ def register(app, context):
 
                 def measure(draft, origin, final):
                     return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,
-                                      physical=physical, payload_limit=payload_limit)
+                                      physical=physical, payload_limit=payload_limit,
+                                      revised_allocation=cargo_supply.allocation_enabled(st))
 
                 return jsonify(revision=revision,card=card,
                     forecast=cargo_advice.forecast(con,context,config,card,now,pilot["id"],measure)), 200, PRIVATE
@@ -587,7 +604,7 @@ def register(app, context):
                 result = retained(con, context["AIRPORTS"], config, now, int(days), money=money,
                     executive=otto_priorities.can_see_finance(con, pilot, "overview"),
                     detail=detail, station=station or None, region=region or None,
-                    unified=cargo_orders.enabled(settings))
+                    unified=cargo_orders.enabled(settings), human_airborne=context["cargo_airborne_shipments"](con, now))
                 if detail and (money or can_manage(con, pilot)):
                     result["commodities"] = commodity_reporting.report(
                         con, now-int(days)*86400, now, station=station or None, region=region or None, money=money)

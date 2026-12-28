@@ -109,15 +109,18 @@ def record_status(data, **updates):
 def run_once():
     data = worker_data_dir()
     started = time.time()
+    begin = time.monotonic()
     record_status(data, state='running', started_at=started, error=None)
     try:
         applied = _run_once()
-        result = dict(state='success' if applied else 'deferred', finished_at=time.time(), duration_seconds=round(time.time()-started, 2), error=None)
+        result = dict(state='success' if applied else 'deferred', finished_at=time.time(),
+                      duration_seconds=round(time.monotonic()-begin, 2), error=None)
         if applied: result['last_success_at'] = time.time()
         record_status(data, **result)
         return applied
     except BaseException as exc:
-        record_status(data, state='failed', finished_at=time.time(), duration_seconds=round(time.time()-started, 2), error=type(exc).__name__)
+        record_status(data, state='failed', finished_at=time.time(), duration_seconds=round(time.monotonic()-begin, 2),
+                      error=type(exc).__name__)
         raise
 
 def main():

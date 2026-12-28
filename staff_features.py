@@ -12,6 +12,7 @@ import acmi
 import acmi_settings
 import auth
 import cargo_demand
+import cargo_network
 import cargo_orders
 import cargo_supply
 import cargo_tariffs
@@ -49,6 +50,12 @@ FEATURES = (
     Feature(cargo_supply.AVAILABILITY_SETTING, "Schedule-independent cargo demand", "Cargo & Commercial",
             "Uses admitted freight and feasible remaining tenders when calculating configured strategic export shortfalls.",
             cargo_supply.availability_enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_supply.ALLOCATION_SETTING, "Revised commercial allocation", "Cargo & Commercial",
+            "Shares the lift of through services across new tenders and accounts for the full journey in new delivery promises.",
+            cargo_supply.allocation_enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_network.DISPATCH_SETTING, "Revised cargo dispatch", "Cargo & Commercial",
+            "Ranks new automatic loads by achievable delivery promises and limits inferred routing detours.",
+            cargo_network.dispatch_enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
     Feature("cargo_orders_enabled", "Customer cargo orders", "Cargo & Commercial",
             "Controls legacy customer-order stocking. Unified Persistent Cargo uses the active commercial network.",
             lambda s: cargo_orders.policy(s)["enabled"], page="cargostock"),

@@ -33,6 +33,7 @@ import commodity_catalog
 import companies
 import charter_customers
 import dispatch
+import economics
 import lanes as lane_rep
 import accounts
 import seasons
@@ -127,6 +128,28 @@ def order_capacity(route, code, fleet, payload_limit=None):
     return min(ceiling, payload_limit(route, code)) if ceiling and payload_limit else ceiling
 
 
+def order_transit_minutes(route, code, fleet, onward, distribution, road, payload_limit):
+    """Minimum feasible journey from first departure to commercial delivery."""
+    def block(leg, aircraft):
+        return (leg.get("target_block_min") or economics.planned_block(fleet[aircraft], leg.get("distance_nm") or 0))
+
+    def elapsed(offer, aircraft):
+        if not offer.get("rotation_path"):
+            return block(offer, aircraft)
+        paths = offer.get("rotation_paths") or [offer["rotation_path"]]
+        return min((sum(block(leg, aircraft) + leg.get("ground_before_min", 0) for leg in path)
+                    for path in paths if all(aircraft in leg["aircraft"] and
+                    order_capacity(leg, aircraft, fleet, payload_limit) for leg in path)), default=0)
+
+    minutes = elapsed(route, code)
+    for connection in (onward, distribution):
+        if connection:
+            # Reuse the existing transfer allowance for each change of aircraft.
+            minutes += 12 * 60 + min((elapsed(connection, aircraft) for aircraft in connection["aircraft"]
+                                      if order_capacity(connection, aircraft, fleet, payload_limit)), default=0)
+    return minutes + (12 * 60 if road else 0)
+
+
 _net = {"airports": [], "routes": []}
 TRUCK_SHARE = 0.3
 
@@ -149,7 +172,8 @@ def _truck_final(route, rng):
 
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
-               distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None, payload_limit=None):
+               distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None,
+               payload_limit=None, revised_allocation=False):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     capacities = {code: room for code in route.get("aircraft") or []
                   if (room := order_capacity(route, code, fleet, payload_limit))}
@@ -202,6 +226,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         pool = pool[:3]
     else:
         pool = pool[:rng.choice((1, 1, 2))]
+    transit_minutes = (order_transit_minutes(route, code, fleet, onward, distribution, final, payload_limit)
+                       if revised_allocation and pool and admission else 0)
     for s in pool:
         units = [{**p, "dg_entry": next((g for g in d.get("dg") or [] if g.get("pos") == p.get("pos") and g.get("awb") == s["awb"]), None)}
                  for p in d.get("positions") or [] if p.get("awb") == s["awb"]]
@@ -232,7 +258,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
         awb = cargo_network._next_awb(con, set())
         sid = uuid.uuid4().hex
         hours = SERVICE_HOURS.get(s.get("service"), 72) + rng.choice((0, 12, 24))
-        deadline = now + hours * 3600 + (12 * 3600 if final or onward else 0)     # the truck needs its time too
+        promise_seconds = hours * 3600 + (12 * 3600 if final or onward else 0)
+        deadline = now + max(promise_seconds, transit_minutes * 60)
         data = dict(s, awb=awb, cargo_source_awb=s["awb"], shipment_id=sid, unit_details=units, order=True,
                     deadline=deadline,
                     destination=terminal,
@@ -500,6 +527,7 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
                       customer=customer, truck_final=market.final if market.truck else None, target_weight=target,
                       commodity_mix=eligible and commodity_catalog.enabled(settings),
                       revised_tariff=eligible and cargo_tariffs.enabled(settings),
+                      **({"revised_allocation": True} if cargo_supply.allocation_enabled(settings) else {}),
                       **({"payload_limit": lambda _, code: payload_limit(market.first, code)} if payload_limit else {}),
                       **({"manual_stock": manual_stock, "distribution": market.distribution,
                           "maximum_lbs": maximum_lbs} if manual_stock else {}),
@@ -536,7 +564,8 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     result = {"created": 0, "embargoed": [], "season": 0, "stations_visited": 0}
     if model.excluded or not fields["global_pct"]:
         return result
-    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields))
+    network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields),
+                                   **({"revised_allocation": True} if cargo_supply.allocation_enabled(settings) else {}))
     route_limits = {}
 
     def dispatch_limit(route, code):
@@ -744,16 +773,16 @@ def lane_reputation(con, now, unified, config, *, rotation_history=True):
                             service_days=config["fields"]["history_days"] if unified else 14)
 
 
-def airspace_eligible_routes(con, routes, settings, now):
+def stock_airport_filter(con, settings, now):
+    """Freeze current airport eligibility for one stocking or preview pass."""
     import conflict_zones
 
     if not conflict_zones.enabled(settings):
-        return list(routes)
+        return None
     restrictions = conflict_zones.zones(settings, at=now, con=con)
     eligible = {}
 
-    def allowed(airport):
-        code = (airport or {}).get("icao")
+    def allowed(code):
         if not code:
             return True
         if code not in eligible:
@@ -761,7 +790,15 @@ def airspace_eligible_routes(con, routes, settings, now):
             eligible[code] = not zone or zone["level"] != "restricted"
         return eligible[code]
 
-    return [route for route in routes if allowed(route.get("origin")) and allowed(route.get("destination"))]
+    return allowed
+
+
+def airspace_eligible_routes(con, routes, settings, now):
+    allowed = stock_airport_filter(con, settings, now)
+    if allowed is None:
+        return list(routes)
+    return [route for route in routes if all(allowed((route.get(key) or {}).get("icao"))
+                                             for key in ("origin", "destination"))]
 
 
 def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None,

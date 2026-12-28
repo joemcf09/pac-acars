@@ -1,5 +1,6 @@
 """Verify the administrator's warehouse and exact strategic allocation workflow in Chromium."""
 import os
+import re
 from contextlib import closing
 from pathlib import Path
 from threading import Thread
@@ -156,6 +157,109 @@ def test_station_inventory_and_zero_allocation_editor(tmp_path, monkeypatch):
             expect(inventory.locator("[data-station-preview]")).to_contain_text("100,000")
             capture(inventory, "station-inventory-stock-preview.png")
             assert not errors, errors
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+def test_cargo_operations_use_filtered_counts_and_station_actions(tmp_path, monkeypatch):
+    import app as A
+
+    monkeypatch.setattr(A, "DB_PATH", tmp_path/"operations.sqlite")
+    monkeypatch.setattr(A, "SETTINGS_PATH", tmp_path/"operations-settings.json")
+    setup(A)
+    now = time.time()
+    loads = stock(A, 23, now=now, origin="HAAB", destination="LIMC", weight_lbs=36_890)
+    with closing(A.db()) as con, con:
+        con.executemany("UPDATE cargo_shipments SET status='DELIVERED',updated_at=? WHERE id=?",
+                        ((now-8*86400, shipment[1]) for shipment in loads[2:]))
+        con.execute("INSERT INTO pilots(id,name,status,location) VALUES('PAC0002','Synthetic Observer','Active','HAAB')")
+        A.company.assign(con, "PAC0002", "staff_observer")
+    A.auth._set_password("PAC0002", PASSWORD)
+    connectivity = A.commercial_connectivity
+    monkeypatch.setattr(A, "commercial_connectivity", lambda con, now: [
+        route for route in connectivity(con, now) if route["id"] == "PAC7001"])
+    server = make_server("127.0.0.1", 0, A.app, threaded=True)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with sync_playwright() as playwright, playwright.chromium.launch(args=["--no-sandbox"]) as chromium:
+            url = f"http://127.0.0.1:{server.server_port}"
+
+            def session(pilot):
+                page = chromium.new_page(base_url=url)
+                page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
+                page.add_init_script("localStorage.setItem('pac-consent','1')")
+                page.goto("/up")
+                assert page.evaluate("""async ([pilot_id,password]) => (await fetch('/api/auth/login',{method:'POST',
+                    headers:{'Content-Type':'application/json'},body:JSON.stringify({pilot_id,password})})).ok""", [pilot, PASSWORD])
+                page.goto("/#dashboard")
+                expect(page.locator("#view-dashboard")).to_be_visible()
+                page.locator("#mainNav .nav-disclosure").filter(has_text="Operations").click()
+                page.get_by_role("button", name="Cargo Operations", exact=True).click()
+                expect(page.locator("#view-cargo")).to_be_visible()
+                return page
+
+            page = session("PAC0001")
+            station = page.get_by_label("Current station")
+            actions = page.locator("#cgoInventoryActions")
+            results = page.locator("#cargoResults")
+            stock_station = actions.get_by_role("button", name="Stock Station", exact=True)
+            expect(stock_station).to_be_disabled()
+            expect(actions.get_by_role("button", name="Clear Station Inventory", exact=True)).to_be_disabled()
+            station.select_option("HAAB")
+            expect(station.locator("option:checked")).to_have_text("HAAB · 2")
+            expect(results).to_have_text("2 shipments · 73,780 lb")
+            page.get_by_role("tab", name="Shipment Tracking").click()
+            page.get_by_role("tab", name="Delivered", exact=False).click()
+            expect(station.locator("option:checked")).to_have_text("HAAB · 0")
+            page.get_by_label("Older deliveries too").check()
+            expect(station.locator("option:checked")).to_have_text("HAAB · 21")
+            expect(results).to_contain_text("21 shipments")
+            expect(stock_station).not_to_be_visible()
+
+            page.get_by_role("tab", name="Freight Opportunities").click()
+            expect(station.locator('option[value="VHHH"]')).to_have_text("VHHH · 0")
+            station.select_option("VHHH")
+            page.get_by_label("Sort by").select_option("weight")
+            expect(results).to_have_text("No shipments match these filters.")
+            stock_station.click()
+            panel = page.locator("#cgoInventoryOperation")
+            panel.get_by_label("Inventory target").select_option("pounds")
+            panel.get_by_label("Target", exact=True).fill("30000")
+            panel.get_by_role("button", name="Preview stocking").click()
+            panel.get_by_label("Administrative reason").fill("Isolated operations stocking")
+            page.once("dialog", lambda dialog: dialog.accept())
+            panel.get_by_role("button", name="Confirm Stock Station", exact=True).click()
+            expect(panel.get_by_text("Stocking result", exact=False)).to_be_visible()
+            expect(results).to_have_text(re.compile(r"^[1-9]\d* shipments?"))
+            expect(station).to_have_value("VHHH")
+            expect(page.get_by_label("Sort by")).to_have_value("weight")
+
+            with closing(A.db()) as con, con:
+                sid = con.execute("SELECT id FROM cargo_shipments WHERE origin='VHHH' LIMIT 1").fetchone()[0]
+                con.execute("UPDATE cargo_shipments SET claimed_by='PAC0002',claimed_until=? WHERE id=?", (time.time()+3600,sid))
+            page.get_by_label("Availability").select_option("all")
+            actions.get_by_role("button", name="Clear Station Inventory", exact=True).click()
+            panel.get_by_role("button", name="Preview clearing").click()
+            expect(panel.locator("[data-station-preview]")).to_contain_text("Protected 1 AWB")
+            panel.get_by_label("Administrative reason").fill("Isolated operations withdrawal")
+            page.once("dialog", lambda dialog: dialog.accept())
+            panel.get_by_role("button", name="Confirm Clear Station Inventory").click()
+            expect(panel.get_by_text("Clearing result", exact=False)).to_be_visible()
+            expect(results).to_contain_text("1 shipment ·")
+            expect(page.get_by_label("Availability")).to_have_value("all")
+            expect(station.locator("option:checked")).to_have_text("VHHH · 1")
+            page.get_by_label("Availability").select_option("")
+            expect(station.locator("option:checked")).to_have_text("VHHH · 0")
+            panel.get_by_label("Inventory category").select_option("claimed")
+            expect(panel.get_by_text("VHHH → PANC")).to_be_visible()
+
+            observer = session("PAC0002")
+            observer.get_by_label("Current station").select_option("HAAB")
+            expect(observer.locator("#cargoResults")).to_have_text("2 shipments · 73,780 lb")
+            expect(observer.locator("#cgoInventoryActions")).not_to_be_visible()
     finally:
         server.shutdown()
         thread.join(timeout=5)

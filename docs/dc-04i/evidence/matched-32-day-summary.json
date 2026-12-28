@@ -1,0 +1,1285 @@
+{
+  "baseline-231": {
+    "seed": 231,
+    "days": 32,
+    "fixture": null,
+    "flow": {
+      "admitted_lbs": 4374067.0,
+      "collected_lbs": 2723285.0,
+      "continued_lbs": 2723285.0,
+      "delivered_by_dedicated_lbs": 2100563.0,
+      "delivered_lbs": 2177134.0,
+      "expired_lbs": 1853623.0,
+      "offered_eligible_lbs": 3747266.0,
+      "offered_ineligible_lbs": 2228826.0,
+      "open_lbs": 343310.0,
+      "other_origin_unique_lbs": 2857007.0,
+      "retained_lbs": 2723285.0
+    },
+    "destination_lifecycle": {
+      "WSSS": {
+        "delivered_lbs": 1266542.0,
+        "delivered_late_lbs": 481417.0,
+        "withdrawn_lbs": 13990.0,
+        "at_station_lbs": 37156.0
+      },
+      "KCVG": {
+        "delivered_lbs": 399015.0,
+        "strategic_lbs": 23241.0,
+        "delivered_late_lbs": 1701548.0,
+        "withdrawn_lbs": 621197.0,
+        "at_station_lbs": 242832.0
+      },
+      "PANC": {
+        "withdrawn_lbs": 301193.0,
+        "at_station_lbs": 28667.0
+      },
+      "KLAX": {
+        "withdrawn_lbs": 380766.0,
+        "strategic_lbs": 12121.0,
+        "delivered_late_lbs": 31133.0,
+        "expired_after_technical_stop_lbs": 247442.0,
+        "at_station_lbs": 29349.0
+      },
+      "KDFW": {
+        "withdrawn_lbs": 23217.0,
+        "strategic_lbs": 23217.0
+      },
+      "KMIA": {
+        "withdrawn_lbs": 55626.0,
+        "strategic_lbs": 55626.0
+      },
+      "KJFK": {
+        "delivered_lbs": 3719.0,
+        "strategic_lbs": 1999.0,
+        "withdrawn_lbs": 118186.0,
+        "expired_after_technical_stop_lbs": 84495.0,
+        "delivered_late_lbs": 590.0,
+        "at_station_lbs": 1180.0
+      },
+      "KCLT": {
+        "delivered_late_lbs": 22050.0,
+        "strategic_lbs": 22879.0,
+        "delivered_lbs": 19079.0,
+        "withdrawn_lbs": 121671.0,
+        "expired_after_technical_stop_lbs": 84396.0,
+        "at_station_lbs": 17960.0
+      },
+      "OMDW": {
+        "withdrawn_lbs": 8020.0
+      },
+      "KORD": {
+        "withdrawn_lbs": 181270.0,
+        "expired_after_technical_stop_lbs": 129818.0,
+        "at_station_lbs": 6550.0
+      },
+      "PABE": {
+        "withdrawn_lbs": 50497.0,
+        "at_station_lbs": 16772.0
+      },
+      "RKSI": {
+        "withdrawn_lbs": 16344.0,
+        "delivered_late_lbs": 16850.0,
+        "delivered_lbs": 28457.0
+      }
+    },
+    "cvg_share": 0.6777655669197569,
+    "na_endpoints": {
+      "KCLT": {
+        "admitted_lbs": 180760.0,
+        "collected_lbs": 125525.0,
+        "continued_lbs": 125525.0,
+        "delivered_lbs": 41129.0,
+        "expired_lbs": 121671.0,
+        "open_lbs": 17960.0,
+        "retained_lbs": 125525.0
+      },
+      "KCVG": {
+        "admitted_lbs": 2964592.0,
+        "collected_lbs": 2100563.0,
+        "continued_lbs": 2100563.0,
+        "delivered_by_dedicated_lbs": 2100563.0,
+        "delivered_lbs": 2100563.0,
+        "expired_lbs": 621197.0,
+        "open_lbs": 242832.0,
+        "retained_lbs": 2100563.0
+      },
+      "KDFW": {
+        "admitted_lbs": 23217.0,
+        "expired_lbs": 23217.0
+      },
+      "KJFK": {
+        "admitted_lbs": 123675.0,
+        "collected_lbs": 88804.0,
+        "continued_lbs": 88804.0,
+        "delivered_lbs": 4309.0,
+        "expired_lbs": 118186.0,
+        "open_lbs": 1180.0,
+        "retained_lbs": 88804.0
+      },
+      "KLAX": {
+        "admitted_lbs": 441248.0,
+        "collected_lbs": 278575.0,
+        "continued_lbs": 278575.0,
+        "delivered_lbs": 31133.0,
+        "expired_lbs": 380766.0,
+        "open_lbs": 29349.0,
+        "retained_lbs": 278575.0
+      },
+      "KMIA": {
+        "admitted_lbs": 55626.0,
+        "expired_lbs": 55626.0
+      },
+      "KORD": {
+        "admitted_lbs": 187820.0,
+        "collected_lbs": 129818.0,
+        "continued_lbs": 129818.0,
+        "expired_lbs": 181270.0,
+        "open_lbs": 6550.0,
+        "retained_lbs": 129818.0
+      },
+      "PABE": {
+        "admitted_lbs": 67269.0,
+        "expired_lbs": 50497.0,
+        "open_lbs": 16772.0
+      },
+      "PANC": {
+        "admitted_lbs": 329860.0,
+        "expired_lbs": 301193.0,
+        "open_lbs": 28667.0
+      }
+    },
+    "sectors": {
+      "0 VHHH-PANC": {
+        "sectors": 32,
+        "payload_lbs": 3441194.0,
+        "mean_payload_lbs": 107537.3125,
+        "achievable_lbs": 9372800,
+        "mean_weight_pct": 36.7125,
+        "mean_volume_pct": 33.63125,
+        "empty": 1,
+        "revenue_usd": 0.0,
+        "cost_usd": 6181613.0,
+        "allocated_covered": 32,
+        "allocated_usd": -7454573,
+        "contribution_usd": -6181613.0,
+        "observed_break_even_gross_lbs_per_flight": null
+      },
+      "1 PANC-KCVG": {
+        "sectors": 32,
+        "payload_lbs": 3441194.0,
+        "mean_payload_lbs": 107537.3125,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 36.45625,
+        "mean_volume_pct": 33.63125,
+        "empty": 1,
+        "revenue_usd": 14808997.0,
+        "cost_usd": 3940269.0,
+        "allocated_covered": 32,
+        "allocated_usd": 10053368,
+        "contribution_usd": 10868728.0,
+        "observed_break_even_gross_lbs_per_flight": 28612.737161541896
+      },
+      "2 KCVG-PANC": {
+        "sectors": 32,
+        "payload_lbs": 1943055.0,
+        "mean_payload_lbs": 60720.46875,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 20.58125,
+        "mean_volume_pct": 20.20625,
+        "empty": 0,
+        "revenue_usd": 3045404.0,
+        "cost_usd": 3858721.0,
+        "allocated_covered": 32,
+        "allocated_usd": -1628677,
+        "contribution_usd": -813317.0,
+        "observed_break_even_gross_lbs_per_flight": 76936.70458680317
+      },
+      "3 PANC-VHHH": {
+        "sectors": 32,
+        "payload_lbs": 338482.0,
+        "mean_payload_lbs": 10577.5625,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 3.584375,
+        "mean_volume_pct": 1.640625,
+        "empty": 11,
+        "revenue_usd": 727363.0,
+        "cost_usd": 6012730.0,
+        "allocated_covered": 32,
+        "allocated_usd": -6558327,
+        "contribution_usd": -5285367.0,
+        "observed_break_even_gross_lbs_per_flight": 87439.18424586486
+      }
+    },
+    "closed_rotations": 32,
+    "closed_rotation_contribution_usd": -1411569.0,
+    "closed_rotation_revenue_usd": 18581764.0,
+    "closed_rotation_cost_usd": 19993333.0,
+    "observed_break_even_load_scale": 1.075965285104256,
+    "dedicated_contribution_usd": -1411569.0,
+    "allocated_usd": -5588209,
+    "treasury": {
+      "bridge_difference": 0.0,
+      "closing": 108295283.75,
+      "current_legacy_treasury": 108295283.75,
+      "opening": 100000000,
+      "outside_as_of": 0,
+      "period_movement": 8295283.75,
+      "reserve_months": 2.5613,
+      "source_coverage": [
+        {
+          "all_time": 11588693.0,
+          "before": 0,
+          "first_at": 1794287820.0,
+          "last_at": 1797199440.0,
+          "movement": 11588693.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 1793629.0,
+          "before": 0,
+          "first_at": 1794302220.0,
+          "last_at": 1797182760.0,
+          "movement": 1793629.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -527038.25,
+          "before": 0,
+          "first_at": 1794288600.0,
+          "last_at": 1797201000.0,
+          "movement": -527038.25,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -4560000.0,
+          "before": 0,
+          "first_at": 1796860800.0,
+          "last_at": 1796860800.0,
+          "movement": -4560000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "fleet_cash_usd": -4560000.0,
+    "background": {
+      "allowance_lbs": 52996100,
+      "break_even_revenue": 22246913,
+      "chargeable_kg": 13517762.982314348,
+      "commercial_flights": 501,
+      "commercial_tonne_km": 42485475.02373743,
+      "complete_commercial": 496,
+      "complete_flights": 496,
+      "deferred_awb_legs": 0,
+      "empty_positioning_cost": 0,
+      "estimated_break_even_lbs": null,
+      "flights": 501,
+      "freight_usd_per_tonne_km": 0.8718463241685448,
+      "human_pay": 868449.75,
+      "human_profit_share": 527038.25,
+      "known_contribution": 14793891,
+      "known_freight_usd": 37040805.23,
+      "known_margin_pct": 39.93944353907653,
+      "light_flights": 23,
+      "loaded_cube": 67834.559,
+      "payload_lbs": 28262268,
+      "physical_tonne_km": 42486699.67135924,
+      "profitable_commercial_complete": 450,
+      "profitable_complete": 450,
+      "recognized_interval_kg": 12158664.118489167,
+      "recorded_revenue": 37040804,
+      "total_cost": 22246913,
+      "unresolved_awb_legs": 5,
+      "usd_per_recognized_chargeable_kg": 3.0464535305053464,
+      "utilization_pct": 53.328958168619955,
+      "volume_room": 158894.71240021862,
+      "volume_utilization_pct": 42.69151438415434,
+      "zero_cargo_flights": 11
+    },
+    "dedicated_recognition_cents": 1858176718,
+    "holds": {},
+    "workers": {
+      "calls": 256,
+      "median": 20.53,
+      "total": 6453.14
+    },
+    "cargo_accounting": null,
+    "warehouse_reconciliation": null
+  },
+  "baseline-946": {
+    "seed": 946,
+    "days": 32,
+    "fixture": null,
+    "flow": {
+      "admitted_lbs": 4651587.0,
+      "collected_lbs": 2785126.0,
+      "continued_lbs": 2785126.0,
+      "delivered_by_dedicated_lbs": 2152328.0,
+      "delivered_lbs": 2257861.0,
+      "expired_lbs": 2081696.0,
+      "offered_eligible_lbs": 4011962.0,
+      "offered_ineligible_lbs": 2398165.0,
+      "open_lbs": 312030.0,
+      "other_origin_unique_lbs": 2435986.0,
+      "retained_lbs": 2785126.0
+    },
+    "destination_lifecycle": {
+      "WSSS": {
+        "delivered_lbs": 1290641.0,
+        "delivered_late_lbs": 479682.0,
+        "withdrawn_lbs": 60156.0,
+        "at_station_lbs": 58409.0
+      },
+      "KMIA": {
+        "withdrawn_lbs": 43022.0,
+        "strategic_lbs": 42324.0
+      },
+      "PANC": {
+        "withdrawn_lbs": 371352.0,
+        "at_station_lbs": 17416.0
+      },
+      "KCLT": {
+        "delivered_lbs": 10070.0,
+        "strategic_lbs": 10070.0,
+        "delivered_late_lbs": 55033.0,
+        "withdrawn_lbs": 117568.0,
+        "expired_after_technical_stop_lbs": 59303.0,
+        "at_station_lbs": 46280.0
+      },
+      "PABE": {
+        "withdrawn_lbs": 83725.0,
+        "strategic_lbs": 14071.0
+      },
+      "KLAX": {
+        "withdrawn_lbs": 449008.0,
+        "delivered_late_lbs": 27360.0,
+        "expired_after_technical_stop_lbs": 278581.0,
+        "at_station_lbs": 26363.0
+      },
+      "KCVG": {
+        "delivered_lbs": 470972.0,
+        "strategic_lbs": 8750.0,
+        "delivered_late_lbs": 1681356.0,
+        "withdrawn_lbs": 740872.0,
+        "at_station_lbs": 183139.0
+      },
+      "KDFW": {
+        "withdrawn_lbs": 5938.0,
+        "strategic_lbs": 4875.0
+      },
+      "KJFK": {
+        "withdrawn_lbs": 113417.0,
+        "expired_after_technical_stop_lbs": 74175.0,
+        "delivered_lbs": 650.0,
+        "delivered_late_lbs": 11450.0,
+        "at_station_lbs": 12070.0
+      },
+      "KORD": {
+        "delivered_late_lbs": 970.0,
+        "withdrawn_lbs": 156794.0,
+        "expired_after_technical_stop_lbs": 115206.0,
+        "at_station_lbs": 26762.0
+      },
+      "OMDW": {
+        "withdrawn_lbs": 8853.0
+      },
+      "LIMC": {
+        "withdrawn_lbs": 8140.0
+      },
+      "RKSI": {
+        "delivered_lbs": 27283.0,
+        "withdrawn_lbs": 78066.0,
+        "delivered_late_lbs": 29415.0
+      }
+    },
+    "cvg_share": 0.661352566339187,
+    "na_endpoints": {
+      "KCLT": {
+        "admitted_lbs": 228951.0,
+        "collected_lbs": 124406.0,
+        "continued_lbs": 124406.0,
+        "delivered_lbs": 65103.0,
+        "expired_lbs": 117568.0,
+        "open_lbs": 46280.0,
+        "retained_lbs": 124406.0
+      },
+      "KCVG": {
+        "admitted_lbs": 3076339.0,
+        "collected_lbs": 2152328.0,
+        "continued_lbs": 2152328.0,
+        "delivered_by_dedicated_lbs": 2152328.0,
+        "delivered_lbs": 2152328.0,
+        "expired_lbs": 740872.0,
+        "open_lbs": 183139.0,
+        "retained_lbs": 2152328.0
+      },
+      "KDFW": {
+        "admitted_lbs": 5938.0,
+        "expired_lbs": 5938.0
+      },
+      "KJFK": {
+        "admitted_lbs": 137587.0,
+        "collected_lbs": 86275.0,
+        "continued_lbs": 86275.0,
+        "delivered_lbs": 12100.0,
+        "expired_lbs": 113417.0,
+        "open_lbs": 12070.0,
+        "retained_lbs": 86275.0
+      },
+      "KLAX": {
+        "admitted_lbs": 502731.0,
+        "collected_lbs": 305941.0,
+        "continued_lbs": 305941.0,
+        "delivered_lbs": 27360.0,
+        "expired_lbs": 449008.0,
+        "open_lbs": 26363.0,
+        "retained_lbs": 305941.0
+      },
+      "KMIA": {
+        "admitted_lbs": 43022.0,
+        "expired_lbs": 43022.0
+      },
+      "KORD": {
+        "admitted_lbs": 184526.0,
+        "collected_lbs": 116176.0,
+        "continued_lbs": 116176.0,
+        "delivered_lbs": 970.0,
+        "expired_lbs": 156794.0,
+        "open_lbs": 26762.0,
+        "retained_lbs": 116176.0
+      },
+      "PABE": {
+        "admitted_lbs": 83725.0,
+        "expired_lbs": 83725.0
+      },
+      "PANC": {
+        "admitted_lbs": 388768.0,
+        "expired_lbs": 371352.0,
+        "open_lbs": 17416.0
+      }
+    },
+    "sectors": {
+      "0 VHHH-PANC": {
+        "sectors": 32,
+        "payload_lbs": 3492032.0,
+        "mean_payload_lbs": 109126.0,
+        "achievable_lbs": 9372800,
+        "mean_weight_pct": 37.25625,
+        "mean_volume_pct": 34.425,
+        "empty": 1,
+        "revenue_usd": 0.0,
+        "cost_usd": 6184381.0,
+        "allocated_covered": 32,
+        "allocated_usd": -7457341,
+        "contribution_usd": -6184381.0,
+        "observed_break_even_gross_lbs_per_flight": null
+      },
+      "1 PANC-KCVG": {
+        "sectors": 32,
+        "payload_lbs": 3492032.0,
+        "mean_payload_lbs": 109126.0,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 36.99375,
+        "mean_volume_pct": 34.425,
+        "empty": 1,
+        "revenue_usd": 14935407.0,
+        "cost_usd": 3943037.0,
+        "allocated_covered": 32,
+        "allocated_usd": 10177010,
+        "contribution_usd": 10992370.0,
+        "observed_break_even_gross_lbs_per_flight": 28809.91831437871
+      },
+      "2 KCVG-PANC": {
+        "sectors": 32,
+        "payload_lbs": 1571296.0,
+        "mean_payload_lbs": 49103.0,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 16.634375,
+        "mean_volume_pct": 16.990625,
+        "empty": 1,
+        "revenue_usd": 2557230.0,
+        "cost_usd": 3838490.0,
+        "allocated_covered": 32,
+        "allocated_usd": -2096620,
+        "contribution_usd": -1281260.0,
+        "observed_break_even_gross_lbs_per_flight": 73705.28832760447
+      },
+      "3 PANC-VHHH": {
+        "sectors": 32,
+        "payload_lbs": 221799.0,
+        "mean_payload_lbs": 6931.21875,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 2.35,
+        "mean_volume_pct": 1.05,
+        "empty": 11,
+        "revenue_usd": 469691.0,
+        "cost_usd": 6006376.0,
+        "allocated_covered": 32,
+        "allocated_usd": -6809645,
+        "contribution_usd": -5536685.0,
+        "observed_break_even_gross_lbs_per_flight": 88635.94565522864
+      }
+    },
+    "closed_rotations": 32,
+    "closed_rotation_contribution_usd": -2009956.0,
+    "closed_rotation_revenue_usd": 17962328.0,
+    "closed_rotation_cost_usd": 19972284.0,
+    "observed_break_even_load_scale": 1.1118984131678256,
+    "dedicated_contribution_usd": -2009956.0,
+    "allocated_usd": -6186596,
+    "treasury": {
+      "bridge_difference": 0.0,
+      "closing": 107159957.25,
+      "current_legacy_treasury": 107159957.25,
+      "opening": 100000000,
+      "outside_as_of": 0,
+      "period_movement": 7159957.25,
+      "reserve_months": 2.5373,
+      "source_coverage": [
+        {
+          "all_time": 11086959.0,
+          "before": 0,
+          "first_at": 1794287820.0,
+          "last_at": 1797199440.0,
+          "movement": 11086959.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 1136506.0,
+          "before": 0,
+          "first_at": 1794302220.0,
+          "last_at": 1797182760.0,
+          "movement": 1136506.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -503507.75,
+          "before": 0,
+          "first_at": 1794295800.0,
+          "last_at": 1797201000.0,
+          "movement": -503507.75,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -4560000.0,
+          "before": 0,
+          "first_at": 1796860800.0,
+          "last_at": 1796860800.0,
+          "movement": -4560000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "fleet_cash_usd": -4560000.0,
+    "background": {
+      "allowance_lbs": 52996100,
+      "break_even_revenue": 22237959,
+      "chargeable_kg": 13451525.768343875,
+      "commercial_flights": 501,
+      "commercial_tonne_km": 42467877.34430061,
+      "complete_commercial": 496,
+      "complete_flights": 496,
+      "deferred_awb_legs": 0,
+      "empty_positioning_cost": 0,
+      "estimated_break_even_lbs": null,
+      "flights": 501,
+      "freight_usd_per_tonne_km": 0.8587994378507507,
+      "human_pay": 844919.25,
+      "human_profit_share": 503507.75,
+      "known_contribution": 14233421,
+      "known_freight_usd": 36471389.19,
+      "known_margin_pct": 39.026274848936346,
+      "light_flights": 22,
+      "loaded_cube": 67511.385,
+      "payload_lbs": 28097588,
+      "physical_tonne_km": 42473034.55383332,
+      "profitable_commercial_complete": 442,
+      "profitable_complete": 442,
+      "recognized_interval_kg": 12081590.976821274,
+      "recorded_revenue": 36471380,
+      "total_cost": 22237959,
+      "unresolved_awb_legs": 5,
+      "usd_per_recognized_chargeable_kg": 3.0187571537532554,
+      "utilization_pct": 53.01821832172556,
+      "volume_room": 158894.71240021862,
+      "volume_utilization_pct": 42.488125614875464,
+      "zero_cargo_flights": 7
+    },
+    "dedicated_recognition_cents": 1796232844,
+    "holds": {},
+    "workers": {
+      "calls": 256,
+      "median": 20.68,
+      "total": 6581.25
+    },
+    "cargo_accounting": null,
+    "warehouse_reconciliation": null
+  },
+  "candidate-231": {
+    "seed": 231,
+    "days": 32,
+    "fixture": null,
+    "flow": {
+      "admitted_lbs": 4719044.0,
+      "collected_lbs": 2498062.0,
+      "continued_lbs": 2498062.0,
+      "delivered_by_dedicated_lbs": 1887573.0,
+      "delivered_lbs": 2119009.0,
+      "expired_lbs": 2232909.0,
+      "offered_eligible_lbs": 3816609.0,
+      "offered_ineligible_lbs": 3083569.0,
+      "open_lbs": 367126.0,
+      "other_origin_unique_lbs": 2616835.0,
+      "retained_lbs": 2498062.0
+    },
+    "destination_lifecycle": {
+      "WSSS": {
+        "delivered_lbs": 1692208.0,
+        "withdrawn_lbs": 555516.0,
+        "at_station_lbs": 51656.0
+      },
+      "KCVG": {
+        "delivered_lbs": 1887573.0,
+        "strategic_lbs": 33672.0,
+        "withdrawn_lbs": 931413.0,
+        "at_station_lbs": 246029.0
+      },
+      "PANC": {
+        "withdrawn_lbs": 417161.0,
+        "at_station_lbs": 24642.0
+      },
+      "KLAX": {
+        "withdrawn_lbs": 296543.0,
+        "strategic_lbs": 30756.0,
+        "delivered_lbs": 107335.0,
+        "expired_after_technical_stop_lbs": 139139.0,
+        "delivered_late_lbs": 7448.0,
+        "at_station_lbs": 51879.0
+      },
+      "KDFW": {
+        "withdrawn_lbs": 45585.0,
+        "strategic_lbs": 27691.0
+      },
+      "KMIA": {
+        "withdrawn_lbs": 101291.0,
+        "strategic_lbs": 82797.0
+      },
+      "KJFK": {
+        "delivered_lbs": 45242.0,
+        "strategic_lbs": 26884.0,
+        "withdrawn_lbs": 102241.0,
+        "expired_after_technical_stop_lbs": 81716.0,
+        "delivered_late_lbs": 9470.0,
+        "at_station_lbs": 8008.0
+      },
+      "KCLT": {
+        "withdrawn_lbs": 95460.0,
+        "strategic_lbs": 34214.0,
+        "expired_after_technical_stop_lbs": 61756.0,
+        "delivered_lbs": 39205.0,
+        "at_station_lbs": 11400.0
+      },
+      "PABE": {
+        "withdrawn_lbs": 104025.0,
+        "strategic_lbs": 16156.0,
+        "at_station_lbs": 17708.0
+      },
+      "KORD": {
+        "withdrawn_lbs": 139190.0,
+        "strategic_lbs": 16600.0,
+        "delivered_lbs": 21916.0,
+        "expired_after_technical_stop_lbs": 96442.0,
+        "delivered_late_lbs": 820.0,
+        "at_station_lbs": 7460.0
+      },
+      "RKSI": {
+        "withdrawn_lbs": 42686.0,
+        "delivered_late_lbs": 46637.0,
+        "delivered_lbs": 41873.0
+      },
+      "OMDW": {
+        "withdrawn_lbs": 18301.0
+      }
+    },
+    "cvg_share": 0.6494991358419205,
+    "na_endpoints": {
+      "KCLT": {
+        "admitted_lbs": 146065.0,
+        "collected_lbs": 100961.0,
+        "continued_lbs": 100961.0,
+        "delivered_lbs": 39205.0,
+        "expired_lbs": 95460.0,
+        "open_lbs": 11400.0,
+        "retained_lbs": 100961.0
+      },
+      "KCVG": {
+        "admitted_lbs": 3065015.0,
+        "collected_lbs": 1887573.0,
+        "continued_lbs": 1887573.0,
+        "delivered_by_dedicated_lbs": 1887573.0,
+        "delivered_lbs": 1887573.0,
+        "expired_lbs": 931413.0,
+        "open_lbs": 246029.0,
+        "retained_lbs": 1887573.0
+      },
+      "KDFW": {
+        "admitted_lbs": 45585.0,
+        "expired_lbs": 45585.0
+      },
+      "KJFK": {
+        "admitted_lbs": 164961.0,
+        "collected_lbs": 136428.0,
+        "continued_lbs": 136428.0,
+        "delivered_lbs": 54712.0,
+        "expired_lbs": 102241.0,
+        "open_lbs": 8008.0,
+        "retained_lbs": 136428.0
+      },
+      "KLAX": {
+        "admitted_lbs": 463205.0,
+        "collected_lbs": 253922.0,
+        "continued_lbs": 253922.0,
+        "delivered_lbs": 114783.0,
+        "expired_lbs": 296543.0,
+        "open_lbs": 51879.0,
+        "retained_lbs": 253922.0
+      },
+      "KMIA": {
+        "admitted_lbs": 101291.0,
+        "expired_lbs": 101291.0
+      },
+      "KORD": {
+        "admitted_lbs": 169386.0,
+        "collected_lbs": 119178.0,
+        "continued_lbs": 119178.0,
+        "delivered_lbs": 22736.0,
+        "expired_lbs": 139190.0,
+        "open_lbs": 7460.0,
+        "retained_lbs": 119178.0
+      },
+      "PABE": {
+        "admitted_lbs": 121733.0,
+        "expired_lbs": 104025.0,
+        "open_lbs": 17708.0
+      },
+      "PANC": {
+        "admitted_lbs": 441803.0,
+        "expired_lbs": 417161.0,
+        "open_lbs": 24642.0
+      }
+    },
+    "sectors": {
+      "0 VHHH-PANC": {
+        "sectors": 32,
+        "payload_lbs": 3134212.0,
+        "mean_payload_lbs": 97944.125,
+        "achievable_lbs": 9372800,
+        "mean_weight_pct": 33.440625,
+        "mean_volume_pct": 30.58125,
+        "empty": 1,
+        "revenue_usd": 0.0,
+        "cost_usd": 6164904.0,
+        "allocated_covered": 32,
+        "allocated_usd": -7437864,
+        "contribution_usd": -6164904.0,
+        "observed_break_even_gross_lbs_per_flight": null
+      },
+      "1 PANC-KCVG": {
+        "sectors": 32,
+        "payload_lbs": 3134212.0,
+        "mean_payload_lbs": 97944.125,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 33.20625,
+        "mean_volume_pct": 30.58125,
+        "empty": 1,
+        "revenue_usd": 13425366.0,
+        "cost_usd": 3923560.0,
+        "allocated_covered": 32,
+        "allocated_usd": 8686446,
+        "contribution_usd": 9501806.0,
+        "observed_break_even_gross_lbs_per_flight": 28624.14708731218
+      },
+      "2 KCVG-PANC": {
+        "sectors": 32,
+        "payload_lbs": 1738510.0,
+        "mean_payload_lbs": 54328.4375,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 18.415625,
+        "mean_volume_pct": 17.934375,
+        "empty": 0,
+        "revenue_usd": 2731166.0,
+        "cost_usd": 3847588.0,
+        "allocated_covered": 32,
+        "allocated_usd": -1931782,
+        "contribution_usd": -1116422.0,
+        "observed_break_even_gross_lbs_per_flight": 76536.33802696358
+      },
+      "3 PANC-VHHH": {
+        "sectors": 32,
+        "payload_lbs": 355842.0,
+        "mean_payload_lbs": 11120.0625,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 3.765625,
+        "mean_volume_pct": 1.740625,
+        "empty": 6,
+        "revenue_usd": 769497.0,
+        "cost_usd": 6013671.0,
+        "allocated_covered": 32,
+        "allocated_usd": -6517134,
+        "contribution_usd": -5244174.0,
+        "observed_break_even_gross_lbs_per_flight": 86904.03909883664
+      }
+    },
+    "closed_rotations": 32,
+    "closed_rotation_contribution_usd": -3023694.0,
+    "closed_rotation_revenue_usd": 16926029.0,
+    "closed_rotation_cost_usd": 19949723.0,
+    "observed_break_even_load_scale": 1.1786416648583078,
+    "dedicated_contribution_usd": -3023694.0,
+    "allocated_usd": -7200334,
+    "treasury": {
+      "bridge_difference": 0.0,
+      "closing": 106383929.8,
+      "current_legacy_treasury": 106383929.8,
+      "opening": 100000000,
+      "outside_as_of": 0,
+      "period_movement": 6383929.8,
+      "reserve_months": 2.5193,
+      "source_coverage": [
+        {
+          "all_time": 11343517.0,
+          "before": 0,
+          "first_at": 1794287820.0,
+          "last_at": 1797199440.0,
+          "movement": 11343517.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 116854.0,
+          "before": 0,
+          "first_at": 1794302220.0,
+          "last_at": 1797182760.0,
+          "movement": 116854.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -516441.2,
+          "before": 0,
+          "first_at": 1794288600.0,
+          "last_at": 1797201000.0,
+          "movement": -516441.2,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -4560000.0,
+          "before": 0,
+          "first_at": 1796860800.0,
+          "last_at": 1796860800.0,
+          "movement": -4560000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "fleet_cash_usd": -4560000.0,
+    "background": {
+      "allowance_lbs": 52996100,
+      "break_even_revenue": 22242359,
+      "chargeable_kg": 13471117.322636638,
+      "commercial_flights": 501,
+      "commercial_tonne_km": 41980011.009672426,
+      "complete_commercial": 496,
+      "complete_flights": 496,
+      "deferred_awb_legs": 0,
+      "empty_positioning_cost": 0,
+      "estimated_break_even_lbs": null,
+      "flights": 501,
+      "freight_usd_per_tonne_km": 0.8748552217277415,
+      "human_pay": 857852.7,
+      "human_profit_share": 516441.2,
+      "known_contribution": 14484065,
+      "known_freight_usd": 36726431.84,
+      "known_margin_pct": 39.43772200636795,
+      "light_flights": 21,
+      "loaded_cube": 67508.058,
+      "payload_lbs": 28178524,
+      "physical_tonne_km": 41981562.72394518,
+      "profitable_commercial_complete": 452,
+      "profitable_complete": 452,
+      "recognized_interval_kg": 11965361.608510794,
+      "recorded_revenue": 36726424,
+      "total_cost": 22242359,
+      "unresolved_awb_legs": 5,
+      "usd_per_recognized_chargeable_kg": 3.069395898062705,
+      "utilization_pct": 53.17093899362406,
+      "volume_room": 158894.71240021862,
+      "volume_utilization_pct": 42.48603177553385,
+      "zero_cargo_flights": 9
+    },
+    "dedicated_recognition_cents": 1692602525,
+    "holds": {},
+    "workers": {
+      "calls": 256,
+      "median": 20.38,
+      "total": 6280.35
+    },
+    "cargo_accounting": null,
+    "warehouse_reconciliation": null
+  },
+  "candidate-946": {
+    "seed": 946,
+    "days": 32,
+    "fixture": null,
+    "flow": {
+      "admitted_lbs": 4876425.0,
+      "collected_lbs": 2419207.0,
+      "continued_lbs": 2419207.0,
+      "delivered_by_dedicated_lbs": 1882692.0,
+      "delivered_lbs": 2084438.0,
+      "expired_lbs": 2401985.0,
+      "offered_eligible_lbs": 3932920.0,
+      "offered_ineligible_lbs": 3205579.0,
+      "open_lbs": 390002.0,
+      "other_origin_unique_lbs": 2884368.0,
+      "retained_lbs": 2419207.0
+    },
+    "destination_lifecycle": {
+      "WSSS": {
+        "delivered_lbs": 1777351.0,
+        "withdrawn_lbs": 505645.0,
+        "at_station_lbs": 64359.0
+      },
+      "KMIA": {
+        "withdrawn_lbs": 47473.0,
+        "strategic_lbs": 29404.0
+      },
+      "PANC": {
+        "withdrawn_lbs": 512382.0,
+        "at_station_lbs": 47012.0
+      },
+      "KCLT": {
+        "delivered_lbs": 48240.0,
+        "strategic_lbs": 35110.0,
+        "withdrawn_lbs": 88138.0,
+        "expired_after_technical_stop_lbs": 19142.0,
+        "delivered_late_lbs": 749.0,
+        "at_station_lbs": 740.0
+      },
+      "PABE": {
+        "withdrawn_lbs": 117957.0,
+        "strategic_lbs": 14071.0,
+        "at_station_lbs": 21769.0
+      },
+      "KLAX": {
+        "withdrawn_lbs": 347009.0,
+        "strategic_lbs": 9770.0,
+        "expired_after_technical_stop_lbs": 193357.0,
+        "delivered_lbs": 83415.0,
+        "delivered_late_lbs": 7899.0,
+        "at_station_lbs": 35190.0
+      },
+      "KCVG": {
+        "delivered_lbs": 1882692.0,
+        "strategic_lbs": 17524.0,
+        "withdrawn_lbs": 1010476.0,
+        "at_station_lbs": 267308.0
+      },
+      "KJFK": {
+        "delivered_lbs": 18447.0,
+        "strategic_lbs": 10646.0,
+        "withdrawn_lbs": 132331.0,
+        "expired_after_technical_stop_lbs": 73159.0,
+        "delivered_late_lbs": 10557.0,
+        "at_station_lbs": 8533.0
+      },
+      "KORD": {
+        "withdrawn_lbs": 111233.0,
+        "strategic_lbs": 4090.0,
+        "delivered_lbs": 32439.0,
+        "expired_after_technical_stop_lbs": 49111.0,
+        "at_station_lbs": 9450.0
+      },
+      "KDFW": {
+        "withdrawn_lbs": 18230.0,
+        "strategic_lbs": 17167.0
+      },
+      "RKSI": {
+        "withdrawn_lbs": 109387.0,
+        "delivered_lbs": 58640.0
+      },
+      "OMDW": {
+        "withdrawn_lbs": 16439.0
+      },
+      "MDPC": {
+        "withdrawn_lbs": 16756.0,
+        "strategic_lbs": 16756.0
+      }
+    },
+    "cvg_share": 0.6481133207216352,
+    "na_endpoints": {
+      "KCLT": {
+        "admitted_lbs": 137867.0,
+        "collected_lbs": 68131.0,
+        "continued_lbs": 68131.0,
+        "delivered_lbs": 48989.0,
+        "expired_lbs": 88138.0,
+        "open_lbs": 740.0,
+        "retained_lbs": 68131.0
+      },
+      "KCVG": {
+        "admitted_lbs": 3160476.0,
+        "collected_lbs": 1882692.0,
+        "continued_lbs": 1882692.0,
+        "delivered_by_dedicated_lbs": 1882692.0,
+        "delivered_lbs": 1882692.0,
+        "expired_lbs": 1010476.0,
+        "open_lbs": 267308.0,
+        "retained_lbs": 1882692.0
+      },
+      "KDFW": {
+        "admitted_lbs": 18230.0,
+        "expired_lbs": 18230.0
+      },
+      "KJFK": {
+        "admitted_lbs": 169868.0,
+        "collected_lbs": 102163.0,
+        "continued_lbs": 102163.0,
+        "delivered_lbs": 29004.0,
+        "expired_lbs": 132331.0,
+        "open_lbs": 8533.0,
+        "retained_lbs": 102163.0
+      },
+      "KLAX": {
+        "admitted_lbs": 473513.0,
+        "collected_lbs": 284671.0,
+        "continued_lbs": 284671.0,
+        "delivered_lbs": 91314.0,
+        "expired_lbs": 347009.0,
+        "open_lbs": 35190.0,
+        "retained_lbs": 284671.0
+      },
+      "KMIA": {
+        "admitted_lbs": 47473.0,
+        "expired_lbs": 47473.0
+      },
+      "KORD": {
+        "admitted_lbs": 153122.0,
+        "collected_lbs": 81550.0,
+        "continued_lbs": 81550.0,
+        "delivered_lbs": 32439.0,
+        "expired_lbs": 111233.0,
+        "open_lbs": 9450.0,
+        "retained_lbs": 81550.0
+      },
+      "MDPC": {
+        "admitted_lbs": 16756.0,
+        "expired_lbs": 16756.0
+      },
+      "PABE": {
+        "admitted_lbs": 139726.0,
+        "expired_lbs": 117957.0,
+        "open_lbs": 21769.0
+      },
+      "PANC": {
+        "admitted_lbs": 559394.0,
+        "expired_lbs": 512382.0,
+        "open_lbs": 47012.0
+      }
+    },
+    "sectors": {
+      "0 VHHH-PANC": {
+        "sectors": 32,
+        "payload_lbs": 3246218.0,
+        "mean_payload_lbs": 101444.3125,
+        "achievable_lbs": 9372800,
+        "mean_weight_pct": 34.63125,
+        "mean_volume_pct": 32.084375,
+        "empty": 1,
+        "revenue_usd": 0.0,
+        "cost_usd": 6171000.0,
+        "allocated_covered": 32,
+        "allocated_usd": -7443960,
+        "contribution_usd": -6171000.0,
+        "observed_break_even_gross_lbs_per_flight": null
+      },
+      "1 PANC-KCVG": {
+        "sectors": 32,
+        "payload_lbs": 3246218.0,
+        "mean_payload_lbs": 101444.3125,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 34.390625,
+        "mean_volume_pct": 32.084375,
+        "empty": 1,
+        "revenue_usd": 13937820.0,
+        "cost_usd": 3929656.0,
+        "allocated_covered": 32,
+        "allocated_usd": 9192804,
+        "contribution_usd": 10008164.0,
+        "observed_break_even_gross_lbs_per_flight": 28601.40619418962
+      },
+      "2 KCVG-PANC": {
+        "sectors": 32,
+        "payload_lbs": 1779110.0,
+        "mean_payload_lbs": 55597.1875,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 18.853125,
+        "mean_volume_pct": 19.396875,
+        "empty": 0,
+        "revenue_usd": 2912240.0,
+        "cost_usd": 3849796.0,
+        "allocated_covered": 32,
+        "allocated_usd": -1752916,
+        "contribution_usd": -937556.0,
+        "observed_break_even_gross_lbs_per_flight": 73495.9447190994
+      },
+      "3 PANC-VHHH": {
+        "sectors": 32,
+        "payload_lbs": 340414.0,
+        "mean_payload_lbs": 10637.9375,
+        "achievable_lbs": 9440000,
+        "mean_weight_pct": 3.603125,
+        "mean_volume_pct": 1.628125,
+        "empty": 6,
+        "revenue_usd": 717789.0,
+        "cost_usd": 6012833.0,
+        "allocated_covered": 32,
+        "allocated_usd": -6568004,
+        "contribution_usd": -5295044.0,
+        "observed_break_even_gross_lbs_per_flight": 89112.7359877868
+      }
+    },
+    "closed_rotations": 32,
+    "closed_rotation_contribution_usd": -2395436.0,
+    "closed_rotation_revenue_usd": 17567849.0,
+    "closed_rotation_cost_usd": 19963285.0,
+    "observed_break_even_load_scale": 1.1363534033107867,
+    "dedicated_contribution_usd": -2395436.0,
+    "allocated_usd": -6572076,
+    "treasury": {
+      "bridge_difference": 0.0,
+      "closing": 106632806.25,
+      "current_legacy_treasury": 106632806.25,
+      "opening": 100000000,
+      "outside_as_of": 0,
+      "period_movement": 6632806.25,
+      "reserve_months": 2.5251,
+      "source_coverage": [
+        {
+          "all_time": 11035593.0,
+          "before": 0,
+          "first_at": 1794287820.0,
+          "last_at": 1797199440.0,
+          "movement": 11035593.0,
+          "outside_as_of": 0,
+          "source": "human",
+          "undated": 0
+        },
+        {
+          "all_time": 662506.0,
+          "before": 0,
+          "first_at": 1794302220.0,
+          "last_at": 1797182760.0,
+          "movement": 662506.0,
+          "outside_as_of": 0,
+          "source": "otto",
+          "undated": 0
+        },
+        {
+          "all_time": -505292.75,
+          "before": 0,
+          "first_at": 1794295800.0,
+          "last_at": 1797201000.0,
+          "movement": -505292.75,
+          "outside_as_of": 0,
+          "source": "wallet",
+          "undated": 0
+        },
+        {
+          "all_time": -4560000.0,
+          "before": 0,
+          "first_at": 1796860800.0,
+          "last_at": 1796860800.0,
+          "movement": -4560000.0,
+          "outside_as_of": 0,
+          "source": "company",
+          "undated": 0
+        }
+      ],
+      "starting_capital": 100000000,
+      "undated": 0
+    },
+    "fleet_cash_usd": -4560000.0,
+    "background": {
+      "allowance_lbs": 52996100,
+      "break_even_revenue": 22241486,
+      "chargeable_kg": 13470369.83461734,
+      "commercial_flights": 501,
+      "commercial_tonne_km": 42024430.45959485,
+      "complete_commercial": 496,
+      "complete_flights": 496,
+      "deferred_awb_legs": 0,
+      "empty_positioning_cost": 0,
+      "estimated_break_even_lbs": null,
+      "flights": 501,
+      "freight_usd_per_tonne_km": 0.8646167594093862,
+      "human_pay": 846704.25,
+      "human_profit_share": 505292.75,
+      "known_contribution": 14093535,
+      "known_freight_usd": 36335026.88,
+      "known_margin_pct": 38.78774419863415,
+      "light_flights": 25,
+      "loaded_cube": 67698.84,
+      "payload_lbs": 28162371,
+      "physical_tonne_km": 42026498.00066769,
+      "profitable_commercial_complete": 444,
+      "profitable_complete": 444,
+      "recognized_interval_kg": 11858736.961618043,
+      "recorded_revenue": 36335021,
+      "total_cost": 22241486,
+      "unresolved_awb_legs": 5,
+      "usd_per_recognized_chargeable_kg": 3.0639879270112704,
+      "utilization_pct": 53.14045939229491,
+      "volume_room": 158894.71240021862,
+      "volume_utilization_pct": 42.6060999622709,
+      "zero_cargo_flights": 6
+    },
+    "dedicated_recognition_cents": 1756785009,
+    "holds": {},
+    "workers": {
+      "calls": 256,
+      "median": 20.52,
+      "total": 6229.85
+    },
+    "cargo_accounting": null,
+    "warehouse_reconciliation": null
+  }
+}

@@ -365,14 +365,15 @@ def patch_replay(app, routes, rng, stack):
     graphs = {}
     source_snapshot = list(routes)
 
-    def fixed_network(source, *, recurring=frozenset()):
+    def fixed_network(source, *, recurring=frozenset(), **options):
         nonlocal source_snapshot
         if len(source) != len(source_snapshot) or any(a is not b for a, b in zip(source, source_snapshot)):
             source_snapshot = list(source)
             graphs.clear()
-        if recurring not in graphs:
-            graphs[recurring] = network(source, recurring=recurring)
-        return graphs[recurring]
+        key = recurring, tuple(options.items())
+        if key not in graphs:
+            graphs[key] = network(source, recurring=recurring, **options)
+        return graphs[key]
 
     scores = {}
     def fixed_score(model, shipment_market):

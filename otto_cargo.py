@@ -48,11 +48,12 @@ def classifier(routes, origin, arrival):
     return classify
 
 
-def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True):
+def classification(routes, origin, arrival, final, data, *, classify=None, allow_partner=True, dispatch_policy=None):
     baseline = (classify or classifier(routes, origin, arrival))(final, allow_partner)
     if not data.get("unified_persistent_cargo"):
         return baseline
-    compatible, truck = cargo_network.eligible_sector(routes, origin, arrival, final, data)
+    compatible, truck = cargo_network.eligible_sector(routes, origin, arrival, final, data,
+                                                       dispatch_policy=dispatch_policy)
     if baseline.get("partner") and (not compatible or truck and data.get("truck_from") != arrival):
         return baseline
     kind = "direct" if final == arrival else "ground" if truck else "onward" if compatible else "consolidation"
@@ -78,6 +79,7 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
     confirmed_custody = cargo_network.station_bridge_custody(con, origin) if shipment_ids is None else None
     mission = mission or {}
     available = {}
+    dispatch_policy = cargo_network.revised_dispatch()
     for row in rows:
         item = dict(row)
         data = item["data"] = cargo_network.shipment_data(item["data"])
@@ -85,10 +87,11 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
             if shipment_ids is not None:
                 raise ValueError(problem)
             if blocked is not None:
-                blocked.append({"awb": row["awb"], "reason": problem})
+                blocked.append(cargo_network.transfer_exclusion(row, "integrity", problem))
             continue
         routing = classification(routes, origin, arrival, row["destination"], data, classify=classify,
-                                 allow_partner=not cargo_network.external_custody(row["booking_key"], data))
+                                 allow_partner=not cargo_network.external_custody(row["booking_key"], data),
+                                 dispatch_policy=dispatch_policy)
         if not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
             continue
         problem = cargo_problem(con, item, held, mission, confirmed_custody)

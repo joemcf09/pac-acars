@@ -70,6 +70,7 @@ const FINANCE_LABELS = {
   revenue_per_bh: "Revenue / block hour", cost_per_bh: "Cost / block hour", profit_per_bh: "Contribution / block hour",
   flights: "Completed flights", covered: "With amounts", aircraft_commitment: "Commitment", detail_covered: "Cost detail recorded",
   recorded_promises: "Recorded deadlines", overdue_promises: "Past deadline", dwell_hours: "Mean dwell", ts: "Date (UTC)",
+  late_awbs: "Late delivered AWBs", late_weight_lbs: "Late delivered weight (lb)",
   treasury_amount: "Treasury movement", planned_target_value: "Conditional target value", planned_share: "Share of covered value",
   approved_aircraft_count: "Approved aircraft", in_service: "Aircraft in service", available: "Available aircraft",
   covered_contracts: "Contracts with rates", quantity_effect: "Activity effect", unit_effect: "Unit rate effect",
@@ -441,7 +442,7 @@ function financeGroup(report, data, query) {
           ["status", "shipment_records", "stock_lbs", "recorded_promises", "overdue_promises", "dwell_covered", "dwell_hours", "dwell_over_72h"],
           "", {empty: "No current stock for this view.", description: "Current inventory and covered delivery promises."})}
         ${financeTable("Retained delivery records", data.retained_deliveries ? [data.retained_deliveries] : [],
-          ["shipment_records", "delivered_weight_lbs"], "", {empty: "No retained delivery records for this view."})}
+          ["shipment_records", "delivered_weight_lbs", "late_awbs", "late_weight_lbs"], "", {empty: "No retained delivery records for this view."})}
       </div>` + unallocated;
 }
 
