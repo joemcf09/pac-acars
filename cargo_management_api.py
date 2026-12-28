@@ -16,6 +16,7 @@ import cargo_intelligence as intelligence
 import cargo_management as management
 import cargo_markets
 import cargo_orders
+import cargo_station_admin
 import cargo_supply
 import company
 import commodity_reporting
@@ -211,10 +212,14 @@ def strategic_export_performance(con, config, start, end, *, station=None, regio
                        WHERE o.id=substr(m.event_key,6,instr(substr(m.event_key,6),':')-1) AND o.status='Completed')))
                )) transported_lbs,
            SUM(c.gross_weight_lbs*(c.status LIKE 'DELIVERED%')) delivered_lbs,
-           SUM(c.gross_weight_lbs*(c.status='WITHDRAWN')) expired_lbs,
+           SUM(c.gross_weight_lbs*EXISTS(SELECT 1 FROM cargo_movements m WHERE m.shipment_id=c.id
+               AND m.event_type='ORDER_WITHDRAWN' AND m.event_time<:end)) expired_lbs,
+           SUM(c.gross_weight_lbs*EXISTS(SELECT 1 FROM cargo_movements m WHERE m.shipment_id=c.id
+               AND m.event_type='ORDER_ADMIN_WITHDRAWN' AND m.event_time<:end)) administrative_withdrawn_lbs,
            SUM(c.gross_weight_lbs*(c.status NOT LIKE 'DELIVERED%' AND c.status!='WITHDRAWN')) outstanding_lbs
     FROM cohort c GROUP BY c.origin,c.destination""", dict(start=start,end=end,station=station))
-    fields = ("generated_lbs", "supplemental_lbs", "transported_lbs", "delivered_lbs", "expired_lbs", "outstanding_lbs")
+    fields = ("generated_lbs", "supplemental_lbs", "transported_lbs", "delivered_lbs", "expired_lbs",
+              "administrative_withdrawn_lbs", "outstanding_lbs")
     history, totals = {}, {}
     for row in rows:
         final_region = cargo_demand.market_region(row["destination"])
@@ -263,10 +268,14 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
         THEN json_extract(m.details,'$.lost_revenue') END),0) forfeited
         FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
         WHERE m.event_time>=:start AND m.event_time<:end AND s.booking_key LIKE 'ORDER:%'
-        AND m.event_type IN ('FLIGHT_ARRIVAL','ORDER_WITHDRAWN')
+        AND (m.event_type IN ('FLIGHT_ARRIVAL','ORDER_WITHDRAWN','ORDER_ADMIN_WITHDRAWN')
+            OR m.event_type='ORDER_RECEIVED' AND CASE WHEN json_valid(m.details)
+                THEN json_type(m.details,'$.manual_stock')='object' END)
         GROUP BY m.event_type,m.to_station,m.status""", args).fetchall()
     deliveries = [r for r in movement if r["event_type"] == "FLIGHT_ARRIVAL" and (r["status"] or "").startswith("DELIVERED")]
     expiries = [r for r in movement if r["event_type"] == "ORDER_WITHDRAWN"]
+    administrative = [r for r in movement if r["event_type"] == "ORDER_ADMIN_WITHDRAWN"]
+    manual = [r for r in movement if r["event_type"] == "ORDER_RECEIVED"]
     for row in movement:
         if row["event_type"] == "FLIGHT_ARRIVAL" and row["status"] == "AT_STATION" and row["to_station"]:
             code = row["to_station"]
@@ -309,7 +318,7 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
     if not money:
         report["scheduled"] = {"flights": financial["flights"], "flown_lbs": financial["flown_lbs"]}
         report.pop("forfeited_quote_usd")
-    report["financial_access"] = money
+    report.update(financial_access=money, administrative_withdrawn=weights(administrative), manual_admitted=weights(manual))
     if detail:
         rows = intelligence.traffic(con, now, days)
         def match(codes):
@@ -348,6 +357,8 @@ def register(app, context):
         st = load()
         version = management.current(con, st, cargo_orders.policy(st))
         return st, cargo_orders.policy(st, version[0]), version
+
+    cargo_station_admin.register(app, context, BASE, read, PRIVATE)
 
     def airport_metadata(con, config, codes, unified):
         capacities = warehouses.airport_capacities(con, config, codes, unified=unified)

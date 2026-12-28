@@ -133,7 +133,7 @@ def _truck_final(route, rng):
 
 
 def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=None, onward=None, customer=None, truck_final=None, target_weight=None, config=None, commodity_mix=False, revised_tariff=False,
-               distribution=None, organic_export=False, strategic_native=False):
+               distribution=None, organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None):
     """One or two consignments from a full paperwork run on this route, stored as waiting freight at its origin."""
     capacities = {code: room for code in route.get("aircraft") or []
                   if (room := payload_ceiling(route, code, fleet.get(code)))}
@@ -179,6 +179,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
     pool = [s for s in d["shipments"] if (s.get("weight_lbs") or 0) <= small_cap * 0.5 and (s.get("destination") or {}).get("icao") in (None, dest)]
     rng.shuffle(pool)
     made = []
+    if maximum_lbs is not None:
+        pool = [item for item in pool if item["weight_lbs"] <= maximum_lbs]
     if target_weight is not None:
         pool.sort(key=lambda item: abs(item["weight_lbs"] - target_weight))
         pool = pool[:3]
@@ -222,6 +224,8 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                     **({"customer_ref": customer["ref"]} if customer else {}),
                     **({"connection": dest} if onward else {}),
                     **({"organic_export_path": path} if organic_export else {}),
+                    **({"strategic_export_path": path} if manual_stock and manual_stock["strategic"] else {}),
+                    **({"manual_stock": manual_stock} if manual_stock else {}),
                     **({"truck_from": dest} if final else {}),
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
         cargo_network._rewrite_awbs(data, {s["awb"]: awb})
@@ -245,12 +249,13 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
              json.dumps(data, separators=(",", ":"), ensure_ascii=False), now, now))
         con.execute("""INSERT OR IGNORE INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
             pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin, ORDER_PILOT, None, "AT_STATION",
+            (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin, manual_stock["actor"] if manual_stock else ORDER_PILOT, None, "AT_STATION",
              json.dumps({"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
                          "weight_lbs": s["weight_lbs"], "pieces": s["pieces"],
                          **({"organic_export_lbs": s["weight_lbs"],
                              "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
                          **({"strategic_native": True} if strategic_native and not s.get("non_commercial") else {}),
+                         **({"manual_stock": manual_stock} if manual_stock else {}),
                          **({"truck_from": dest} if final else {}),
                          **({"season": season["name"]} if season else {})}, separators=(",", ":"))))
         made.append(awb)
@@ -385,12 +390,6 @@ def withdraw_stale(con, now, *, intermediate_enabled=True):
             continue
         sid = row["id"]
         event_key = f"withdrawn:{sid}"
-        moved = con.execute("""UPDATE cargo_shipments SET status='WITHDRAWN', updated_at=? WHERE id=?
-            AND status=? AND reserved_booking_key IS NULL AND current_station=?
-            AND NOT EXISTS (SELECT 1 FROM cargo_movements WHERE event_key=?)""",
-                            (now, sid, row["status"], row["current_station"], event_key)).rowcount
-        if not moved:
-            continue
         doc = data.get("awb_doc") or {}
         if data.get("non_commercial"):
             revenue, carrier = 0, None
@@ -401,13 +400,12 @@ def withdraw_stale(con, now, *, intermediate_enabled=True):
         forwarder = data.get("agent") or data.get("forwarder") or "the forwarder"
         reason = ("Missed its delivery deadline while waiting for onward carriage." if disposition == "intermediate"
                   else "Not picked up before its deadline.")
-        con.execute("""INSERT INTO cargo_movements (shipment_id, event_key, event_type, event_time, from_station, to_station,
-            pilot_id, status, details) VALUES (?,?,?,?,?,?,?,?,?)""",
-            (sid, event_key, "ORDER_WITHDRAWN", now, row["current_station"], None, ORDER_PILOT, "WITHDRAWN",
-             json.dumps({"reason": (f"{reason} {forwarder} rolled it to {carrier}." if carrier else
+        details = {"reason": (f"{reason} {forwarder} rolled it to {carrier}." if carrier else
                                     "Company equipment movement expired."), "carrier": carrier,
                          "lost_revenue": revenue, "deadline": deadline, "remaining_lbs": row["gross_weight_lbs"],
-                         "pieces": row["pieces"], "previous_status": row["status"], "disposition": disposition})))
+                         "pieces": row["pieces"], "previous_status": row["status"], "disposition": disposition}
+        if not withdraw_order(con, row, now, ORDER_PILOT, "ORDER_WITHDRAWN", event_key, details):
+            continue
         gone += 1
         commercial += carrier is not None
         lost += revenue
@@ -415,6 +413,19 @@ def withdraw_stale(con, now, *, intermediate_enabled=True):
     if commercial:
         _roll_news(con, commercial, lost, now)
     return gone
+
+
+def withdraw_order(con, row, now, actor, event, event_key, details):
+    """Retire a selected AWB from available stock while preserving its history."""
+    moved = con.execute("""UPDATE cargo_shipments SET status='WITHDRAWN', updated_at=? WHERE id=?
+        AND status=? AND reserved_booking_key IS NULL AND current_station=?
+        AND NOT EXISTS (SELECT 1 FROM cargo_movements WHERE event_key=?)""",
+                        (now, row["id"], row["status"], row["current_station"], event_key)).rowcount
+    if moved:
+        con.execute("""INSERT INTO cargo_movements (shipment_id,event_key,event_type,event_time,from_station,to_station,
+            pilot_id,status,details) VALUES (?,?,?,?,?,?,?,?,?)""",
+            (row["id"], event_key, event, now, row["current_station"], None, actor, "WITHDRAWN", json.dumps(details)))
+    return bool(moved)
 
 
 def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
@@ -440,7 +451,7 @@ def can_load_order(route, fleet, pilot, now, shipment, units, payload_limit):
 
 
 def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, customer, admission, *, settings=None,
-                 organic_export=False, strategic_native=False):
+                 organic_export=False, strategic_native=False, manual_stock=None, maximum_lbs=None):
     if market.customer_ref and not customer:
         return [], False
     profile = market.profile
@@ -460,15 +471,20 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
         # its share of the tenders for the matching commodity.
         season = seasons.BY_ID[rng.choice(demand.seasons)]
     dest = network.airports[market.final]
+    prepared_lbs = target * rng.uniform(1.8, 2.7)
+    if maximum_lbs is not None:
+        prepared_lbs = min(prepared_lbs, maximum_lbs * rng.uniform(.75, 1.20))
     route = dict(market.first, cargo=cargo or "General freight", priority=profile.get("priority", "Standard"),
                  title=f"{market.first['origin']['icao']} to {dest['icao']}",
-                 payload_lbs=max(500, round(target * rng.uniform(1.8, 2.7))))
+                 payload_lbs=max(500, round(prepared_lbs)))
     public = cargo_supply.public_native_market(market)
     eligible = public and not season
     made = make_order(con, route, fleet, pilot, rng, now, season, admission=admission, onward=market.onward,
                       customer=customer, truck_final=market.final if market.truck else None, target_weight=target,
                       commodity_mix=eligible and commodity_catalog.enabled(settings),
                       revised_tariff=eligible and cargo_tariffs.enabled(settings),
+                      **({"manual_stock": manual_stock, "distribution": market.distribution,
+                          "maximum_lbs": maximum_lbs} if manual_stock else {}),
                       **({"strategic_native": True} if strategic_native and public else {}),
                       **({"distribution": market.distribution, "organic_export": True} if organic_export else {}))
     return made, season is not None

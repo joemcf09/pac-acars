@@ -318,9 +318,10 @@ def waiting_by_sector(con):
             CASE WHEN json_valid(data) THEN CASE
                 WHEN current_station=origin THEN COALESCE(
                     json_extract(data,'$.connection'),json_extract(data,'$.truck_from'),destination)
-                WHEN json_type(data,'$.organic_export_path')='array' THEN COALESCE((
-                    SELECT next.value FROM json_each(data,'$.organic_export_path') previous
-                    JOIN json_each(data,'$.organic_export_path') next ON next.key=previous.key+1
+                WHEN json_type(data,'$.organic_export_path')='array' OR json_type(data,'$.strategic_export_path')='array' THEN COALESCE((
+                    SELECT json_extract(previous.json,'$[' || (previous.key+1) || ']')
+                    FROM json_each(COALESCE(json_extract(data,'$.organic_export_path'),
+                        json_extract(data,'$.strategic_export_path'))) previous
                     WHERE previous.value=current_station LIMIT 1
                 ),destination)
                 ELSE destination END

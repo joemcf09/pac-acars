@@ -29,6 +29,9 @@ function cargoAnalytics(data, snapshot, airport, canOverride) {
       <div><span>Overdue / due within 24h</span><strong>${i.overdue_awbs} / ${i.due_awbs} AWBs</strong></div>
       <div><span>Admitted / delivered / expired</span><strong>${data.admitted.awbs} / ${data.delivered.awbs} / ${data.expired.awbs} AWBs</strong>
         ${cargoLb(data.admitted.lbs)} / ${cargoLb(data.delivered.lbs)} / ${cargoLb(data.expired.lbs)}</div>
+      <div><span>Manual intake / administrative withdrawals</span>
+        <strong>${data.manual_admitted.awbs} / ${data.administrative_withdrawn.awbs} AWBs</strong>
+        ${cargoLb(data.manual_admitted.lbs)} / ${cargoLb(data.administrative_withdrawn.lbs)}</div>
       <div><span>Flown sector payload / empty departures</span><strong>${cargoLb(f.flown_lbs)} / ${traffic.empty}</strong>${traffic.payload_covered}/${traffic.flights} sectors with retained payload</div>
       <div><span>Weighted utilization</span><strong>${cargoPct(data.utilization)}</strong>${data.utilization_covered}/${data.utilization_total} sectors with retained allowance</div>
       ${data.financial_access ? `<div><span>Scheduled revenue / cost</span><strong>${cargoMoney(f.revenue)} / ${cargoMoney(f.flight_cost)}</strong>${f.cost_covered}/${f.flights} sectors with recorded cost</div>
@@ -70,9 +73,10 @@ function cargoExportAnalytics(sources, regions) {
     <p class="muted">Gross weight of AWBs created under a strategic distribution in the selected period, including standard demand where configured. The current configuration is shown for comparison.
       Transported freight has at least one recorded flight arrival and counts once. Use the airport filter to inspect an individual source.</p>
     ${sources.map(source => `<details><summary>${esc(source.source)} · ${source.target_lbs_day ? `${cargoLb(source.target_lbs_day)}/day` : "disabled"}</summary>
-      ${cargoTable(["Commercial final region","Configured share","Realized share","Generated","Supplemental","Transported","Final delivery","Outstanding","Expired"],
+      ${cargoTable(["Commercial final region","Configured share","Realized share","Generated","Supplemental","Transported","Final delivery","Outstanding","Expired","Administrative withdrawals"],
         source.regions.map(row=>[esc(regions[row.region]), cargoPct(row.configured_pct),cargoPct(row.realized_pct),
-          cargoLb(row.generated_lbs),cargoLb(row.supplemental_lbs),cargoLb(row.transported_lbs),cargoLb(row.delivered_lbs),cargoLb(row.outstanding_lbs),cargoLb(row.expired_lbs)]))}
+          cargoLb(row.generated_lbs),cargoLb(row.supplemental_lbs),cargoLb(row.transported_lbs),cargoLb(row.delivered_lbs),
+          cargoLb(row.outstanding_lbs),cargoLb(row.expired_lbs),cargoLb(row.administrative_withdrawn_lbs)]))}
       </details>`).join("")}</details>`;
 }
 
