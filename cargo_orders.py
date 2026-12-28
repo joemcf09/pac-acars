@@ -773,6 +773,34 @@ def lane_reputation(con, now, unified, config, *, rotation_history=True):
                             service_days=config["fields"]["history_days"] if unified else 14)
 
 
+def stock_airport_filter(con, settings, now):
+    """Freeze current airport eligibility for one stocking or preview pass."""
+    import conflict_zones
+
+    if not conflict_zones.enabled(settings):
+        return None
+    restrictions = conflict_zones.zones(settings, at=now, con=con)
+    eligible = {}
+
+    def allowed(code):
+        if not code:
+            return True
+        if code not in eligible:
+            zone = conflict_zones.airport_zone(code, restrictions)
+            eligible[code] = not zone or zone["level"] != "restricted"
+        return eligible[code]
+
+    return allowed
+
+
+def airspace_eligible_routes(con, routes, settings, now):
+    allowed = stock_airport_filter(con, settings, now)
+    if allowed is None:
+        return list(routes)
+    return [route for route in routes if all(allowed((route.get(key) or {}).get("icao"))
+                                             for key in ("origin", "destination"))]
+
+
 def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None,
          reputation=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
@@ -787,7 +815,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
     if not due(con, now, unified=unified, force=force):
         return out
     out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=st.get("cargo_intermediate_rollover_enabled", True) is True)
-    routes = list(routes)
+    routes = airspace_eligible_routes(con, routes, st, now)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")
     if config is None:
@@ -884,6 +912,8 @@ def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, 
         return 0
     if not con.in_transaction:
         con.execute("BEGIN IMMEDIATE")
+    if not airspace_eligible_routes(con, (route,), st, now):
+        return 0
     last, last_unified = _stock_clock(con)
     if _recent_mode_change(con, now, last) or (last_unified and now - last < TICK_S):
         return 0

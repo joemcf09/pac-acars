@@ -23,7 +23,7 @@ SAFE_READ = _rules("""
 /api/staff/programme-art/<key> /api/staff/programme-art/<key>/<version>
 /api/staff/academy
 /api/staff/acmi /api/staff/acmi/contracts/<key> /api/staff/acmi/customers/<key>/logo/<asset>
-/api/staff/accounts /api/staff/activity /api/staff/airframes
+/api/staff/accounts /api/staff/activity /api/staff/airframes /api/staff/airspace
 /api/staff/automated-operations /api/staff/automated-operations/analytics
 /api/staff/cargo-campaigns /api/staff/cargo-campaigns/history /api/staff/cargo-campaigns/<int:cid>/analytics
 /api/staff/cargo-demand /api/staff/cargo-demand/management /api/staff/cargo-demand/status /api/staff/cargo-demand/preview
@@ -73,6 +73,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/mx/recommend
 /api/staff/finance/publications /api/staff/finance/publications/<key>
 /api/staff/finance/commercial /api/staff/finance/ledger /api/staff/finance/ledger/<source>/<entry> /api/staff/finance/export
+/api/staff/diagnostic-backups /api/staff/diagnostic-backups/progress
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
@@ -199,6 +200,14 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/programme-art/<key>'),
     ('POST', '/api/staff/cargo-commercial/<shipment_id>'),
     ('POST', '/api/staff/features'),
+    ('POST', '/api/staff/airspace/archive'),
+    ('POST', '/api/staff/airspace/boundary'),
+    ('POST', '/api/staff/airspace/disable'),
+    ('POST', '/api/staff/airspace/duplicate'),
+    ('POST', '/api/staff/airspace/enforcement'),
+    ('POST', '/api/staff/airspace/prepare'),
+    ('POST', '/api/staff/airspace/publish'),
+    ('POST', '/api/staff/airspace/refresh'),
     ('POST', '/api/staff/otto-policy'),
     ('POST', '/api/staff/otto/dispatch'),
     ('POST', '/api/staff/otto/loadsheet'),
@@ -246,6 +255,8 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/applications/clear-old'),
     ('POST', '/api/staff/backup/restore'),
     ('POST', '/api/staff/backups'),
+    ('POST', '/api/staff/diagnostic-backups/analysis'),
+    ('POST', '/api/staff/diagnostic-backups/download'),
     ('POST', '/api/staff/booking/release'),
     ('POST', '/api/staff/bridge'),
     ('POST', '/api/staff/bridge/sync'),

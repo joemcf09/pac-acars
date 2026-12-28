@@ -456,7 +456,7 @@ def covering(con, service, leg, service_day, fleet, resolve=None):
         (first.isoformat(), last.isoformat(), f"{service}:{service_day}:{leg}")).fetchone() is not None
 
 
-def projection(con, routes, now, fleet, airports, distance, resolve=None, *, days=14):
+def projection(con, routes, now, fleet, airports, distance, resolve=None, *, days=14, airport_allowed=None):
     """Commercial edges plus service opportunities, distinct from actual fleet movements."""
     first = store.today(now)
     last = first + (days-1)*cal.DAY
@@ -496,6 +496,9 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
         for span in commercial_spans(plan):
             a, b = span[0]["origin"], span[-1]["destination"]
             if a == b or not today <= span[0]["service_day"] <= through:
+                continue
+            if airport_allowed and any(not airport_allowed(sector[key]) for sector in span
+                                       for key in ("origin", "destination")):
                 continue
             if plan["published"]:
                 markets[a, b, span[0]["customer_ref"]].append((span, plan))

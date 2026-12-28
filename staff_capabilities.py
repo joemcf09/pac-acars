@@ -35,6 +35,9 @@ ACMI_NUMBERS = "company.acmi.numbers.manage"
 ACMI_MUTATIONS = (ACMI_DRAFT, ACMI_CUSTOMERS, ACMI_DISCARD, ACMI_AWARD, ACMI_TIERS, ACMI_AIRCRAFT,
                   ACMI_PREPARE, ACMI_APPROVE, ACMI_NUMBERS, ACMI_LIFECYCLE)
 SCHEDULE_VIEW = "schedules.flights.view"
+AIRSPACE_VIEW = "operations.airspace.view"
+AIRSPACE_PREPARE = "operations.airspace.prepare"
+AIRSPACE_APPROVE = "operations.airspace.approve"
 OTTO_VIEW = "operations.otto.view"
 OTTO_DISPATCH = "operations.otto.dispatch"
 OTTO_EXPEDITE = "operations.otto.expedite"
@@ -139,6 +142,16 @@ DELETE events/<eid>
 GET ops-exceptions
 POST ops-exceptions/<case_key>/decision
 """),
+    capability(AIRSPACE_VIEW, "Inspect airspace policy", "Operations", "View",
+               "Inspect effective restrictions, reference boundaries, impact and audit history.", "airspace",
+               "GET airspace", ()),
+    capability(AIRSPACE_PREPARE, "Prepare airspace restrictions", "Operations", "Prepare",
+               "Create or duplicate drafts and save reusable boundaries.", "airspace",
+               "POST airspace/prepare\nPOST airspace/duplicate\nPOST airspace/boundary", (AIRSPACE_VIEW,)),
+    capability(AIRSPACE_APPROVE, "Approve airspace policy", "Operations", "Approve",
+               "Publish, retire and archive restrictions and refresh geographic references.", "airspace",
+               "POST airspace/publish\nPOST airspace/disable\nPOST airspace/archive\nPOST airspace/refresh\nPOST airspace/enforcement",
+               (AIRSPACE_VIEW,)),
     capability(OTTO_VIEW, "Inspect Otto flights", "Operations", "View",
                "Inspect Staff-dispatched automated flight status and history.", "otto", "GET otto\nGET otto/<flight_id>\nGET otto/priorities\nGET otto/rotations\nGET otto/routings\nGET otto/navigation"),
     capability(OTTO_DISPATCH, "Dispatch and recover Otto flights", "Operations", "Manage",
@@ -388,6 +401,7 @@ RESTRICTED = (
     ("Operations", "Otto policy", "Manage", "Requires CEO or Site Administrator."),
     ("Operations", "Staff Observer access", "View", "Protected role with an explicit read allowlist and sensitive data projections."),
     ("Settings", "Full backup export and restore", "Execute", "Requires CEO and Site Administrator on the same active account."),
+    ("Settings", "Sanitized diagnostic snapshots and storage", "Execute", "Requires an active CEO or Site Administrator website session."),
     ("Settings", "ACARS software releases", "Manage", "Requires a CEO Site Administrator website session to publish, replace or remove a release."),
     ("Settings", "Server settings, integration credentials and API keys", "Manage", "Existing administrative checks apply."),
 )

@@ -87,7 +87,7 @@ def counts(client):
     return {key: value["count"] for key, value in response.json["counts"].items()}
 
 
-expected = {"applications": 2, "reviews": 102, "transfers": 1, "hoppie": 2, "exceptions": 0,
+expected = {"airspace": 0, "applications": 2, "reviews": 102, "transfers": 1, "hoppie": 2, "exceptions": 0,
             "mx": 1, "reports": 2, "complaints": 1}
 assert counts(owner) == expected, counts(owner)
 observer = sign_in("PAC0002")

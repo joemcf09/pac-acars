@@ -8,3 +8,5 @@ SimConnect>=0.4.26 ; sys_platform == "win32"
 waitress>=3.0 ; sys_platform != "win32"
 # the PAC Discord bot (runs on the server only)
 discord.py>=2.3 ; sys_platform != "win32"
+# Polygon validation and indexed airspace intersection
+shapely>=2.0,<3

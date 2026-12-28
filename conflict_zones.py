@@ -1,24 +1,22 @@
-"""Conflict zones: airspace a US cargo carrier like PAC wouldn't fly into or over.
+"""Shared airspace assessment for pilot advisories, adjudication and dispatch.
 
-Two levels, set per zone by staff (Staff > Site and rules > Conflict zones):
-  restricted  the flight stays visible and bookable, but it isn't authorized: a flight that departs from, lands in or
-              is planned to a restricted country is rejected automatically (no pay, points or hours). A flight whose
-              track crosses a restricted country is flagged for staff review instead, because the outlines are
-              approximate near borders and coasts.
-  caution     flights to, from or across the zone are allowed and earn hazard pay (a % of flight pay).
-
-The whole feature sits behind one switch (conflict_zones_enabled, off by default). The defaults follow the FAA's
-prohibitions and advisories for US operators, and Russia, which is closed to US carriers. Real-world rules change,
-so staff can move any zone between restricted, caution and off.
-
-Country outlines (data/conflict_zones_shapes.json) are Natural Earth 1:50m, public domain, rounded to 0.05 degrees.
-They cover land only, so airspace over the sea next to a country isn't checked.
+The legacy defaults seed the versioned operational catalogue. Legacy airports use
+their original ICAO prefixes for human-flight adjudication. New rules can also
+classify airport locations by polygon, airport group or explicit airport codes.
 """
 from __future__ import annotations
 
 import json
+import time
+from functools import lru_cache
 import math
 from pathlib import Path
+
+import airspace_geometry
+import airspace_policy
+
+from shapely.geometry import Point
+from shapely.ops import substring
 
 # id: (name, ICAO airport prefixes, default level, default hazard pay %, note)
 DEFAULT_ZONES = {
@@ -97,32 +95,7 @@ def _bbox(ring):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _inside(lon, lat, ring):
-    hit, j = False, len(ring) - 1
-    for i in range(len(ring)):
-        xi, yi = ring[i]
-        xj, yj = ring[j]
-        if (yi > lat) != (yj > lat) and lon < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-12) + xi:
-            hit = not hit
-        j = i
-    return hit
-
-
-def zone_at(lat, lon, shapes, ids):
-    """The zone (one of ids) a position is over, or None."""
-    if lat is None or lon is None:
-        return None
-    lon = ((lon + 180) % 360) - 180
-    lon_w = lon + 360 if lon < 0 else lon   # same frame as an unwrapped, antimeridian-crossing ring
-    for zid in ids:
-        for (x0, y0, x1, y1), ring, wrapped in shapes.get(zid, ()):
-            x = lon_w if wrapped else lon
-            if x0 <= x <= x1 and y0 <= lat <= y1 and _inside(x, lat, ring):
-                return zid
-    return None
-
-
-def zones(settings):
+def legacy_zones(settings):
     """Every zone with its current level and hazard pay, after staff changes."""
     over = (settings or {}).get("conflict_zone_overrides") or {}
     out = []
@@ -142,26 +115,60 @@ def enabled(settings):
     return bool((settings or {}).get("conflict_zones_enabled"))
 
 
+_db = None
+_airport = None
+
+
+def configure(db, airport):
+    global _db, _airport
+    _db, _airport = db, airport
+
+
+def revisions(con=None):
+    return airspace_policy.revisions(_db, con)
+
+
+def zones(settings, *, at=None, con=None, persistent=False):
+    if not persistent and con is None:
+        return legacy_zones(settings)
+    moment = time.time() if at is None else at
+    return [zone for zone, _, _ in airspace_policy.intervals(revisions(con), moment, moment)]
+
+
+def airport_matches(airport, zlist, index=None):
+    icao = (airport.get("icao") or "").upper()
+    coords = airport.get("lat"), airport.get("lon")
+    matched = index.candidates(coords, coords) if index and None not in coords else {}
+    elevation = airport.get("elev_ft")
+
+    def at_surface(zone):
+        if elevation is None:
+            return True
+        lower, upper = zone.get("lower_ft"), zone.get("upper_ft")
+        return (lower is None or lower <= elevation) and (upper is None or elevation <= upper)
+
+    return [z for z in zlist if z["level"] != "off" and at_surface(z) and (
+        icao in z.get("airports", ()) or any(icao.startswith(p) for p in z["prefixes"])
+        or (not z.get("legacy") and z["id"] in matched))]
+
+
 def airport_zone(icao, zlist):
-    icao = (icao or "").upper()
-    for z in zlist:
-        if z["level"] != "off" and any(icao.startswith(p) for p in z["prefixes"]):
-            return z
-    return None
+    airport = (_airport(icao) if _airport and icao else None) or {"icao": icao}
+    hits = airport_matches(airport, zlist, index_for(zlist))
+    return min(hits, key=lambda z: (z["level"] != "restricted", -z.get("pct", 0), z.get("id", "")), default=None)
 
 
-def restricted_airport(icao, settings):
-    """True when the feature is on and this airport sits in a restricted zone, so a flight that departs from or lands
-    at it is auto-rejected. Used to keep generated work (checkrides, jobs) out of airspace nobody could legally fly."""
+def restricted_airport(icao, settings, *, at=None, con=None, persistent=False):
     if not enabled(settings):
         return False
-    z = airport_zone(str(icao or "").upper(), zones(settings))
-    return bool(z and z["level"] == "restricted")
+    zone = airport_zone(icao, zones(settings, at=at, con=con, persistent=persistent))
+    return bool(zone and zone["level"] == "restricted")
 
 
 def _gc_points(lat1, lon1, lat2, lon2, step_nm=SAMPLE_NM):
     p1, l1, p2, l2 = map(math.radians, (lat1, lon1, lat2, lon2))
-    d = 2 * math.asin(math.sqrt(math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin((l2 - l1) / 2) ** 2))
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin((l2 - l1) / 2) ** 2
+    d = 2 * math.asin(math.sqrt(min(1.0, h)))
     n = max(1, int(d * 3440.065 / step_nm))
     for i in range(n + 1):
         f = i / n
@@ -175,49 +182,147 @@ def _gc_points(lat1, lon1, lat2, lon2, step_nm=SAMPLE_NM):
         yield math.degrees(math.atan2(z, math.hypot(x, y))), math.degrees(math.atan2(y, x))
 
 
-def _path(points, step_nm=SAMPLE_NM):
-    """A list of [lat, lon] waypoints, filled in along great circles."""
-    pts = [(p[0], p[1]) for p in points if p and p[0] is not None and p[1] is not None]
-    for a, b in zip(pts, pts[1:]):
-        yield from _gc_points(a[0], a[1], b[0], b[1], step_nm)
-    if len(pts) == 1:
-        yield pts[0]
+@lru_cache(maxsize=32)
+def _revision_index(keys):
+    return airspace_geometry.Index([{"id": key, "geometry": json.loads(geometry)} for key, geometry in keys])
 
 
-def crossed(points, zlist, shapes, step_nm=SAMPLE_NM, *, stop_at_restriction=False):
-    """Zones a route crosses (in order, each once). points are [lat, lon, ...]."""
-    active = {z["id"]: z for z in zlist if z["level"] != "off"}
-    seen = []
-    for lat, lon in _path(points, step_nm):
-        zid = zone_at(lat, lon, shapes, active)
-        if zid and zid not in seen:
-            seen.append(zid)
-            if stop_at_restriction and active[zid]["level"] == "restricted":
-                break
-    return [active[z] for z in seen]
+def index_for(zlist):
+    return _revision_index(tuple((z["id"], z.get("_shape_key") or json.dumps(z["geometry"], separators=(",", ":")))
+                                 for z in zlist if z.get("geometry")))
 
 
-def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM, *, stop_at_restriction=False):
-    """What a flight means under the conflict-zone rules.
+@lru_cache(maxsize=8)
+def legacy_geometry(data_dir):
+    return {key: airspace_geometry.normalize([
+        {"type": "MultiPolygon", "coordinates": [[[[((x+180)%360)-180, y] for x, y in ring]]
+                                                   for _, ring, _ in rings]}], repair=True)
+            for key, rings in load_shapes(data_dir).items() if rings}
 
-    dep and arr are {icao, lat, lon}; points are the route (OFP waypoints or the flown track) as [lat, lon, ...].
-    Returns None when nothing applies (or the feature is off), else:
-      level      restricted or caution (the worst that applies)
-      airports   zones of the departure/arrival airports
-      crossings  zones the route crosses
-      pct        hazard pay % (the highest caution zone involved), for caution only
-      text       one line for pilots and staff
-    """
+
+def _route_hits(route, windows, index, start, end, step_nm, *, recorded=False, altitude_ft=None,
+                stop_at_restriction=False):
+    points = [point for point in route if len(point) >= 2 and all(
+        type(value) in (int, float) and math.isfinite(value) for value in point[:2])]
+    if not points or not len(index.ids):
+        return {}
+    if all(zone.get("lower_ft") is None and zone.get("upper_ft") is None
+           and effective <= start and until >= end
+           for revisions in windows.values() for zone, effective, until in revisions):
+        path = [tuple(points[0][:2])]
+        for a, b in zip(points, points[1:]):
+            path.extend(list(_gc_points(*a[:2], *b[:2], step_nm=step_nm))[1:])
+        return {key: False for key in sorted(index.path_hits(path))}
+
+    if len(points) == 1:
+        points *= 2
+    legs = list(zip(points, points[1:]))
+    distances = [sum(1 for _ in _gc_points(*a[:2], *b[:2], step_nm=step_nm)) - 1 for a, b in legs]
+    total = sum(distances)
+    elapsed = 0
+    hits = {}
+    for (a, b), count in zip(legs, distances):
+        samples = list(_gc_points(*a[:2], *b[:2], step_nm=step_nm))
+        leg_start, leg_end = start + (end-start)*elapsed/total, start + (end-start)*(elapsed+count)/total
+        if recorded and len(a) >= 4 and len(b) >= 4 and type(a[3]) in (int, float) and type(b[3]) in (int, float) and start <= a[3] <= b[3] <= end:
+            leg_start, leg_end = a[3], b[3]
+        elapsed += count
+        for idx, (p, q) in enumerate(zip(samples, samples[1:])):
+            begin = leg_start + (leg_end-leg_start)*idx/count
+            finish = leg_start + (leg_end-leg_start)*(idx+1)/count
+            for key, touches in index.candidates(p, q).items():
+                if key in hits and not hits[key]:
+                    continue
+                for zone, effective, until in windows[key]:
+                    if finish < effective or begin > until:
+                        continue
+                    # Intersect only the part of the segment flown inside both time and altitude limits.
+                    low = max(0, (effective-begin)/(finish-begin)) if finish > begin else 0
+                    high = min(1, (until-begin)/(finish-begin)) if finish > begin else 1
+                    bounded = zone.get("lower_ft") is not None or zone.get("upper_ft") is not None
+                    unknown = bounded and altitude_ft is None
+                    if bounded:
+                        minimum = zone["lower_ft"] if zone.get("lower_ft") is not None else -math.inf
+                        maximum = zone["upper_ft"] if zone.get("upper_ft") is not None else math.inf
+                        first = a[2] if recorded and len(a) >= 3 else altitude_ft
+                        last = b[2] if recorded and len(b) >= 3 else altitude_ft
+                        unknown = first is None or last is None
+                        if not unknown:
+                            bottom = first + (last-first)*idx/count
+                            top = first + (last-first)*(idx+1)/count
+                            if top == bottom:
+                                if not minimum <= bottom <= maximum:
+                                    continue
+                            else:
+                                limits = sorted(((minimum-bottom)/(top-bottom), (maximum-bottom)/(top-bottom)))
+                                low, high = max(low, limits[0]), min(high, limits[1])
+                    if low > high:
+                        continue
+                    for line, polygon in touches:
+                        clipped = line if isinstance(line, Point) or (low == 0 and high == 1) else substring(
+                            line, low, high, normalized=True)
+                        if clipped.intersects(polygon):
+                            hits[key] = unknown
+                            if stop_at_restriction and zone["level"] == "restricted":
+                                return hits
+                            break
+    return hits
+
+
+def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM, *, stop_at_restriction=False,
+           at=None, end_at=None, altitude_ft=None, recorded=False, con=None, persistent=False, catalogue=None):
+    """Assess planned or flown geometry through the shared airspace policy."""
     if not enabled(settings):
         return None
-    zl, shapes = zones(settings), load_shapes(data_dir)
-    ends = [z for z in (airport_zone((dep or {}).get("icao"), zl), airport_zone((arr or {}).get("icao"), zl)) if z]
+    start = time.time() if at is None else at
+    end = max(start, end_at) if end_at is not None else start
+    if catalogue is not None:
+        active = list(airspace_policy.intervals(catalogue, start, end))
+    elif persistent or con is not None:
+        active = list(airspace_policy.intervals(revisions(con), start, end))
+    else:
+        shapes = legacy_geometry(str(data_dir))
+        active = [(dict(zone, geometry=shapes.get(zone["id"]), legacy=True), start, end)
+                  for zone in legacy_zones(settings) if zone["level"] != "off"]
+    if not active:
+        return None
+    # A flight can encounter two revisions of a restriction. Index each snapshot independently.
+    windows = {}
+    for zone, begin, finish in active:
+        key = (zone["id"], zone.get("revision"))
+        windows[key] = [(zone, begin, finish)]
+    indexed = [dict(window[0][0], id=key) for key, window in windows.items()]
+    index = index_for(indexed)
+    ends, uncertainty = [], set()
+    for airport, moment in ((dep, start), (arr, end)):
+        if not airport:
+            continue
+        candidates = [zone for zone, begin, finish in active if begin <= moment <= finish]
+        for zone in airport_matches(airport, [dict(z, id=(z["id"], z.get("revision"))) for z in candidates], index):
+            zone = windows[zone["id"]][0][0]
+            # An airport's location describes surface exposure. An unknown
+            # elevation leaves altitude-limited restrictions indeterminate.
+            elevation = airport.get("elev_ft")
+            lo, hi = zone.get("lower_ft"), zone.get("upper_ft")
+            if elevation is None and (lo is not None or hi is not None):
+                uncertainty.add(zone["id"])
+            ends.append(zone)
     route = list(points or [])
-    if not route and dep and arr and dep.get("lat") is not None and arr.get("lat") is not None:
-        route = [[dep["lat"], dep["lon"]], [arr["lat"], arr["lon"]]]
+    if not recorded or not route:
+        if dep and None not in (dep.get("lat"), dep.get("lon")) and (
+                not route or list(route[0][:2]) != [dep["lat"], dep["lon"]]):
+            route.insert(0, [dep["lat"], dep["lon"]])
+        if arr and None not in (arr.get("lat"), arr.get("lon")) and (
+                not route or list(route[-1][:2]) != [arr["lat"], arr["lon"]]):
+            route.append([arr["lat"], arr["lon"]])
     restricted_endpoint = stop_at_restriction and any(z["level"] == "restricted" for z in ends)
-    crossing = [] if restricted_endpoint else crossed(route, zl, shapes, step_nm, stop_at_restriction=stop_at_restriction)
-    over = [z for z in crossing if z["id"] not in {e["id"] for e in ends}]
+    hits = {} if restricted_endpoint else _route_hits(route, windows, index, start, end, step_nm,
+                                                     recorded=recorded, altitude_ft=altitude_ft,
+                                                     stop_at_restriction=stop_at_restriction)
+    crossing = [windows[key][0][0] for key in hits]
+    uncertainty.update(windows[key][0][0]["id"] for key, unknown in hits.items() if unknown)
+    over = [z for z in crossing if (z["id"], z.get("revision")) not in
+            {(e["id"], e.get("revision")) for e in ends}]
     involved = ends + over
     if not involved:
         return None
@@ -235,13 +340,14 @@ def assess(dep, arr, points, settings, data_dir, step_nm=SAMPLE_NM, *, stop_at_r
     return {"level": level, "airports": [z["id"] for z in ends], "crossings": [z["id"] for z in over],
             "restricted_airport": bool(restricted_end), "restricted_crossing": bool(restricted_over),
             "zones": [{"id": z["id"], "name": z["name"], "level": z["level"]} for z in involved],
-            "pct": max((z["pct"] for z in caution), default=0) if level == "caution" else 0, "text": text}
+            "pct": max((z["pct"] for z in caution), default=0) if level == "caution" else 0, "text": text,
+            **({"altitude_uncertain": sorted(uncertainty)} if uncertainty else {})}
 
 
-def public(settings):
+def public(settings, *, persistent=False):
     """What the website needs to tag flights: the switch and each active zone's prefixes."""
     return {"enabled": enabled(settings),
-            "zones": [{k: z[k] for k in ("id", "name", "prefixes", "level", "pct", "note")} for z in zones(settings) if z["level"] != "off"]}
+            "zones": [{k: z[k] for k in ("id", "name", "prefixes", "level", "pct", "note")} for z in zones(settings, persistent=persistent) if z["level"] != "off"]}
 
 
 def _unwrap(ring):
@@ -253,16 +359,25 @@ def _unwrap(ring):
     return [[x + 360 if x < 0 else x, y] for x, y in ring]
 
 
-def geojson(settings, data_dir):
-    """Active zones as GeoJSON for the maps (outlines approximate, rounded to 0.05 degrees)."""
+def geojson(settings, data_dir, *, persistent=False, airports=None):
     if not enabled(settings):
         return {"type": "FeatureCollection", "features": []}
-    shapes = load_shapes(data_dir)
-    feats = []
-    for z in zones(settings):
-        if z["level"] == "off" or not shapes.get(z["id"]):
+    legacy = {} if persistent else legacy_geometry(str(data_dir))
+    features = []
+    for zone in zones(settings, persistent=persistent):
+        if zone["level"] == "off":
             continue
-        feats.append({"type": "Feature",
-                      "properties": {"id": z["id"], "name": z["name"], "level": z["level"], "pct": z["pct"], "note": z["note"]},
-                      "geometry": {"type": "MultiPolygon", "coordinates": [[ring] for _bb, ring, _w in shapes[z["id"]]]}})
-    return {"type": "FeatureCollection", "features": feats}
+        properties = {key: zone[key] for key in ("id", "name", "level", "pct", "note")}
+        geometry = zone.get("geometry") or legacy.get(zone["id"])
+        if geometry:
+            features.append({"type": "Feature", "properties": properties, "geometry": geometry})
+        if airports and not zone.get("legacy"):
+            exact = set(zone.get("airports", ()))
+            prefixes = tuple(zone.get("prefixes", ()))
+            codes = sorted(exact | ({key for key in airports if key.startswith(prefixes)} if prefixes else set()))
+            for key in codes:
+                airport = airports.get(key) or {}
+                if airport.get("lat") is not None and airport.get("lon") is not None:
+                    features.append({"type": "Feature", "properties": dict(properties, airport=key),
+                                     "geometry": {"type": "Point", "coordinates": [airport["lon"], airport["lat"]]}})
+    return {"type": "FeatureCollection", "features": features}

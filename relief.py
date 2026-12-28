@@ -266,9 +266,19 @@ def plan(e, ctx):
         d.update(held=True, reason=f"No airport with a runway of {MIN_RWY_FT:,} ft or more within {SEARCH_NM} nm of the event.")
         return d
     dnm, dest = in_country[0]
+    if ctx["airport_zone"](dest["icao"], zones):
+        d.update(held=True, reason="The selected relief airport is in an airspace restriction.")
+        return d
     depots = sorted(((dist(dest["lat"], dest["lon"], ctx["airports"][i]["lat"], ctx["airports"][i]["lon"]), i, city)
                      for i, city in DEPOTS if i in ctx["airports"] and i != dest["icao"]), key=lambda x: x[0])
     for leg, origin, depot_city in depots:
+        if ctx["airport_zone"](origin, zones):
+            continue
+        airspace = ctx.get("assess_route")
+        if airspace:
+            risk = airspace({"origin": ctx["airports"][origin], "destination": dest})
+            if risk and risk["level"] == "restricted":
+                continue
         runway = min(ctx["airports"][origin].get("rwy_ft") or 99999, dest["rwy_ft"])
         capacities = {t: room for t in PREFERRED if t in ctx["fleet"] and not ctx["fleet"][t].get("retired")
                       and (ctx["fleet"][t].get("min_rwy_ft") or 0) <= runway
@@ -427,7 +437,8 @@ def register(app, g):
         s = g["settings"]()
         import conflict_zones
         return {"airports": g["AIRPORTS"], "fleet": g["FLEET"], "gc_distance_nm": g["gc_distance_nm"], "airport_obj": g["airport_obj"],
-                "zones": conflict_zones.zones(s), "airport_zone": conflict_zones.airport_zone}
+                "zones": conflict_zones.zones(s, persistent=True), "airport_zone": conflict_zones.airport_zone,
+                "assess_route": g.get("flight_zone")}
 
     @app.get("/api/staff/relief")
     def relief_list():

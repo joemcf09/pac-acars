@@ -159,6 +159,25 @@ def test_rotation_dispatch_through():
             assert local_sid in {row["id"] for row in cargo_network.waiting_transfers(con, "PANC", clock.return_value)}
             assert not A.va.claim_airframe(con, tail, "B77F", "PANC")
         assert tick(ready-1) == (0,0)
+        # Staff publishes a restriction after the first sector; the unflown
+        # sector must hold without moving, offloading or recognizing its AWB.
+        import airspace_policy
+        json_ok(staff.post("/api/staff/airspace/enforcement", json={"enabled": True}))
+        zone = dict(id="through-cargo-fixture", name="Isolated technical stop", effective=ready, expires=None,
+                    level="restricted", pct=0, airports=["PANC"], prefixes=[])
+        assert not A.cargo_network.dispatch_enabled(A.settings())
+        assert not A.cargo_supply.allocation_enabled(A.settings())
+        with closing(A.db()) as con, con:
+            airspace_policy.append(con, zone, "published", "test", "publish")
+        assert tick(ready) == (1,0)
+        with closing(A.db()) as con, con:
+            held = con.execute("SELECT status,issue FROM otto_rotation_dispatch WHERE instance=?", (a_id,)).fetchone()
+            assert held["status"] == "hold" and "restrict" in held["issue"].lower()
+            assert warehouses.onboard_cargo(con)[sid]["station"] == "PANC"
+            assert cargo_revenue.diagnostic(con, sid)["recognized_cents"] == 0
+            airspace_policy.append(con, zone, "disabled", "test", "disable")
+        json_ok(staff.post(path, headers=headers, json=dict(rotation=a_id, action="retry", confirmed=True,
+                                                            reason="Isolated policy cleared")))
         # Simulate an operational failure between releases. The committed through
         # AWB remains aboard until the hold is explicitly resolved.
         with closing(A.db()) as con, con:
@@ -229,7 +248,7 @@ def test_estimated_holds_when_detour_cannot_clear():
     a = dict(icao="VHHH", lat=22.31, lon=113.92)
     b = dict(icao="PANC", lat=61.18, lon=-149.99)
     blocked = dict(level="restricted", restricted_airport=False, zones=[], text="Synthetic restricted crossing.")
-    context = {"flight_zone":lambda mission, route:blocked}
+    context = {"flight_zone":lambda mission, route, **timing:blocked}
     with pytest.raises(AirspaceError, match="No compliant"):
         otto_navigation.estimated(context, dict(origin=a,destination=b), lambda route: True)
     direct = otto_navigation.geometry(a,b,[],method="estimated")
