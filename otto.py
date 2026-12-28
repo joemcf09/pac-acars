@@ -617,10 +617,10 @@ def projection(detail):
                 shipments=shipments, loadsheet=otto_load.view(detail), **entitlement)
 
 
-def release_view(con, detail):
+def release_view(con, detail, *, itinerary_loads=False):
     result = projection(detail)
     itinerary = result.get("positioning")
-    if itinerary and "remaining" in detail:
+    if itinerary and itinerary_loads:
         result["positioning"] = dict(itinerary, sectors=[
             dict(sector, loadsheet=otto_load.view(sector_detail))
             for sector, sector_detail in zip(itinerary["sectors"], [detail, *detail["remaining"]])])
@@ -1619,7 +1619,7 @@ def register(app, context, clock=None):
                     release = release_inputs(con, body, context, now, measure=False)
                     detail = prepare_release(con, body, context, now, actor, release, load_only=True)
                     return jsonify(loadsheet=otto_load.view(detail), cargo_ids=[item["id"] for item in release.selected])
-                return jsonify(release_view(con, prepare(con, body, context, now, actor)))
+                return jsonify(release_view(con, prepare(con, body, context, now, actor), itinerary_loads=True))
         except otto_planning.AirspaceError as exc:
             return zone_error(exc, actor)
         except otto_load.LoadError as exc:
