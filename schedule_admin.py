@@ -1097,10 +1097,17 @@ def register(app, db, context):
             rows = [dict(r, terms=json.loads(r["terms"])) for r in con.execute(
                 "SELECT id,version,terms FROM soc_rotation ORDER BY updated_at DESC,id LIMIT 100")]
             released = store.rotation_releases(con, {leg["service"] for row in rows for leg in row["terms"]["legs"]})
+            execution = {row["rotation"]: dict(row) for row in con.execute("""SELECT i.rotation,
+                COUNT(DISTINCT i.id) AS allocations,
+                COALESCE(SUM(CASE WHEN e.status='completed' THEN e.payload ELSE 0 END),0) AS flown_sector_lbs
+                FROM soc_rotation_instance i JOIN soc_rotation_execution e ON e.instance=i.id
+                WHERE i.rotation IN (SELECT value FROM json_each(?)) GROUP BY i.rotation""",
+                (store.encode([row["id"] for row in rows]),))} if include_tail else {}
         visible = []
         for row in rows:
             terms = row["terms"]
             row["status"] = operations.status(terms)
+            row["execution"] = execution.get(row["id"])
             if terms.get("draft"):
                 row["has_draft"] = True
                 if include_tail:

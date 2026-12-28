@@ -6,6 +6,8 @@ SOC-ROT-01 adds operational definitions, service opportunities, bookings, custod
 
 DC-04G is separately proposed in upstream PR #245. This branch reads the strategic route metadata used by that proposal alongside existing organic export paths. The existing demand coefficients, tariff lookup, warehouse pressure, and shared commercial OD budget apply to the rotated network. DC-04H had no independently accessible specification on merged main or in the upstream PR list. Align its acceptance and intended replay matrix with the owner before treating this replay as DC-04H sign-off. The GitHub connector denied access to the private PAC Roadmap. The proposed SOC-ROT-01 update is **Draft for owner staging review**, followed by **OTTO-ROT-01** for dispatch automation. [PAC Roadmap](https://github.com/users/thunder175/projects/2) · [DC-04G #245](https://github.com/joemcf09/pac-acars/pull/245)
 
+The sequential service contract is in [schedule_rotations.py](../../schedule_rotations.py). Resolve a published date with `read_opportunity`, check the next sector and its underlying release, then use the existing tail claim and `reserve` in the booking transaction. `settle` records the sector after cargo and movement evidence are written. Automated settlement can attach a stable operation ID. The listing reports allocated instances and flown sector pounds separately from the future opportunity and estimated payload.
+
 ## Verify on staging
 
 1. Take a SQLite backup and record the staging app revision, SOC operating mode, feature state, and counts for `soc_service`, `soc_revision`, `soc_rotation`, and `cargo_shipments`. Use the isolated staging database and turn off external integrations for the test.

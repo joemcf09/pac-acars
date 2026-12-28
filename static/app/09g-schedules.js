@@ -2448,11 +2448,13 @@ async function staffSchedules(host = $("#staffBody")) {
     if (!current()) return;
     panel.innerHTML = `${can("edit") ? btn("new-rotation", "New rotation", "primary") : ""}
       <p class="muted">Published rotations appear on the Schedule Network. Aircraft are allocated when a sector is booked.</p>
-      ${data.rotations.length ? table(["Rotation", "Effective dates", "Type", "Assigned airframe", "Status", ""], data.rotations.map((row, i) => [
+      ${data.rotations.length ? table(["Rotation", "Effective dates", "Type", "Assigned airframe", "Status", "Execution", ""], data.rotations.map((row, i) => [
           esc(row.terms.name), esc(dateLabel(row.terms)), esc(row.terms.aircraft),
           esc(row.terms.tail || ""), esc(({published: "Published", inactive: "Inactive", archived: "Archived",
             draft: "Draft", planning: row.pending ? "Awaiting service publication" : "Planning"})[row.status] +
             (row.has_draft ? " · Draft edits" : "")),
+          row.execution ? `${Number(row.execution.allocations).toLocaleString()} allocated ·
+            ${Number(row.execution.flown_sector_lbs).toLocaleString()} lb flown by sector` : "—",
           can("edit") ? `<button class="btn ghost" type="button" data-soc-rotation="${i}">Inspect plan</button>` :
             esc(row.terms.legs.length + " sectors")
         ])) : "<p>No planned rotations.</p>"}`;
