@@ -99,6 +99,11 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
     review = preview(body)
     assert review["positioning"]["cost"] > review["cost"] > 0 and review["revenue"] == 0
     itinerary = review["positioning"]
+    previewed = json_ok(owner.post(API + "/loadsheet", headers=headers, json=body))
+    assert len(previewed["sectors"]) == len(itinerary["sectors"])
+    for preliminary, final in zip(previewed["sectors"], itinerary["sectors"]):
+        assert final["loadsheet"] == preliminary["loadsheet"]
+        assert final["loadsheet"]["deck"]["main"] and not final["loadsheet"]["positions"]
     assert itinerary["block_min"] == sum(sector["block_min"] for sector in itinerary["sectors"])
     assert itinerary["finance"]["aircraft_allocation"] == sum(round(750*sector["block_min"]/60) for sector in itinerary["sectors"])
     assert itinerary["finance"]["fully_allocated_expenses"] == itinerary["cost"] + itinerary["finance"]["aircraft_allocation"]
@@ -202,6 +207,13 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
     legs = preview(mixed)["positioning"]["sectors"]
     assert [leg["planning_method"] for leg in legs] == ["simbrief"]*(len(legs)-1) + ["preferred"]
     assert [leg["flight_number"] for leg in legs] == [leg["flight_number"] for leg in multi_ofp["route"]["sectors"]]
+    mixed_load = json_ok(owner.post(API + "/loadsheet", headers=headers, json=mixed))["sectors"]
+    assert [sector["loadsheet"] for sector in mixed_load] == [sector["loadsheet"] for sector in legs]
+    assert not any(sector["estimated_ofp_fuel"] for sector in mixed_load)
+    awaiting_ofp = dict(mixed, plan_tokens={key:token for key,token in mixed["plan_tokens"].items() if key!="0"})
+    pending_load = json_ok(owner.post(API + "/loadsheet", headers=headers, json=awaiting_ofp))["sectors"]
+    assert [sector["estimated_ofp_fuel"] for sector in pending_load] == [True] + [False]*(len(legs)-1)
+    assert preview(awaiting_ofp, status=409)["error"]
 
     policy(owner, False, 10)
     assert plan("POS-OFP", "YSSY", status=409)["error"]
@@ -223,6 +235,11 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
         assert remaining["dep"] == stop and remaining["out_at"] == review["positioning"]["sectors"][1]["planned_out"]
         assert con.execute("SELECT location,status FROM airframes WHERE reg='POS-MD11'").fetchone()[:] == (stop, "Booked")
         assert not va.claim_airframe(con, "POS-MD11", "MD11F", stop)
+    with patch.object(A.time, "time", return_value=early + 1):
+        active_sector = json_ok(owner.get(API + "/" + remaining["id"]))["release"]
+    assert active_sector["positioning"]["sequence"] == 2
+    assert len(active_sector["positioning"]["sectors"]) == len(itinerary["sectors"])
+    assert active_sector["loadsheet"] == itinerary["sectors"][1]["loadsheet"]
 
     # Exercise restart recovery through the ordinary worker with the master switch disabled.
     finished = max(review["positioning"]["sectors"][-1]["planned_in"], direct_review["planned_in"],

@@ -42,7 +42,8 @@ function ottoFinancialRows(finance, prefix = "Estimated") {
 }
 
 function ottoReleaseSummary(host, info = {}) {
-  const {route, aircraft, count = 0, pounds = 0, cubic, room, volume, fuel, fob, uplift, block, arrival, review, stale} = info;
+  const {route, aircraft, count = 0, pounds = 0, cubic, room, volume, fuel, fob, uplift, block, arrival, review, stale, load, loadState, loadError} = info;
+  const capacity = load ? ottoLoadCapacity(load) : null;
   const stamp = aviation.stamp;
   const bar = (label, selected, allowed) => {
     const percent = allowed > 0 && selected != null ? Math.round(100*selected/allowed) : null;
@@ -54,8 +55,16 @@ function ottoReleaseSummary(host, info = {}) {
   host.innerHTML = `<h3>Release summary</h3>
     <p class="otto-summary-route"><b>${esc(route || "Choose a route")}</b><small>${esc(aircraft || "Choose an aircraft")}</small></p>
     ${ottoDefinition([["Selected AWBs", count], ["Selected weight", ottoPounds(pounds)],
-      ["Maximum allowable payload", ottoPounds(room)], ["Remaining payload", room == null ? "Unavailable" : ottoPounds(room-pounds)]])}
+      ["Maximum allowable payload", ottoPounds(room)], ["Unused weight allowance", room == null ? "Unavailable" : ottoPounds(Math.max(0,room-pounds))]])}
     ${bar("Payload", pounds, room)}${bar("Cargo volume", cubic, volume)}
+    ${loadState != null ? ottoDefinition([
+      ["Preliminary loadsheet", {valid:"Valid", invalid:"Needs review", pending:"Packing…"}[loadState] || "Awaiting inputs"],
+      ...(capacity ? [["ULD positions", capacity.main && capacity.lower ?
+        `${load.positions.length} occupied / ${capacity.main.total + capacity.lower.total - load.positions.length} available` : null],
+        ["Main deck", capacity.main ? `${capacity.main.used} of ${capacity.main.total} occupied` : null],
+        ["Lower deck", capacity.lower ? `${capacity.lower.used} of ${capacity.lower.total} occupied` : null],
+        ["Limiting constraint", capacity.constraint]] : loadError ? [["Limiting constraint", loadError.message]] : [])
+    ]) : ""}
     ${ottoDefinition([["Fuel onboard", fob == null ? "Unavailable" : ottoPounds(fob)],
       ["Estimated block fuel", fuel == null ? "Pending plan" : ottoPounds(fuel)],
       ["Estimated uplift", uplift == null ? "Unavailable" : ottoPounds(uplift)],

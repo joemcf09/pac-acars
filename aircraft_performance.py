@@ -58,13 +58,18 @@ def weight_limits(code, profile):
     return mzfw, mtow, mlw
 
 
-def ofp_weight_problem(ofp, code, profile, *, payload=None):
+def ofp_weights(ofp, code, profile):
+    """Return the reported weights and the applicable PAC and OFP limits."""
     keys = ("zfw_lbs", "tow_lbs", "ldw_lbs")
     limits = ("max_zfw_lbs", "max_tow_lbs", "max_ldw_lbs")
     for key, flag, limit in zip(keys, limits, weight_limits(code, profile)):
-        value = number(ofp.get(key)) or 0
-        if value > min(limit, number(ofp.get(flag)) or limit) or (payload is not None and value <= payload):
-            return "The OFP is missing weights or exceeds a PAC or SimBrief airframe weight limit."
+        yield key, number(ofp.get(key)) or 0, min(limit, number(ofp.get(flag)) or limit)
+
+
+def ofp_weight_problem(ofp, code, profile, *, payload=None):
+    if any(value > limit or (payload is not None and value <= payload)
+           for _, value, limit in ofp_weights(ofp, code, profile)):
+        return "The OFP is missing weights or exceeds a PAC or SimBrief airframe weight limit."
     return None
 
 

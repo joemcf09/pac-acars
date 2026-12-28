@@ -205,6 +205,7 @@ function ottoReview(r, showTimes = true) {
         ["Unused capacity", ottoPounds(r.payload_reconciliation.unused_lbs)],
         ["Capacity constraint", r.payload_reconciliation.constraint]] : [])])}
     ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}
+    ${ottoFrozenLoad(r.loadsheet)}
     <h4>Financial estimate</h4>
     ${ottoEntitlementNotice(r)}
     ${ottoDefinition([["Calculation", r.pricing], ...ottoFinancialRows(r.finance),
@@ -520,8 +521,6 @@ async function staffOtto() {
         <form class="staff-form otto-action" data-action-form hidden></form>
         ${ottoReview(r, false)}
         ${r.positioning ? `<p>Sector ${r.positioning.sequence} of ${r.positioning.sectors.length}</p>${ottoItinerary(r.positioning, r.airport_zones)}` : ""}
-        <h4>Cargo manifest</h4>${r.shipments.length ? `<ul>${r.shipments.map(item =>
-          `<li>${esc(item.awb)} · ${esc(item.contents)} · ${ottoPounds(item.weight_lbs)}</li>`).join("")}</ul>` : "<p>Empty positioning</p>"}
         ${record.movements?.length ? `<details class="ops-details"><summary>Recorded cargo movements</summary>
           <ul>${record.movements.map(item => `<li>${trackAwb(item.awb)} · ${esc(item.from_station)} → ${esc(item.to_station)} ·
             ${esc(item.status.replaceAll("_", " ").toLowerCase())} · ${esc(stamp(item.event_time))}</li>`).join("")}</ul></details>` : ""}
@@ -544,6 +543,7 @@ async function staffOtto() {
         <h4>Operational events</h4><ol>${record.events.map(item => `<li>${stamp(item.occurred_at)} · ${esc(item.event.replaceAll("_"," "))}
           ${item.actor ? " · " + staffPilotLink(item.actor, {at:item.occurred_at}) : ""}${item.detail.reason ? " · " + esc(item.detail.reason) : ""}</li>`).join("")}</ol>
         <details><summary>Release identifiers</summary><p>${esc(record.id)} · ${esc(r.schedule.id)}</p></details>`;
+      wireOttoFrozenLoads(dialog, [r.loadsheet]);
       dialog.querySelector("[data-close]").onclick = () => dialog.close();
       dialog.querySelectorAll("[data-flight-action]").forEach(button => button.onclick = () => {
         const action = button.dataset.flightAction, form = dialog.querySelector("[data-action-form]");
@@ -780,7 +780,17 @@ async function staffOtto() {
         <div data-range-advisory></div>
         <div data-positioning hidden><label class="otto-check"><input type="checkbox" name="confirm_empty">
           Confirm empty positioning with zero cargo</label></div>
-        <div data-cargo></div>
+        <section class="otto-loading" aria-label="Cargo loading">
+          <div class="ls-tabs" role="tablist" aria-label="Cargo loading views">
+            ${[["selection","Cargo Selection"],["limits","Load &amp; Limits"],["manifest","Cargo Manifest"]].map(([id,label], index) =>
+              `<button type="button" role="tab" id="otto-load-tab-${id}" aria-controls="otto-load-${id}"
+                aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-load-tab="${id}">${label}</button>`).join("")}</div>
+          <p role="status" data-load-status></p>
+          <div data-load-errors></div>
+          <div id="otto-load-selection" role="tabpanel" aria-labelledby="otto-load-tab-selection" data-cargo></div>
+          <div id="otto-load-limits" role="tabpanel" aria-labelledby="otto-load-tab-limits" tabindex="0" data-load-limits hidden></div>
+          <div id="otto-load-manifest" role="tabpanel" aria-labelledby="otto-load-tab-manifest" tabindex="0" data-load-manifest hidden></div>
+        </section>
         <section class="otto-plan-section" aria-label="Flight planning">
           <div data-simbrief hidden>
             <label class="field" data-simbrief-route hidden>Share a saved route with SimBrief (optional)
@@ -815,6 +825,84 @@ async function staffOtto() {
       let edit = 0, planRequest = 0, plan = null, committedPlan = null, committing = false;
       let generatedId = "", zoneConfirmation = null;
       let quote = null, staleQuote = false;
+      let packed = null, loadState = "", loadError = null, loadVersion = 0, loadTimer, loadBusy = false, queuedLoad = false;
+      const loadStatus = form.querySelector("[data-load-status]");
+      const loadErrors = form.querySelector("[data-load-errors]");
+      const loadLimits = form.querySelector("[data-load-limits]"), loadManifest = form.querySelector("[data-load-manifest]");
+      const tabs = [...form.querySelectorAll("[data-load-tab]")];
+      tabs.forEach((tab, index) => {
+        tab.onclick = () => {
+          tabs.forEach(button => {
+            button.tabIndex = button === tab ? 0 : -1;
+            button.setAttribute("aria-selected", String(button === tab));
+            form.querySelector("#" + button.getAttribute("aria-controls")).hidden = button !== tab;
+          });
+        };
+        tab.onkeydown = event => {
+          const next = {ArrowLeft:(index+2)%3, ArrowRight:(index+1)%3, Home:0, End:2}[event.key];
+          if (next == null) return;
+          event.preventDefault();
+          tabs[next].click();
+          tabs[next].focus();
+        };
+      });
+      function renderLoad() {
+        const waiting = form.elements.registration.value ? "Choose cargo or confirm empty positioning." : "Choose an aircraft to preview the loadsheet.";
+        const validity = loadState === "pending" ? "Packing selected cargo…" : loadState === "valid" ?
+          (method() === "simbrief" && !committedPlan ? "Preliminary loadsheet valid with estimated fuel. Validate the SimBrief OFP for release." :
+            "Preliminary loadsheet valid for the current inputs.") : waiting;
+        loadStatus.textContent = (loadError ? loadError.message : validity) +
+          (packed && loadState !== "valid" ? " Last valid preview · current selection not packed." : "");
+        loadStatus.classList.toggle("otto-alert", !!loadError);
+        const affected = new Set(loadError?.data?.loading?.awbs || []);
+        const rejected = picker.selected().filter(item => affected.has(item.awb));
+        loadErrors.innerHTML = rejected.length ? `<div class="otto-load-saved"><span>Affected AWBs</span>
+          ${rejected.map(item => `<button type="button" class="btn ghost small" data-remove-awb="${esc(item.id)}">Deselect ${esc(item.awb)}</button>`).join("")}</div>` : "";
+        loadErrors.onclick = event => {
+          const button = event.target.closest("[data-remove-awb]");
+          if (button) picker.remove(button.dataset.removeAwb);
+        };
+        loadLimits.innerHTML = packed ? ottoLoadDeck(packed, "", true) : `<p class="muted">${waiting}</p>`;
+        loadManifest.innerHTML = packed ? ottoLoadManifest(packed, true) : '<p class="muted">No valid manifest for the current selection.</p>';
+        if (packed) [loadLimits, loadManifest].forEach(host => wireOttoLoad(host, packed, id => picker.remove(id)));
+      }
+      function queueLoad({clear = false, suspend = false} = {}) {
+        if (clear) packed = null;
+        clearTimeout(loadTimer);
+        loadVersion++;
+        queuedLoad = false;
+        loadError = null;
+        const input = releaseInput();
+        const ready = input.registration && (input.loading_mode === "positioning" ? input.confirm_empty :
+          (input.cargo_ids.length || choices.unified_persistent_cargo) && input.cargo_ids.length <= 100);
+        loadState = !suspend && ready ? "pending" : "";
+        if (loadState === "pending") loadTimer = setTimeout(runLoad, 220);
+        renderLoad();
+      }
+      async function runLoad() {
+        if (!form.isConnected) return;
+        if (loadBusy) { queuedLoad = true; return; }
+        const version = loadVersion, input = releaseInput();
+        if (input.planning_method === "simbrief" && !input.plan_token) input.planning_method = "estimated";
+        loadBusy = true;
+        try {
+          const result = await post(OTTO_API + "/loadsheet", input);
+          if (!form.isConnected || version !== loadVersion) return;
+          packed = result.loadsheet;
+          loadState = "valid";
+        } catch (error) {
+          if (!form.isConnected || version !== loadVersion) return;
+          loadState = "invalid";
+          loadError = error;
+        } finally {
+          loadBusy = false;
+          if (form.isConnected && version === loadVersion) {
+            renderLoad();
+            selection();
+          }
+          if (queuedLoad) { queuedLoad = false; runLoad(); }
+        }
+      }
       const summaryHost = form.querySelector("[data-release-summary]");
       const rangeAdvisory = form.querySelector("[data-range-advisory]");
       const airportTimes = form.querySelector("[data-airport-times]");
@@ -864,7 +952,8 @@ async function staffOtto() {
         rangeAdvisory.innerHTML = ottoRangeAdvisory(advisory, !!committedPlan);
         const selected = picker.selected();
         const positioning = form.elements.loading_mode.value === "positioning";
-        const overLimit = picker.update();
+        const preliminaryWarning = picker.update();
+        const overLimit = loadState === "valid" ? "" : preliminaryWarning;
         if (overLimit) prepareStatus.textContent = overLimit;
         else if (prepareStatus.dataset.capacity === "1") prepareStatus.textContent = "";
         prepareStatus.dataset.capacity = overLimit ? "1" : "0";
@@ -874,28 +963,27 @@ async function staffOtto() {
           button.disabled = !ready || (button.dataset.import === "generated" && !generatedId);
         });
         const usable = method() === "simbrief" ? !!committedPlan : !plan?.estimated_error;
-        preview.disabled = !ready || !usable || committing || (!!zoneConfirmation && !form.elements.zone_ack.checked);
+        preview.disabled = !ready || !usable || committing || loadState === "invalid" || loadState === "pending" || (!!zoneConfirmation && !form.elements.zone_ack.checked);
         const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
         sb.querySelector("[data-create-routing]").hidden = !committedPlan || !frame;
         const inputPlan = method() === "simbrief" ? committedPlan?.plan : plan;
-        const totals = picker.measure();
+        if (automatic) {
+          automatic.disabled = !plan || !!committedPlan || allocating;
+          automatic.title = committedPlan ? "Changing cargo requires a new OFP. Allocate before importing." : "";
+        }
+        const totals = picker.measure(), currentLoad = loadState === "valid" ? packed : null;
         ottoReleaseSummary(summaryHost, {
           route:`${source.dep} → ${source.arr}`, aircraft:frame ? `${frame.reg} · ${frame.type}` : null,
-          count:totals.count, pounds:totals.pounds, cubic:quote?.volume_m3 ?? (totals.knownVolume ? totals.cubic : null),
-          room:quote?.room_lbs ?? inputPlan?.room_lbs, volume:quote?.available_volume_m3 ?? plan?.volume_m3,
+          count:totals.count, pounds:totals.pounds, cubic:currentLoad?.volume_m3 ?? (totals.knownVolume ? totals.cubic : null),
+          room:currentLoad?.room_lbs ?? loadError?.data?.loading?.room_lbs ?? inputPlan?.room_lbs,
+          volume:currentLoad?.available_volume_m3 ?? plan?.volume_m3,
+          load:currentLoad, loadState, loadError,
           fuel:quote?.fuel?.block ?? inputPlan?.fuel?.block, fob:quote?.onboard_fuel_lbs ?? inputPlan?.onboard_fuel_lbs,
           uplift:quote?.uplift_lbs ?? inputPlan?.uplift_lbs, block:quote?.block_min ?? inputPlan?.block_min,
           arrival:times().arrival, review:quote, stale:staleQuote
         });
       }
-      function selectCargoIds(ids) {
-        if (typeof picker !== "undefined") {
-          picker.setSelection(ids);
-        } else {
-          const selected = new Set(ids);
-          inputs.forEach(input => { input.checked = selected.has(input.value); });
-        }
-      }
+      let allocating = false;
       const automatic = choices.unified_persistent_cargo ? document.createElement("button") : null;
       if (automatic) {
         automatic.type = "button";
@@ -906,19 +994,27 @@ async function staffOtto() {
         cargo.querySelector("h4").after(automatic);
       }
       if (automatic) automatic.onclick = async () => {
-        const snapshot = edit, registration = form.elements.registration.value;
-        automatic.disabled = true;
+        const snapshot = edit, input = releaseInput();
+        if (input.planning_method === "simbrief") input.planning_method = "estimated";
+        allocating = true;
+        selection();
         try {
-          const {departure, planning_method, preferred_route, allow_estimated} = releaseInput();
-          const result = await api(optionURL({registration, automatic:"1", planning_method, allow_estimated,
-            ...(preferred_route ? {preferred_route} : {}), ...(departure ? {departure} : {})}));
+          const result = await post(OTTO_API + "/loadsheet", {...input, cargo_ids:null});
           if (!form.isConnected || snapshot !== edit) return;
-          selectCargoIds(result.automatic_cargo_ids || []);
-          changeRelease("cargo");
+          picker.setSelection(result.cargo_ids);
+          invalidate();
+          clearTimeout(loadTimer);
+          loadVersion++;
+          queuedLoad = false;
+          packed = result.loadsheet;
+          loadState = "valid";
+          loadError = null;
+          renderLoad();
         } catch (error) {
           if (form.isConnected && snapshot === edit) prepareStatus.textContent = error.message;
         } finally {
-          if (form.isConnected) automatic.disabled = !form.elements.registration.value;
+          allocating = false;
+          if (form.isConnected) selection();
         }
       };
       async function planTail() {
@@ -982,11 +1078,15 @@ async function staffOtto() {
         if (["departure", "departure_mode"].includes(field)) planTail();
         if (field === "loading_mode") {
           const empty = form.elements.loading_mode.value === "positioning";
-          cargo.hidden = empty;
+          tabs[0].click();
+          cargo.querySelector("h4").textContent = empty ? "Empty positioning" : "Cargo Transfer";
+          [...cargo.children].slice(1).forEach(child => child.hidden = empty);
+          cargo.querySelector("label").hidden = empty;
           form.querySelector("[data-positioning]").hidden = !empty;
           form.elements.confirm_empty.checked = false;
           if (empty) picker.clear();
         }
+        queueLoad({clear:field === "registration"});
         selection();
       }
       sb.querySelector("[data-generate]").onclick = async () => {
@@ -1008,16 +1108,22 @@ async function staffOtto() {
         committedPlan = null;
         setZone(null);
         planStatus.textContent = "Importing and validating the OFP…";
+        queueLoad({suspend:true});
+        selection();
         try {
           const imported = await post(OTTO_API + "/plan", {...releaseInput(), action:"import",
             ofp_id: mode === "generated" ? generatedId : mode === "manual" ? form.elements.ofp_id.value.trim() : null,
             raw: mode === "manual" ? form.elements.ofp_raw.value.trim() : null});
           if (attempt !== edit || !form.isConnected) return;
           committedPlan = imported;
+          queueLoad();
           planStatus.textContent = "Imported · Validation passed · " + imported.plan.identity;
         } catch (error) {
           if (attempt !== edit || !form.isConnected) return;
           setZone(error.data?.zone);
+          loadError = error;
+          loadState = "invalid";
+          renderLoad();
           planStatus.textContent = "Validation failed · " + error.message;
         } finally { if (attempt === edit && form.isConnected) selection(); }
       });
@@ -1030,6 +1136,7 @@ async function staffOtto() {
           () => form.isConnected && committedPlan === original);
       };
       setZone(choices.zone);
+      renderLoad();
       selection();
       form.onsubmit = async event => {
         event.preventDefault();
@@ -1044,11 +1151,12 @@ async function staffOtto() {
           if (!active() || !form.isConnected || edit !== submission) return;
           quote = result;
           review.innerHTML = `<h3>Review release</h3>${ottoReview(result)}
-            <button class="btn" type="button">Confirm Otto dispatch</button><p role="status"></p>`;
+            <button class="btn" type="button" data-confirm-release>Confirm Otto dispatch</button><p role="status"></p>`;
+          wireOttoFrozenLoads(review, [result.loadsheet]);
           if (proposal && result.review !== proposal.review) {
             review.querySelector("h3").insertAdjacentHTML("afterend", '<p class="notice">Current inputs differ from the shortlist. Review the updated estimate before confirming.</p>');
           }
-          const requestKey = browserUUID(), confirm = review.querySelector("button");
+          const requestKey = browserUUID(), confirm = review.querySelector("[data-confirm-release]");
           confirm.onclick = async () => {
             committing = confirm.disabled = true;
             preview.disabled = true;
@@ -1069,10 +1177,15 @@ async function staffOtto() {
       };
       if (proposal) {
         form.elements.registration.value = proposal.registration;
-        selectCargoIds(proposal.cargo_ids);
+        picker.setSelection(proposal.cargo_ids);
         const reviewEdit = edit;
         await planTail();
-        if (form.isConnected && edit === reviewEdit && !preview.disabled) form.requestSubmit(preview);
+        if (form.isConnected && edit === reviewEdit && !preview.disabled) {
+          form.requestSubmit(preview);
+        } else if (form.isConnected && edit === reviewEdit) {
+          queueLoad();
+          selection();
+        }
       }
     } catch (error) { if (attempt === version) viewError(error); }
   }
@@ -1271,9 +1384,10 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
         ["Eligible freight", ottoPounds(load.eligible_lbs)], ["Maximum payload", ottoPounds(load.achievable_lbs)],
         ["Reserved at dispatch", ottoPounds(load.reserved_lbs)], ["Unused payload", ottoPounds(load.unused_lbs)],
         ["Capacity constraint", load.constraint], ["Operating cost estimate", ottoMoney(quote.release.cost)]
-      ])}<button class="btn" type="button">Authorize whole rotation</button>`;
+      ])}${ottoFrozenLoad(quote.release.loadsheet)}<button class="btn" type="button" data-authorize>Authorize whole rotation</button>`;
+      wireOttoFrozenLoads(preview, [quote.release.loadsheet]);
       feedback.textContent = "";
-      const key = browserUUID(), button = preview.querySelector("button");
+      const key = browserUUID(), button = preview.querySelector("[data-authorize]");
       button.onclick = async () => {
         button.disabled = true;
         try { await post(path, {...inputs, action:"dispatch", confirmed:true, review:quote.review, request_key:key}); await refresh(); }

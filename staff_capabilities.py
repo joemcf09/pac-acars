@@ -146,6 +146,7 @@ POST ops-exceptions/<case_key>/decision
 GET otto/schedules
 GET otto/options
 POST otto/dispatch
+POST otto/loadsheet
 POST otto/plan
 POST otto/rotations
 POST otto/routings
