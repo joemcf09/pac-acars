@@ -633,7 +633,8 @@ def run(args, directory):
     scope = {"time": lambda: EPOCH, "monotonic": time.monotonic}
     with patch.object(network_dashboard, "time", SimpleNamespace(**scope)):
         metrics = {}
-        paths = PATHS if not args.focus else {key: PATHS[key] for key in ("home", "network_7d", "network_90d", "personnel")}
+        paths = PATHS if not args.focus else {
+            key: PATHS[key] for key in ("home", "network_7d", "network_90d", "personnel", "cargo_stock")}
         if args.workload_only:
             paths = {}
         for name, path in paths.items():

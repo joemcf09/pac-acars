@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from unittest.mock import patch
 
 import pytest
 
@@ -100,6 +101,58 @@ def test_read_contention_is_reported_without_claiming_write_success():
         assert status == 500
 
 
+def test_booking_writer_failure_has_no_reservation_side_effect():
+    import app
+    from otto_fixtures import stock
+
+    owner = administrator(app)
+    response = owner.post("/api/settings", json={"enforce_ranks": False, "enforce_pilot_location": False,
+                          "require_type_ratings": False, "require_release_signature": False})
+    assert response.status_code == 200
+    frame = stock(app, 1, now=int(time.time()), origin="KCVG", destination="KCLT", aircraft="B738F")[0]
+    booking = {"mission": app.ROUTES["PAC1022"]}
+    real_db = app.db
+
+    def bounded_db():
+        con = real_db()
+        con.execute("PRAGMA busy_timeout=50")
+        return con
+
+    with separate_lock(app.DB_PATH, "BEGIN IMMEDIATE"), patch.object(app, "db", bounded_db), \
+            patch.object(app.va, "current_pilot_id", return_value="PAC0001"):
+        with pytest.raises(app.BookingStorageBusy):
+            app.commit_booking(booking, None, {})
+    with closing(app.db()) as con:
+        assert con.execute("SELECT COUNT(*) FROM bookings WHERE pilot_id='PAC0001'").fetchone()[0] == 0
+        assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (frame[1],)).fetchone()[0] is None
+    request = {"mission_id": "PAC1022", "aircraft": "B738F", "airframe": frame[0],
+               "cargo_transfer_ids": [frame[1]], "ofp": {"payload_lbs": 4000}}
+    with patch.object(app, "commit_booking", side_effect=app.BookingStorageBusy):
+        response = owner.post("/api/booking", json=request)
+    assert response.status_code == 503 and response.get_json()["state"] == "database_busy"
+    assert owner.post("/api/booking", json=request).status_code == 200
+
+
+def test_warehouse_totals_match_full_deadline_and_dwell_projection():
+    import app
+    import cargo_network
+    import warehouses
+    from otto_fixtures import stock
+
+    now = int(time.time())
+    stock(app, 3, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")
+    original = cargo_network.waiting_clocks_sql
+
+    def full_clocks(**params):
+        return original(**dict(params, include_dwell=True))
+
+    with closing(app.db()) as con:
+        current = warehouses.station_inventory(con, None, now=now, unified=False)
+        with patch.object(cargo_network, "waiting_clocks_sql", side_effect=full_clocks):
+            assert warehouses.station_inventory(con, None, now=now, unified=False) == current
+        assert current["KCVG"]["waiting_awbs"] >= 3
+
+
 def test_wal_restore_guard_and_self_contained_capture(tmp_path):
     import app
     from deploy import recovery
@@ -166,3 +219,37 @@ def test_wal_cli_requires_fixed_runtime(tmp_path, monkeypatch):
         recovery.set_logbook_journal(path, "wal")
     with closing(sqlite3.connect(path)) as con:
         assert con.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+
+
+def test_repeated_partner_failure_keeps_intake_recoverable():
+    import app
+    import bridge
+
+    piece = {"id": "SYNTHETIC-RETRY-01B", "gateway": "KCVG", "dest": "KCLT", "lb": 400, "pcs": 3,
+             "from_va": "FIXTURE", "description": "Synthetic freight", "shc": ["GEN"]}
+    attempts = []
+
+    def partner(method, path, body=None):
+        if path.endswith("/waiting"):
+            return {"shipments": [piece]}
+        if path.endswith("/claim"):
+            attempts.append(path)
+            if len(attempts) <= 2:
+                raise TimeoutError("Synthetic partner timeout")
+            return {"shipment": piece}
+        return {}
+
+    with patch.object(bridge, "_call", side_effect=partner), closing(app.db()) as con:
+        for _ in range(2):
+            with pytest.raises(TimeoutError, match="Synthetic partner timeout"):
+                bridge.take_inbound(con)
+            assert con.execute("SELECT COUNT(*) FROM bridge_intake WHERE id=?", (piece["id"],)).fetchone()[0] == 1
+            assert con.execute("SELECT COUNT(*) FROM bridge_inbound WHERE bridge_id=?", (piece["id"],)).fetchone()[0] == 0
+        assert bridge.take_inbound(con) == 1
+        assert bridge.take_inbound(con) == 0
+        assert len(attempts) == 3
+        stable = con.execute("SELECT shipment_id FROM bridge_inbound WHERE bridge_id=? AND status='taken'",
+                             (piece["id"],)).fetchall()
+        assert len(stable) == 1
+        assert con.execute("""SELECT COUNT(*) FROM cargo_movements
+            WHERE event_type='INTERLINE_RECEIVED' AND shipment_id=?""", (stable[0][0],)).fetchone()[0] == 1

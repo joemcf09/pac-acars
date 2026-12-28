@@ -2719,6 +2719,10 @@ class BookingConflict(ValueError):
     pass
 
 
+class BookingStorageBusy(RuntimeError):
+    """The reservation writer could not start, so this attempt saved no booking."""
+
+
 @app.errorhandler(BookingConflict)
 def booking_conflict(error):
     return jsonify({"error": str(error)}), 409
@@ -3409,6 +3413,9 @@ def create_booking():
     booking["arr_stand"] = va.assign_stand(m["destination"]["icao"], ac, fn, "arr", _reg)
     try:
         commit_booking(booking, frame, rules, offer)
+    except BookingStorageBusy:
+        return jsonify(error="Booking could not start because the logbook is busy. Try again shortly.",
+                       state="database_busy"), 503, {"Retry-After": "1"}
     except ValueError as e:
         return jsonify({"error": str(e)}), 409
     start_ofp_watch(booking)
@@ -4576,8 +4583,14 @@ def commit_booking(booking, frame, rules, offer=None):
     mission = booking["mission"]
     if (booking.get("dispatch") or {}).get("shipments"):
         shipments.enrich(booking["dispatch"])
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
+    with closing(db()) as con, con:
+        try:
+            con.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if not otto.busy_error(exc):
+                raise
+            app.logger.warning("Booking writer not acquired sqlite=%s", getattr(exc, "sqlite_errorname", "busy"))
+            raise BookingStorageBusy() from exc
         if legacy_partner.offer(mission):
             raise BookingConflict(legacy_partner.RETIRED)
         dated.require_mode(con, mission, ROUTES.get(mission["id"]))
@@ -5542,9 +5555,13 @@ def _learned_dow(code, pilot_id, *, con=None):
     vals = []
     try:
         with (closing(db()) if con is None else nullcontext(con)) as source:
+            # The 60-row cutoff applies before recorder JSON decoding. Sort
+            # identifiers first so older tracks never enter the SQL sorter.
             rows = source.execute("SELECT json_extract(detail, '$.ofp.zfw_lbs') AS zfw, json_extract(detail, '$.ofp.payload_lbs') AS pl "
-                               "FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL" + (" AND pilot_id=?" if pilot_id else "") +
-                               " ORDER BY filed_at DESC LIMIT 60", (code, pilot_id) if pilot_id else (code,)).fetchall()
+                               "FROM pireps WHERE id IN (SELECT id FROM pireps WHERE aircraft=? AND demo=0 AND detail IS NOT NULL"
+                               + (" AND pilot_id=?" if pilot_id else "")
+                               + " ORDER BY filed_at DESC LIMIT 60) ORDER BY filed_at DESC",
+                               (code, pilot_id) if pilot_id else (code,)).fetchall()
         for r in rows:
             try:
                 zfw, pl = float(r["zfw"] or 0), float(r["pl"] or 0)
@@ -8035,11 +8052,9 @@ def staff_cargo_stock():
                                                  stations=cargo_warehouse_stations(routes) | set(names))
         rollover = cargo_orders.intermediate_rollover_report(con, time.time())
         last = None
-        try:
+        if cargo_orders._table(con, "cargo_orders_state"):
             r = con.execute("SELECT last FROM cargo_orders_state WHERE id=1").fetchone()
             last = r[0] if r else None
-        except Exception:
-            pass
     page = warehouses.station_page(inventory, AIRPORTS, request.args)
     if request.args.get("page") is None:
         page["stations"] = [dict(inventory[name], city=(AIRPORTS.get(name) or {}).get("city"),
