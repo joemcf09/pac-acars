@@ -165,7 +165,16 @@ def normalize(doc, provenance, mission, frame, profile, payload, departure, now,
         raise ValueError("The OFP route distance and navigation log disagree.")
     identity = str(ofp["request_id"] or generated)[:100]
     route = str(ofp["route"] or " ".join(point[2] for point in points))[:4000]
+    raw = doc.get("OFP",doc)
+    general = raw.get("general",{})
+    metadata = {"cycle":general.get("airac") or raw.get("params",{}).get("airac"),
+                "departure_runway":(ofp["origin"] or {}).get("runway"),
+                "arrival_runway":(ofp["destination"] or {}).get("runway"),
+                "sid":general.get("sid_ident"),"star":general.get("star_ident")}
+    reference = {key:value for key,value in metadata.items()
+                 if isinstance(value,str) and re.fullmatch(r"[A-Za-z0-9./-]{1,24}",value)}
     return dict(method="simbrief", identity=identity, provenance=provenance, generated=generated,
+                preferred_reference=reference,
                 scheduled_departure=scheduled, route=route, points=points, distance_nm=distance,
                 block_seconds=block, airborne_seconds=airborne, taxi_out=taxi_out, taxi_in=taxi_in,
                 aircraft=ofp["aircraft_icao"], profile=ofp["airframe_id"], registration=frame["reg"],

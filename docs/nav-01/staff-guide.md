@@ -9,7 +9,7 @@ Open **Staff → Flight Operations → Otto Cargo Flights → Navigation Data**.
 3. Select **Validate and stage**. Review exceptions, point and segment counts, geographic distribution, licensing, dataset age and the measured route coverage relevant to your operation. A failed import leaves the active version available.
 4. Confirm **Activate validated dataset** after review. **Restore this version** swaps the previous generation back into service. The recent activity list shows who staged, activated or rolled back a generation.
 
-This ships without a dataset. Install the application through the normal PAC release process. Keep navigation under the persistent data folder, or configure PAC_NAVDATA_DIR with write access for the PAC process. The standard online nightly backup includes the catalogue and active, previous and staged databases in the default navigation folder. Normal offline disaster recovery captures all files in PAC_DATA_DIR. A custom external directory needs its own paired catalogue and immutable-file backup. Stop writers before manually restoring navigation files. Confirm active and previous versions after restoration. Keep enough disk space for staged builds and retained generations. Old generation files remain on disk for audit and recovery.
+This ships without a dataset. Install the application through the normal PAC release process. Keep navigation under the persistent data folder, or configure PAC_NAVDATA_DIR with write access for the PAC process. The standard online nightly backup includes the catalogue and active, previous and staged databases in the default navigation folder. Normal offline disaster recovery captures all files in PAC_DATA_DIR. A custom external directory needs its own paired catalogue and immutable-file backup. Stop writers before manually restoring navigation files. Confirm active and previous versions after restoration. Keep enough disk space for staged builds and retained generations. Inactive databases can be removed through the audited administration interface. The active, previous and staged generations are protected. Open the Airport reference inspector to compare imported runways and positions with PAC and inspect communications, MSA and procedure legs.
 
 ## Preferred Routings
 
@@ -21,7 +21,9 @@ This ships without a dataset. Install the application through the normal PAC rel
 
 ## Dispatch review
 
-After validating a SimBrief OFP in **Dispatch Flight**, select **Create Preferred Routing**. For a multi-sector positioning itinerary this uses the selected validated sector. The dialog fills the PAC airport pair, aircraft type and suggested name. Provide independently authorized enroute information and resolve it locally. Saving or closing the dialog returns to the existing review with the OFP and cargo selections intact. The existing release confirmation is still required to dispatch.
+After validating a SimBrief OFP in **Dispatch Flight**, select **Save as Preferred Routing**. For multi-sector positioning this uses the selected validated sector. Eligible Staff can also start from a recorded OFP in flight history. The editor fills the PAC airport pair, aircraft type and suggested name. Enter independently authorized route data or record a written authorization reference and load the reusable fields from the OFP. The authorized option offers original OFP geometry or a locally resolved route, with a distance and cycle comparison when both are available. Use the map to review the geometry and resolve any duplicate warning. You can retain an existing route, open it for authorized edits, or confirm saving a separate route.
+
+Saving and closing return to the dispatch review with its OFP and cargo selections intact. The release still requires explicit confirmation. When generating a new OFP, choose an eligible preferred route to share only if its reuse terms allow it. [SimBrief API documentation](https://developers.navigraph.com/docs/simbrief/using-the-api).
 
 ## Owner staging checklist
 
@@ -32,6 +34,6 @@ After validating a SimBrief OFP in **Dispatch Flight**, select **Create Preferre
 - [ ] Exercise individual Otto dispatch, SOC Basic and Advanced, technical-stop continuation and settlement on staging. Confirm explicit preferred routing fails closed when unavailable. Verify ACARS tracking and live geometry.
 - [ ] Validate an actual SimBrief OFP with the authorized staging account. Create a preferred routing from independently authorized route input, return to dispatch and verify the reviewed OFP and release still work.
 - [ ] Test active/previous reference recovery from backups. Verify navigation data and saved operational records independently.
-- [ ] Review the desktop and mobile dark-theme screenshots. The staging and production activation decisions remain with the owner.
+- [ ] Review the desktop and mobile dark-theme screenshots. Inspect the terminal procedure and airport reference screenshots. Owner approval is required for staging with licensed data or production activation.
 
-[Navigation Data](screenshots/navigation-data.png) · [Desktop route preview](screenshots/preferred-route-navigation.png) · [Mobile route preview](screenshots/preferred-route-navigation-mobile.png)
+[Navigation Data](screenshots/navigation-data.png) · [Desktop route preview](screenshots/preferred-route-navigation.png) · [Mobile route preview](screenshots/preferred-route-navigation-mobile.png) · [Terminal route preview](screenshots/terminal-route-navigation.png) · [Airport reference](screenshots/airport-reference.png)

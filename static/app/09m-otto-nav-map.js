@@ -43,11 +43,21 @@ function ottoNavigationMap(map, controls, status, route, resolution, appendPoint
     L.circleMarker(point,{radius:endpoint ? 7 : 4,color:endpoint ? "#f5b74e" : "#38c7df"})
       .bindTooltip(esc(route.points[i][2]),{permanent:endpoint,direction:"top"}).addTo(markers);
   });
+  const procedures = L.layerGroup().addTo(map);
+  for (const item of resolution?.elements.filter(e => e.kind==="procedure") || []) {
+    for (const ring of item.segments || []) {
+      if (ring.length<2) continue;
+      const points = unwrap(ring), offset = align(points[0][1],center(waypoints))-points[0][1];
+      L.polyline(points.map(([lat,lon]) => [lat,lon+offset]),{color:"#ffb763",weight:4,
+        dashArray:item.status==="resolved" ? undefined : "2 6"})
+        .bindTooltip(esc(`${item.stage} ${item.token}${item.status==="resolved" ? "" : " · partial geometry"}`)).addTo(procedures);
+    }
+  }
   const comparison = L.layerGroup();
   L.polyline(unwrap(gfArc(airport(route.points[0]),airport(route.points.at(-1)))),
     {color:"#c0c8d2",dashArray:"5 6",weight:2}).addTo(comparison);
   const candidates = L.layerGroup().addTo(map);
-  resolution?.elements.filter(item => item.status === "ambiguous").forEach(item => item.candidates.forEach(p => {
+  resolution?.elements.filter(item => item.kind==="waypoint" && item.status === "ambiguous").forEach(item => item.candidates.forEach(p => {
     const marker = L.circleMarker([p.lat,align(p.lon,center(waypoints))],{color:"#ffa14b",radius:6});
     marker.bindTooltip(esc(ottoNavigationLabel(p,resolution.dataset.sources)));
     if (appendPoint) marker.on("click",() => pickCandidate(item.index,p.id));
@@ -63,6 +73,7 @@ function ottoNavigationMap(map, controls, status, route, resolution, appendPoint
     ["Radio navaids",L.layerGroup(),"navaid"],["High airways",L.layerGroup(),"high"],["Low airways",L.layerGroup(),"low"],
     ["FIR boundaries",L.layerGroup(),"fir"]
   ];
+  if (procedures.getLayers().length) toggles.push(["SID and STAR geometry",procedures]);
   if (candidates.getLayers().length) toggles.push(["Ambiguous candidates",candidates]);
   let ticket = 0, timer, sourceVersion;
   const cache = new Map();
@@ -159,4 +170,21 @@ function ottoNavigationMap(map, controls, status, route, resolution, appendPoint
   });
   map.on("moveend zoomend",queueRefresh);
   map.once("unload",() => { ++ticket; clearTimeout(timer); });
+}
+
+function ottoOpenNavigationPreview(host, routing) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "otto-dialog otto-routing-dialog";
+  dialog.setAttribute("aria-label","Preferred route preview");
+  dialog.innerHTML = `<div class="staff-page-bar"><h3>${esc(routing.name)} · ${fmt(Math.round(routing.distance_nm))} nm</h3>
+    <button type="button" class="btn ghost small">Close</button></div>
+    <p>${esc(routing.assessment?.text || "No applicable airspace advisory.")}</p>
+    <div data-map-layers class="otto-header-actions"></div><p data-map-reference class="muted"></p>
+    <div class="otto-route-map" role="region" aria-label="Preferred route map"></div>`;
+  host.append(dialog);
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.showModal();
+  const map = makeBaseMap(dialog.querySelector(".otto-route-map"),{theme:"dark",style:S.settings.map_style || "dark"}).map;
+  ottoNavigationMap(map,dialog.querySelector("[data-map-layers]"),dialog.querySelector("[data-map-reference]"),routing.route);
+  dialog.onclose = () => { removeMap(map); dialog.remove(); };
 }

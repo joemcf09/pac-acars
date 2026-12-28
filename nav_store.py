@@ -15,12 +15,14 @@ from flask import jsonify, request
 
 import auth
 from nav_import import build, manifest
-from nav_reference import open_reference
+from nav_reference import distance, open_reference
 
 MAX_UPLOAD = 32 * 1024 * 1024
 MAX_PACKAGE = 120 * 1024 * 1024
 VERSION = re.compile(r"[a-f0-9]{32}")
-FILES = re.compile(r"(?:earth_)?(?:fix|awy|nav)\.dat(?:\.gz)?|fir_boundaries\.geojson|(?:FIX_BASE|NAV_BASE|AWY_BASE|AWY_SEG_ALT|waypoints|navaids|airway_segments)\.csv")
+FILES = re.compile(r"(?:earth_)?(?:fix|awy|nav)\.dat(?:\.gz)?|fir_boundaries\.geojson|(?:FIX_BASE|NAV_BASE|AWY_BASE|AWY_SEG_ALT|waypoints|navaids|airway_segments|airports|runways|communications|sector_altitudes|procedures)\.csv|"
+                   r"(?:apts|ints|navs|awys|sids|stars|apps|aptcomms|msa)\.txt|"
+                   r"(?:cycle_info|change-log)(?:\(\d+\))?\.txt|cycle(?:\(\d+\))?\.json")
 
 
 def package(stream, root):
@@ -89,12 +91,32 @@ class Store:
                 return dict(active=None,previous=None,staged=None,revision=0,audit=[])
             result = dict(db.execute("SELECT * FROM state").fetchone())
             result["audit"] = [dict(row) for row in db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 30")]
+            old = db.execute("""SELECT version,max(id) AS latest FROM audit WHERE action IN ('import','activate','rollback')
+                AND version NOT IN (SELECT version FROM audit WHERE action='delete')
+                GROUP BY version ORDER BY latest DESC LIMIT 24""").fetchall()
+        pinned = {result[key] for key in ("active","previous","staged")}
+        result["inactive"] = [row["version"] for row in old if row["version"] not in pinned and self.path(row["version"]).is_file()]
+        today = datetime.now(timezone.utc).date().isoformat()
         for slot in ("active","previous","staged"):
             key = result[slot]
             if key:
                 path = self.path(key)
                 with open_reference(path) as reference:
-                    result[slot] = dict(reference.metadata(), id=key, size_bytes=path.stat().st_size)
+                    info = reference.metadata()
+                    source_dates = [source.get("valid_through") for source in info["sources"] if source.get("valid_through")]
+                    starts = [source.get("effective_date") for source in info["sources"] if source.get("effective_date")]
+                    health = ("Expired" if any(d<today for d in source_dates) else "Not yet effective" if any(d>today for d in starts)
+                              else "Current" if source_dates else "Validity unreported")
+                    result[slot] = dict(info,id=key,size_bytes=path.stat().st_size,health=health)
+                    activated = next((row for row in result["audit"] if row["version"]==key
+                                      and row["action"] in ("activate","rollback")),None)
+                    if activated:
+                        result[slot]["activated_by"] = activated["actor"]
+                        result[slot]["activated_at"] = activated["at"]
+        if result["staged"] and result["active"]:
+            counts = result["staged"]["report"]
+            active = result["active"]["report"]
+            result["count_changes"] = {key:value-active.get(key,0) for key,value in counts.items() if type(value) is int}
         return result
 
     @contextmanager
@@ -157,6 +179,27 @@ class Store:
         db.execute("INSERT INTO audit(action,actor,version,at) VALUES(?,?,?,?)",
                    (action,actor,version,datetime.now(timezone.utc).isoformat()))
 
+    def delete_inactive(self, actor, revision, version):
+        path = self.path(version)
+        moved = self.root / ("deleted-" + path.name)
+        with self.control() as db:
+            if db is None:
+                raise ValueError("No navigation releases are installed.")
+            db.execute("BEGIN IMMEDIATE")
+            state = self.check_revision(db,revision)
+            if version in (state["active"],state["previous"],state["staged"]) or not path.is_file():
+                raise ValueError("Only inactive, unpinned releases can be removed.")
+            os.replace(path,moved)
+            try:
+                db.execute("UPDATE state SET revision=revision+1")
+                self.audit(db,"delete",actor,version)
+                db.commit()
+            except BaseException:
+                os.replace(moved,path)
+                raise
+        os.chmod(moved,0o600)
+        moved.unlink()
+
     def change(self, action, actor, revision, version):
         if action not in {"activate", "rollback"}:
             raise ValueError("Choose activate or rollback.")
@@ -212,11 +255,44 @@ def register(app, context, access, store):
                     body = request.get_json(silent=True)
                     if not isinstance(body,dict) or body.get("confirmed") is not True:
                         raise ValueError("Confirm the navigation data change.")
-                    store.change(body.get("action"),actor,body.get("revision"),body.get("id"))
+                    if body.get("action") == "delete":
+                        store.delete_inactive(actor,body.get("revision"),body.get("id"))
+                    else:
+                        store.change(body.get("action"),actor,body.get("revision"),body.get("id"))
             lookup = request.args.get("lookup")
             if lookup == "autocomplete":
                 with store.active() as (version, reference):
                     return jsonify(version=version,points=reference.autocomplete(request.args.get("q","")))
+            if lookup in ("airport-search","airport","procedure","airway"):
+                with store.active() as (version, reference):
+                    prefix = request.args.get("q","").strip().upper()
+                    ident = request.args.get("airport","").strip().upper()
+                    offset = int(request.args.get("offset",0))
+                    if lookup=="airport-search":
+                        rows = reference.airport_search(prefix,offset)
+                        return jsonify(version=version,results=rows[:25],more=len(rows)>25)
+                    if lookup=="airway":
+                        return jsonify(version=version,results=reference.airway_autocomplete(prefix))
+                    if lookup=="procedure":
+                        kind = request.args.get("kind")
+                        if kind not in ("SID","STAR","APP"):
+                            raise ValueError("Choose an airport procedure type.")
+                        rows = reference.procedures(ident,kind,prefix,offset=offset)
+                        return jsonify(version=version,results=rows[:50],more=len(rows)>50)
+                    result = reference.airport_reference(ident,offset)
+                    if request.args.get("variant"):
+                        key = int(request.args["variant"])
+                        variant = reference.procedures(ident,offset=offset)
+                        if key not in {row["id"] for row in variant}:
+                            raise ValueError("Procedure is not in this airport's current reference page.")
+                        result["legs"] = reference.procedure_legs(key)
+                    pac = context["AIRPORTS"].get(ident)
+                    if pac:
+                        result["pac"] = {field:pac[field] for field in ("icao","name","lat","lon")}
+                        result["pac_runways"] = context["runway_ends"](ident,0)[:50]
+                        for airport in result["airports"]:
+                            airport["pac_offset_nm"] = round(distance((airport["lat"],airport["lon"]),(pac["lat"],pac["lon"])),2)
+                    return jsonify(version=version,airport=result)
             if lookup == "viewport":
                 bounds = [float(request.args[key]) for key in ("south","west","north","east")]
                 zoom = int(request.args.get("zoom","0"))
@@ -237,7 +313,7 @@ def register(app, context, access, store):
                     return jsonify(version=version,features=rows,sources=reference.metadata()["sources"])
             result = store.status()
             if not admin:
-                for key in ("staged","audit"):
+                for key in ("staged","audit","inactive","count_changes"):
                     result.pop(key,None)
             return jsonify(dict(result,can_manage=admin))
         except (TypeError, ValueError, KeyError, BadZipFile, gzip.BadGzipFile, EOFError, NotImplementedError) as error:

@@ -83,6 +83,10 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
     out = int(time.time()) + 1200
     route = plan("POS-MD11", "VHHH", departure=datetime.fromtimestamp(out, timezone.utc).isoformat())
     schedule = route["route"]["sectors"]
+    assert all(5800 <= int(sector["filing_number"]) <= 5899 and sector["flight_number"]=="PAC"+sector["filing_number"] for sector in schedule)
+    refreshed = plan("POS-MD11","VHHH",departure=datetime.fromtimestamp(out,timezone.utc).isoformat())
+    assert refreshed["route"]["id"] == route["route"]["id"]
+    assert [s["flight_number"] for s in refreshed["route"]["sectors"]] == [s["flight_number"] for s in schedule]
     assert len(schedule) >= 2 and schedule[0]["origin"] == "YBBN" and schedule[-1]["destination"] == "VHHH"
     stop = schedule[0]["destination"]
     settings = A.settings()
@@ -125,13 +129,20 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
     dispatcher = A.app.test_client()
     json_ok(dispatcher.post("/api/auth/login", json={"pilot_id": accounts["dispatcher"], "password": PASSWORD}))
     delegated = {"X-Otto-Confirmation": json_ok(dispatcher.get(API))["confirmation"]}
-    direct = plan("POS-DIRECT", "YSCB", client=dispatcher, auth=delegated)
+    preferred = json_ok(owner.post(API + "/routings",headers=headers,json=dict(action="save",origin="YPAD",
+        destination="YSCB",name="Authorized fixture reposition route",aircraft=["MD11F"],default=True,
+        source="Staff-authored",source_ref="Synthetic PAC test coordinates",permission_confirmed=True,fixes=[[-35.2,143.2,"PACTR"]])))
+    direct = plan("POS-DIRECT", "YSCB", method="preferred",client=dispatcher, auth=delegated)
     network = {r[k]["icao"] for r in A.ROUTES.values() for k in ("origin", "destination")}
     assert not {"YPAD", "YSCB"} & network and len(direct["route"]["sectors"]) == 1
-    direct_body = packet(direct)
+    assert any(row["id"]==preferred["id"] and row["default"] for row in direct["route"]["sectors"][0]["preferred"])
+    direct_body = packet(direct,planning_method="preferred",sector_methods={"0":"preferred"},
+                         sector_routings={"0":preferred["id"]})
     direct_review = preview(direct_body, client=dispatcher, auth=delegated)
+    assert direct_review["positioning"]["sectors"][0]["planning_method"]=="preferred"
     direct_id = commit(direct_body, direct_review["review"], "direct", client=dispatcher, auth=delegated)["id"]
-    parity_body = packet(plan("POS-PARITY", "YSCB"))
+    parity_body = packet(plan("POS-PARITY", "YSCB", method="preferred"), planning_method="preferred",
+                         sector_methods={"0":"preferred"}, sector_routings={"0":preferred["id"]})
     parity_review = preview(parity_body)
     parity_id = commit(parity_body, parity_review["review"], "parity")["id"]
 
@@ -145,9 +156,23 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
                                  mission={k: A.airport_obj(sector[k]) for k in ("origin", "destination")})
     imported = json_ok(owner.post(API + "/plan", headers=headers,
                                   json=dict(plan_input, action="import", raw=json.dumps(simbrief))))
+    reuse = dict(action="ofp_seed",plan_token=imported["plan_token"],permission_confirmed=True,
+                 rights_reference="Synthetic fixture authorized by its author")
+    assert dispatcher.post(API+"/routings",headers=delegated,json=reuse).status_code==409
+    copied = json_ok(owner.post(API+"/routings",headers=headers,json=reuse))
+    assert copied["seed"]["ofp_id"]==imported["plan"]["identity"]
+    assert not ({"fuel","payload_lbs","tow_lbs"} & copied["seed"].keys())
+    source = dict(ofp_reference=copied["ofp_reference"],use_ofp_geometry=True,origin=sector["origin"],
+                  destination=sector["destination"],name="Authorized test OFP",aircraft=["MD11F"])
+    check = json_ok(owner.post(API+"/routings",headers=headers,json=dict(source,action="preview")))
+    saved = json_ok(owner.post(API+"/routings",headers=headers,json=dict(source,action="save",validation=check["validation"])))
+    assert json_ok(owner.get(API+"/routings?id="+saved["id"]))["routing"]["data"]["source"]=="SimBrief OFP"
     ofp_body = packet(route_ofp, planning_method="simbrief", plan_tokens={"0": imported["plan_token"]})
     ofp_review = preview(ofp_body)
     ofp_id = commit(ofp_body, ofp_review["review"], "ofp")["id"]
+    history = {**reuse,"flight_id":ofp_id}
+    assert dispatcher.post(API+"/routings",headers=delegated,json=history).status_code==409
+    json_ok(owner.post(API+"/routings",headers=headers,json=history))
 
     multi_ofp = plan("POS-MULTI-OFP", "VHHH", method="simbrief")
     multi_tokens = {}

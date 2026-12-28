@@ -19,7 +19,7 @@ import schedule_operations as dated
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 HISTORY_LIMIT = 100
 PREVIEW_LIMIT = 100
 MAX_ROTATION_WARNINGS = 90 * cal.MAX_LEGS
@@ -64,7 +64,10 @@ def migrate(con):
         con.execute("""UPDATE soc_legacy_migration AS m SET number_source=1 WHERE NOT EXISTS (
             SELECT 1 FROM soc_audit a WHERE a.service=m.service AND a.action='legacy_mapping_confirmed'
             AND a.at=m.at AND json_extract(a.detail,'$.source')=m.source)""")
-    con.execute("INSERT INTO soc_schema VALUES(5)")
+    con.execute("INSERT OR IGNORE INTO soc_schema VALUES(5)")
+    import soc_positioning_numbers
+    soc_positioning_numbers.migrate(con)
+    con.execute("INSERT INTO soc_schema VALUES(6)")
 
 
 def _migrate_v3(con):
@@ -369,6 +372,8 @@ def number_problem(terms, number, blocks, occupied, *, legacy=False, other_pac=(
             return "is in an existing dynamic PAC allocation range."
     namespace_blocks = [b for b in blocks if b["namespace"] == prefix]
     containing = [b for b in namespace_blocks if b["first"] <= number <= b["last"]]
+    if any(b["reserved"] and b["label"] == "Unscheduled Positioning and Ferry" for b in containing):
+        return "is reserved for unscheduled positioning."
     if any(b["reserved"] and b["id"] is None for b in containing):
         return "is reserved by an ACMI allocation."
     if legacy:

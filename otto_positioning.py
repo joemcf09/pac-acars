@@ -1,7 +1,6 @@
 """Staff-selected unscheduled itineraries planned with PAC's bounded ferry search."""
 from functools import lru_cache
 import math
-from uuid import uuid4
 
 from flask import current_app
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -16,6 +15,8 @@ import system_flights
 import technical_stops
 import va
 import aircraft_performance
+import otto_navigation
+import soc_positioning_numbers
 
 MODE = "positioning"
 PREFIX = "positioning:"
@@ -159,9 +160,12 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
             return None
         return project_airframe(con, state, target["icao"], leg["estimate"]["flight_min"], now, context)
 
+    preferred = otto_navigation.lookup(con,context,mission(origin,destination,code,"OTTO"),code) if body.get("planning_method")=="preferred" else None
     direct = candidate(origin, destination)
+    risk = otto_navigation.assessment(context,mission(origin,destination,code,"OTTO"),preferred) if preferred else None
+    preferred_clear = bool(preferred and (not risk or risk["level"]!="restricted"))
     if direct and project(frame, destination, direct) is not None and (
-        body.get("planning_method") == "simbrief" or screen(origin, destination) is not None
+        body.get("planning_method") == "simbrief" or preferred_clear or screen(origin, destination) is not None
     ):
         legs = [direct]
     else:
@@ -197,14 +201,19 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
             raise ValueError("No eligible itinerary fits the payload, fuel, weight, airspace and maintenance limits.")
 
     stops = [leg["destination"] for leg in legs[:-1]]
-    root = uuid4().hex
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        fresh,_,fresh_offer = frame_for(con,frame["reg"],context,now)
+        if fresh_offer != ferry_offer or (fresh["asset_id"],fresh["location"],fresh["type"]) != (frame["asset_id"],frame["location"],frame["type"]):
+            raise ValueError("Aircraft assignment changed during positioning planning.")
+        root,numbers = soc_positioning_numbers.reserve(con,context,actor,frame["asset_id"],
+                                         [(leg["origin"],leg["destination"]) for leg in legs],now)
     start = departure if departure is not None else now
     sectors = []
     for index, leg in enumerate(legs):
         block = leg["estimate"]["block_min"]
         sectors.append(dict(origin=leg["origin"], destination=leg["destination"],
-                            flight_number=f"OF-{root[:12].upper()}-{index + 1}",
-                            filing_number=str(9000 + (int(root[:8], 16) + index) % 1000),
+                            flight_number=f"PAC{numbers[index]}", filing_number=str(numbers[index]),
                             planned_out=start, planned_in=start + block * 60, block_min=block,
                             room_lbs=leg["room_lbs"], requires_ofp=leg["room_lbs"] is None,
                             block_fuel_lbs=leg["block_fuel_lbs"] if leg["room_lbs"] is not None else None,
@@ -219,12 +228,31 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
     token = serializer().dumps(route)
     for sector, leg in zip(sectors, legs):
         estimate = leg["estimate"]
+        sector["preferred"] = preferred_choices(con,context,sector["origin"],sector["destination"],code)
         sector["finance"] = economics.expense_view(
             {**estimate, "total_cost": estimate["cost"], "revenue": 0 if loading_mode == "positioning" else None},
             sector["block_min"], incomplete=sector["requires_ofp"])
     route["block_min"] = sum(sector["block_min"] for sector in sectors)
     route["finance"] = economics.combined_expense_view([sector["finance"] for sector in sectors], route["block_min"])
     return dict(route=route, token=token)
+
+
+def preferred_choices(con, context, origin, destination, code):
+    a,b = context["AIRPORTS"][origin],context["AIRPORTS"][destination]
+    sector = mission(a,b,code,"OTTO")
+    default = otto_navigation.lookup(con,context,sector,code)
+    rows = con.execute("""SELECT id FROM otto_preferred_route WHERE origin=? AND destination=? AND status='active'
+        AND (json_array_length(types)=0 OR ? IN (SELECT value FROM json_each(types)))
+        ORDER BY is_default DESC,updated DESC,id LIMIT 12""",(origin,destination,code))
+    choices = []
+    for row in rows:
+        nav = otto_navigation.lookup(con,context,sector,code,row["id"])
+        if nav:
+            risk = otto_navigation.assessment(context,sector,nav)
+            choices.append(dict(id=row["id"],name=nav["name"],distance_nm=nav["distance_nm"],
+                cycle=nav["navigation_cycle"],reference=nav["reference"],default=bool(default and default["identity"]==row["id"]),
+                assessment=risk,route={key:nav[key] for key in ("points","distance_nm")}))
+    return choices
 
 
 def route_for(con, token, actor, context, now):
@@ -236,6 +264,8 @@ def route_for(con, token, actor, context, now):
             raise ValueError()
     except (BadData, KeyError, ValueError) as exc:
         raise ValueError("The positioning itinerary expired or belongs to another session. Plan it again.") from exc
+    if all(sector["flight_number"].startswith("PAC") for sector in route["sectors"]):
+        soc_positioning_numbers.validate(con,route,now)
     frame, profile, ferry_offer = frame_for(con, route["registration"], context, now)
     if (route["asset_id"], route["origin"], route["aircraft"]) != (frame["asset_id"], frame["location"], frame["type"]):
         raise ValueError("The aircraft identity, location or type changed. Plan the itinerary again.")

@@ -516,6 +516,7 @@ async function staffOtto() {
         ${t.issue ? `<p class="notice">${esc(t.issue)}</p>` : ""}
         ${actions.length ? `<div class="staff-actions">${actions.map(([value,label]) =>
           `<button type="button" class="btn ghost small" data-flight-action="${value}">${label}</button>`).join("")}</div>` : ""}
+        ${data.can_dispatch && r.planning_method === "simbrief" ? '<button type="button" class="btn ghost small" data-historical-routing>Save as Preferred Routing</button><p data-historical-routing-status role="status"></p>' : ""}
         <form class="staff-form otto-action" data-action-form hidden></form>
         ${ottoReview(r, false)}
         ${r.positioning ? `<p>Sector ${r.positioning.sequence} of ${r.positioning.sectors.length}</p>${ottoItinerary(r.positioning, r.airport_zones)}` : ""}
@@ -570,6 +571,11 @@ async function staffOtto() {
         };
         form.elements.reason.focus();
       });
+      const routingButton = dialog.querySelector("[data-historical-routing]");
+      if (routingButton) routingButton.onclick = () => ottoRoutingFromDispatch(root,routingButton,
+        dialog.querySelector("[data-historical-routing-status]"),
+        {origin:r.origin,destination:r.destination,type:flight.aircraft,flight_id:flight.id},
+        searchAirports,post,() => active() && dialog.open && state.tab===selectedTab);
       dialog.showModal();
     } catch (error) { viewError(error); }
   }
@@ -630,7 +636,7 @@ async function staffOtto() {
               <option value="now">Depart now</option><option value="later">Schedule departure</option></select></label>
             <label class="field" hidden>Scheduled departure (UTC)<input name="departure" type="datetime-local"></label>
           <label class="field">Planning method <select name="planning_method">
-            <option value="estimated">PAC Estimated Flight Plan</option><option value="simbrief">SimBrief Operational Flight Plan</option></select></label>
+            <option value="estimated">PAC Estimated Flight Plan</option><option value="preferred">Preferred Routing</option><option value="simbrief">SimBrief Operational Flight Plan</option></select></label>
           <label class="field">Loading mode <select name="loading_mode"><option value="positioning">Empty Positioning</option>
             <option value="commercial">Commercial Cargo</option></select></label></div>
           <div data-positioning-aircraft></div><dl class="otto-airport-times" data-airport-times hidden></dl>
@@ -777,6 +783,10 @@ async function staffOtto() {
         <div data-cargo></div>
         <section class="otto-plan-section" aria-label="Flight planning">
           <div data-simbrief hidden>
+            <label class="field" data-simbrief-route hidden>Share a saved route with SimBrief (optional)
+              <select name="simbrief_preferred"><option value="">Let SimBrief choose the route</option></select>
+              <small>Choose a routing only if its reuse terms allow sharing it with SimBrief.</small>
+            </label>
             <div class="staff-actions">
               <button type="button" class="btn ghost" data-generate>Generate SimBrief OFP</button>
               <button type="button" class="btn ghost" data-import="generated" disabled>Import generated OFP</button>
@@ -787,7 +797,7 @@ async function staffOtto() {
             <label class="field">SimBrief JSON or XML <textarea name="ofp_raw" rows="3"></textarea></label>
             <button type="button" class="btn ghost" data-import="manual">Validate imported OFP</button></details>
             <p role="status" data-ofp-status>Awaiting generation or import.</p>
-            <button type="button" class="btn ghost small" data-create-routing hidden>Create Preferred Routing</button>
+            <button type="button" class="btn ghost small" data-create-routing hidden>Save as Preferred Routing</button>
             <p role="status" data-create-routing-status></p>
           </div>
           <p class="notice" data-zone hidden></p>
@@ -950,6 +960,15 @@ async function staffOtto() {
         if (!["ofp_id", "ofp_raw"].includes(field)) generatedId = "";
         planStatus.textContent = "Regeneration or revalidation required after a change.";
         sb.hidden = method() !== "simbrief";
+        if (["registration", "planning_method"].includes(field)) {
+          const aircraft = choices.aircraft.find(frame => frame.reg === form.elements.registration.value)?.type;
+          const compatible = routingData.routings.filter(route => route.status === "active" && aircraft &&
+            (!route.types.length || route.types.includes(aircraft)));
+          const sharing = form.elements.simbrief_preferred;
+          sharing.options.length = 1;
+          compatible.forEach(route => sharing.add(new Option(route.data.name,route.id)));
+          sharing.closest("label").hidden = !compatible.length;
+        }
         setZone(method() === "estimated" ? choices.zone || (plan?.estimated_error && {text:plan.estimated_error}) :
           choices.zone?.restricted_airport ? choices.zone : null);
         form.querySelector("[data-preferred]").hidden = method() !== "preferred";
@@ -973,7 +992,9 @@ async function staffOtto() {
       sb.querySelector("[data-generate]").onclick = async () => {
         const attempt = edit, activePlan = () => attempt === edit && form.isConnected;
         try {
-          const id = await ottoGenerateSimBrief(post, releaseInput(), activePlan);
+          const preferred = form.elements.simbrief_preferred.value;
+          const id = await ottoGenerateSimBrief(post, {...releaseInput(),
+            preferred_for_simbrief:preferred || undefined, simbrief_route_authorized:Boolean(preferred)}, activePlan);
           if (id == null || !activePlan()) return;
           generatedId = id;
           planStatus.textContent = id ? "Finish generation in SimBrief, then import the generated OFP."
@@ -1005,7 +1026,7 @@ async function staffOtto() {
         const frame = choices.aircraft.find(f => f.reg === form.elements.registration.value);
         if (!original || !frame) return;
         await ottoRoutingFromDispatch(work,event.currentTarget,sb.querySelector("[data-create-routing-status]"),
-          {origin:source.dep,destination:source.arr,type:frame.type},searchAirports,post,
+          {origin:source.dep,destination:source.arr,type:frame.type,plan_token:original.plan_token},searchAirports,post,
           () => form.isConnected && committedPlan === original);
       };
       setZone(choices.zone);

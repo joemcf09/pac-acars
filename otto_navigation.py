@@ -17,6 +17,7 @@ import conflict_zones
 import otto_planning
 from staff_capabilities import OTTO_DISPATCH
 
+import auth
 import nav_reference
 import nav_store
 from nav_reference import RADIUS_NM, distance, geometry
@@ -91,7 +92,8 @@ def lookup(con, context, mission, code, key=None):
     return geometry(origin, dest, facts["fixes"], method="preferred", identity=route["id"],
                     name=facts["name"], version=route["version"], route=facts["route"], provenance=facts["source"],
                     reference=facts["reference"], navigation_cycle=facts["navigation_cycle"],
-                    navigation_reference=facts.get("navigation_reference"))
+                    navigation_reference=facts.get("navigation_reference"),
+                    validation_status=facts.get("validation_status"),original_route=facts.get("input_route"))
 
 
 def plan(con, context, mission, code, body, feasible):
@@ -123,27 +125,37 @@ def text(value, field, limit):
     return value.strip()
 
 
-def document(body, context, resolved=None, snapshot=None):
+def document(body, context, resolved=None, snapshot=None, ofp=None):
     origin, dest = (text(body.get(key), key, 4).upper() for key in ("origin", "destination"))
     if origin == dest or any(code not in context["AIRPORTS"] for code in (origin, dest)):
         raise ValueError("Choose two different PAC airports.")
     source = body.get("source")
-    automatic = resolved is not None and not any(p["kind"] == "MANUAL" for p in resolved["fixes"])
+    has_manual = resolved is not None and any(point["kind"] == "MANUAL" for point in resolved["fixes"])
+    automatic = resolved is not None and not has_manual
+    if has_manual and body.get("permission_confirmed") is not True:
+        raise ValueError("Confirm reuse rights for manually entered coordinates.")
     if snapshot:
         source = snapshot["source"]
+    elif ofp:
+        source = "SimBrief OFP"
     elif automatic:
         source = "PAC Navigation Reference"
     elif source not in ("Staff-authored", "Independently licensed") or body.get("permission_confirmed") is not True:
         raise ValueError("Confirm reusable rights for Staff-authored or independently licensed enroute coordinates.")
     if snapshot:
         fixes = snapshot["fixes"]
+    elif ofp and body.get("use_ofp_geometry") is True:
+        fixes = ofp["points"]
     elif resolved:
         fixes = [[p["lat"],p["lon"],p["ident"]] for p in resolved["fixes"]]
     else:
         fixes = body.get("fixes")
     if not isinstance(fixes, list) or not 1 <= len(fixes) <= 128:
         raise ValueError("Enter between 1 and 128 enroute fixes.")
-    provenance_points = (snapshot["navigation_reference"]["points"] if snapshot else resolved["fixes"] if resolved else [])
+    provenance_points = (snapshot.get("navigation_reference",{}).get("points",[]) if snapshot else
+                         resolved["fixes"] if resolved else [])
+    ofp_geometry = bool(ofp and body.get("use_ofp_geometry") is True or snapshot and snapshot.get("ofp_reference")
+                        and not snapshot.get("navigation_reference"))
     coordinate_names = {point["ident"] for point in provenance_points if point["kind"] == "COORDINATE"}
     points = []
     for line, fix in enumerate(fixes, 1):
@@ -153,8 +165,8 @@ def document(body, context, resolved=None, snapshot=None):
         if (type(lat) not in (int, float) or type(lon) not in (int, float)
                 or not -90 <= lat <= 90 or not -180 <= lon <= 180):
             raise ValueError(f"Waypoint {line} has invalid coordinates.")
-        name = text(name, f"name for waypoint {line}", 11 if isinstance(name,str) and name in coordinate_names else 10).upper()
-        if not re.fullmatch(r"[A-Z0-9]+", name) or name in (origin, dest):
+        name = text(name, f"name for waypoint {line}", 24 if ofp_geometry else 11 if isinstance(name,str) and name in coordinate_names else 10).upper()
+        if not re.fullmatch(r"[A-Z0-9./_-]+" if ofp_geometry else r"[A-Z0-9-]+", name) or name in (origin, dest):
             raise ValueError(f"Waypoint {line} must be a named enroute fix other than the selected airports.")
         points.append([lat, lon, name])
     types = body.get("aircraft", [])
@@ -166,17 +178,26 @@ def document(body, context, resolved=None, snapshot=None):
             raise ValueError("Enter reference times in whole minutes.")
     data = dict(name=text(body.get("name"), "routing name", 80), fixes=points,
                 route=" ".join(point[2] for point in points), source=source,
-                source_ref=(snapshot["source_ref"] if snapshot else resolved["dataset"]["name"] if automatic
+                source_ref=(snapshot["source_ref"] if snapshot else ofp["provenance"] if ofp else resolved["dataset"]["name"] if automatic
                             else text(body.get("source_ref"), "source description", 250)),
                 reference=reference, navigation_cycle=text(body["navigation_cycle"], "navigation cycle", 12)
                 if body.get("navigation_cycle") else None)
     if snapshot:
-        data.update({key:snapshot.get(key) for key in ("navigation_reference","input_route","navigation_cycle")})
+        data.update({key:snapshot.get(key) for key in ("navigation_reference","input_route","navigation_cycle","ofp_reference","validation_status")})
     elif resolved:
-        data["navigation_reference"] = dict(dataset=resolved["dataset"], points=resolved["fixes"],
-                                            airways=[e for e in resolved["elements"] if e["kind"] == "airway"])
+        data["navigation_reference"] = dict(dataset=resolved["dataset"],points=resolved["fixes"],
+            airways=[e for e in resolved["elements"] if e["kind"]=="airway"],
+            procedures=[{key:value for key,value in e.items() if key not in ("legs","fixes","candidates")}
+                        for e in resolved["elements"] if e["kind"]=="procedure"],
+            selections=body.get("selections",{}),manual=body.get("manual",{}))
+        data["validation_status"] = "partial" if not resolved["complete"] else "validated"
         data["input_route"] = resolved["route"]
         data["navigation_cycle"] = resolved["dataset"]["cycle"] or None
+    if ofp:
+        data["ofp_reference"] = {key:value for key,value in ofp.items() if key!="points"}
+        if not resolved:
+            data.update(input_route=ofp["route"],navigation_cycle=ofp["metadata"].get("cycle"),
+                        validation_status="ofp_geometry")
     return origin, dest, sorted(set(types)), data
 
 
@@ -185,6 +206,38 @@ def register(app, context, access, clock):
     store = nav_store.Store(root)
     nav_store.register(app, context, access, store)
     signer = URLSafeTimedSerializer(app.secret_key, salt="pac-preferred-routing-preview-v1")
+
+    ofp_signer = URLSafeTimedSerializer(app.secret_key,salt="otto-authorized-routing-source-v1")
+
+    def ofp_seed(con,body,actor):
+        rights = text(body.get("rights_reference"),"written OFP reuse authorization reference",250)
+        if body.get("permission_confirmed") is not True:
+            raise ValueError("Confirm authorization to store and display the OFP's reusable routing information.")
+        if history := body.get("flight_id"):
+            row = con.execute("SELECT * FROM otto_flights WHERE id=?",(history,)).fetchone()
+            if not row or (row["actor"]!=actor and not auth.scheduling_administrator(con,auth.session_pilot(con))):
+                raise ValueError("No accessible validated OFP is attached to that flight.")
+            plan = json.loads(row["detail"]).get("ofp")
+            code = row["aircraft"]
+        else:
+            token = body.get("plan_token")
+            try:
+                if not isinstance(token,str) or len(token)>80000:
+                    raise ValueError()
+                reviewed = otto_planning.seal().loads(token,max_age=otto_planning.TOKEN_AGE)
+                if reviewed["inputs"]["actor"]!=actor:
+                    raise ValueError()
+                code,plan = reviewed["inputs"]["aircraft_type"],reviewed["plan"]
+            except (BadData,ValueError,TypeError,KeyError) as exc:
+                raise ValueError("Import and validate an OFP in your current dispatch session.") from exc
+        if not plan or plan.get("method")!="simbrief" or len(plan.get("points",[]))<3:
+            raise ValueError("No validated route information is available.")
+        geometry = [point[:3] for point in plan["points"][1:-1]]
+        seed = dict(origin=plan["points"][0][2],destination=plan["points"][-1][2],aircraft=code,
+                    route=plan["route"],ofp_id=plan["identity"],provenance=plan["provenance"],
+                    enroute_min=round(plan["airborne_seconds"]/60),block_min=round(plan["block_seconds"]/60),
+                    metadata=plan.get("preferred_reference",{}),rights_reference=rights,points=geometry)
+        return dict(seed=seed,ofp_reference=ofp_signer.dumps([actor,seed]))
 
     def resolve_route(body):
         airports = context["AIRPORTS"]
@@ -197,16 +250,20 @@ def register(app, context, access, clock):
                 or len(selections) > 128 or len(manual) > 128
                 or any(type(value) is not int for value in selections.values())):
             raise ValueError("Invalid navigation selections.")
+        runways = body.get("runways",{})
+        if not isinstance(runways,dict) or len(runways)>2 or any(key not in ("SID","STAR") or not isinstance(value,str)
+                or not re.fullmatch(r"(?:0[1-9]|[12][0-9]|3[0-6])[LCR]?",value) for key,value in runways.items()):
+            raise ValueError("Choose valid terminal runways.")
         with store.active() as (version, reference):
             if body.get("dataset") is not None and body["dataset"] != version:
                 raise ValueError("Navigation data changed. Resolve this route again.")
             result = nav_reference.resolve(reference, body.get("route_string"), origin, destination,
-                                          selections=selections, manual=manual)
+                                          selections=selections, manual=manual, runways=runways)
             metadata = reference.metadata()
             result["dataset"] = {field: metadata[field] for field in ("name","sources","mixed","cycle")}
             result["dataset"]["id"] = version
         result["endpoints"] = [[a["lat"], a["lon"], a["icao"]] for a in (origin, destination)]
-        result["route"] = " ".join(body["route_string"].upper().split())
+        result["route"] = body["route_string"].strip()
         return result
 
     def preview_key(data, actor, origin, destination, types, body):
@@ -238,11 +295,20 @@ def register(app, context, access, clock):
                                    json_extract(data,'$.name') AS name, json_extract(data,'$.distance_nm') AS distance_nm,
                                    json_array_length(data,'$.fixes') AS waypoint_count,
                                    json_extract(data,'$.source') AS source,
-                                   json_extract(data,'$.navigation_cycle') AS cycle
+                                   json_extract(data,'$.navigation_cycle') AS cycle,
+                                   json_extract(data,'$.navigation_reference.dataset.id') AS dataset,
+                                   json_extract(data,'$.validation_status') AS validation_status,
+                                   json_extract(data,'$.reference.enroute_min') AS enroute_min,
+                                   json_extract(data,'$.reference.block_min') AS block_min
                             FROM otto_preferred_route ORDER BY updated DESC,id
                         """)]
                         airports = {row[field] for row in rows for field in ("origin", "destination")}
-                        return jsonify(routings=rows, airports={code: context["AIRPORTS"].get(code, {}).get("name", code)
+                        try:
+                            with store.control() as catalogue:
+                                active = catalogue.execute("SELECT active FROM state").fetchone()[0] if catalogue else None
+                        except sqlite3.Error:
+                            active = None
+                        return jsonify(routings=rows,active_dataset=active, airports={code: context["AIRPORTS"].get(code, {}).get("name", code)
                                        for code in sorted(airports)},
                                        fleet={code: aircraft.get("name", code) for code, aircraft in context["FLEET"].items()})
                     values = [str(request.args.get(key, "")).upper() for key in ("origin", "destination")]
@@ -257,10 +323,27 @@ def register(app, context, access, clock):
                 key = body.get("id")
                 if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key)):
                     raise ValueError("Choose a valid saved routing.")
+                if action == "ofp_seed":
+                    return jsonify(ofp_seed(con,body,actor))
                 if action == "resolve":
                     return jsonify(resolve_route(body))
-                resolved = resolve_route(body) if body.get("route_string") is not None else None
-                if resolved and (not resolved["complete"] or not body.get("dataset")):
+                ofp = None
+                if token := body.get("ofp_reference"):
+                    try:
+                        if not isinstance(token,str) or len(token)>80000:
+                            raise ValueError()
+                        owner,ofp = ofp_signer.loads(token,max_age=1800)
+                        if owner!=actor or (ofp["origin"],ofp["destination"])!=(body.get("origin"),body.get("destination")):
+                            raise ValueError()
+                    except (BadData,ValueError,TypeError,KeyError) as exc:
+                        raise ValueError("The authorized OFP review expired or the endpoints changed.") from exc
+                    if body.get("use_ofp_geometry") is not True and not body.get("route_string"):
+                        raise ValueError("Resolve the OFP route locally or explicitly retain its original geometry.")
+                if body.get("use_ofp_geometry") is True and ofp is None:
+                    raise ValueError("Review and authorize the OFP before using its geometry.")
+                resolved = resolve_route(body) if body.get("route_string") is not None and body.get("use_ofp_geometry") is not True else None
+                if resolved and (not body.get("dataset") or not
+                                 (resolved["complete"] or resolved["partial"] and body.get("defer_terminal") is True)):
                     raise ValueError("Resolve and review every route element with the active dataset.")
                 if action != "preview":
                     con.execute("BEGIN IMMEDIATE")
@@ -268,6 +351,9 @@ def register(app, context, access, clock):
                 old = con.execute("SELECT * FROM otto_preferred_route WHERE id=?", (key,)).fetchone()
                 if key and (not old or old["version"] != body.get("version") or old["status"] == "archived"):
                     raise ValueError("The routing changed or is archived. Refresh the library.")
+                if action == "remove_default" and old:
+                    con.execute("UPDATE otto_preferred_route SET is_default=0,version=version+1,updated=? WHERE id=?",(now,key))
+                    return jsonify(id=key)
                 if action in ("deactivate", "archive") and old:
                     con.execute("""UPDATE otto_preferred_route SET status=?,is_default=0,version=version+1,updated=? WHERE id=?""",
                                 ("inactive" if action == "deactivate" else "archived", now, key))
@@ -279,18 +365,32 @@ def register(app, context, access, clock):
                     if not old or resolved or (old["origin"],old["destination"]) != (body.get("origin"),body.get("destination")):
                         raise ValueError("To change airports, resolve a new route or provide authorized coordinates.")
                     snapshot = json.loads(old["data"])
-                    if not snapshot.get("navigation_reference"):
+                    if not (snapshot.get("navigation_reference") or snapshot.get("ofp_reference")):
                         raise ValueError("This routing has no validated navigation snapshot.")
-                origin, dest, types, data = document(body, context, resolved, snapshot)
+                origin, dest, types, data = document(body, context, resolved, snapshot, ofp)
                 a, b = context["AIRPORTS"][origin], context["AIRPORTS"][dest]
                 route = geometry(a, b, data["fixes"], method="preferred")
                 data["distance_nm"] = route["distance_nm"]
                 risk = assessment(context, {"origin": a, "destination": b}, route)
-                digest = preview_key(data, actor, origin, dest, types, body) if resolved or snapshot else None
+                digest = preview_key(data, actor, origin, dest, types, body) if resolved or snapshot or ofp else None
+                similar = [dict(row) for row in con.execute("""SELECT id,version,json_extract(data,'$.name') AS name
+                    FROM otto_preferred_route WHERE origin=? AND destination=? AND types=? AND status<>'archived'
+                    AND id IS NOT ? AND upper(json_extract(data,'$.route'))=upper(?) LIMIT 8""",
+                    (origin,dest,json.dumps(types,separators=(",",":")),key,data["route"]))]
+                saved_ref = snapshot.get("navigation_reference") if snapshot else None
+                nav = resolved or (dict(elements=saved_ref["airways"] + saved_ref.get("procedures",[]),
+                                        dataset=saved_ref["dataset"]) if saved_ref else None)
                 if action == "preview":
-                    return jsonify(route=route, assessment=risk, validation=signer.dumps(digest) if digest else None,
-                                   navigation=resolved or (dict(elements=snapshot["navigation_reference"]["airways"],
-                                           dataset=snapshot["navigation_reference"]["dataset"]) if snapshot else None))
+                    difference = dict(previous_nm=json.loads(old["data"]).get("distance_nm"),new_nm=route["distance_nm"],
+                                      geometry_changed=json.loads(old["data"])["fixes"]!=data["fixes"]) if old else None
+                    comparison = dict(ofp_nm=geometry(a,b,ofp["points"])["distance_nm"],local_nm=route["distance_nm"],
+                                      ofp_cycle=ofp["metadata"].get("cycle"),local_cycle=data.get("navigation_cycle")) if ofp and resolved else None
+                    return jsonify(route=route,assessment=risk,validation=signer.dumps(digest) if digest else None,
+                                   navigation=nav,similar=similar,comparison=comparison,difference=difference)
+                if similar and ofp and body.get("allow_duplicate") is not True:
+                    raise ValueError("A similar route is already in the library. Use it or confirm saving a separate routing.")
+                if data.get("validation_status")=="partial" and body.get("default") is True:
+                    raise ValueError("Resolve terminal procedures before making this routing a default.")
                 if digest:
                     try:
                         valid_preview = signer.loads(body.get("validation") or "", max_age=1800) == digest

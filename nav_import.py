@@ -10,8 +10,9 @@ import re
 import sqlite3
 
 from nav_reference import IDENT, SCHEMA_VERSION, coordinates, distance
+import nav_terminal
 
-FORMATS = ("xplane", "nasr", "ourairports", "pac-csv")
+FORMATS = ("fsbuild", "xplane", "nasr", "ourairports", "pac-csv")
 NAV_TYPES = {"NDB", "NDB/DME", "VOR", "VOR/DME", "VORTAC", "TACAN", "DME", "MARINE NDB"}
 MAX_EXPANDED = 64 * 1024 * 1024
 SCHEMA = """
@@ -70,6 +71,17 @@ def manifest(data):
         raise ValueError("Dataset metadata must be printable and at most 1,000 characters per field.")
     if output["effective_date"]:
         output["effective_date"] = date.fromisoformat(output["effective_date"]).isoformat()
+    for key in ("valid_through", "rights_reference"):
+        value = str(data.get(key) or "").strip()
+        if len(value) > 1000 or value and not value.isprintable():
+            raise ValueError("Invalid navigation rights or validity metadata.")
+        output[key] = value
+    if output["valid_through"]:
+        output["valid_through"] = date.fromisoformat(output["valid_through"]).isoformat()
+    if output["effective_date"] and output["valid_through"] and output["valid_through"] < output["effective_date"]:
+        raise ValueError("Dataset validity ends before its effective date.")
+    if data["format"] == "fsbuild" and not output["rights_reference"]:
+        raise ValueError("FSBuild requires a reference to written authorization for hosted storage, shared access and map display.")
     if len(output["cycle"]) > 12:
         raise ValueError("Navigation cycle exceeds 12 characters.")
     priority = data.get("priority", 0)
@@ -126,8 +138,9 @@ class Builder:
         if not a or not b or a == b:
             self.issue("unlinked_airway_record", name)
             return
-        self.db.execute("INSERT OR IGNORE INTO edge VALUES(NULL,?,?,?,?,?,?,?,?)",
-                        (self.source["source"],name,a,b,direction,band,bottom,top))
+        cursor = self.db.execute("INSERT OR IGNORE INTO edge VALUES(NULL,?,?,?,?,?,?,?,?)",
+                                 (self.source["source"],name,a,b,direction,band,bottom,top))
+        return cursor.lastrowid if cursor.rowcount else None
 
     def endpoint(self, ident, *, region="", kinds=None, location=None):
         matches = [p for p in self.identities.get(ident, ())
@@ -393,7 +406,7 @@ class Builder:
         for (source,name), parents in components.items():
             if sum(node == parent for node,parent in parents.items()) > 1:
                 self.issue("multi_component_airway", f"{source}/{name}")
-        return dict(fixes=counts[0], unique_fixes=counts[1], navaids=counts[2], enroute=counts[3], airways=edges[0],
+        return dict(**nav_terminal.counts(db), fixes=counts[0], unique_fixes=counts[1], navaids=counts[2], enroute=counts[3], airways=edges[0],
                     segments=edges[1], duplicate_identifiers=duplicates, distribution=distribution,
                     fir_lines=db.execute("SELECT count(*) FROM fir").fetchone()[0],
                     issues=dict(self.issue_counts), examples=dict(self.examples))
@@ -408,7 +421,7 @@ def build(output, inputs):
     if output.exists() and output.stat().st_size:
         raise ValueError("Choose a new database file.")
     with closing(sqlite3.connect(output)) as db, db:
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + nav_terminal.SCHEMA)
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         db.execute("PRAGMA foreign_keys=ON")
         builder = Builder(db,sources)
@@ -418,7 +431,14 @@ def build(output, inputs):
             builder.identities.clear()
             directory = Path(directory)
             methods = {"xplane":builder.xplane,"nasr":builder.nasr,"ourairports":builder.ourairports,"pac-csv":builder.normalized}
-            methods[source["format"]](directory)
+            terminal = nav_terminal.TerminalBuilder(builder)
+            if source["format"] == "fsbuild":
+                from nav_fsbuild import import_package
+                import_package(builder,terminal,directory,read_text)
+            else:
+                methods[source["format"]](directory)
+                if source["format"] == "pac-csv":
+                    terminal.normalized(directory,csv_rows)
             builder.fir_boundaries(directory)
         if not db.execute("SELECT 1 FROM point LIMIT 1").fetchone():
             raise ValueError("Dataset contains no usable navigation points.")

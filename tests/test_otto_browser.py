@@ -123,7 +123,7 @@ def exercise(browser, origin, *, secure, pilot, frame, freight, prior_count):
             page.get_by_role("button", name="Validate imported OFP").click()
             expect(page.get_by_text("Validation passed", exact=False)).to_be_visible()
             expect(local_times).not_to_contain_text("Pending plan")
-            page.get_by_role("button",name="Create Preferred Routing").click()
+            page.get_by_role("button",name="Save as Preferred Routing").click()
             library_editor = page.get_by_role("dialog",name="Add preferred routing")
             expect(library_editor.get_by_role("combobox",name="Origin",exact=True)).to_have_value("KCVG")
             expect(library_editor.get_by_role("combobox",name="Destination",exact=True)).to_have_value("KLAX")

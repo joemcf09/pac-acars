@@ -1,7 +1,7 @@
 /* Preferred routing library and editor. */
 async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirports, current) {
   const path = OTTO_API + "/routings";
-  const {routings, airports, fleet} = await api(path + "?view=library");
+  const {routings, airports, fleet, active_dataset} = await api(path + "?view=library");
   if (!current()) return;
   const fieldOptions = (entries, empty) => '<option value="">' + empty + "</option>" +
     entries.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
@@ -15,6 +15,8 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
       <label class="field">Destination<select data-filter="destination">${fieldOptions(airportOptions("destination"), "All destinations")}</select></label>
       <label class="field">Aircraft type<select data-filter="type">${fieldOptions(Object.keys(fleet).sort().map(code => [code, code]), "Any aircraft type")}</select></label>
       <label class="field">Status<select data-filter="status">${fieldOptions([["active","Active"],["inactive","Inactive"],["archived","Archived"]], "All statuses")}</select></label>
+      <label class="field">Source<select data-filter="source">${fieldOptions([...new Set(routings.map(r => r.source).filter(Boolean))].sort().map(v => [v,v]),"All sources")}</select></label>
+      <label class="field">Navigation cycle<select data-filter="cycle">${fieldOptions([...new Set(routings.map(r => r.cycle).filter(Boolean))].sort().map(v => [v,v]),"All cycles")}</select></label>
       <label class="field">Default<select data-filter="default"><option value="">Any default status</option><option value="yes">Default</option><option value="no">Non-default</option></select></label>
     </div>
     <p data-routing-feedback role="status"></p>
@@ -28,7 +30,7 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
   dialog.setAttribute("aria-labelledby", "ottoRoutingTitle");
   root.append(dialog);
   const table = root.querySelector("table"), feedback = root.querySelector("[data-routing-feedback]");
-  const filters = {query:"", origin:"", destination:"", type:"", status:"", default:"", page:0, sort:"updated", dir:"desc"};
+  const filters = {query:"", origin:"", destination:"", type:"", status:"", default:"", source:"", cycle:"", page:0, sort:"updated", dir:"desc"};
   const columns = [["name","Routing name"], ["origin","Origin"], ["destination","Destination"],
     ["types","Aircraft"], ["distance_nm","Distance"], ["waypoint_count","Waypoints"], ["source","Navigation source / cycle"], ["status","Status"],
     ["is_default","Default"], ["updated","Last updated"]];
@@ -51,6 +53,7 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
       && (!filters.destination || row.destination === filters.destination)
       && (!filters.type || !row.types.length || row.types.includes(filters.type))
       && (!filters.status || row.status === filters.status)
+      && (!filters.source || row.source === filters.source) && (!filters.cycle || row.cycle === filters.cycle)
       && (!filters.default || (filters.default === "yes") === Boolean(row.is_default))
       && [row.name, row.origin, airports[row.origin], row.destination, airports[row.destination],
         ...row.types, ...row.types.map(code => fleet[code]), row.types.length ? "" : "All aircraft types"]
@@ -69,9 +72,12 @@ async function ottoRoutingWorkspace(root, post, refresh, editable, searchAirport
     table.tBodies[0].innerHTML = shown.map((row,i) => `<tr>
       <td><strong>${esc(row.name)}</strong></td><td>${airportCell(row.origin)}</td><td>${airportCell(row.destination)}</td>
       <td>${esc(row.types.join(", ") || "All aircraft types")}</td>
-      <td>${row.distance_nm == null ? "—" : fmt(Math.round(row.distance_nm)) + " nm"}</td><td>${row.waypoint_count ?? "—"}</td>
+      <td>${row.distance_nm == null ? "—" : fmt(Math.round(row.distance_nm)) + " nm"}${row.enroute_min || row.block_min ? `<small class="staff-table-meta">${row.enroute_min ? aviation.block(row.enroute_min) : "—"} airborne / ${row.block_min ? aviation.block(row.block_min) : "—"} block</small>` : ""}</td><td>${row.waypoint_count ?? "—"}</td>
       <td>${esc(row.source || "—")}${row.cycle ? `<small class="staff-table-meta">${esc(row.cycle)}</small>` : ""}</td>
-      <td>${esc(row.status[0].toUpperCase() + row.status.slice(1))}</td><td>${row.is_default ? "Yes" : "—"}</td>
+      <td>${esc(row.status[0].toUpperCase() + row.status.slice(1))}
+      ${row.validation_status === "partial" ? '<small class="staff-table-meta">Terminal review needed</small>' :
+        row.dataset && row.dataset !== active_dataset ? '<small class="staff-table-meta">Previous reference · review</small>' :
+        row.dataset ? '<small class="staff-table-meta">Validated with active reference</small>' : ""}</td><td>${row.is_default ? "Yes" : "—"}</td>
       <td>${esc(aviation.stamp(row.updated))}</td><td><div class="otto-header-actions">
         <button class="btn ghost small" type="button" data-route="${i}">${editable && row.status !== "archived" ? "View or edit" : "View"}</button>
         ${editable ? `<button class="btn ghost small" type="button" data-duplicate="${i}">Duplicate</button>` : ""}
@@ -129,15 +135,29 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
       </div>
     </fieldset>
     <fieldset class="otto-routing-section"><legend>Enroute waypoints <span class="muted">(required)</span></legend>
+      ${seed?.plan_token || seed?.flight_id ? `<details data-ofp-source class="otto-routing-section"><summary>Use authorized SimBrief OFP data</summary>
+        <p>Record written authorization covering shared storage and map display before retrieving reusable route fields.</p>
+        <label class="field">Written authorization reference<input name="ofp_rights" maxlength="250"></label>
+        <button type="button" class="btn ghost small" data-read-ofp>Load authorized route fields</button>
+        <label hidden class="otto-routing-check" data-ofp-geometry><input type="checkbox" name="ofp_geometry">
+          Retain original OFP geometry instead of resolving the route locally</label></details>` : ""}
       <label class="field">Flight plan route<textarea name="route_string" rows="3" maxlength="2048" spellcheck="false"
         placeholder="FIXA DCT FIXB J60 FIXC 52N020W">${esc(values.input_route || "")}</textarea>
-        <small>Use an independently authorized enroute route. Omit departure and arrival procedures.</small></label>
+        <small>Enter an authorized route, including SID and STAR designators when available.</small></label>
       ${canSave ? `<div class="otto-header-actions">
         <button type="button" class="btn ghost small" data-resolve>Resolve waypoints</button>
         <button type="button" class="btn ghost small" data-manual-mode>Use coordinate entry</button></div>
-        <label class="field">Find a reference waypoint <input type="search" name="waypoint_search" maxlength="10" autocomplete="off"></label>
+        <label class="field">Search type<select name="navigation_search_kind"><option value="autocomplete">Fix or navaid</option><option value="airway">Airway</option>
+          <option value="SID">Departure SID</option><option value="STAR">Arrival STAR</option></select></label>
+        <label class="field">Find a reference waypoint <input type="search" name="waypoint_search" maxlength="15" autocomplete="off"></label>
         <div data-nav-suggestions class="otto-header-actions"></div>` : ""}
       <div data-resolution aria-live="polite"></div><div data-candidates></div>
+      <label class="otto-routing-check" data-defer-terminal hidden><input type="checkbox" name="defer_terminal">
+        Retain unresolved terminal procedures separately and validate the enroute geometry</label>
+      <div class="otto-header-actions" data-similar-routings hidden></div>
+      <label class="otto-routing-check" data-duplicate-choice hidden><input type="checkbox" name="allow_duplicate">
+        Save as a separate route even if a similar routing exists</label>
+      <p data-route-differences class="muted" aria-live="polite"></p>
       <div data-coordinate-entry>
       <p id="ottoRouting-waypoint-help" class="muted">Paste 1–128 fixes, one per line. Use decimal degrees and omit airports and procedures.
         <br>Format <code>name, latitude, longitude</code> · Example <code>PACFIX, 41.1, 168.1</code></p>
@@ -184,6 +204,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     <div class="otto-header-actions">
       ${canSave ? '<button class="btn" name="save">Save and validate</button>' : ""}
       ${canSave && row && !duplicate ? `${row.status === "active" ? '<button class="btn ghost small" type="button" data-state="deactivate">Deactivate</button>' : ""}
+        ${row.is_default ? '<button class="btn ghost small" type="button" data-state="remove_default">Remove default</button>' : ""}
         <button class="btn ghost small" type="button" data-state="archive">Archive</button>` : ""}
     </div>
   </form>`;
@@ -195,7 +216,8 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
   let map, version = 0, previewed = false, mode = "paste", submitting = false;
   let lastSuggestion = "";
   let resolution, validation, selections = {}, manual = {}, selectionDataset, searchTimer;
-  let keepReference = Boolean(values.navigation_reference && !duplicate);
+  let keepReference = Boolean((values.navigation_reference || values.ofp_reference) && !duplicate);
+  let ofpToken, ofpSeed;
   let routeMode = Boolean(seed || duplicate && values.input_route);
   let manualCycle = e.cycle.value;
   const navPath = OTTO_API + "/navigation";
@@ -208,22 +230,25 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
   const layerHost = form.querySelector("[data-map-layers]");
   const mapSource = form.querySelector("[data-map-source]");
   const routeInput = () => ({origin:e.origin.value, destination:e.destination.value, route_string:e.route_string.value,
-    selections, manual, dataset:selectionDataset});
+    selections, manual, dataset:selectionDataset, defer_terminal:e.defer_terminal.checked,
+    runways:ofpSeed ? Object.fromEntries([["SID",ofpSeed.metadata.departure_runway],["STAR",ofpSeed.metadata.arrival_runway]]
+      .filter(pair => /^(?:0[1-9]|[12]\d|3[0-6])[LCR]?$/.test(pair[1]))) : undefined});
   const manualFields = [...sourceFields.querySelectorAll(".otto-config-grid,.otto-routing-check")];
   function syncRouteMode() {
-    manualHost.hidden = keepReference || Boolean(routeMode && e.route_string.value.trim());
+    manualHost.hidden = keepReference || Boolean(ofpToken && e.ofp_geometry.checked) || Boolean(routeMode && e.route_string.value.trim());
     e.fixes.required = !manualHost.hidden;
     if (manualButton) manualButton.textContent = routeMode || keepReference ? "Use coordinate entry" : "Use route string";
-    const automatic = keepReference || routeMode && resolution?.complete && !Object.keys(manual).length;
+    const automatic = keepReference || !Object.keys(manual).length && (Boolean(ofpToken) || routeMode && (resolution?.complete || resolution?.partial));
     manualFields.forEach(field => field.hidden = automatic);
     [e.provenance,e.rights].forEach(input => input.required = !automatic);
     autoSource.hidden = !automatic;
-    const source = keepReference ? values.navigation_reference.dataset : resolution?.dataset;
+    const source = keepReference ? values.navigation_reference?.dataset : resolution?.dataset;
     const usingReference = Boolean(source && (routeMode || keepReference));
     e.cycle.disabled = !canSave || usingReference;
     e.cycle.value = usingReference ? source.cycle : manualCycle;
-    autoSource.textContent = automatic ? (keepReference ? "Saved navigation snapshot · " : "") + source.name +
-      (source.mixed ? " · mixed sources" : source.cycle ? " · cycle " + source.cycle : "") : "";
+    autoSource.textContent = automatic ? source ? (keepReference ? "Saved navigation snapshot · " : "") + source.name +
+      (source.mixed ? " · mixed sources" : source.cycle ? " · cycle " + source.cycle : "") :
+      ofpSeed ? `SimBrief OFP ${ofpSeed.ofp_id} · ${ofpSeed.provenance}` : values.source_ref || "" : "";
   }
   function clearResolution() {
     resolution = validation = selectionDataset = undefined;
@@ -231,13 +256,35 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     manual = {};
     resolutionStatus.textContent = "";
     candidateHost.replaceChildren();
+    e.defer_terminal.checked = false;
+    form.querySelector("[data-defer-terminal]").hidden = true;
     syncRouteMode();
     stale();
   }
+  form.querySelector("[data-read-ofp]")?.addEventListener("click",async () => {
+    if (!e.ofp_rights.value.trim()) { feedback.textContent = "Enter the written authorization reference."; return; }
+    try {
+      const result = await post(path,{action:"ofp_seed",plan_token:seed.plan_token,flight_id:seed.flight_id,
+        rights_reference:e.ofp_rights.value,permission_confirmed:true});
+      if (!active()) return;
+      ofpToken = result.ofp_reference;
+      ofpSeed = result.seed;
+      e.route_string.value = ofpSeed.route;
+      e.enroute.value = duration(ofpSeed.enroute_min);
+      e.block.value = duration(ofpSeed.block_min);
+      manualCycle = ofpSeed.metadata.cycle || "";
+      form.querySelector("[data-ofp-geometry]").hidden = false;
+      routeMode = true;
+      clearResolution();
+      resolutionStatus.textContent = "Resolve the authorized OFP route locally or retain the original geometry. Preview before saving.";
+    } catch (error) { if (active()) feedback.textContent = error.message; }
+  });
+  if (e.ofp_geometry) e.ofp_geometry.onchange = () => { syncRouteMode(); stale(); };
   if (manualButton) manualButton.onclick = () => {
     const wasSnapshot = keepReference;
     keepReference = false;
     routeMode = wasSnapshot ? false : !routeMode;
+    if (!routeMode) { ofpToken = ofpSeed = undefined; if (e.ofp_geometry) e.ofp_geometry.checked = false; }
     if (!routeMode && values.navigation_reference) e.rights.checked = false;
     clearResolution();
   };
@@ -260,18 +307,19 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
       selectionDataset = result.dataset.id;
       const ambiguous = result.elements.filter(item => item.status === "ambiguous").length;
       const missing = result.elements.filter(item => item.status === "missing").length;
+      form.querySelector("[data-defer-terminal]").hidden = !result.partial;
       const airways = result.elements.filter(item => item.kind === "airway" && item.expansion);
       resolutionStatus.textContent = `${result.complete ? result.fixes.length : result.elements.filter(item =>
         item.status === "resolved" && ["waypoint","coordinate","manual"].includes(item.kind)).length} resolved waypoints ·
         ${ambiguous} need selection · ${missing} unresolved · ${airways.length} expanded airways`;
-      candidateHost.innerHTML = result.elements.filter(item => item.status !== "resolved" || item.expansion).map(item =>
+      candidateHost.innerHTML = result.elements.filter(item => item.status !== "resolved" || item.expansion || item.procedure).map(item =>
         `<div class="otto-routing-element"><strong>${esc(item.token)}</strong>
-          <span>${esc(item.message || item.expansion?.join(" → ") || "")}</span>
+          <span>${esc(item.message || item.expansion?.join(" → ") || (item.procedure ? [item.stage,item.procedure.runway,item.procedure.transition].filter(Boolean).join(" · ") : ""))}</span>
           ${item.status === "ambiguous" ? `<div>${item.candidates.map(p => `<button type="button" class="btn ghost small"
-            data-candidate="${item.index}" data-point="${p.id}">${esc(ottoNavigationLabel(p,result.dataset.sources))}</button>`).join("")}</div>` : ""}
+            data-candidate="${item.index}" data-point="${p.id}">${esc(item.kind==="procedure" ? [p.name,p.runway,p.transition,p.source].filter(Boolean).join(" · ") : ottoNavigationLabel(p,result.dataset.sources))}</button>`).join("")}</div>` : ""}
           ${item.status === "missing" && item.kind === "waypoint" && /^[A-Z0-9]{1,10}$/.test(item.token) ?
             `<button type="button" class="btn ghost small" data-manual-fix="${item.index}">Enter manual coordinates</button>` : ""}</div>`).join("");
-      if (!result.complete && ambiguous) show({points:result.endpoints}, null, result);
+      if (!result.complete && (ambiguous || result.partial)) show({points:result.endpoints}, null, result);
       syncRouteMode();
     } catch (error) {
       if (!active() || ticket !== version) return;
@@ -304,10 +352,13 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
       inputs[0].focus();
     }
   };
-  function appendPoint(ident) {
+  function appendPoint(ident, stage) {
     const tokens = e.route_string.value.trim().split(/\s+/).filter(Boolean);
     const destination = e.destination.value.trim().toUpperCase();
-    tokens.splice(tokens.at(-1)?.toUpperCase() === destination ? tokens.length-1 : tokens.length, 0, ident);
+    const origin = e.origin.value.trim().toUpperCase();
+    const index = stage==="SID" ? Number(tokens[0]?.toUpperCase()===origin) :
+      tokens.at(-1)?.toUpperCase()===destination ? tokens.length-1 : tokens.length;
+    tokens.splice(index,0,ident);
     e.route_string.value = tokens.join(" ");
     keepReference = false;
     routeMode = true;
@@ -322,14 +373,19 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     if (!query) return;
     searchTimer = setTimeout(async () => {
       try {
-        const result = await api(navPath + "?" + new URLSearchParams({lookup:"autocomplete",q:query}));
+        const kind = e.navigation_search_kind.value;
+        const procedure = kind==="SID" || kind==="STAR";
+        const result = await api(navPath + "?" + new URLSearchParams({lookup:procedure ? "procedure" : kind, q:query,
+          ...(procedure ? {kind,airport:e[kind==="SID"?"origin":"destination"].value.toUpperCase()} : {})}));
+        const options = procedure ? result.results.map(p => kind==="SID" ? [p.name,p.transition].filter(Boolean).join(".") :
+          [p.transition,p.name].filter(Boolean).join(".")) : kind==="airway" ? result.results : result.points;
         if (!active() || e.waypoint_search.value.trim() !== query) return;
-        host.replaceChildren(...result.points.map(p => {
+        host.replaceChildren(...[...new Set(options)].map(p => {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "btn ghost small";
-          button.textContent = ottoNavigationLabel(p);
-          button.onclick = () => { appendPoint(p.ident); e.waypoint_search.value = ""; host.replaceChildren(); };
+          button.textContent = typeof p==="string" ? p : ottoNavigationLabel(p);
+          button.onclick = () => { appendPoint(p.ident || p, procedure ? kind : null); e.waypoint_search.value = ""; host.replaceChildren(); };
           return button;
         }));
       } catch (error) { if (active()) host.textContent = error.message; }
@@ -458,7 +514,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     renderRows(rows,next);
   };
   form.oninput = event => {
-    if (event.target === e.waypoint_search || candidateHost.contains(event.target)
+    if (event.target === e.waypoint_search || event.target === e.navigation_search_kind || event.target === e.allow_duplicate || candidateHost.contains(event.target)
         || layerHost.contains(event.target) || mapHost.contains(event.target)) return;
     if (event.target === e.route_string) {
       keepReference = false;
@@ -490,7 +546,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
   if (!canSave) {
     form.querySelectorAll("input,select,textarea").forEach(node => { node.disabled = true; });
     form.querySelector("[name=preview]").onclick = () => show(saved.route, saved.assessment, values.navigation_reference ?
-      {elements:values.navigation_reference.airways,dataset:values.navigation_reference.dataset} : null);
+      {elements:values.navigation_reference.airways.concat(values.navigation_reference.procedures || []),dataset:values.navigation_reference.dataset} : null);
   }
   form.onsubmit = async event => {
     event.preventDefault();
@@ -515,8 +571,11 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     }
     suggestName();
     const action = submit?.name || "save";
-    if (routeMode && !resolution?.complete) { feedback.textContent = "Resolve all route elements before preview or save."; return; }
-    const fixes = routeMode || keepReference ? [] : inspect(readRows(), true);
+    const original = Boolean(ofpToken && e.ofp_geometry.checked);
+    if (routeMode && !original && !(resolution?.complete || resolution?.partial && e.defer_terminal.checked)) {
+      feedback.textContent = "Resolve route elements or explicitly defer unresolved terminal procedures."; return;
+    }
+    const fixes = routeMode || keepReference || original ? [] : inspect(readRows(), true);
     if (!fixes) { feedback.textContent = "Correct the waypoint lines before continuing."; return; }
     if (e.origin.value === e.destination.value) { feedback.textContent = "Choose two different PAC airports."; return; }
     if (!e.all_types.checked && !e.types.selectedOptions.length) {
@@ -547,11 +606,39 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
         source:e.source.value, source_ref:e.provenance.value, fixes, navigation_cycle:e.cycle.value.trim(),
         enroute_min:reference(e.enroute), block_min:reference(e.block),
         permission_confirmed:e.rights.checked, default:e.default_route.checked,
-        ...(routeMode ? {...routeInput(), validation} : keepReference ? {keep_reference:true,validation} : {})});
+        ofp_reference:ofpToken, use_ofp_geometry:original, allow_duplicate:e.allow_duplicate.checked,
+        ...(routeMode && !original ? {...routeInput(),validation} : keepReference ? {keep_reference:true,validation} : {validation})});
       if (!active()) return;
       if (action === "save") { dialog.close(); await refresh(); }
       else if (ticket === version) {
         validation = response.validation;
+        const similar = ofpToken ? response.similar || [] : [];
+        form.querySelector("[data-duplicate-choice]").hidden = !similar.length;
+        const duplicates = form.querySelector("[data-similar-routings]");
+        duplicates.hidden = !similar.length;
+        duplicates.replaceChildren();
+        for (const match of similar) {
+          const existing = document.createElement("button"), update = document.createElement("button");
+          for (const button of [existing,update]) {
+            button.type = "button";
+            button.className = "btn ghost small";
+            duplicates.append(button);
+          }
+          existing.textContent = "Keep " + match.name;
+          existing.onclick = () => { dialog.close(); seed?.onExisting?.(); };
+          update.textContent = "Review or edit " + match.name;
+          update.onclick = async () => {
+            try {
+              const saved = await api(path + "?" + new URLSearchParams({id:match.id}));
+              if (active()) ottoRoutingEditor(dialog,saved,false,{post,path,refresh,editable,searchAirports,fleet,airports});
+            } catch (error) { if (active()) feedback.textContent = error.message; }
+          };
+        }
+        const changes = [response.difference?.geometry_changed ?
+          `Geometry changed · ${fmt(Math.round(response.difference.previous_nm || 0))} → ${fmt(Math.round(response.difference.new_nm))} nm` : "",
+          response.comparison ? `OFP ${fmt(Math.round(response.comparison.ofp_nm))} nm (${response.comparison.ofp_cycle || "cycle unavailable"}) · PAC ${fmt(Math.round(response.comparison.local_nm))} nm (${response.comparison.local_cycle || "cycle unavailable"})` : "",
+          response.similar?.length && ofpToken ? `Similar routing: ${response.similar.map(row => row.name).join(", ")}` : ""];
+        form.querySelector("[data-route-differences]").textContent = changes.filter(Boolean).join(" · ");
         show(response.route,response.assessment,response.navigation);
       }
     } catch (error) { if (active() && ticket === version) feedback.textContent = error.message; }
@@ -579,11 +666,12 @@ async function ottoRoutingFromDispatch(host, button, status, seed, searchAirport
     editor.setAttribute("aria-labelledby","ottoRoutingTitle");
     host.append(editor);
     ottoRoutingEditor(editor,null,false,{post,path,editable:true,searchAirports,fleet,airports,
-      seed:{...seed,name:`${seed.origin} to ${seed.destination}`},
+      seed:{...seed,name:`${seed.origin} to ${seed.destination}`,
+        onExisting:() => { if (current()) status.textContent = "Existing preferred routing kept. The dispatch plan is ready for review."; }},
       refresh:async () => { if (current()) status.textContent = "Preferred routing saved. The validated dispatch plan is ready for review."; }});
     editor.addEventListener("close",() => editor.remove(),{once:true});
     editor.querySelector("[data-resolution]").textContent =
-      "Enter an independently authorized enroute route. The imported OFP is retained in dispatch.";
+      "Enter an independent route, or load authorized fields from the validated OFP.";
   } catch (error) { if (current()) status.textContent = error.message; }
   finally { button.disabled = false; }
 }

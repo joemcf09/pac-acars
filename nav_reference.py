@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 IDENT = re.compile(r"[A-Z0-9]{1,10}")
 AIRWAY = re.compile(r"[A-Z]{1,2}[0-9]{1,4}[A-Z]?")
 COORDINATE = re.compile(r"(\d{2})(\d{2})?([NS])/?(\d{3})(\d{2})?([EW])")
@@ -74,7 +74,7 @@ def open_reference(path):
     with_db = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro&immutable=1", uri=True)
     try:
         with_db.row_factory = sqlite3.Row
-        if with_db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        if with_db.execute("PRAGMA user_version").fetchone()[0] not in (1, SCHEMA_VERSION):
             raise ValueError("Unsupported navigation database schema.")
         yield Reference(with_db)
     finally:
@@ -92,6 +92,7 @@ def xy(row):
 class Reference:
     def __init__(self, db):
         self.db = db
+        self.terminal = db.execute("PRAGMA user_version").fetchone()[0] >= 2
 
     def metadata(self):
         return json.loads(self.db.execute("SELECT value FROM metadata").fetchone()[0])
@@ -176,6 +177,51 @@ class Reference:
             AND (? IS NULL OR a.ident=? OR b.ident=?) ORDER BY e.id LIMIT 3001""",
             (name, identifier, identifier, identifier))]
 
+    def airport_search(self, prefix, offset=0):
+        prefix = prefix.upper()
+        if not self.terminal or not IDENT.fullmatch(prefix):
+            return []
+        return [dict(row) for row in self.db.execute("""SELECT airport,name,source FROM nav_airport
+            WHERE airport>=? AND airport<? ORDER BY airport,source LIMIT 26 OFFSET ?""",
+            (prefix,prefix+"[", max(0,min(500,int(offset)))))]
+
+    def procedures(self, airport, kind=None, name="", *, exact=False, offset=0):
+        name = name.upper()
+        if not self.terminal or not re.fullmatch(r"[A-Z0-9]{2,5}",airport) or not re.fullmatch(r"[A-Z0-9-]{0,15}",name):
+            return []
+        return [dict(row) for row in self.db.execute("""SELECT p.* FROM nav_procedure p
+            WHERE airport=? AND (? IS NULL OR kind=?) AND name>=? AND name<?
+            ORDER BY name,kind,runway,transition,source,id LIMIT 51 OFFSET ?""",
+            (airport,kind,kind,name,name+("\0" if exact else "["),max(0,min(500,int(offset)))))]
+
+    def procedure_legs(self, variant):
+        if not self.terminal:
+            return []
+        return [dict(row) for row in self.db.execute("""SELECT l.*,p.region,p.priority,p.kind AS point_kind,
+             p.lat AS anchor_lat,p.lon AS anchor_lon FROM nav_procedure_leg l LEFT JOIN point p ON p.id=l.point
+             WHERE l.variant=? ORDER BY l.sequence LIMIT 128""",(variant,))]
+
+    def airport_reference(self, ident, offset=0):
+        if not IDENT.fullmatch(ident):
+            raise ValueError("Enter a valid airport identifier.")
+        if not self.terminal:
+            return {key:[] for key in ("airports","runways","communications","msa","procedures")}
+        offset = max(0,min(500,int(offset)))
+        groups = {}
+        for key,table in (("airports","nav_airport"),("runways","nav_runway"),("communications","nav_frequency"),
+                          ("msa","nav_sector_altitude")):
+            field = "reference" if key=="msa" else "airport"
+            groups[key] = [dict(row) for row in self.db.execute(
+                f"SELECT * FROM {table} WHERE {field}=? ORDER BY rowid LIMIT 51 OFFSET ?",(ident,offset))]
+        groups["procedures"] = self.procedures(ident,offset=offset)
+        return groups
+
+    def airway_autocomplete(self, prefix):
+        if not IDENT.fullmatch(prefix):
+            return []
+        return [row[0] for row in self.db.execute("""SELECT DISTINCT name FROM edge
+            WHERE name>=? AND name<? ORDER BY name LIMIT 20""",(prefix,prefix+"["))]
+
     def expand(self, name, start, end, band=None):
         if start == end:
             raise ValueError("Airway entry and exit must be different fixes.")
@@ -218,18 +264,85 @@ class Reference:
         return [records[i] for i in ids]
 
 
-def resolve(reference, route, origin, destination, *, selections=None, manual=None):
+def terminal_element(reference, token, airport, kind, selected, runway=None):
+    pieces = token.split(".")
+    if len(pieces)>2:
+        return None
+    designator = pieces[0 if kind == "SID" else -1]
+    transition = pieces[-1 if kind == "SID" else 0] if len(pieces)==2 else None
+    choices = reference.procedures(airport,kind,designator,exact=True)
+    if not choices:
+        return None
+    if len(choices)>50:
+        return dict(kind="procedure",stage=kind,status="missing",
+                    message="Too many variants. Specify the terminal transition in the route.")
+    choices = [p for p in choices if (transition is None or p["transition"]==transition)
+               and (not runway or not p["runway"] or p["runway"]==runway)]
+    item = dict(kind="procedure",stage=kind,status="ambiguous",candidates=choices[:20],
+                message=f"Select the {kind} runway and transition.")
+    if not choices:
+        item.update(status="missing",message=f"No {kind} matches the specified runway or transition.")
+        return item
+    entry = next((p for p in choices if p["id"]==selected),None)
+    if entry is None and len(choices)==1:
+        entry = choices[0]
+    if entry is None:
+        return item
+    legs = reference.procedure_legs(entry["id"])
+    segments, current, fixes = [], [], []
+    incomplete = False
+    for leg in legs:
+        if leg["lat"] is None or not leg["ident"] or leg["directive"]:
+            incomplete = True
+            if current:
+                segments.append(current)
+            current = []
+            continue
+        coordinates_pair = [leg["lat"],leg["lon"]]
+        current.append(coordinates_pair)
+        fix = dict(ident=leg["ident"],lat=leg["lat"],lon=leg["lon"],kind="PROCEDURE",
+                   stage=kind,source=entry["source"])
+        if leg["point"] and distance(coordinates_pair,(leg["anchor_lat"],leg["anchor_lon"])) <= .05:
+            fix.update(id=leg["point"],region=leg["region"],priority=leg["priority"])
+        fixes.append(fix)
+    if current:
+        segments.append(current)
+    item.update(procedure=entry, segments=segments, legs=legs, fixes=fixes if not incomplete else [],
+                status="partial" if incomplete else "resolved",
+                message="Procedure contains legs without a supported path. Only connected known fixes are shown." if incomplete else "")
+    return item
+
+
+def resolve(reference, route, origin, destination, *, selections=None, manual=None, runways=None):
     """Resolve enroute syntax while retaining a status for every significant token."""
     tokens = route_tokens(route, origin["icao"], destination["icao"])
     selections, manual = selections or {}, manual or {}
-    known = reference.batch(tokens)
+    runways = runways or {}
+    named = [re.sub(r"/(?:[NMK]\d{3,4})(?:[FAMS]\d{3,4})$","",token) for token in tokens]
+    known = reference.batch(named)
+    actual = [index for index,token in enumerate(named) if token!="DCT"]
+    procedure_stages = {actual[0]:[("SID",origin)]} if actual else {}
+    if actual:
+        procedure_stages.setdefault(actual[-1],[]).append(("STAR",destination))
     elements = []
     points = {}
-    for index, token in enumerate(tokens):
-        item = dict(index=index, token=token, status="missing", kind="waypoint")
+    for index, token in enumerate(named):
+        item = dict(index=index, token=tokens[index], status="missing", kind="waypoint")
+        if token != tokens[index]:
+            item["amendment"] = tokens[index][len(token)+1:]
         elements.append(item)
         if token == "DCT":
             item.update(kind="separator", status="resolved")
+            continue
+        terminal = None
+        for kind, airport in procedure_stages.get(index,[]):
+            terminal = terminal_element(reference,token,airport["icao"],kind,selections.get(str(index)),runways.get(kind))
+            if terminal:
+                break
+        if terminal and str(index) not in manual:
+            item.update(terminal)
+            if terminal.get("fixes"):
+                points[index] = terminal["fixes"][-1 if terminal["stage"]=="SID" else 0]
             continue
         is_airway = bool(AIRWAY.fullmatch(token)) and (not known.get(token) or reference.airway(token))
         if is_airway:
@@ -258,7 +371,7 @@ def resolve(reference, route, origin, destination, *, selections=None, manual=No
         candidates = [p for p in records if p["scope"] == "enroute"]
         if not candidates:
             if re.fullmatch(r"[A-Z]{3,7}\d[A-Z]?", token) or "." in token:
-                item.update(kind="procedure", message="Terminal procedures are unsupported. Provide an enroute-only string.")
+                item.update(kind="procedure", message="No airport-scoped procedure matches this token.")
             else:
                 item["message"] = "Waypoint unavailable. Supply an authorized manual fix or correct the route."
             continue
@@ -317,7 +430,9 @@ def resolve(reference, route, origin, destination, *, selections=None, manual=No
             item.update(status="ambiguous", message="Confirm this match. It makes a large detour.")
     fixes, resolved = [], []
     for index, item in enumerate(elements):
-        if item["kind"] == "airway":
+        if item["kind"] == "procedure":
+            fixes.extend(item.get("fixes",[]))
+        elif item["kind"] == "airway":
             entry, exit = points.get(index - 1), points.get(index + 1)
             try:
                 if not entry or not exit or "id" not in entry or "id" not in exit:
@@ -331,6 +446,17 @@ def resolve(reference, route, origin, destination, *, selections=None, manual=No
             fixes.append(points[index])
         if item["status"] == "resolved":
             resolved.append(item)
-    complete = len(resolved) == len(elements) and 0 < len(fixes) <= 128
-    return dict(elements=elements, complete=complete, fixes=fixes if complete else [],
-                message="Use 1–128 resolved waypoints." if len(resolved) == len(elements) and not complete else None)
+    # Avoid duplicate junctions where a procedure and the enroute section name the same fix.
+    joined = []
+    for fix in fixes:
+        if fix["ident"] in (origin["icao"],destination["icao"]):
+            continue
+        if not joined or fix["ident"] != joined[-1]["ident"] or distance(xy(fix),xy(joined[-1])) > .05:
+            joined.append(fix)
+    complete = len(resolved) == len(elements) and 0 < len(joined) <= 128
+    remaining = [item for item in elements if item["status"]!="resolved"]
+    partial = (bool(remaining) and 0 < len(joined) <= 128
+               and all(item["kind"]=="procedure" and item["index"] in procedure_stages for item in remaining)
+               and any(fix["kind"]!="PROCEDURE" for fix in joined))
+    return dict(elements=elements,complete=complete,partial=partial,fixes=joined if complete or partial else [],
+                message="Use 1–128 resolved waypoints." if len(resolved)==len(elements) and not complete else None)

@@ -10,6 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from staff_navigation import open_staff_page
+from test_nav_fsbuild import package as fsbuild_package
 from test_nav_reference import declaration, fixture_files, zip_files
 from test_soc_operations import PASSWORD, setup
 from test_soc_rotations import isolated
@@ -101,6 +102,43 @@ def exercise(site, url, folder):
         editor.get_by_role("button",name="Save and validate").click()
         expect(editor).not_to_be_visible()
         expect(page.get_by_role("table",name="Preferred routings")).to_contain_text("PAC Navigation Reference")
+        page.set_viewport_size({"width":1440,"height":1000})
+        page.get_by_role("button",name="Navigation Data",exact=True).click()
+        upload = page.locator("[data-nav-form]")
+        terminal_zip = zip_files(fsbuild_package(folder / "terminal")).getvalue()
+        upload.get_by_label("ZIP package").set_input_files(
+            {"name":"terminal-fixture.zip","mimeType":"application/zip","buffer":terminal_zip})
+        upload.get_by_label("Format").select_option("fsbuild")
+        for label,value in (("Dataset name","Terminal Fixture"),("Provider or source","Synthetic PAC test"),
+                            ("Source revision","1"),("Reuse license","PAC test fixture"),
+                            ("Written authorization reference","Synthetic test fixture authored by PAC")):
+            upload.get_by_label(label,exact=False).fill(value)
+        upload.get_by_role("checkbox").check()
+        upload.get_by_role("button",name="Validate and stage").click()
+        page.get_by_role("button",name="Activate validated dataset").click()
+        expect(page.get_by_role("heading",name="Active dataset · Terminal Fixture")).to_be_visible()
+        page.get_by_text("Airport reference inspector",exact=True).click()
+        page.get_by_label("PAC airport identifier").fill("KLAX")
+        page.get_by_role("button",name="Inspect airport").click()
+        expect(page.get_by_text("121.9 MHz",exact=False)).to_be_visible()
+        page.get_by_role("button",name=re.compile(r"^APP · TEST")).click()
+        expect(page.get_by_text("Procedure legs",exact=True)).to_be_visible()
+        capture(page,"airport-reference")
+        page.get_by_role("button",name="Preferred Routings",exact=True).click()
+        page.get_by_role("button",name="Add routing").click()
+        for label,code in (("Origin","KCVG"),("Destination","KLAX")):
+            editor.get_by_role("combobox",name=label,exact=True).fill(code)
+            editor.get_by_role("option",name=re.compile(r"^"+code+" —")).click()
+        editor.get_by_label("Flight plan route").fill("TEST1.BRIDG J901 WEST1")
+        editor.get_by_role("button",name="Resolve waypoints").click()
+        expect(editor.get_by_text("1 expanded airways",exact=False)).to_be_visible()
+        editor.get_by_role("button",name="Map preview").click()
+        expect(editor.locator("[data-map-status]")).to_contain_text("nm")
+        capture(page,"terminal-route-navigation")
+        editor.get_by_role("button",name="Close",exact=True).click()
+        page.get_by_role("button",name="Navigation Data",exact=True).click()
+        page.get_by_role("button",name="Restore this version").click()
+        expect(page.get_by_role("heading",name="Active dataset · Fixture")).to_be_visible()
         assert not errors,errors
         browser.close()
 
