@@ -547,21 +547,29 @@ def _is_transfer(d, p):
     return any(sh.get("transfer") and p["pos"] in (sh.get("units") or []) for sh in d.get("shipments") or [])
 
 
+class PackingError(ValueError):
+    def __init__(self, message, awb, reason):
+        super().__init__(message)
+        self.awb = awb
+        self.reason = reason
+
+
+def position_profiles(d):
+    """The ULD and usable weight limit at each aircraft position."""
+    import wb
+    deck = d["deck"]
+    caps = wb.position_limits_lbs(d["aircraft"]) or {}
+    main_cap, lower_cap = int(deck["cap"]), int(deck["lcap"])
+    return [(pos, _unit_for_position(d["aircraft"], pos, deck["uld"]), min(main_cap, caps.get(pos, main_cap)))
+            for pos in deck["main"]] + [
+        (pos, deck["luld"], sim_cap(d["aircraft"], pos, min(lower_cap, caps.get(pos, lower_cap))))
+        for pos in deck["lower"]]
+
+
 def transfer_slots(d):
     """Usable free positions before the main-deck aggregate limit is applied."""
     occupied = {p["pos"] for p in d.get("positions") or []}
-    deck = d["deck"]
-    import wb
-    caps = wb.position_limits_lbs(d["aircraft"]) or {}
-    slots = []
-    for pos in deck["main"]:
-        if pos not in occupied:
-            slots.append((pos, _unit_for_position(d["aircraft"], pos, deck["uld"]), min(int(deck["cap"]), caps.get(pos, int(deck["cap"])))))
-    for pos in deck["lower"]:
-        if pos not in occupied:
-            cap = int(deck["lcap"])
-            slots.append((pos, deck["luld"], sim_cap(d["aircraft"], pos, min(cap, caps.get(pos, cap)))))
-    return slots
+    return [slot for slot in position_profiles(d) if slot[0] not in occupied]
 
 
 def attach_transfers(d, shipments, booking, *, packing_state=None):
@@ -605,9 +613,16 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
                                   and slot[0] in deck["main"] else slot[2] for slot in slots]
                     chunk = Decimal(max(capacities, default=0))
                     if not chunk:
-                        raise ValueError(f"The {d['aircraft_name']} has no free ULD position for AWB {item['awb']}.")
+                        if slots:
+                            raise PackingError(f"AWB {item['awb']} cannot fit within the main deck weight limit.",
+                                               item["awb"], "main_deck")
+                        raise PackingError(f"The {d['aircraft_name']} has no free ULD position for AWB {item['awb']}.",
+                                           item["awb"], "positions")
                     if remaining_pieces <= 1 or source.get("indivisible"):
-                        raise ValueError(f"AWB {item['awb']} has a unit too heavy for this aircraft's free ULD positions.")
+                        raise PackingError(
+                            f"AWB {item['awb']} has a unit too heavy for this aircraft's free ULD positions "
+                            f"({remaining_weight:,} lb for a unit that cannot be split; {chunk:,} lb available).",
+                            item["awb"], "position_weight")
                     compatible = capacities.index(chunk)
                     unit_pieces = max(1, min(remaining_pieces - 1, round(remaining_pieces * chunk / remaining_weight)))
                 pos, uld, _ = slots.pop(compatible)
@@ -711,6 +726,19 @@ LIMITS = {"B732F": (95000, 105000), "B733F": (109600, 116600), "B738F": (131375,
 ERG = {"UN3480": ("12FZ", "—"), "UN1066": ("2L", "—"), "UN1760": ("8L", "II"), "UN1845": ("9A", "—"), "UN3481": ("12FZ", "—"), "UN3530": ("9L", "—"), "UN1072": ("2X", "—"), "UN2794": ("8L", "III"),
        "UN1263": ("3L", "II"), "ID8000": ("9L", "—")}
 DISPATCHERS = ["R. MORALES", "K. OYELARAN", "T. BRANDT", "M. CASTELLANO", "J. WHITFIELD", "S. NAKAMURA", "A. DELACROIX", "P. SINGH"]
+
+
+def loadsheet_checks(ls, lim):
+    checks = [
+        {"name": "Zero fuel weight", "value": ls["zfw"], "limit": lim["mzfw"], "code": "MZFW"},
+        {"name": "Take-off weight", "value": ls["tow"], "limit": lim["mtow"], "code": "MTOW"},
+        {"name": "Landing weight", "value": ls["law"], "limit": lim["mlw"], "code": "MLW"},
+        {"name": "Payload", "value": ls["payload"], "limit": lim["max_payload"], "code": "MAX PL"},
+    ]
+    for c in checks:
+        c["margin"] = c["limit"] - c["value"]
+        c["ok"] = c["margin"] >= 0
+    return checks
 
 
 def paperwork(d, fleet, booking=None, notams=None, captain_rank=None, airports=None, dow_override=None):

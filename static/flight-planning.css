@@ -365,3 +365,15 @@ html:not([data-design="loadsheet"]) .stat-band { width: calc(100vw - var(--sbw, 
 .ls-onward p { margin: 0 0 6px; font-size: 13px; }
 .ls-onward ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
 .ls-onward li { margin: 3px 0; }
+
+/* Shared position diagram in Otto Staff dispatch. */
+.otto-loading, .otto-load-frozen { min-width: 0; }
+.otto-loading [data-load-status] { margin: .65rem 0; }
+.otto-load-deck { margin-block: .75rem; }
+.otto-load-deck .ls-deck-scroll { min-width: max-content; padding: .65rem; display: grid; gap: .65rem; }
+.otto-load-deck .ls-cell.empty { cursor: pointer; }
+.otto-load-deck .ls-cell[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.otto-load-inspector { margin-block: .65rem; }
+.otto-load-saved { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.otto-load-frozen { margin-block: .8rem; }
+.otto-load-frozen > summary { cursor: pointer; font-weight: 600; }

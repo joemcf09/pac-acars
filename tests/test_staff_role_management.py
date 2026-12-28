@@ -248,7 +248,8 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     otto_reads = {("GET", "/api/staff/otto"), ("GET", "/api/staff/otto/<flight_id>"), ("GET", "/api/staff/otto/priorities"),
                   ("GET", "/api/staff/otto/rotations"), ("GET", "/api/staff/otto/routings")}
     otto_dispatch = {("GET", "/api/staff/otto/options"), ("GET", "/api/staff/otto/schedules"),
-                     ("POST", "/api/staff/otto/dispatch"), ("POST", "/api/staff/otto/plan"), ("POST", "/api/staff/otto/<flight_id>/recovery"),
+                     ("POST", "/api/staff/otto/dispatch"), ("POST", "/api/staff/otto/loadsheet"),
+                     ("POST", "/api/staff/otto/plan"), ("POST", "/api/staff/otto/<flight_id>/recovery"),
                      ("POST", "/api/staff/otto/rotations"), ("POST", "/api/staff/otto/routings")}
     otto_config = {(method, "/api/staff/otto-policy") for method in ("GET", "POST")}
     otto_expedite = {("POST", "/api/staff/otto/<flight_id>/expedite")}

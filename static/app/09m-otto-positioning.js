@@ -206,7 +206,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
       volume:quote?.available_volume_m3 ?? (picker ? cargoLimits?.volume : null),
       fuel:quote?.fuel?.block ?? first?.block_fuel_lbs, fob:quote?.onboard_fuel_lbs, uplift:quote?.uplift_lbs,
       block:itinerary?.block_min ?? first?.block_min, arrival:itinerary?.sectors.at(-1)?.planned_in ?? last?.planned_in,
-      review:itinerary, stale});
+      review:itinerary, stale, load:quote?.loadsheet, loadState:quote ? "valid" : undefined});
   }
   function invalidate() {
     ++revision;
@@ -299,7 +299,7 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
       const setEstimate = sectors => { estimate = sectors; updateSummary(); };
       const setQuote = reviewed => { stale ||= !!quote; quote = reviewed; updateSummary(); };
       renderPositioningPlan(result, plan, method, post, () => ticket === revision && form.isConnected, finished,
-        load, picker?.selected() || [], setQuote, setEstimate);
+        load, picker?.selected() || [], setQuote, setEstimate, id => picker?.remove(id));
     } catch (error) {
       if (ticket === revision && form.isConnected) feedback.textContent = error.message;
     } finally { button.disabled = false; }
@@ -308,13 +308,14 @@ function wireOttoPositioning(form, fleet, lookup, post, finished, now) {
   return updateTimes;
 }
 
-function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate) {
+function renderPositioningPlan(host, planned, method, post, active, finished, load, shipments, setQuote, setEstimate, remove) {
   const commercial = load.loading_mode === "commercial";
   const input = {network:"positioning", route_token:planned.token, confirm_empty:!commercial, planning_method:method, ...load};
   const tokens = {}, acknowledgements = {}, generated = {}, validatedPlans = {};
   const useSimBrief = method === "simbrief";
   const stops = planned.route.sectors.slice(0, -1);
   host.innerHTML = `<div data-draft-itinerary></div>
+    <section aria-label="Preliminary loadsheets"><p role="status" data-itinerary-load-status></p><div data-itinerary-load></div></section>
     ${commercial && stops.length ? `<details class="otto-unload"><summary>Plan intermediate cargo unloading</summary>
       <div class="otto-config-grid">${shipments.map(awb => `<label class="field">Unload AWB ${esc(awb.awb)} · for ${esc(awb.destination)}
         <select data-unload="${esc(awb.id)}"><option value="">${esc(planned.route.destination)} · itinerary destination</option>
@@ -339,6 +340,50 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
   const draft = host.querySelector("[data-draft-itinerary]");
   const reviewButton = host.querySelector("[data-review-positioning]"), empty = host.querySelector("[data-confirm-empty]");
   let busy = false, version = 0, updatePlans = () => {};
+  const draftLoads = host.querySelector("[data-itinerary-load]");
+  const loadStatus = host.querySelector("[data-itinerary-load-status]");
+  let loadTimer, loadVersion = 0, loadBusy = false, loadQueued = false;
+  function queueLoads(error) {
+    clearTimeout(loadTimer);
+    ++loadVersion;
+    loadQueued = false;
+    const affected = new Set(error?.data?.loading?.awbs || []);
+    loadStatus.textContent = (error ? error.message : "Packing the itinerary…") +
+      (draftLoads.childElementCount ? " Last valid preview · current itinerary not packed." : "");
+    const previous = host.querySelector("[data-itinerary-load-errors]");
+    previous?.remove();
+    if (affected.size) loadStatus.insertAdjacentHTML("afterend", `<div class="otto-load-saved" data-itinerary-load-errors>
+      ${shipments.filter(item => affected.has(item.awb)).map(item =>
+        `<button type="button" class="btn ghost small" data-id="${esc(item.id)}">Deselect ${esc(item.awb)}</button>`).join("")}</div>`);
+    host.querySelectorAll("[data-itinerary-load-errors] button").forEach(button => button.onclick = () => remove(button.dataset.id));
+    if (!error) loadTimer = setTimeout(loadSectors, 220);
+  }
+  async function loadSectors() {
+    if (!active()) return;
+    if (loadBusy) { loadQueued = true; return; }
+    const requested = loadVersion;
+    loadBusy = true;
+    try {
+      const result = await post(OTTO_API + "/loadsheet", {...input, plan_tokens:{...tokens}});
+      if (!active() || requested !== loadVersion) return;
+      loadStatus.textContent = useSimBrief && !result.sectors.every(s => s.ofp_validated)
+        ? "Preliminary loadsheets include estimated fuel for sectors awaiting a SimBrief OFP."
+        : "Preliminary loadsheets valid for the current itinerary.";
+      draftLoads.innerHTML = result.sectors.map(sector => `<details data-itinerary-sector>
+        <summary>${esc(sector.origin)} → ${esc(sector.destination)} · Load &amp; Limits and Cargo Manifest</summary>
+        ${ottoLoadDeck(sector.loadsheet, "", commercial)}<h5>Cargo manifest</h5>
+        ${ottoLoadManifest(sector.loadsheet, commercial)}</details>`).join("");
+      draftLoads.querySelectorAll("[data-itinerary-sector]").forEach((element, index) =>
+        wireOttoLoad(element, result.sectors[index].loadsheet, commercial ? remove : null));
+    } catch (error) {
+      if (active() && requested === loadVersion) queueLoads(error);
+    } finally {
+      loadBusy = false;
+      if (loadQueued) { loadQueued = false; loadSectors(); }
+    }
+  }
+  queueLoads();
+
   function updateTiming() {
     const original = planned.route.sectors;
     let out = original[0].planned_out;
@@ -376,6 +421,7 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
     status.textContent = useSimBrief ? "Validate each sector's OFP for the new unloading plan." : "";
     updatePlans();
     updateTiming();
+    queueLoads();
     readiness();
   });
   readiness();
@@ -413,6 +459,10 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
       delete validatedPlans[index];
       clearReview();
       updateTiming();
+      clearTimeout(loadTimer);
+      loadVersion++;
+      loadQueued = false;
+      loadStatus.textContent = draftLoads.childElementCount ? "Last valid preview · validating the replacement OFP…" : "";
       readiness();
       try {
         const response = await post(OTTO_API + "/plan", {...input, action:"import", sector:index,
@@ -421,10 +471,14 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
         if (!active() || attempt !== version) return;
         tokens[index] = response.plan_token;
         validatedPlans[index] = response.plan;
+        queueLoads();
         updateTiming();
         if (index === Number(sector.value)) update();
       } catch (error) {
-        if (active() && index === Number(sector.value)) ofpStatus.textContent = error.message;
+        if (active() && attempt === version) {
+          queueLoads(error);
+          if (index === Number(sector.value)) ofpStatus.textContent = error.message;
+        }
       } finally {
         button.disabled = mode === "generated" && !generated[sector.value];
         readiness();
@@ -453,9 +507,12 @@ function renderPositioningPlan(host, planned, method, post, active, finished, lo
           ["Fuel onboard", reviewed.onboard_fuel_lbs == null ? reviewed.fuel_reason : ottoPounds(reviewed.onboard_fuel_lbs)],
           ["First-sector block fuel including reserves", ottoPounds(reviewed.fuel.block)]])}
         ${ottoItinerary(reviewed.positioning, reviewed.airport_zones)}
+        ${reviewed.positioning.sectors.map(sector => `<div><h4>${esc(sector.origin)} → ${esc(sector.destination)}</h4>
+          ${ottoFrozenLoad(sector.loadsheet)}</div>`).join("")}
         ${offer ? `<p class="notice">Confirming this release will withdraw unclaimed ferry ${esc(offer.id)} · ${esc(offer.from)} → ${esc(offer.to)}. A pilot can still book it before you confirm.</p>` : ""}
         <button type="button" class="btn" data-dispatch-positioning>${offer ? "Confirm Otto dispatch and withdraw ferry" : "Confirm Otto dispatch"}</button><p role="status"></p>`;
-      const confirm = review.querySelector("button"), key = browserUUID();
+      wireOttoFrozenLoads(review, reviewed.positioning.sectors.flatMap(sector => sector.loadsheet ? [sector.loadsheet] : []));
+      const confirm = review.querySelector("[data-dispatch-positioning]"), key = browserUUID();
       confirm.onclick = async () => {
         if (!commercial && !empty.checked) return;
         confirm.disabled = true;
