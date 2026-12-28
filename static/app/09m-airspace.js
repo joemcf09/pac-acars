@@ -125,7 +125,7 @@ async function staffAirspace() {
       ["Restricted", state.active.filter(row => row.level === "restricted").length, "restricted"],
       ["Caution", state.active.filter(row => row.level === "caution").length, "caution"],
       ["Pending publication", state.restrictions.filter(row => row.state === "draft").length, ""],
-      ["Upcoming expirations", state.upcoming.length, ""]
+      ["Upcoming expirations", state.upcoming.filter(row => row.expires > Date.now() / 1000).length, ""]
     ];
     view.innerHTML = `<dl class="airspace-metrics">${metrics.map(([label,count,tone]) =>
       `<div class="card" data-tone="${tone}"><dt>${label}</dt><dd>${count}</dd></div>`).join("")}</dl>
@@ -292,6 +292,7 @@ async function staffAirspace() {
     const latest = row.revision === history[0].revision;
     const isDraft = row.state === "draft";
     const canPublish = latest && isDraft && state.permissions.approve;
+    const hasActions = !latest || state.permissions.prepare || (state.permissions.approve && row.state !== "archived");
     const initialReason = !latest ? "This is a previous revision. Open the latest revision to run a new impact preview."
       : isDraft && !state.permissions.approve ? "Airspace approval permission is required to publish this draft."
       : isDraft ? "Run an impact preview for this revision before publishing."
@@ -311,7 +312,7 @@ async function staffAirspace() {
           ${row.note ? `<p>${esc(row.note)}</p>` : ""}
           ${row.operational_notes ? `<p class="muted">${esc(row.operational_notes)}</p>` : ""}
           ${boundarySummary(row)}
-          <details class="airspace-disclosure airspace-record-actions" ${isDraft && latest ? "" : "open"}><summary>Restriction actions</summary>
+          ${hasActions ? `<details class="airspace-disclosure" ${isDraft && latest ? "" : "open"}><summary>Restriction actions</summary>
           <div class="staff-actions">
             ${latest && state.permissions.prepare ? '<button class="btn ghost small" type="button" data-record-action="edit">Edit or extend</button><button class="btn ghost small" type="button" data-record-action="duplicate">Duplicate</button>' : ""}
             ${latest && state.permissions.approve && !["disabled","archived"].includes(row.state) ?
@@ -319,7 +320,7 @@ async function staffAirspace() {
             ${latest && state.permissions.approve && row.state !== "archived" ?
               '<button class="btn ghost small" type="button" data-record-action="archive">Archive</button>' : ""}
             ${!latest ? '<button class="btn ghost small" type="button" data-record-action="latest">Open latest revision</button>' : ""}
-          </div></details>
+          </div></details>` : ""}
         </section>
         <section class="card staff-panel airspace-review" aria-label="Impact review">
           <h3>Impact review</h3>
