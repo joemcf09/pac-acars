@@ -188,6 +188,21 @@ def test_positioning_outside_the_scheduled_network(monkeypatch):
     swapped = dict(multi_body, plan_tokens={**multi_tokens, "1": multi_tokens["0"]})
     assert "inputs changed" in preview(swapped, status=409)["error"]
 
+    # Reuse an authorized geometry for the final sector while keeping the earlier
+    # sectors on their separately validated SimBrief plans.
+    last = str(len(multi_tokens)-1)
+    final_sector = multi_ofp["route"]["sectors"][-1]
+    seed = json_ok(owner.post(API+"/routings",headers=headers,json=dict(reuse,plan_token=multi_tokens[last])))
+    source = dict(ofp_reference=seed["ofp_reference"],use_ofp_geometry=True,origin=final_sector["origin"],
+                  destination=final_sector["destination"],name="Mixed itinerary fixture",aircraft=["MD11F"])
+    validation = json_ok(owner.post(API+"/routings",headers=headers,json=dict(source,action="preview")))["validation"]
+    preferred_leg = json_ok(owner.post(API+"/routings",headers=headers,json=dict(source,action="save",validation=validation)))
+    mixed = dict(multi_body,sector_methods={last:"preferred"},sector_routings={last:preferred_leg["id"]},
+                 plan_tokens={key:token for key,token in multi_tokens.items() if key!=last})
+    legs = preview(mixed)["positioning"]["sectors"]
+    assert [leg["planning_method"] for leg in legs] == ["simbrief"]*(len(legs)-1) + ["preferred"]
+    assert [leg["flight_number"] for leg in legs] == [leg["flight_number"] for leg in multi_ofp["route"]["sectors"]]
+
     policy(owner, False, 10)
     assert plan("POS-OFP", "YSSY", status=409)["error"]
     assert otto.advance(A.db, A.app.logger, lambda: out) == (4, 0)
