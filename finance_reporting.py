@@ -680,12 +680,20 @@ def transaction_ledger(con, period, filters, *, cursor=None, limit=50, detail=No
 
             if detail[0] == "human":
                 raw = con.execute("SELECT detail FROM pireps WHERE id=?", (detail[1],)).fetchone()
-                economy = (shipment_data(raw[0]).get("economics") or {}) if raw else {}
+                flight_detail = shipment_data(raw[0]) if raw else {}
+                economy = flight_detail.get("economics") or {}
+                cargo_flight = bool((flight_detail.get("dispatch") or {}).get("shipments"))
             else:
                 raw = con.execute("SELECT settlement FROM otto_flights WHERE id=?", (detail[1],)).fetchone()
                 economy = shipment_data(raw[0]) if raw else {}
+                cargo_flight = transaction["kind"] not in ("otto_positioning", "otto_positioning_expedited")
             if commercial := economy.get("cargo_revenue"):
-                transaction["cargo_allocation"] = commercial
+                from cargo_revenue import display_estimate
+
+                transaction["cargo_allocation"] = {**commercial, "shipments": [
+                    {**shipment, **display_estimate(shipment)} for shipment in commercial.get("shipments", ())]}
+            elif cargo_flight:
+                transaction["cargo_coverage"] = "AWB allocations unavailable in retained settlement"
         return {"transaction": transaction}
     totals = con.execute(f"""{with_sql} SELECT COUNT(*) transactions,COUNT(amount) covered,
         SUM(amount) total,SUM(CASE WHEN class!='memo' THEN amount END) treasury_total,

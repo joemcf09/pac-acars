@@ -1,0 +1,43 @@
+{
+  "version": "market-air-2025-v1",
+  "model": "Half the log gap between PAC's general distance curve and the published directional proxy. Existing service class factor applied once.",
+  "unit": "USD per chargeable kg",
+  "market_basis": "Published spot or blended transaction rates including charges. They do not identify PAC-equivalent net line-haul.",
+  "lanes": {
+    "AS:NA": {"anchor_nm": 6298, "sample_lane": "Hong Kong/China to US", "confidence": "East Asian origin proxy", "origin_countries": ["CN", "HK"],
+      "observations": [
+        {"source": "worldacd_june", "period": "2025-06", "usd_kg": 4.29},
+        {"source": "worldacd_dec", "period": "2025-11", "usd_kg": 5.77},
+        {"source": "worldacd_dec", "period": "2025-12", "usd_kg": 6.15},
+        {"source": "fax_july", "period": "2025-07-16", "usd_kg": 4.34},
+        {"source": "fax_sept", "period": "2025-09-16", "usd_kg": 5.24}
+      ]},
+    "AS:EU": {"anchor_nm": 4783, "sample_lane": "Shanghai to Germany and China to North Europe", "confidence": "East Asian origin proxy", "origin_countries": ["CN", "HK"],
+      "observations": [
+        {"source": "worldacd_dec", "period": "2025-11", "usd_kg": 5.08},
+        {"source": "worldacd_dec", "period": "2025-12", "usd_kg": 4.78},
+        {"source": "fax_july", "period": "2025-07-16", "usd_kg": 3.35},
+        {"source": "fax_sept", "period": "2025-09-16", "usd_kg": 3.64}
+      ]},
+    "EU:NA": {"anchor_nm": 3157, "sample_lane": "Amsterdam to US and North Europe to North America", "confidence": "regional proxy",
+      "observations": [
+        {"source": "worldacd_dec", "period": "2025-11", "usd_kg": 2.76},
+        {"source": "worldacd_dec", "period": "2025-12", "usd_kg": 2.79},
+        {"source": "fax_jan", "period": "2025-01-28", "usd_kg": 2.33}
+      ]},
+    "EU:AS": {"anchor_nm": 4783, "sample_lane": "Frankfurt to China", "confidence": "narrow backhaul proxy", "destination_countries": ["CN", "HK"],
+      "observations": [
+        {"source": "worldacd_dec", "period": "2024-11", "usd_kg": 0.79},
+        {"source": "worldacd_dec", "period": "2025-11", "usd_kg": 0.63},
+        {"source": "worldacd_dec", "period": "2025-12", "usd_kg": 0.68}
+      ]}
+  },
+  "sources": {
+    "worldacd_june": "https://www.worldacd.com/trend-reports/weekly/worldacd-weekly-air-cargo-trends-2025-week-26/",
+    "worldacd_dec": "https://www.worldacd.com/wp-content/uploads/2026/01/WorldACD-Air-Cargo-Market-Data-Dec25.pdf",
+    "fax_jan": "https://www.freightos.com/freight-resources/january-28-2025-update/",
+    "fax_july": "https://www.freightos.com/freight-resources/tariffs-peak-season-lulls-and-more-july-16-2025-update/",
+    "fax_sept": "https://www.freightos.com/freight-resources/transpac-rates-cooling-again-carriers-prep-for-ustr-fees-september-16-2025-update/",
+    "iata_dec": "https://www.iata.org/en/publications/economics/reports/air-cargo-market-analysis-december-2025/"
+  }
+}

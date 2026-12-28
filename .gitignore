@@ -23,6 +23,10 @@ data/*
 !data/routes.json
 !data/cargo_demand.json
 !data/cargo_markets.json
+!data/commodities.json
+!data/commodity_valuations.json
+!data/commodity_import_expenses.json
+!data/cargo_tariffs.json
 !data/partners.json
 !data/conflict_zones_shapes.json
 

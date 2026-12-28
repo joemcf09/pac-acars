@@ -108,6 +108,21 @@ META_FIELDS = {
 }
 
 
+def report_access(con, pilot, report, *, export=False):
+    """Use Finance Center report and export capabilities in other workspaces."""
+    if not pilot:
+        return False
+    pid = pilot["id"]
+    roles = company.roles_of(con, pid)
+    if pilot["staff"] or "ceo" in roles:
+        return True
+    explicit = set(company.grants_of(con, pid))
+    can_report = (capabilities.finance_grant(report) in explicit
+                  or "staff_observer" in roles and report in capabilities.FINANCE_OBSERVER)
+    return can_report and (not export or capabilities.FINANCE_EXPORT in explicit)
+
+
+
 def parse_args(report, exporting=False):
     allowed = PERIOD_KEYS | FILTERS.get(report, set()) | EXTRA.get(report, set())
     if exporting:

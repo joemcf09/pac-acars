@@ -1,5 +1,6 @@
 """Versioned Staff demand settings, committed with the existing audit record."""
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 import hashlib
 import json
 import math
@@ -14,6 +15,15 @@ VERSION = 1
 MAX_OVERRIDES = 250
 AIRPORT_MAX = 300
 HARD_ADMISSION = 85
+MAX_ORGANIC_EXPORT_LBS_DAY = 150_000
+MAX_EXPORT_GATEWAYS = 5
+EXPORT_PRESETS = {
+    "North American Export": (85, 10, 5, 0, 0, 0, 0),
+    "Transatlantic Export": (20, 70, 10, 0, 0, 0, 0),
+    "Asia-Pacific Export": (10, 0, 0, 70, 0, 0, 20),
+    "Balanced Global Export": (30, 25, 15, 15, 5, 5, 5),
+}
+EXPORT_REGIONS = ("NA", "EU", "ME", "AS", "AF", "SA", "OC")
 
 
 @dataclass(frozen=True)
@@ -96,7 +106,10 @@ def metadata():
             "presets": {name: dict(info, fields=preset_fields(name), version=VERSION)
                         for name, info in PRESETS.items()},
             "regions": cargo_markets.REGION_NAMES, "airport_max": AIRPORT_MAX, "airport_limit": MAX_OVERRIDES,
-            "capacity_min_lbs": CAPACITY_MIN_LBS, "capacity_max_lbs": CAPACITY_MAX_LBS}
+            "capacity_min_lbs": CAPACITY_MIN_LBS, "capacity_max_lbs": CAPACITY_MAX_LBS,
+            "organic_export_max_lbs_day": MAX_ORGANIC_EXPORT_LBS_DAY,
+            "organic_export_regions": EXPORT_REGIONS, "organic_export_max_gateways": MAX_EXPORT_GATEWAYS,
+            "organic_export_presets": {name: dict(zip(EXPORT_REGIONS, shares)) for name, shares in EXPORT_PRESETS.items()}}
 
 
 def number(value, low, high, label, *, whole=False):
@@ -111,11 +124,16 @@ def overrides(raw, airports):
         raise ValueError(f"Enter up to {MAX_OVERRIDES} explicit ICAO overrides.")
     result = {}
     for code, row in raw.items():
-        if code not in airports or not isinstance(row, dict) or set(row) - {"origin_pct", "dest_pct", "reason", "admission_pct", "capacity_lbs", "intermediate_pressure_pct"}:
+        if code not in airports or not isinstance(row, dict) or set(row) - {
+                "origin_pct", "dest_pct", "reason", "admission_pct", "capacity_lbs", "intermediate_pressure_pct",
+                "organic_export_enabled", "organic_export_lbs_day", "organic_export_distribution",
+                "organic_export_apply_standard", "organic_export_gateways", "organic_export_redistribute",
+                "organic_export_justification"}:
             raise ValueError("Use an airport's canonical ICAO code and supported override fields.")
         origin = number(row.get("origin_pct", 100), 0, AIRPORT_MAX, "airport origin demand")
         dest = number(row.get("dest_pct", 100), 0, AIRPORT_MAX, "airport destination demand")
         reason = staff_roles.text(row.get("reason", ""), 240, "Override reason")
+        export = export_configuration(code, row, airports, reason)
         cap = row.get("admission_pct")
         if cap is not None:
             cap = number(cap, 30, HARD_ADMISSION, "airport native admission ceiling")
@@ -125,13 +143,48 @@ def overrides(raw, airports):
             capacity = number(capacity, CAPACITY_MIN_LBS, CAPACITY_MAX_LBS, "physical warehouse capacity (lb)", whole=True)
         if influence is not None:
             influence = number(influence, 0, 100, "intermediate warehouse pressure influence")
-        if origin != 100 or dest != 100 or any(value is not None for value in (cap, capacity, influence)):
-            result[code] = {"origin_pct": origin, "dest_pct": dest, "reason": reason, "admission_pct": cap}
+        if origin != 100 or dest != 100 or export or any(value is not None for value in (cap, capacity, influence)):
+            result[code] = {"origin_pct": origin, "dest_pct": dest, "reason": reason, "admission_pct": cap} | export
             if capacity is not None:
                 result[code]["capacity_lbs"] = capacity
             if influence is not None:
                 result[code]["intermediate_pressure_pct"] = influence
     return result
+
+
+def export_configuration(code, row, airports, reason):
+    enabled, standard, redistribute = switches = tuple(row.get(key, False) for key in
+        ("organic_export_enabled", "organic_export_apply_standard", "organic_export_redistribute"))
+    if any(type(value) is not bool for value in switches):
+        raise ValueError("Choose on or off for strategic export controls.")
+    target = number(row.get("organic_export_lbs_day", 0), 0, MAX_ORGANIC_EXPORT_LBS_DAY,
+                    "organic outbound demand (lb/day)", whole=True)
+    distribution = row.get("organic_export_distribution")
+    if distribution is not None:
+        if not isinstance(distribution, dict) or distribution.keys() != cargo_markets.REGION_NAMES.keys():
+            raise ValueError("Enter percentages for all seven commercial destination regions.")
+        distribution = {region: number(distribution[region], 0, 100, cargo_markets.REGION_NAMES[region])
+                        for region in EXPORT_REGIONS}
+        shares = [Decimal(str(value)) for value in distribution.values()]
+        if sum(shares) != 100 or any(share != share.quantize(Decimal("0.01")) for share in shares):
+            raise ValueError("Destination percentages must total exactly 100%, with up to two decimal places each.")
+    gateways = row.get("organic_export_gateways", [])
+    if (not isinstance(gateways, list) or len(gateways) > MAX_EXPORT_GATEWAYS
+            or any(not isinstance(gateway, str) or gateway not in airports or gateway == code for gateway in gateways)
+            or len(set(gateways)) != len(gateways)):
+        raise ValueError(f"Enter up to {MAX_EXPORT_GATEWAYS} distinct catalogue gateways outside the source airport.")
+    justification = staff_roles.text(row.get("organic_export_justification", reason if enabled else ""), 240,
+                                     "Commercial justification")
+    if enabled and (not target or distribution is None or not justification.strip()):
+        raise ValueError("Enter a positive daily target, a complete destination distribution and a commercial justification to enable exports.")
+    if standard and distribution is None:
+        raise ValueError("Enter a destination distribution before applying it to standard demand.")
+    if not (target or distribution or gateways or standard or redistribute):
+        return {}
+    return dict(organic_export_enabled=enabled, organic_export_lbs_day=target,
+                organic_export_distribution=distribution, organic_export_gateways=gateways,
+                organic_export_apply_standard=standard, organic_export_redistribute=redistribute,
+                organic_export_justification=justification)
 
 
 def proposed(state, edits, airports):
@@ -198,6 +251,21 @@ def admission(station, config):
 
 def intermediate_influence(station, config):
     return config["overrides"].get(station, {}).get("intermediate_pressure_pct", 100) if config else 100
+
+
+def organic_export_target(override):
+    if override.get("organic_export_enabled") is True and override.get("organic_export_distribution"):
+        return override.get("organic_export_lbs_day", 0)
+    return 0
+
+
+def export_activation_changed(saved, proposed):
+    """A delegate can prepare an inactive strategy or stop further supplemental generation."""
+    keys = ("organic_export_lbs_day", "organic_export_distribution", "organic_export_gateways",
+            "organic_export_apply_standard", "organic_export_redistribute")
+    return any(organic_export_target(row) and (
+        not organic_export_target(previous) or any(row.get(k) != previous.get(k) for k in keys)
+    ) for code, row in proposed["overrides"].items() for previous in (saved["overrides"].get(code, {}),))
 
 
 def market_adjustments(config, origin, destination, hubs):

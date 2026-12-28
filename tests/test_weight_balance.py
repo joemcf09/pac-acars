@@ -98,7 +98,7 @@ check("generated P12 freight has a compact unit ID, not a full-size AAY ID",
       len(generated_p12) == 1 and generated_p12[0]["uld"] == "COMPACT"
       and generated_p12[0]["unit"].startswith("PAC-P12-"), generated_p12)
 transfer = {"id": 1, "awb": "901-00000001", "destination": "MYNN", "data": {
-    "contents": "Transfer test", "unit_details": [{"weight_lbs": 2000, "pieces": 1, "contents": "Transfer test", "shc": ["GEN"]}]}}
+    "contents": "Transfer test", "weight_lbs": 2000, "pieces": 1, "unit_details": [{"weight_lbs": 2000, "pieces": 1, "contents": "Transfer test", "shc": ["GEN"]}]}}
 single_slot = copy.deepcopy(rel)
 single_slot["deck"]["main"], single_slot["deck"]["lower"] = ["M12"], []
 single_slot["positions"] = [p for p in single_slot["positions"] if p["pos"] != "M12"]
@@ -111,7 +111,7 @@ oversize = copy.deepcopy(rel)
 oversize["deck"]["main"], oversize["deck"]["lower"] = ["M12"], []
 oversize["positions"] = [p for p in oversize["positions"] if p["pos"] != "M12"]
 too_heavy = copy.deepcopy(transfer)
-too_heavy["data"]["unit_details"][0]["weight_lbs"] = caps["M12"] + 1
+too_heavy["data"]["unit_details"][0]["weight_lbs"] = too_heavy["data"]["weight_lbs"] = caps["M12"] + 1
 try:
     dispatch.attach_transfers(oversize, [too_heavy], bk)
 except ValueError:

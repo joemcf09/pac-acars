@@ -29,7 +29,7 @@ async function staffCargoStock() {
   let airports = {...snapshot.airports};
   let busy = false;
   const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides",
-    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance"};
+    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Manifest integrity"};
   root.innerHTML = `<div class="cargo-heading"><div><h2>Cargo Demand Management</h2><p class="muted" data-mode></p></div>
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
     </div><nav class="row cargo-navigation" aria-label="Cargo management sections">
@@ -127,6 +127,16 @@ async function staffCargoStock() {
   root.querySelector("[data-cargo-save]")?.addEventListener("click", () => {
     const removing = Object.keys(saved.overrides).some(code => !(code in draft.overrides));
     if (removing && !window.confirm("Remove the selected airport overrides and use inherited values?")) return;
+    const strategyFields = ["organic_export_enabled", "organic_export_lbs_day",
+      "organic_export_gateways", "organic_export_apply_standard", "organic_export_redistribute"];
+    const changedSources = Object.entries(draft.overrides).filter(([code, proposed]) => {
+      const previous = saved.overrides[code] || {};
+      const changedShare = snapshot.organic_export_regions.some(region =>
+        previous.organic_export_distribution?.[region] !== proposed.organic_export_distribution?.[region]);
+      return (previous.organic_export_enabled || proposed.organic_export_enabled)
+        && (changedShare || strategyFields.some(key => JSON.stringify(previous[key]) !== JSON.stringify(proposed[key])));
+    }).map(([code]) => code);
+    if (changedSources.length && !window.confirm(`Apply strategic export changes for ${changedSources.join(", ")}?`)) return;
     save({action:"save", confirmed:removing, edits:{fields:draft.fields, participation:draft.participation, overrides:draft.overrides}});
   });
   root.querySelector("[data-cargo-discard]")?.addEventListener("click", () => {
@@ -288,8 +298,10 @@ async function staffCargoStock() {
           const effective = draft.fields.global_pct * group * override.origin_pct / 10000;
           const cap = override.capacity_lbs ?? a.inherited_capacity_lbs;
           const admission = Math.min(draft.fields.admission_pct, override.admission_pct ?? 85);
+          const distribution = Object.entries(override.organic_export_distribution || {})
+            .filter(([, pct]) => pct).map(([region, pct]) => `${region} ${pct}%`).join(" · ");
           return [`<strong>${esc(code + " " + (a.name || ""))}</strong><br><small>${esc(snapshot.regions[a.region] || "—")} · ${a.hub ? "Hub" : "Other"}</small>`,
-            `Local ${cargoPct(override.origin_pct)} · Effective ${cargoNumber(effective)}%<br>Final destination ${cargoPct(override.dest_pct)}`,
+            `Local ${cargoPct(override.origin_pct)} · Effective ${cargoNumber(effective)}%<br>Final destination ${cargoPct(override.dest_pct)}${override.organic_export_lbs_day || distribution ? `<br><small>Strategic export ${override.organic_export_enabled ? `${cargoLb(override.organic_export_lbs_day)}/day` : "disabled"}${distribution ? ` · ${esc(distribution)}` : ""}</small>` : ""}`,
             `${cargoLb(cap)}${override.capacity_lbs == null ? " inherited" : ""}<br>Native ceiling ${cargoPct(admission)} · Intermediate influence ${cargoPct(override.intermediate_pressure_pct ?? 100)}`,
             esc(override.reason || "—"), snapshot.can_edit ? `<button type="button" class="btn ghost small" data-override-edit="${esc(code)}">Edit</button>
             <button type="button" class="btn ghost small" data-override-remove="${esc(code)}">Remove</button>` : "—"];
@@ -310,6 +322,15 @@ async function staffCargoStock() {
       const override = draft.overrides[code] || {origin_pct:100, dest_pct:100, admission_pct:null, reason:""};
       const values = suggestion ? {...override,[suggestion.setting]:suggestion.proposed} : override;
       const airport = airports[code] || {};
+      const savedExport = saved.overrides[code] || {};
+      const regions = snapshot.organic_export_regions;
+      const colors = ["#447cbd","#458971","#bd791e","#7564a8","#af5969","#53747c","#9a7c4d"];
+      const activationLocked = snapshot.can_manage_features ? "" : "disabled";
+      const locked = values.organic_export_enabled ? activationLocked : "";
+      const savedShareList = regions.filter(region => savedExport.organic_export_distribution?.[region]).map(region =>
+        `${snapshot.regions[region]} ${cargoPct(savedExport.organic_export_distribution[region])}`).join(" · ");
+      const shares = values.organic_export_distribution || {};
+      const help = message => ` <span tabindex="0" title="${esc(message)}" aria-label="${esc(message)}">ⓘ</span>`;
       editor.innerHTML = `<h4>${esc(code)} · ${esc(airport.name || "")}</h4>
         <form class="cargo-override-form">
         <div class="staff-filters ops-filters">
@@ -318,8 +339,38 @@ async function staffCargoStock() {
           <label>Physical warehouse capacity override (lb) <input type="number" min="${snapshot.capacity_min_lbs}" max="${snapshot.capacity_max_lbs}" step="1" name="capacity_lbs" placeholder="Inherit" value="${override.capacity_lbs ?? ""}"></label>
           <label>Local admission cap % <input type="number" min="30" max="85" step="any" name="admission_pct" placeholder="Inherit" value="${override.admission_pct ?? ""}"></label>
           <label>Intermediate warehouse pressure influence (%) <input type="number" min="0" max="100" step="any" name="intermediate_pressure_pct" placeholder="Inherit (100%)" value="${override.intermediate_pressure_pct ?? ""}"></label>
-          <label>Reason <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
+          <label>Override reason <input name="reason" maxlength="240" value="${esc(override.reason)}"></label>
         </div>
+        <details class="cargo-export-editor" data-export-editor ${values.organic_export_enabled ? "open" : ""}>
+          <summary><strong>Strategic Export Source</strong>${help("A Site Administrator or CEO saves activation through the existing audit workflow.")}</summary>
+          <p class="muted">Saved source ${savedExport.organic_export_enabled ? "enabled" : "disabled"} · Saved target ${cargoLb(savedExport.organic_export_lbs_day || null)}/day${savedShareList ? ` · ${esc(savedShareList)}` : ""}</p>
+          <div class="staff-filters ops-filters">
+            <label class="cargo-export-switch"><input type="checkbox" name="organic_export_enabled" ${values.organic_export_enabled ? "checked" : ""} ${activationLocked}> Enable strategic export source</label>
+            <label>Daily organic export target (lb/day)${help("One airport-wide floor. Lower demand settings can reduce this figure. Higher percentages leave it at the entered weight.")}
+              <input type="number" min="0" max="${snapshot.organic_export_max_lbs_day}" step="1" name="organic_export_lbs_day" value="${values.organic_export_lbs_day ?? ""}" ${locked}></label>
+            <label>Commercial justification <input name="organic_export_justification" maxlength="240" value="${esc(values.organic_export_justification || "")}" ${locked}></label>
+            <label>Distribution template <select name="organic_export_preset" ${locked}><option value="">Choose a template</option>${Object.keys(snapshot.organic_export_presets).map(name=>`<option>${esc(name)}</option>`).join("")}</select></label>
+            <button type="button" class="btn ghost small" data-export-reset ${locked}>Reset source to inherited</button>
+          </div>
+          <div class="cargo-export-grid">
+          ${regions.map((region,i) => `<div data-export-region="${region}">
+            <label><span class="cargo-export-swatch" aria-hidden="true" style="background:${colors[i]}"></span>${esc(snapshot.regions[region])}
+              <input type="range" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} slider" value="${shares[region] ?? 0}" ${locked}>
+            </label>
+            <label class="row cargo-inline"><input type="number" min="0" max="100" step="0.01" aria-label="${esc(snapshot.regions[region])} percent" value="${shares[region] ?? ""}" ${locked}> % <small data-export-weight></small></label>
+          </div>`).join("")}
+          </div>
+          <div class="cargo-export-bar" data-export-bar role="img"></div>
+          <p class="muted" data-export-total aria-live="polite"></p>
+          <details><summary>Advanced export settings</summary>
+            <div class="staff-filters ops-filters">
+              <label><input type="checkbox" name="organic_export_apply_standard" ${values.organic_export_apply_standard ? "checked" : ""} ${locked}> Apply distribution to standard native demand${help("Applies to new public freight originating here. Committed and dedicated freight keep their terms.")}</label>
+              <label><input type="checkbox" name="organic_export_redistribute" ${values.organic_export_redistribute ? "checked" : ""} ${locked}> Redistribute unused regional allocations${help("Unused shares may move to eligible regions with a nonzero share.")}</label>
+              <label>Preferred distribution gateways${help("Comma-separated ICAOs. PAC checks route and aircraft feasibility before using a preferred gateway.")}
+                <input name="organic_export_gateways" maxlength="40" placeholder="Automatic" value="${esc((values.organic_export_gateways || []).join(", "))}" ${locked}></label>
+            </div>
+          </details>
+        </details>
         <p data-override-summary class="muted" aria-live="polite"></p>
         <div class="row cargo-inline"><button class="btn small">${draft.overrides[code] ? "Update override draft" : "Add override draft"}</button>
           <button type="button" class="btn ghost small" data-inherit="capacity_lbs">Inherit capacity</button>
@@ -329,7 +380,53 @@ async function staffCargoStock() {
       const f = form.elements;
       const nullable = field => field.value === "" ? null : field.valueAsNumber;
       const summary = form.querySelector("[data-override-summary]");
+      const regionEditors = [...form.querySelectorAll("[data-export-region]")];
+      const readShares = () => Object.fromEntries(regionEditors.map(row =>
+        [row.dataset.exportRegion, nullable(row.querySelector('input[type="number"]'))]));
+      const paintExport = () => {
+        const allocation = readShares();
+        const total = Math.round(Object.values(allocation).reduce((sum,pct)=>sum+(pct || 0),0)*100)/100;
+        const target = nullable(f.organic_export_lbs_day) || 0;
+        const bar = form.querySelector("[data-export-bar]");
+        bar.setAttribute("aria-label", regions.map(r=>`${snapshot.regions[r]} ${allocation[r] ?? 0}%`).join(", "));
+        bar.innerHTML = regions.map((region,i) => `<span style="flex:0 0 ${Math.max(0,Math.min(100,allocation[region] || 0))}%;background:${colors[i]}"></span>`).join("");
+        const label = form.querySelector("[data-export-total]");
+        label.textContent = `Draft ${f.organic_export_enabled.checked ? "enabled" : "disabled"} · Draft target ${cargoLb(target || null)}/day · Total distribution ${cargoPct(total)}`;
+        label.classList.toggle("cgo-late", (f.organic_export_enabled.checked || total > 0) && total !== 100);
+        regionEditors.forEach(row => {
+          row.querySelector("[data-export-weight]").textContent = `${cargoLb(Math.round(target*(allocation[row.dataset.exportRegion] || 0)/100))}/day`;
+        });
+        f.organic_export_justification.required = f.organic_export_enabled.checked && !f.organic_export_justification.disabled;
+      };
+      const setShares = allocation => {
+        regionEditors.forEach(row => {
+          const pct = allocation[row.dataset.exportRegion];
+          row.querySelector('input[type="number"]').value = pct ?? "";
+          row.querySelector('input[type="range"]').value = pct ?? 0;
+        });
+        paintExport();
+      };
+      regionEditors.forEach(row => {
+        const number = row.querySelector('input[type="number"]');
+        const slider = row.querySelector('input[type="range"]');
+        slider.oninput = () => { number.value = slider.value; paintExport(); };
+        number.oninput = () => { slider.value = number.value || 0; paintExport(); };
+      });
+      f.organic_export_preset.onchange = () => {
+        const preset = snapshot.organic_export_presets[f.organic_export_preset.value];
+        if (preset) setShares(preset);
+        f.organic_export_preset.value = "";
+      };
+      form.querySelector("[data-export-reset]").onclick = () => {
+        for (const field of [f.organic_export_enabled, f.organic_export_apply_standard, f.organic_export_redistribute]) field.checked = false;
+        f.organic_export_lbs_day.value = f.organic_export_gateways.value = f.organic_export_justification.value = "";
+        setShares({});
+      };
+      f.organic_export_enabled.oninput = f.organic_export_lbs_day.oninput = paintExport;
+      paintExport();
       const project = () => {
+        f.organic_export_lbs_day.required = f.organic_export_enabled.checked && !f.organic_export_lbs_day.disabled;
+        f.organic_export_lbs_day.min = f.organic_export_enabled.checked ? 1 : 0;
         const capacity = nullable(f.capacity_lbs) ?? airport.inherited_capacity_lbs;
         const limit = snapshot.modes.unified ? Math.min(draft.fields.admission_pct, nullable(f.admission_pct) ?? 85) : 85;
         const occupancy = capacity > 0 && airport.physical_lbs != null ? 100*airport.physical_lbs/capacity : null;
@@ -356,8 +453,37 @@ async function staffCargoStock() {
         for (const key of ["capacity_lbs","intermediate_pressure_pct"]) {
           if (nullable(f[key]) != null) next[key] = nullable(f[key]);
         }
+        const allocation = readShares();
+        const enteredShares = Object.values(allocation);
+        const hasShares = enteredShares.some(pct => pct != null);
+        if ((hasShares || f.organic_export_enabled.checked || f.organic_export_apply_standard.checked)
+            && (enteredShares.some(pct => pct == null) || Math.round(100*enteredShares.reduce((a,b)=>a+b,0)) !== 10000)) {
+          status("Enter all seven regional percentages and check that they total exactly 100%.");
+          editor.querySelector("[data-export-editor]").open = true;
+          return;
+        }
+        const gateways = f.organic_export_gateways.value.toUpperCase().split(/[ ,]+/).filter(Boolean);
+        if (gateways.length > snapshot.organic_export_max_gateways || new Set(gateways).size !== gateways.length
+            || gateways.some(gateway => !/^[A-Z0-9]{4}$/.test(gateway) || gateway === code)) {
+          status("Enter distinct four-character gateway ICAOs outside the source airport.");
+          return;
+        }
+        const target = nullable(f.organic_export_lbs_day) ?? 0;
+        if (f.organic_export_enabled.checked && (target <= 0 || !f.organic_export_justification.value.trim())) {
+          status("Enter a positive daily export target and a commercial justification.");
+          return;
+        }
+        if (target || hasShares || gateways.length || f.organic_export_redistribute.checked
+            || f.organic_export_apply_standard.checked) {
+          Object.assign(next,{organic_export_enabled:f.organic_export_enabled.checked, organic_export_lbs_day:target,
+            organic_export_distribution:hasShares ? allocation : null, organic_export_gateways:gateways,
+            organic_export_justification:f.organic_export_justification.value,
+            organic_export_apply_standard:f.organic_export_apply_standard.checked,
+            organic_export_redistribute:f.organic_export_redistribute.checked});
+        }
         if (next.origin_pct === 100 && next.dest_pct === 100 && next.admission_pct === null
-            && next.capacity_lbs == null && next.intermediate_pressure_pct == null) delete draft.overrides[code];
+            && next.capacity_lbs == null && next.intermediate_pressure_pct == null
+            && next.organic_export_lbs_day == null) delete draft.overrides[code];
         else draft.overrides[code] = next;
         editor.replaceChildren();
         redraw();
@@ -431,11 +557,27 @@ async function staffCargoStock() {
         if (!target.isConnected) return;
         const describe = (heading, view) => {
           const entries = view.routes;
+          const strategic = view.strategic_export;
+          const weight = lbs => cargoLb(lbs == null ? null : Math.round(lbs));
+          const exportDetail = strategic ? `<details ${strategic.enabled ? "open" : ""}><summary>Strategic Export Source</summary>
+            <p>${strategic.enabled ? "Enabled" : "Disabled"} · Configured ${weight(strategic.configured_lbs_day)}/day
+            ${strategic.airport_lbs_day == null ? "" : `· Eligible airport target ${weight(strategic.airport_lbs_day)}/day
+              · Standard demand ${weight(strategic.standard_lbs_day)}/day · Standard after pressure ${weight(strategic.standard_after_pressure_lbs_day)}/day
+              · Expected intake ${weight(strategic.expected_admitted_lbs_day)}/day`}</p>
+            ${cargoTable(["Commercial final region","Share","Allocation / day","Eligible existing / day","Supplement / day","Combined / day",
+              "Queue and transfer pressure / day","Expected supplemental intake / day","Uncaptured / day"],
+              Object.entries(strategic.distribution).map(([region,d]) => [
+                esc(snapshot.regions[region]),cargoPct(d.configured_pct), weight(d.allocated_lbs_day),
+                weight(d.eligible_existing_lbs_day),weight(d.supplemental_lbs_day),weight(d.combined_lbs_day),
+                weight(d.queue_and_transfer_lbs_day),weight(d.expected_supplemental_lbs_day),weight(d.uncaptured_lbs_day)]))}
+            ${strategic.feasible_gateways ? `<p class="muted">Feasible gateways ${esc(strategic.feasible_gateways.join(", ") || "None")}
+              · Preferences ${esc(strategic.preferred_gateways.join(", ") || "Automatic")}</p>` : ""}</details>` : "";
           const stock = row => `${cargoLb(row.capacity_lbs)} capacity · ${cargoPct(row.occupancy_pct)} occupied (${cargoLb(row.physical_lbs)} on hand) · ${cargoLb(row.admission_used_lbs)} counted for admission · ${cargoPct(row.admission_pct)} native ceiling · ${cargoLb(row.admission_headroom_lbs)} headroom`;
           return `<h4>${heading} · ${esc(view.origin)} → ${esc(view.destination)}</h4>
             <p>Expected ${cargoLb(Math.round(view.tender_lbs_day))} per day · ${cargoLb(Math.round(view.tender_lbs_week))} per week.
             Origin shed factor ${cargoNumber(view.origin_shed_factor)}× · Worker visit factor ${cargoNumber(view.worker_limit_factor)}× · Native admission ${cargoPct(view.origin_admission_pct)}.</p>
             ${view.origin_inventory ? `<p class="muted">${esc(view.origin)} · ${stock(view.origin_inventory)}</p>` : ""}
+            ${exportDetail}
             <p class="muted">Global ${cargoNumber(view.factors.global)}× · Origin group ${cargoNumber(view.factors.group)}× ·
               Local origin ${cargoNumber(view.factors.origin)}× · Final destination ${cargoNumber(view.factors.destination)}× ·
               Combined ${cargoNumber(view.combined_adjustment)}× · DC-02 regional participation ${cargoNumber(view.dc02.participation)}×.
@@ -483,6 +625,7 @@ async function staffCargoStock() {
         const data = await api(CARGO_STAFF + "/performance?" + filters);
         if (!target.isConnected || ticket !== request) return;
         target.innerHTML = cargoAnalytics(data,snapshot,form.elements.airport.value.trim().toUpperCase(),snapshot.can_edit);
+        showCommercialLanes(target, data.commodities?.financial_lanes || []);
         target.querySelectorAll("[data-sector-explorer]").forEach(button => button.onclick = () => {
           explorerMarket = button.dataset.sectorExplorer.split(":");
           section = "preview"; render();
@@ -511,7 +654,164 @@ async function staffCargoStock() {
     else if (section === "advice") renderCargoAdvice(panel,snapshot,reviewSuggestion,(origin,destination) => {
       explorerMarket = [origin,destination]; section = "preview"; render();
     });
+    else if (section === "integrity") renderCargoIntegrity(panel);
     else finance();
   }
   render();
+}
+
+async function renderCargoIntegrity(panel) {
+  const endpoint = CARGO_STAFF + "/integrity";
+  const section = document.createElement("section");
+  panel.replaceChildren(section);
+  const classes = ["Repairable","Incomplete","Conflicting","Protected","Historical"];
+  section.innerHTML = `<h3>Manifest integrity</h3>
+    <form class="row staff-filters" data-integrity-filters>
+      <label>Search AWB or station <input type="search" name="q"></label>
+      <label>Classification <select name="classification"><option value="">All findings</option>
+        ${classes.map(value => `<option>${value}</option>`).join("")}</select></label>
+      <label>Source <select name="source"><option value="">All sources</option></select></label>
+      <label>Sort <select name="sort"><option value="awb">AWB</option><option value="station">Station</option>
+        <option value="source">Cargo source</option><option value="classification">Classification</option>
+        <option value="weight">Heaviest freight</option></select></label>
+      <button type="submit" class="btn small">Filter</button>
+    </form>
+    <p class="muted" data-integrity-summary></p>
+    <div class="row">
+      <button type="button" class="btn small" data-integrity-scan disabled>Run audit</button>
+      <a class="btn ghost small" data-integrity-export>Export findings CSV</a>
+    </div>
+    <p role="status" data-integrity-status></p>
+    <div data-integrity-results></div>
+    <div data-integrity-repair></div>
+    <div class="row" aria-label="Finding pages">
+      <button type="button" class="btn ghost small" data-integrity-prev disabled>Previous</button>
+      <span data-integrity-page></span>
+      <button type="button" class="btn ghost small" data-integrity-next disabled>Next</button>
+    </div>`;
+  const get = selector => section.querySelector(selector);
+  const form = get("[data-integrity-filters]"), scan = get("[data-integrity-scan]");
+  const previous = get("[data-integrity-prev]"), next = get("[data-integrity-next]");
+  const status = get("[data-integrity-status]");
+  let page = 1, confirmation, filters = new URLSearchParams(), revision = 0;
+  const load = async () => {
+    const requestRevision = ++revision;
+    try {
+      const data = await api(endpoint + "?" + new URLSearchParams({...Object.fromEntries(filters), page}));
+      if (!section.isConnected || requestRevision !== revision) return;
+      confirmation = data.confirmation;
+      scan.disabled = !confirmation;
+      const summary = data.summary;
+      get("[data-integrity-summary]").textContent = summary
+        ? `Last completed audit ${cargoClock(summary.completed_at)} · ${fmt(summary.examined)} AWBs examined · ${fmt(summary.affected)} affected`
+        : "No completed audit.";
+      const chosen = form.elements.source.value;
+      form.elements.source.replaceChildren(new Option("All sources", ""),
+        ...Object.keys(summary?.sources || {}).sort().map(source => new Option(source, source)));
+      form.elements.source.value = chosen;
+      get("[data-integrity-results]").innerHTML = cargoTable(
+        ["AWB", "Station", "Cargo source", "Weight", "Classification", "Findings", "Next action",
+         ...(data.financial_access ? ["Commercial disposition", "Recognized revenue"] : [])],
+        data.findings.map(row => [/^[a-f0-9]{32}$/.test(row.shipment_id)
+          ? `<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`
+          : esc(row.awb), esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
+          esc(row.classification), Object.keys(row.findings).map(key => esc(key.replaceAll("_", " "))).join(", "), esc(row.action), ...(data.financial_access ? [esc([
+            CARGO_COMMERCIAL_STATUS[row.commercial_disposition] || row.commercial_disposition,
+            ottoRevenueReasons[row.commercial_movement]].filter(Boolean).join(" · ") || "—"),
+            row.recognized_cents == null ? "Unavailable" : cargoMoney(row.recognized_cents / 100)] : [])]));
+      section.querySelectorAll("[data-shipment]").forEach(button => button.onclick = async () => {
+        const row = button.closest("tr");
+        row.dataset.cargoId = button.dataset.shipment;
+        await toggleCargoHistory(row);
+        button.setAttribute("aria-expanded", row.getAttribute("aria-expanded"));
+      });
+      if (data.can_repair && !get("[data-integrity-repair]").hasChildNodes()) wireRepair();
+      page = data.page;
+      get("[data-integrity-page]").textContent = `Page ${page} of ${data.pages} · ${fmt(data.count)} findings`;
+      previous.disabled = page <= 1;
+      next.disabled = page >= data.pages;
+      get("[data-integrity-export]").href = endpoint + "?" + new URLSearchParams({...Object.fromEntries(filters), format:"csv"});
+    } catch (error) {
+      if (requestRevision === revision) status.textContent = error.message;
+    }
+  };
+  function wireRepair() {
+    const box = get("[data-integrity-repair]");
+    box.innerHTML = `<details><summary>Review a repair or reversal</summary>
+      <form class="row">
+        <label>AWBs (up to 25, separated by spaces or commas) <input name="awbs"></label>
+        <label>Original operation ID for a reversal <input name="reverse"></label>
+        <button type="submit" class="btn small">Preview</button>
+      </form><div data-comparison></div><p role="status" data-repair-result></p></details>`;
+    const review = box.querySelector("form");
+    const comparison = box.querySelector("[data-comparison]");
+    const result = box.querySelector("[data-repair-result]");
+    const repair = body => api(endpoint + "/repair", {method:"POST",
+      headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":confirmation}, body});
+    review.onsubmit = async event => {
+      event.preventDefault();
+      const button = review.querySelector("button");
+      button.disabled = true;
+      comparison.replaceChildren();
+      result.textContent = "";
+      const reverse = review.elements.reverse.value.trim();
+      try {
+        const data = await repair(reverse ? {reverse} : {awbs:review.elements.awbs.value.trim().split(/[\s,]+/)});
+        const fieldNames = {weight_lbs:"Weight (lb)", pieces:"Pieces"};
+        const quantities = values => Object.entries(values || {}).map(([key,value]) =>
+          esc(fieldNames[key] || key) + " " + esc(String(value))).join(" · ") || "—";
+        comparison.innerHTML = cargoTable(["AWB", "Before", "Proposed", "Review"], data.comparison.map(row =>
+          [esc(row.awb), quantities(row.before), quantities(row.after), esc(row.action || row.classification)]));
+        if (data.comparison.every(row => row.after)) {
+          const approve = document.createElement("button");
+          approve.className = "btn small";
+          approve.textContent = reverse ? "Approve reversal" : "Approve repair";
+          approve.type = "button";
+          comparison.append(approve);
+          const operation = data.operation;
+          approve.onclick = async () => {
+            approve.disabled = true;
+            button.disabled = true;
+            try {
+              await repair({apply:true, operation, approved:data.comparison, ...(reverse ? {reverse} : {})});
+              comparison.replaceChildren();
+              result.textContent = `Recorded operation ${operation}. Run the audit to refresh the findings.`;
+            } catch (error) {
+              result.textContent = error.message;
+              approve.disabled = false;
+            } finally {
+              button.disabled = false;
+            }
+          };
+        }
+      } catch (error) {
+        result.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    filters = new URLSearchParams(new FormData(form));
+    page = 1;
+    load();
+  };
+  previous.onclick = () => { page -= 1; load(); };
+  next.onclick = () => { page += 1; load(); };
+  scan.onclick = async () => {
+    scan.disabled = true;
+    status.textContent = "Auditing warehouse manifests and retained commercial records…";
+    try {
+      await api(endpoint + "/scan", {method:"POST", headers:{"X-Cargo-Confirmation": confirmation}});
+      status.textContent = "Audit completed.";
+      page = 1;
+      await load();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      scan.disabled = !confirmation;
+    }
+  };
+  await load();
 }

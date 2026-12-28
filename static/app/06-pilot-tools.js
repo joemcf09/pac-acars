@@ -217,6 +217,8 @@ async function renderBridgeBox(g) {
     <p class="muted" style="font-size:13px;margin:0 0 6px">${n.waiting || 0} waiting · ${n.claimed || 0} on their way · ${n.delivered || 0} delivered. PRA flies onward to ${Object.values(g.strips || {}).length} strips from ${g.gateways ? Object.values(g.gateways).map(x => esc(x.name)).join(", ") : esc(g.gateway)}.</p>
     <p class="muted" style="font-size:13px;margin:0 0 6px">${(g.partners || []).length ? `Other members PAC flies freight on for: ${g.partners.map(m => `<b>${esc(m.code)}</b> at ${m.gateways.map(esc).join(", ")}`).join(" · ")}.` : "No other member has published its network yet. When one does (on the Bridge's Connection page), PAC flights into its gateways carry freight on for it."}
       Taken in from members for PAC's network: ${(g.inbound || {}).taken || 0} in PAC warehouses · ${(g.inbound || {}).delivered || 0} delivered${(g.inbound || {}).released ? ` · ${g.inbound.released} given back` : ""}.</p>
+    ${g.intake_handling?.count ? `<details><summary>Inbound freight requiring handling review (${fmt(g.intake_handling.count)})</summary>
+      <ul>${g.intake_handling.shipments.map(item => `<li><b>${esc(item.id)} · ${esc(item.gateway)} → ${esc(item.dest)}</b> ${esc(item.reason)}</li>`).join("")}</ul></details>` : ""}
     ${(g.inbound_recent || []).length ? `<div class="table-wrap" style="margin-bottom:8px"><table class="staff-table"><thead><tr><th>From a member</th><th>AWB</th><th>Route</th><th>Status</th></tr></thead><tbody>
       ${g.inbound_recent.map(r => `<tr><td>${esc(r.description)}<br><small class="muted">${esc(r.from_va)} · ${esc(r.bridge_id)}</small></td><td class="mono">${esc(r.awb)}</td><td class="mono">${esc(r.gateway)} → ${esc(r.dest)}</td>
         <td>${esc({ taken: "In PAC's warehouse", delivered: "Delivered", released: "Given back" }[r.status] || r.status)}${r.flight ? `<br><small class="muted">${esc(r.flight)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
@@ -232,15 +234,14 @@ async function renderBridgeBox(g) {
         `<option value="${key}" ${g.commercial.model === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       <label class="field">Tariff multiplier (%) <input name="multiplier" type="number" min="0" max="500" value="${g.commercial.multiplier}" required></label>
       <button class="btn small">Save commercial policy</button><p role="status"></p></form>
-      <p class="muted">Existing inventory · ${g.commercial_backfill?.initialized || 0} initialized ·
-        ${g.commercial_backfill?.review_required || 0} to review · ${g.commercial_backfill?.committed || 0} commitments preserved.</p>
+      <p class="muted">Tariff changes apply when freight is accepted. Review missing historical terms under Manifest integrity in Cargo Demand Management.</p>
       ${g.commercial_awbs?.length ? `<div class="table-wrap"><table class="staff-table">
         <thead><tr><th>AWB</th><th>Internal treatment</th><th>Entitlement</th><th>Recognized</th><th>Remaining</th></tr></thead>
         <tbody>${g.commercial_awbs.map(a => `<tr><td>${esc(a.awb)} · ${esc(a.partner)}</td>
           <td>${esc(models[a.terms?.provenance?.split(":")[0].replace("interline_", "")] ||
                      (a.terms ? "Established commercial terms" : a.review?.disposition || "Commercial reconciliation required"))}</td>
-          <td>${a.terms ? ottoMoney(a.terms.maximum_cents / 100, 2) : "—"}</td>
-          <td>${ottoMoney(a.recognized_cents / 100, 2)}</td>
+          <td>${a.terms && a.terms.model !== "sector_contract" ? ottoMoney(a.terms.maximum_cents / 100, 2) : "—"}</td>
+          <td>${a.recognized_cents == null ? "Unavailable" : ottoMoney(a.recognized_cents / 100, 2)}</td>
           <td>${a.remaining_cents == null ? "—" : ottoMoney(a.remaining_cents / 100, 2)}</td></tr>`).join("")}</tbody></table></div>` : ""}`);
     const form = box.querySelector("[data-interline-commercial]");
     const syncModel = () => { form.elements.multiplier.disabled = form.elements.model.value !== "adjusted"; };

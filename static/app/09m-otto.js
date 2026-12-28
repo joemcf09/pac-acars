@@ -120,13 +120,18 @@ const ottoRevenueReasons = {
   sector_covered: "This sector’s share was already accounted for.",
   external_unresolved: "Commercial reconciliation required.",
   externally_settled: "The shipment was settled externally.",
-  sector_contract: "An earlier cost-plus contract covered carriage. No separate tariff charge is recorded.",
+  sector_contract: "Flight-level contract. A separate AWB charge is unavailable.",
   flight_contract: "Included in the flight-level cost-plus quote. There is no separate AWB estimate.",
   unresolved: "The shipment’s remaining charge is unverified. Check Commercial accounting in Cargo Inventory.",
+  unverified_progress: "The shipment’s progress within its priced lane is unverified.",
   no_forward_progress: "This sector makes no qualifying progress toward the shipment’s final destination.",
   no_qualifying_movement: "There is no qualifying movement for this shipment.",
   no_carried_quantity: "There is no eligible carried quantity for this sector.",
-  zero_sector_charge: "The eligible charge for this sector rounds to zero."
+  zero_sector_charge: "The eligible charge for this sector rounds to zero.",
+  no_charge: "Verified zero-charge carriage.",
+  retained_aboard: "Recognition deferred while this AWB remains aboard.",
+  pending_review: "Recognition deferred until PIREP review.",
+  not_accepted: "Recognition withheld after PIREP review."
 };
 
 const ottoInterlineTreatment = {interline_standard:"PAC Interline tariff", interline_adjusted:"Adjusted PAC Interline tariff",
@@ -134,21 +139,31 @@ const ottoInterlineTreatment = {interline_standard:"PAC Interline tariff", inter
 
 function ottoRevenueExplanation(revenue) {
   const treatment = ottoInterlineTreatment[revenue.treatment];
-  if (treatment && (revenue.reason === "sector_revenue" || revenue.treatment === "interline_reciprocal")) return treatment;
-  return [treatment, ottoRevenueReasons[revenue.reason] || ottoRevenueReasons.unresolved].filter(Boolean).join(" · ");
+  if (treatment && revenue.reason === "sector_revenue") return treatment;
+  return [treatment, ottoRevenueReasons[revenue.reason] || ottoRevenueReasons.unresolved,
+    revenue.movement !== revenue.reason && ottoRevenueReasons[revenue.movement]].filter(Boolean).join(" · ");
 }
 
-function ottoShipmentRevenue(shipments) {
+function ottoEntitlementNotice(data) {
+  const weight = data?.unresolved_lbs == null ? "" : ` · ${ottoPounds(data.unresolved_lbs)}`;
+  return `${data?.unresolved_awbs ? `<p class="notice warn">Commercial estimate incomplete · ${fmt(data.unresolved_awbs)} unresolved AWBs${weight}</p>` : ""}
+    ${data?.deferred_awbs ? `<p class="notice">Recognition deferred · ${fmt(data.deferred_awbs)} AWBs</p>` : ""}`;
+}
+
+
+function ottoShipmentRevenue(shipments, settled = false) {
   if (!shipments?.length) return "";
-  return `<h4>Revenue by AWB</h4>
-    <div class="staff-table-scroll"><table class="staff-table otto-table" aria-label="Estimated revenue by AWB">
-      <thead><tr><th scope="col">AWB</th><th scope="col">Cargo</th><th scope="col">Routing</th><th scope="col" class="r">Sector estimate</th><th scope="col">Accounting</th></tr></thead>
+  return `<h4>${settled ? "Recorded AWB revenue" : "Revenue by AWB"}</h4>
+    <div class="staff-table-scroll"><table class="staff-table otto-table" aria-label="${settled ? "Recorded revenue" : "Estimated revenue"} by AWB">
+      <thead><tr><th scope="col">AWB</th><th scope="col">Cargo</th>${settled ? "" : '<th scope="col">Routing</th>'}<th scope="col" class="r">${settled ? "Recognized" : "Sector estimate"}</th><th scope="col">Accounting</th></tr></thead>
       <tbody>${shipments.map(({awb, contents, routing, sector_revenue: revenue}) => {
         const reason = revenue ? ottoRevenueExplanation(revenue)
           : "No per-AWB estimate was saved with this release.";
-        const amount = revenue?.amount_cents == null ? "—" : ottoMoney(revenue.amount_cents / 100, 2);
+        const unknown = ["external_unresolved", "unresolved", "unpaid", "unpaid_legacy_onward", "unverified_progress"].includes(revenue?.reason);
+        const unavailable = settled && ["sector_contract", "recognized_legacy", "prepaid_recovery", "externally_settled"].includes(revenue?.reason);
+        const amount = unknown ? "Unknown" : unavailable ? "Unavailable" : revenue?.amount_cents == null ? "—" : ottoMoney(revenue.amount_cents / 100, 2);
         return `<tr><th scope="row" class="mono">${trackAwb(awb)}</th><td>${esc(contents || "Cargo")}</td>
-          <td>${ottoCargoRouting(routing)}</td><td class="r">${esc(amount)}</td><td>${esc(reason)}</td></tr>`;
+          ${settled ? "" : `<td>${ottoCargoRouting(routing)}</td>`}<td class="r">${esc(amount)}</td><td>${esc(reason)}</td></tr>`;
       }).join("")}</tbody></table></div>`;
 }
 
@@ -185,10 +200,11 @@ function ottoReview(r, showTimes = true) {
       ["Planned block fuel", ottoPounds(r.fuel.block)], ["Modeled fuel consumption", ottoPounds(r.fuel_used_lbs)]])}
     ${r.zone_ack ? `<p class="notice">${esc(r.zone_ack.assessment.text)} Acknowledged by ${esc(r.zone_ack.by)}.</p>` : ""}
     <h4>Financial estimate</h4>
-    ${ottoDefinition([["Calculation", r.pricing], ["Estimated freight revenue", ottoMoney(r.revenue)],
+    ${ottoEntitlementNotice(r)}
+    ${ottoDefinition([["Calculation", r.pricing], [r.unresolved_awbs ? "Known estimated revenue" : "Estimated freight revenue", ottoMoney(r.revenue)],
       ...(r.cargo_revenue?.interline_revenue_cents == null ? [] :
         [["Internal Interline revenue", ottoMoney(r.cargo_revenue.interline_revenue_cents / 100, 2)]]),
-      ["Total estimated expenses", ottoMoney(r.cost)], [r.profit < 0 ? "Estimated loss" : "Estimated contribution", ottoMoney(r.profit)]])}
+      ["Total estimated expenses", ottoMoney(r.cost)], [r.unresolved_awbs ? "Contribution from known revenue" : r.profit < 0 ? "Estimated loss" : "Estimated contribution", ottoMoney(r.profit)]])}
     <details><summary>Itemized operating expenses</summary>
       ${ottoDefinition(Object.entries(r.costs || {}).map(([key, value]) =>
         [ottoCostNames[key] || key.replaceAll("_", " "), ottoMoney(value)]))}</details>
@@ -388,6 +404,9 @@ async function staffOtto() {
           ["Sector throughput", ottoPounds(h.freight_lbs)], ["Block hours", cargoNumber(h.block_min/60,1)],
           ["Recognized revenue", ottoMoney(h.revenue)], ["Operating expenses", ottoMoney(h.cost)],
           ["Net contribution", ottoMoney(h.net)]].map(([label,value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join("")}</div>
+        ${h.incomplete_commercial_flights ? `<p class="notice warn">${fmt(h.incomplete_commercial_flights)} flights have unresolved commercial entitlement. Contribution uses recorded revenue.</p>` : ""}
+        ${h.deferred_commercial_flights ? `<p class="muted">${fmt(h.deferred_commercial_flights)} flights deferred AWB recognition.</p>` : ""}
+        ${h.unknown_commercial_coverage ? `<p class="muted">${fmt(h.unknown_commercial_coverage)} commercial flights lack retained entitlement coverage.</p>` : ""}
         ${h.priced < h.completed ? `<p class="muted">${fmt(h.completed-h.priced)} completed flights lack a full financial result.</p>` : ""}`;
       const exportArgs = {...filters, tab:"history", format:"csv"};
       delete exportArgs.page;
@@ -422,7 +441,7 @@ async function staffOtto() {
           <td><span class="otto-status ${color}">${esc(status)}</span>${flight.expedited_at ? "<small>Expedited</small>" : ""}
             ${flight.had_recovery ? `<small>${flight.status === "Cancelled" ? "Failed attempt recorded" : "Recovery recorded"}</small>` : ""}</td>
           <td>${isActive ? `<div data-progress="${esc(flight.id)}"><progress max="100" value="0" aria-label="Modeled flight progress"></progress><small></small></div>`
-            : `${ottoMoney(flight.contribution)}${flight.status === "Completed" && flight.contribution == null ? "<small>Financial result unavailable</small>" : ""}`}</td>`;
+            : `${ottoMoney(flight.contribution)}${flight.unresolved_awbs ? "<small>Contribution from recorded revenue</small>" : ""}${flight.status === "Completed" && flight.contribution == null ? "<small>Financial result unavailable</small>" : ""}`}</td>`;
       }
       if (tbody.rows[index] !== row) tbody.insertBefore(row, tbody.rows[index] || null);
     }
@@ -478,14 +497,20 @@ async function staffOtto() {
         ${record.movements?.length ? `<details class="ops-details"><summary>Recorded cargo movements</summary>
           <ul>${record.movements.map(item => `<li>${trackAwb(item.awb)} · ${esc(item.from_station)} → ${esc(item.to_station)} ·
             ${esc(item.status.replaceAll("_", " ").toLowerCase())} · ${esc(stamp(item.event_time))}</li>`).join("")}</ul></details>` : ""}
-        <h4>Settlement</h4>${record.settlement ? ottoDefinition([
-          ["Final revenue", ottoMoney(record.settlement.revenue)], ["Final expenses", ottoMoney(record.settlement.total_cost)],
+        <h4>Settlement</h4>${ottoEntitlementNotice(record.settlement_entitlement)}
+        ${record.status === "Completed" && r.loading_mode === "commercial" && !record.settlement_entitlement ? "<p>Retained AWB entitlement coverage is unavailable.</p>" : ""}
+        ${record.settlement ? ottoDefinition([
+          ["Recorded revenue", ottoMoney(record.settlement.revenue)], ["Final expenses", ottoMoney(record.settlement.total_cost)],
           ...(record.settlement.cargo_revenue?.interline_revenue_cents == null ? [] :
             [["Internal Interline revenue", ottoMoney(record.settlement.cargo_revenue.interline_revenue_cents / 100, 2)]]),
-          ["Final contribution", ottoMoney(record.settlement.profit)], ["Fuel method", record.settlement.fuel_settlement?.method],
+          ["Contribution from recorded revenue", ottoMoney(record.settlement.profit)], ["Fuel method", record.settlement.fuel_settlement?.method],
           ...(r.positioning ? [["Modeled arrival fuel", ottoPounds(record.settlement.modeled_arrival_fuel_lbs)]] : [])
         ]) : `<p>${record.status === "Cancelled" ? "Release cancelled."
           : record.status === "Completed" ? "No retained settlement breakdown for this flight." : "Settlement pending."}</p>`}
+        ${ottoShipmentRevenue((record.settlement?.cargo_revenue?.shipments || []).flatMap(result => {
+          const shipment = r.shipments.find(item => item.shipment_id === result.shipment_id);
+          return shipment ? [{...shipment, sector_revenue: result}] : [];
+        }), true)}
         ${record.settlement?.costs ? `<details class="ops-details"><summary>Settled operating expenses</summary>
           ${ottoDefinition(Object.entries(record.settlement.costs).map(([key,value]) => [ottoCostNames[key] || key, ottoMoney(value,2)]))}</details>` : ""}
         <h4>Operational events</h4><ol>${record.events.map(item => `<li>${stamp(item.occurred_at)} · ${esc(item.event.replaceAll("_"," "))}

@@ -154,18 +154,18 @@ function ottoItinerary(summary, zones = null) {
        ${s.block_fuel_lbs == null ? "" : " · " + ottoPounds(s.block_fuel_lbs) + " block fuel"}
       ${s.fuel_used_lbs == null ? "" : " · " + ottoPounds(s.fuel_used_lbs) + " burn"}
       ${s.cost == null ? "" : " · " + ottoMoney(s.cost) + " expenses"}
-      ${cargo && s.revenue != null ? " · " + ottoMoney(s.revenue) + " revenue" : ""}
+      ${cargo && s.revenue != null ? " · " + ottoMoney(s.revenue) + (s.unresolved_awbs ? " known revenue" : " revenue") : ""}
       ${zones ? `<small class="otto-itinerary-local">${esc(s.origin)} · ${esc(ottoLocalTime(s.planned_out, zones[s.origin]))}
         <br>${esc(s.destination)} · ${esc(ottoLocalTime(s.planned_in, zones[s.destination],
           aviation.zoned(s.planned_out, zones[s.origin])?.day))}</small>` : ""}
       ${ottoRangeAdvisory(s.range_advisory, s.ofp_validated)}
       ${s.requires_ofp ? '<p class="muted">PAC could not estimate a workable fuel and weight plan. Validate a SimBrief OFP to continue.</p>' : ""}
-      ${s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
+      ${ottoEntitlementNotice(s)}${s.shipments?.length ? `<details><summary>Sector AWB estimates</summary>${ottoShipmentRevenue(s.shipments)}</details>` : ""}
       </li>`).join("")}</ol>
     ${summary.stops?.length ? `<p>Technical stops · ${summary.stops.map(s => esc(s.icao + " (" + s.classification.replaceAll("_"," ") + ")")).join(", ")}</p>` : ""}
     ${cargo && summary.sectors.length > 1 ? "<p>AWBs continue through each technical stop until their planned unloading airport.</p>" : ""}
     ${summary.cost == null ? "" : `<p><b>Estimated total operating expenses ${ottoMoney(summary.cost)}</b> ·
-      ${cargo ? `Freight revenue ${ottoMoney(summary.revenue)} · Contribution ${ottoMoney(summary.revenue-summary.cost)}`
+      ${cargo ? `${summary.sectors.some(s => s.unresolved_awbs) ? "Known freight revenue" : "Freight revenue"} ${ottoMoney(summary.revenue)} · Contribution ${ottoMoney(summary.revenue-summary.cost)}`
         : "Zero freight revenue"}</p>`}`;
 }
 
