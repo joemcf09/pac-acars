@@ -23,6 +23,13 @@ python tools/run_tests.py --ui-only otto
 
 [Desktop Chromium screenshot](loadsheet-desktop.png) · [Mobile Chromium screenshot](loadsheet-mobile.png)
 
+## Owner staging
+
+1. In an isolated PAC staging instance, enable the existing Otto policy and open **Flight Operations → Otto Cargo Flights → Dispatch Flight**. Use the synthetic B744F regression freight and the VHHH–PANC service.
+2. Select the aircraft and use **Allocate automatically**. Verify the 199,835 lb load, 36,565 lb unused weight allowance and 99% cube. Inspect a position and deselect its AWB. Check that the manifest reflects the new selection.
+3. Add the excess-cube AWB or import the smaller synthetic OFP. Check that the rejected load identifies the affected freight and retains a clearly marked stale preview. Review the feasible load and compare its position assignments with the staged flight detail.
+4. For an unscheduled positioning itinerary with a technical stop, verify the empty or commercial loadsheet per sector. Check the second active sector after the first settles. The detail shows its current loadsheet alongside the full itinerary.
+
 ## PAC Roadmap entry
 
 **OTTO-LOAD-01 · Integrated Otto Cargo Loadsheet** · Draft PR. Staff dispatch can use shared PAC cargo packing, aircraft deck diagrams, position inspection and release history snapshots. Synthetic 747-400F acceptance reproduces the available-weight versus usable-volume difference. Owner staging can use the existing Otto policy and the synthetic regression data. The private PAC Roadmap was unavailable with the connected GitHub credentials.
