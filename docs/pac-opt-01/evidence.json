@@ -1,0 +1,4448 @@
+{
+  "browser": {
+    "baseline": {
+      "assets": {
+        "acmi.css": {
+          "bytes": 5889,
+          "gzip_bytes": 1732
+        },
+        "app.css": {
+          "bytes": 257255,
+          "gzip_bytes": 52061
+        },
+        "app.js": {
+          "bytes": 2152110,
+          "gzip_bytes": 618087
+        },
+        "flight-planning.css": {
+          "bytes": 28981,
+          "gzip_bytes": 6549
+        },
+        "group-flight.css": {
+          "bytes": 5561,
+          "gzip_bytes": 1737
+        },
+        "home-board.css": {
+          "bytes": 2510,
+          "gzip_bytes": 960
+        },
+        "home-layout.css": {
+          "bytes": 3213,
+          "gzip_bytes": 1102
+        },
+        "hoppie-center.css": {
+          "bytes": 4672,
+          "gzip_bytes": 1490
+        },
+        "interline.css": {
+          "bytes": 3635,
+          "gzip_bytes": 1254
+        },
+        "investor-relations.css": {
+          "bytes": 5275,
+          "gzip_bytes": 1872
+        },
+        "load-balance.css": {
+          "bytes": 1542,
+          "gzip_bytes": 614
+        },
+        "load-visualizer-727-graphic.css": {
+          "bytes": 1198,
+          "gzip_bytes": 520
+        },
+        "load-visualizer-727.css": {
+          "bytes": 5305,
+          "gzip_bytes": 1782
+        },
+        "load-visualizer-graphic.css": {
+          "bytes": 799,
+          "gzip_bytes": 413
+        },
+        "load-visualizer.css": {
+          "bytes": 5305,
+          "gzip_bytes": 1782
+        },
+        "mission-accents.css": {
+          "bytes": 1141,
+          "gzip_bytes": 512
+        },
+        "missions-refresh.css": {
+          "bytes": 2560,
+          "gzip_bytes": 899
+        },
+        "navigation.css": {
+          "bytes": 4922,
+          "gzip_bytes": 1235
+        },
+        "occ-flight-context.css": {
+          "bytes": 1315,
+          "gzip_bytes": 612
+        },
+        "pilot-experience.css": {
+          "bytes": 2310,
+          "gzip_bytes": 895
+        },
+        "problem-reports.css": {
+          "bytes": 969,
+          "gzip_bytes": 449
+        },
+        "profile-panel.css": {
+          "bytes": 1079,
+          "gzip_bytes": 489
+        },
+        "scheduled-operations.css": {
+          "bytes": 11405,
+          "gzip_bytes": 2978
+        },
+        "theme-loadsheet.css": {
+          "bytes": 12219,
+          "gzip_bytes": 2878
+        },
+        "usability.css": {
+          "bytes": 2419,
+          "gzip_bytes": 805
+        }
+      },
+      "chromium": "151.0.7922.34",
+      "desktop": {
+        "cpu_throttle": 1,
+        "initial_ms": {
+          "domContentLoadedEventEnd": 568.5,
+          "loadEventEnd": 569.3000000000466
+        },
+        "initial_tab_metrics": {
+          "JSHeapUsedSize": 17315824,
+          "LayoutCount": 20,
+          "Nodes": 1424,
+          "RecalcStyleCount": 26,
+          "TaskDuration": 1.245522
+        },
+        "local_requests": 61,
+        "post_poll_tab_metrics": {
+          "JSHeapUsedSize": 16675588,
+          "LayoutCount": 30,
+          "Nodes": 2344,
+          "RecalcStyleCount": 36,
+          "TaskDuration": 1.376921
+        },
+        "ten_polls": {
+          "elapsedMs": 466.20000000006985,
+          "renderMs": 29.100000000209548,
+          "renders": 20
+        },
+        "viewport": [
+          1366,
+          900
+        ]
+      },
+      "mobile": {
+        "cpu_throttle": 4,
+        "initial_ms": {
+          "domContentLoadedEventEnd": 1428.8000000000466,
+          "loadEventEnd": 1429.0999999999767
+        },
+        "initial_tab_metrics": {
+          "JSHeapUsedSize": 15427944,
+          "LayoutCount": 17,
+          "Nodes": 1424,
+          "RecalcStyleCount": 27,
+          "TaskDuration": 2.758571
+        },
+        "local_requests": 60,
+        "post_poll_tab_metrics": {
+          "JSHeapUsedSize": 16694792,
+          "LayoutCount": 27,
+          "Nodes": 2344,
+          "RecalcStyleCount": 37,
+          "TaskDuration": 3.19149
+        },
+        "ten_polls": {
+          "elapsedMs": 787.8000000000466,
+          "renderMs": 130.50000000011642,
+          "renders": 20
+        },
+        "viewport": [
+          390,
+          844
+        ]
+      }
+    },
+    "candidate": {
+      "assets": {
+        "acmi.css": {
+          "bytes": 5889,
+          "gzip_bytes": 1732
+        },
+        "app.css": {
+          "bytes": 257255,
+          "gzip_bytes": 52061
+        },
+        "app.js": {
+          "bytes": 2152419,
+          "gzip_bytes": 618239
+        },
+        "flight-planning.css": {
+          "bytes": 28981,
+          "gzip_bytes": 6549
+        },
+        "group-flight.css": {
+          "bytes": 5561,
+          "gzip_bytes": 1737
+        },
+        "home-board.css": {
+          "bytes": 2510,
+          "gzip_bytes": 960
+        },
+        "home-layout.css": {
+          "bytes": 3213,
+          "gzip_bytes": 1102
+        },
+        "hoppie-center.css": {
+          "bytes": 4672,
+          "gzip_bytes": 1490
+        },
+        "interline.css": {
+          "bytes": 3635,
+          "gzip_bytes": 1254
+        },
+        "investor-relations.css": {
+          "bytes": 5275,
+          "gzip_bytes": 1872
+        },
+        "load-balance.css": {
+          "bytes": 1542,
+          "gzip_bytes": 614
+        },
+        "load-visualizer-727-graphic.css": {
+          "bytes": 1198,
+          "gzip_bytes": 520
+        },
+        "load-visualizer-727.css": {
+          "bytes": 5305,
+          "gzip_bytes": 1782
+        },
+        "load-visualizer-graphic.css": {
+          "bytes": 799,
+          "gzip_bytes": 413
+        },
+        "load-visualizer.css": {
+          "bytes": 5305,
+          "gzip_bytes": 1782
+        },
+        "mission-accents.css": {
+          "bytes": 1141,
+          "gzip_bytes": 512
+        },
+        "missions-refresh.css": {
+          "bytes": 2560,
+          "gzip_bytes": 899
+        },
+        "navigation.css": {
+          "bytes": 4922,
+          "gzip_bytes": 1235
+        },
+        "occ-flight-context.css": {
+          "bytes": 1315,
+          "gzip_bytes": 612
+        },
+        "pilot-experience.css": {
+          "bytes": 2310,
+          "gzip_bytes": 895
+        },
+        "problem-reports.css": {
+          "bytes": 969,
+          "gzip_bytes": 449
+        },
+        "profile-panel.css": {
+          "bytes": 1079,
+          "gzip_bytes": 489
+        },
+        "scheduled-operations.css": {
+          "bytes": 11405,
+          "gzip_bytes": 2978
+        },
+        "theme-loadsheet.css": {
+          "bytes": 12219,
+          "gzip_bytes": 2878
+        },
+        "usability.css": {
+          "bytes": 2419,
+          "gzip_bytes": 805
+        }
+      },
+      "chromium": "151.0.7922.34",
+      "desktop": {
+        "cpu_throttle": 1,
+        "initial_ms": {
+          "domContentLoadedEventEnd": 502,
+          "loadEventEnd": 502.69999999995343
+        },
+        "initial_tab_metrics": {
+          "JSHeapUsedSize": 17266464,
+          "LayoutCount": 18,
+          "Nodes": 1424,
+          "RecalcStyleCount": 21,
+          "TaskDuration": 1.048827
+        },
+        "local_requests": 61,
+        "post_poll_tab_metrics": {
+          "JSHeapUsedSize": 17978592,
+          "LayoutCount": 28,
+          "Nodes": 1904,
+          "RecalcStyleCount": 31,
+          "TaskDuration": 1.103711
+        },
+        "ten_polls": {
+          "elapsedMs": 336.10000000009313,
+          "renderMs": 8.900000000139698,
+          "renders": 10
+        },
+        "viewport": [
+          1366,
+          900
+        ]
+      },
+      "mobile": {
+        "cpu_throttle": 4,
+        "initial_ms": {
+          "domContentLoadedEventEnd": 1165,
+          "loadEventEnd": 1166
+        },
+        "initial_tab_metrics": {
+          "JSHeapUsedSize": 15746088,
+          "LayoutCount": 14,
+          "Nodes": 1568,
+          "RecalcStyleCount": 24,
+          "TaskDuration": 1.91653
+        },
+        "local_requests": 60,
+        "post_poll_tab_metrics": {
+          "JSHeapUsedSize": 16460716,
+          "LayoutCount": 24,
+          "Nodes": 2048,
+          "RecalcStyleCount": 34,
+          "TaskDuration": 2.085045
+        },
+        "ten_polls": {
+          "elapsedMs": 270.69999999995343,
+          "renderMs": 36.300000000046566,
+          "renders": 10
+        },
+        "viewport": [
+          390,
+          844
+        ]
+      }
+    }
+  },
+  "cargo_concurrency": {
+    "candidate": {
+      "acars_complete_attempts": 1,
+      "allocated": 12,
+      "allocation_ms": 447.6,
+      "audit_enabled": true,
+      "audit_ms": 7164.1,
+      "audit_status": 200,
+      "bridge_attempts": 1,
+      "bridge_ms": 2021.3,
+      "busy": 3,
+      "database_mib": 15.1,
+      "history_csv_bytes": 1129,
+      "history_csv_ms": 49.3,
+      "human_booking_attempts": 1,
+      "human_booking_ms": 1651.2,
+      "human_manifest_ms": 15.0,
+      "inspection_ms": 6617.3,
+      "inventory_csv_bytes": 328810,
+      "inventory_csv_ms": 84.6,
+      "last_selected_awb": "901-27000876",
+      "otto_attempts": 3,
+      "otto_dispatch_ms": 674.5,
+      "otto_ms": 2606.4,
+      "otto_preview_ms": 141.4,
+      "otto_transitions": 3,
+      "peak_rss_mib": 145.5,
+      "pirep_attempts": 1,
+      "pirep_ms": 1027.7,
+      "probe_phases": {
+        "after_scan": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 16.0
+        },
+        "before_scan": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 49.0
+        },
+        "history_csv": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 18.1
+        },
+        "inspection": {
+          "busy": 3,
+          "count": 51,
+          "max_ms": 643.6
+        },
+        "inventory_csv": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 27.2
+        },
+        "publication": {
+          "busy": 0,
+          "count": 2,
+          "max_ms": 32.5
+        },
+        "snapshot": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 426.9
+        }
+      },
+      "probes": 58,
+      "publication_write_ms": [
+        17.2
+      ],
+      "search_page_ms": 24.7,
+      "seeded_awbs": 10000,
+      "snapshot_ms": 403.9,
+      "stock_created": 0,
+      "stock_ms": 1570.0
+    },
+    "upstream": {
+      "acars_complete_attempts": 1,
+      "allocated": 12,
+      "allocation_ms": 485.7,
+      "audit_enabled": true,
+      "audit_ms": 6851.7,
+      "audit_status": 200,
+      "bridge_attempts": 1,
+      "bridge_ms": 2991.5,
+      "busy": 5,
+      "database_mib": 15.1,
+      "history_csv_bytes": 1129,
+      "history_csv_ms": 1151.7,
+      "human_booking_attempts": 1,
+      "human_booking_ms": 2064.3,
+      "human_manifest_ms": 8.8,
+      "inspection_ms": 6425.1,
+      "inventory_csv_bytes": 328810,
+      "inventory_csv_ms": 176.7,
+      "last_selected_awb": "901-27000876",
+      "otto_attempts": 4,
+      "otto_dispatch_ms": 546.0,
+      "otto_ms": 2541.5,
+      "otto_preview_ms": 95.0,
+      "otto_transitions": 3,
+      "peak_rss_mib": 142.3,
+      "pirep_attempts": 1,
+      "pirep_ms": 785.4,
+      "probe_phases": {
+        "after_scan": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 15.1
+        },
+        "before_scan": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 56.6
+        },
+        "history_csv": {
+          "busy": 2,
+          "count": 3,
+          "max_ms": 557.3
+        },
+        "inspection": {
+          "busy": 3,
+          "count": 49,
+          "max_ms": 652.0
+        },
+        "inventory_csv": {
+          "busy": 0,
+          "count": 2,
+          "max_ms": 57.9
+        },
+        "publication": {
+          "busy": 0,
+          "count": 2,
+          "max_ms": 39.7
+        },
+        "snapshot": {
+          "busy": 0,
+          "count": 1,
+          "max_ms": 301.6
+        }
+      },
+      "probes": 59,
+      "publication_write_ms": [
+        20.4
+      ],
+      "search_page_ms": 31.3,
+      "seeded_awbs": 10000,
+      "snapshot_ms": 283.3,
+      "stock_created": 0,
+      "stock_ms": 1984.2
+    }
+  },
+  "growth": {
+    "candidate": {
+      "backup": {
+        "compression_ms": 11388.85,
+        "evidence": {
+          "logbook.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "problem_reports.sqlite3": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "record_checks": {
+            "accepted_pireps": 95924,
+            "completed_otto": 50010,
+            "human_net": 1250796000.0,
+            "orphan_movement_pireps": 0,
+            "orphan_movements": 0,
+            "otto_net": 273407430.0
+          },
+          "usage.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          }
+        },
+        "extraction_ms": 3145.33,
+        "snapshot_bytes": 574324736,
+        "snapshot_ms": 2660.82,
+        "verification_ms": 3932.02,
+        "zip_bytes": 69268262
+      },
+      "cold_import_ms": 1184.6,
+      "database_summary": {
+        "logbook.db": {
+          "file_bytes": 574246912,
+          "free_bytes": 8192,
+          "index_bytes": 79663104,
+          "journal_mode": "delete",
+          "tables": 170,
+          "wal_bytes": 0
+        },
+        "problem_reports.sqlite3": {
+          "file_bytes": 24576,
+          "free_bytes": 0,
+          "index_bytes": 12288,
+          "journal_mode": "delete",
+          "tables": 2,
+          "wal_bytes": 0
+        },
+        "usage.db": {
+          "file_bytes": 53248,
+          "free_bytes": 0,
+          "index_bytes": 24576,
+          "journal_mode": "delete",
+          "tables": 6,
+          "wal_bytes": 0
+        }
+      },
+      "environment": {
+        "cpu_affinity": [
+          0
+        ],
+        "flask": "3.1.3",
+        "linux": "6.18.64",
+        "python": "3.12.14",
+        "sqlite": "3.53.1"
+      },
+      "http": {
+        "acars": {
+          "bytes": 593,
+          "first_ms": 26.758,
+          "max_ms": 341.57,
+          "median_ms": 45.284,
+          "p95_ms": 341.57,
+          "p99_ms": 341.57,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "acmi": {
+          "bytes": 1117,
+          "first_ms": 8.466,
+          "max_ms": 7.87,
+          "median_ms": 7.565,
+          "p95_ms": 7.87,
+          "p99_ms": 7.87,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "bootstrap": {
+          "bytes": 972892,
+          "first_ms": 2134.145,
+          "max_ms": 24.928,
+          "median_ms": 17.384,
+          "p95_ms": 24.928,
+          "p99_ms": 24.928,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "campaigns": {
+          "bytes": 716,
+          "first_ms": 8.222,
+          "max_ms": 7.758,
+          "median_ms": 6.946,
+          "p95_ms": 7.758,
+          "p99_ms": 7.758,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 2
+        },
+        "cargo_demand": {
+          "bytes": 251,
+          "first_ms": 24.705,
+          "max_ms": 36.447,
+          "median_ms": 9.523,
+          "p95_ms": 36.447,
+          "p99_ms": 36.447,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "cargo_stock": {
+          "bytes": 13585,
+          "first_ms": 420.422,
+          "max_ms": 427.181,
+          "median_ms": 401.143,
+          "p95_ms": 427.181,
+          "p99_ms": 427.181,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "fin_ledger": {
+          "bytes": 9207,
+          "first_ms": 247.435,
+          "max_ms": 272.568,
+          "median_ms": 193.005,
+          "p95_ms": 272.568,
+          "p99_ms": 272.568,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 6
+        },
+        "fleet": {
+          "bytes": 20116,
+          "first_ms": 208.198,
+          "max_ms": 328.493,
+          "median_ms": 194.27,
+          "p95_ms": 328.493,
+          "p99_ms": 328.493,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "home": {
+          "bytes": 5587,
+          "first_ms": 5749.772,
+          "max_ms": 21.848,
+          "median_ms": 3.854,
+          "p95_ms": 21.848,
+          "p99_ms": 21.848,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "ir": {
+          "bytes": 883,
+          "first_ms": 5.047,
+          "max_ms": 5.184,
+          "median_ms": 4.483,
+          "p95_ms": 5.184,
+          "p99_ms": 5.184,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "maintenance": {
+          "bytes": 87304,
+          "first_ms": 12.483,
+          "max_ms": 11.454,
+          "median_ms": 10.414,
+          "p95_ms": 11.454,
+          "p99_ms": 11.454,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 166
+        },
+        "map": {
+          "bytes": 3505,
+          "first_ms": 78.959,
+          "max_ms": 60.975,
+          "median_ms": 24.301,
+          "p95_ms": 60.975,
+          "p99_ms": 60.975,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "network_7d": {
+          "bytes": 17845,
+          "first_ms": 393.733,
+          "max_ms": 5.322,
+          "median_ms": 4.607,
+          "p95_ms": 5.322,
+          "p99_ms": 5.322,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "network_90d": {
+          "bytes": 18406,
+          "first_ms": 508.039,
+          "max_ms": 4.645,
+          "median_ms": 4.188,
+          "p95_ms": 4.645,
+          "p99_ms": 4.645,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "otto": {
+          "bytes": 6822,
+          "first_ms": 8.173,
+          "max_ms": 24.988,
+          "median_ms": 8.118,
+          "p95_ms": 24.988,
+          "p99_ms": 24.988,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_history": {
+          "bytes": 23394,
+          "first_ms": 297.496,
+          "max_ms": 315.155,
+          "median_ms": 269.345,
+          "p95_ms": 315.155,
+          "p99_ms": 315.155,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_options": {
+          "bytes": 853,
+          "first_ms": 121.664,
+          "max_ms": 213.304,
+          "median_ms": 119.199,
+          "p95_ms": 213.304,
+          "p99_ms": 213.304,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 51
+        },
+        "personnel": {
+          "bytes": 23568,
+          "first_ms": 730.046,
+          "max_ms": 613.591,
+          "median_ms": 559.481,
+          "p95_ms": 613.591,
+          "p99_ms": 613.591,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "pilot": {
+          "bytes": 3795,
+          "first_ms": 53.693,
+          "max_ms": 91.756,
+          "median_ms": 68.826,
+          "p95_ms": 91.756,
+          "p99_ms": 91.756,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 14
+        },
+        "relief": {
+          "bytes": 158,
+          "first_ms": 22.785,
+          "max_ms": 32.62,
+          "median_ms": 7.641,
+          "p95_ms": 32.62,
+          "p99_ms": 32.62,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "soc": {
+          "bytes": 370,
+          "first_ms": 9.36,
+          "max_ms": 35.33,
+          "median_ms": 7.045,
+          "p95_ms": 35.33,
+          "p99_ms": 35.33,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 8
+        }
+      },
+      "largest_tables": {
+        "acmi_aircraft_commitments": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "bridge_inbound": {
+          "index_bytes": 90112,
+          "rows": 1471,
+          "table_bytes": 118784
+        },
+        "cargo_movements": {
+          "index_bytes": 23777280,
+          "rows": 225090,
+          "table_bytes": 24195072
+        },
+        "cargo_shipments": {
+          "index_bytes": 20652032,
+          "rows": 125070,
+          "table_bytes": 62496768
+        },
+        "mx_baselines": {
+          "index_bytes": 16384,
+          "rows": 264,
+          "table_bytes": 28672
+        },
+        "mx_orders": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "native_communications": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "otto_audit": {
+          "index_bytes": 1363968,
+          "rows": 50041,
+          "table_bytes": 2686976
+        },
+        "otto_flights": {
+          "index_bytes": 10567680,
+          "rows": 50010,
+          "table_bytes": 12787712
+        },
+        "payroll_runs": {
+          "index_bytes": 12288,
+          "rows": 256,
+          "table_bytes": 20480
+        },
+        "pireps": {
+          "index_bytes": 22437888,
+          "rows": 100000,
+          "table_bytes": 391360512
+        },
+        "shop_revision": {
+          "index_bytes": 16384,
+          "rows": 40,
+          "table_bytes": 12288
+        },
+        "soc_sector": {
+          "index_bytes": 28672,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "system_flights": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "wallet": {
+          "index_bytes": 0,
+          "rows": 256,
+          "table_bytes": 32768
+        }
+      },
+      "mixed": {
+        "cpu_s": 118.405,
+        "error_count": 0,
+        "io_bytes": {
+          "read_bytes": 0,
+          "write_bytes": 897236992
+        },
+        "paths": {
+          "acars": {
+            "max_ms": 4019.206,
+            "median_ms": 859.51,
+            "p95_ms": 1901.126,
+            "p99_ms": 3746.133,
+            "samples": 153
+          },
+          "acmi": {
+            "max_ms": 2245.236,
+            "median_ms": 275.843,
+            "p95_ms": 984.437,
+            "p99_ms": 1813.492,
+            "samples": 140
+          },
+          "home": {
+            "max_ms": 22889.945,
+            "median_ms": 3734.277,
+            "p95_ms": 12826.186,
+            "p99_ms": 22553.583,
+            "samples": 144
+          },
+          "maintenance": {
+            "max_ms": 2640.974,
+            "median_ms": 527.419,
+            "p95_ms": 1406.219,
+            "p99_ms": 2406.305,
+            "samples": 137
+          },
+          "map": {
+            "max_ms": 6039.838,
+            "median_ms": 691.458,
+            "p95_ms": 1571.054,
+            "p99_ms": 4280.869,
+            "samples": 147
+          },
+          "network_7d": {
+            "max_ms": 1504.302,
+            "median_ms": 146.584,
+            "p95_ms": 692.861,
+            "p99_ms": 837.028,
+            "samples": 156
+          },
+          "personnel": {
+            "max_ms": 13565.143,
+            "median_ms": 10712.615,
+            "p95_ms": 12409.154,
+            "p99_ms": 12810.895,
+            "samples": 159
+          },
+          "pilot": {
+            "max_ms": 7421.854,
+            "median_ms": 1017.708,
+            "p95_ms": 4090.205,
+            "p99_ms": 6474.132,
+            "samples": 150
+          }
+        },
+        "requests_per_s": 9.48,
+        "rss_kib": [
+          311592,
+          343408,
+          350016,
+          389172,
+          400060,
+          420444,
+          438684,
+          443276,
+          444468,
+          440796,
+          442704,
+          471696,
+          460400,
+          470100,
+          489036,
+          501660,
+          508288,
+          520308,
+          537484,
+          554772,
+          534764,
+          536348,
+          550236,
+          569256,
+          570832,
+          574844,
+          582856,
+          594200,
+          602084,
+          607952,
+          618444,
+          626728,
+          632228,
+          634996,
+          636896,
+          637340,
+          637928,
+          638520,
+          638520,
+          638524,
+          638524,
+          638524,
+          639980,
+          639984,
+          639996,
+          640716,
+          641752,
+          645124,
+          648728,
+          653616,
+          655780,
+          658024,
+          658024,
+          658108,
+          658108,
+          658108,
+          658108,
+          658108,
+          658116,
+          658240,
+          658832,
+          659628,
+          660884,
+          663692,
+          666352,
+          668680,
+          672916,
+          678004,
+          678116,
+          678396,
+          678860,
+          679032,
+          679036,
+          679036,
+          679036,
+          679040,
+          679048,
+          680432,
+          680436,
+          680440,
+          680440,
+          680452,
+          680452,
+          681264,
+          684088,
+          687752,
+          690560,
+          690852,
+          691872,
+          692848,
+          692944,
+          692944,
+          692944,
+          692944,
+          693828,
+          693828,
+          695188,
+          698768,
+          699848,
+          701920,
+          708576,
+          722580
+        ],
+        "statuses": {
+          "200": 1186
+        },
+        "users": 25,
+        "wall_s": 125.1,
+        "workers": {
+          "due_age_s_at_poll": [
+            null,
+            null,
+            null,
+            null,
+            49680.0,
+            49680.0,
+            49680.0,
+            null
+          ],
+          "durations": {
+            "booking_cleanup": {
+              "max_ms": 52.707,
+              "median_ms": 52.707,
+              "p95_ms": 52.707,
+              "p99_ms": 52.707,
+              "samples": 1
+            },
+            "campaign": {
+              "max_ms": 3.099,
+              "median_ms": 3.099,
+              "p95_ms": 3.099,
+              "p99_ms": 3.099,
+              "samples": 1
+            },
+            "due_probe": {
+              "max_ms": 221.24,
+              "median_ms": 34.91,
+              "p95_ms": 221.24,
+              "p99_ms": 221.24,
+              "samples": 8
+            },
+            "otto": {
+              "max_ms": 4053.643,
+              "median_ms": 323.918,
+              "p95_ms": 4053.643,
+              "p99_ms": 4053.643,
+              "samples": 8
+            },
+            "stock": {
+              "max_ms": 32395.994,
+              "median_ms": 32395.994,
+              "p95_ms": 32395.994,
+              "p99_ms": 32395.994,
+              "samples": 1
+            },
+            "timetable": {
+              "max_ms": 446.586,
+              "median_ms": 446.586,
+              "p95_ms": 446.586,
+              "p99_ms": 446.586,
+              "samples": 1
+            }
+          },
+          "events": {
+            "cargo_created": 54,
+            "cargo_errors": 0,
+            "final_otto_active": 0,
+            "otto_retry_failures": 0,
+            "otto_transitions": 22,
+            "timetable_pass": 1
+          }
+        },
+        "writer_probe": {
+          "busy": 27,
+          "max_ms": 4849.567,
+          "median_ms": 0.831,
+          "p95_ms": 367.201,
+          "p99_ms": 718.592,
+          "samples": 102
+        }
+      },
+      "otto_inventory": {
+        "digest": "5cbfe3119c780f31afddbda49c098cd7805317f650a8d1d128638e02806dcda3",
+        "first_ms": 2542.108,
+        "max_ms": 2183.954,
+        "median_ms": 1747.984,
+        "p95_ms": 2183.954,
+        "p99_ms": 2183.954,
+        "plans": [
+          [
+            "SEARCH cargo_shipments USING INDEX idx_cargo_shipments_station (current_station=? AND status=?)",
+            "CORRELATED SCALAR SUBQUERY 1",
+            "SEARCH cargo_movements USING INDEX idx_cargo_movements_shipment (shipment_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          [
+            "SCAN sqlite_master"
+          ],
+          [
+            "SCAN bookings"
+          ],
+          [
+            "SEARCH bridge_inbound USING INDEX idx_bridge_inbound_shipment (shipment_id=?)"
+          ]
+        ],
+        "reads": 2945,
+        "rows": 25000,
+        "samples": 5
+      },
+      "peak_rss_kib": 731212,
+      "reporting_epoch": 1819368000,
+      "revision": "6aa66090e765d92174c806b18f1d8b848f69be49",
+      "scenario": "growth",
+      "seed": 24301,
+      "seed_ms": 13371.33,
+      "working_tree_tracked_changes": true
+    },
+    "upstream": {
+      "backup": {
+        "compression_ms": 14066.36,
+        "evidence": {
+          "logbook.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "problem_reports.sqlite3": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "record_checks": {
+            "accepted_pireps": 95924,
+            "completed_otto": 50000,
+            "human_net": 1250796000.0,
+            "orphan_movement_pireps": 0,
+            "orphan_movements": 0,
+            "otto_net": 275000000.0
+          },
+          "usage.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          }
+        },
+        "extraction_ms": 1884.39,
+        "snapshot_bytes": 573898752,
+        "snapshot_ms": 2188.67,
+        "verification_ms": 4507.65,
+        "zip_bytes": 69192802
+      },
+      "cold_import_ms": 737.49,
+      "database_summary": {
+        "logbook.db": {
+          "file_bytes": 573820928,
+          "free_bytes": 0,
+          "index_bytes": 79613952,
+          "journal_mode": "delete",
+          "tables": 168,
+          "wal_bytes": 0
+        },
+        "problem_reports.sqlite3": {
+          "file_bytes": 24576,
+          "free_bytes": 0,
+          "index_bytes": 12288,
+          "journal_mode": "delete",
+          "tables": 2,
+          "wal_bytes": 0
+        },
+        "usage.db": {
+          "file_bytes": 53248,
+          "free_bytes": 0,
+          "index_bytes": 24576,
+          "journal_mode": "delete",
+          "tables": 6,
+          "wal_bytes": 0
+        }
+      },
+      "environment": {
+        "cpu_affinity": [
+          0
+        ],
+        "flask": "3.1.3",
+        "linux": "6.18.64",
+        "python": "3.12.14",
+        "sqlite": "3.53.1"
+      },
+      "http": {
+        "acars": {
+          "bytes": 593,
+          "first_ms": 20.605,
+          "max_ms": 27.362,
+          "median_ms": 19.498,
+          "p95_ms": 27.362,
+          "p99_ms": 27.362,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "acmi": {
+          "bytes": 1117,
+          "first_ms": 9.397,
+          "max_ms": 23.614,
+          "median_ms": 8.406,
+          "p95_ms": 23.614,
+          "p99_ms": 23.614,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "bootstrap": {
+          "bytes": 972892,
+          "first_ms": 1908.978,
+          "max_ms": 56.767,
+          "median_ms": 12.356,
+          "p95_ms": 56.767,
+          "p99_ms": 56.767,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "campaigns": {
+          "bytes": 716,
+          "first_ms": 7.02,
+          "max_ms": 9.153,
+          "median_ms": 7.935,
+          "p95_ms": 9.153,
+          "p99_ms": 9.153,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 2
+        },
+        "cargo_demand": {
+          "bytes": 251,
+          "first_ms": 7.119,
+          "max_ms": 48.356,
+          "median_ms": 7.159,
+          "p95_ms": 48.356,
+          "p99_ms": 48.356,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "cargo_stock": {
+          "bytes": 13585,
+          "first_ms": 420.656,
+          "max_ms": 377.176,
+          "median_ms": 373.626,
+          "p95_ms": 377.176,
+          "p99_ms": 377.176,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "fin_ledger": {
+          "bytes": 9201,
+          "first_ms": 124.118,
+          "max_ms": 108.533,
+          "median_ms": 104.59,
+          "p95_ms": 108.533,
+          "p99_ms": 108.533,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 6
+        },
+        "fleet": {
+          "bytes": 20116,
+          "first_ms": 234.543,
+          "max_ms": 264.351,
+          "median_ms": 143.994,
+          "p95_ms": 264.351,
+          "p99_ms": 264.351,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "home": {
+          "bytes": 5587,
+          "first_ms": 4008.912,
+          "max_ms": 21.033,
+          "median_ms": 4.041,
+          "p95_ms": 21.033,
+          "p99_ms": 21.033,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "ir": {
+          "bytes": 883,
+          "first_ms": 5.401,
+          "max_ms": 21.755,
+          "median_ms": 4.519,
+          "p95_ms": 21.755,
+          "p99_ms": 21.755,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "maintenance": {
+          "bytes": 87334,
+          "first_ms": 12.807,
+          "max_ms": 12.114,
+          "median_ms": 11.54,
+          "p95_ms": 12.114,
+          "p99_ms": 12.114,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 246
+        },
+        "map": {
+          "bytes": 3504,
+          "first_ms": 67.995,
+          "max_ms": 37.849,
+          "median_ms": 20.265,
+          "p95_ms": 37.849,
+          "p99_ms": 37.849,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "network_7d": {
+          "bytes": 17845,
+          "first_ms": 397.393,
+          "max_ms": 18.207,
+          "median_ms": 5.694,
+          "p95_ms": 18.207,
+          "p99_ms": 18.207,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "network_90d": {
+          "bytes": 18406,
+          "first_ms": 507.806,
+          "max_ms": 4.471,
+          "median_ms": 4.143,
+          "p95_ms": 4.471,
+          "p99_ms": 4.471,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "otto": {
+          "bytes": 6820,
+          "first_ms": 7.51,
+          "max_ms": 29.898,
+          "median_ms": 8.024,
+          "p95_ms": 29.898,
+          "p99_ms": 29.898,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_history": {
+          "bytes": 23394,
+          "first_ms": 241.107,
+          "max_ms": 306.812,
+          "median_ms": 246.979,
+          "p95_ms": 306.812,
+          "p99_ms": 306.812,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_options": {
+          "bytes": 852,
+          "first_ms": 111.866,
+          "max_ms": 104.366,
+          "median_ms": 95.43,
+          "p95_ms": 104.366,
+          "p99_ms": 104.366,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 51
+        },
+        "personnel": {
+          "bytes": 23568,
+          "first_ms": 515.047,
+          "max_ms": 538.83,
+          "median_ms": 514.268,
+          "p95_ms": 538.83,
+          "p99_ms": 538.83,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "pilot": {
+          "bytes": 3795,
+          "first_ms": 66.634,
+          "max_ms": 69.611,
+          "median_ms": 42.619,
+          "p95_ms": 69.611,
+          "p99_ms": 69.611,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 14
+        },
+        "relief": {
+          "bytes": 158,
+          "first_ms": 18.24,
+          "max_ms": 28.395,
+          "median_ms": 6.658,
+          "p95_ms": 28.395,
+          "p99_ms": 28.395,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "soc": {
+          "bytes": 370,
+          "first_ms": 7.688,
+          "max_ms": 24.417,
+          "median_ms": 7.692,
+          "p95_ms": 24.417,
+          "p99_ms": 24.417,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 8
+        }
+      },
+      "largest_tables": {
+        "acmi_aircraft_commitments": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "bridge_inbound": {
+          "index_bytes": 90112,
+          "rows": 1471,
+          "table_bytes": 118784
+        },
+        "cargo_movements": {
+          "index_bytes": 23764992,
+          "rows": 225020,
+          "table_bytes": 24174592
+        },
+        "cargo_shipments": {
+          "index_bytes": 20623360,
+          "rows": 125010,
+          "table_bytes": 62181376
+        },
+        "mx_baselines": {
+          "index_bytes": 16384,
+          "rows": 264,
+          "table_bytes": 28672
+        },
+        "mx_orders": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "native_communications": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "otto_audit": {
+          "index_bytes": 1359872,
+          "rows": 50021,
+          "table_bytes": 2686976
+        },
+        "otto_flights": {
+          "index_bytes": 10567680,
+          "rows": 50010,
+          "table_bytes": 12775424
+        },
+        "payroll_runs": {
+          "index_bytes": 12288,
+          "rows": 256,
+          "table_bytes": 20480
+        },
+        "pireps": {
+          "index_bytes": 22437888,
+          "rows": 100000,
+          "table_bytes": 391360512
+        },
+        "shop_revision": {
+          "index_bytes": 16384,
+          "rows": 40,
+          "table_bytes": 12288
+        },
+        "soc_sector": {
+          "index_bytes": 28672,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "system_flights": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "wallet": {
+          "index_bytes": 0,
+          "rows": 256,
+          "table_bytes": 32768
+        }
+      },
+      "mixed": {
+        "cpu_s": 105.014,
+        "error_count": 0,
+        "io_bytes": {
+          "read_bytes": 0,
+          "write_bytes": 774008832
+        },
+        "paths": {
+          "acars": {
+            "max_ms": 6456.708,
+            "median_ms": 1388.62,
+            "p95_ms": 4120.447,
+            "p99_ms": 5743.197,
+            "samples": 103
+          },
+          "acmi": {
+            "max_ms": 5336.58,
+            "median_ms": 768.163,
+            "p95_ms": 3896.894,
+            "p99_ms": 4509.315,
+            "samples": 113
+          },
+          "home": {
+            "max_ms": 34769.707,
+            "median_ms": 13800.815,
+            "p95_ms": 27483.937,
+            "p99_ms": 29568.99,
+            "samples": 117
+          },
+          "maintenance": {
+            "max_ms": 5322.248,
+            "median_ms": 1005.861,
+            "p95_ms": 3952.975,
+            "p99_ms": 5155.662,
+            "samples": 110
+          },
+          "map": {
+            "max_ms": 4970.026,
+            "median_ms": 1037.819,
+            "p95_ms": 3980.745,
+            "p99_ms": 4970.026,
+            "samples": 97
+          },
+          "network_7d": {
+            "max_ms": 2951.615,
+            "median_ms": 228.483,
+            "p95_ms": 1306.382,
+            "p99_ms": 2371.552,
+            "samples": 106
+          },
+          "personnel": {
+            "max_ms": 12045.744,
+            "median_ms": 8857.835,
+            "p95_ms": 11157.402,
+            "p99_ms": 11915.566,
+            "samples": 108
+          },
+          "pilot": {
+            "max_ms": 9797.699,
+            "median_ms": 2432.043,
+            "p95_ms": 4944.545,
+            "p99_ms": 8860.173,
+            "samples": 100
+          }
+        },
+        "requests_per_s": 6.5,
+        "rss_kib": [
+          309528,
+          331976,
+          354488,
+          385200,
+          402472,
+          406756,
+          426132,
+          437384,
+          450840,
+          463564,
+          482000,
+          498280,
+          501740,
+          508020,
+          514096,
+          524440,
+          539100,
+          551236,
+          575760,
+          567368,
+          577336,
+          582864,
+          592864,
+          627480,
+          636216,
+          648632,
+          651496,
+          653728,
+          676548,
+          684920,
+          690316,
+          691316,
+          693688,
+          696856,
+          697328,
+          698856,
+          706080,
+          708080,
+          708092,
+          709372,
+          710604,
+          712208,
+          712208,
+          712288,
+          712288,
+          712288,
+          712288,
+          712308,
+          712308,
+          712308,
+          712308,
+          712308,
+          712832,
+          712908,
+          713656,
+          714320,
+          714320,
+          714320,
+          714320,
+          714376,
+          714380,
+          714468,
+          716704,
+          716704,
+          719364,
+          719396,
+          723212,
+          725844,
+          733308,
+          733312,
+          733380,
+          734424,
+          738604,
+          739392,
+          739468,
+          740100,
+          741084,
+          741720,
+          741720,
+          741720,
+          743672,
+          743672,
+          743672,
+          743672,
+          743672,
+          743672
+        ],
+        "statuses": {
+          "200": 854
+        },
+        "users": 25,
+        "wall_s": 131.41,
+        "workers": {
+          "due_age_s_at_poll": [
+            null,
+            49680.0,
+            49680.0,
+            49680.0,
+            49680.0,
+            49680.0,
+            49680.0,
+            49680.0
+          ],
+          "durations": {
+            "booking_cleanup": {
+              "max_ms": 796.487,
+              "median_ms": 796.487,
+              "p95_ms": 796.487,
+              "p99_ms": 796.487,
+              "samples": 1
+            },
+            "campaign": {
+              "max_ms": 3700.244,
+              "median_ms": 3700.244,
+              "p95_ms": 3700.244,
+              "p99_ms": 3700.244,
+              "samples": 1
+            },
+            "due_probe": {
+              "max_ms": 2708.109,
+              "median_ms": 543.674,
+              "p95_ms": 2708.109,
+              "p99_ms": 2708.109,
+              "samples": 8
+            },
+            "otto": {
+              "max_ms": 1791.34,
+              "median_ms": 694.846,
+              "p95_ms": 1791.34,
+              "p99_ms": 1791.34,
+              "samples": 8
+            },
+            "stock": {
+              "max_ms": 70121.954,
+              "median_ms": 70121.954,
+              "p95_ms": 70121.954,
+              "p99_ms": 70121.954,
+              "samples": 1
+            },
+            "timetable": {
+              "max_ms": 532.727,
+              "median_ms": 532.727,
+              "p95_ms": 532.727,
+              "p99_ms": 532.727,
+              "samples": 1
+            }
+          },
+          "events": {
+            "cargo_created": 0,
+            "cargo_errors": 1,
+            "final_otto_active": 10,
+            "otto_retry_failures": 0,
+            "otto_transitions": 1,
+            "timetable_pass": 1
+          }
+        },
+        "writer_probe": {
+          "busy": 74,
+          "max_ms": 1975.223,
+          "median_ms": 152.303,
+          "p95_ms": 794.063,
+          "p99_ms": 1975.223,
+          "samples": 86
+        }
+      },
+      "otto_inventory": {
+        "digest": "5cbfe3119c780f31afddbda49c098cd7805317f650a8d1d128638e02806dcda3",
+        "first_ms": 1595.903,
+        "max_ms": 2440.664,
+        "median_ms": 1580.171,
+        "p95_ms": 2440.664,
+        "p99_ms": 2440.664,
+        "plans": [
+          [
+            "SEARCH cargo_shipments USING INDEX idx_cargo_shipments_station (current_station=? AND status=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          [
+            "SCAN sqlite_master"
+          ],
+          [
+            "SCAN bookings"
+          ],
+          [
+            "SEARCH cargo_movements USING INDEX idx_cargo_movements_shipment (shipment_id=?)"
+          ],
+          [
+            "SEARCH bridge_inbound USING INDEX idx_bridge_inbound_shipment (shipment_id=?)"
+          ]
+        ],
+        "reads": 26474,
+        "rows": 25000,
+        "samples": 5
+      },
+      "peak_rss_kib": 743580,
+      "reporting_epoch": 1819368000,
+      "revision": "808cdca11ab8ad8a40eaa637f9b2d4d56c365e61",
+      "scenario": "growth",
+      "seed": 24301,
+      "seed_ms": 12069.74,
+      "working_tree_tracked_changes": false
+    }
+  },
+  "normal": {
+    "candidate": {
+      "backup": {
+        "compression_ms": 3985.47,
+        "evidence": {
+          "logbook.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "problem_reports.sqlite3": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "record_checks": {
+            "accepted_pireps": 19184,
+            "completed_otto": 10005,
+            "human_net": 253218000.0,
+            "orphan_movement_pireps": 0,
+            "orphan_movements": 0,
+            "otto_net": 54203715.0
+          },
+          "usage.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          }
+        },
+        "extraction_ms": 670.48,
+        "snapshot_bytes": 115261440,
+        "snapshot_ms": 324.46,
+        "verification_ms": 1025.3,
+        "zip_bytes": 13872673
+      },
+      "cold_import_ms": 1720.64,
+      "database_summary": {
+        "logbook.db": {
+          "file_bytes": 115183616,
+          "free_bytes": 8192,
+          "index_bytes": 15888384,
+          "journal_mode": "delete",
+          "tables": 170,
+          "wal_bytes": 0
+        },
+        "problem_reports.sqlite3": {
+          "file_bytes": 24576,
+          "free_bytes": 0,
+          "index_bytes": 12288,
+          "journal_mode": "delete",
+          "tables": 2,
+          "wal_bytes": 0
+        },
+        "usage.db": {
+          "file_bytes": 53248,
+          "free_bytes": 0,
+          "index_bytes": 24576,
+          "journal_mode": "delete",
+          "tables": 6,
+          "wal_bytes": 0
+        }
+      },
+      "environment": {
+        "cpu_affinity": [
+          2
+        ],
+        "flask": "3.1.3",
+        "linux": "6.18.64",
+        "python": "3.12.14",
+        "sqlite": "3.53.1"
+      },
+      "http": {
+        "acars": {
+          "bytes": 593,
+          "first_ms": 33.222,
+          "max_ms": 49.257,
+          "median_ms": 32.401,
+          "p95_ms": 49.257,
+          "p99_ms": 49.257,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "acmi": {
+          "bytes": 1117,
+          "first_ms": 11.983,
+          "max_ms": 31.774,
+          "median_ms": 13.508,
+          "p95_ms": 31.774,
+          "p99_ms": 31.774,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "bootstrap": {
+          "bytes": 970041,
+          "first_ms": 2794.436,
+          "max_ms": 51.701,
+          "median_ms": 21.577,
+          "p95_ms": 51.701,
+          "p99_ms": 51.701,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "campaigns": {
+          "bytes": 716,
+          "first_ms": 10.895,
+          "max_ms": 26.398,
+          "median_ms": 10.782,
+          "p95_ms": 26.398,
+          "p99_ms": 26.398,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 2
+        },
+        "cargo_demand": {
+          "bytes": 251,
+          "first_ms": 10.769,
+          "max_ms": 27.657,
+          "median_ms": 12.068,
+          "p95_ms": 27.657,
+          "p99_ms": 27.657,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "cargo_stock": {
+          "bytes": 13577,
+          "first_ms": 140.791,
+          "max_ms": 215.845,
+          "median_ms": 150.516,
+          "p95_ms": 215.845,
+          "p99_ms": 215.845,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "fin_ledger": {
+          "bytes": 9204,
+          "first_ms": 50.481,
+          "max_ms": 50.873,
+          "median_ms": 34.768,
+          "p95_ms": 50.873,
+          "p99_ms": 50.873,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 6
+        },
+        "fleet": {
+          "bytes": 20114,
+          "first_ms": 60.239,
+          "max_ms": 74.642,
+          "median_ms": 54.069,
+          "p95_ms": 74.642,
+          "p99_ms": 74.642,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "home": {
+          "bytes": 5579,
+          "first_ms": 1431.38,
+          "max_ms": 30.797,
+          "median_ms": 6.255,
+          "p95_ms": 30.797,
+          "p99_ms": 30.797,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "ir": {
+          "bytes": 883,
+          "first_ms": 7.107,
+          "max_ms": 24.112,
+          "median_ms": 6.062,
+          "p95_ms": 24.112,
+          "p99_ms": 24.112,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "maintenance": {
+          "bytes": 87335,
+          "first_ms": 21.013,
+          "max_ms": 34.278,
+          "median_ms": 18.504,
+          "p95_ms": 34.278,
+          "p99_ms": 34.278,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 166
+        },
+        "map": {
+          "bytes": 1780,
+          "first_ms": 37.386,
+          "max_ms": 47.635,
+          "median_ms": 26.518,
+          "p95_ms": 47.635,
+          "p99_ms": 47.635,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "network_7d": {
+          "bytes": 17299,
+          "first_ms": 126.628,
+          "max_ms": 23.463,
+          "median_ms": 7.065,
+          "p95_ms": 23.463,
+          "p99_ms": 23.463,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "network_90d": {
+          "bytes": 18882,
+          "first_ms": 277.147,
+          "max_ms": 6.933,
+          "median_ms": 6.104,
+          "p95_ms": 6.933,
+          "p99_ms": 6.933,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "otto": {
+          "bytes": 3538,
+          "first_ms": 27.35,
+          "max_ms": 32.446,
+          "median_ms": 12.549,
+          "p95_ms": 32.446,
+          "p99_ms": 32.446,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_history": {
+          "bytes": 23228,
+          "first_ms": 100.877,
+          "max_ms": 106.534,
+          "median_ms": 100.196,
+          "p95_ms": 106.534,
+          "p99_ms": 106.534,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_options": {
+          "bytes": 853,
+          "first_ms": 76.413,
+          "max_ms": 61.519,
+          "median_ms": 37.34,
+          "p95_ms": 61.519,
+          "p99_ms": 61.519,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 51
+        },
+        "personnel": {
+          "bytes": 23347,
+          "first_ms": 154.54,
+          "max_ms": 170.287,
+          "median_ms": 150.819,
+          "p95_ms": 170.287,
+          "p99_ms": 170.287,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "pilot": {
+          "bytes": 3795,
+          "first_ms": 99.117,
+          "max_ms": 155.371,
+          "median_ms": 101.642,
+          "p95_ms": 155.371,
+          "p99_ms": 155.371,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 14
+        },
+        "relief": {
+          "bytes": 158,
+          "first_ms": 36.631,
+          "max_ms": 32.071,
+          "median_ms": 10.841,
+          "p95_ms": 32.071,
+          "p99_ms": 32.071,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "soc": {
+          "bytes": 370,
+          "first_ms": 14.511,
+          "max_ms": 27.556,
+          "median_ms": 11.169,
+          "p95_ms": 27.556,
+          "p99_ms": 27.556,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 8
+        }
+      },
+      "largest_tables": {
+        "acmi_aircraft_commitments": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "bridge_inbound": {
+          "index_bytes": 24576,
+          "rows": 295,
+          "table_bytes": 28672
+        },
+        "cargo_movements": {
+          "index_bytes": 4603904,
+          "rows": 45078,
+          "table_bytes": 4796416
+        },
+        "cargo_shipments": {
+          "index_bytes": 3989504,
+          "rows": 25068,
+          "table_bytes": 12300288
+        },
+        "mx_baselines": {
+          "index_bytes": 16384,
+          "rows": 234,
+          "table_bytes": 24576
+        },
+        "mx_orders": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "native_communications": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "otto_audit": {
+          "index_bytes": 262144,
+          "rows": 10021,
+          "table_bytes": 512000
+        },
+        "otto_flights": {
+          "index_bytes": 2015232,
+          "rows": 10005,
+          "table_bytes": 2473984
+        },
+        "payroll_runs": {
+          "index_bytes": 12288,
+          "rows": 256,
+          "table_bytes": 20480
+        },
+        "pireps": {
+          "index_bytes": 4218880,
+          "rows": 20000,
+          "table_bytes": 78258176
+        },
+        "shop_revision": {
+          "index_bytes": 16384,
+          "rows": 40,
+          "table_bytes": 12288
+        },
+        "soc_sector": {
+          "index_bytes": 28672,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "system_flights": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "wallet": {
+          "index_bytes": 0,
+          "rows": 256,
+          "table_bytes": 32768
+        }
+      },
+      "mixed": {
+        "cpu_s": 20.686,
+        "error_count": 0,
+        "io_bytes": {
+          "read_bytes": 0,
+          "write_bytes": 3018752
+        },
+        "paths": {
+          "acars": {
+            "max_ms": 1075.436,
+            "median_ms": 178.783,
+            "p95_ms": 321.309,
+            "p99_ms": 1075.436,
+            "samples": 50
+          },
+          "acmi": {
+            "max_ms": 298.425,
+            "median_ms": 54.463,
+            "p95_ms": 201.947,
+            "p99_ms": 298.425,
+            "samples": 50
+          },
+          "home": {
+            "max_ms": 4861.849,
+            "median_ms": 15.372,
+            "p95_ms": 3118.479,
+            "p99_ms": 4861.849,
+            "samples": 50
+          },
+          "maintenance": {
+            "max_ms": 868.282,
+            "median_ms": 76.445,
+            "p95_ms": 588.784,
+            "p99_ms": 868.282,
+            "samples": 50
+          },
+          "map": {
+            "max_ms": 754.888,
+            "median_ms": 60.794,
+            "p95_ms": 272.994,
+            "p99_ms": 754.888,
+            "samples": 50
+          },
+          "network_7d": {
+            "max_ms": 669.892,
+            "median_ms": 33.772,
+            "p95_ms": 108.306,
+            "p99_ms": 669.892,
+            "samples": 50
+          },
+          "personnel": {
+            "max_ms": 1483.899,
+            "median_ms": 378.237,
+            "p95_ms": 945.329,
+            "p99_ms": 1483.899,
+            "samples": 50
+          },
+          "pilot": {
+            "max_ms": 1221.622,
+            "median_ms": 274.198,
+            "p95_ms": 801.818,
+            "p99_ms": 1221.622,
+            "samples": 50
+          }
+        },
+        "requests_per_s": 9.93,
+        "rss_kib": [
+          136760,
+          157652,
+          173192,
+          185644,
+          185284,
+          207524,
+          205708,
+          203016,
+          202344,
+          205380,
+          207604,
+          206912,
+          205088,
+          204560,
+          204668,
+          213728,
+          223520,
+          222996,
+          224348,
+          223596,
+          220400,
+          223820,
+          218216,
+          220084,
+          220084,
+          220084,
+          221424,
+          219608,
+          220988,
+          224916,
+          226644,
+          228488,
+          229200,
+          229784,
+          231252,
+          229312,
+          226212,
+          226212,
+          228108,
+          229880
+        ],
+        "statuses": {
+          "200": 400
+        },
+        "users": 10,
+        "wall_s": 40.268,
+        "workers": {
+          "due_age_s_at_poll": [
+            null,
+            null,
+            49680.0
+          ],
+          "durations": {
+            "booking_cleanup": {
+              "max_ms": 105.513,
+              "median_ms": 105.513,
+              "p95_ms": 105.513,
+              "p99_ms": 105.513,
+              "samples": 1
+            },
+            "campaign": {
+              "max_ms": 6.227,
+              "median_ms": 6.227,
+              "p95_ms": 6.227,
+              "p99_ms": 6.227,
+              "samples": 1
+            },
+            "due_probe": {
+              "max_ms": 52.811,
+              "median_ms": 49.896,
+              "p95_ms": 52.811,
+              "p99_ms": 52.811,
+              "samples": 3
+            },
+            "otto": {
+              "max_ms": 357.268,
+              "median_ms": 19.954,
+              "p95_ms": 357.268,
+              "p99_ms": 357.268,
+              "samples": 3
+            },
+            "stock": {
+              "max_ms": 4449.805,
+              "median_ms": 4449.805,
+              "p95_ms": 4449.805,
+              "p99_ms": 4449.805,
+              "samples": 1
+            },
+            "timetable": {
+              "max_ms": 99.736,
+              "median_ms": 99.736,
+              "p95_ms": 99.736,
+              "p99_ms": 99.736,
+              "samples": 1
+            }
+          },
+          "events": {
+            "cargo_created": 57,
+            "cargo_errors": 0,
+            "final_otto_active": 0,
+            "otto_retry_failures": 0,
+            "otto_transitions": 10,
+            "timetable_pass": 1
+          }
+        },
+        "writer_probe": {
+          "busy": 5,
+          "max_ms": 208.025,
+          "median_ms": 0.181,
+          "p95_ms": 83.735,
+          "p99_ms": 208.025,
+          "samples": 40
+        }
+      },
+      "otto_inventory": {
+        "digest": "f39582ba1411619f2db4127fb9f1981c5943e127cc529a46d8a345f9f5d13f8c",
+        "first_ms": 512.262,
+        "max_ms": 505.43,
+        "median_ms": 430.027,
+        "p95_ms": 505.43,
+        "p99_ms": 505.43,
+        "plans": [
+          [
+            "SEARCH cargo_shipments USING INDEX idx_cargo_shipments_station (current_station=? AND status=?)",
+            "CORRELATED SCALAR SUBQUERY 1",
+            "SEARCH cargo_movements USING INDEX idx_cargo_movements_shipment (shipment_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          [
+            "SCAN sqlite_master"
+          ],
+          [
+            "SCAN bookings"
+          ],
+          [
+            "SEARCH bridge_inbound USING INDEX idx_bridge_inbound_shipment (shipment_id=?)"
+          ]
+        ],
+        "reads": 593,
+        "rows": 5000,
+        "samples": 9
+      },
+      "peak_rss_kib": 231520,
+      "reporting_epoch": 1819368000,
+      "revision": "6aa66090e765d92174c806b18f1d8b848f69be49",
+      "scenario": "normal",
+      "seed": 24301,
+      "seed_ms": 3857.4,
+      "working_tree_tracked_changes": false
+    },
+    "upstream": {
+      "backup": {
+        "compression_ms": 3977.65,
+        "evidence": {
+          "logbook.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "problem_reports.sqlite3": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "record_checks": {
+            "accepted_pireps": 19184,
+            "completed_otto": 10004,
+            "human_net": 253218000.0,
+            "orphan_movement_pireps": 0,
+            "orphan_movements": 0,
+            "otto_net": 54362972.0
+          },
+          "usage.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          }
+        },
+        "extraction_ms": 690.56,
+        "snapshot_bytes": 115236864,
+        "snapshot_ms": 302.65,
+        "verification_ms": 1477.1,
+        "zip_bytes": 13871134
+      },
+      "cold_import_ms": 1642.92,
+      "database_summary": {
+        "logbook.db": {
+          "file_bytes": 115159040,
+          "free_bytes": 8192,
+          "index_bytes": 15884288,
+          "journal_mode": "delete",
+          "tables": 170,
+          "wal_bytes": 0
+        },
+        "problem_reports.sqlite3": {
+          "file_bytes": 24576,
+          "free_bytes": 0,
+          "index_bytes": 12288,
+          "journal_mode": "delete",
+          "tables": 2,
+          "wal_bytes": 0
+        },
+        "usage.db": {
+          "file_bytes": 53248,
+          "free_bytes": 0,
+          "index_bytes": 24576,
+          "journal_mode": "delete",
+          "tables": 6,
+          "wal_bytes": 0
+        }
+      },
+      "environment": {
+        "cpu_affinity": [
+          2
+        ],
+        "flask": "3.1.3",
+        "linux": "6.18.64",
+        "python": "3.12.14",
+        "sqlite": "3.53.1"
+      },
+      "http": {
+        "acars": {
+          "bytes": 593,
+          "first_ms": 182.428,
+          "max_ms": 155.861,
+          "median_ms": 79.45,
+          "p95_ms": 155.861,
+          "p99_ms": 155.861,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "acmi": {
+          "bytes": 1117,
+          "first_ms": 40.367,
+          "max_ms": 51.998,
+          "median_ms": 24.953,
+          "p95_ms": 51.998,
+          "p99_ms": 51.998,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "bootstrap": {
+          "bytes": 970033,
+          "first_ms": 3027.611,
+          "max_ms": 57.279,
+          "median_ms": 22.302,
+          "p95_ms": 57.279,
+          "p99_ms": 57.279,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "campaigns": {
+          "bytes": 716,
+          "first_ms": 33.948,
+          "max_ms": 45.229,
+          "median_ms": 22.695,
+          "p95_ms": 45.229,
+          "p99_ms": 45.229,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 2
+        },
+        "cargo_demand": {
+          "bytes": 251,
+          "first_ms": 24.16,
+          "max_ms": 47.612,
+          "median_ms": 24.484,
+          "p95_ms": 47.612,
+          "p99_ms": 47.612,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "cargo_stock": {
+          "bytes": 13577,
+          "first_ms": 326.418,
+          "max_ms": 329.934,
+          "median_ms": 302.652,
+          "p95_ms": 329.934,
+          "p99_ms": 329.934,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "fin_ledger": {
+          "bytes": 9201,
+          "first_ms": 103.982,
+          "max_ms": 97.72,
+          "median_ms": 88.399,
+          "p95_ms": 97.72,
+          "p99_ms": 97.72,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 6
+        },
+        "fleet": {
+          "bytes": 20114,
+          "first_ms": 145.817,
+          "max_ms": 193.483,
+          "median_ms": 106.984,
+          "p95_ms": 193.483,
+          "p99_ms": 193.483,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "home": {
+          "bytes": 5579,
+          "first_ms": 1069.9,
+          "max_ms": 27.23,
+          "median_ms": 5.717,
+          "p95_ms": 27.23,
+          "p99_ms": 27.23,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "ir": {
+          "bytes": 883,
+          "first_ms": 14.636,
+          "max_ms": 31.242,
+          "median_ms": 15.095,
+          "p95_ms": 31.242,
+          "p99_ms": 31.242,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "maintenance": {
+          "bytes": 87365,
+          "first_ms": 67.265,
+          "max_ms": 85.16,
+          "median_ms": 57.805,
+          "p95_ms": 85.16,
+          "p99_ms": 85.16,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 246
+        },
+        "map": {
+          "bytes": 1780,
+          "first_ms": 44.617,
+          "max_ms": 65.77,
+          "median_ms": 19.596,
+          "p95_ms": 65.77,
+          "p99_ms": 65.77,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "network_7d": {
+          "bytes": 17299,
+          "first_ms": 273.529,
+          "max_ms": 36.96,
+          "median_ms": 15.253,
+          "p95_ms": 36.96,
+          "p99_ms": 36.96,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "network_90d": {
+          "bytes": 18589,
+          "first_ms": 519.773,
+          "max_ms": 39.508,
+          "median_ms": 15.962,
+          "p95_ms": 39.508,
+          "p99_ms": 39.508,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "otto": {
+          "bytes": 3535,
+          "first_ms": 23.576,
+          "max_ms": 56.535,
+          "median_ms": 24.426,
+          "p95_ms": 56.535,
+          "p99_ms": 56.535,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_history": {
+          "bytes": 23228,
+          "first_ms": 226.503,
+          "max_ms": 218.109,
+          "median_ms": 198.108,
+          "p95_ms": 218.109,
+          "p99_ms": 218.109,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_options": {
+          "bytes": 853,
+          "first_ms": 107.091,
+          "max_ms": 124.101,
+          "median_ms": 87.145,
+          "p95_ms": 124.101,
+          "p99_ms": 124.101,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 51
+        },
+        "personnel": {
+          "bytes": 23347,
+          "first_ms": 394.71,
+          "max_ms": 351.82,
+          "median_ms": 322.787,
+          "p95_ms": 351.82,
+          "p99_ms": 351.82,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "pilot": {
+          "bytes": 3795,
+          "first_ms": 99.608,
+          "max_ms": 192.046,
+          "median_ms": 102.724,
+          "p95_ms": 192.046,
+          "p99_ms": 192.046,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 14
+        },
+        "relief": {
+          "bytes": 158,
+          "first_ms": 80.118,
+          "max_ms": 48.511,
+          "median_ms": 22.919,
+          "p95_ms": 48.511,
+          "p99_ms": 48.511,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "soc": {
+          "bytes": 370,
+          "first_ms": 45.368,
+          "max_ms": 47.747,
+          "median_ms": 23.638,
+          "p95_ms": 47.747,
+          "p99_ms": 47.747,
+          "samples": 9,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 8
+        }
+      },
+      "largest_tables": {
+        "acmi_aircraft_commitments": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "bridge_inbound": {
+          "index_bytes": 24576,
+          "rows": 295,
+          "table_bytes": 28672
+        },
+        "cargo_movements": {
+          "index_bytes": 4599808,
+          "rows": 45074,
+          "table_bytes": 4792320
+        },
+        "cargo_shipments": {
+          "index_bytes": 3989504,
+          "rows": 25065,
+          "table_bytes": 12283904
+        },
+        "mx_baselines": {
+          "index_bytes": 16384,
+          "rows": 234,
+          "table_bytes": 24576
+        },
+        "mx_orders": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "native_communications": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "otto_audit": {
+          "index_bytes": 262144,
+          "rows": 10020,
+          "table_bytes": 512000
+        },
+        "otto_flights": {
+          "index_bytes": 2015232,
+          "rows": 10005,
+          "table_bytes": 2473984
+        },
+        "payroll_runs": {
+          "index_bytes": 12288,
+          "rows": 256,
+          "table_bytes": 20480
+        },
+        "pireps": {
+          "index_bytes": 4218880,
+          "rows": 20000,
+          "table_bytes": 78258176
+        },
+        "shop_revision": {
+          "index_bytes": 16384,
+          "rows": 40,
+          "table_bytes": 12288
+        },
+        "soc_sector": {
+          "index_bytes": 28672,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "system_flights": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "wallet": {
+          "index_bytes": 0,
+          "rows": 256,
+          "table_bytes": 32768
+        }
+      },
+      "mixed": {
+        "cpu_s": 22.836,
+        "error_count": 0,
+        "io_bytes": {
+          "read_bytes": 0,
+          "write_bytes": 3338240
+        },
+        "paths": {
+          "acars": {
+            "max_ms": 935.796,
+            "median_ms": 166.639,
+            "p95_ms": 778.16,
+            "p99_ms": 935.796,
+            "samples": 50
+          },
+          "acmi": {
+            "max_ms": 742.641,
+            "median_ms": 54.411,
+            "p95_ms": 528.764,
+            "p99_ms": 742.641,
+            "samples": 50
+          },
+          "home": {
+            "max_ms": 5203.626,
+            "median_ms": 37.322,
+            "p95_ms": 4698.865,
+            "p99_ms": 5203.626,
+            "samples": 50
+          },
+          "maintenance": {
+            "max_ms": 884.692,
+            "median_ms": 98.894,
+            "p95_ms": 495.026,
+            "p99_ms": 884.692,
+            "samples": 50
+          },
+          "map": {
+            "max_ms": 751.229,
+            "median_ms": 79.855,
+            "p95_ms": 598.298,
+            "p99_ms": 751.229,
+            "samples": 50
+          },
+          "network_7d": {
+            "max_ms": 207.592,
+            "median_ms": 35.324,
+            "p95_ms": 157.075,
+            "p99_ms": 207.592,
+            "samples": 50
+          },
+          "personnel": {
+            "max_ms": 1528.535,
+            "median_ms": 427.851,
+            "p95_ms": 1280.647,
+            "p99_ms": 1528.535,
+            "samples": 50
+          },
+          "pilot": {
+            "max_ms": 1102.444,
+            "median_ms": 324.529,
+            "p95_ms": 895.184,
+            "p99_ms": 1102.444,
+            "samples": 50
+          }
+        },
+        "requests_per_s": 10.0,
+        "rss_kib": [
+          136256,
+          165652,
+          182452,
+          186804,
+          198592,
+          201684,
+          204036,
+          214636,
+          227068,
+          220580,
+          223684,
+          222784,
+          221224,
+          221384,
+          217924,
+          222412,
+          223340,
+          225040,
+          227168,
+          225312,
+          228064,
+          223332,
+          225632,
+          227548,
+          229416,
+          229416,
+          230796,
+          228540,
+          227272,
+          224088,
+          225568,
+          231680,
+          238660,
+          242292,
+          246856,
+          244740,
+          245204,
+          247300,
+          247300
+        ],
+        "statuses": {
+          "200": 400
+        },
+        "users": 10,
+        "wall_s": 40.014,
+        "workers": {
+          "due_age_s_at_poll": [
+            null,
+            null,
+            49680.0
+          ],
+          "durations": {
+            "booking_cleanup": {
+              "max_ms": 23.076,
+              "median_ms": 23.076,
+              "p95_ms": 23.076,
+              "p99_ms": 23.076,
+              "samples": 1
+            },
+            "campaign": {
+              "max_ms": 4.876,
+              "median_ms": 4.876,
+              "p95_ms": 4.876,
+              "p99_ms": 4.876,
+              "samples": 1
+            },
+            "due_probe": {
+              "max_ms": 35.04,
+              "median_ms": 14.099,
+              "p95_ms": 35.04,
+              "p99_ms": 35.04,
+              "samples": 3
+            },
+            "otto": {
+              "max_ms": 2398.243,
+              "median_ms": 39.583,
+              "p95_ms": 2398.243,
+              "p99_ms": 2398.243,
+              "samples": 3
+            },
+            "stock": {
+              "max_ms": 3572.641,
+              "median_ms": 3572.641,
+              "p95_ms": 3572.641,
+              "p99_ms": 3572.641,
+              "samples": 1
+            },
+            "timetable": {
+              "max_ms": 83.884,
+              "median_ms": 83.884,
+              "p95_ms": 83.884,
+              "p99_ms": 83.884,
+              "samples": 1
+            }
+          },
+          "events": {
+            "cargo_created": 54,
+            "cargo_errors": 0,
+            "final_otto_active": 1,
+            "otto_retry_failures": 0,
+            "otto_transitions": 9,
+            "timetable_pass": 1
+          }
+        },
+        "writer_probe": {
+          "busy": 8,
+          "max_ms": 103.413,
+          "median_ms": 0.19,
+          "p95_ms": 99.764,
+          "p99_ms": 103.413,
+          "samples": 39
+        }
+      },
+      "otto_inventory": {
+        "digest": "f39582ba1411619f2db4127fb9f1981c5943e127cc529a46d8a345f9f5d13f8c",
+        "first_ms": 1461.828,
+        "max_ms": 631.94,
+        "median_ms": 510.24,
+        "p95_ms": 631.94,
+        "p99_ms": 631.94,
+        "plans": [
+          [
+            "SEARCH cargo_shipments USING INDEX idx_cargo_shipments_station (current_station=? AND status=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          [
+            "SCAN sqlite_master"
+          ],
+          [
+            "SCAN bookings"
+          ],
+          [
+            "SEARCH cargo_movements USING INDEX idx_cargo_movements_shipment (shipment_id=?)"
+          ],
+          [
+            "SEARCH bridge_inbound USING INDEX idx_bridge_inbound_shipment (shipment_id=?)"
+          ]
+        ],
+        "reads": 5298,
+        "rows": 5000,
+        "samples": 9
+      },
+      "peak_rss_kib": 247212,
+      "reporting_epoch": 1819368000,
+      "revision": "808cdca11ab8ad8a40eaa637f9b2d4d56c365e61",
+      "scenario": "normal",
+      "seed": 24301,
+      "seed_ms": 3883.27,
+      "working_tree_tracked_changes": false
+    }
+  },
+  "quiet_otto_inventory": {
+    "baseline": {
+      "median_cpu_ms": 1231.7116910000009,
+      "median_wall_ms": 1231.661714999973,
+      "rows": 25000,
+      "samples": [
+        {
+          "cpu_ms": 1681.3857039999984,
+          "wall_ms": 1688.9536959999987
+        },
+        {
+          "cpu_ms": 1238.4823160000008,
+          "wall_ms": 1238.4640259999742
+        },
+        {
+          "cpu_ms": 1199.8949769999995,
+          "wall_ms": 1199.8674720000508
+        },
+        {
+          "cpu_ms": 1231.7116910000009,
+          "wall_ms": 1231.661714999973
+        },
+        {
+          "cpu_ms": 1230.528404000001,
+          "wall_ms": 1230.490060999955
+        },
+        {
+          "cpu_ms": 1277.7728679999996,
+          "wall_ms": 1277.7269359999082
+        },
+        {
+          "cpu_ms": 1415.3581540000032,
+          "wall_ms": 1415.4311800000414
+        },
+        {
+          "cpu_ms": 1305.3526760000018,
+          "wall_ms": 1305.286912999918
+        },
+        {
+          "cpu_ms": 1206.459786,
+          "wall_ms": 1209.3151720000606
+        },
+        {
+          "cpu_ms": 1211.8961729999996,
+          "wall_ms": 1211.8765559998792
+        },
+        {
+          "cpu_ms": 1199.8341050000008,
+          "wall_ms": 1199.7855239999353
+        }
+      ]
+    },
+    "candidate": {
+      "median_cpu_ms": 1198.2994779999992,
+      "median_wall_ms": 1198.2553870000174,
+      "rows": 25000,
+      "samples": [
+        {
+          "cpu_ms": 1698.2659840000008,
+          "wall_ms": 1698.2202379999762
+        },
+        {
+          "cpu_ms": 1170.6170669999985,
+          "wall_ms": 1170.5697600000349
+        },
+        {
+          "cpu_ms": 1309.9454709999989,
+          "wall_ms": 1309.939274000044
+        },
+        {
+          "cpu_ms": 1129.9465049999994,
+          "wall_ms": 1129.9186450000889
+        },
+        {
+          "cpu_ms": 1187.523030999998,
+          "wall_ms": 1187.4823910000032
+        },
+        {
+          "cpu_ms": 1082.3511289999992,
+          "wall_ms": 1082.3076449999007
+        },
+        {
+          "cpu_ms": 1216.018424999998,
+          "wall_ms": 1215.9723689999282
+        },
+        {
+          "cpu_ms": 1173.576317000002,
+          "wall_ms": 1173.5289220000595
+        },
+        {
+          "cpu_ms": 1232.0258809999984,
+          "wall_ms": 1237.4237609999454
+        },
+        {
+          "cpu_ms": 1199.2397869999998,
+          "wall_ms": 1199.1907900001024
+        },
+        {
+          "cpu_ms": 1198.2994779999992,
+          "wall_ms": 1198.2553870000174
+        }
+      ]
+    }
+  },
+  "stress": {
+    "candidate": {
+      "backup": {
+        "compression_ms": 32096.06,
+        "evidence": {
+          "logbook.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "problem_reports.sqlite3": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "record_checks": {
+            "accepted_pireps": 239812,
+            "completed_otto": 125000,
+            "human_net": 3073370000.0,
+            "orphan_movement_pireps": 0,
+            "orphan_movements": 0,
+            "otto_net": 687500000.0
+          },
+          "usage.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          }
+        },
+        "extraction_ms": 8403.57,
+        "snapshot_bytes": 1468276736,
+        "snapshot_ms": 7197.01,
+        "verification_ms": 14724.79,
+        "zip_bytes": 177767673
+      },
+      "cold_import_ms": 1046.94,
+      "database_summary": {
+        "logbook.db": {
+          "file_bytes": 1468198912,
+          "free_bytes": 0,
+          "index_bytes": 210518016,
+          "journal_mode": "delete",
+          "tables": 170,
+          "wal_bytes": 0
+        },
+        "problem_reports.sqlite3": {
+          "file_bytes": 24576,
+          "free_bytes": 0,
+          "index_bytes": 12288,
+          "journal_mode": "delete",
+          "tables": 2,
+          "wal_bytes": 0
+        },
+        "usage.db": {
+          "file_bytes": 53248,
+          "free_bytes": 0,
+          "index_bytes": 24576,
+          "journal_mode": "delete",
+          "tables": 6,
+          "wal_bytes": 0
+        }
+      },
+      "environment": {
+        "cpu_affinity": [
+          3
+        ],
+        "flask": "3.1.3",
+        "linux": "6.18.64",
+        "python": "3.12.14",
+        "sqlite": "3.53.1"
+      },
+      "http": {
+        "acars": {
+          "bytes": 593,
+          "first_ms": 17.714,
+          "max_ms": 19.319,
+          "median_ms": 18.446,
+          "p95_ms": 19.319,
+          "p99_ms": 19.319,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "acmi": {
+          "bytes": 1117,
+          "first_ms": 8.66,
+          "max_ms": 8.178,
+          "median_ms": 7.259,
+          "p95_ms": 8.178,
+          "p99_ms": 8.178,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "bootstrap": {
+          "bytes": 978600,
+          "first_ms": 2389.576,
+          "max_ms": 13.125,
+          "median_ms": 12.588,
+          "p95_ms": 13.125,
+          "p99_ms": 13.125,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "campaigns": {
+          "bytes": 716,
+          "first_ms": 6.828,
+          "max_ms": 7.697,
+          "median_ms": 6.399,
+          "p95_ms": 7.697,
+          "p99_ms": 7.697,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 2
+        },
+        "cargo_demand": {
+          "bytes": 251,
+          "first_ms": 9.189,
+          "max_ms": 8.512,
+          "median_ms": 7.189,
+          "p95_ms": 8.512,
+          "p99_ms": 8.512,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "cargo_stock": {
+          "bytes": 13602,
+          "first_ms": 1554.185,
+          "max_ms": 2252.558,
+          "median_ms": 1263.548,
+          "p95_ms": 2252.558,
+          "p99_ms": 2252.558,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "fin_ledger": {
+          "bytes": 9199,
+          "first_ms": 238.883,
+          "max_ms": 410.571,
+          "median_ms": 226.383,
+          "p95_ms": 410.571,
+          "p99_ms": 410.571,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 6
+        },
+        "fleet": {
+          "bytes": 20116,
+          "first_ms": 301.601,
+          "max_ms": 522.057,
+          "median_ms": 300.789,
+          "p95_ms": 522.057,
+          "p99_ms": 522.057,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "home": {
+          "bytes": 5600,
+          "first_ms": 8489.793,
+          "max_ms": 4.236,
+          "median_ms": 3.719,
+          "p95_ms": 4.236,
+          "p99_ms": 4.236,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "ir": {
+          "bytes": 883,
+          "first_ms": 4.289,
+          "max_ms": 4.368,
+          "median_ms": 4.117,
+          "p95_ms": 4.368,
+          "p99_ms": 4.368,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "maintenance": {
+          "bytes": 87665,
+          "first_ms": 10.591,
+          "max_ms": 11.729,
+          "median_ms": 10.528,
+          "p95_ms": 11.729,
+          "p99_ms": 11.729,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 166
+        },
+        "map": {
+          "bytes": 6955,
+          "first_ms": 51.458,
+          "max_ms": 43.748,
+          "median_ms": 37.536,
+          "p95_ms": 43.748,
+          "p99_ms": 43.748,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "network_7d": {
+          "bytes": 89,
+          "first_ms": 507.849,
+          "max_ms": 4.7,
+          "median_ms": 3.672,
+          "p95_ms": 4.7,
+          "p99_ms": 4.7,
+          "samples": 5,
+          "status": 503,
+          "trace_status": 503,
+          "warm_reads": 1
+        },
+        "network_90d": {
+          "bytes": 89,
+          "first_ms": 506.279,
+          "max_ms": 4.453,
+          "median_ms": 3.893,
+          "p95_ms": 4.453,
+          "p99_ms": 4.453,
+          "samples": 5,
+          "status": 503,
+          "trace_status": 503,
+          "warm_reads": 1
+        },
+        "otto": {
+          "bytes": 13376,
+          "first_ms": 8.502,
+          "max_ms": 7.873,
+          "median_ms": 7.274,
+          "p95_ms": 7.873,
+          "p99_ms": 7.873,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_history": {
+          "bytes": 23574,
+          "first_ms": 474.871,
+          "max_ms": 586.53,
+          "median_ms": 481.29,
+          "p95_ms": 586.53,
+          "p99_ms": 586.53,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_options": {
+          "bytes": 853,
+          "first_ms": 291.979,
+          "max_ms": 463.181,
+          "median_ms": 292.2,
+          "p95_ms": 463.181,
+          "p99_ms": 463.181,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 51
+        },
+        "personnel": {
+          "bytes": 23747,
+          "first_ms": 981.815,
+          "max_ms": 1158.118,
+          "median_ms": 988.881,
+          "p95_ms": 1158.118,
+          "p99_ms": 1158.118,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "pilot": {
+          "bytes": 3795,
+          "first_ms": 45.943,
+          "max_ms": 43.485,
+          "median_ms": 42.038,
+          "p95_ms": 43.485,
+          "p99_ms": 43.485,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 14
+        },
+        "relief": {
+          "bytes": 158,
+          "first_ms": 18.406,
+          "max_ms": 6.994,
+          "median_ms": 5.945,
+          "p95_ms": 6.994,
+          "p99_ms": 6.994,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "soc": {
+          "bytes": 370,
+          "first_ms": 7.013,
+          "max_ms": 7.423,
+          "median_ms": 6.603,
+          "p95_ms": 7.423,
+          "p99_ms": 7.423,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 8
+        }
+      },
+      "largest_tables": {
+        "acmi_aircraft_commitments": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "bridge_inbound": {
+          "index_bytes": 315392,
+          "rows": 5883,
+          "table_bytes": 458752
+        },
+        "cargo_movements": {
+          "index_bytes": 63635456,
+          "rows": 600106,
+          "table_bytes": 65167360
+        },
+        "cargo_shipments": {
+          "index_bytes": 58445824,
+          "rows": 350086,
+          "table_bytes": 173740032
+        },
+        "mx_baselines": {
+          "index_bytes": 20480,
+          "rows": 324,
+          "table_bytes": 32768
+        },
+        "mx_orders": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "native_communications": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "otto_audit": {
+          "index_bytes": 3538944,
+          "rows": 125041,
+          "table_bytes": 6840320
+        },
+        "otto_flights": {
+          "index_bytes": 27156480,
+          "rows": 125020,
+          "table_bytes": 32104448
+        },
+        "payroll_runs": {
+          "index_bytes": 12288,
+          "rows": 256,
+          "table_bytes": 20480
+        },
+        "pireps": {
+          "index_bytes": 56647680,
+          "rows": 250000,
+          "table_bytes": 978436096
+        },
+        "shop_revision": {
+          "index_bytes": 16384,
+          "rows": 40,
+          "table_bytes": 12288
+        },
+        "soc_sector": {
+          "index_bytes": 28672,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "system_flights": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "wallet": {
+          "index_bytes": 0,
+          "rows": 256,
+          "table_bytes": 28672
+        }
+      },
+      "mixed": {
+        "cpu_s": 57.906,
+        "error_count": 31,
+        "io_bytes": {
+          "read_bytes": 8192,
+          "write_bytes": 438259712
+        },
+        "paths": {
+          "acars": {
+            "max_ms": 11108.412,
+            "median_ms": 8076.956,
+            "p95_ms": 11108.412,
+            "p99_ms": 11108.412,
+            "samples": 19
+          },
+          "acmi": {
+            "max_ms": 9289.376,
+            "median_ms": 1981.102,
+            "p95_ms": 8968.585,
+            "p99_ms": 9289.376,
+            "samples": 20
+          },
+          "home": {
+            "max_ms": 51009.209,
+            "median_ms": 42255.111,
+            "p95_ms": 50675.283,
+            "p99_ms": 51009.209,
+            "samples": 27
+          },
+          "maintenance": {
+            "max_ms": 8953.848,
+            "median_ms": 1717.138,
+            "p95_ms": 8953.848,
+            "p99_ms": 8953.848,
+            "samples": 14
+          },
+          "map": {
+            "max_ms": 15350.385,
+            "median_ms": 10004.242,
+            "p95_ms": 15350.385,
+            "p99_ms": 15350.385,
+            "samples": 7
+          },
+          "network_7d": {
+            "max_ms": 4186.027,
+            "median_ms": 1519.5,
+            "p95_ms": 2988.504,
+            "p99_ms": 4186.027,
+            "samples": 25
+          },
+          "personnel": {
+            "max_ms": 49168.055,
+            "median_ms": 36048.893,
+            "p95_ms": 45210.296,
+            "p99_ms": 49168.055,
+            "samples": 31
+          },
+          "pilot": {
+            "max_ms": 7902.222,
+            "median_ms": 3899.238,
+            "p95_ms": 7902.222,
+            "p99_ms": 7902.222,
+            "samples": 13
+          }
+        },
+        "requests_per_s": 2.68,
+        "rss_kib": [
+          1005420,
+          1026656,
+          1052584,
+          1096820,
+          1097024,
+          1097056,
+          1112124,
+          1118476,
+          1172320,
+          1198612,
+          1222668,
+          1235492,
+          1241248,
+          1245888,
+          1253680,
+          1255072,
+          1256872,
+          1259348,
+          1261452,
+          1264512,
+          1268632,
+          1272292,
+          1277900,
+          1286028,
+          1292688,
+          1295932,
+          1299444,
+          1301116
+        ],
+        "statuses": {
+          "200": 125,
+          "500": 6,
+          "503": 25
+        },
+        "users": 50,
+        "wall_s": 58.127,
+        "workers": {
+          "due_age_s_at_poll": [
+            null
+          ],
+          "durations": {
+            "booking_cleanup": {
+              "max_ms": 564.912,
+              "median_ms": 564.912,
+              "p95_ms": 564.912,
+              "p99_ms": 564.912,
+              "samples": 1
+            },
+            "campaign": {
+              "max_ms": 4.587,
+              "median_ms": 4.587,
+              "p95_ms": 4.587,
+              "p99_ms": 4.587,
+              "samples": 1
+            },
+            "due_probe": {
+              "max_ms": 6.784,
+              "median_ms": 6.784,
+              "p95_ms": 6.784,
+              "p99_ms": 6.784,
+              "samples": 1
+            },
+            "otto": {
+              "max_ms": 6.924,
+              "median_ms": 6.924,
+              "p95_ms": 6.924,
+              "p99_ms": 6.924,
+              "samples": 1
+            },
+            "stock": {
+              "max_ms": 57024.37,
+              "median_ms": 57024.37,
+              "p95_ms": 57024.37,
+              "p99_ms": 57024.37,
+              "samples": 1
+            },
+            "timetable": {
+              "max_ms": 441.011,
+              "median_ms": 441.011,
+              "p95_ms": 441.011,
+              "p99_ms": 441.011,
+              "samples": 1
+            }
+          },
+          "events": {
+            "booking_cleanup_busy": 1,
+            "cargo_created": 59,
+            "cargo_errors": 0,
+            "final_otto_active": 20,
+            "otto_retry_failures": 0,
+            "otto_transitions": 0,
+            "timetable_pass": 1
+          }
+        },
+        "writer_probe": {
+          "busy": 27,
+          "max_ms": 2213.325,
+          "median_ms": 108.539,
+          "p95_ms": 1499.573,
+          "p99_ms": 2213.325,
+          "samples": 28
+        }
+      },
+      "otto_inventory": {
+        "digest": "4449cc91b249c0b31b0938308fd19b9bf4b05381d15c8d3c02746138a490ce70",
+        "first_ms": 6077.023,
+        "max_ms": 6109.763,
+        "median_ms": 5265.086,
+        "p95_ms": 6109.763,
+        "p99_ms": 6109.763,
+        "plans": [
+          [
+            "SEARCH cargo_shipments USING INDEX idx_cargo_shipments_station (current_station=? AND status=?)",
+            "CORRELATED SCALAR SUBQUERY 1",
+            "SEARCH cargo_movements USING INDEX idx_cargo_movements_shipment (shipment_id=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          [
+            "SCAN sqlite_master"
+          ],
+          [
+            "SCAN bookings"
+          ],
+          [
+            "SEARCH bridge_inbound USING INDEX idx_bridge_inbound_shipment (shipment_id=?)"
+          ]
+        ],
+        "reads": 11769,
+        "rows": 100000,
+        "samples": 5
+      },
+      "peak_rss_kib": 1435708,
+      "reporting_epoch": 1819368000,
+      "revision": "6aa66090e765d92174c806b18f1d8b848f69be49",
+      "scenario": "stress",
+      "seed": 24301,
+      "seed_ms": 24140.41,
+      "working_tree_tracked_changes": true
+    },
+    "upstream": {
+      "backup": {
+        "compression_ms": 38193.38,
+        "evidence": {
+          "logbook.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "problem_reports.sqlite3": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          },
+          "record_checks": {
+            "accepted_pireps": 239812,
+            "completed_otto": 125000,
+            "human_net": 3073370000.0,
+            "orphan_movement_pireps": 0,
+            "orphan_movements": 0,
+            "otto_net": 687500000.0
+          },
+          "usage.db": {
+            "foreign_key_violations": 0,
+            "hash_matches_snapshot": true,
+            "integrity": "ok"
+          }
+        },
+        "extraction_ms": 4950.79,
+        "snapshot_bytes": 1467875328,
+        "snapshot_ms": 7074.72,
+        "verification_ms": 10880.68,
+        "zip_bytes": 177705964
+      },
+      "cold_import_ms": 1008.31,
+      "database_summary": {
+        "logbook.db": {
+          "file_bytes": 1467797504,
+          "free_bytes": 0,
+          "index_bytes": 210481152,
+          "journal_mode": "delete",
+          "tables": 168,
+          "wal_bytes": 0
+        },
+        "problem_reports.sqlite3": {
+          "file_bytes": 24576,
+          "free_bytes": 0,
+          "index_bytes": 12288,
+          "journal_mode": "delete",
+          "tables": 2,
+          "wal_bytes": 0
+        },
+        "usage.db": {
+          "file_bytes": 53248,
+          "free_bytes": 0,
+          "index_bytes": 24576,
+          "journal_mode": "delete",
+          "tables": 6,
+          "wal_bytes": 0
+        }
+      },
+      "environment": {
+        "cpu_affinity": [
+          3
+        ],
+        "flask": "3.1.3",
+        "linux": "6.18.64",
+        "python": "3.12.14",
+        "sqlite": "3.53.1"
+      },
+      "http": {
+        "acars": {
+          "bytes": 593,
+          "first_ms": 137.085,
+          "max_ms": 81.425,
+          "median_ms": 72.948,
+          "p95_ms": 81.425,
+          "p99_ms": 81.425,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "acmi": {
+          "bytes": 1117,
+          "first_ms": 13.113,
+          "max_ms": 20.207,
+          "median_ms": 11.348,
+          "p95_ms": 20.207,
+          "p99_ms": 20.207,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "bootstrap": {
+          "bytes": 978613,
+          "first_ms": 6758.823,
+          "max_ms": 55.046,
+          "median_ms": 42.45,
+          "p95_ms": 55.046,
+          "p99_ms": 55.046,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "campaigns": {
+          "bytes": 716,
+          "first_ms": 9.964,
+          "max_ms": 27.075,
+          "median_ms": 10.995,
+          "p95_ms": 27.075,
+          "p99_ms": 27.075,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 2
+        },
+        "cargo_demand": {
+          "bytes": 251,
+          "first_ms": 27.642,
+          "max_ms": 11.595,
+          "median_ms": 10.817,
+          "p95_ms": 11.595,
+          "p99_ms": 11.595,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "cargo_stock": {
+          "bytes": 13602,
+          "first_ms": 3157.749,
+          "max_ms": 2614.589,
+          "median_ms": 2584.864,
+          "p95_ms": 2614.589,
+          "p99_ms": 2614.589,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 16
+        },
+        "fin_ledger": {
+          "bytes": 9203,
+          "first_ms": 535.862,
+          "max_ms": 399.448,
+          "median_ms": 372.415,
+          "p95_ms": 399.448,
+          "p99_ms": 399.448,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 6
+        },
+        "fleet": {
+          "bytes": 20116,
+          "first_ms": 692.095,
+          "max_ms": 505.547,
+          "median_ms": 460.008,
+          "p95_ms": 505.547,
+          "p99_ms": 505.547,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "home": {
+          "bytes": 5600,
+          "first_ms": 21807.248,
+          "max_ms": 6.311,
+          "median_ms": 5.709,
+          "p95_ms": 6.311,
+          "p99_ms": 6.311,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 1
+        },
+        "ir": {
+          "bytes": 883,
+          "first_ms": 7.892,
+          "max_ms": 6.678,
+          "median_ms": 6.019,
+          "p95_ms": 6.678,
+          "p99_ms": 6.678,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "maintenance": {
+          "bytes": 87605,
+          "first_ms": 47.595,
+          "max_ms": 66.589,
+          "median_ms": 47.257,
+          "p95_ms": 66.589,
+          "p99_ms": 66.589,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 246
+        },
+        "map": {
+          "bytes": 6955,
+          "first_ms": 369.726,
+          "max_ms": 203.494,
+          "median_ms": 165.609,
+          "p95_ms": 203.494,
+          "p99_ms": 203.494,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 3
+        },
+        "network_7d": {
+          "bytes": 89,
+          "first_ms": 539.537,
+          "max_ms": 14.884,
+          "median_ms": 14.051,
+          "p95_ms": 14.884,
+          "p99_ms": 14.884,
+          "samples": 5,
+          "status": 503,
+          "trace_status": 503,
+          "warm_reads": 1
+        },
+        "network_90d": {
+          "bytes": 89,
+          "first_ms": 542.96,
+          "max_ms": 15.876,
+          "median_ms": 13.829,
+          "p95_ms": 15.876,
+          "p99_ms": 15.876,
+          "samples": 5,
+          "status": 503,
+          "trace_status": 503,
+          "warm_reads": 1
+        },
+        "otto": {
+          "bytes": 13381,
+          "first_ms": 12.643,
+          "max_ms": 27.358,
+          "median_ms": 11.452,
+          "p95_ms": 27.358,
+          "p99_ms": 27.358,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_history": {
+          "bytes": 23574,
+          "first_ms": 974.132,
+          "max_ms": 1223.755,
+          "median_ms": 1025.677,
+          "p95_ms": 1223.755,
+          "p99_ms": 1223.755,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 9
+        },
+        "otto_options": {
+          "bytes": 853,
+          "first_ms": 647.143,
+          "max_ms": 750.905,
+          "median_ms": 520.91,
+          "p95_ms": 750.905,
+          "p99_ms": 750.905,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 51
+        },
+        "personnel": {
+          "bytes": 23747,
+          "first_ms": 3357.5,
+          "max_ms": 2946.916,
+          "median_ms": 2475.711,
+          "p95_ms": 2946.916,
+          "p99_ms": 2946.916,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 4
+        },
+        "pilot": {
+          "bytes": 3795,
+          "first_ms": 211.144,
+          "max_ms": 198.179,
+          "median_ms": 185.739,
+          "p95_ms": 198.179,
+          "p99_ms": 198.179,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 14
+        },
+        "relief": {
+          "bytes": 157,
+          "first_ms": 22.52,
+          "max_ms": 7.233,
+          "median_ms": 6.685,
+          "p95_ms": 7.233,
+          "p99_ms": 7.233,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 5
+        },
+        "soc": {
+          "bytes": 370,
+          "first_ms": 11.713,
+          "max_ms": 26.502,
+          "median_ms": 10.475,
+          "p95_ms": 26.502,
+          "p99_ms": 26.502,
+          "samples": 5,
+          "status": 200,
+          "trace_status": 200,
+          "warm_reads": 8
+        }
+      },
+      "largest_tables": {
+        "acmi_aircraft_commitments": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "bridge_inbound": {
+          "index_bytes": 315392,
+          "rows": 5883,
+          "table_bytes": 458752
+        },
+        "cargo_movements": {
+          "index_bytes": 63631360,
+          "rows": 600040,
+          "table_bytes": 65150976
+        },
+        "cargo_shipments": {
+          "index_bytes": 58417152,
+          "rows": 350020,
+          "table_bytes": 173404160
+        },
+        "mx_baselines": {
+          "index_bytes": 20480,
+          "rows": 324,
+          "table_bytes": 32768
+        },
+        "mx_orders": {
+          "index_bytes": 20480,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "native_communications": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "otto_audit": {
+          "index_bytes": 3538944,
+          "rows": 125041,
+          "table_bytes": 6840320
+        },
+        "otto_flights": {
+          "index_bytes": 27156480,
+          "rows": 125020,
+          "table_bytes": 32104448
+        },
+        "payroll_runs": {
+          "index_bytes": 12288,
+          "rows": 256,
+          "table_bytes": 20480
+        },
+        "pireps": {
+          "index_bytes": 56647680,
+          "rows": 250000,
+          "table_bytes": 978436096
+        },
+        "shop_revision": {
+          "index_bytes": 16384,
+          "rows": 40,
+          "table_bytes": 12288
+        },
+        "soc_sector": {
+          "index_bytes": 28672,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "system_flights": {
+          "index_bytes": 24576,
+          "rows": 0,
+          "table_bytes": 4096
+        },
+        "wallet": {
+          "index_bytes": 0,
+          "rows": 256,
+          "table_bytes": 28672
+        }
+      },
+      "mixed": {
+        "cpu_s": 76.444,
+        "error_count": 57,
+        "io_bytes": {
+          "read_bytes": 61440,
+          "write_bytes": 387780608
+        },
+        "paths": {
+          "acars": {
+            "max_ms": 38391.267,
+            "median_ms": 21866.484,
+            "p95_ms": 28941.227,
+            "p99_ms": 38391.267,
+            "samples": 21
+          },
+          "acmi": {
+            "max_ms": 18748.058,
+            "median_ms": 2949.22,
+            "p95_ms": 18748.058,
+            "p99_ms": 18748.058,
+            "samples": 13
+          },
+          "home": {
+            "max_ms": 89776.692,
+            "median_ms": 52650.029,
+            "p95_ms": 89776.692,
+            "p99_ms": 89776.692,
+            "samples": 19
+          },
+          "maintenance": {
+            "max_ms": 8865.622,
+            "median_ms": 3302.111,
+            "p95_ms": 8865.622,
+            "p99_ms": 8865.622,
+            "samples": 8
+          },
+          "map": {
+            "max_ms": 13672.802,
+            "median_ms": 5550.764,
+            "p95_ms": 13672.802,
+            "p99_ms": 13672.802,
+            "samples": 14
+          },
+          "network_7d": {
+            "max_ms": 12070.309,
+            "median_ms": 1499.034,
+            "p95_ms": 7877.529,
+            "p99_ms": 12070.309,
+            "samples": 23
+          },
+          "personnel": {
+            "max_ms": 58320.475,
+            "median_ms": 41355.826,
+            "p95_ms": 53461.267,
+            "p99_ms": 58320.475,
+            "samples": 29
+          },
+          "pilot": {
+            "max_ms": 16269.646,
+            "median_ms": 7123.964,
+            "p95_ms": 16269.646,
+            "p99_ms": 16269.646,
+            "samples": 19
+          }
+        },
+        "requests_per_s": 1.62,
+        "rss_kib": [
+          997176,
+          1030160,
+          1079500,
+          1109244,
+          1114808,
+          1114940,
+          1114956,
+          1119508,
+          1137664,
+          1142772,
+          1143796,
+          1148704,
+          1155412,
+          1178312,
+          1179168,
+          1179224,
+          1186108,
+          1192864,
+          1195460,
+          1198396,
+          1206232,
+          1210404,
+          1211612,
+          1213024,
+          1215564,
+          1220888,
+          1239748,
+          1247344
+        ],
+        "statuses": {
+          "200": 89,
+          "409": 1,
+          "500": 36,
+          "503": 20
+        },
+        "users": 50,
+        "wall_s": 90.194,
+        "workers": {
+          "due_age_s_at_poll": [
+            null,
+            null,
+            49680.0
+          ],
+          "durations": {
+            "booking_cleanup": {
+              "max_ms": 1194.086,
+              "median_ms": 1194.086,
+              "p95_ms": 1194.086,
+              "p99_ms": 1194.086,
+              "samples": 1
+            },
+            "campaign": {
+              "max_ms": 6810.845,
+              "median_ms": 6810.845,
+              "p95_ms": 6810.845,
+              "p99_ms": 6810.845,
+              "samples": 1
+            },
+            "due_probe": {
+              "max_ms": 5527.057,
+              "median_ms": 558.99,
+              "p95_ms": 5527.057,
+              "p99_ms": 5527.057,
+              "samples": 3
+            },
+            "otto": {
+              "max_ms": 7598.602,
+              "median_ms": 1565.194,
+              "p95_ms": 7598.602,
+              "p99_ms": 7598.602,
+              "samples": 3
+            },
+            "stock": {
+              "max_ms": 6568.266,
+              "median_ms": 6568.266,
+              "p95_ms": 6568.266,
+              "p99_ms": 6568.266,
+              "samples": 1
+            },
+            "timetable": {
+              "max_ms": 515.668,
+              "median_ms": 515.668,
+              "p95_ms": 515.668,
+              "p99_ms": 515.668,
+              "samples": 1
+            }
+          },
+          "events": {
+            "booking_cleanup_busy": 1,
+            "cargo_created": 0,
+            "cargo_errors": 1,
+            "final_otto_active": 20,
+            "otto_retry_failures": 0,
+            "otto_transitions": 1,
+            "timetable_busy": 1,
+            "timetable_pass": 0
+          }
+        },
+        "writer_probe": {
+          "busy": 26,
+          "max_ms": 1468.14,
+          "median_ms": 189.323,
+          "p95_ms": 1114.58,
+          "p99_ms": 1468.14,
+          "samples": 28
+        }
+      },
+      "otto_inventory": {
+        "digest": "4449cc91b249c0b31b0938308fd19b9bf4b05381d15c8d3c02746138a490ce70",
+        "first_ms": 11884.226,
+        "max_ms": 15454.423,
+        "median_ms": 11792.287,
+        "p95_ms": 15454.423,
+        "p99_ms": 15454.423,
+        "plans": [
+          [
+            "SEARCH cargo_shipments USING INDEX idx_cargo_shipments_station (current_station=? AND status=?)",
+            "USE TEMP B-TREE FOR ORDER BY"
+          ],
+          [
+            "SCAN sqlite_master"
+          ],
+          [
+            "SCAN bookings"
+          ],
+          [
+            "SEARCH cargo_movements USING INDEX idx_cargo_movements_shipment (shipment_id=?)"
+          ],
+          [
+            "SEARCH bridge_inbound USING INDEX idx_bridge_inbound_shipment (shipment_id=?)"
+          ]
+        ],
+        "reads": 105886,
+        "rows": 100000,
+        "samples": 5
+      },
+      "peak_rss_kib": 1306916,
+      "reporting_epoch": 1819368000,
+      "revision": "808cdca11ab8ad8a40eaa637f9b2d4d56c365e61",
+      "scenario": "stress",
+      "seed": 24301,
+      "seed_ms": 44318.09,
+      "working_tree_tracked_changes": false
+    }
+  },
+  "upgrade_rollback": {
+    "candidate": {
+      "schema_sha256": "21962cdcf4dd61d8b7920d81ca4547b63a3ef9c15fd1f0119da8cf225e2fff1c",
+      "table_rows": {
+        "cargo_movements": 1200,
+        "cargo_shipments": 700,
+        "maint": 1,
+        "otto_audit": 250,
+        "otto_flights": 250,
+        "pireps": 500,
+        "wallet": 1
+      }
+    },
+    "rollback": {
+      "schema_sha256": "21962cdcf4dd61d8b7920d81ca4547b63a3ef9c15fd1f0119da8cf225e2fff1c",
+      "table_rows": {
+        "cargo_movements": 1200,
+        "cargo_shipments": 700,
+        "maint": 1,
+        "otto_audit": 250,
+        "otto_flights": 250,
+        "pireps": 500,
+        "wallet": 1
+      }
+    },
+    "seed": {
+      "schema_sha256": "21962cdcf4dd61d8b7920d81ca4547b63a3ef9c15fd1f0119da8cf225e2fff1c",
+      "table_rows": {
+        "cargo_movements": 1200,
+        "cargo_shipments": 700,
+        "maint": 1,
+        "otto_audit": 250,
+        "otto_flights": 250,
+        "pireps": 500,
+        "wallet": 1
+      }
+    }
+  }
+}

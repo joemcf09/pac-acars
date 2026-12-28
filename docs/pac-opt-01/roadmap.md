@@ -6,4 +6,4 @@ Status recommendation is **Draft for owner staging review**. Base includes #237â
 
 Verification links are the PR, the [benchmarks](performance.md), [retention analysis and forecast](database-retention.md), and [staging acceptance](verification.md). Owner actions are to validate peak traffic and report behavior with representative data, verify coverage and recovery of the publication and private support stores, confirm hosted packaging and browser jobs, and approve any future archival or retention change separately.
 
-The private Roadmap integration returned `Resource not accessible by integration (user.projectV2)` for the configured checkout identity. This entry is ready to post with the PR link once authorized.
+The private Roadmap returned `Resource not accessible by integration (user.projectV2)` for both the checkout integration and the configured Roadmap credential. This entry is ready to post with [PR #244](https://github.com/joemcf09/pac-acars/pull/244).

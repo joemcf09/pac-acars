@@ -102,6 +102,14 @@ async function checkApp() {
 }
 
 const HAS_MAP = typeof L !== "undefined";
+const MapCanvas = HAS_MAP && L.Canvas.extend({
+  _redraw() {
+    // Leaflet 1.9 can redraw immediately while a frame is queued.
+    // Cancel that frame before the base implementation clears its handle.
+    L.Util.cancelAnimFrame(this._redrawRequest);
+    if (this._ctx) L.Canvas.prototype._redraw.call(this);
+  },
+});
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
 const esriAttr = "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors";
 const MAP_STYLES = {
@@ -211,7 +219,7 @@ function makeBaseMap(el, { theme = "dark", style } = {}) {
   el.style.background = dark ? "#14171b" : "#dfe6ec";
   loadWorld().then(w => {
     if (!w || !mapIsActive(map)) return;
-    const r = L.canvas({ pane: "world" });
+    const r = new MapCanvas({ pane: "world" });
     L.geoJSON(w.land, { pane: "world", renderer: r, interactive: false,
       style: { color: dark ? "#4a515c" : "#aab2bc", weight: 0.8, fillColor: dark ? "#262a31" : "#f4f5f7", fillOpacity: 1 } }).addTo(map);
     L.geoJSON(w.borders, { pane: "world", renderer: r, interactive: false,

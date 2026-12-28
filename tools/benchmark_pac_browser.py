@@ -1,4 +1,4 @@
-"""Measure the bundled Pacific website and repeated Live Map polling in Chromium."""
+"""Measure the bundled PAC website and repeated Live Map polling in Chromium."""
 import argparse
 from contextlib import contextmanager
 import gzip
