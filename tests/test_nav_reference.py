@@ -84,15 +84,21 @@ def test_normalized_geometry_and_controls(tmp_path):
     assert 70 < real["distance_nm"] < 80
 
 
-@pytest.mark.parametrize("modern", [False, True])
-def test_xplane(tmp_path, modern):
+@pytest.mark.parametrize("fix_version,nav_version", [(600,810),(1100,1100),(1101,1150),(1200,1200)])
+def test_xplane(tmp_path, fix_version, nav_version):
+    modern = fix_version >= 1100
     if modern:
-        records = {"fix":("1200","43 -90 ALPHA ENRT K1 4530263 ALPHA"),
-                   "nav":("1200","3 45 -92 20 11560 130 0.0 NVX ENRT K1 TEST VOR/DME"),
-                   "awy":("1100","ALPHA K1 11 NVX K1 3 F 2 180 450 J74")}
+        fix = "43 -90 ALPHA ENRT K1"
+        if fix_version >= 1101:
+            fix += " 4530263"
+        if fix_version == 1200:
+            fix += " ALPHA TEST POINT"
+        records = {"fix":(fix_version,fix),
+                   "nav":(nav_version,"3 45 -92 20 11560 130 0.0 NVX ENRT K1 TEST VOR/DME"),
+                   "awy":(1100,"ALPHA K1 11 NVX K1 3 F 2 180 450 J74")}
     else:
-        records = {"fix":("600","43 -90 ALPHA"),"nav":("810","3 45 -92 20 11560 130 0.0 NVX TEST VOR"),
-                   "awy":("640","ALPHA 43 -90 NVX 45 -92 2 180 450 J74")}
+        records = {"fix":(600,"43 -90 ALPHA"),"nav":(810,"3 45 -92 20 11560 130 0.0 NVX TEST VOR"),
+                   "awy":(640,"ALPHA 43 -90 NVX 45 -92 2 180 450 J74")}
     for name, (version,line) in records.items():
         with gzip.open(tmp_path / f"earth_{name}.dat.gz","wt") as output:
             output.write(f"I\n{version} Version - data cycle 2613, build 20261224\n\n{line}\n99\n")
@@ -195,7 +201,18 @@ def test_otto_reference_review(tmp_path):
                                                    "0":(zip_files(source),"fixture.zip")})
     assert staged.status_code == 200, staged.get_json()
     value = staged.get_json()
-    result = staff.post(path, headers=headers, json={"action":"activate","confirmed":True,
+    from otto_fixtures import otto_accounts
+    from test_soc_operations import PASSWORD
+    accounts = otto_accounts(site,PASSWORD)
+    ceo = site.app.test_client()
+    assert ceo.post("/api/auth/login",json={"pilot_id":accounts["ceo"],"password":PASSWORD}).status_code == 200
+    ceo_headers = {"X-Otto-Confirmation":ceo.get("/api/staff/otto").get_json()["confirmation"]}
+    scoped = site.app.test_client()
+    assert scoped.post("/api/auth/login",json={"pilot_id":accounts["dispatcher"],"password":PASSWORD}).status_code == 200
+    assert scoped.get(path).get_json()["can_manage"] is False
+    scoped_headers = {"X-Otto-Confirmation":scoped.get("/api/staff/otto").get_json()["confirmation"]}
+    assert scoped.post(path,headers=scoped_headers,json={"action":"activate","confirmed":True}).status_code == 403
+    result = ceo.post(path, headers=ceo_headers, json={"action":"activate","confirmed":True,
                         "revision":value["revision"],"id":value["staged"]["id"]})
     assert result.status_code == 200,result.get_json()
     data = dict(origin="KCVG", destination="KLAX", name="Reference route", route_string="ALPHA J10 CHARL")

@@ -197,6 +197,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
   let resolution, validation, selections = {}, manual = {}, selectionDataset, searchTimer;
   let keepReference = Boolean(values.navigation_reference && !duplicate);
   let routeMode = Boolean(seed || duplicate && values.input_route);
+  let manualCycle = e.cycle.value;
   const navPath = OTTO_API + "/navigation";
   const resolutionStatus = form.querySelector("[data-resolution]"), candidateHost = form.querySelector("[data-candidates]");
   const manualHost = form.querySelector("[data-coordinate-entry]");
@@ -218,6 +219,9 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     [e.provenance,e.rights].forEach(input => input.required = !automatic);
     autoSource.hidden = !automatic;
     const source = keepReference ? values.navigation_reference.dataset : resolution?.dataset;
+    const usingReference = Boolean(source && (routeMode || keepReference));
+    e.cycle.disabled = !canSave || usingReference;
+    e.cycle.value = usingReference ? source.cycle : manualCycle;
     autoSource.textContent = automatic ? (keepReference ? "Saved navigation snapshot · " : "") + source.name +
       (source.mixed ? " · mixed sources" : source.cycle ? " · cycle " + source.cycle : "") : "";
   }
@@ -463,6 +467,7 @@ function ottoRoutingEditor(dialog, saved, duplicate, {post, path, refresh, edita
     }
     else if (airportKeys.some(key => e[key] === event.target)) clearResolution();
     else stale();
+    if (event.target === e.cycle) manualCycle = e.cycle.value;
     if (event.target === e.fixes || tbody.contains(event.target)) inspect(readRows());
   };
   inspect(readRows());
