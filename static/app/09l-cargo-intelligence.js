@@ -32,8 +32,10 @@ function cargoAnalytics(data, snapshot, airport, canOverride) {
       <div><span>Flown sector payload / empty departures</span><strong>${cargoLb(f.flown_lbs)} / ${traffic.empty}</strong>${traffic.payload_covered}/${traffic.flights} sectors with retained payload</div>
       <div><span>Weighted utilization</span><strong>${cargoPct(data.utilization)}</strong>${data.utilization_covered}/${data.utilization_total} sectors with retained allowance</div>
       ${data.financial_access ? `<div><span>Scheduled revenue / cost</span><strong>${cargoMoney(f.revenue)} / ${cargoMoney(f.flight_cost)}</strong>${f.cost_covered}/${f.flights} sectors with recorded cost</div>
-        <div><span>Scheduled contribution / recognized AWB revenue</span><strong>${cargoMoney(f.contribution)} / ${cargoMoney(f.recognized_awb_usd)}</strong></div>
+        <div><span>Scheduled contribution on recorded basis / recognized AWB revenue</span><strong>${cargoMoney(f.contribution)} / ${cargoMoney(f.recognized_awb_usd)}</strong></div>
+        ${f.allocation_covered ? `<div><span>FIN-03 direct / fully allocated contribution</span><strong>${cargoMoney(f.direct_contribution)} / ${cargoMoney(f.fully_allocated_profit)}</strong>${fmt(f.allocation_covered)} covered sectors</div>` : ""}
         <div><span>Company operating result</span><strong>${cargoMoney(data.operating_result)}</strong>Staff Finance basis</div>` : ""}</div>
+    ${data.financial_access ? financeCoverageNote(f) : ""}
     <h4>Warehouse inventory now</h4>
     <p class="muted">Known physical and airborne network freight ${cargoLb(i.network_known_lbs)}. Through freight remains in the network until final delivery or withdrawal.</p>
     <p class="muted">Shed stock includes Otto cargo in settlement and booked-on-hand loads. Known inbound obligations can overlap origin reservations.</p>

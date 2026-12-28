@@ -312,7 +312,7 @@ def prepare_release(con, body, context, now, actor, release, projected_fuel=None
         booking["mission"] = dict(mission, payload_lbs=payload)
     else:
         booking["mission"] = mission
-    booking["operating_terms"] = economics.operating_terms(frame_profile, ownership)
+    booking["operating_terms"] = context["fleet_operating_terms"](con, code, frame_profile, dict(frame))
     quote_rules = context["economic_rules"](rules)
     lane_distance = cargo_network.station_distance(mission["origin"]["icao"], mission["destination"]["icao"])
     booking.update(economics.booking_freight_terms(
@@ -433,12 +433,13 @@ def prepare_positioning(con, body, context, now, actor):
         arrival = planned_arrival(detail, out)
         detail["schedule"]["out"] = out if index or route["departure"] is not None else None
         report = detail["report"]
-        shipments = shipment_projection(detail["booking"], detail["estimates"])
+        quote = projection(detail)
         sectors.append(dict(flight_number=sector["flight_number"], origin=sector["origin"], destination=sector["destination"],
                             planned_out=out, planned_in=arrival, block_min=report["block_min"],
                             cost=detail["estimates"]["total_cost"], revenue=detail["estimates"]["revenue"],
+                            finance=quote["finance"], unresolved_awbs=quote["unresolved_awbs"], deferred_awbs=quote["deferred_awbs"],
                             loading_mode=release.mode, payload_lbs=release.payload,
-                            shipments=shipments, **cargo_revenue.unresolved_summary(shipments, detail["estimates"]),
+                            shipments=quote["shipments"], unresolved_lbs=quote["unresolved_lbs"],
                             fuel_used_lbs=report["fuel_used_lbs"],
                             block_fuel_lbs=detail["fuel"]["block"], uplift_lbs=detail.get("uplift_lbs")))
         details.append(detail)
@@ -450,7 +451,9 @@ def prepare_positioning(con, body, context, now, actor):
         out = arrival + positioning.TURN_SECONDS
     summary = dict(id=route["id"], origin=route["origin"], destination=route["destination"], loading_mode=mode,
                    sectors=sectors, cost=sum(s["cost"] for s in sectors), revenue=sum(s["revenue"] for s in sectors),
+                   block_min=sum(s["block_min"] for s in sectors),
                    stops=route["stop_policy"]["stops"])
+    summary["finance"] = economics.combined_expense_view([s["finance"] for s in sectors], summary["block_min"])
     if route.get("ferry_offer"):
         summary["ferry_offer"] = route["ferry_offer"]
     for index, detail in enumerate(details):
@@ -503,11 +506,21 @@ def projection(detail):
     mode = detail.get("loading_mode", "commercial")
     pricing = "Positioning" if mode == "positioning" else "Tariff" if "freight_rate" in booking else "Cost-plus"
     shipments = shipment_projection(booking, estimate)
+    def disposition(item):
+        return item.get("sector_revenue") or {}
+
+    deferred_reasons = {"retained_aboard", "pending_review"}
+    # Unscheduled cargo can earn only frozen AWB entitlements without a flight tariff.
+    if (pricing == "Cost-plus" and estimate.get("non_shipment_revenue") == 0 and shipments
+            and all(type(disposition(item).get("amount_cents")) is int or disposition(item).get("reason") in deferred_reasons
+                    for item in shipments)):
+        pricing = "Shipment terms"
     entitlement = cargo_revenue.unresolved_summary(shipments, estimate)
-    zero_reason = ("Commercial entitlement is unresolved for part of the load." if entitlement["unresolved_awbs"] else
+    incomplete = mode == "commercial" and bool(pricing == "Cost-plus" or entitlement["unresolved_awbs"])
+    zero_reason = ("Commercial entitlement is unresolved for part of the load." if incomplete else
                    "Shipment recognition is deferred while the freight remains aboard." if entitlement["deferred_awbs"] else
                    "Empty positioning earns no freight revenue." if mode == "positioning" else
-                   "No eligible shipment revenue is attributable to this sector." if pricing == "Tariff" else
+                   "No eligible shipment revenue is attributable to this sector." if pricing in ("Tariff", "Shipment terms") else
                    "The configured flight calculation returned zero revenue.") if not estimate["revenue"] else None
     schedule = detail["schedule"]
     out = schedule["out"] if schedule["out"] is not None else booking["requested_at"]
@@ -529,6 +542,10 @@ def projection(detail):
                 origin=detail["report"]["dep"], destination=detail["report"]["arr"],
                 block_min=detail["report"]["block_min"], room_lbs=detail["room_lbs"], fuel=detail["fuel"],
                 revenue=estimate["revenue"], cost=estimate["total_cost"], profit=estimate["profit"],
+                finance=economics.expense_view(estimate, detail["report"]["block_min"], incomplete=incomplete),
+                break_even=economics.break_even(estimate, commercial=mode == "commercial", incomplete=incomplete,
+                                                shipments=shipments, room=detail["room_lbs"]),
+                aircraft_allocation=estimate.get("aircraft_allocation"),
                 shipments=shipments, **entitlement)
 
 
@@ -1084,6 +1101,12 @@ def register(app, context, clock=None):
             historical_fields = f""", {otto_history.RECOVERY} AS had_recovery,
                 CASE WHEN json_valid(detail) THEN json_array_length(detail,'$.booking.dispatch.shipments') END AS manifest_awbs,
                 CASE WHEN json_valid(settlement) THEN json_extract(settlement,'$.costs') END AS settled_costs,
+                CASE WHEN status='Completed' THEN CASE WHEN {otto_history.ALLOCATION} IS NULL THEN 'legacy' ELSE 'fin03' END END AS expense_basis,
+                {otto_history.UNRESOLVED} AS unresolved_commercial,
+                {otto_history.ALLOCATION} AS aircraft_allocation,
+                CASE WHEN {otto_history.FIN03_COMPLETE} THEN revenue-cost END AS direct_contribution,
+                CASE WHEN {otto_history.FIN03_COMPLETE} THEN cost+({otto_history.ALLOCATION}) END AS fully_allocated_expenses,
+                CASE WHEN {otto_history.FIN03_COMPLETE} THEN revenue-cost-({otto_history.ALLOCATION}) END AS fully_allocated_contribution,
                 expedite_reason""" if tab == "history" else ""
             listing = f"""SELECT {otto_history.UNRESOLVED_AWBS} AS unresolved_awbs,
                 {otto_history.UNRESOLVED_LBS} AS unresolved_lbs,{otto_history.DEFERRED_AWBS} AS deferred_awbs,
@@ -1156,6 +1179,11 @@ def register(app, context, clock=None):
                 elif accounting.get("shipments"):
                     entitlement = cargo_revenue.unresolved_summary(
                         detail["booking"]["dispatch"].get("shipments", ()), settlement)
+            if settlement and settlement.get("total_cost") is not None:
+                exceptions = (accounting or {}).get("exceptions") or {}
+                incomplete = bool((entitlement or {}).get("unresolved_awbs")
+                                  or exceptions.get("unresolved") or exceptions.get("external_unresolved"))
+                settlement["finance"] = economics.expense_view(settlement, row["block_min"], incomplete=incomplete)
             return jsonify(id=flight_id, status=row["status"], release=release_view(con, detail), movements=movements,
                            settlement_entitlement=entitlement,
                            timing=timing, can_expedite=OTTO_EXPEDITE in grants and may_expedite(row, clock()),

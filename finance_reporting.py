@@ -167,13 +167,53 @@ def parameters(period, **extra):
 
 def ops_cte(detail=False):
     return OPS.format(human_detail=",detail" if detail else "", system_detail=",detail" if detail else "",
-                      otto_detail=",json_object('economics',json(settlement),'soc',"
-                                  "json_extract(detail,'$.booking.mission.soc'),'expedited_at',expedited_at)" if detail else "")
+                      otto_detail=",json_object('economics',CASE WHEN json_valid(settlement) THEN json(settlement) END,'soc',"
+                                  "CASE WHEN json_valid(detail) THEN json_extract(detail,'$.booking.mission.soc') END,"
+                                  "'expedited_at',expedited_at)" if detail else "")
+
+
+EXPENSE_DETAIL = """CASE WHEN json_valid(detail) THEN
+        CASE WHEN source='system' THEN json_extract(detail,'$.aircraft_allocation')
+             ELSE json_extract(detail,'$.economics.aircraft_allocation') END END aircraft_allocation,
+    CASE WHEN json_valid(detail) AND source!='system' THEN
+        COALESCE(json_extract(detail,'$.economics.cargo_revenue.unresolved_awbs'),0)>0
+        OR COALESCE(json_extract(detail,'$.economics.cargo_revenue.exceptions.external_unresolved'),0)>0
+        OR COALESCE(json_extract(detail,'$.economics.cargo_revenue.exceptions.unresolved'),0)>0
+    ELSE 0 END unresolved_commercial"""
+
+ALLOCATED_COMPLETE = f"({PRICED}) AND cost IS NOT NULL AND aircraft_allocation IS NOT NULL AND NOT unresolved_commercial"
+EXPENSE_TOTALS = f"""COUNT(aircraft_allocation) fin03_flights,
+    COUNT(*)-COUNT(aircraft_allocation) legacy_flights,
+    COUNT(CASE WHEN unresolved_commercial THEN 1 END) unresolved_commercial_flights,
+    COUNT(CASE WHEN {ALLOCATED_COMPLETE} THEN 1 END) allocation_covered,
+    SUM(CASE WHEN {ALLOCATED_COMPLETE} THEN aircraft_allocation END) aircraft_allocation,
+    SUM(CASE WHEN {ALLOCATED_COMPLETE} THEN cost END) direct_expenses,
+    SUM(CASE WHEN {ALLOCATED_COMPLETE} THEN {CONTRIBUTION} END) direct_contribution"""
+
+
+def expense_summary(con, args, *, scheduled=False):
+    where = "WHERE category='Scheduled'" if scheduled else ""
+    return con.execute(f"""WITH ops AS ({ops_cte(True)}), amounts AS (
+        SELECT *,{EXPENSE_DETAIL} FROM ops {where})
+        SELECT source,{SCALARS},{EXPENSE_TOTALS},SUM(payload_lbs) flown
+        FROM amounts GROUP BY source""", args).fetchall()
 
 
 def flight_summary(con, period):
-    return con.execute(f"WITH ops AS ({ops_cte()}) SELECT source,{SCALARS} FROM ops GROUP BY source",
-                       parameters(period)).fetchall()
+    return expense_summary(con, parameters(period))
+
+
+def allocation_metrics(ops):
+    total = aggregate(ops, "aircraft_allocation")
+    direct = aggregate(ops, "direct_contribution")
+    fin03, legacy = (aggregate(ops, key) or 0 for key in ("fin03_flights", "legacy_flights"))
+    return {"expense_basis": "mixed" if fin03 and legacy else "fin03" if fin03 else "legacy" if legacy else "unavailable",
+            "fin03_flights": fin03, "legacy_flights": legacy,
+            "unresolved_commercial_flights": aggregate(ops, "unresolved_commercial_flights") or 0,
+            "allocation_covered": aggregate(ops, "allocation_covered") or 0,
+            "direct_expenses": money(aggregate(ops, "direct_expenses")),
+            "aircraft_allocation": money(total), "direct_contribution": money(direct),
+            "fully_allocated_profit": money(direct - total) if direct is not None and total is not None else None}
 
 
 def posted(con, period, *, check_orphans=False):
@@ -215,7 +255,7 @@ def company_metrics(ops, ledger, wallet, period):
                    treasury_movement=money(net) if has_observation else None,
                    legacy_monthly_basis=money((result or 0) + invest + unknown - memo) if has_observation else None,
                    average_monthly_expense=ratio(expenses, period.months))
-    return metrics
+    return {**metrics, **allocation_metrics(ops)}
 
 
 # The legacy treasury includes all retained qualifying dates, including records
@@ -255,8 +295,11 @@ def treasury(con, period, capital, as_of, metrics):
 
 def changes(current, previous):
     values = {}
+    same_basis = current["expense_basis"] == previous["expense_basis"] and current["expense_basis"] != "mixed"
     for key in ("revenue", "operating_expense", "operating_result", "operating_margin", "treasury_movement",
                 "block_hours", "flights", "cost_per_bh", "profit_per_bh"):
+        if not same_basis and key in ("operating_expense", "operating_result", "operating_margin", "cost_per_bh", "profit_per_bh"):
+            continue
         a, b = current[key], previous[key]
         if a is not None and b is not None:
             delta = money(a - b)
@@ -273,7 +316,7 @@ def summary(con, period, prior, capital, now, *, check_orphans=False):
         old_ledger, old_wallet = posted(con, prior)
         previous = company_metrics(flight_summary(con, prior), old_ledger, old_wallet, prior)
     return {"metrics": metrics, "comparison": previous, "changes": changes(metrics, previous) if previous else {},
-            "operations": [{"source": r["source"], **report_metrics([r])} for r in ops],
+            "operations": [{"source": r["source"], **report_metrics([r]), **allocation_metrics([r])} for r in ops],
             "treasury": treasury(con, period, capital, now, metrics), "company_ledger": ledger,
             "wallet": wallet}
 
@@ -286,7 +329,7 @@ def detail_cte():
     # track and is never fetched by Python or written to a report.
     return f"""ops AS ({ops_cte(True)}), details AS MATERIALIZED (
         SELECT source,id,ts,asset_id,registration,aircraft,dep,arr,category,mission_id,block_min,distance_nm,
-            fuel_used_lbs,payload_lbs,revenue,cost,profit,status,operation_id,
+            fuel_used_lbs,payload_lbs,revenue,cost,profit,status,operation_id,{EXPENSE_DETAIL},
             CASE WHEN json_valid(detail) THEN
                 CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
                 ELSE json_extract(detail,'$.economics.costs') END END costs_blob,
@@ -386,16 +429,16 @@ def grouped(con, period, filters, *, group, sort="contribution", direction="desc
     projected = [f"{conditions[name]}=:{name}" for name in ("service", "ownership", "activity") if name in filters]
     detailed = cargo or group in ("activity", "service", "ownership") or bool(projected)
     cte = detail_cte().format(filter=where) if detailed else (
-        f"ops AS ({ops_cte()}), classified AS (SELECT * FROM ops {where})")
+        f"ops AS ({ops_cte(True)}), classified AS (SELECT *,{EXPENSE_DETAIL} FROM ops {where})")
     query = f"""WITH {cte}
-        SELECT {key}, {labels},{SCALARS}{',' + CARGO if cargo else ''}
+        SELECT {key}, {labels},{SCALARS},{EXPENSE_TOTALS}{',' + CARGO if cargo else ''}
         FROM classified {'WHERE ' + ' AND '.join(projected) if projected else ''} GROUP BY {fields}
         ORDER BY {GROUP_SORTS[sort]} {direction}, key LIMIT :limit"""
     rows = con.execute(query, parameters(period, **filters, limit=limit + 1)).fetchall()
     data = []
     for row in rows[:limit]:
         item = {"key": row["key"], **{k: row[k] for k in ("registration", "aircraft", "dep", "arr") if k in row.keys()},
-                **report_metrics([row])}
+                **report_metrics([row]), **allocation_metrics([row])}
         if cargo:
             item.update(cargo_metrics(row))
         data.append(item)
@@ -413,7 +456,7 @@ def cost_details(con, period, source_filter=None):
     fuel = cost_value("fuel")
     source_where = "AND source=:source" if source_filter else ""
     query = f"""WITH ops AS ({ops_cte(True)}), blobs AS MATERIALIZED (
-        SELECT source,cost,fuel_used_lbs,
+        SELECT source,cost,fuel_used_lbs,{EXPENSE_DETAIL},
           CASE WHEN json_valid(detail) THEN CASE source WHEN 'system' THEN json_extract(detail,'$.costs')
             ELSE json_extract(detail,'$.economics.costs') END END cost_blob,
           CASE WHEN source IN ('human','otto') AND json_valid(detail) THEN
@@ -422,11 +465,13 @@ def cost_details(con, period, source_filter=None):
             json_extract(detail,'$.economics.fuel_settlement.policy_enabled') END fuel_policy
         FROM ops WHERE ({PRICED}) {source_where}
     ), costs AS MATERIALIZED (
-        SELECT source,cost,fuel_used_lbs,fuel_method,fuel_policy,CASE WHEN json_valid(cost_blob)
+        SELECT source,cost,fuel_used_lbs,fuel_method,fuel_policy,aircraft_allocation,unresolved_commercial,CASE WHEN json_valid(cost_blob)
             THEN CASE WHEN json_type(cost_blob)='object' THEN cost_blob END END cost_json
         FROM blobs
     )
         SELECT source,COUNT(*) priced,COUNT(cost_json) detail_covered,SUM(COALESCE(cost,0)) scalar,
+        COUNT(aircraft_allocation) fin03_flights,COUNT(*)-COUNT(aircraft_allocation) legacy_flights,
+        COUNT(CASE WHEN unresolved_commercial THEN 1 END) unresolved_commercial_flights,
         {lines}, SUM(CASE WHEN cost_json IS NOT NULL THEN {incident} END) incidents,
         COUNT(CASE WHEN fuel_method='weighted_average' THEN 1 END) inventory_settlements,
         COUNT(CASE WHEN fuel_method='departure_price' AND fuel_policy=1 THEN 1 END) fuel_fallbacks,
@@ -438,6 +483,7 @@ def cost_details(con, period, source_filter=None):
         keys = (*COST_KEYS, "incidents")
         residual = row["scalar"] - sum(row[key] or 0 for key in keys)
         result.append({"source": row["source"], "priced": row["priced"], "detail_covered": row["detail_covered"],
+                       **{key:row[key] for key in ("fin03_flights", "legacy_flights", "unresolved_commercial_flights")},
                        **{key: money(row[key]) for key in keys}, "unclassified_flight_cost": money(residual),
                        "inventory_settlements": row["inventory_settlements"], "fuel_fallbacks": row["fuel_fallbacks"],
                        "matched_fuel_cost": money(row["matched_fuel_cost"]), "matched_fuel_lbs": row["matched_fuel_lbs"],
@@ -465,10 +511,12 @@ def cost_report(con, period, prior, source=None):
             before = previous.get(key)
             if before and key in earlier_hours:
                 this, earlier = current_hours[key], earlier_hours[key]
+                models = lambda item: {kind for kind in ("fin03_flights", "legacy_flights") if item[kind]}
+                comparable = len(models(row)) == 1 and models(row) == models(before)
                 comparisons.append({"source": key, "fuel": variance(row["matched_fuel_lbs"], row["matched_fuel_cost"],
                                       before["matched_fuel_lbs"], before["matched_fuel_cost"]),
                                     "flight": variance(this["cost_minutes"], this["block_cost"],
-                                                       earlier["cost_minutes"], earlier["block_cost"])})
+                                                       earlier["cost_minutes"], earlier["block_cost"]) if comparable else None})
     return {"flight_costs": lines, "company_ledger": ledger, "wallet": wallet, "variances": comparisons}
 
 

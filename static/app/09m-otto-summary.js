@@ -25,6 +25,22 @@ function ottoAirportTimes(host, info) {
   host.hidden = !origin && !destination;
 }
 
+function ottoFinancialRows(finance, prefix = "Estimated") {
+  if (!finance) return [["Financial estimate", "Pending review"]];
+  const amount = value => value == null ? "Unavailable" : ottoMoney(value);
+  const rows = [[finance.incomplete ? "Known freight revenue · incomplete" : `${prefix} freight revenue`, amount(finance.recognized_revenue)],
+    ["Direct operating expenses", amount(finance.direct_expenses)], ["Direct contribution", amount(finance.direct_contribution)]];
+  if (finance.basis === "fin03") rows.push(["Aircraft allocation", amount(finance.aircraft_allocation)],
+    ["Fully allocated expenses", amount(finance.fully_allocated_expenses)],
+    ["Fully allocated contribution", amount(finance.fully_allocated_contribution)]);
+  else rows.push([finance.basis === "mixed" ? "Recorded expenses · mixed basis" : "Recorded expenses · legacy basis", amount(finance.recorded_cost)],
+    ["Contribution on recorded basis", amount(finance.recorded_contribution)]);
+  if (prefix === "Estimated") rows.push(["Estimated break-even revenue", amount(finance.break_even_revenue)],
+    ["Direct contribution per block hour", amount(finance.direct_per_block_hour)],
+    ...(finance.basis === "fin03" ? [["Fully allocated contribution per block hour", amount(finance.allocated_per_block_hour)]] : []));
+  return rows;
+}
+
 function ottoReleaseSummary(host, info = {}) {
   const {route, aircraft, count = 0, pounds = 0, cubic, room, volume, fuel, fob, uplift, block, arrival, review, stale} = info;
   const stamp = aviation.stamp;
@@ -48,9 +64,8 @@ function ottoReleaseSummary(host, info = {}) {
     <div class="otto-summary-finance">
       <h4>Financial estimate</h4>
       ${ottoEntitlementNotice(review)}
-      ${ottoDefinition([[review?.unresolved_awbs ? "Known estimated revenue" : "Freight revenue", review ? ottoMoney(review.revenue) : "Pending review"],
-        ["Operating expenses", review ? ottoMoney(review.cost) : "Pending review"],
-        [review?.unresolved_awbs ? "Contribution from known revenue" : "Contribution", review ? ottoMoney(review.revenue-review.cost) : "Pending review"]])}
+      ${ottoDefinition(ottoFinancialRows(review?.finance))}
+      ${review?.finance?.incomplete ? '<p class="notice">Some commercial entitlement or planning inputs are unresolved.</p>' : ""}
       <small class="${stale ? "otto-alert" : "muted"}">${review ? "Current release review" : stale ? "Inputs changed. Review the release again." : "Calculated when you review the release."}</small>
     </div>`;
 }

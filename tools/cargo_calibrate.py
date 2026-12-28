@@ -89,7 +89,7 @@ def market_rows(rows):
             "shipper_profiles": len({r["shipper"] for r in rows})}
 
 
-def lot(con, app, route, room, fuel, rules, now, index, automated):
+def lot(con, app, route, room, fuel, rules, now, index, automated, experiment=None):
     """Release actual whole-AWB freight against the fixed operating plan."""
     code, maximum = room
     mission = cargo_orders.empty_offer(route)
@@ -104,6 +104,14 @@ def lot(con, app, route, room, fuel, rules, now, index, automated):
     booking["dispatch"] = app.build_dispatch_with_transfers(booking, selected, room_lbs=maximum, captain=PILOT)
     payload = booking["dispatch"]["totals"]["weight_lbs"]
     dep, arr = route["origin"]["icao"], route["destination"]["icao"]
+    frame = experiment.airframe(con, code, dep, now) if experiment else None
+    if experiment:
+        if frame is None:
+            return None
+        booking.update(airframe=frame["reg"], asset_id=frame["asset_id"])
+        booking["operating_terms"] = app.fleet_operating_terms(con, code, app.FLEET[code], frame)
+        if not payload:
+            booking["mission"] = mission = dict(mission, category="Ferry", payload_lbs=0)
     booking.update(economics.booking_freight_terms(mission, code, app.FLEET, rules, route["distance_nm"]))
     app.prepare_cargo_commercial(con, booking)
     owner = f"CAL{index:08d}"
@@ -112,16 +120,21 @@ def lot(con, app, route, room, fuel, rules, now, index, automated):
     report = dict(dep=dep, arr=arr, status="Delivered", payload_lbs=payload, block_min=minutes,
                   fuel_used_lbs=round(fuel["trip"] + fuel["taxi"]), flight_min=max(1, minutes-25))
     report["economics"] = economics.flight_economics(report, booking, app.FLEET, rules, route["distance_nm"])
+    if experiment and not experiment.dispatch(automated, report["economics"], payload):
+        return None
+    if frame:
+        con.execute("UPDATE airframes SET status='Booked',updated=? WHERE asset_id=?", (now, frame["asset_id"]))
     if automated:
-        registration = f"CAL{index:04d}"
-        # An isolated flight-level tail allocation. Fleet acquisition and
-        # between-duty positioning are outside the synthetic timetable.
-        con.execute("""INSERT INTO airframes (reg,type,location,status,updated)
-            VALUES (?,?,?,'Booked',?)""", (registration, code, dep, now))
-        asset = con.execute("SELECT asset_id FROM airframes WHERE reg=?", (registration,)).fetchone()[0]
-        booking.update(airframe=registration, asset_id=asset)
+        if not frame:
+            registration = f"CAL{index:04d}"
+            # The original calibration gives each automated leg a fresh tail.
+            con.execute("""INSERT INTO airframes (reg,type,location,status,updated)
+                VALUES (?,?,?,'Booked',?)""", (registration, code, dep, now))
+            asset = con.execute("SELECT asset_id FROM airframes WHERE reg=?", (registration,)).fetchone()[0]
+            booking.update(airframe=registration, asset_id=asset)
         detail = dict(booking=booking, report=report, estimates=report["economics"], fuel=fuel,
-                      capacity=app.FLEET[code]["usable_fuel_lbs"], inventory=False, loading_mode="commercial",
+                      capacity=app.FLEET[code]["usable_fuel_lbs"], inventory=False,
+                      loading_mode="positioning" if experiment and not payload else "commercial",
                       room_lbs=maximum, distance_nm=route["distance_nm"], ofp=None,
                       schedule=dict(network="legacy", id=owner, out=now, in_at=arrival, **{"in": arrival}))
         otto.save_sector(con, detail, owner, owner, "CAL", now)
@@ -137,7 +150,7 @@ def step_otto(con, identity, stamp, expected):
     otto.transition(con, row, stamp)
 
 
-def land(con, app, operation):
+def land(con, app, operation, experiment=None):
     now, owner, booking, report, room, _, automated, _ = operation
     if automated:
         step_otto(con, owner, now, "Enroute")
@@ -155,6 +168,12 @@ def land(con, app, operation):
     cargo_network.record_arrival(con, booking, booking["dispatch"]["shipments"], report, owner,
                                  f"pirep:{identity}", now, pirep_id=identity)
     filing["cargo_settlement"] = cargo_revenue.remember_filing(con, identity, booking, report, app._airport_nm)
+    if experiment:
+        con.execute("UPDATE pireps SET airframe=?,asset_id=?,category=? WHERE id=?",
+                    (booking["airframe"], booking["asset_id"], booking["mission"]["category"], identity))
+        frame = con.execute("SELECT * FROM airframes WHERE asset_id=?", (booking["asset_id"],)).fetchone()
+        va.apply_airframe_movement(con, frame, report["arr"], report["flight_min"], booking["flight_number"], now,
+                                   pilot_id="CAL", pirep_id=identity)
     return identity, cargo_revenue.settle_pirep(con, identity, filing, True) or report["economics"]
 
 
@@ -181,7 +200,7 @@ def report_day(con, cubes, loaded, config=None):
                 max_shed_fraction=round(max((lb/warehouses.capacity(code, config) for code, (_, lb) in physical.items()), default=0), 4))
 
 
-def stage_timetable(con, app, first, last, rng, *, rotations=ROTATIONS, extra=(), extra_basic=(), sampled_basic=80):
+def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=(), extra_basic=(), sampled_basic=80):
     """Populate isolated, published SOC revisions and materialize their UTC calendar."""
     legacy = app.commercial_connectivity(con, first.timestamp())
     eligible = {row["id"]: row for row in legacy if row["aircraft"]}
@@ -263,13 +282,16 @@ def stage_timetable(con, app, first, last, rng, *, rotations=ROTATIONS, extra=()
     return departures
 
 
-def simulate(app, edits, preset, seed, start, source):
+def simulate(app, edits, preset, seed, start, source, *, experiment=None):
     import heapq
 
-    now = start - WARMUP_DAYS * DAY
+    warmup, measured_days = (experiment.warmup, experiment.days) if experiment else (WARMUP_DAYS, MEASURE_DAYS)
+    now = start - warmup * DAY
     begin = now
-    end = start + MEASURE_DAYS * DAY
+    end = start + measured_days * DAY
     settings = dict(app.DEFAULT_SETTINGS, **{cargo_orders.SETTING: True, "cargo_intermediate_rollover_enabled": True})
+    if experiment:
+        settings.update(experiment.settings)
     config, _ = cargo_management.inherited(settings, cargo_orders.policy(settings))
     config = cargo_management.proposed(dict(config, fields=cargo_management.preset_fields(preset), profile=preset),
                                        edits, app.AIRPORTS)
@@ -280,9 +302,13 @@ def simulate(app, edits, preset, seed, start, source):
             patch.object(app, "settings", return_value=settings), packing_context(source, str(seed)):
         with con:
             departures = stage_timetable(con, app, datetime.fromtimestamp(begin, timezone.utc),
-                                         datetime.fromtimestamp(end + 14*DAY, timezone.utc), rng)
+                                         datetime.fromtimestamp(end + 14*DAY, timezone.utc), rng,
+                                         rotations=experiment.rotations if experiment else ROTATIONS)
         routes = app.commercial_connectivity(con, begin)
         by_id = {(r["id"], r.get("customer_ref")): r for r in routes}
+        if experiment:
+            with con:
+                experiment.initialize(con, app, by_id, departures, begin)
         for key, code, customer in {row for sectors in departures.values() for row in sectors}:
             if (key, customer) not in by_id or code not in by_id[key, customer]["aircraft"]:
                 raise ValueError(f"Ineligible recurring sector {key} / {code}")
@@ -305,7 +331,7 @@ def simulate(app, edits, preset, seed, start, source):
         financial, measured_manifests = [], []
         with con:
             con.execute("INSERT INTO pilots (id,name,status) VALUES ('CAL','Calibration Captain','Active')")
-        for day in range(WARMUP_DAYS + MEASURE_DAYS):
+        for day in range(warmup + measured_days):
             day_start = begin + day*DAY
             measured = day_start >= start
             loaded = []
@@ -313,9 +339,11 @@ def simulate(app, edits, preset, seed, start, source):
                 now = day_start + slot*cargo_orders.TICK_S
                 paid, settled = [], []
                 with con:
+                    if experiment and slot == 0:
+                        experiment.day_start(con, app, now)
                     while arrivals and arrivals[0][0] <= now:
                         flight = heapq.heappop(arrivals)
-                        identity, value = land(con, app, flight)
+                        identity, value = land(con, app, flight, experiment)
                         if identity:
                             paid.append(identity)
                         if measured:
@@ -330,8 +358,12 @@ def simulate(app, edits, preset, seed, start, source):
                             raise ValueError(f"Ineligible recurring sector {key} / {code}")
                         index += 1
                         automated = index % 5 == 0
+                        if experiment and not experiment.participates(index, automated):
+                            continue
                         operation = lot(con, app, route, (code, room), fuel_for((key, customer), code),
-                                        rules, now, index, automated)
+                                        rules, now, index, automated, experiment)
+                        if operation is None:
+                            continue
                         heapq.heappush(arrivals, operation)
                         if measured:
                             measured_manifests.extend(operation[2]["dispatch"]["shipments"])
@@ -351,11 +383,13 @@ def simulate(app, edits, preset, seed, start, source):
                                           handling=value["costs"].get("handling"), revenue=value["revenue"],
                                           awb_cents=(value.get("cargo_revenue") or {}).get("revenue_cents", 0), profit=value["profit"],
                                           pay=payroll.get(identity)))
+                    if experiment:
+                        experiment.capture(financial[-1], flight, value)
             if measured:
                 rows = received(con, day_start, day_start+DAY)
                 totals.extend(rows)
                 daily.append(report_day(con, rows, loaded, config))
-            elif day == WARMUP_DAYS - 1:
+            elif day == warmup - 1:
                 warmup_backlog = report_day(con, [], [], config)
         grouped = defaultdict(list)
         directions = defaultdict(list)
@@ -402,7 +436,7 @@ def simulate(app, edits, preset, seed, start, source):
         carrier = {item["shipment_id"]: item["weight_lbs"] for item in measured_manifests}
         delivered_lbs = con.execute("""SELECT COALESCE(SUM(gross_weight_lbs),0) FROM cargo_shipments
             WHERE status LIKE 'DELIVERED%' AND updated_at>=?""", (start,)).fetchone()[0]
-        return {"configuration": config, "seed": seed, "warmup_days": WARMUP_DAYS,
+        return {"configuration": config, "seed": seed, "warmup_days": warmup,
                 "start": datetime.fromtimestamp(start, timezone.utc).isoformat(),
                 "network": {"sectors": len(flight_pool), "origins": len(net.edges)},
                 "generated": market_rows(totals), "average_lb": round(mean(weights)) if weights else 0,
@@ -414,8 +448,9 @@ def simulate(app, edits, preset, seed, start, source):
                 "days": daily, "markets": markets, "directions": {lane: quantities(rows) for lane, rows in directions.items()},
                 "lift_by_lane": {lane: loads(values) for lane, values in lane_loads.items()},
                 "lift_by_type": {code: loads(values) for code, values in type_loads.items()},
-                "per_origin_per_day": {code: {k: round(v/MEASURE_DAYS, 2) for k, v in quantities(rows).items()}
-                                       for code, rows in sorted(stations.items())}}
+                "per_origin_per_day": {code: {k: round(v/measured_days, 2) for k, v in quantities(rows).items()}
+                                       for code, rows in sorted(stations.items())},
+                **(experiment.report(con, app, financial, start, end) if experiment else {})}
 
 
 def financial_report(con, flights, start, end):

@@ -185,6 +185,8 @@ def operating_rows(con, *, breakdown=True):
             ELSE json_extract(detail,'$.economics.costs') END END AS cost_json""" if breakdown else ""
     return [dict(r) for r in con.execute(f"""SELECT id,source,filed_at,flight_number,mission_title,category,aircraft,
         dep,arr,block_min,revenue,COALESCE(cost,0) AS cost,
+        CASE WHEN json_valid(detail) THEN CASE WHEN source IN ('system','otto') THEN json_extract(detail,'$.aircraft_allocation')
+            ELSE json_extract(detail,'$.economics.aircraft_allocation') END END AS aircraft_allocation,
         COALESCE(profit,revenue-COALESCE(cost,0)) AS profit{costs}
         FROM flight_operations WHERE {OPERATING_SCOPE} ORDER BY filed_at,id""")]
 
@@ -209,7 +211,7 @@ def statements(con, months=6, *, operations=None):
     out = {}
     def m(key):
         return out.setdefault(key, {"month": key, "revenue": 0.0, "flights": 0, "ferries": 0, "ferry_cost": 0,
-                                    "operating": {}, "people": {}, "other": {}})
+                                    "fin03_flights": 0, "legacy_flights": 0, "operating": {}, "people": {}, "other": {}})
     for row in operating_rows(con) if operations is None else operations:
         month = _month(row["filed_at"])
         if month is None:
@@ -217,6 +219,7 @@ def statements(con, months=6, *, operations=None):
         s = m(month)
         s["revenue"] += row["revenue"] or 0
         s["flights"] += 1
+        s["legacy_flights" if row.get("aircraft_allocation") is None else "fin03_flights"] += 1
         if row["source"] == "system":
             s["ferries"] += 1
             s["ferry_cost"] += row["cost"]

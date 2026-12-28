@@ -159,6 +159,7 @@ def airframe_actions(page, roster, search, retired):
     add = page.get_by_role("dialog", name="Add airframe")
     add.get_by_label("Registration").fill("N099QT")
     add.get_by_label("Aircraft type").select_option("B738F")
+    add.get_by_label("Ownership", exact=True).select_option("owned")
     add.get_by_role("button", name="Add airframe").click()
     expect(add).to_be_hidden()
     search.fill("N099QT")

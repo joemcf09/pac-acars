@@ -549,12 +549,19 @@ function fuelLabel(p) {
 }
 function econBox(e, title = "PAC's flight economics", note = "", settled = false) {
   if (!e) return "";
+  const allocated = e.fully_allocated_profit != null;
   const cargo = e.cargo_revenue;
   const incomplete = cargo && (cargo.unresolved_awbs || cargo.exceptions?.external_unresolved || cargo.exceptions?.unresolved);
+  const contribution = incomplete ? "Unavailable" : money(e.profit, true);
+  const allocatedContribution = incomplete ? "Unavailable" : money(e.fully_allocated_profit, true);
   return `<div class="econ-box"><div class="econ-head">
       <div><span>${esc(title)}</span><b style="font-size:15px">${e.yield_per_kg != null ? `$${e.yield_per_kg}/kg` : ""}</b></div>
-      <div><span>${e.cargo_provisional ? "Provisional revenue" : incomplete ? "Known revenue" : "Revenue"}</span><b>${money(e.revenue, true)}</b></div><div><span>Costs</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
-      <div><span>Profit${e.margin != null ? ` · ${e.margin}%` : ""}</span><b class="${moneyCls(e.profit)}">${money(e.profit, true)}</b></div></div>
+      <div><span>${e.cargo_provisional ? "Provisional revenue" : incomplete ? "Known revenue" : "Revenue"}</span><b>${money(e.revenue, true)}</b></div>
+      <div><span>${allocated ? "Direct operating expenses" : "Recorded expenses"}</span><b>${money(e.total_cost ?? e.cost, true)}</b></div>
+      <div><span>${allocated ? "Direct contribution" : "Contribution on recorded basis"}</span><b class="${incomplete ? "" : moneyCls(e.profit)}">${contribution}</b></div></div>
+    ${allocated ? `<div class="econ-lines"><span>Aircraft allocation <b>${money(e.aircraft_allocation, true)}</b></span>
+      <span>Fully allocated expenses <b>${money(e.fully_allocated_cost ?? (e.total_cost ?? e.cost) + e.aircraft_allocation, true)}</b></span>
+      <span>Fully allocated contribution <b class="${incomplete ? "" : moneyCls(e.fully_allocated_profit)}">${allocatedContribution}</b></span></div>` : ""}
     ${cargo ? `<div class="econ-lines" data-cargo-revenue><span>${settled || e.cargo_provisional ? "Recorded" : "Estimated"} AWB revenue for this sector <b>${money(cargo.revenue_cents / 100, true)}</b></span>
       ${e.cargo_revenue.interline_revenue_cents != null ?
         `<span>Internal Interline revenue <b>${money(e.cargo_revenue.interline_revenue_cents / 100, true)}</b></span>` : ""}

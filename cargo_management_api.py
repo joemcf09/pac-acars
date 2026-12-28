@@ -272,9 +272,7 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
             code = row["to_station"]
             for values, key in ((cities, code), (regions, cargo_demand.market_region(code) or "Unknown")):
                 values.setdefault(key, dict(origin_lbs=0, destination_lbs=0, transfer_lbs=0))["transfer_lbs"] += round(row["lbs"])
-    ops = con.execute(f"""WITH ops AS ({finance_reporting.ops_cte()})
-        SELECT source,{finance_reporting.SCALARS},SUM(payload_lbs) AS flown
-        FROM ops WHERE category='Scheduled' GROUP BY source""", args).fetchall()
+    ops = finance_reporting.expense_summary(con, args, scheduled=True)
     capacity = con.execute("""WITH retained AS (
         SELECT p.payload_lbs, CASE WHEN json_valid(p.detail) THEN json_extract(p.detail,'$.payload_room_lbs') END room
         FROM pireps p WHERE p.demo=0 AND p.review_status='Accepted' AND p.category='Scheduled'
@@ -296,7 +294,7 @@ def retained(con, airports, config, now, days, *, money=True, executive=False, d
         FROM pireps p JOIN wallet w ON w.pirep_id=p.id WHERE p.demo=0 AND p.review_status='Accepted'
         AND p.category='Scheduled' AND p.filed_at>=:start AND p.filed_at<:end
         AND w.kind IN ('flight_pay','profit_share') GROUP BY w.kind""", args).fetchall()
-    financial = finance_reporting.report_metrics(ops)
+    financial = {**finance_reporting.report_metrics(ops), **finance_reporting.allocation_metrics(ops)}
     financial["recognized_awb_usd"] = finance_reporting.money(recognized / 100) if recognized is not None else None
     financial["recorded_pay"] = {row["kind"]: finance_reporting.money(row["amount"]) for row in payroll}
     financial["flown_lbs"] = round(sum(row["flown"] or 0 for row in ops))

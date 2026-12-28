@@ -21,12 +21,23 @@ const fleetActions = (label, commands, caption = "Actions", accessible = "Action
 
 function bindFleetActions(host, run) {
   const menu = host.querySelector(".fleet-actions-menu");
+  const table = host.querySelector(".table-wrap");
   let trigger;
+  const placeMenu = () => {
+    const rect = trigger.getBoundingClientRect();
+    const left = Math.max(8, rect.right - menu.offsetWidth);
+    const top = rect.bottom + menu.offsetHeight + 10 > innerHeight ? rect.top - menu.offsetHeight - 4 : rect.bottom + 4;
+    Object.assign(menu.style, {left: left + "px", top: Math.max(8, top) + "px"});
+  };
   menu.addEventListener("toggle", () => {
     if (!menu.matches(":popover-open")) trigger?.setAttribute("aria-expanded", "false");
   });
-  host.querySelector(".table-wrap")?.addEventListener("scroll", () => {
-    if (menu.matches(":popover-open")) menu.hidePopover();
+  table?.addEventListener("scroll", () => {
+    if (!menu.matches(":popover-open")) return;
+    const anchor = trigger.getBoundingClientRect(), viewport = table.getBoundingClientRect();
+    if (anchor.right <= viewport.left || anchor.left >= viewport.right ||
+        anchor.bottom <= viewport.top || anchor.top >= viewport.bottom) menu.hidePopover();
+    else placeMenu();
   });
   host.onclick = event => {
     const button = event.target.closest("[data-fleet-actions]");
@@ -37,10 +48,7 @@ function bindFleetActions(host, run) {
       trigger = button;
       menu.replaceChildren(button.nextElementSibling.content.cloneNode(true));
       menu.showPopover({source: button});
-      const rect = button.getBoundingClientRect();
-      const left = Math.max(8, rect.right - menu.offsetWidth);
-      const top = rect.bottom + menu.offsetHeight + 10 > innerHeight ? rect.top - menu.offsetHeight - 4 : rect.bottom + 4;
-      Object.assign(menu.style, {left: left + "px", top: Math.max(8, top) + "px"});
+      placeMenu();
       button.setAttribute("aria-expanded", "true");
       menu.querySelector("button").focus({preventScroll: true});
       return;
@@ -177,6 +185,16 @@ async function staffTypes(host = $("#staffBody")) {
           fleetCommand(type.retired ? "restore" : "retire", type.retired ? "Restore aircraft type" : "Retire aircraft type") +
           (!type.airframes && !type.pireps ? fleetCommand("delete", "Delete aircraft type") : ""))}</td>` : ""}</tr>`;
     }).join("")}</tbody></table></div><div class="fleet-actions-menu" popover></div>`;
+  if (canEdit) {
+    host.insertAdjacentHTML("beforeend", '<details class="staff-panel ops-details"><summary>Fleet economics</summary><div id="fleetEconomics"></div></details>');
+    const panel = host.querySelector("#fleetEconomics");
+    const details = panel.parentElement;
+    details.addEventListener("toggle", function load() {
+      if (!details.open) return;
+      details.removeEventListener("toggle", load);
+      staffFleetEconomics(panel, host);
+    });
+  }
   host.querySelector("#typeNew")?.addEventListener("click", () => edit(null));
   if (!canEdit) return;
   bindFleetActions(host, async (action, row, button) => {
@@ -199,8 +217,8 @@ async function staffTypes(host = $("#staffBody")) {
 }
 
 const AF_STATUS = ["Available", "Maintenance", "Inspection", "A-check due", "Damaged", "Stored"];
-const FLEET_OWNERSHIP = {owned: "Owned", leased: "Dry lease", wet_lease: "Wet lease"};
-const ownershipKey = frame => frame.ownership || "owned";
+const FLEET_OWNERSHIP = {owned: "Owned", leased: "Dry lease", wet_lease: "Wet lease", unclassified: "Unclassified"};
+const ownershipKey = frame => frame.ownership || "unclassified";
 const ownershipLabel = frame => FLEET_OWNERSHIP[ownershipKey(frame)] || "Unknown";
 
 const AF_MX_STATUS = new Set(["Maintenance", "Inspection", "A-check due", "Heavy check due", "Heavy check", "Damaged", "MX work order"]);
@@ -252,6 +270,15 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
   const types = data.types;
   const canEdit = hasRoleGrant("fleet.airframes.manage");
   const canSignOff = canEdit && hasRoleGrant("fleet.maintenance.manage");
+  const selectable = frame => canEdit && frame.economics &&
+    (!frame.ownership || data.ownership_contracts && (frame.ownership === "owned" || frame.economics.contract_unresolved));
+  const costSummary = frame => {
+    const terms = frame.economics;
+    if (!terms?.active) return "";
+    const rate = `${fleetRate(terms.allocation_rate)}/h · ${esc(terms.source)}`;
+    const rent = terms.ownership === "leased" && frame.lease_rate != null ? ` · ${fleetRate(frame.lease_rate)}/month contracted` : "";
+    return ` · <span title="${rate}${rent}">${rate}${rent}</span>`;
+  };
   const activeTypes = Object.keys(types).filter(code => !types[code].retired);
   const typeCodes = Object.keys(types).sort();
   const availability = new Map(frames.map(frame => {
@@ -288,9 +315,12 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
       <label class="fleet-toggle"><input type="checkbox" ${S.afShowRetired ? "checked" : ""}> Show retired aircraft</label>
       <div class="staff-actions fleet-roster-result">
         <p class="muted airframe-count" role="status"></p>
+        ${frames.some(selectable) ? `<button class="btn small" type="button" data-af-select-mode aria-pressed="false">Select aircraft</button>
+          <button class="btn small" type="button" data-af-classify hidden disabled>Classify selected</button>` : ""}
         ${canEdit ? `<button class="btn small" type="button" data-af-add ${activeTypes.length ? "" : "disabled"}>Add airframe</button>` : ""}
       </div>
     </div>
+    <div data-airframe-economics></div>
     <div class="table-wrap fleet-table-wrap airframe-table-wrap" role="region" aria-label="Airframes" tabindex="0">
     <table class="staff-table fleet-table"><thead><tr>${columns.map(([key, label, numeric]) =>
       `<th scope="col" class="${numeric ? "fleet-number" : ""}"><button type="button" data-afsort="${key}">${label}<span aria-hidden="true"></span></button></th>`).join("")}
@@ -301,6 +331,7 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
       const mutable = canEdit && !busy(frame) && !commercial && !frame.maintenance_hold;
       const commands = fleetCommand("record", "View airframe record") + fleetCommand("fuel", "View fuel inventory") +
         fleetCommand("details", "View availability and intervals") +
+        (canEdit && !frame.economics?.active && FLEET_RATE_LABELS[frame.ownership] ? fleetCommand("economics", "Costs") : "") +
         (frame.asset_id && canMaintain("view") ? fleetCommand("maintenance", "Open maintenance record") : "") +
         (mutable ? fleetCommand("edit", "Edit airframe") : "") +
         (canEdit && !busy(frame) ? fleetCommand("rename", "Rename registration") : "") +
@@ -312,7 +343,7 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
         (mutable && !frame.aog ? fleetCommand("delete", "Delete airframe") : "");
       return `<tr data-reg="${reg}">
         <th scope="row"><a href="#" data-af-open="${reg}">${reg}</a>${frame.name ? `<small class="fleet-meta">${esc(frame.name)}</small>` : ""}</th>
-        <td title="${esc(types[frame.type]?.name || "")}">${esc(frame.type || "Unknown")}<small class="fleet-meta">${esc(ownershipLabel(frame))}${types[frame.type]?.retired ? " · Type retired" : ""}</small></td>
+        <td title="${esc(types[frame.type]?.name || "")}">${esc(frame.type || "Unknown")}<small class="fleet-meta">${esc(ownershipLabel(frame))}${types[frame.type]?.retired ? " · Type retired" : ""}${costSummary(frame)}</small></td>
         <td>${esc(frame.location || "—")}</td>
         <td><div class="fleet-status">${states.map(([label, tone, detail]) => fleetTag(label, tone, detail)).join("")}</div>
           ${recorded !== states[0][0] ? `<small class="fleet-meta">Recorded: ${esc(recorded)}</small>` : ""}</td>
@@ -321,7 +352,8 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
         <td>${esc(frame.last_flight || "—")}</td>
         <td class="fleet-number">${frame.fuel_onboard_lbs == null ? '<span class="muted">Unknown</span>' :
           `${fmt(frame.fuel_onboard_lbs)} lb<small class="fleet-meta" title="${frame.fuel_continuity ? "Observed" : "Prior observation"}">${frame.fuel_continuity ? "Observed" : "Prior obs."}</small>`}</td>
-        <td class="fleet-action-cell">${fleetActions(frame.reg, commands)}</td></tr>`;
+        <td class="fleet-action-cell">${frame.economics?.active && canEdit && FLEET_RATE_LABELS[frame.ownership] ?
+          '<button type="button" class="btn ghost small fleet-action" data-af-econ>Costs</button> ' : ""}${fleetActions(frame.reg, commands)}</td></tr>`;
     }).join("")}
     <tr class="airframe-empty"><td colspan="${columns.length + 1}" class="muted"></td></tr></tbody></table></div>
     <div class="fleet-actions-menu" popover></div>`;
@@ -332,6 +364,33 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
   empty.firstElementChild.textContent = frames.length ? "No aircraft match the current filters." : "No airframes in the fleet.";
   const count = host.querySelector(".airframe-count");
   const search = host.querySelector("input[type=search]");
+  const classify = host.querySelector("[data-af-classify]");
+  const selectMode = host.querySelector("[data-af-select-mode]");
+  const selectedFrames = () => frames.filter(frame =>
+    rows.get(frame.reg).querySelector("[data-af-select]")?.checked && rows.get(frame.reg).isConnected);
+  const updateSelection = () => {
+    if (classify) classify.disabled = classify.hidden || !selectedFrames().length;
+  };
+  tbody.addEventListener("change", updateSelection);
+  if (selectMode) selectMode.onclick = () => {
+    const selecting = selectMode.getAttribute("aria-pressed") !== "true";
+    selectMode.setAttribute("aria-pressed", String(selecting));
+    classify.hidden = !selecting;
+    for (const frame of frames.filter(selectable)) {
+      const cell = rows.get(frame.reg).firstElementChild;
+      if (selecting) {
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.setAttribute("data-af-select", "");
+        checkbox.setAttribute("aria-label", `Select ${frame.reg}`);
+        cell.prepend(checkbox);
+      } else {
+        cell.querySelector("[data-af-select]")?.remove();
+      }
+    }
+    if (!selecting) host.querySelector("[data-airframe-economics]").replaceChildren();
+    updateSelection();
+  };
   const showRetired = host.querySelector(".fleet-toggle input");
   const filters = Object.fromEntries([...host.querySelectorAll(".airframe-filters select")].map(select => [select.name, select]));
   const headers = host.querySelectorAll("[data-afsort]");
@@ -362,6 +421,7 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
     });
     tbody.replaceChildren(...(visible.length ? visible.map(frame => rows.get(frame.reg)) : [empty]));
     count.textContent = `Showing ${visible.length} of ${frames.length} airframes`;
+    updateSelection();
     headers.forEach(button => {
       const active = button.dataset.afsort === key;
       if (active) button.parentElement.setAttribute("aria-sort", dir === "asc" ? "ascending" : "descending");
@@ -386,6 +446,24 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
     return staffAirframes(host, reg);
   };
   const save = body => api("/api/staff/airframes", {method: "POST", body});
+  const economicsEditor = host.querySelector("[data-airframe-economics]");
+  if (classify) classify.onclick = () => staffOwnershipEditor(
+    economicsEditor, selectedFrames(), data.ownership_contracts, () => reload());
+  const editEconomics = frame => {
+    const current = frame.economics;
+    fleetEconomicsPreview(economicsEditor, "/api/staff/airframes/economics", current.revision,
+      `<h3 class="full">${esc(frame.reg)} economics</h3><p class="full muted">${FLEET_RATE_LABELS[current.ownership]} ·
+        Maintenance ${fleetRate(current.maintenance)}/h · Crew ${fleetRate(current.crew)}/h</p>
+        <label class="field full">Aircraft allocation override ($/h)
+          <input type="number" name="rate" min="0" step=".01" value="${current.override ?? ""}" placeholder="Inherit type rate"></label>`,
+      values => ({action:"tail", reg:frame.reg, asset_id:frame.asset_id, rate:values.rate === "" ? null : Number(values.rate)}),
+      () => reload(frame.reg), true);
+    economicsEditor.scrollIntoView({block:"nearest"});
+  };
+  tbody.addEventListener("click", event => {
+    const button = event.target.closest("[data-af-econ]");
+    if (button) editEconomics(frames.find(item => item.reg === button.closest("tr").dataset.reg));
+  });
   const edit = frame => {
     const adding = !frame;
     const currentStatus = frame && availability.get(frame.reg).recorded;
@@ -398,12 +476,28 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
       <label class="field"><span>Aircraft type</span>${mxSelect("type", [...(frame && !types[frame.type] ? [["", "Choose type"]] : []), ...allowedTypes], frame?.type, "Aircraft type")}</label>
       <label class="field"><span>Location (ICAO)</span><input name="location" required maxlength="4" value="${esc(frame?.location ?? "KCVG")}"></label>
       ${adding ? "" : `<label class="field"><span>Recorded status</span>${mxSelect("status", statuses.map(status => [status, status]), currentStatus, "Recorded status")}</label>`}
+      ${adding ? `<label class="field"><span>Ownership</span><select name="ownership" aria-label="Ownership" required>
+        <option value="">Choose ownership</option><option value="owned">Owned</option>
+        ${data.ownership_contracts ? '<option value="leased">Dry lease</option>' : ""}</select></label>
+        <fieldset data-new-lease hidden><legend>Existing dry lease</legend><div></div></fieldset>` : ""}
       ${fleetSubmit(adding ? "Add airframe" : "Save airframe")}</form>`);
-    mxForm(dlg.querySelector("form"), async fields => {
+    const form = dlg.querySelector("form");
+    const lease = form.querySelector("[data-new-lease]");
+    if (adding) form.elements.ownership.onchange = () => {
+      lease.hidden = form.elements.ownership.value !== "leased";
+      lease.querySelector("div").innerHTML = lease.hidden ? "" : fleetLeaseFields();
+    };
+    mxForm(form, async fields => {
       const body = Object.fromEntries(fields);
       body.reg = body.reg.trim().toUpperCase();
       body.location = body.location.trim().toUpperCase();
-      if (adding) body.create_only = true;
+      if (adding) {
+        body.create_only = true;
+        if (body.ownership === "leased") {
+          body.agreement = fleetLeaseValues(lease);
+          lease.querySelectorAll("[name]").forEach(input => delete body[input.name]);
+        }
+      }
       const updated = await save(body);
       if (S.staff) S.staff.airframes = updated;
       dlg.close();
@@ -422,6 +516,7 @@ async function staffAirframes(host = $("#staffBody"), focusReg) {
     const endpoint = `/api/staff/airframes/${encodeURIComponent(reg)}`;
     if (action === "record") { openAirframe(reg); return; }
     if (action === "edit") { edit(frame); return; }
+    if (action === "economics") { editEconomics(frame); return; }
     if (action === "fuel") { fleetDialog(host, `Fuel inventory · ${reg}`, fleetFuelDetails(frame)); return; }
     if (action === "details") {
       const info = availability.get(reg);

@@ -513,14 +513,16 @@ def contract_exclusions(plan):
 
 def financial_adjustment(economy, projected, result):
     """Substitute the actual AWB settlement without changing operating costs."""
+    from economics import operating_result
+
     old_revenue = economy["revenue"]
     revenue = round(economy.get("non_shipment_revenue", old_revenue) + result["revenue_cents"] / 100)
     profit = revenue - economy["total_cost"]
-    return {**economy, "revenue": revenue, "profit": profit,
+    return operating_result({**economy, "revenue": revenue, "profit": profit,
             "margin": round(profit / revenue * 100, 1) if revenue else None,
             "yield_per_kg": round(revenue / economy["physical_payload_kg"], 2) if economy["physical_payload_kg"] else None,
             "cargo_revenue": result, "cargo_estimate_difference": round((result["revenue_cents"] -
-                                                                          projected["revenue_cents"]) / 100, 2)}
+                                                                          projected["revenue_cents"]) / 100, 2)})
 
 
 def outcome_multiplier(report, mission):
@@ -703,6 +705,7 @@ def unposted(projected, reason):
 
 
 def settle_pirep(con, pirep_id, detail, accepted):
+    from economics import profit_share_basis
     from va import add_tx, flight_pay
 
     snapshot = detail.get("cargo_settlement")
@@ -720,7 +723,8 @@ def settle_pirep(con, pirep_id, detail, accepted):
         void(con, operation, "PIREP rejected or pending")
         result = unposted(projected, "pending_review" if row["review_status"] == "Pending" else "not_accepted")
         financial = financial_adjustment({**economy, "non_shipment_revenue": 0}, projected, result)
-    profit_share = flight_pay(row["block_min"], detail.get("pilot_rank"), financial["profit"])["profit_share"]
+    profit_share = flight_pay(row["block_min"], detail.get("pilot_rank"),
+                             profit_share_basis(financial))["profit_share"]
     if isinstance(detail.get("pay"), dict):
         pay = detail["pay"]
         pay["total"] = round(pay["total"] - pay.get("profit_share", 0) + profit_share, 2)

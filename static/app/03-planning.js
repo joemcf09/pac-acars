@@ -709,7 +709,7 @@ async function loadDossierEcon(m) {
       const rate = me.pay_rate * (m.contract_rate_mult || 1.5), fly = hrs * rate; total = fly + (m.contract_bonus || 0);
       payLine = `<div class="notice" style="border-color:#1f9d55;background:var(--ok-wash);margin-top:10px"><b>Your pay:</b> ${money(fly, true)} (${hrs.toFixed(1)} h at $${Math.round(rate)}/h, ${m.contract_rate_mult || 1.5}× your rate) + ${money(m.contract_bonus || 0, true)} shortage bonus = <b>${money(total, true)}</b>, plus up to $475 in skill bonuses. Paid into your wallet when the PIREP is accepted.</div>`;
     } else if (me && m.category !== "Ferry") {
-      const fly = hrs * me.pay_rate, share = Math.max(0, e.profit) * me.profit_share_pct / 100; total = fly + share;
+      const fly = hrs * me.pay_rate, share = Math.max(0, e.fully_allocated_profit ?? e.profit) * me.profit_share_pct / 100; total = fly + share;
       payLine = `<div class="notice" style="border-color:#1f9d55;background:var(--ok-wash);margin-top:10px"><b>Your pay:</b> ${money(fly, true)} (${hrs.toFixed(1)} h at $${me.pay_rate}/h as ${esc(me.rank)}) + ${money(share, true)} profit share (${me.profit_share_pct}% of PAC's profit) = <b>${money(total, true)}</b>, plus up to $475 in skill bonuses for flying it well. Paid into your wallet when the PIREP is accepted.</div>`;
     } else if (me) {
       total = hrs * me.pay_rate + (m.ferry_bonus || 0);

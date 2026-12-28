@@ -14,6 +14,10 @@ import maintenance as mx
 import maintenance_planning
 import acmi_fleet
 import legacy_partner
+import economics
+import fleet_economics
+import company
+import staff_roles
 from otto_state import ACTIVE as OTTO_ACTIVE
 
 import datetime as dt
@@ -626,13 +630,14 @@ def _pay_pirep(pirep_id):
             if pay["contract_bonus"]:
                 add_tx(r["pilot_id"], "contract_bonus", pay["contract_bonus"], f"Crew shortage bonus from {job.get('operator_name', 'partner')}", pirep_id, con)
             return pay_skill(pay)
-        pay = flight_pay(r["block_min"], rank, r["profit"])
+        profit = economics.profit_share_basis(d.get("economics") or {}, r["profit"])
+        pay = flight_pay(r["block_min"], rank, profit)
         add_tx(r["pilot_id"], "flight_pay", pay["flight_pay"], f"{r['flight_number']} {r['dep']}-{r['arr']}: {pay['hours']:.1f} h at ${pay['rate']}/h", pirep_id, con)
         if job.get("ferry_bonus"):
             add_tx(r["pilot_id"], "ferry_bonus", job["ferry_bonus"], f"Ferry bonus {r['flight_number']}", pirep_id, con)
             pay["total"] += job["ferry_bonus"]
         if pay["profit_share"] > 0:
-            add_tx(r["pilot_id"], "profit_share", pay["profit_share"], f"{r['flight_number']}: {PROFIT_SHARE * 100:.0f}% of ${r['profit']:,.0f} profit", pirep_id, con)
+            add_tx(r["pilot_id"], "profit_share", pay["profit_share"], f"{r['flight_number']}: {PROFIT_SHARE * 100:.0f}% of ${profit:,.0f} profit", pirep_id, con)
         return pay_skill(pay)
 
 
@@ -4383,7 +4388,73 @@ def staff_airframes_list():
     fleet = C["programme_fleet"]()
     types = {code: {"name": aircraft.get("name", code), "icao": aircraft.get("icao"),
                     "retired": bool(aircraft.get("retired"))} for code, aircraft in fleet.items()}
-    return jsonify({"airframes": airframes(include_fuel=True, staff=True), "types": types})
+    frames = airframes(include_fuel=True, staff=True)
+    if getattr(g, "observer_access", False):
+        return jsonify({"airframes": frames, "types": types})
+    custom = C["fleet_cost_overrides"]()
+    with closing(C["db"]()) as con, con:
+        con.execute("BEGIN")
+        revision, state = fleet_economics.current(con)
+        for frame in frames:
+            ownership = frame.get("ownership")
+            ac = fleet.get(frame["type"], {})
+            terms = fleet_economics.terms(state, revision, frame["type"], ac, frame,
+                                          custom=custom.get(frame["type"], {}))
+            allocation = state["tails"].get(frame["asset_id"])
+            frame["economics"] = dict(
+                ownership=ownership, active=terms["version"] == 2, revision=revision,
+                contract_unresolved=ownership == "leased" and not fleet_economics.documented_lease(frame),
+                allocation_rate=terms.get("allocation_rate"), source=terms.get("allocation_source"),
+                override=allocation["rate"] if allocation and allocation["ownership"] == ownership
+                and allocation["type"] == frame["type"] else None,
+                maintenance=ac.get("maint_per_bh") if terms["version"] == 1 else terms["aircraft"]["maint_per_bh"],
+                crew=economics.base_crew_rate(frame["type"], terms["aircraft"]))
+    return jsonify({"airframes": frames, "types": types, "ownership_contracts": current_pilot_id() == company.OWNER})
+
+
+@bp.post("/api/staff/airframes/ownership")
+def staff_airframe_ownership():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("airframes"), list) or not 1 <= len(body["airframes"]) <= 250:
+        return jsonify(error="Select between 1 and 250 airframes to classify."), 400
+    actor, now = current_pilot_id(), time.time()
+    applying = body.get("apply") is True
+    with closing(C["db"]()) as con, con:
+        con.execute("BEGIN IMMEDIATE" if applying else "BEGIN")
+        try:
+            reason = staff_roles.text(body.get("reason", ""), 240, "Reason")
+            if not reason:
+                raise ValueError("Enter the reason and source of the ownership classification.")
+            changes, identities, agreements = [], set(), set()
+            for selection in body["airframes"]:
+                if not isinstance(selection, dict) or not isinstance(selection.get("asset_id"), str):
+                    raise ValueError("Select current airframes from the fleet roster.")
+                asset_id = selection["asset_id"]
+                frame = con.execute("SELECT * FROM airframes WHERE asset_id=?", (asset_id,)).fetchone()
+                if not frame or frame["reg"] != selection.get("reg") or asset_id in identities:
+                    raise ValueError("The selected airframes changed. Refresh the roster and select them again.")
+                before, after, ref = fleet_economics.ownership_change(con, frame, body.get("ownership"),
+                                                                     selection.get("agreement"), now, owner=actor == company.OWNER)
+                if ref in agreements:
+                    raise ValueError("Use a distinct agreement reference for each contract and tail.")
+                if ref:
+                    agreements.add(ref)
+                identities.add(asset_id)
+                if before != after:
+                    changes.append(dict(asset_id=asset_id, reg=frame["reg"], type=frame["type"], before=before,
+                                        after=after, agreement_reference=ref))
+            if not changes:
+                raise ValueError("The selected aircraft already have that ownership.")
+            preview = fleet_economics.ownership_fingerprint(actor, reason, changes)
+            if applying:
+                if body.get("preview") != preview:
+                    return jsonify(error="The ownership preview is stale. Review the fleet again."), 409
+                for change in changes:
+                    fleet_economics.record_ownership(con, change, change["before"], change["after"],
+                                                      change["agreement_reference"], actor, reason)
+            return jsonify(preview=preview, changes=changes)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
 
 
 @bp.post("/api/staff/airframes")
@@ -4415,6 +4486,8 @@ def staff_airframe_save():
         if old and (old["status"] == "Booked" or airframe_has_booking(con, reg)):
             return jsonify({"error": f"{reg} is booked on a flight. Finish or cancel that flight first."}), 409
         if old:
+            if "ownership" in b and b["ownership"] != old["ownership"]:
+                return jsonify(error="Review ownership changes using Classify selected airframes."), 400
             if b.get("status") == old["status"]:
                 status = old["status"]
             if lifecycle:
@@ -4424,6 +4497,7 @@ def staff_airframe_save():
                 typ, loc = old["type"], old["location"]
                 if mx.restrictions(con, dict(old, status="Available")):
                     return jsonify(error="Resolve aircraft maintenance restrictions before changing its retirement status."), 409
+            reset = b.get("reset_check")
             if mx.occupied(con, old["asset_id"]) and (reset or (typ, loc, status) != (old["type"], old["location"], old["status"])):
                 return jsonify(error="An inducted work order holds this aircraft."), 409
             if mx.enabled(con):
@@ -4448,7 +4522,15 @@ def staff_airframe_save():
                 mx.event(con, uuid4().hex, "airframe_" + lifecycle, current_pilot_id(), time.time(),
                          {"previous_status": old["status"], "status": status}, old)
         else:
-            con.execute("INSERT INTO airframes (reg, type, location, status, updated) VALUES (?,?,?,?,?)", (reg, typ, loc, status, time.time()))
+            now, actor = time.time(), current_pilot_id()
+            try:
+                before, after, ref = fleet_economics.ownership_change(con, None, b.get("ownership"), b.get("agreement"), now,
+                                                                     owner=actor == company.OWNER)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            con.execute("INSERT INTO airframes (reg, type, location, status, updated) VALUES (?,?,?,?,?)", (reg, typ, loc, status, now))
+            frame = con.execute("SELECT asset_id,reg,type FROM airframes WHERE reg=?", (reg,)).fetchone()
+            fleet_economics.record_ownership(con, frame, before, after, ref, actor, "Manual airframe registration")
     return jsonify(airframes(include_fuel=True, staff=True))
 
 

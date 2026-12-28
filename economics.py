@@ -18,6 +18,7 @@ DEFAULT_START_CAPITAL = 100_000_000
 LB_PER_GAL = 6.7
 WIDEBODIES = {"A306F", "A332F", "B763F", "MD11F", "B77F", "B742F", "B744F", "B748F"}
 THREE_CREW = {"B722F", "B742F"}
+HANDLING_USD_PER_KG = 0.12
 PLANNED_ROUTE_FACTOR = 1.05
 PLANNED_BLOCK_ALLOWANCE_MIN = 45
 
@@ -96,13 +97,16 @@ def operating_terms(ac, ownership=None):
                                  "maint_per_bh", "ownership_per_bh", "crew_per_bh") if key in ac}}
 
 
+def base_crew_rate(code, ac):
+    rate = ac.get("crew_per_bh")
+    return rate if rate is not None else (1700 if code in THREE_CREW else 1200) * (1.3 if is_wide(code, ac) else 1.0)
+
+
 def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_price, *, ownership=None):
     bh = max(0.25, block_min / 60)
     mtow = ac.get("mtow_lbs", 150000)
-    crew_rate = ac.get("crew_per_bh")
-    if crew_rate is None:
-        crew_rate = (1700 if code in THREE_CREW else 1200) * (1.3 if is_wide(code, ac) else 1.0)
-    elif bh > 8:
+    crew_rate = base_crew_rate(code, ac)
+    if ac.get("crew_per_bh") is not None and bh > 8:
         crew_rate += AUGMENTED_CREW_USD_BH
     costs = {
         "fuel": fuel_lbs / LB_PER_GAL * fuel_price,
@@ -111,7 +115,7 @@ def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_pric
         "ownership": bh * ac.get("ownership_per_bh", 2000),
         "landing_fees": 5.0 * mtow / 1000,
         "navigation": 0.65 * distance_nm * math.sqrt(mtow / 100000),
-        "handling": payload_kg * 0.06 * 2,
+        "handling": payload_kg * HANDLING_USD_PER_KG,
     }
 
     if ownership in ("leased", "wet_lease"):
@@ -119,6 +123,104 @@ def cost_lines(code, ac, distance_nm, block_min, fuel_lbs, payload_kg, fuel_pric
     if ownership == "wet_lease":
         costs["crew"] = costs["maintenance"] = 0
     return costs
+
+
+def operation_costs(code, terms, distance_nm, block_min, fuel_lbs, payload_kg, fuel_price):
+    costs = cost_lines(code, terms["aircraft"], distance_nm, block_min, fuel_lbs, payload_kg,
+                       fuel_price, ownership=terms["ownership"])
+    if terms.get("version") == 2:
+        costs.pop("ownership")
+    return costs
+
+
+def aircraft_allocation(terms, block_min):
+    return round(max(0, block_min / 60) * terms.get("allocation_rate", 0))
+
+
+def operating_result(economy, *, terms=None, block_min=None):
+    """Refresh the allocated result after an AWB or inventory valuation changes."""
+    if terms and terms.get("version") == 2:
+        economy = {**economy, "aircraft_allocation": aircraft_allocation(terms, block_min),
+                   "operating_terms": terms}
+    if "aircraft_allocation" not in economy:
+        return economy
+    return {**economy, "direct_contribution": economy["profit"],
+            "fully_allocated_profit": economy["profit"] - economy["aircraft_allocation"],
+            "fully_allocated_cost": economy["total_cost"] + economy["aircraft_allocation"]}
+
+
+def profit_share_basis(economy, fallback=None):
+    return economy.get("fully_allocated_profit", economy.get("profit", fallback))
+
+
+def expense_view(economy, block_min, *, incomplete=False):
+    """Present retained economics without changing recorded flight costs or ledger entries."""
+    allocation = economy.get("aircraft_allocation")
+    cost, revenue = economy["total_cost"], economy.get("revenue")
+    legacy_ownership = (economy.get("costs") or {}).get("ownership")
+    direct = cost if allocation is not None else cost - legacy_ownership if legacy_ownership is not None else None
+    fully = cost + allocation if allocation is not None else None
+    incomplete = incomplete or revenue is None
+    direct_result = None if incomplete or direct is None else revenue - direct
+    allocated_result = None if incomplete or fully is None else revenue - fully
+    return dict(basis="fin03" if allocation is not None else "legacy", incomplete=incomplete,
+                recognized_revenue=revenue, recorded_cost=cost, direct_expenses=direct,
+                direct_contribution=direct_result, aircraft_allocation=allocation, fully_allocated_expenses=fully,
+                fully_allocated_contribution=allocated_result, recorded_contribution=None if incomplete else revenue - cost,
+                break_even_revenue=fully if fully is not None else cost,
+                direct_per_block_hour=round(60 * direct_result / block_min) if block_min and direct_result is not None else None,
+                allocated_per_block_hour=round(60 * allocated_result / block_min) if block_min and allocated_result is not None else None)
+
+
+def combined_expense_view(sectors, block_min):
+    """Aggregate measured sector amounts, retaining any missing commercial evidence."""
+    fields = ("recognized_revenue", "recorded_cost", "direct_expenses", "direct_contribution", "aircraft_allocation",
+              "fully_allocated_expenses", "fully_allocated_contribution", "recorded_contribution", "break_even_revenue")
+    result = {}
+    for key in fields:
+        amounts = [row[key] for row in sectors]
+        known = [amount for amount in amounts if amount is not None]
+        result[key] = sum(known) if known and (key == "recognized_revenue" or len(known) == len(amounts)) else None
+    bases = {row["basis"] for row in sectors}
+    result.update(basis=next(iter(bases)) if len(bases) == 1 else "mixed",
+                  incomplete=any(row["incomplete"] for row in sectors))
+    for key, contribution in (("direct_per_block_hour", "direct_contribution"),
+                              ("allocated_per_block_hour", "fully_allocated_contribution")):
+        result[key] = round(60 * result[contribution] / block_min) if block_min and result[contribution] is not None else None
+    return result
+
+
+def break_even(economy, *, commercial=False, incomplete=False, shipments=(), room=0):
+    """Break-even at the reviewed load. An extra AWB may change both cost and yield."""
+    total = economy.get("fully_allocated_cost", economy["total_cost"])
+    if "fully_allocated_cost" in economy:
+        direct = economy["direct_contribution"]
+    else:
+        direct = economy["profit"] + economy["costs"].get("ownership", 0)
+    payload = utilization = None
+    reason = ("Break-even payload requires enough priced whole AWBs that fit. Tariff, volume and recognized "
+              "sector revenue vary by shipment.") if commercial else "Positioning has no freight revenue."
+    if (commercial and not incomplete and shipments and room and economy["revenue"] >= total
+            and economy.get("non_shipment_revenue") == 0):
+        items = [(s["weight_lbs"], (s.get("sector_revenue") or {}).get("amount_cents")) for s in shipments]
+        if all(lb > 0 and type(cents) is int and cents >= 0 for lb, cents in items):
+            weight = cents_total = 0
+            fixed = total - economy["costs"].get("handling", 0)
+            for lb, cents in sorted(items, key=lambda item: item[1] / item[0], reverse=True):
+                weight += lb
+                cents_total += cents
+                if weight <= room and round(cents_total / 100) >= fixed + round(weight / volume.LB_PER_KG * HANDLING_USD_PER_KG):
+                    payload, utilization = weight, round(100 * weight / room, 1)
+                    reason = ("One priced subset of the reviewed whole AWBs at the same fuel plan. "
+                              "Confirm packing and balance on the final release.")
+                    break
+    return {"direct_contribution": None if incomplete else direct,
+            "fully_allocated_profit": None if incomplete else economy["revenue"] - total,
+            "revenue_required": total, "additional_revenue": max(0, total - economy["revenue"])
+            if commercial and not incomplete else None,
+            "payload_lbs": payload, "utilization_pct": utilization, "payload_reason": reason,
+            "allocation_basis": "approved hourly rate" if "aircraft_allocation" in economy else
+            "existing flight costs; excludes any separately posted lease rent"}
 
 
 def freight_rate(mission, ac, settings, distance_nm, *, wet_lease=False):
@@ -359,7 +461,8 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
         if booking.get("cargo_commercial") and tariff is not None:
             price = round(revenue)
     kg = delivered / volume.LB_PER_KG
-    costs = cost_lines(code, ac, distance_nm, p.get("block_min") or 0, p.get("fuel_used_lbs") or 0, kg, fuel_price, ownership=ownership)
+    block = p.get("block_min") or 0
+    costs = operation_costs(code, terms, distance_nm, block, p.get("fuel_used_lbs") or 0, kg, fuel_price)
     rate = p.get("landing_rate")
     wide = is_wide(code, ac)
     if ownership != "wet_lease" and rate is not None and rate < -1000:
@@ -372,9 +475,10 @@ def flight_economics(p, booking, fleet, settings, distance_nm):
         costs["diversion"] = 45_000 if wide else 18_000
     import insurance
     insurance.apply(costs, wide, notes)          # repairs above the deductible go to the insurer
-    return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_price": fuel_price,
+    result = _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_price": fuel_price,
                                                 "fuel_pricing": snapshot,
                                                 "distance_nm": round(distance_nm), "operating_terms": terms, **extra})
+    return operating_result(result, terms=terms, block_min=block)
 
 
 def crew_fee(code, ac, block_min):
@@ -422,10 +526,11 @@ def estimate(mission, code, fleet, settings, distance_nm, payload_lbs=None, bloc
         if booking.get("cargo_commercial") and tariff is not None:
             price = round(revenue)
     kg = carried / volume.LB_PER_KG
-    costs = cost_lines(code, ac, distance_nm, block, fuel, kg, fuel_price, ownership=terms["ownership"])
-    return _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_lbs": round(fuel),
+    costs = operation_costs(code, terms, distance_nm, block, fuel, kg, fuel_price)
+    result = _result(revenue, costs, notes, kg, {"contract_price": price, "priced_on": basis, "fuel_lbs": round(fuel),
                                                "fuel_pricing": snapshot,
                                                "block_min": block, "payload_lbs": round(carried), **extra})
+    return operating_result(result, terms=terms, block_min=block)
 
 
 def with_inventory_fuel(economy, settlement):
@@ -441,5 +546,6 @@ def with_inventory_fuel(economy, settlement):
     total = sum(costs.values())
     revenue = economy["revenue"]
     profit = revenue - total
-    return {**economy, "costs": costs, "total_cost": total, "profit": profit,
-            "margin": round(profit / revenue * 100, 1) if revenue else None, "fuel_settlement": settlement}
+    return operating_result({**economy, "costs": costs, "total_cost": total, "profit": profit,
+                             "margin": round(profit / revenue * 100, 1) if revenue else None,
+                             "fuel_settlement": settlement})

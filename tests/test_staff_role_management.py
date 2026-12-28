@@ -299,6 +299,18 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert company.capability_for(integrity_admin[1], integrity_admin[0]) is None
     staff_routes -= integrity_operations | {integrity_admin}
     reviewed_extensions.update(integrity_operations)
+    fleet_economics_routes = {
+        ("GET", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "privileged_read"),
+        ("POST", "/api/staff/fleet-types/economics"): ("fleet.types.manage", "mutation"),
+        ("POST", "/api/staff/airframes/economics"): ("fleet.airframes.manage", "mutation"),
+        ("POST", "/api/staff/airframes/ownership"): ("fleet.airframes.manage", "mutation"),
+    }
+    assert fleet_economics_routes.keys() <= staff_routes
+    for (method, rule), (capability, classification) in fleet_economics_routes.items():
+        assert company.capability_for(rule, method) == capability
+        assert observer_access.classification(method, rule) == classification
+    staff_routes -= fleet_economics_routes.keys()
+    reviewed_extensions.update(fleet_economics_routes)
     assert staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes == known_routes | role_admin_routes
     assert observer_access.observer_read_allowed("/api/staff/scheduled-mode", "GET")
     assert not observer_access.observer_read_allowed("/api/staff/scheduled-mode", "POST")

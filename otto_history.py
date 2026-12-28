@@ -10,6 +10,12 @@ from finance_api import csv_value
 from otto_state import HISTORY_TIME
 
 NET = "CASE WHEN status='Completed' THEN revenue-cost END"
+ALLOCATION = "CASE WHEN json_valid(settlement) THEN json_extract(settlement,'$.aircraft_allocation') END"
+UNRESOLVED = """CASE WHEN json_valid(settlement) THEN
+    COALESCE(json_extract(settlement,'$.cargo_revenue.unresolved_awbs'),0)>0
+    OR COALESCE(json_extract(settlement,'$.cargo_revenue.exceptions.unresolved'),0)>0
+    OR COALESCE(json_extract(settlement,'$.cargo_revenue.exceptions.external_unresolved'),0)>0 ELSE 0 END"""
+FIN03_COMPLETE = f"status='Completed' AND cost IS NOT NULL AND revenue IS NOT NULL AND {ALLOCATION} IS NOT NULL AND NOT ({UNRESOLVED})"
 RECOVERY = """EXISTS (SELECT 1 FROM otto_audit WHERE flight_id=otto_flights.id AND event='retry_required')"""
 TIMESTAMPS = {"committed_at", "out_at", "in_at", "departed_at", "arrived_at", "completed_at", "expedited_at"}
 
@@ -73,6 +79,12 @@ def summary(con, where, values):
         COALESCE(SUM(CASE WHEN status='Completed' THEN payload_lbs END),0) AS freight_lbs,
         COALESCE(SUM(CASE WHEN status='Completed' THEN block_min END),0) AS block_min,
         COUNT(CASE WHEN status='Completed' AND revenue IS NOT NULL AND cost IS NOT NULL THEN 1 END) AS priced,
+        COUNT(CASE WHEN status='Completed' AND {ALLOCATION} IS NOT NULL THEN 1 END) AS fin03_flights,
+        COUNT(CASE WHEN status='Completed' AND {ALLOCATION} IS NULL THEN 1 END) AS legacy_flights,
+        COUNT(CASE WHEN status='Completed' AND ({UNRESOLVED}) THEN 1 END) AS unresolved_commercial_flights,
+        ROUND(SUM(CASE WHEN {FIN03_COMPLETE} THEN revenue-cost END),2) AS direct_contribution,
+        ROUND(SUM(CASE WHEN {FIN03_COMPLETE} THEN {ALLOCATION} END),2) AS aircraft_allocation,
+        ROUND(SUM(CASE WHEN {FIN03_COMPLETE} THEN revenue-cost-({ALLOCATION}) END),2) AS fully_allocated_profit,
         ROUND(SUM(CASE WHEN status='Completed' THEN revenue END),2) AS revenue,
         ROUND(SUM(CASE WHEN status='Completed' THEN cost END),2) AS cost,
         ROUND(SUM({NET}),2) AS net,

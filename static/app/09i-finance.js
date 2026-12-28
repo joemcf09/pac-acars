@@ -415,10 +415,14 @@ function staffFinance() {
                 const result = await api(FINANCE_API + report + "?" + comparisonQuery, {signal, cache: "no-store"});
                 if (!active() || !dialog.open || revision !== requestNumber || !comparison.isConnected) return;
                 const previous = result.drill_comparison[0];
-                comparison.innerHTML = financeTable(result.comparison_period.label,
-                  (report === "network" ? [...FINANCE_GROUP_COLS.slice(1), ...FINANCE_CARGO_COLS] : FINANCE_GROUP_COLS.slice(1))
-                    .map(key => ({metric: financeLabel(key), selected: financeValue(key, result.rows[0]?.[key]),
-                      previous: financeValue(key, previous?.[key])})), ["metric", "selected", "previous"]);
+                const selected = result.rows[0];
+                const comparable = selected?.expense_basis !== "mixed" && selected?.expense_basis === previous?.expense_basis;
+                const costFields = new Set(["flight_cost", "contribution", "flight_margin", "cost_per_bh", "profit_per_bh",
+                  "cost_per_ton_nm", "cost_per_available_ton_nm"]);
+                const columns = report === "network" ? [...FINANCE_GROUP_COLS.slice(1), ...FINANCE_CARGO_COLS] : FINANCE_GROUP_COLS.slice(1);
+                comparison.innerHTML = financeCoverageNote(selected) + financeCoverageNote(previous) + financeTable(result.comparison_period.label,
+                  columns.filter(key => comparable || !costFields.has(key)).map(key => ({metric: financeLabel(key),
+                    selected: financeValue(key, selected?.[key]), previous: financeValue(key, previous?.[key])})), ["metric", "selected", "previous"]);
               } catch (error) {
                 if (dialog.open && comparison.isConnected) {
                   comparison.textContent = error.message;

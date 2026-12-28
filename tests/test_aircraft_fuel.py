@@ -197,7 +197,7 @@ def run(settle=False, aircraft=None):
                                                        fuel_onboard_lbs=999)).status_code == 200
     assert airframe("NRENPC")["fuel_onboard_lbs"] is None
     assert staff.delete("/api/staff/airframes/NRENPC").status_code == 200
-    assert staff.post("/api/staff/airframes", json=dict(reg="NRENPC", location="KCVG", type="B733F")).status_code == 200
+    assert staff.post("/api/staff/airframes", json=dict(reg="NRENPC", location="KCVG", type="B733F", ownership="owned")).status_code == 200
     assert airframe("NRENPC")["asset_id"] != vehicle and airframe("NRENPC")["fuel_onboard_lbs"] is None
     print("ok  duplicate, fixture upgrade, invalid/missing/zero, demo, wet lease, diversion, rename, ferry, authorization and backup")
 

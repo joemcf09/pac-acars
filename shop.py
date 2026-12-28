@@ -505,6 +505,9 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         if locked_costing["ownership"] != ownership:
             raise ValueError(QUOTE_CHANGED)
         ac = {**ac, **locked_costing["aircraft"]}
+    costing = locked_costing
+    if itinerary is None and not legacy_costing and locked_costing is None:
+        costing = va.C["fleet_operating_terms"](con, tail["type"], ac, tail)
     withdrawal = _reposition_mission(con, tail, now)
     restrictions = mx.restrictions(con, tail, now, legacy_limits=("A", "C"))
     if restrictions:
@@ -550,7 +553,8 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         alternate = va.C["scheduled_alternate_nm"](b["icao"], b["lat"], b["lon"], performance["min_rwy_ft"])
         if aircraft_performance.estimated_payload(tail["type"], performance, nm, alternate) is None:
             raise ValueError(f"The {tail['type']} has no feasible nonstop fuel and weight plan for this ferry leg.")
-        estimate = system_flights.estimate_reposition(tail["type"], ac, nm, rules, fuel=station_price(a["icao"]), ownership=ownership)
+        estimate = system_flights.estimate_reposition(tail["type"], ac, nm, rules, fuel=station_price(a["icao"]),
+                                                      ownership=ownership, terms=costing)
         return {"from": a["icao"], "to": b["icao"], "estimate": estimate,
                 "cautions": ferry_cautions(a, b, zone_policy) if check_airspace else []}
 
@@ -623,7 +627,8 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
 
             @lru_cache(maxsize=None)
             def cost_to_go(nm):
-                return system_flights.estimate_reposition(tail["type"], ac, nm, rules, fuel=minimum, ownership=ownership)["cost"]
+                return system_flights.estimate_reposition(tail["type"], ac, nm, rules, fuel=minimum,
+                                                          ownership=ownership, terms=costing)["cost"]
 
             if not ferry_routes.SEARCH_SLOTS.acquire(blocking=False):
                 raise ValueError("Ferry route planning is busy. Request a new quote in a moment.") from None
@@ -655,6 +660,8 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
             estimate[key] = sum(candidate["estimate"][key] for candidate in legs)
         estimate["costs"] = {key: sum(candidate["estimate"]["costs"][key] for candidate in legs)
                              for key in estimate["costs"]}
+        if "aircraft_allocation" in estimate:
+            estimate["aircraft_allocation"] = sum(leg["estimate"]["aircraft_allocation"] for leg in legs)
     regular = round(service["base"] + service["per_nm"] * distance)
     use = bool(pass_count(con, pid, "ferry_discount_pass"))
     cost = round(regular * .75) if use else regular
@@ -712,7 +719,7 @@ def reposition_quote(reg, pid, destination=None):
         "fuel": {leg["from"]: leg["estimate"]["inputs"]["fuel_pricing"] for leg in legs},
         "reference": terms["technical_stop_policy"].get("reference"),
         "withdrawal": terms.get("withdrawn_mission"),
-        "operating_terms": economics.operating_terms(
+        "operating_terms": terms["estimate"].get("operating_terms") or economics.operating_terms(
             va.C["FLEET"][tail["type"]], tail.get("ownership")),
         "itinerary": [terms["from"], *(leg["to"] for leg in legs)] if len(legs) > 1 else None,
     })}
@@ -809,6 +816,8 @@ def reposition(pid, reg, expected=None, *, withdraw_mission=None):
                       "hours_since_check_before": tail["hours_since_check"], "hours_since_heavy_before": tail["hours_since_heavy"],
                       "cautions": candidate["cautions"], "route": [[airport["lat"], airport["lon"]] for airport in (a, b)],
                       "conflict_policy": policy, "operation_id": operation_id, "leg_sequence": seq, "leg_count": len(legs)}
+            if "aircraft_allocation" in estimate:
+                detail.update(aircraft_allocation=estimate["aircraft_allocation"], operating_terms=estimate["operating_terms"])
             flight_id, number = system_flights.insert(con, dict(
                 estimate, request_key=f"{quote['key']}:{seq}" if len(legs) > 1 else quote["key"],
                 asset_id=tail["asset_id"], registration=reg, aircraft=q["type"], operator=estimate["inputs"]["division"] or "PAC",

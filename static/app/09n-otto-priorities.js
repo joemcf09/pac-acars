@@ -7,10 +7,12 @@ function renderOttoPriorities(host, filters, reload, plan) {
     <label>Schedule<select name="mode"><option value="">Active network</option><option value="legacy">Legacy</option>
       <option value="basic">Basic SOC</option><option value="advanced">Advanced SOC</option></select></label>
     <label>Departure horizon<select name="hours">${[24,48,72,168].map(h => `<option value="${h}">${h===168 ? "7 days" : h+" hours"}</option>`).join("")}</select></label>
-    <label data-profit-filter>Financial result<select name="outcome"><option value="positive">Positive contribution</option>
-      <option value="all">All estimates</option><option value="nonpositive">Loss or zero contribution</option><option value="uncertain">Incomplete estimates</option></select></label>
-    <label>Rank by<select name="sort"><option value="contribution">Contribution</option><option value="hour">Contribution per block hour</option>
-      <option value="weight">Transportable freight</option><option value="urgency">Overdue and due-soon freight</option><option value="congestion">Origin shed occupancy</option></select></label>
+    <label data-profit-filter>Financial result<select name="outcome"><option value="all">All estimates</option><option value="positive">Positive contribution</option>
+      <option value="nonpositive">Loss or zero contribution</option><option value="uncertain">Incomplete estimates</option></select></label>
+    <label>Rank by<select name="sort"><option value="contribution">Fully allocated contribution</option><option value="direct">Direct contribution</option>
+      <option value="hour">Fully allocated contribution per block hour</option><option value="utilization">Payload utilization</option>
+      <option value="weight">Transportable freight</option><option value="urgency">Overdue and due-soon freight</option>
+      <option value="relief">Warehouse relief as share of capacity</option><option value="congestion">Origin shed occupancy</option></select></label>
     <label class="otto-check"><input type="checkbox" name="ready" value="1" ${filters.ready ? "checked" : ""}> Only ready aircraft in results</label>
     <button class="btn">Find dispatch priorities</button></form><p role="status" data-priority-scope></p><div data-priority-results></div>`;
   const form = host.querySelector("form");
@@ -28,8 +30,8 @@ function renderOttoPriorities(host, filters, reload, plan) {
       "Ready tails at origin only. Shared tails or AWBs make these alternatives.";
     if (!data.money) {
       host.querySelector("[data-profit-filter]").hidden = true;
-      for (const option of form.elements.sort.options) option.hidden = ["contribution","hour"].includes(option.value);
-      if (["contribution","hour"].includes(form.elements.sort.value)) form.elements.sort.value = "weight";
+      for (const option of form.elements.sort.options) option.hidden = ["contribution","direct","hour"].includes(option.value);
+      if (["contribution","direct","hour"].includes(form.elements.sort.value)) form.elements.sort.value = "weight";
     }
     const shed = s => `${cargoPct(s.capacity_lbs ? Math.round(1000*s.occupied_lbs/s.capacity_lbs)/10 : null)} occupied · ${ottoPounds(s.capacity_lbs)} capacity · ${cargoPct(s.admission_pct)} admission limit`;
     const root = host.querySelector("[data-priority-results]");
@@ -43,7 +45,8 @@ function renderOttoPriorities(host, filters, reload, plan) {
         <div><small>Selected load</small><b>${ottoPounds(r.payload_lbs)} · ${cargoPct(r.utilization)}</b>
           <progress aria-label="Payload utilization" value="${Math.min(100,r.utilization || 0)}" max="100"></progress></div>
         <div><small>Overdue / due within 24h</small><b>${ottoPounds(r.overdue_lbs)} / ${ottoPounds(r.due_soon_lbs)}</b></div>
-        ${data.money ? `<div><small>Estimated contribution / block hour</small><b>${r.estimate === "uncertain" ? "Incomplete" : `${ottoMoney(r.profit)} / ${ottoMoney(r.contribution_hour)}`}</b></div>` : ""}
+        ${data.money ? `<div><small>${r.finance?.basis === "fin03" ? "Fully allocated" : "Legacy"} · direct contribution</small>
+          <b>${r.finance?.incomplete ? "Incomplete" : `${ottoMoney(r.profit)} · ${ottoMoney(r.finance?.direct_contribution)}`}</b></div>` : ""}
         <div><small>Relief at origin</small><b>${ottoPounds(r.payload_lbs)}</b></div>
       </div>
       <details class="ops-details"><summary>Load, connection and estimate details</summary>
@@ -59,16 +62,15 @@ function renderOttoPriorities(host, filters, reload, plan) {
         ["Destination shed / known inbound", `${shed(r.destination_shed)} · ${ottoPounds(r.destination_shed.inbound_lbs)}`],
         ["Destination admission inventory / retained aboard", `${ottoPounds(r.destination_shed.admission_used_lbs)} / ${ottoPounds(r.destination_shed.onboard_lbs)}`],
         ["Connecting AWBs with onward evidence", `${r.onward_covered_awbs}/${r.onward_awbs}`],
-        ...(data.money ? [[r.unresolved_awbs ? "Known estimated revenue" : "Estimated freight revenue", ottoMoney(r.revenue)], ["Expenses", ottoMoney(r.cost)],
-          [r.unresolved_awbs ? "Contribution from known revenue" : "Flight contribution", ottoMoney(r.profit)],
-          ["Contribution per block hour", ottoMoney(r.contribution_hour)]] : []),
+        ...(data.money ? [...ottoFinancialRows(r.finance), ...ottoBreakEvenRows(r.break_even)] : []),
         ["Other eligible ready tails", r.alternatives.map(f => f.registration + " " + f.aircraft).join(", ") || null]])}
+      ${data.money && r.break_even ? `<p class="muted">${esc(r.break_even.payload_reason)} Allocation basis: ${esc(r.break_even.allocation_basis)}.</p>` : ""}
       ${r.interline_revenue_cents != null ? `<p class="muted">Estimated internal Interline revenue · ${esc(ottoMoney(r.interline_revenue_cents / 100, 2))}</p>` : ""}
       ${typeof ottoRangeAdvisory === "function" ? ottoRangeAdvisory(r.range_advisory) : ""}
       ${r.qualifications.length ? `<ul class="muted">${r.qualifications.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
       <p class="muted">${r.estimate === "positive" ? "Positive estimated sector contribution with freight that fits." : "This sector can move the selected freight."}
         ${r.destination_pressure || r.stranded ? " Recovery depends on onward handling or shed space." : ""}
-        ${data.money && !r.unresolved_awbs && r.revenue===0 ? " No new recognized revenue in this estimate." : ""}</p>
+        ${data.money && !r.finance?.incomplete && r.revenue===0 ? " No new recognized revenue in this estimate." : ""}</p>
       ${data.money ? `<details><summary>Expense and sector recognition detail</summary>
         ${ottoDefinition([...Object.entries(r.costs).map(([k,v]) => [ottoCostNames[k] || k,ottoMoney(v)]),
           ...Object.entries(r.revenue_reasons).map(([k,v]) => [ottoRevenueReasons[k] || k,`${v} AWBs`])])}</details>` : ""}</details></div>`;
