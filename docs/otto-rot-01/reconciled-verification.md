@@ -33,6 +33,94 @@ The controlled replay feeds each arm the same issued AWBs and commercial terms, 
 - The technical arm delivered 229,251 lb and 341,039 lb that the commercial arm did not deliver. Every VHHH North American AWB loaded on the dedicated through trunk stayed aboard the assigned aircraft and reached its recorded final destination. The direct-match correction removed the dependency on an artificial PANC warehouse routing step. Catalogue eligibility and operational capacity still applied. KLAX eligibility for the synthetic 747s required isolated aircraft eligibility overrides, which are recorded in the raw runs.
 - Seed 231 AWB 901-10000266 traces 9,140 lb from VHHH to KCVG. Both arms reserved it for ORT01, arrived at PANC at 10:12 UTC, reserved it onward after 90 minutes, and delivered it at 18:14 UTC. The technical arm transferred the same AWB to the next sector under the protected aircraft reservation. The commercial arm released it into warehouse custody and reselected it. The technical arrival produced no final delivery or second charge. Each treasury bridge balanced. [AWB traces and replay manifests](evidence/reconciled-pairs.tar.gz).
 
+## Coupled 30-day network
+
+These runs use normal stock generation and admission on the published network. Intake can respond to the destinations, available capacity and completed flights. Both main comparison seeds use the broader catalogue roster and published SOC rotations. The baseline keeps existing human and Otto traffic. The rotation cases replace the background corridor departures with dedicated aircraft of the same type and cadence. C, E and F use the representative roster for the supplemental scenarios.
+
+| Scenario | Seed | Background flights | Actual dedicated 747 departures from VHHH | Dedicated sectors | VHHH NA final delivery | Dedicated operating contribution |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Catalogue baseline | 231 | 1069 | 0 | 0 | 619,568 lb | — |
+| Catalogue baseline | 946 | 1069 | 0 | 0 | 846,167 lb | — |
+| Two technical PANC rotations | 231 | 1026 | 60 | 240 | 3,618,285 lb | −$12,725,038 |
+| Two technical PANC rotations | 946 | 1026 | 60 | 240 | 3,553,576 lb | −$13,158,023 |
+| Two commercial PANC rotations | 231 | 1026 | 60 | 240 | 5,701,198 lb | −$8,506,886 |
+| Two commercial PANC rotations | 946 | 1026 | 60 | 240 | 5,783,675 lb | −$7,900,241 |
+| One 747 plus human widebody service | 231 | 523 | 30 | 120 | 2,112,927 lb | −$8,409,478 |
+| Seven-sector onward cycle | 231 | 480 | 30 | 210 | 15,040 lb | $3,325,226 |
+| Mixed scheduling plus human widebody service | 231 | 523 | 60 | 240 | 4,933,647 lb | −$14,921,204 |
+
+Scenario E allocated three prepositioned tails and carried 13,403,116 unique pounds from other origins. After aircraft allocation its contribution was −$2,901,124. Its extra stops accessed other markets and contributed little to the original VHHH North America objective.
+
+The mixed case uses the dated PANC–KCVG leg's actual forward availability when building the shared demand network. It delivered 4,933,647 lb on the reconciled implementation. The earlier development run delivered 5,508,483 lb with the same 240 dedicated movements. The latest values reflect the corrected dated-service evidence. [Development results](corridor-replay.md#additional-routes-on-merged-upstream).
+
+## Daily VHHH 747-8F over 90 days
+
+Each seed planned one daily VHHH–PANC–KCVG–PANC–VHHH rotation with a technical outbound PANC stop and a commercial return pickup there.
+
+| Measure | Seed 231 | Seed 946 |
+| --- | ---: | ---: |
+| Actual consecutive VHHH departures | 32 | 32 |
+| Completed dedicated sectors | 128 | 128 |
+| Later intended departures held | 58 | 58 |
+| Outbound weight utilization | 12.32% | 12.05% |
+| Outbound cube utilization | 10.65% | 10.66% |
+| PANC–VHHH return weight utilization | 4.38% | 3.58% |
+| PANC–VHHH return payload | 413,657 lb | 338,386 lb |
+| PANC–VHHH return operating contribution | −$5,123,647 | −$5,290,454 |
+| PANC–VHHH losses on empty returns | −$1,498,576 | −$1,498,576 |
+| VHHH NA admitted | 5,644,914 lb | 5,509,310 lb |
+| VHHH NA retained and carried onward | 24,389 lb | 52,508 lb |
+| VHHH NA delivered to final | 24,389 lb | 52,508 lb |
+| VHHH NA finalized by dedicated aircraft | 15,709 lb | 51,468 lb |
+| VHHH NA withdrawn / open | 5,459,313 / 161,212 lb | 5,326,760 / 130,042 lb |
+| Dedicated revenue | $9,545,970 | $8,919,804 |
+| Dedicated operating cost | $19,756,779 | $19,734,265 |
+| Dedicated operating contribution | −$10,210,809 | −$10,814,461 |
+| Dedicated fully allocated contribution | −$14,387,449 | −$14,991,101 |
+| Dedicated AWB recognition before roundoff to flight dollars | 954,597,110 cents | 891,980,469 cents |
+| Fixture-wide lease cash | −$13,680,000 | −$13,680,000 |
+| Whole-network treasury movement | $16,040,692 | $14,523,295 |
+| Treasury bridge difference | $0 | $0 |
+| Scratch database at close | 123.0 MB | 121.4 MB |
+| Median due worker time | 25.3 ms | 32.2 ms |
+
+Two prepositioned tails alternated every 48 hours. A cycle took 38 hours 58 minutes from first departure to the return arrival, leaving 9 hours 2 minutes before the next scheduled release of that tail. Each tail completed 16 duties and reached 508.8 flight hours. PAC's 500-hour A-check requirement grounded both at VHHH. The release safeguard held the remaining 58 days. Keeping that cadence would require actual maintenance clearance within the rotation plan or another eligible and available aircraft.
+
+The recorded return loads and flight costs left both seeds with operating losses. The modeled outbound demand, payable through cargo and available backhaul did not support a profitable daily dedicated aircraft. No maintenance release, additional airframe, synthetic freight uplift or tariff adjustment was introduced to extend the result.
+
+## Demand sensitivity
+
+Each seed-231 case used two published technical rotations and an identical 14-day schedule. Regional targets represent 100% North America, and some exceed the live Staff limit for sensitivity purposes only.
+
+| North America target per day | Admitted | Final delivered | Outbound payload use | Dedicated operating contribution |
+| ---: | ---: | ---: | ---: | ---: |
+| 15,000 lb | 3,295,891 lb | 1,513,574 lb | 24.21% | −$7,188,713 |
+| 50,000 lb | 3,342,641 lb | 1,498,287 lb | 23.44% | −$7,458,058 |
+| 100,000 lb | 3,372,427 lb | 1,515,634 lb | 24.05% | −$7,203,018 |
+| 120,000 lb | 3,446,761 lb | 1,502,032 lb | 23.81% | −$7,363,673 |
+| 150,000 lb | 3,445,404 lb | 1,503,811 lb | 23.83% | −$7,356,862 |
+| 200,000 lb | 3,538,378 lb | 1,594,653 lb | 24.32% | −$7,184,153 |
+| 300,000 lb | 3,470,118 lb | 1,576,217 lb | 24.46% | −$7,148,348 |
+
+Every treasury bridge balanced. Changing the floor left all seven dedicated cases below operating break-even.
+
+[Raw 30-day, 90-day and target sensitivity runs](evidence/reconciled-replays.tar.gz) · [Machine-readable summary](evidence/reconciled-summary.json.gz).
+
+### Reproduce the acceptance runs
+
+Use a fresh output directory outside the checkout. For the fixed-intake comparison, extract the matched receipts from the [paired evidence archive](evidence/reconciled-pairs.tar.gz) and pass the same seed's receipt path to both arms. Each CLI invocation creates and removes its own temporary database.
+
+```sh
+python tools/otto_corridor_replay.py --scenario unload --seed 231 --days 14 --matched-admissions /tmp/otto/matched-231.gz --output /tmp/otto/paired-unload-231.json
+python tools/otto_corridor_replay.py --scenario D --seed 231 --days 14 --matched-admissions /tmp/otto/matched-231.gz --output /tmp/otto/paired-D-231.json
+python tools/otto_corridor_replay.py --scenario D --seed 231 --days 30 --full-network --output /tmp/otto/full-D-231.json
+python tools/otto_corridor_replay.py --scenario B --seed 231 --days 90 --output /tmp/otto/daily-B-231.json
+python tools/otto_corridor_report.py /tmp/otto /tmp/otto-summary.json
+```
+
+Repeat the principal scenarios with seed 946. For the 30-day baseline and commercial comparison repeat the third command with scenarios A and unload and distinct output names. The target sweep uses scenario D over 14 days with the indicated `--target`. Run `python tools/run_tests.py --no-ui` and `python tools/run_tests.py --ui-only` from the repository. PAC's pull request workflow verifies the Linux and Windows packages.
+
+
 ## Migration and rollback
 
 The migration rehearsal began at merged upstream on a quiescent synthetic database with a published timetable, 58 dated sectors, a previous Otto completion, a native AWB and its commercial terms and recognition, a Staff advisory rotation, and a synthetic company-ledger entry. The candidate applied its startup migrations twice. The upstream application then reopened the same database. Row counts and hashes agreed across all twelve audited tables. Both SQLite integrity and foreign key checks passed at each step. The added instance and preferred routing stores remained empty during this rehearsal. Drain actual live reservations and airborne sectors before rolling back an operational site. [Recorded migration phases](evidence/reconciled-migration.json).
@@ -48,3 +136,7 @@ In the two-aircraft dated fixture, median Staff release review was 44.3 ms over 
 - Representative staging requires the owner's approved dataset and permissions. Rehearse a single witnessed release, a concurrent pair, a ground stop and restart, and an interruption safely resolving the tail and AWBs. Reconcile the treasury and verify available fleet and A-check coverage through a full cycle. Apply the [owner rollback checklist](README.md#owner-staging).
 
 The connected GitHub credentials could not read the private PAC Roadmap. These entries are ready for an owner with access. PR #247 remains a draft and production release is an owner decision.
+
+### Hosted checks
+
+The application commit `3b2a7dd` passed 238 backend test files, 49 Chromium test files, the Arch Linux x86-64 package check, and both Windows installer and ZIP checks. The evidence commits contain documentation and replay artifacts. [Hosted application verification](https://github.com/joemcf09/pac-acars/actions/runs/52338842505).
