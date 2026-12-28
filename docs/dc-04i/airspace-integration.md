@@ -2,7 +2,7 @@
 
 ## Merge compatibility
 
-The trials started from #248 at `60e0eee`, #253 at `61eafba` and ADM-02 as merged in `bfe1bd9`. Both ADM-02 then AIRSPACE-01 and AIRSPACE-01 then ADM-02 produced one textual conflict in `otto.release_inputs`. After resolution both produced the same tracked tree, `2f1ce98fdd6e52f2bdbb9cf6956105f10fa3359d`, before this review document. The final reconciliation uses upstream main `a0ec2de`, containing both independently merged PRs.
+The trials started from #248 at `60e0eee`, #253 at `61eafba` and ADM-02 as merged in `bfe1bd9`. Both ADM-02 then AIRSPACE-01 and AIRSPACE-01 then ADM-02 produced one textual conflict in `otto.release_inputs`. After resolution both produced the same tracked tree, `a8539ff57a96653a2a9c121ed51c58c19641af21`, before this review document. The final reconciliation uses upstream main `a0ec2de`, containing both independently merged PRs.
 
 | Area | Integrated behavior |
 | --- | --- |
@@ -14,6 +14,8 @@ The trials started from #248 at `60e0eee`, #253 at `61eafba` and ADM-02 as merge
 | Authorization and diagnostics | The merged Observer inventory and role tests cover independent AIRSPACE views and mutations, the existing Cargo Integrity restrictions, and the protected ADM-02 routes. ADM-02 captures diagnostics independently and does not change airspace or commercial configuration. |
 
 The two commercial controls still default to off. Airspace enforcement uses its own policy and existing site setting. Its worker, planning, release and custody checks do not depend on either commercial control. The regressions exercise dated restrictions, access under both commercial settings, alternate stocking paths, and a held onward sector with unchanged AWB custody.
+
+The stock-worker concurrency fixture now uses an isolated settings file. This exercises the strict reader introduced by AIRSPACE-01 during database preparation and retains the assertion that ACARS can write while stocking plans.
 
 ## Owner staging
 

@@ -109,7 +109,8 @@ def test_stock_planning_yields_to_human_acars_checkpoint(tmp_path, monkeypatch):
     import cargo_orders
 
     monkeypatch.setattr(A, "DB_PATH", tmp_path / "concurrent-warehouse.sqlite")
-    monkeypatch.setattr(A, "settings", lambda: {cargo_orders.SETTING: True})
+    monkeypatch.setattr(A, "SETTINGS_PATH", tmp_path / "concurrent-warehouse-settings.json")
+    A.save_json(A.SETTINGS_PATH, {cargo_orders.SETTING: True})
     monkeypatch.setattr(A, "ROUTES", {"PAC1022": A.ROUTES["PAC1022"]})
     monkeypatch.setattr(A, "stock_payload_limit", lambda *args, **kwargs: 40_000)
     now = time.time()

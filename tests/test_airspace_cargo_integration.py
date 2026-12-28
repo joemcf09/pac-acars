@@ -58,7 +58,7 @@ def test_active_technical_stop_restriction_prunes_stocking_variant(monkeypatch):
     original_settings = app.settings()
     modes = {cargo_orders.SETTING: True, "conflict_zones_enabled": True,
              cargo_supply.ALLOCATION_SETTING: False, app.cargo_network.DISPATCH_SETTING: False}
-    monkeypatch.setattr(app, "settings", lambda: original_settings | modes)
+    monkeypatch.setattr(app, "settings", lambda *, strict=False: original_settings | modes)
     monkeypatch.setattr(app.dated, "mode", lambda con: {"mode": "soc"})
     monkeypatch.setattr(app.schedule_basic, "connectivity", lambda *args, **kwargs: [])
 
@@ -102,7 +102,7 @@ def test_ofp_review_checks_arrival_window_with_both_commercial_flags_off(monkeyp
     release = SimpleNamespace(mission=mission, schedule={"out": departure, "in_at": departure + 3600})
     plan = {"points": [], "block_seconds": 3600}
     rules = app.settings() | {"conflict_zones_enabled": True, "unified_persistent_cargo": True}
-    monkeypatch.setattr(app, "settings", lambda: rules)
+    monkeypatch.setattr(app, "settings", lambda *, strict=False: rules)
     assert not app.cargo_supply.allocation_enabled(rules) and not app.cargo_network.dispatch_enabled(rules)
     with closing(app.db()) as con, con:
         airspace_policy.append(con, dict(id="ofp-fixture", name="Timed OFP arrival fixture", effective=departure + 3300,
