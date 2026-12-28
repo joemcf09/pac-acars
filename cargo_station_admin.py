@@ -65,11 +65,11 @@ def source_state(config, station):
                 redistribute=bool(row.get("organic_export_redistribute")))
 
 
-def physical_rows(con, station, onboard):
+def physical_rows(con, station, excluded):
     # Same station attribution as warehouse admission. Settling cargo remains protected.
-    rows = con.execute("""SELECT s.*, f.status AS otto_status FROM cargo_shipments s
+    rows = con.execute(f"""SELECT s.*, f.status AS otto_status FROM cargo_shipments s
         LEFT JOIN otto_flights f ON f.id=substr(s.reserved_booking_key,6) AND s.reserved_booking_key LIKE 'OTTO:%'
-        WHERE s.current_station=? AND s.status IN ('AT_STATION','HELD_AT_STATION','BOOKED')
+        WHERE s.current_station=? AND s.status IN ({warehouses.PHYSICAL_STATES})
         AND COALESCE(f.status,'') NOT IN ('Enroute','Settling')
         UNION ALL
         SELECT s.*, f.status FROM otto_flights f
@@ -78,7 +78,7 @@ def physical_rows(con, station, onboard):
         ORDER BY id LIMIT ?""", (station, station, INSPECT_LIMIT+1)).fetchall()
     if len(rows) > INSPECT_LIMIT:
         raise InventoryChanged("This station exceeds the inventory inspection limit.")
-    return [row for row in rows if row["id"] not in onboard]
+    return [row for row in rows if row["id"] not in excluded]
 
 
 def retained_state(con, code, ids):
@@ -142,14 +142,15 @@ class Inventory:
     transfer: list
     identity: str
     occupied: dict
+    rows: list
 
 
-def inspect(con, config, code, now):
+def inspect(con, config, code, now, *, human_airborne=()):
     occupied = warehouses.admission_inventory(con)
     onboard = warehouses.onboard_cargo(con)
-    physical = warehouses.physical_inventory(con, conservative=occupied, onboard=onboard)
+    physical = warehouses.physical_inventory(con, conservative=occupied, onboard=onboard, human_airborne=human_airborne)
     physical_count, physical_lbs = physical.get(code, (0, 0))
-    rows = physical_rows(con, code, onboard)
+    rows = physical_rows(con, code, onboard.keys() | set(human_airborne))
     if len(rows) != physical_count or not math.isclose(amounts(rows)["lbs"], physical_lbs, abs_tol=.01):
         raise InventoryChanged("Warehouse custody changed. Refresh the station before continuing.")
     manifests = cargo_reconciliation.held_manifests(con, {"otto_flights"})
@@ -171,7 +172,95 @@ def inspect(con, config, code, now):
                    protected=amounts([row for group in protected.values() for row in group]),
                    protection=[dict(reason=reason, **amounts(group)) for reason, group in sorted(protected.items())],
                    strategic=source_state(config, code))
-    return Inventory(details, local, transfer, fingerprint(identity), occupied)
+    return Inventory(details, local, transfer, fingerprint(identity), occupied, rows)
+
+
+CUSTODY_LABELS = {
+    "available": "Available in the warehouse", "claimed": "Claimed by a pilot", "booked": "Booked in the warehouse",
+    "aboard": "Retained aboard", "transit": "In transit", "settling": "Pending arrival settlement",
+    "partner": "Awaiting partner pickup", "unresolved": "Needs custody review", "historical": "Closed shipment records",
+}
+
+
+def custody_view(con, code, now, airborne, rows):
+    """Read-only, mutually exclusive placement of currently recorded custody."""
+    owners = {}
+    for booking in con.execute("SELECT pilot_id,requested_at,data FROM bookings"):
+        data = cargo_network.shipment_data(booking["data"])
+        data.setdefault("requested_at", booking["requested_at"])
+        key = cargo_network.booking_cargo_key(data, booking["pilot_id"])
+        dispatch = data.get("dispatch")
+        if not isinstance(dispatch, dict):
+            continue
+        released = {sid for sid in data.get("cargo_released_ids") or () if isinstance(sid, str)}
+        for awb in dispatch.get("shipments") or ():
+            if isinstance(awb, dict) and awb.get("shipment_id") not in released:
+                owners[key, awb.get("shipment_id") or awb.get("awb")] = cargo_network.idle_release_due(data, now)
+    rotations = {"ROT:"+row[0] for row in con.execute("SELECT id FROM soc_rotation_instance WHERE status IN ('active','review')")}
+    pending_reports = {row[0] for row in con.execute("""SELECT p.pilot_id || ':' || p.booking_key FROM pireps p
+        WHERE p.review_status='Pending' AND p.demo=0 AND p.booking_key IS NOT NULL
+        AND (p.dep=? OR p.arr=?)""", (code, code))}
+    evidence = defaultdict(list)
+
+    def add(row, group, physical, note=None):
+        evidence[group].append(dict(id=row["id"], awb=row["awb"], origin=row["origin"], destination=row["destination"],
+                                    status=row["status"], gross_weight_lbs=row["gross_weight_lbs"],
+                                    physical=physical, note=note))
+
+    for row in rows:
+        owner = row["reserved_booking_key"] or row["booking_key"]
+        human = owners.get((owner, row["id"]), owners.get((owner, row["awb"])))
+        if row["otto_status"] == "Settling":
+            add(row, "settling", True, "Aircraft arrival confirmed. Warehouse intake is pending settlement.")
+        elif owner in pending_reports and row["status"] == "BOOKED":
+            add(row, "settling", True, "Human arrival report awaits review. The original booking remains protected.")
+        elif row["status"] == "AWAITING_PARTNER":
+            add(row, "partner", True)
+        elif human is not None or owner in rotations or row["otto_status"] == "Committed":
+            add(row, "booked", True, "An aged booking still owns this AWB. Check the flight before changing custody." if human else None)
+        elif row["status"] == "BOOKED" or row["reserved_booking_key"] or row["reserved_previous_status"]:
+            add(row, "unresolved", True, "No matching active manifest was found. Review the booking and arrival history.")
+        elif row["claimed_by"] and (row["claimed_until"] is None or row["claimed_until"] >= now):
+            add(row, "claimed", True)
+        elif row["security_status"] not in (None, "", "SPX", "SCO", "SHR") or not cargo_manifest.positive(row["gross_weight_lbs"]) or row["pieces"] <= 0:
+            add(row, "unresolved", True, "Security or quantity prevents an available freight offer.")
+        else:
+            add(row, "available", True)
+
+    deck = warehouses.onboard_cargo(con)
+    aboard = {sid for sid, item in deck.items() if item["station"] == code}
+    for row in con.execute("""SELECT id,awb,origin,destination,status,current_station,gross_weight_lbs
+        FROM cargo_shipments WHERE id IN (SELECT value FROM json_each(?))
+        AND (current_station=? OR id IN (SELECT value FROM json_each(?)))""",
+        (json.dumps(sorted(aboard | set(airborne))), code, json.dumps(sorted(aboard)))):
+        add(row, "aboard" if row["id"] in aboard and row["id"] not in airborne else "transit", False)
+    for row in con.execute("""SELECT s.id,s.awb,s.origin,s.destination,s.status,s.gross_weight_lbs
+        FROM otto_flights f JOIN cargo_shipments s ON s.reserved_booking_key='OTTO:' || f.id
+        WHERE f.arr=? AND f.status='Enroute' AND s.status='BOOKED'""", (code,)):
+        add(row, "transit", False, "En route to this station.")
+    for row in con.execute("""SELECT id,awb,origin,destination,status,gross_weight_lbs FROM cargo_shipments
+        WHERE current_station=? AND status='EXCEPTION' ORDER BY id LIMIT ?""", (code, INSPECT_LIMIT)):
+        add(row, "unresolved", False, "An exception requires custody confirmation before this AWB becomes stock.")
+
+    category = request.args.get("category") or "available"
+    if category not in CUSTODY_LABELS:
+        raise ValueError("Choose a warehouse custody category.")
+    history_clause = "current_station=? AND status IN ('DELIVERED','DELIVERED_LATE','WITHDRAWN','HANDED_TO_PARTNER')"
+    history = con.execute("SELECT COUNT(*),COALESCE(SUM(gross_weight_lbs),0) FROM cargo_shipments WHERE " + history_clause, (code,)).fetchone()
+    totals = {key: dict(label=label, awbs=len(evidence[key]), lbs=sum(row["gross_weight_lbs"] for row in evidence[key]),
+                        physical_lbs=sum(row["gross_weight_lbs"] for row in evidence[key] if row["physical"]))
+              for key, label in CUSTODY_LABELS.items()}
+    totals["historical"].update(awbs=history[0], lbs=history[1])
+    size = 25
+    pages = max(1, math.ceil(totals[category]["awbs"] / size))
+    page = min(pages, max(1, request.args.get("page", 1, type=int)))
+    offset = (page-1)*size
+    if category == "historical":
+        result = [dict(row, physical=False) for row in con.execute("""SELECT id,awb,origin,destination,status,gross_weight_lbs
+            FROM cargo_shipments WHERE """ + history_clause + " ORDER BY updated_at DESC,id LIMIT ? OFFSET ?", (code, size, offset))]
+    else:
+        result = sorted(evidence[category], key=lambda row: row["awb"])[offset:offset+size]
+    return dict(custody=dict(categories=totals, category=category, rows=result, page=page, pages=pages))
 
 
 def parameters(data):
@@ -399,6 +488,7 @@ def register(app, context, base, read, private):
                     return jsonify(error="Station inventory management requires Unified Persistent Cargo."), 409
 
                 now = time.time()
+                airborne = context["cargo_airborne_shipments"](con, now)
                 actor = pilot["id"]
                 flags = [commodity_catalog.enabled(st), cargo_tariffs.enabled(st), cargo_supply.availability_enabled(st),
                          schedule_operations.mode(con)["mode"]]
@@ -424,9 +514,10 @@ def register(app, context, base, read, private):
                 elif request.method == "POST":
                     action = parameters(data)
                 else:
-                    return jsonify(inspect(con, config, code, now).details), 200, private
+                    inv = inspect(con, config, code, now, human_airborne=airborne)
+                    return jsonify(inv.details | custody_view(con, code, now, airborne, inv.rows)), 200, private
 
-                inv = inspect(con, config, code, now)
+                inv = inspect(con, config, code, now, human_airborne=airborne)
                 if action["action"] == "stock":
                     preview, plan = plan_stock(con, context, config, inv, action, now)
                 else:

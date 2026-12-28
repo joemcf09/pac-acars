@@ -1,0 +1,2050 @@
+{
+  "flight_records": [
+    {
+      "departed": 1794341640.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 14551.0,
+      "awarded": [
+        {
+          "awb": "901-10003243",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5139
+        },
+        {
+          "awb": "901-10002020",
+          "origin": "KJFK",
+          "final": "PANC",
+          "lbs": 6972
+        },
+        {
+          "awb": "901-10003232",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 2440
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794372360.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 18731.0,
+      "awarded": [
+        {
+          "awb": "901-10005634",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 3960
+        },
+        {
+          "awb": "901-10004746",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 14771
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794428040.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 12422.0,
+      "awarded": [
+        {
+          "awb": "901-10001843",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 6212
+        },
+        {
+          "awb": "901-10006754",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 6210
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794458760.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 5660.0,
+      "awarded": [
+        {
+          "awb": "901-10006054",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 3160
+        },
+        {
+          "awb": "901-10006942",
+          "origin": "PABE",
+          "final": "VHHH",
+          "lbs": 2500
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794514440.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 50919.0,
+      "awarded": [
+        {
+          "awb": "901-10010125",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 15859
+        },
+        {
+          "awb": "901-10010744",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5320
+        },
+        {
+          "awb": "901-10010055",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 8240
+        },
+        {
+          "awb": "901-10010136",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 14387
+        },
+        {
+          "awb": "901-10006043",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 7113
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794545160.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 27943.0,
+      "awarded": [
+        {
+          "awb": "901-10010125",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 15859
+        },
+        {
+          "awb": "901-10012166",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 2300
+        },
+        {
+          "awb": "901-10011562",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 9784
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794600840.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 16941.0,
+      "awarded": [
+        {
+          "awb": "901-10013636",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 10792
+        },
+        {
+          "awb": "901-10007351",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 6149
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794631560.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 0.0,
+      "awarded": [],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794687240.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 24978.0,
+      "awarded": [
+        {
+          "awb": "901-10016123",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 10786
+        },
+        {
+          "awb": "901-10016134",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14192
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794717960.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 0.0,
+      "awarded": [],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794773640.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 0.0,
+      "awarded": [],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794804360.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 6500.0,
+      "awarded": [
+        {
+          "awb": "901-10017825",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 6500
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794860040.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 66723.0,
+      "awarded": [
+        {
+          "awb": "901-10021023",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14070
+        },
+        {
+          "awb": "901-10022530",
+          "origin": "KCVG",
+          "final": "PAFA",
+          "lbs": 11425
+        },
+        {
+          "awb": "901-10020942",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5060
+        },
+        {
+          "awb": "901-10021034",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 15217
+        },
+        {
+          "awb": "901-10022471",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 7281
+        },
+        {
+          "awb": "901-10020964",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        },
+        {
+          "awb": "901-10021712",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13250
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794890760.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 36577.0,
+      "awarded": [
+        {
+          "awb": "901-10022014",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 6260
+        },
+        {
+          "awb": "901-10021034",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 15217
+        },
+        {
+          "awb": "901-10022025",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 8050
+        },
+        {
+          "awb": "901-10023672",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 7050
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794946440.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 5610.0,
+      "awarded": [
+        {
+          "awb": "901-10024803",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5610
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1794977160.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 0.0,
+      "awarded": [],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795032840.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 28899.0,
+      "awarded": [
+        {
+          "awb": "901-10027463",
+          "origin": "KCVG",
+          "final": "PAFA",
+          "lbs": 11112
+        },
+        {
+          "awb": "901-10028701",
+          "origin": "KCVG",
+          "final": "PAFA",
+          "lbs": 14007
+        },
+        {
+          "awb": "901-10028760",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        },
+        {
+          "awb": "901-10028756",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 2940
+        },
+        {
+          "awb": "901-10028071",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795063560.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 7465.0,
+      "awarded": [
+        {
+          "awb": "901-10027695",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 4110
+        },
+        {
+          "awb": "901-10027706",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 3355
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795119240.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 43927.0,
+      "awarded": [
+        {
+          "awb": "901-10032304",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14124
+        },
+        {
+          "awb": "901-10031055",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 16829
+        },
+        {
+          "awb": "901-10031626",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        },
+        {
+          "awb": "901-10032326",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12554
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795149960.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 9420.0,
+      "awarded": [
+        {
+          "awb": "901-10030613",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 4420
+        },
+        {
+          "awb": "901-10033192",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 5000
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795205640.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 14852.0,
+      "awarded": [
+        {
+          "awb": "901-10034732",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 4110
+        },
+        {
+          "awb": "901-10034124",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 10742
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795236360.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 30820.0,
+      "awarded": [
+        {
+          "awb": "901-10034404",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 9160
+        },
+        {
+          "awb": "901-10035970",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 10620
+        },
+        {
+          "awb": "901-10035163",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 11040
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795292040.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 61850.0,
+      "awarded": [
+        {
+          "awb": "901-10037215",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12206
+        },
+        {
+          "awb": "901-10038405",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5900
+        },
+        {
+          "awb": "901-10038416",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11004
+        },
+        {
+          "awb": "901-10037204",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12071
+        },
+        {
+          "awb": "901-10037860",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 2910
+        },
+        {
+          "awb": "901-10037134",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 4290
+        },
+        {
+          "awb": "901-10038394",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13469
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795322760.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 15063.0,
+      "awarded": [
+        {
+          "awb": "901-10039326",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 15063
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795378440.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 0.0,
+      "awarded": [],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795409160.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 8540.0,
+      "awarded": [
+        {
+          "awb": "901-10041334",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 8540
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795464840.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 74009.0,
+      "awarded": [
+        {
+          "awb": "901-10043611",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5330
+        },
+        {
+          "awb": "901-10043003",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13846
+        },
+        {
+          "awb": "901-10043025",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13756
+        },
+        {
+          "awb": "901-10043062",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11326
+        },
+        {
+          "awb": "901-10043670",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 3080
+        },
+        {
+          "awb": "901-10044311",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13777
+        },
+        {
+          "awb": "901-10042992",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12894
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795495560.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 25450.0,
+      "awarded": [
+        {
+          "awb": "901-10042465",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 2670
+        },
+        {
+          "awb": "901-10041695",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 6570
+        },
+        {
+          "awb": "901-10044775",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 16210
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795551240.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 91501.0,
+      "awarded": [
+        {
+          "awb": "901-10047015",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 10633
+        },
+        {
+          "awb": "901-10048555",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 516
+        },
+        {
+          "awb": "901-10047763",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 7096
+        },
+        {
+          "awb": "901-10048544",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11867
+        },
+        {
+          "awb": "901-10046971",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13564
+        },
+        {
+          "awb": "901-10047741",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        },
+        {
+          "awb": "901-10047752",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12900
+        },
+        {
+          "awb": "901-10046190",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14161
+        },
+        {
+          "awb": "901-10047693",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13285
+        },
+        {
+          "awb": "901-10039632",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 7059
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795581960.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 11190.0,
+      "awarded": [
+        {
+          "awb": "901-10049535",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 7410
+        },
+        {
+          "awb": "901-10049513",
+          "origin": "PANC",
+          "final": "RCTP",
+          "lbs": 3780
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795637640.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 39995.0,
+      "awarded": [
+        {
+          "awb": "901-10050821",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 750
+        },
+        {
+          "awb": "901-10051414",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11908
+        },
+        {
+          "awb": "901-10050810",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 2225
+        },
+        {
+          "awb": "901-10051440",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5543
+        },
+        {
+          "awb": "901-10050740",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12659
+        },
+        {
+          "awb": "901-10050762",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 6910
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795668360.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 6093.0,
+      "awarded": [
+        {
+          "awb": "901-10051860",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 6093
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795724040.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 52172.0,
+      "awarded": [
+        {
+          "awb": "901-10053680",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5840
+        },
+        {
+          "awb": "901-10054833",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 4981
+        },
+        {
+          "awb": "901-10054903",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5853
+        },
+        {
+          "awb": "901-10054844",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 13986
+        },
+        {
+          "awb": "901-10054203",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13983
+        },
+        {
+          "awb": "901-10054881",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 7529
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795754760.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 10330.0,
+      "awarded": [
+        {
+          "awb": "901-10054483",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 1030
+        },
+        {
+          "awb": "901-10055824",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 9300
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795810440.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 46046.0,
+      "awarded": [
+        {
+          "awb": "901-10056841",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11697
+        },
+        {
+          "awb": "901-10047833",
+          "origin": "KJFK",
+          "final": "PANC",
+          "lbs": 8812
+        },
+        {
+          "awb": "901-10057644",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13574
+        },
+        {
+          "awb": "901-10057714",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11153
+        },
+        {
+          "awb": "901-10057703",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 810
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795841160.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 32725.0,
+      "awarded": [
+        {
+          "awb": "901-10058090",
+          "origin": "PANC",
+          "final": "RCTP",
+          "lbs": 3070
+        },
+        {
+          "awb": "901-10058845",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 13012
+        },
+        {
+          "awb": "901-10058882",
+          "origin": "PANC",
+          "final": "RCTP",
+          "lbs": 10106
+        },
+        {
+          "awb": "901-10059615",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 6537
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795896840.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 31608.0,
+      "awarded": [
+        {
+          "awb": "901-10060050",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5250
+        },
+        {
+          "awb": "901-10060116",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12301
+        },
+        {
+          "awb": "901-10060912",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14057
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795927560.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 38080.0,
+      "awarded": [
+        {
+          "awb": "901-10061844",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 10240
+        },
+        {
+          "awb": "901-10060470",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 7490
+        },
+        {
+          "awb": "901-10062496",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 10338
+        },
+        {
+          "awb": "901-10047262",
+          "origin": "PAFA",
+          "final": "VHHH",
+          "lbs": 10012
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1795983240.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 72201.0,
+      "awarded": [
+        {
+          "awb": "901-10064084",
+          "origin": "KCVG",
+          "final": "PAFA",
+          "lbs": 7180
+        },
+        {
+          "awb": "901-10063340",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 12511
+        },
+        {
+          "awb": "901-10063351",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13391
+        },
+        {
+          "awb": "901-10063454",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13023
+        },
+        {
+          "awb": "901-10064051",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11912
+        },
+        {
+          "awb": "901-10064036",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 9000
+        },
+        {
+          "awb": "901-10056760",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 5184
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796013960.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 23795.0,
+      "awarded": [
+        {
+          "awb": "901-10064434",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 10080
+        },
+        {
+          "awb": "901-10065123",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 13715
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796069640.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 67745.0,
+      "awarded": [
+        {
+          "awb": "901-10066884",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 377
+        },
+        {
+          "awb": "901-10067525",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11160
+        },
+        {
+          "awb": "901-10066206",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 13299
+        },
+        {
+          "awb": "901-10066243",
+          "origin": "KCVG",
+          "final": "PAFA",
+          "lbs": 11390
+        },
+        {
+          "awb": "901-10066851",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 3610
+        },
+        {
+          "awb": "901-10066906",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14108
+        },
+        {
+          "awb": "901-10067455",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13801
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796100360.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 13700.0,
+      "awarded": [
+        {
+          "awb": "901-10066442",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 910
+        },
+        {
+          "awb": "901-10066464",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 7150
+        },
+        {
+          "awb": "901-10068892",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 5640
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796156040.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 81445.0,
+      "awarded": [
+        {
+          "awb": "901-10071574",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11546
+        },
+        {
+          "awb": "901-10063513",
+          "origin": "KJFK",
+          "final": "PANC",
+          "lbs": 7697
+        },
+        {
+          "awb": "901-10070841",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13869
+        },
+        {
+          "awb": "901-10070174",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11120
+        },
+        {
+          "awb": "901-10070852",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 11713
+        },
+        {
+          "awb": "901-10071541",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11812
+        },
+        {
+          "awb": "901-10070163",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13688
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796186760.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 0.0,
+      "awarded": [],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796242440.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 29939.0,
+      "awarded": [
+        {
+          "awb": "901-10066792",
+          "origin": "KATL",
+          "final": "PANC",
+          "lbs": 5158
+        },
+        {
+          "awb": "901-10073560",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 2987
+        },
+        {
+          "awb": "901-10073571",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        },
+        {
+          "awb": "901-10074315",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 14144
+        },
+        {
+          "awb": "901-10074330",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 7230
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796273160.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 29824.0,
+      "awarded": [
+        {
+          "awb": "901-10072963",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 3136
+        },
+        {
+          "awb": "901-10073210",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 4610
+        },
+        {
+          "awb": "901-10074330",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 7230
+        },
+        {
+          "awb": "901-10073206",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 9340
+        },
+        {
+          "awb": "901-10074691",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 5508
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796328840.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 90661.0,
+      "awarded": [
+        {
+          "awb": "901-10072941",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 5215
+        },
+        {
+          "awb": "901-10066114",
+          "origin": "KATL",
+          "final": "PANC",
+          "lbs": 5577
+        },
+        {
+          "awb": "901-10071515",
+          "origin": "KATL",
+          "final": "PANC",
+          "lbs": 6357
+        },
+        {
+          "awb": "901-10076673",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 600
+        },
+        {
+          "awb": "901-10077303",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14119
+        },
+        {
+          "awb": "901-10077966",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13822
+        },
+        {
+          "awb": "901-10077992",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11758
+        },
+        {
+          "awb": "901-10078003",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 6875
+        },
+        {
+          "awb": "901-10076662",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13364
+        },
+        {
+          "awb": "901-10076710",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12554
+        },
+        {
+          "awb": "901-10077281",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796359560.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 15571.0,
+      "awarded": [
+        {
+          "awb": "901-10077631",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 12801
+        },
+        {
+          "awb": "901-10078294",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 2770
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796415240.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 51424.0,
+      "awarded": [
+        {
+          "awb": "901-10080932",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13762
+        },
+        {
+          "awb": "901-10080851",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13912
+        },
+        {
+          "awb": "901-10080884",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 5170
+        },
+        {
+          "awb": "901-10080910",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 13050
+        },
+        {
+          "awb": "901-10066335",
+          "origin": "KORD",
+          "final": "PANC",
+          "lbs": 5530
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796445960.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 8068.0,
+      "awarded": [
+        {
+          "awb": "901-10082730",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 598
+        },
+        {
+          "awb": "901-10082726",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 7470
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796501640.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 59371.0,
+      "awarded": [
+        {
+          "awb": "901-10083765",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 10594
+        },
+        {
+          "awb": "901-10084491",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11408
+        },
+        {
+          "awb": "901-10083791",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 12794
+        },
+        {
+          "awb": "901-10084454",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 10596
+        },
+        {
+          "awb": "901-10084480",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 8450
+        },
+        {
+          "awb": "901-10077266",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 5529
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796532360.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 16817.0,
+      "awarded": [
+        {
+          "awb": "901-10084911",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 13339
+        },
+        {
+          "awb": "901-10083990",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 3478
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796588040.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 58820.0,
+      "awarded": [
+        {
+          "awb": "901-10087696",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12728
+        },
+        {
+          "awb": "901-10086823",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 10811
+        },
+        {
+          "awb": "901-10087711",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 2882
+        },
+        {
+          "awb": "901-10086252",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12749
+        },
+        {
+          "awb": "901-10087700",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12962
+        },
+        {
+          "awb": "901-10086311",
+          "origin": "KCVG",
+          "final": "RJAA",
+          "lbs": 6083
+        },
+        {
+          "awb": "901-10086764",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 605
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796618760.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 13130.0,
+      "awarded": [
+        {
+          "awb": "901-10085821",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 13130
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796674440.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 58289.0,
+      "awarded": [
+        {
+          "awb": "901-10089715",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 541
+        },
+        {
+          "awb": "901-10089763",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12163
+        },
+        {
+          "awb": "901-10090570",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 14180
+        },
+        {
+          "awb": "901-10089693",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13922
+        },
+        {
+          "awb": "901-10089133",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13893
+        },
+        {
+          "awb": "901-10089052",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 3590
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796705160.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 16291.0,
+      "awarded": [
+        {
+          "awb": "901-10081890",
+          "origin": "KSEA",
+          "final": "VHHH",
+          "lbs": 9051
+        },
+        {
+          "awb": "901-10089052",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 3590
+        },
+        {
+          "awb": "901-10091922",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 3650
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796760840.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 61469.0,
+      "awarded": [
+        {
+          "awb": "901-10093436",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 6648
+        },
+        {
+          "awb": "901-10093344",
+          "origin": "KCVG",
+          "final": "PABE",
+          "lbs": 11270
+        },
+        {
+          "awb": "901-10094814",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13424
+        },
+        {
+          "awb": "901-10093355",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13216
+        },
+        {
+          "awb": "901-10094081",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11266
+        },
+        {
+          "awb": "901-10080243",
+          "origin": "KORD",
+          "final": "PANC",
+          "lbs": 5645
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796791560.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 6330.0,
+      "awarded": [
+        {
+          "awb": "901-10094442",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 6330
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796847240.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 51456.0,
+      "awarded": [
+        {
+          "awb": "901-10096870",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13497
+        },
+        {
+          "awb": "901-10096881",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 3173
+        },
+        {
+          "awb": "901-10096866",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 640
+        },
+        {
+          "awb": "901-10096855",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        },
+        {
+          "awb": "901-10096925",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 2590
+        },
+        {
+          "awb": "901-10096962",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13102
+        },
+        {
+          "awb": "901-10096892",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12321
+        },
+        {
+          "awb": "901-10097824",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 420
+        },
+        {
+          "awb": "901-10089660",
+          "origin": "KCLT",
+          "final": "PANC",
+          "lbs": 5293
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796877960.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 13208.0,
+      "awarded": [
+        {
+          "awb": "901-10099003",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 4940
+        },
+        {
+          "awb": "901-10098233",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 4768
+        },
+        {
+          "awb": "901-10098933",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 2840
+        },
+        {
+          "awb": "901-10098200",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 660
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796933640.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 87093.0,
+      "awarded": [
+        {
+          "awb": "901-10089203",
+          "origin": "KORD",
+          "final": "PANC",
+          "lbs": 6509
+        },
+        {
+          "awb": "901-10100532",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11058
+        },
+        {
+          "awb": "901-10101276",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 750
+        },
+        {
+          "awb": "901-10100053",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11322
+        },
+        {
+          "awb": "901-10100075",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 6443
+        },
+        {
+          "awb": "901-10100624",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12851
+        },
+        {
+          "awb": "901-10100635",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11626
+        },
+        {
+          "awb": "901-10101206",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13815
+        },
+        {
+          "awb": "901-10101280",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12719
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1796964360.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 29591.0,
+      "awarded": [
+        {
+          "awb": "901-10100241",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 2670
+        },
+        {
+          "awb": "901-10102116",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 7991
+        },
+        {
+          "awb": "901-10102094",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 9340
+        },
+        {
+          "awb": "901-10101556",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 8560
+        },
+        {
+          "awb": "901-10100856",
+          "origin": "PANC",
+          "final": "OMDW",
+          "lbs": 1030
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1797020040.0,
+      "dep": "KCVG",
+      "arr": "PANC",
+      "payload_lbs": 63309.0,
+      "awarded": [
+        {
+          "awb": "901-10104625",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13520
+        },
+        {
+          "awb": "901-10103645",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11953
+        },
+        {
+          "awb": "901-10103030",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 11180
+        },
+        {
+          "awb": "901-10103100",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 12662
+        },
+        {
+          "awb": "901-10103063",
+          "origin": "KCVG",
+          "final": "PANC",
+          "lbs": 13070
+        },
+        {
+          "awb": "901-10104614",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 924
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    },
+    {
+      "departed": 1797050760.0,
+      "dep": "PANC",
+      "arr": "VHHH",
+      "payload_lbs": 53712.0,
+      "awarded": [
+        {
+          "awb": "901-10100171",
+          "origin": "KSEA",
+          "final": "VHHH",
+          "lbs": 7110
+        },
+        {
+          "awb": "901-10105001",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 9980
+        },
+        {
+          "awb": "901-10104614",
+          "origin": "KCVG",
+          "final": "VHHH",
+          "lbs": 924
+        },
+        {
+          "awb": "901-10105760",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 17118
+        },
+        {
+          "awb": "901-10105782",
+          "origin": "PANC",
+          "final": "VHHH",
+          "lbs": 14060
+        },
+        {
+          "awb": "901-10105034",
+          "origin": "PANC",
+          "final": "WSSS",
+          "lbs": 4520
+        }
+      ],
+      "at_station_vhhh_unselected": []
+    }
+  ],
+  "intake_cohort": [
+    {
+      "origin": "KCVG",
+      "destination": "VHHH",
+      "status": "DELIVERED",
+      "awbs": 11,
+      "lbs": 77986.0
+    },
+    {
+      "origin": "KCVG",
+      "destination": "VHHH",
+      "status": "WITHDRAWN",
+      "awbs": 2,
+      "lbs": 18520.0
+    },
+    {
+      "origin": "PANC",
+      "destination": "VHHH",
+      "status": "DELIVERED",
+      "awbs": 15,
+      "lbs": 117490.0
+    },
+    {
+      "origin": "PANC",
+      "destination": "WSSS",
+      "status": "DELIVERED",
+      "awbs": 12,
+      "lbs": 86056.0
+    }
+  ]
+}

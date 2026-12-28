@@ -121,6 +121,10 @@ assert result == (20, 0), result
         reserved = con.execute("SELECT status,current_station,reserved_booking_key FROM cargo_shipments WHERE id=?",
                                (mixed[1],)).fetchone()
         assert tuple(reserved) == ("BOOKED", "VHHH", "OTTO:" + flight_id)
+        stocked = A.warehouses.station_inventory(con, None, now=after, stations=("PANC",))["PANC"]
+        assert stocked["settling_lbs"] == 4000
+        assert stocked["physical_lbs"] >= stocked["settling_lbs"]
+        assert mixed[1] not in {r["id"] for r in A.cargo_network.waiting_transfers(con, "PANC", after)}
         assert con.execute("SELECT COUNT(*) FROM flight_operations WHERE source='otto'").fetchone()[0] == 19
     with ThreadPoolExecutor(2) as pool:
         retries = list(pool.map(lambda _: otto.advance(A.db, A.app.logger, lambda: after + 120), range(2)))

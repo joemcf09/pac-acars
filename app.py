@@ -8094,8 +8094,9 @@ def cargo_stations():
             con.execute("BEGIN")
             st = settings()
             config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
-            rows = warehouses.station_inventory(con, config, now=time.time(), unified=cargo_orders.enabled(st),
-                                                 stations=cargo_warehouse_stations(scheduled_connectivity(con)))
+            now = time.time()
+            rows = warehouses.station_inventory(con, config, now=now, unified=cargo_orders.enabled(st),
+                stations=cargo_warehouse_stations(scheduled_connectivity(con)), human_airborne=cargo_airborne_shipments(con, now))
         return jsonify(warehouses.station_page(rows, AIRPORTS, request.args))
     with db() as con:
         rows = con.execute("""SELECT current_station AS icao, COUNT(*) AS shipments
@@ -8304,7 +8305,8 @@ def sheds_api():
     with closing(db()) as con, con:
         con.execute("BEGIN")
         config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
-        sheds = warehouses.fill(con, physical=cargo_orders.enabled(st), config=config)
+        sheds = warehouses.fill(con, physical=cargo_orders.enabled(st), config=config,
+                                human_airborne=cargo_airborne_shipments(con, time.time()))
         return jsonify(sheds=[x for x in sheds.values() if x["pct"] >= 60])
 
 
@@ -8367,8 +8369,9 @@ def staff_cargo_stock():
         routes = scheduled_connectivity(con)
         names = sorted({r["origin"]["icao"] for r in routes if cargo_orders.scheduled(r)}) if unified else (
             cargo_orders.stations(routes, pol["stations"]))
-        inventory = warehouses.station_inventory(con, config, now=time.time(), unified=unified,
-                                                 stations=cargo_warehouse_stations(routes) | set(names))
+        now = time.time()
+        inventory = warehouses.station_inventory(con, config, now=now, unified=unified,
+            stations=cargo_warehouse_stations(routes) | set(names), human_airborne=cargo_airborne_shipments(con, now))
         rollover = cargo_orders.intermediate_rollover_report(con, time.time())
         last = None
         if cargo_orders._table(con, "cargo_orders_state"):
@@ -8536,7 +8539,8 @@ def cargo_overview():
             con.execute("BEGIN")
             st = settings()
             config = cargo_management.current(con, st, cargo_orders.policy(st))[0]
-            sheds = sorted(warehouses.fill(con, physical=True, config=config).values(), key=lambda x: -x["pct"])
+            sheds = sorted(warehouses.fill(con, physical=True, config=config,
+                human_airborne=cargo_airborne_shipments(con, now)).values(), key=lambda x: -x["pct"])
     for x in sheds:
         x["city"] = (AIRPORTS.get(x["station"]) or {}).get("city")
     coming = [{"id": s["id"], "name": s["name"], "blurb": s["blurb"], "cargo": s["cargo"], "starts": d.isoformat()} for d, s in seasons.upcoming()]
@@ -8557,6 +8561,7 @@ def cargo_shipments_api():
         return jsonify({"error": "Choose a valid cargo status."}), 400
 
     where, params = [], []
+    now, pilot_id = time.time(), auth.current_id()
     view = (request.args.get("view") or "").strip().lower()
     if view in ("waiting", "opportunities"):
         where.append("s.status IN ('AT_STATION','HELD_AT_STATION')")
@@ -8564,14 +8569,14 @@ def cargo_shipments_api():
         where.append("""s.reserved_booking_key IS NULL AND (s.claimed_by IS NULL OR s.claimed_until < ? OR s.claimed_by=?)
             AND (s.security_status IS NULL OR s.security_status IN ('','SPX','SCO','SHR'))
             AND s.gross_weight_lbs>0 AND s.pieces>0""")
-        params.extend((time.time(), auth.current_id()))
+        params.extend((now, pilot_id))
     elif view == "transit":
         where.append("s.status='BOOKED'")
     elif view == "delivered":
         where.append("s.status IN ('DELIVERED','DELIVERED_LATE')")
         if request.args.get("all") != "1":
             where.append("s.updated_at>=?")
-            params.append(time.time() - 7 * 86400)
+            params.append(now - 7 * 86400)
     elif view == "exceptions":
         where.append("s.status='EXCEPTION'")
     elif view == "external":
@@ -8580,9 +8585,6 @@ def cargo_shipments_api():
     if dest and re.fullmatch(r"[A-Z0-9]{3,4}", dest):
         where.append("s.destination=?")
         params.append(dest)
-    if station and station != "ALL":
-        where.append("s.current_station=?")
-        params.append(station)
     if status and status != "ALL":
         where.append("s.status=?")
         params.append(status)
@@ -8598,11 +8600,27 @@ def cargo_shipments_api():
     sort = {"deadline": "deadline IS NULL, deadline ASC", "weight": "s.gross_weight_lbs DESC",
             "station": "s.current_station ASC", "recent": "s.updated_at DESC"}
     order = sort.get(request.args.get("sort"), sort["deadline" if view == "opportunities" else "recent"])
-    clause = " WHERE " + " AND ".join(where) if where else ""
+    filter_clause = " WHERE " + " AND ".join(where) if where else ""
+    selected = station and station != "ALL"
+    clause = filter_clause + ((" AND " if where else " WHERE ") + "s.current_station=?" if selected else "")
+    scoped_params = [*params, station] if selected else params
+    counts = {}
     with db() as con:
         con.execute("BEGIN")
-        total, total_lbs = con.execute(
-            "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0) FROM cargo_shipments s" + clause, params).fetchone()
+        if request.args.get("station_counts") == "1":
+            groups = {row[0]: (row[1], row[2]) for row in con.execute(
+                "SELECT s.current_station,COUNT(*),COALESCE(SUM(s.gross_weight_lbs),0) FROM cargo_shipments s" +
+                filter_clause + " GROUP BY s.current_station", params)}
+            total, total_lbs = groups.get(station, (0, 0)) if selected else (
+                sum(n for n, _ in groups.values()), sum(lbs for _, lbs in groups.values()))
+            admin = view == "opportunities" and auth.scheduling_administrator(con, auth.session_pilot(con))
+            can_manage = bool(admin and cargo_orders.enabled(settings()))
+            stations = sorted(groups.keys() | (AIRPORTS.keys() if can_manage else set()))
+            counts = dict(station_counts=[dict(icao=code, shipments=groups.get(code, (0, 0))[0]) for code in stations],
+                          can_manage_inventory=can_manage)
+        else:
+            total, total_lbs = con.execute(
+                "SELECT COUNT(*), COALESCE(SUM(s.gross_weight_lbs), 0) FROM cargo_shipments s" + clause, scoped_params).fetchone()
         page = min(page, max(1, (total+size-1)//size))
         rows = con.execute("""SELECT s.id, s.awb, s.origin, s.destination, s.current_station, s.status,
             s.shipper, s.consignee, s.commodity, s.pieces, s.gross_weight_lbs, s.chargeable_weight_kg,
@@ -8633,8 +8651,8 @@ def cargo_shipments_api():
             LEFT JOIN cargo_movements m ON m.id=(
                 SELECT m2.id FROM cargo_movements m2 WHERE m2.shipment_id=s.id ORDER BY m2.event_time DESC,m2.id DESC LIMIT 1
             )""" + clause + f" ORDER BY {order},s.awb,s.id LIMIT ? OFFSET ?",
-            (time.time(), auth.current_id(), time.time(), auth.current_id(), *params, size, (page-1)*size)).fetchall()
-        observed = cargo_airborne_shipments(con, time.time()) if view != "opportunities" else set()
+            (now, pilot_id, now, pilot_id, *scoped_params, size, (page-1)*size)).fetchall()
+        observed = cargo_airborne_shipments(con, now) if view != "opportunities" else set()
         retained = warehouses.onboard_cargo(con) if any(row["otto_status"] in ("Committed","Settling") for row in rows) else {}
         lanes = scheduled_connectivity(con) if view == "opportunities" and rows else []
         routes_by_origin = {}
@@ -8683,7 +8701,7 @@ def cargo_shipments_api():
         x["leg_block_min"] = round(25 + nm / 440 * 60) if nm else None
         out.append(x)
     return jsonify(shipments=out, total=total, limit=size, total_weight_lbs=total_lbs, truncated=total > size,
-                   page=page, pages=max(1, (total+size-1)//size))
+                   page=page, pages=max(1, (total+size-1)//size), **counts)
 
 
 @app.get("/api/cargo/shipments/<shipment_id>")

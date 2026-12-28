@@ -49,3 +49,23 @@ The connected GitHub account returned no accessible projects under `joemcf09`. P
 The checked-in PAC1002 route is approximately 1,607 nm. PAC1087 provides KONT–KAFW commercial reachability, approximately 1,016 nm. KCVG–KAFW is approximately 713 nm, so that particular diversion is 3.68 times the direct distance and moves freight farther from its final airport on the first flight. An unassigned, inferred detour fails the shared detour check. The live offer could differ if its recorded path, contractual ownership or custody differs. The synthetic stale-route test gives both operators the same unreserved AWB and current routes, verifies both reject the detour and then verifies both accept an eligible forward replacement without changing the AWB data. A Chromium fixture verifies grouping and individual destinations on the preliminary loadsheet.
 
 The checked-in widebody catalogue permits a common 747-8F type across VHHH–PANC–KCVG and VHHH–PANC–KONT. PANC–KLAX and KLAX–PANC currently list A300, 757, 767 and MD-11 variants and have no aircraft type in common with the checked-in VHHH–PANC 777F and 747-8F choices. An isolated KLAX sensitivity explicitly records that equipment qualification change. Only the KONT counterpart represents an eligible second 747-8F rotation in this catalogue.
+
+## Cargo Operations counts and expanded custody review
+
+The compatibility endpoint `/api/cargo/stations` reports non-withdrawn shipment records. It includes live holds and historical deliveries, so it cannot answer how many AWBs the currently filtered table contains. The workspace requests a station count grouped from the same shipment predicates and database snapshot as its table. Availability, destination, search, tracking status and the older-deliveries option apply the same way to both. A selected station constrains the table, not the other station options. Empty catalogue airports are available to authorized administrators when Unified Persistent Cargo is enabled. The existing management action still verifies the same owner role, confirmation token, protected-custody checks and audit receipt.
+
+The expandable station inventory shows available warehouse cargo, pilot claims, booked stock, retained aircraft loads, in-transit AWBs, unsettled arrivals, partner handoffs, unresolved records and historical shipments. Lists count AWBs and show each original commercial origin and destination. Staff can inspect the original AWB. Aged manifest-owned freight remains booked. Freight without a current matching manifest is visible for review and keeps its existing protections. A confirmed, currently observed airborne human flight is excluded from physical station occupancy. Its recorded reservation still contributes to conservative admission pressure until the normal lifecycle releases custody. SOC technical-stop custody follows the exact same-tail retained arrival even after the next booking takes ownership. A pending Otto settlement remains held at the arrival station and unavailable for selection, and a completed settlement cannot retain a phantom occupied origin record.
+
+The production figures supplied for these stations establish gaps only. Without an authorized synchronized snapshot, those gaps cannot be assigned to individual AWBs or classified as stale bookings.
+
+| Station | Reported waiting lb | Reported physical lb | Difference lb |
+| --- | ---: | ---: | ---: |
+| LIMC | 96,512 | 1,608,288 | 1,511,776 |
+| HAAB | 73,780 | 453,280 | 379,500 |
+| KONT | 182,720 | 331,680 | 148,960 |
+| KSJC | 0 | 317,000 | 317,000 |
+| EDDP | 202,770 | 295,390 | 92,620 |
+
+For staging acceptance, compare every category's physical-pounds subtotal against the same station's physical total. Compare conservative admission separately, including any verified deck cargo or active reservation. Inspect unmatched records against the original manifest, arrival, partner handoff and recognition history. Repeat while changing availability, tracking view and page size. A 23-record HAAB regression fixture returns exactly two available AWBs totalling 73,780 lb, regardless of extra receipt or movement events. It verifies older-delivery counting and pagination. The Chromium workflow covers the empty-station, authorization and protected-cargo cases.
+
+Add **Cargo Operations inventory controls and station count accuracy** to the same DC-04I Roadmap entry. Acceptance requires exact result/selector reconciliation and a read-only authorized snapshot for the five reported production gaps, together with closure of outstanding stale-booking and partner-custody observations. Fixture and production verification should be recorded independently.

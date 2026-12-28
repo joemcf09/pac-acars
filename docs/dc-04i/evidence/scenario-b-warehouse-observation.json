@@ -1,0 +1,325 @@
+{
+  "as_of": 1797042600.0,
+  "unified": true,
+  "last_stock_cycle": {
+    "created": 2,
+    "withdrawn": 6,
+    "embargoed": [],
+    "season": 0,
+    "stations_visited": 32
+  },
+  "stock_due": false,
+  "intermediate_rollover": true,
+  "worker_heartbeat": "Process-local heartbeat is only available from the running Staff endpoint.",
+  "stations": {
+    "LIMC": {
+      "inventory": {
+        "waiting_awbs": 39,
+        "waiting_lbs": 269802.0,
+        "native_orders": 39,
+        "local_lbs": 256432.0,
+        "transfer_lbs": 13370.0,
+        "protected_awbs": 0,
+        "overdue_awbs": 9,
+        "available_awbs": 39,
+        "available_lbs": 269802.0,
+        "station": "LIMC",
+        "inherited_capacity_lbs": 600000,
+        "capacity_lbs": 600000,
+        "physical_lbs": 269802.0,
+        "occupancy_pct": 45.0,
+        "admission_used_lbs": 269802.0,
+        "admission_pct": 85.0,
+        "admission_lbs": 510000,
+        "admission_headroom_lbs": 240198,
+        "icao": "LIMC",
+        "physical_awbs": 39,
+        "level": "Normal",
+        "onboard_awbs": 0,
+        "onboard_lbs": 0,
+        "awaiting_partner_lbs": 0,
+        "reserved_lbs": 0,
+        "settling_lbs": 0,
+        "airborne_inbound_lbs": 0,
+        "human_committed_lbs": 0,
+        "otto_committed_lbs": 0,
+        "inbound_lbs": 0,
+        "projected_pct": 45.0
+      },
+      "exclusive_custody_states": {
+        "withdrawn": {
+          "awbs": 161,
+          "lbs": 1261803.0
+        },
+        "delivered": {
+          "awbs": 301,
+          "lbs": 2579162.0
+        },
+        "delivered_late": {
+          "awbs": 3,
+          "lbs": 12910.0
+        },
+        "waiting_native": {
+          "awbs": 37,
+          "lbs": 256432.0
+        },
+        "waiting_transfer": {
+          "awbs": 2,
+          "lbs": 13370.0
+        }
+      },
+      "physical_minus_available_lbs": 0.0,
+      "physical_breakdown_difference_lbs": 0.0,
+      "unmatched_booked_lbs": {},
+      "rollover_candidates_lbs": {},
+      "activity_last_24h": {
+        "ORDER_RECEIVED": {
+          "events": 13,
+          "last": 1797040800.0
+        },
+        "ORDER_WITHDRAWN": {
+          "events": 4,
+          "last": 1797013800.0
+        }
+      }
+    },
+    "HAAB": {
+      "inventory": {
+        "waiting_awbs": 3,
+        "waiting_lbs": 18474.0,
+        "native_orders": 3,
+        "local_lbs": 18474.0,
+        "transfer_lbs": 0,
+        "protected_awbs": 0,
+        "overdue_awbs": 1,
+        "available_awbs": 3,
+        "available_lbs": 18474.0,
+        "station": "HAAB",
+        "inherited_capacity_lbs": 250000,
+        "capacity_lbs": 250000,
+        "physical_lbs": 18474.0,
+        "occupancy_pct": 7.4,
+        "admission_used_lbs": 18474.0,
+        "admission_pct": 85.0,
+        "admission_lbs": 212500,
+        "admission_headroom_lbs": 194026,
+        "icao": "HAAB",
+        "physical_awbs": 3,
+        "level": "Normal",
+        "onboard_awbs": 0,
+        "onboard_lbs": 0,
+        "awaiting_partner_lbs": 0,
+        "reserved_lbs": 0,
+        "settling_lbs": 0,
+        "airborne_inbound_lbs": 0,
+        "human_committed_lbs": 0,
+        "otto_committed_lbs": 0,
+        "inbound_lbs": 0,
+        "projected_pct": 7.4
+      },
+      "exclusive_custody_states": {
+        "withdrawn": {
+          "awbs": 22,
+          "lbs": 190917.0
+        },
+        "waiting_native": {
+          "awbs": 3,
+          "lbs": 18474.0
+        }
+      },
+      "physical_minus_available_lbs": 0.0,
+      "physical_breakdown_difference_lbs": 0.0,
+      "unmatched_booked_lbs": {},
+      "rollover_candidates_lbs": {},
+      "activity_last_24h": {
+        "ORDER_RECEIVED": {
+          "events": 2,
+          "last": 1797037200.0
+        },
+        "ORDER_WITHDRAWN": {
+          "events": 1,
+          "last": 1796986800.0
+        }
+      }
+    },
+    "KONT": {
+      "inventory": {
+        "waiting_awbs": 1,
+        "waiting_lbs": 16925.0,
+        "native_orders": 1,
+        "local_lbs": 16925.0,
+        "transfer_lbs": 0,
+        "protected_awbs": 0,
+        "overdue_awbs": 1,
+        "available_awbs": 1,
+        "available_lbs": 16925.0,
+        "station": "KONT",
+        "inherited_capacity_lbs": 250000,
+        "capacity_lbs": 250000,
+        "physical_lbs": 16925.0,
+        "occupancy_pct": 6.8,
+        "admission_used_lbs": 16925.0,
+        "admission_pct": 85.0,
+        "admission_lbs": 212500,
+        "admission_headroom_lbs": 195575,
+        "icao": "KONT",
+        "physical_awbs": 1,
+        "level": "Normal",
+        "onboard_awbs": 0,
+        "onboard_lbs": 0,
+        "awaiting_partner_lbs": 0,
+        "reserved_lbs": 0,
+        "settling_lbs": 0,
+        "airborne_inbound_lbs": 0,
+        "human_committed_lbs": 0,
+        "otto_committed_lbs": 0,
+        "inbound_lbs": 0,
+        "projected_pct": 6.8
+      },
+      "exclusive_custody_states": {
+        "withdrawn": {
+          "awbs": 9,
+          "lbs": 128439.0
+        },
+        "delivered": {
+          "awbs": 7,
+          "lbs": 86872.0
+        },
+        "waiting_native": {
+          "awbs": 1,
+          "lbs": 16925.0
+        }
+      },
+      "physical_minus_available_lbs": 0.0,
+      "physical_breakdown_difference_lbs": 0.0,
+      "unmatched_booked_lbs": {},
+      "rollover_candidates_lbs": {},
+      "activity_last_24h": {}
+    },
+    "KSJC": {
+      "inventory": {
+        "waiting_awbs": 0,
+        "waiting_lbs": 0,
+        "native_orders": 0,
+        "local_lbs": 0,
+        "transfer_lbs": 0,
+        "protected_awbs": 0,
+        "overdue_awbs": 0,
+        "available_awbs": 0,
+        "available_lbs": 0,
+        "inherited_capacity_lbs": 250000,
+        "capacity_lbs": 250000,
+        "physical_lbs": 0,
+        "occupancy_pct": 0.0,
+        "admission_used_lbs": 0,
+        "admission_pct": 85.0,
+        "admission_lbs": 212500,
+        "admission_headroom_lbs": 212500,
+        "icao": "KSJC",
+        "physical_awbs": 0,
+        "level": "Normal",
+        "onboard_awbs": 0,
+        "onboard_lbs": 0,
+        "awaiting_partner_lbs": 0,
+        "reserved_lbs": 0,
+        "settling_lbs": 0,
+        "airborne_inbound_lbs": 0,
+        "human_committed_lbs": 0,
+        "otto_committed_lbs": 0,
+        "inbound_lbs": 0,
+        "projected_pct": 0.0
+      },
+      "exclusive_custody_states": {},
+      "physical_minus_available_lbs": 0,
+      "physical_breakdown_difference_lbs": 0,
+      "unmatched_booked_lbs": {},
+      "rollover_candidates_lbs": {},
+      "activity_last_24h": {}
+    },
+    "EGKK": {
+      "inventory": {
+        "waiting_awbs": 0,
+        "waiting_lbs": 0,
+        "native_orders": 0,
+        "local_lbs": 0,
+        "transfer_lbs": 0,
+        "protected_awbs": 0,
+        "overdue_awbs": 0,
+        "available_awbs": 0,
+        "available_lbs": 0,
+        "inherited_capacity_lbs": 250000,
+        "capacity_lbs": 250000,
+        "physical_lbs": 0,
+        "occupancy_pct": 0.0,
+        "admission_used_lbs": 0,
+        "admission_pct": 85.0,
+        "admission_lbs": 212500,
+        "admission_headroom_lbs": 212500,
+        "icao": "EGKK",
+        "physical_awbs": 0,
+        "level": "Normal",
+        "onboard_awbs": 0,
+        "onboard_lbs": 0,
+        "awaiting_partner_lbs": 0,
+        "reserved_lbs": 0,
+        "settling_lbs": 0,
+        "airborne_inbound_lbs": 0,
+        "human_committed_lbs": 0,
+        "otto_committed_lbs": 0,
+        "inbound_lbs": 0,
+        "projected_pct": 0.0
+      },
+      "exclusive_custody_states": {},
+      "physical_minus_available_lbs": 0,
+      "physical_breakdown_difference_lbs": 0,
+      "unmatched_booked_lbs": {},
+      "rollover_candidates_lbs": {},
+      "activity_last_24h": {}
+    },
+    "YBBN": {
+      "inventory": {
+        "waiting_awbs": 0,
+        "waiting_lbs": 0,
+        "native_orders": 0,
+        "local_lbs": 0,
+        "transfer_lbs": 0,
+        "protected_awbs": 0,
+        "overdue_awbs": 0,
+        "available_awbs": 0,
+        "available_lbs": 0,
+        "inherited_capacity_lbs": 250000,
+        "capacity_lbs": 250000,
+        "physical_lbs": 0,
+        "occupancy_pct": 0.0,
+        "admission_used_lbs": 0,
+        "admission_pct": 85.0,
+        "admission_lbs": 212500,
+        "admission_headroom_lbs": 212500,
+        "icao": "YBBN",
+        "physical_awbs": 0,
+        "level": "Normal",
+        "onboard_awbs": 0,
+        "onboard_lbs": 0,
+        "awaiting_partner_lbs": 0,
+        "reserved_lbs": 0,
+        "settling_lbs": 0,
+        "airborne_inbound_lbs": 0,
+        "human_committed_lbs": 0,
+        "otto_committed_lbs": 0,
+        "inbound_lbs": 0,
+        "projected_pct": 0.0
+      },
+      "exclusive_custody_states": {
+        "withdrawn": {
+          "awbs": 3,
+          "lbs": 24295.0
+        }
+      },
+      "physical_minus_available_lbs": 0,
+      "physical_breakdown_difference_lbs": 0,
+      "unmatched_booked_lbs": {},
+      "rollover_candidates_lbs": {},
+      "activity_last_24h": {}
+    }
+  }
+}

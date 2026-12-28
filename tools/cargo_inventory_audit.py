@@ -14,7 +14,7 @@ import cargo_network
 import cargo_orders
 import warehouses
 
-STATIONS = ("LIMC", "HAAB", "KONT", "KSJC", "EGKK", "YBBN")
+STATIONS = ("LIMC", "HAAB", "KONT", "KSJC", "EGKK", "YBBN", "EDDP")
 
 
 def reconcile(con, stations, now, *, settings):

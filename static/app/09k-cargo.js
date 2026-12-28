@@ -834,24 +834,28 @@ async function renderCargoIntegrity(panel) {
   await load();
 }
 
-function cargoStationInventory(host, code, snapshot) {
-  host.innerHTML = `<details class="cargo-export-editor" data-station-tools>
+function cargoStationInventory(host, code, snapshot, {actions, onComplete} = {}) {
+  const buttons = `<button type="button" class="btn small" data-station-stock ${code ? "" : "disabled"}>Stock Station</button>
+    <button type="button" class="btn ghost small" data-station-clear ${code ? "" : "disabled"}>Clear Station Inventory</button>`;
+  const panels = `<div data-station-summary></div><div data-station-operation></div><div data-station-result aria-live="polite"></div>`;
+  if (actions) {
+    actions.innerHTML = buttons;
+    host.innerHTML = code ? panels : "";
+  } else {
+    host.innerHTML = `<details class="cargo-export-editor" data-station-tools>
     <summary><strong>Station Inventory Management</strong></summary>
     ${snapshot.modes.unified ? `<p class="muted">These actions use saved settings for ${esc(code)}.</p>
-      <div data-station-summary></div>
-      <div class="row cargo-inline">
-        <button type="button" class="btn small" data-station-stock>Stock Station</button>
-        <button type="button" class="btn ghost small" data-station-clear>Clear Station Inventory</button>
-      </div><div data-station-operation></div><div data-station-result aria-live="polite"></div>`
+      <div class="row cargo-inline">${buttons}</div>${panels}`
       : '<p class="muted">Station inventory management requires Unified Persistent Cargo.</p>'}
-  </details>`;
-  if (!snapshot.modes.unified) return;
+    </details>`;
+  }
+  if (!code || !snapshot?.modes.unified) return;
   const section = host.querySelector("details");
   const summary = host.querySelector("[data-station-summary]");
   const operation = host.querySelector("[data-station-operation]");
   const result = host.querySelector("[data-station-result]");
-  const stock = host.querySelector("[data-station-stock]");
-  const clear = host.querySelector("[data-station-clear]");
+  const stock = (actions || host).querySelector("[data-station-stock]");
+  const clear = (actions || host).querySelector("[data-station-clear]");
   const endpoint = CARGO_STAFF + "/airport/" + encodeURIComponent(code) + "/inventory";
   const amounts = row => `${fmt(row.awbs)} ${row.awbs === 1 ? "AWB" : "AWBs"} · ${cargoLb(Math.round(row.lbs))}`;
   const position = row => `${cargoLb(Math.round(row.physical_lbs))} on hand · ${cargoPct(row.occupancy_pct)} occupied
@@ -862,28 +866,47 @@ function cargoStationInventory(host, code, snapshot) {
     headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":snapshot.confirmation}, body});
   let pending = false;
   let loaded = false;
+  let custodyCategory = "available", custodyPage = 1;
   async function refresh() {
     summary.innerHTML = '<p class="muted">Reading station custody…</p>';
     stock.disabled = clear.disabled = true;
     try {
-      const data = await api(endpoint);
-      if (!host.isConnected) return;
+      const data = await api(`${endpoint}?${new URLSearchParams({category:custodyCategory, page:custodyPage})}`);
+      if (!summary.isConnected) return;
       summary.innerHTML = `<p>${position(data)} · ${cargoLb(data.capacity_lbs)} physical capacity
         · ${cargoLb(data.admission_lbs)} native ceiling (${cargoPct(data.admission_pct)})
         · ${cargoLb(data.admission_used_lbs)} counted for admission</p>
         <p>Local eligible ${amounts(data.eligible_local)} · Eligible transfers ${amounts(data.eligible_transfer)}
         · Protected ${amounts(data.protected)}</p>
         <p>Saved strategic source ${data.strategic.enabled ? "enabled" : "disabled"} ·
-          ${cargoLb(data.strategic.target_lbs_day)}/day</p>`;
+          ${cargoLb(data.strategic.target_lbs_day)}/day</p>
+        <label class="cargo-custody-filter">Inventory category <select data-custody-category>${Object.entries(data.custody.categories).map(([key, group]) =>
+          `<option value="${esc(key)}" ${key === data.custody.category ? "selected" : ""}>${esc(group.label)} · ${amounts(group)}</option>`).join("")}</select></label>
+        <p class="muted">${cargoLb(data.custody.categories[data.custody.category].physical_lbs)} in this category counts toward physical occupancy.</p>
+        ${data.custody.rows.length ? `<div class="cgo-table-wrap"><table class="ops-table"><thead><tr><th>Air waybill</th><th>Commercial journey</th><th>Gross weight</th><th>Custody</th></tr></thead><tbody>${data.custody.rows.map(awb =>
+          `<tr><td>${trackAwb(awb.awb)}</td><td>${esc(awb.origin)} → ${esc(awb.destination)}</td><td>${cargoLb(awb.gross_weight_lbs)}</td><td>${esc(awb.note || awb.status)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">No AWBs in this category.</p>'}
+        ${data.custody.pages > 1 ? `<div class="row cargo-inline"><button type="button" class="btn ghost small" data-custody-step="-1" ${data.custody.page === 1 ? "disabled" : ""}>Previous AWBs</button><span>Page ${data.custody.page} of ${data.custody.pages}</span><button type="button" class="btn ghost small" data-custody-step="1" ${data.custody.page === data.custody.pages ? "disabled" : ""}>Next AWBs</button></div>` : ""}`;
+      custodyPage = data.custody.page;
+      summary.querySelector("[data-custody-category]").onchange = event => { custodyCategory = event.target.value; custodyPage = 1; refresh(); };
+      summary.querySelectorAll("[data-custody-step]").forEach(button => button.onclick = () => {
+        custodyPage += Number(button.dataset.custodyStep);
+        refresh();
+      });
       loaded = true;
       stock.disabled = clear.disabled = false;
     } catch (error) {
-      if (host.isConnected) summary.innerHTML = `<p class="notice err">${esc(error.message)}</p>`;
+      if (summary.isConnected) summary.innerHTML = `<p class="notice err">${esc(error.message)}</p>`;
+    } finally {
+      if (summary.isConnected && !pending) stock.disabled = clear.disabled = false;
     }
   }
-  section.addEventListener("toggle", () => { if (section.open && !loaded) refresh(); });
-  stock.onclick = () => openForm("stock");
-  clear.onclick = () => openForm("clear");
+  section?.addEventListener("toggle", () => { if (section.open && !loaded) refresh(); });
+  const start = async action => {
+    if (actions && !loaded) await refresh();
+    if (operation.isConnected && (!actions || loaded)) openForm(action);
+  };
+  stock.onclick = () => start("stock");
+  clear.onclick = () => start("clear");
 
   function openForm(action) {
     if (pending) return;
@@ -965,7 +988,7 @@ function cargoStationInventory(host, code, snapshot) {
           submit.disabled = button.disabled = stock.disabled = clear.disabled = pending = true;
           try {
             const response = await post({preview:token, confirmed:true, reason});
-            if (!host.isConnected) return;
+            if (!operation.isConnected) { await onComplete?.(); return; }
             const outcome = response.result;
             operation.replaceChildren();
             result.innerHTML = `<div class="notice"><h4>${intake ? "Stocking result" : "Clearing result"} · ${esc(code)}</h4>
@@ -976,14 +999,17 @@ function cargoStationInventory(host, code, snapshot) {
                 ${outcome.shortfall_lbs > 0 ? `<ul>${outcome.reasons.map(note => `<li>${esc(note)}</li>`).join("")}</ul>` : ""}`
               : `<p>Protected freight remaining ${amounts(outcome.protected)} ·
                 ${fmt(outcome.remaining_eligible_awbs)} eligible AWBs remaining in the selected scope</p>
-                <button type="button" class="btn small" data-stock-after-clear>Stock Station</button>`}
+                <button type="button" class="btn small" data-stock-after-clear disabled>Stock Station</button>`}
             </div>`;
             result.querySelector("[data-stock-after-clear]")?.addEventListener("click", () => openForm("stock"));
             await refresh();
+            await onComplete?.();
           } catch (error) {
             if (message.isConnected) message.textContent = error.message;
           } finally {
             submit.disabled = button.disabled = stock.disabled = clear.disabled = pending = false;
+            const followup = result.querySelector("[data-stock-after-clear]");
+            if (followup) followup.disabled = false;
           }
         };
       } catch (error) {
