@@ -1540,7 +1540,7 @@ async function staffSchedules(host = $("#staffBody")) {
   }
 
   function confirmModelChange(item, next) {
-    const saved = opening.seed || item?.draft || item?.revisions[0]?.terms;
+    const saved = item?.draft || item?.revisions[0]?.terms;
     if (saved && basic(saved) !== basic(next) &&
         !confirm(`Save this draft as ${basic(next) ? "Basic" : "Advanced"}? The previous draft settings specific to its model will be replaced.`)) {
       throw new Error("Scheduling model change cancelled.");

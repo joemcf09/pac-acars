@@ -83,6 +83,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/hoppie/flights /api/staff/hoppie/conversations
 /api/staff/hoppie/flight-context /api/staff/hoppie/flight-release
 /api/staff/schedules/workspace /api/staff/schedules/catalogue /api/staff/schedules/export /api/staff/schedules/template
+/api/staff/schedules/network-health
 """)
 SIDE_EFFECT_GET = _rules("""
 /api/staff/monthly-report/send-test /api/staff/unicom/atc-selftest
