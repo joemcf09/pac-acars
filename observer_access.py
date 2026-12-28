@@ -23,7 +23,7 @@ SAFE_READ = _rules("""
 /api/staff/programme-art/<key> /api/staff/programme-art/<key>/<version>
 /api/staff/academy
 /api/staff/acmi /api/staff/acmi/contracts/<key> /api/staff/acmi/customers/<key>/logo/<asset>
-/api/staff/accounts /api/staff/activity /api/staff/airframes
+/api/staff/accounts /api/staff/activity /api/staff/airframes /api/staff/airspace
 /api/staff/automated-operations /api/staff/automated-operations/analytics
 /api/staff/cargo-campaigns /api/staff/cargo-campaigns/history /api/staff/cargo-campaigns/<int:cid>/analytics
 /api/staff/cargo-demand /api/staff/cargo-demand/management /api/staff/cargo-demand/status /api/staff/cargo-demand/preview

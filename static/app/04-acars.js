@@ -121,7 +121,14 @@ const MAP_STYLES = {
 /* Conflict zones on the maps: restricted areas hatched red, caution areas hatched amber, with a legend and an
    on/off switch (remembered on this computer). Only drawn while staff have the rules switched on. */
 let zoneMapData;
-function loadZoneMap() { return zoneMapData ||= fetch("/api/conflict-zones/map").then(r => r.ok ? r.json() : null).catch(() => null); }
+let zoneMapFetched = 0;
+function loadZoneMap() {
+  if (!zoneMapData || Date.now() - zoneMapFetched > 15000) {
+    zoneMapFetched = Date.now();
+    zoneMapData = fetch("/api/conflict-zones/map").then(r => r.ok ? r.json() : null).catch(() => null);
+  }
+  return zoneMapData;
+}
 function zonesShown() { try { return localStorage.getItem("pac.zonesOnMap") !== "0"; } catch (e) { return true; } }
 function setZonesShown(on) { try { localStorage.setItem("pac.zonesOnMap", on ? "1" : "0"); } catch (e) { /* private window */ } }
 const ZONE_COL = { restricted: "#d4111e", caution: "#f0a000" };

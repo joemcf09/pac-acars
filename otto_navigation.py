@@ -42,14 +42,14 @@ def offset(point, heading, nautical_miles):
     return math.degrees(new_lat), (math.degrees(new_lon)+180) % 360-180
 
 
-def assessment(context, mission, route):
-    return context["flight_zone"](mission, {"route_points": route["points"]})
+def assessment(context, mission, route, *, at=None, con=None):
+    return context["flight_zone"](mission, {"route_points": route["points"]}, at=at, con=con)
 
 
-def estimated(context, mission, feasible):
+def estimated(context, mission, feasible, *, at=None, con=None):
     origin, destination = mission["origin"], mission["destination"]
     direct = geometry(origin, destination, [], method="estimated", route="", provenance="PAC simulated")
-    zone = assessment(context, mission, direct)
+    zone = assessment(context, mission, direct, at=at, con=con)
     if not zone or zone["level"] != "restricted":
         return direct
     if zone.get("restricted_airport"):
@@ -73,7 +73,7 @@ def estimated(context, mission, feasible):
                     candidates.append(route)
     check = context.get("otto_airspace_check", context["flight_zone"])
     for route in sorted(candidates, key=lambda row: row["distance_nm"]):
-        risk = check(mission, {"route_points": route["points"]})
+        risk = check(mission, {"route_points": route["points"]}, at=at, con=con)
         if (not risk or risk["level"] != "restricted") and feasible(route):
             return route
     raise otto_planning.AirspaceError(dict(zone, text="No compliant PAC Estimated route fits the detour and aircraft limits. " + zone["text"]))
@@ -96,17 +96,17 @@ def lookup(con, context, mission, code, key=None):
                     validation_status=facts.get("validation_status"),original_route=facts.get("input_route"))
 
 
-def plan(con, context, mission, code, body, feasible):
+def plan(con, context, mission, code, body, feasible, *, at=None):
     method = body.get("planning_method", "estimated")
     if method not in ("auto", "estimated", "preferred"):
         raise ValueError("Choose PAC estimated planning, a preferred routing or a validated SimBrief OFP.")
-    if method != "estimated":
+    if method != "estimated" or body.get("preferred_route"):
         key = body.get("preferred_route")
         if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key)):
             raise ValueError("Choose a valid saved preferred routing.")
         saved = lookup(con, context, mission, code, key)
         if saved:
-            risk = assessment(context, mission, saved)
+            risk = assessment(context, mission, saved, at=at, con=con)
             if not risk or risk["level"] != "restricted":
                 if feasible(saved):
                     return saved
@@ -116,7 +116,7 @@ def plan(con, context, mission, code, body, feasible):
                 raise otto_planning.AirspaceError(risk)
         if key or method == "preferred" or body.get("allow_estimated") is False:
             raise ValueError("No compliant preferred routing is available for this sector and aircraft.")
-    return estimated(context, mission, feasible)
+    return estimated(context, mission, feasible, at=at, con=con)
 
 
 def text(value, field, limit):

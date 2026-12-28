@@ -12,7 +12,7 @@ const STAFF_GROUPS = {
 function hasGeneralStaff() { return !!(S.me?.staff || S.me?.staff_observer); }
 function hasOttoStaff() { return !!S.me?.staff_ceo || hasRoleGrant("operations.otto.view"); }
 function hasStaffManagement() {
-  return canOpenPilotRecord() || hasOttoStaff() || financeSections().length > 0 ||
+  return canOpenPilotRecord() || hasOttoStaff() || hasRoleGrant("operations.airspace.view") || financeSections().length > 0 ||
     (S.staffAcmiAvailable === true && hasRoleGrant("company.acmi.view")) ||
     ["liveries", "creative", "commercial", "fleet", "operations", "academy", "hoppie_comms"].some(hasCap) ||
     hasRoleGrant("cargo.demand.manage");
@@ -59,6 +59,8 @@ function staffWorkspaceEntries() {
     general("activity", "personnel", "Activity", staffActivity),
     general("engagement", "personnel", "Engagement", staffEngagement),
     link("academy", "personnel", "Academy Desk", "academy", "academy"),
+    general("airspace", "operations", "Airspace Management", staffAirspace, false,
+      () => hasGeneralStaff() || S.me?.staff_ceo || hasRoleGrant("operations.airspace.view")),
     general("flightops", "operations", "Flight Support", staffFlightOps, true),
     general("networkdashboard", "operations", "Network Dashboard", staffNetworkDashboard),
     general("schedules", "operations", "Scheduled Operations Center", staffSchedules, false,

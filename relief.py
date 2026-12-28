@@ -427,7 +427,7 @@ def register(app, g):
         s = g["settings"]()
         import conflict_zones
         return {"airports": g["AIRPORTS"], "fleet": g["FLEET"], "gc_distance_nm": g["gc_distance_nm"], "airport_obj": g["airport_obj"],
-                "zones": conflict_zones.zones(s), "airport_zone": conflict_zones.airport_zone}
+                "zones": conflict_zones.zones(s, persistent=True), "airport_zone": conflict_zones.airport_zone}
 
     @app.get("/api/staff/relief")
     def relief_list():

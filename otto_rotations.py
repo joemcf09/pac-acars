@@ -54,7 +54,7 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
                   zone_ack=options.get("zone_ack") if step == 0 else None)
     if step == 0 and options.get("first_plan") == "simbrief":
         inputs.update(planning_method="simbrief", plan_token=options.get("first_plan_token"))
-    nav = None if importing or inputs["planning_method"] == "simbrief" else otto.navigation(con, frame, mission, inputs, context)
+    nav = None if importing or inputs["planning_method"] == "simbrief" else otto.navigation(con, frame, mission, inputs, context, at=sector["dep"] or now)
     flight = otto.flight_plan(con, frame, mission, "soc", context, rules, now, nav=nav)
     room = flight[4]
     # Check downstream lift before accepting a through manifest. Each release still
@@ -113,6 +113,8 @@ def prepare(con, context, plan, step, registration, options, actor, now):
 
 def launch(con, plan, step, detail, actor, now):
     booking = detail["booking"]
+    out = max(now, detail["schedule"]["out"] or now)
+    otto.check_released_airspace(con, va.C, detail, out, otto.planned_arrival(detail, out), step)
     if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], detail["report"]["dep"],
                              mission=booking["mission"]):
         raise ValueError("A human booking or fleet restriction holds this aircraft.")

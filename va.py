@@ -1113,9 +1113,9 @@ def refresh_jobs_today(here=None):
         used = set()
         import conflict_zones as _cz
         _st = C["settings"]()
-        stations = [s for s in sorted(_stations()) if not _cz.restricted_airport(s, _st)]
+        stations = [s for s in sorted(_stations()) if not _cz.restricted_airport(s, _st, persistent=True)]
         big = [a["icao"] for a in C["AIRPORTS"].values() if a["size"] == "L" and (a["rwy_ft"] or 0) >= 8000
-               and not _cz.restricted_airport(a["icao"], _st)]
+               and not _cz.restricted_airport(a["icao"], _st, persistent=True)]
         new = []
         if have == 0:
             origins = [here] * 5 + list(LIVE_HUBS) * 2
@@ -2839,15 +2839,15 @@ def checkride_mission(pilot_id, mission_id, origin=None, aircraft=None, _career=
     seed = sum(map(ord, pilot_id + fam))
     routes = sorted((r for r in C["ROUTES"].values() if r["origin"]["icao"] == here and any(t in r["aircraft"] for t in unlocked)
                      and r["destination"]["icao"] not in CHECKRIDE_AVOID_DEST
-                     and not _cz.restricted_airport(here, st) and not _cz.restricted_airport(r["destination"]["icao"], st)
+                     and not _cz.restricted_airport(here, st, persistent=True) and not _cz.restricted_airport(r["destination"]["icao"], st, persistent=True)
                      and (A.get(r["destination"]["icao"], {}).get("rwy_ft") or 0) >= min_rwy
                      and lo <= (r.get("distance_nm") or 0) <= hi), key=lambda r: r["id"])
     if routes:
         base = dict(routes[seed % len(routes)])
     else:
         # the pilot's airport if its runway suits the type, otherwise the nearest PAC hub that does
-        start = here if ((A.get(here, {}).get("rwy_ft") or 0) >= min_rwy and not _cz.restricted_airport(here, st)) else min(
-            (h for h in DELIVERY_HUBS_LIST if (A.get(h, {}).get("rwy_ft") or 0) >= min_rwy and h in A and not _cz.restricted_airport(h, st)),
+        start = here if ((A.get(here, {}).get("rwy_ft") or 0) >= min_rwy and not _cz.restricted_airport(here, st, persistent=True)) else min(
+            (h for h in DELIVERY_HUBS_LIST if (A.get(h, {}).get("rwy_ft") or 0) >= min_rwy and h in A and not _cz.restricted_airport(h, st, persistent=True)),
             key=lambda h: C["gc_distance_nm"](A[here]["lat"], A[here]["lon"], A[h]["lat"], A[h]["lon"]) if here in A else 0)
         o = A[start]
         ck_key = (start, min_rwy, bool(aircraft), len(A))
@@ -2862,7 +2862,7 @@ def checkride_mission(pilot_id, mission_id, origin=None, aircraft=None, _career=
             if len(_CK_CANDS) > 200:
                 _CK_CANDS.clear()
             _CK_CANDS[ck_key] = cands
-        cands = [c for c in cands if not _cz.restricted_airport(c, st)]   # never send a checkride into restricted airspace
+        cands = [c for c in cands if not _cz.restricted_airport(c, st, persistent=True)]   # never send a checkride into restricted airspace
         if not cands:
             return None
         dest = cands[seed % len(cands)]

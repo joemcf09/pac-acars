@@ -1,6 +1,7 @@
 """Authorized, read-only Staff navigation work counts."""
 from contextlib import closing
 from dataclasses import dataclass
+import json
 import sqlite3
 import time
 from typing import Callable
@@ -12,6 +13,7 @@ import acmi_admin
 import acmi_operations
 import activity
 import auth
+import conflict_zones
 import company
 import observer_access
 import ops_exception_desk
@@ -53,7 +55,25 @@ def sql_count(query):
     return resolve
 
 
+def airspace_count(snapshot):
+    now = snapshot.now
+    active = conflict_zones.zones(snapshot.settings, at=now, con=snapshot.con)
+    due = sum(1 for zone in active
+              if zone.get("expires") is not None and zone["expires"] <= now + 7*86400)
+    failure = snapshot.con.execute("""SELECT action FROM airspace_audit
+        WHERE action IN ('reference_refresh', 'reference_refresh_failed') ORDER BY serial DESC LIMIT 1""").fetchone()
+    active_ids = {zone["revision"] for zone in active}
+    impacts = 0
+    for row in snapshot.con.execute("""SELECT detail FROM airspace_audit WHERE action='activation_impact'
+                                      ORDER BY serial DESC LIMIT 100"""):
+        impact = json.loads(row[0])
+        if impact["revision"] in active_ids:
+            impacts += sum(len(impact[key]) for key in ("routings", "schedules", "flights"))
+    return due + impacts + int(bool(failure and failure[0] == "reference_refresh_failed"))
+
+
 PROVIDERS = (
+    Provider("airspace", "airspace reviews and reference import failures", "/api/staff/airspace", airspace_count),
     Provider("complaints", "shipper complaints awaiting a response", "/api/staff/complaints",
              sql_count("SELECT COUNT(*) FROM complaints WHERE status='open'")),
     Provider("applications", "pilot applications awaiting a decision", "/api/staff/overview",
