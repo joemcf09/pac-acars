@@ -1071,9 +1071,10 @@ def add_availability(con, context, rows, now, code_filter, estimate, fleet):
 
 def live_descriptors(con, airports, member):
     out = []
-    for row in con.execute(f"""SELECT id,flight_number,registration,aircraft,dep,arr,departed_at,in_at,
+    for row in con.execute(f"""SELECT id,flight_number,registration,aircraft,dep,arr,departed_at,in_at,flight_min,distance_nm,
                  status,expedited_at,payload_lbs,loading_mode,planning_method,source_id,
                  json_extract(detail,'$.nav_plan.method') AS nav_method,
+                 json_array_length(detail,'$.nav_plan.points') AS nav_points,
                  json_extract(detail,'$.booking.mission.soc_rotation') AS rotation FROM otto_flights
                  WHERE {ACTIVE} AND status IN ('Enroute','Settling') ORDER BY id"""):
         origin, destination = airports.get(row["dep"]), airports.get(row["arr"])
@@ -1083,7 +1084,9 @@ def live_descriptors(con, airports, member):
                         origin=[origin["lat"], origin["lon"]], destination=[destination["lat"], destination["lon"]],
                         status=row["status"], expedited=bool(row["expedited_at"]), loading_mode=row["loading_mode"],
                         planning_method=row["nav_method"] or row["planning_method"],
-                        route_geometry=bool(row["nav_method"] or row["planning_method"] == "simbrief"))
+                        route_geometry=bool((row["nav_points"] or 0) > 2 or row["planning_method"] == "simbrief"))
+            if row["nav_points"] == 2:
+                item.update(direct_distance_nm=row["distance_nm"], airborne_seconds=row["flight_min"]*60, taxi_out=15*60)
             if row["rotation"]:
                 rotation = json.loads(row["rotation"])
                 item.update(rotation_sector=rotation["index"]+1, sector_count=rotation["count"],

@@ -307,6 +307,13 @@ async function staffOtto() {
   }
 
   function tick() {
+    if (state.tab === "rotations") {
+      for (const node of work.querySelectorAll("[data-ground-release]")) {
+        const left = Math.max(0, Math.ceil((Number(node.dataset.groundRelease)-now())/60));
+        node.textContent = left ? aviation.block(left) + " until earliest departure" : "Ready for next sector planning";
+      }
+      return;
+    }
     if (state.tab !== "active" || !operationTable?.isConnected) return;
     const at = now();
     for (const node of operationTable.querySelectorAll("[data-progress]")) {
@@ -1104,7 +1111,7 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
     ({flight:{Committed:"Awaiting departure", Enroute:"Airborne", Settling:"Settling"}[row.flight_status],
       ground:"Ground stop · next sector planning queued", hold:"Operational hold",
       completed:"Completed", interrupted:"Interrupted"}[row.status] || row.status);
-  root.innerHTML = `<div class="staff-page-bar"><h3>Operational rotations</h3><a href="#staff/soc">SOC workspace</a></div>
+  root.innerHTML = `<div class="staff-page-bar"><h3>Operational rotations</h3><a href="#staff/schedules">SOC workspace</a></div>
     ${result.can_dispatch ? `<form class="staff-form" data-rotation-release>
       <div class="otto-config-grid">
         <label class="field">Published occurrence <select name="rotation" required><option value="">Select rotation</option>
@@ -1122,17 +1129,21 @@ async function ottoRotationWorkspace(root, post, refresh, stamp, current) {
       <div data-rotation-review></div><p role="status"></p></form>` : ""}
     <div class="otto-rotation-list">${result.rotations.map((row, i) => {
       const sector = row.plan.sectors[row.sector], totals = row.results;
+      const atStop = !row.flight_id && row.sector > 0 && ["ground","hold"].includes(row.status);
+      const stop = atStop ? row.plan.sectors[row.sector-1].stop : sector.stop;
       const recover = result.can_dispatch && (row.status === "hold" || row.flight_issue ||
         row.status === "ground" || row.flight_status === "Committed");
       return `<article class="panel otto-rotation-card"><div class="staff-page-bar">
         <h4>${esc(row.plan.name)}</h4><strong>${esc(phase(row))}</strong></div>
         <p>${esc(row.plan.routing.join(" → "))} · ${esc(row.plan.service_day)} · ${esc(row.plan.mode)}</p>
         ${ottoDefinition([["Assigned aircraft", row.reg], ["Sector", `${row.sector+1} of ${row.plan.sectors.length} · ${sector.origin} → ${sector.destination}`],
-          ["Stop", sector.stop], ["Minimum ground", aviation.block(sector.turn)], ["Next departure", stamp(row.next_at || row.out_at)],
+          [atStop ? "Current stop" : "Arrival stop", stop], ["Minimum ground", aviation.block(sector.turn)],
+          ["Next departure", stamp(row.next_at || row.out_at)],
           ["Flight planning", row.planning_method], ["Weight", row.reconciliation?.weight_pct == null ? null : `${row.reconciliation.weight_pct}%`],
           ["Cube", row.reconciliation?.volume_pct == null ? null : `${row.reconciliation.volume_pct}%`],
           ...(totals ? [["Revenue", ottoMoney(totals.revenue)], ["Operating cost", ottoMoney(totals.cost)],
             ["Contribution", ottoMoney(totals.revenue-totals.cost)]] : [])])}
+        ${atStop && row.next_at ? `<p data-ground-release="${esc(row.next_at)}"></p>` : ""}
         ${row.flight_issue || row.issue ? `<p role="status" class="notice">${esc(row.flight_issue || row.issue)}</p>` : ""}
         ${recover ? `<form data-recover="${i}" class="staff-form"><label class="field">Recovery reason
           <input name="reason" required maxlength="240"></label>${row.caution ? "<p>Retry confirms the caution areas in the reported hold.</p>" : ""}

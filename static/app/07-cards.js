@@ -158,6 +158,10 @@ function ottoMapFlight(f, now, plan) {
   const pending = f.status === "Settling" || f.expedited || now >= f.in_at;
   const progress = pending ? 1 : Math.max(0, Math.min(1, (now-f.out_at)/Math.max(1, f.in_at-f.out_at)));
   if (!plan && !pending && (f.route_geometry || f.planning_method === "simbrief")) return null;
+  if (!plan && f.direct_distance_nm) plan = {
+    points:[[...f.origin,f.dep,null,0],[...f.destination,f.arr,null,f.direct_distance_nm]],
+    airborne_seconds:f.airborne_seconds, taxi_out:f.taxi_out
+  };
   const [from, to, part] = plan && !pending ? ottoSegment(plan, now-f.out_at) : [f.origin, f.destination, progress];
   const point = ([lat, lon]) => ({lat, lon});
   const a = point(from), b = point(to);
