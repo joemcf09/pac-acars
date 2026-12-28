@@ -29,6 +29,10 @@ def exercise(app, url):
         }).ok
         _, shipment_id, _ = stock(app, 1, now=time.time(), origin="KCVG", destination="KCLT",
                                   aircraft="B738F", weight_lbs=4137)[0]
+        _, forward_id, _ = stock(app, 1, now=time.time(), origin="KCVG", destination="KCAE",
+                                 aircraft="B738F", weight_lbs=1000)[0]
+        _, backward_id, _ = stock(app, 1, now=time.time(), origin="KCVG", destination="KLEX",
+                                  aircraft="B738F", weight_lbs=1000)[0]
         page = context.new_page()
         page.set_default_timeout(15000)
         page.goto("/#staff")
@@ -44,7 +48,10 @@ def exercise(app, url):
         page.wait_for_function("() => S.routes.some(r => r.id === 'PAC1022' && r.unified_persistent_cargo)")
         page.get_by_role("tab", name="Schedule Network").click()
         page.locator("#boardSearch").fill("PAC1022")
-        page.locator('#manifest [data-id="PAC1022"]').click()
+        card = page.locator('#manifest [data-id="PAC1022"]')
+        expect(card).to_be_visible()
+        expect(card.get_by_text("Cargo load")).to_have_count(0)
+        card.click()
         dossier = page.locator("#dossier")
         aircraft = dossier.locator('input[name="ac"][value="B738F"]')
         expect(aircraft).to_be_enabled()
@@ -53,20 +60,31 @@ def exercise(app, url):
         dossier.get_by_role("tab", name="Load sheet", exact=False).click()
         expect(dossier.get_by_text("Range advisory (B738F)", exact=False)).to_be_visible()
         transfer = dossier.locator(f'[data-transfer-id="{shipment_id}"]')
+        forward = dossier.locator(f'[data-transfer-id="{forward_id}"]')
+        backward = dossier.locator(f'[data-transfer-id="{backward_id}"]')
         expect(transfer).to_be_checked()
+        expect(forward).to_be_checked()
+        expect(backward).not_to_be_checked()
+        backward.check()
+        expect(backward).to_be_checked()
+        backward.uncheck()
         transfer.uncheck()
+        forward.uncheck()
         expect(dossier.locator(".ls-transfer-breakdown")).to_contain_text("0 lb selected")
         dossier.get_by_role("button", name="Allocate automatically").click()
         expect(transfer).to_be_checked()
+        expect(forward).to_be_checked()
+        expect(backward).not_to_be_checked()
 
         dossier.get_by_role("tab", name="SimBrief & request", exact=False).click()
         href = dossier.locator("#sbPlan").get_attribute("href")
-        assert parse_qs(urlparse(href).query)["cargo"] == ["4.137"], href
+        assert parse_qs(urlparse(href).query)["cargo"] == ["5.137"], href
         page.once("dialog", lambda dialog: dialog.accept())
         dossier.get_by_role("button", name="Request without OFP").click()
         expect(page.locator("#view-acars")).to_be_visible()
         booking = context.request.get("/api/acars/app/hello").json()["booking"]
-        assert booking["mission"]["payload_lbs"] == booking["dispatch"]["totals"]["weight_lbs"] == 4137
+        assert booking["mission"]["payload_lbs"] == booking["dispatch"]["totals"]["weight_lbs"] == 5137
+        assert {shipment["shipment_id"] for shipment in booking["dispatch"]["shipments"]} == {shipment_id, forward_id}
         print("ok · Unified cargo activation, recommendation, manual unload, SimBrief and ACARS")
         browser.close()
 

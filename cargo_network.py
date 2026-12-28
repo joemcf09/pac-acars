@@ -169,7 +169,7 @@ def eligible_sector(routes, origin, destination, final, data):
         # changes, another eligible onward flight or the road feeder can take it.
         routes = [r for r in routes if not r.get("contract_id")
                   and r.get("customer_ref") in (None, data.get("customer_ref"))]
-        export_path = data.get("organic_export_path")
+        export_path = data.get("organic_export_path") or data.get("strategic_export_path")
         if isinstance(export_path, list) and export_path and export_path[-1] == final:
             itinerary = [(data.get("origin") or {}).get("icao"), *export_path]
             if origin in itinerary:
@@ -191,6 +191,31 @@ def eligible_sector(routes, origin, destination, final, data):
             if has_route(routes, origin, final):
                 return False, False
     return reachable(routes, destination, final)
+
+
+def automatic_progress(item, origin, destination):
+    """Require progress for an inferred connection on an already eligible sector."""
+    final = item["destination"]
+    if destination == final:
+        return True
+    if final == origin or destination == item["origin"]:
+        return False
+
+    data = item["data"]
+    if item.get("truck") and data.get("truck_from") == destination:
+        return True
+    if data.get("unified_persistent_cargo"):
+        if origin == item["origin"] and destination == data.get("connection"):
+            return True
+        path = data.get("organic_export_path") or data.get("strategic_export_path")
+        if isinstance(path, list) and path and path[-1] == final:
+            stops = [item["origin"], *path]
+            if origin in stops and destination in stops[stops.index(origin) + 1:]:
+                return True
+
+    before = station_distance(origin, final)
+    after = station_distance(destination, final)
+    return before is not None and after is not None and after < before
 
 
 def waiting_transfers(con, origin, now, pilot_id=None, *, shipment_ids=None, release_fields=False):
@@ -237,7 +262,7 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
         if external and mission is None and not local_bridge_custody(con, row["id"]):
             continue
         # Route compatibility is market-level. Custody and ownership still validate each AWB.
-        path = data.get("organic_export_path")
+        path = data.get("organic_export_path") or data.get("strategic_export_path")
         routing = tuple(path) if isinstance(path, list) and all(isinstance(code, str) for code in path) else ()
         key = (row["destination"], external, bool(data.get("unified_persistent_cargo")), data.get("truck_from"),
                (data.get("origin") or {}).get("icao"), data.get("connection"), data.get("customer_ref"), routing)

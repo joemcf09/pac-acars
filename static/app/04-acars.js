@@ -102,14 +102,13 @@ async function checkApp() {
 }
 
 const HAS_MAP = typeof L !== "undefined";
-const MapCanvas = HAS_MAP && L.Canvas.extend({
+const MapCanvas = HAS_MAP ? L.Canvas.extend({
   _redraw() {
-    // Leaflet 1.9 can redraw immediately while a frame is queued.
-    // Cancel that frame before the base implementation clears its handle.
+    // A synchronous redraw can clear Leaflet's frame ID before map teardown cancels it.
     L.Util.cancelAnimFrame(this._redrawRequest);
     if (this._ctx) L.Canvas.prototype._redraw.call(this);
-  },
-});
+  }
+}) : null;
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
 const esriAttr = "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors";
 const MAP_STYLES = {
