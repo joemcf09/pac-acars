@@ -96,8 +96,9 @@ def test_warehouse_views_follow_the_same_custody_snapshot():
             ((f"{i:032x}", f"SCALE-{i}", f"ORDER:scale{i}", f"SCALE-{i}", now, now) for i in range(12000)))
 
     start = time.monotonic()
-    page = json_ok(client.get("/api/cargo/shipments?view=opportunities&station=KLAX&size=25&page=30"))
+    page = json_ok(client.get("/api/cargo/shipments?view=opportunities&station=KLAX&size=25&page=30&station_counts=1"))
     stock_page = json_ok(client.get("/api/cargo/stations?warehouse=1&q=KLAX"))
     assert time.monotonic()-start < 5
     assert page["total"] == 12001 and len(page["shipments"]) == 25 and page["page"] == 30
+    assert next(station for station in page["station_counts"] if station["icao"] == "KLAX")["shipments"] == 12001
     assert stock_page["stations"][0]["waiting_awbs"] == 12001

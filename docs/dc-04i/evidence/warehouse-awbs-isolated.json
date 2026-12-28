@@ -1,0 +1,1142 @@
+{
+  "fixture": "Isolated wider catalogue Scenario B, seed 231",
+  "observed_at_utc": "2027-01-23T11:30:00+00:00",
+  "stations": {
+    "LIMC": {
+      "physical_lbs": 284580.0,
+      "admission_lbs": 284580.0,
+      "categories": {
+        "available": {
+          "label": "Available in the warehouse",
+          "awbs": 34,
+          "lbs": 284580.0,
+          "physical_lbs": 284580.0
+        },
+        "claimed": {
+          "label": "Claimed by a pilot",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "booked": {
+          "label": "Booked in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "aboard": {
+          "label": "Retained aboard",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "transit": {
+          "label": "In transit",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "settling": {
+          "label": "Pending arrival settlement",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "partner": {
+          "label": "Awaiting partner pickup",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "unresolved": {
+          "label": "Needs custody review",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "historical": {
+          "label": "Closed shipment records",
+          "awbs": 1102,
+          "lbs": 8926910.0,
+          "physical_lbs": 0
+        }
+      },
+      "current_awbs": {
+        "available": [
+          {
+            "id": "f790108d01f7450e899d2fd8dfa03f75",
+            "awb": "901-10221540",
+            "origin": "ZSPD",
+            "destination": "EDDP",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 16074.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "1413cf0dd6eb4cd19a42f646069dcd97",
+            "awb": "901-10222715",
+            "origin": "LIMC",
+            "destination": "EPWA",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 3580.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "54b769bf06f847a3b7a060bf1a0b8764",
+            "awb": "901-10222730",
+            "origin": "LIMC",
+            "destination": "OTHH",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 17456.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "79d0539d7d914af2b15af65fa3b0ad76",
+            "awb": "901-10222800",
+            "origin": "OMDW",
+            "destination": "EDDP",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 13468.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "8427c0b1e17e4be0a9227576e388d917",
+            "awb": "901-10223371",
+            "origin": "LIMC",
+            "destination": "ENGM",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 420.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "9d1afeef91734bbabf46557296019c6c",
+            "awb": "901-10225574",
+            "origin": "LIMC",
+            "destination": "LATI",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6666.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "d4350c3890a74e3d941b2401522ff320",
+            "awb": "901-10226123",
+            "origin": "LIMC",
+            "destination": "LKPR",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 8128.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "f7cbc1fe06e84a58a52f5abb28f483d2",
+            "awb": "901-10226790",
+            "origin": "LIMC",
+            "destination": "LHBP",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 2297.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "74cf0c7e83fe4fb38e19b1263bcbda52",
+            "awb": "901-10228326",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 19806.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "4316f9b47472469ba57a146c5f53b2ba",
+            "awb": "901-10228352",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 7788.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "be317504defd438c932f8754552345ac",
+            "awb": "901-10229553",
+            "origin": "LIMC",
+            "destination": "LICC",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 7313.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "213ccc53b80d44b5a792cf18d501d025",
+            "awb": "901-10230231",
+            "origin": "LIMC",
+            "destination": "VHHH",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 8720.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "b4542c72afb04da0a25c3277024e9cad",
+            "awb": "901-10230242",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6436.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "67d1aeb22f2d452c859060641dcd3062",
+            "awb": "901-10230264",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 5750.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "8af86fff9cda418cb795b93d72749537",
+            "awb": "901-10230813",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 5399.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "24551f49824944e0861d0cdf0c868cf0",
+            "awb": "901-10230824",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 17561.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "5d542193e79f410a88150cf884c93131",
+            "awb": "901-10231443",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6770.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "9839bb9890a847868b4f26a1b65f4a2c",
+            "awb": "901-10231454",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 10908.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "2bf7bee5f20f4e8d801ed857047c06c7",
+            "awb": "901-10231465",
+            "origin": "LIMC",
+            "destination": "EDDP",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 8030.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "a16a20a2b2ff4771ba24ed4bb22528aa",
+            "awb": "901-10232165",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 940.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "9308a9295e4f4f4c825433871d25dbea",
+            "awb": "901-10232176",
+            "origin": "LIMC",
+            "destination": "EHAM",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 5874.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "14fd83099bf24fdd96c7e7f54cd32a7e",
+            "awb": "901-10232876",
+            "origin": "LIMC",
+            "destination": "VHHH",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 4043.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "f443af1b9ad84c3688d779f4ff1c878d",
+            "awb": "901-10233646",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 8705.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "e4848d14b8f74a2ba57df540261e43fa",
+            "awb": "901-10233650",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 3510.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "3d121627e55d4f778fae989f8a6a2f6d",
+            "awb": "901-10233672",
+            "origin": "LIMC",
+            "destination": "ENBR",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 5376.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "8ea0fcb5131d41cf82adb8c2ef4733b4",
+            "awb": "901-10234361",
+            "origin": "LIMC",
+            "destination": "ZSPD",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 18045.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "c3f8c1b3b1624df0863b7d1ba2a240e3",
+            "awb": "901-10234383",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 10626.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "a307dae18070482fa0adba3bb69901eb",
+            "awb": "901-10234394",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 3950.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "749053fd5f6944a4bc110b71cd5ee382",
+            "awb": "901-10234405",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 9670.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "9e0882139dcc421789366dba6d71ba19",
+            "awb": "901-10235083",
+            "origin": "LIMC",
+            "destination": "OLBA",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 11839.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "81e10389a44b4478b8ea5da805cca3b4",
+            "awb": "901-10235761",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 3510.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "0936d343e6754aa9be8f257ca93d9c46",
+            "awb": "901-10236461",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 17185.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "9d27c85cc7a04e25823b85f9a78a144e",
+            "awb": "901-10236472",
+            "origin": "LIMC",
+            "destination": "OMDW",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 2390.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "92892cb1dca9486a8151e77389ccc335",
+            "awb": "901-10236483",
+            "origin": "LIMC",
+            "destination": "EDDP",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6347.0,
+            "physical": true,
+            "note": null
+          }
+        ]
+      }
+    },
+    "HAAB": {
+      "physical_lbs": 33428.0,
+      "admission_lbs": 33428.0,
+      "categories": {
+        "available": {
+          "label": "Available in the warehouse",
+          "awbs": 4,
+          "lbs": 33428.0,
+          "physical_lbs": 33428.0
+        },
+        "claimed": {
+          "label": "Claimed by a pilot",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "booked": {
+          "label": "Booked in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "aboard": {
+          "label": "Retained aboard",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "transit": {
+          "label": "In transit",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "settling": {
+          "label": "Pending arrival settlement",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "partner": {
+          "label": "Awaiting partner pickup",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "unresolved": {
+          "label": "Needs custody review",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "historical": {
+          "label": "Closed shipment records",
+          "awbs": 51,
+          "lbs": 414762.0,
+          "physical_lbs": 0
+        }
+      },
+      "current_awbs": {
+        "available": [
+          {
+            "id": "9e9a284564404f8bbe91305101147d6c",
+            "awb": "901-10229866",
+            "origin": "HAAB",
+            "destination": "EBLG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 1687.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "55eb9303461b4215b6ea80bc0d557407",
+            "awb": "901-10231163",
+            "origin": "HAAB",
+            "destination": "HDAM",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 7378.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "0bb9f666c7bc45dab8b566d72b2559bb",
+            "awb": "901-10233300",
+            "origin": "HAAB",
+            "destination": "FLKK",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 7382.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "084a0e934c2e4ff2ba8ab15412b20893",
+            "awb": "901-10234814",
+            "origin": "HAAB",
+            "destination": "FAOR",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 16981.0,
+            "physical": true,
+            "note": null
+          }
+        ]
+      }
+    },
+    "KONT": {
+      "physical_lbs": 0,
+      "admission_lbs": 0,
+      "categories": {
+        "available": {
+          "label": "Available in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "claimed": {
+          "label": "Claimed by a pilot",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "booked": {
+          "label": "Booked in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "aboard": {
+          "label": "Retained aboard",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "transit": {
+          "label": "In transit",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "settling": {
+          "label": "Pending arrival settlement",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "partner": {
+          "label": "Awaiting partner pickup",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "unresolved": {
+          "label": "Needs custody review",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "historical": {
+          "label": "Closed shipment records",
+          "awbs": 34,
+          "lbs": 465436.0,
+          "physical_lbs": 0
+        }
+      },
+      "current_awbs": {}
+    },
+    "KSJC": {
+      "physical_lbs": 0,
+      "admission_lbs": 0,
+      "categories": {
+        "available": {
+          "label": "Available in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "claimed": {
+          "label": "Claimed by a pilot",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "booked": {
+          "label": "Booked in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "aboard": {
+          "label": "Retained aboard",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "transit": {
+          "label": "In transit",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "settling": {
+          "label": "Pending arrival settlement",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "partner": {
+          "label": "Awaiting partner pickup",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "unresolved": {
+          "label": "Needs custody review",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "historical": {
+          "label": "Closed shipment records",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        }
+      },
+      "current_awbs": {}
+    },
+    "EGKK": {
+      "physical_lbs": 0,
+      "admission_lbs": 0,
+      "categories": {
+        "available": {
+          "label": "Available in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "claimed": {
+          "label": "Claimed by a pilot",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "booked": {
+          "label": "Booked in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "aboard": {
+          "label": "Retained aboard",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "transit": {
+          "label": "In transit",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "settling": {
+          "label": "Pending arrival settlement",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "partner": {
+          "label": "Awaiting partner pickup",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "unresolved": {
+          "label": "Needs custody review",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "historical": {
+          "label": "Closed shipment records",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        }
+      },
+      "current_awbs": {}
+    },
+    "YBBN": {
+      "physical_lbs": 0,
+      "admission_lbs": 0,
+      "categories": {
+        "available": {
+          "label": "Available in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "claimed": {
+          "label": "Claimed by a pilot",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "booked": {
+          "label": "Booked in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "aboard": {
+          "label": "Retained aboard",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "transit": {
+          "label": "In transit",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "settling": {
+          "label": "Pending arrival settlement",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "partner": {
+          "label": "Awaiting partner pickup",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "unresolved": {
+          "label": "Needs custody review",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "historical": {
+          "label": "Closed shipment records",
+          "awbs": 8,
+          "lbs": 69816.0,
+          "physical_lbs": 0
+        }
+      },
+      "current_awbs": {}
+    },
+    "EDDP": {
+      "physical_lbs": 202599.0,
+      "admission_lbs": 202599.0,
+      "categories": {
+        "available": {
+          "label": "Available in the warehouse",
+          "awbs": 32,
+          "lbs": 202599.0,
+          "physical_lbs": 202599.0
+        },
+        "claimed": {
+          "label": "Claimed by a pilot",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "booked": {
+          "label": "Booked in the warehouse",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "aboard": {
+          "label": "Retained aboard",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "transit": {
+          "label": "In transit",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "settling": {
+          "label": "Pending arrival settlement",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "partner": {
+          "label": "Awaiting partner pickup",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "unresolved": {
+          "label": "Needs custody review",
+          "awbs": 0,
+          "lbs": 0,
+          "physical_lbs": 0
+        },
+        "historical": {
+          "label": "Closed shipment records",
+          "awbs": 569,
+          "lbs": 3991674.0,
+          "physical_lbs": 0
+        }
+      },
+      "current_awbs": {
+        "available": [
+          {
+            "id": "912191fd62af47c79f3806ec11e967a1",
+            "awb": "901-10223043",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 780.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "5a370d306b544c0ba97db91b0f3cd497",
+            "awb": "901-10223743",
+            "origin": "EDDP",
+            "destination": "KRFD",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 10510.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "19377b2670824000b32e3a7957599503",
+            "awb": "901-10224454",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 16967.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "361cb347f13c49818298ec0d9dfe98b6",
+            "awb": "901-10227814",
+            "origin": "EDDP",
+            "destination": "KLCK",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 5338.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "445d087e2ccc43b8974dd3b3921ee717",
+            "awb": "901-10227825",
+            "origin": "EDDP",
+            "destination": "KMIA",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6390.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "2e22fb139ded4c71a137988cc4f7a071",
+            "awb": "901-10227836",
+            "origin": "EDDP",
+            "destination": "KSDF",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 16381.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "0de99b5e65e040649fc07ed44ae8b8d7",
+            "awb": "901-10227840",
+            "origin": "EDDP",
+            "destination": "KLCK",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 1644.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "034f6992dbd54a7d8b5a06c3dffe779a",
+            "awb": "901-10228750",
+            "origin": "EDDP",
+            "destination": "KJFK",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 535.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "c99cd023089446a1880590975306a2a4",
+            "awb": "901-10230463",
+            "origin": "EDDP",
+            "destination": "KSDF",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 13244.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "ca844441eab64d27977491e3ce49cfbe",
+            "awb": "901-10230474",
+            "origin": "EDDP",
+            "destination": "KJFK",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6210.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "cdf50886ea474aa08ae8955059e24a4e",
+            "awb": "901-10230485",
+            "origin": "EDDP",
+            "destination": "KLAX",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 1018.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "f17773ca435147b283fd166283de731b",
+            "awb": "901-10231141",
+            "origin": "EDDP",
+            "destination": "KMIA",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 860.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "d0aff5ad20864342bba4de02138ba843",
+            "awb": "901-10233285",
+            "origin": "EDDP",
+            "destination": "KSDF",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 690.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "b300fc1dbdeb4fd59c11a0c3419dea5e",
+            "awb": "901-10234722",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 737.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "330580d6c4c34dc1af07dc555aea2b6f",
+            "awb": "901-10234733",
+            "origin": "EDDP",
+            "destination": "KRFD",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 2105.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "59555dd9f6b543bb99a6f1fcdc6ba021",
+            "awb": "901-10235492",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6900.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "2e75e58e8e684328bedd8436760a7848",
+            "awb": "901-10235503",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6060.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "3e21417126e943ec983a00a48345549b",
+            "awb": "901-10235514",
+            "origin": "EDDP",
+            "destination": "LIMC",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6106.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "f680aa7599374268a6ddc0a2200d26d9",
+            "awb": "901-10235525",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 750.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "3aee9125574f40c89e0d43a75367400a",
+            "awb": "901-10235536",
+            "origin": "EDDP",
+            "destination": "KLAX",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6157.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "4f96ce91efb0460ca834e2ffbead22e2",
+            "awb": "901-10235540",
+            "origin": "EDDP",
+            "destination": "LIMC",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 5823.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "7636dcccae8649bfbb362f555dcf9b4e",
+            "awb": "901-10235551",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 871.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "c1378c37667c4565b3b48dd1a8f97815",
+            "awb": "901-10235562",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 3582.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "f8ef8d3bbf6d42e889de401f5d063c78",
+            "awb": "901-10235573",
+            "origin": "EDDP",
+            "destination": "LIMC",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 7410.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "ec0f9b444a3f4b37b929f360130ab289",
+            "awb": "901-10235584",
+            "origin": "EDDP",
+            "destination": "KILN",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 16270.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "d1bec3fe1b8c4571bcd01ce34d55afa7",
+            "awb": "901-10236144",
+            "origin": "EDDP",
+            "destination": "LIMC",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 6643.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "80a398c236ce49e6a149f2a9688419fe",
+            "awb": "901-10236155",
+            "origin": "EDDP",
+            "destination": "KCVG",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 17108.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "0f0fd33f63bd4ea8bdc666b70d79c263",
+            "awb": "901-10236166",
+            "origin": "EDDP",
+            "destination": "KMIA",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 8900.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "99126368e42d455fb75d7a177d363a76",
+            "awb": "901-10236170",
+            "origin": "EDDP",
+            "destination": "LKPR",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 8026.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "a65e29ea554145de88de4f28aa3617b4",
+            "awb": "901-10236181",
+            "origin": "EDDP",
+            "destination": "KRFD",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 9274.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "da002a92fca5413ba6cd22dabada3e20",
+            "awb": "901-10236192",
+            "origin": "EDDP",
+            "destination": "KMIA",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 8260.0,
+            "physical": true,
+            "note": null
+          },
+          {
+            "id": "d5318789756b495bbdfa48acf22cea6b",
+            "awb": "901-10236203",
+            "origin": "EDDP",
+            "destination": "KMIA",
+            "status": "AT_STATION",
+            "gross_weight_lbs": 1050.0,
+            "physical": true,
+            "note": null
+          }
+        ]
+      }
+    }
+  }
+}

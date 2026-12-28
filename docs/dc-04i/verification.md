@@ -56,3 +56,35 @@ Uncollected North American freight expired at VHHH in the amount of 1,307,472 �
 In a read-only checkpoint of the wider-catalogue Scenario B, the 32 KCVG departures carried 42,820 lb with final destination VHHH. Twenty-seven had no such cargo aboard or recorded at the station at departure. The 32 PANC–VHHH departures carried 255,327 lb with final destination VHHH. Fifteen had no such cargo aboard or recorded at the station at departure. The reconstruction found no unselected Hong Kong-final pounds in an on-hand waiting state at those actual releases. The rest of the Pacific return payload included other finals and commercial origins. These are departure observations, not full-day availability or implicit eligibility for every Asian destination. They support genuine local reverse supply and timing limits rather than a blanket release rejection of Hong Kong cargo. [Reverse release observations](evidence/reverse-scenario-B-231.json)
 
 At the 2026-12-12 02:30 UTC checkpoint, the six named warehouses' physical, available and admission weights reconciled. LIMC held 269,802 lb, HAAB 18,474 lb and KONT 16,925 lb. KSJC, EGKK and YBBN were empty in that fixture. This checkpoint found no unmatched reservations at those six virtual locations. The last durable worker cycle visited 32 origins, created two AWBs and withdrew six. It was a simulated database only. [Warehouse observation](evidence/scenario-b-warehouse-observation.json)
+## Full 90-day simulation matrix
+
+All cases used seed 231, the wider catalogue, the same operating rates and the standard release and maintenance rules. A used a Basic-only background timetable. B used one Otto trunk. C retained human feeder and Pacific operations. G tested simultaneous 747-8F services to Cincinnati and Ontario on checked-in eligible aircraft types. D included an isolated qualification override on the Los Angeles routing and is a sensitivity only. The fixtures prepositioned the modeled rotation tails and left them grounded when maintenance became due. These were simulated services and synthetic starting inventories.
+
+| Case | Dedicated VHHH departures | Departures held | VHHH NA admitted lb | Delivered lb | Delivered late lb | Expired lb | Open lb | Dedicated contribution | Background contribution |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Basic-only catalogue | 0 | 0 | 8,485,132 | 2,212,961 | 39,837 | 6,127,529 | 144,642 | $0 | $59,862,717 |
+| One daily 747-8F rotation | 32 | 58 | 7,463,454 | 2,313,182 | 29,574 | 4,979,222 | 171,050 | −$3,263,135 | $63,710,310 |
+| Mixed human and Otto network | 32 | 58 | 11,126,347 | 5,515,947 | 75,206 | 5,400,141 | 210,259 | −$4,190,023 | $60,712,347 |
+| KCVG and KLAX through services (qualification sensitivity) | 68 | 112 | 9,362,444 | 4,349,758 | 43,545 | 4,770,192 | 242,494 | −$8,913,006 | $63,884,375 |
+| KCVG and KONT through services (eligible types) | 68 | 112 | 9,073,700 | 4,109,285 | 29,660 | 4,687,788 | 276,627 | −$8,068,985 | $62,244,043 |
+
+The backhaul and destination figures below refer to actual receipts or transport, as labeled. They do not add the weight of a technical transit to the same AWB’s final delivery. The full machine-readable file retains per-sector gross payload, weight and volume utilization, origin–destination balances, realized chargeable-kilogram yield by commodity and market, recorded costs and the warehouse custody summary. Treasury reconciliation has zero unexplained difference in each run.
+
+| Case | Dedicated aircraft | KCVG / KLAX / KONT share of NA receipts | Total dedicated payload across sectors lb | Empty VHHH-bound returns | Dedicated revenue | Dedicated operating cost | Dedicated allocated contribution |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Basic-only catalogue | 0 | 35.9% / 0.5% / 0.3% | 0 | 0 | $0 | $0 | $0 |
+| One daily 747-8F rotation | 2 | 29.5% / 4.8% / 0.0% | 8,472,693 | 4 | $16,692,581 | $19,955,716 | −$7,439,775 |
+| Mixed human and Otto network | 2 | 16.7% / 1.2% / 0.0% | 7,932,398 | 8 | $15,736,274 | $19,926,297 | −$8,955,687 |
+| KCVG and KLAX through services (qualification sensitivity) | 4 | 20.8% / 27.6% / 2.4% | 16,658,786 | 26 | $30,852,061 | $39,765,067 | −$17,815,238 |
+| KCVG and KONT through services (eligible types) | 4 | 20.7% / 2.3% / 28.3% | 17,396,720 | 25 | $31,764,662 | $39,833,647 | −$16,976,283 |
+
+[90-day scenario summary](evidence/network-90-day-summary.json) · [Raw scenario archives](evidence/network-90-day-awbs.tar.gz)
+
+Reproduce the four operational cases with `--scenario A --basic-only`, `--scenario B --catalogue`, `--scenario C --catalogue` and `--scenario G --catalogue`. Use `--scenario D --catalogue` only for the qualification sensitivity. Pass `--seed 231 --days 90 --output <fresh-isolated-output.json>` for each.
+
+
+The eligible two-market case demonstrates that access to a second real unload can spread receipts organically. KCVG accounted for 20.7% and KONT 28.3% over the 90-day run. The two-market test needed four synthetic positioned aircraft, and the checked-in catalogue still shows two. Both two-market cases started 68 departures and completed 66 rotations. Two additional departures in each flew the first sector and then held at PANC when the next release could not clear aircraft availability. Their first-sector costs remain in the dedicated result. The candidate earns positive outbound contribution in the matched 32-day scenarios, but none of the dedicated 90-day cases pays for its complete operation. The mixed fixture delivered the most freight, with $5.24M of recorded human pay across its background roster and a $4.19M dedicated operating loss. A like-for-like staffed roster and actual maintenance return-to-service are prerequisites for a release decision.
+
+Across the five 90-day cases, signed lease cash is recorded separately at −$18.60M, −$18.54M, −$22.50M, −$22.44M and −$22.44M in table order. Because the background fleet differs between scenarios, this is fixture-wide cash. The measured single trunk requires one dispatch per day supported by four sector releases and about 31 h 48 min of block time over the duty cycle. A staffed substitute would require separately verified crew coverage. The integrated simulation supplies no live pilot availability or maintenance signoff. The final evidence therefore supports staging review and procedure testing, while dedicated daily profitability remains unproven.
+
+The 32-day and 90-day runs use the same commercial allocation and load-priority implementation. Later browser, station-count and custody-display changes leave the replay's conservative admission, tariffs, fuel, maintenance release logic and settlement calculations in place. The seven-station AWB drilldown was exercised separately against an isolated read-only checkpoint. No source for the actual production PAC1002 exclusions or production warehouse holds was available.

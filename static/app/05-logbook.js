@@ -573,6 +573,7 @@ function wireWarehouseStock(host, endpoint, initial) {
   };
   form.onreset = () => queueMicrotask(() => form.requestSubmit());
   draw(initial);
+  return draw;
 }
 
 async function loadCargo(route = location.hash.slice(1)) {
@@ -619,7 +620,7 @@ async function loadCargo(route = location.hash.slice(1)) {
   const station = $("#cargoStation"), search = $("#cargoSearch"), destination = $("#cargoDestination");
   const active = () => current() && search.isConnected;
   let tab = "waiting", page = 1, size = 25, requestNo = 0;
-  let warehouseLoaded = false;
+  let refreshWarehouse;
   let inventoryAccess = false, inventoryStation = null, inventorySnapshot, inventoryStations = new Set();
   const inventoryActions = $("#cgoInventoryActions"), inventoryOperation = $("#cgoInventoryOperation");
   function stationTools() {
@@ -630,7 +631,7 @@ async function loadCargo(route = location.hash.slice(1)) {
     inventoryStation = code;
     cargoStationInventory(inventoryOperation, code, inventorySnapshot, {actions:inventoryActions, onComplete:() => {
       if (!active()) return;
-      if (warehouseLoaded) wireWarehouseStock($("#cgoSheds"), "/api/cargo/stations?warehouse=1");
+      refreshWarehouse?.();
       return refresh();
     }});
   }
@@ -645,9 +646,8 @@ async function loadCargo(route = location.hash.slice(1)) {
     $("#cargoSectorHeader").hidden = tab !== "waiting";
     $("#cargoSort").value = tab === "waiting" ? "deadline" : "recent";
     stationTools();
-    if (tab === "network" && !warehouseLoaded) {
-      warehouseLoaded = true;
-      wireWarehouseStock($("#cgoSheds"), "/api/cargo/stations?warehouse=1");
+    if (tab === "network" && !refreshWarehouse) {
+      refreshWarehouse = wireWarehouseStock($("#cgoSheds"), "/api/cargo/stations?warehouse=1");
     }
   }
   cargoTab("waiting");
@@ -758,7 +758,8 @@ async function loadCargo(route = location.hash.slice(1)) {
       inventoryAccess = !!result.can_manage_inventory;
       inventoryStations = new Set(counts.map(x => x.icao));
       if (inventoryAccess && !inventorySnapshot) {
-        inventorySnapshot = await api(CARGO_STAFF + "/management");
+        try { inventorySnapshot = await api(CARGO_STAFF + "/management"); }
+        catch (_) { if (request === requestNo) inventoryAccess = false; }
         if (request !== requestNo || !active()) return;
       }
       stationTools();
