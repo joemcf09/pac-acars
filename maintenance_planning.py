@@ -74,7 +74,7 @@ def routing(frame, origin, target, context, rules):
         return None, "No refueling service at departure."
     if any((airport.get("rwy_ft") or 0) < profile["min_rwy_ft"] for airport in (a, b)):
         return None, "Aircraft requires a longer verified runway."
-    if any(conflict_zones.restricted_airport(airport, rules) for airport in (origin, target)):
+    if any(conflict_zones.restricted_airport(airport, rules, persistent=True) for airport in (origin, target)):
         return None, "An airport is restricted by company policy."
     distance = context["gc_distance_nm"](a["lat"], a["lon"], b["lat"], b["lon"])
     alternate = context["scheduled_alternate_nm"](b["icao"], b["lat"], b["lon"], profile["min_rwy_ft"])

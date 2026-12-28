@@ -268,6 +268,13 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     assert all(expedite_grant not in grants for grants in staff_capabilities.DEFAULT_GRANTS_V1.values())
     assert all(company.capability_for(rule, method) is None for method, rule in otto_config)
     staff_routes -= otto_routes
+    airspace = {operation: key for key in (staff_capabilities.AIRSPACE_VIEW, staff_capabilities.AIRSPACE_PREPARE,
+                                          staff_capabilities.AIRSPACE_APPROVE)
+                for operation in staff_capabilities.CATALOGUE[key].operations}
+    assert airspace.keys() <= staff_routes
+    assert all(company.capability_for(rule, method) == key for (method, rule), key in airspace.items())
+    staff_routes -= airspace.keys()
+
     mx_routes = {(method, "/api/staff/mx" + path) for method, path in [
         ("GET", ""), ("GET", "/aircraft/<asset>"), ("GET", "/history"), ("GET", "/planning"),
         ("GET", "/programs"), ("GET", "/recommend"), ("POST", "/programs"), ("POST", "/providers"),
@@ -339,7 +346,7 @@ with closing(A.db()) as live, closing(sqlite3.connect(legacy_db)) as legacy:
     observer_reads = {rule: observer_access.classification(method, rule)
                       for method, rule in staff_routes - schedule_routes - mode_routes - acmi_routes - finance_routes if observer_access.observer_read_allowed(rule, method)}
     assert observer_reads == baseline["observer_reads"]
-    reviewed_staff_routes = (set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
+    reviewed_staff_routes = (airspace.keys() | set(scope_by_route) | schedule_routes | acmi_routes | finance_routes |
                              scoped_art_routes | campaign_reports | otto_reads | otto_dispatch | otto_expedite | reviewed_extensions)
     assert {pair for pair in staff_capabilities.OPERATIONS if pair[1].startswith("/api/staff/")} == reviewed_staff_routes
     assert staff_capabilities.OPERATIONS.keys() <= app_rules

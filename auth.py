@@ -252,6 +252,9 @@ def may_staff_path(con, pilot, path, method):
 
         if report_access(con, pilot, "ledger"):
             return True
+    if website_session and (rule == "/api/staff/airspace" or rule.startswith("/api/staff/airspace/")):
+        if scheduling_administrator(con, pilot):
+            return True
     return (bool(pilot["staff"]) or company.may_path(con, pid, rule, method)
             or (website_session and rule in ("/api/staff/diagnostic-backups", "/api/staff/diagnostic-backups/progress",
                 "/api/staff/diagnostic-backups/analysis", "/api/staff/diagnostic-backups/download")

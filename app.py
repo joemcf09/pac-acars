@@ -99,6 +99,7 @@ import communications
 import occ_flight_context
 import staff_hoppie
 import acars_core
+import airspace_policy
 import conflict_zones  # noqa: E402  (restricted and caution airspace)
 
 BASE = Path(__file__).parent
@@ -523,6 +524,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
             landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
+        airspace_policy.migrate(con, conflict_zones.legacy_zones(settings(strict=True)),
+                                conflict_zones.legacy_geometry(str(RESOURCE_DATA)))
         legacy_partner.migrate(con)
         holiday_logos.migrate(con)
         import shop
@@ -1237,6 +1240,8 @@ def airport_obj(icao):
             "lon": a["lon"], "rwy_ft": a["rwy_ft"], "elev_ft": a["elev_ft"]}
 
 
+conflict_zones.configure(db, airport_obj)
+
 _DAILY_OFFERS = OrderedDict()
 _DAILY_OFFERS_LOCK = threading.Lock()
 _PERSISTENT_CARGO_CONTEXT = (None, None, None)
@@ -1748,8 +1753,7 @@ def scheduled_network():
         if not isinstance(ranks, dict) or any(not re.fullmatch(r"[A-Z0-9]{4}", key) or type(rank) is not int or not 0 <= rank <= 2
                                                for key,rank in ranks.items()):
             raise ValueError("Invalid account destinations.")
-        restricted = [prefix for zone in conflict_zones.zones(rules) if zone["level"]=="restricted"
-                      for prefix in zone["prefixes"]] if ready and conflict_zones.enabled(rules) else ()
+        restricted = ()
         cargo_routes = [key for key,route in ROUTES.items() if dated.ordinary_route(route) and route.get("payload_lbs",0)>0
                        ] if request.args.get("cargo_required")=="1" and not cargo_orders.enabled(rules) else None
         with closing(db()) as con:
@@ -1805,6 +1809,12 @@ def scheduled_network():
         if not any(code in types and (not at_departure or code in available) for code in mission["aircraft"]):
             continue
         qualified = [code for code in mission["aircraft"] if code in eligible]
+        if conflict_zones.enabled(rules):
+            impact = flight_zone(mission, at=row["dep"], end_at=row["arr"])
+            if impact and ready and impact.get("restricted_airport"):
+                continue
+            if impact:
+                mission["conflict"] = impact
         mission["qualified_aircraft"] = qualified
         mission["available_aircraft"] = available
         mission["discovery_order"] = [row["sort_rank"], row["sort_key"], row["dep"], row["id"]]
@@ -1838,7 +1848,14 @@ def scheduled_network():
         stop = offset + max(0, limit - len(flights))
         page = offers[offset:stop]
         demand = scheduled_context(rules) if page else None
-        flights.extend(volume.with_mission_load_estimate(basic_daily_offer(m, demand), rules) for m in page)
+        for mission in page:
+            if conflict_zones.enabled(rules):
+                impact = flight_zone(mission, at=now)
+                if impact and ready and impact.get("restricted_airport"):
+                    continue
+                if impact:
+                    mission["conflict"] = impact
+            flights.append(volume.with_mission_load_estimate(basic_daily_offer(mission, demand), rules))
         if stop < len(offers):
             cursor = f"basic:{stop}"
     response = jsonify(mode="soc", flights=flights, next=cursor, booking_hours=config.advance_hours,
@@ -3313,6 +3330,10 @@ def save_settings():
                 if k in ("si_va_key", "discord_bot_token") and not str(b[k] or "").strip():
                     continue                      # a blank key box means "keep the saved key"
                 s[k] = str(b[k]).strip() if k in ("si_va_key", "si_coupon", "si_dispatcher_freq", "discord_bot_token", "discord_guild") else b[k]
+            if ("conflict_zones_enabled" in airline
+                    and conflict_zones.enabled(s) != conflict_zones.enabled(previous)):
+                airspace_policy.audit(con, auth.current_id(), "enforcement",
+                                      {"enabled": conflict_zones.enabled(s)})
             staff_features.audit_change(con, auth.current_id(), previous, s, set(airline), "Existing PAC settings workflow")
             save_json(SETTINGS_PATH, s)
             if PROFILE_PATH.exists() and "pilot_id" in airline:
@@ -3548,7 +3569,8 @@ def create_booking():
     takeoff_error = ofp_takeoff_weight_error(ofp)
     if takeoff_error:
         return jsonify({"error": takeoff_error}), 400
-    zone = flight_zone(m, ofp)
+    planned_out = num((ofp or {}).get("departure_time_utc")) or (scheduled or {}).get("dep")
+    zone = flight_zone(m, ofp, at=planned_out)
     if zone and not body.get("zone_ack"):   # restricted or caution airspace: the pilot confirms they understand first
         return jsonify({"error": zone["text"], "zone": zone, "needs_zone_ack": True}), 409
     fn = scheduled["number"] if scheduled else site_flight_number(ofp, m["id"])
@@ -3604,65 +3626,94 @@ def create_booking():
     return jsonify(booking)
 
 
-def flight_zone(m, ofp=None, *, stop_at_restriction=False):
-    """Conflict-zone assessment of a planned flight: its airports, and the OFP route (or the great circle without one)."""
-    pts = (ofp or {}).get("route_points") or None
-    return conflict_zones.assess(m.get("origin"), m.get("destination"), pts, settings(), RESOURCE_DATA,
-                                 stop_at_restriction=stop_at_restriction)
+def flight_zone(m, ofp=None, *, stop_at_restriction=False, at=None, end_at=None, con=None):
+    """Assess the actual selected geometry, or use the great circle for an unplanned flight."""
+    plan = ofp or {}
+    if at is None:
+        at = num(plan.get("departure_time_utc")) or time.time()
+    rules = settings()
+    if not conflict_zones.enabled(rules):
+        return None
+    if end_at is None:
+        duration = plan.get("airborne_seconds") or 60 * (
+            plan.get("est_block_min") or m.get("target_block_min") or 0)
+        if not duration:
+            a, b = m.get("origin") or {}, m.get("destination") or {}
+            distance = plan.get("distance_nm") or m.get("distance_nm")
+            if not distance and None not in (a.get("lat"), a.get("lon"), b.get("lat"), b.get("lon")):
+                distance = gc_distance_nm(a["lat"], a["lon"], b["lat"], b["lon"])
+            duration = (distance or 0) * 8  # approximate 450 kt when no schedule or OFP is available
+        end_at = at + duration
+    return conflict_zones.assess(m.get("origin"), m.get("destination"), plan.get("route_points"),
+                                 rules, RESOURCE_DATA, stop_at_restriction=stop_at_restriction,
+                                 at=at, end_at=end_at, con=con, persistent=True)
 
 
-def otto_airspace_check(mission, route):
-    return flight_zone(mission, route, stop_at_restriction=True)
+def otto_airspace_check(mission, route, **timing):
+    return flight_zone(mission, route, stop_at_restriction=True, **timing)
 
 
 @app.get("/api/conflict-zones")
 def conflict_zones_api():
     """The switch and the active zones, so the website can tag flights; ?dep=&arr= assesses one route."""
-    out = conflict_zones.public(settings())
+    out = conflict_zones.public(settings(), persistent=True)
     if request.args.get("dep") and request.args.get("arr"):
         a, b = airport_obj(request.args["dep"].upper()), airport_obj(request.args["arr"].upper())
         if a and b:
-            out["assessment"] = conflict_zones.assess(a, b, None, settings(), RESOURCE_DATA)
+            out["assessment"] = flight_zone({"origin": a, "destination": b})
     return jsonify(out)
 
 
 @app.get("/api/conflict-zones/map")
 def conflict_zones_map():
     """Restricted and caution areas as GeoJSON, drawn as a red and amber hatched overlay on PAC's maps."""
-    r = jsonify(conflict_zones.geojson(settings(), RESOURCE_DATA))   # country outlines ship with the code, not in pilot data
-    r.headers["Cache-Control"] = "public, max-age=300"
+    r = jsonify(conflict_zones.geojson(settings(), RESOURCE_DATA, persistent=True, airports=AIRPORTS))   # country outlines ship with the code, not in pilot data
+    r.headers["Cache-Control"] = "public, no-cache"
     return r
 
 
 @app.get("/api/staff/conflict-zones")
 def staff_conflict_zones():
-    return jsonify({"enabled": conflict_zones.enabled(settings()), "zones": conflict_zones.zones(settings())})
+    with closing(db()) as con:
+        original = {row["id"]: row for row in airspace_policy.history(con) if row.get("legacy")}
+    rows = []
+    for defaults in conflict_zones.legacy_zones(settings()):
+        row = original.get(defaults["id"])
+        if row:
+            defaults["level"] = "off" if row["state"] in ("disabled", "archived") else row["level"]
+            defaults["pct"] = row["pct"]
+        rows.append(defaults)
+    return jsonify(enabled=conflict_zones.enabled(settings()), zones=rows)
 
 
 @app.post("/api/staff/conflict-zones")
 def staff_conflict_zones_save():
+    # Older Staff clients can still manage the global switch. Legacy zone changes
+    # are published as revisions through the same catalogue as the new editor.
     b = request.json or {}
-    s = settings()
-    if "enabled" in b:
-        if bool(b["enabled"]) and not s.get("conflict_zones_enabled"):
-            s["conflict_zones_since"] = time.time()      # flights booked before this keep counting as normal
-        s["conflict_zones_enabled"] = bool(b["enabled"])
-    if isinstance(b.get("zones"), dict):
-        over = {}
-        for zid, v in b["zones"].items():
-            if zid in conflict_zones.DEFAULT_ZONES and isinstance(v, dict):
-                lv = v.get("level") if v.get("level") in conflict_zones.LEVELS else None
-                try:
-                    pct = max(0, min(50, int(v.get("pct"))))
-                except (TypeError, ValueError):
-                    pct = None
-                d = conflict_zones.DEFAULT_ZONES[zid]
-                o = {k: x for k, x in (("level", lv), ("pct", pct)) if x is not None and x != {"level": d[2], "pct": d[3]}[k]}
-                if o:
-                    over[zid] = o
-        s["conflict_zone_overrides"] = over
-    save_json(SETTINGS_PATH, s)
-    return jsonify({"enabled": conflict_zones.enabled(s), "zones": conflict_zones.zones(s)})
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        s = settings(strict=True)
+        now = time.time()
+        if isinstance(b.get("zones"), dict):
+            previous = {zone["id"]: zone for zone in airspace_policy.history(con) if zone.get("legacy")}
+            requested = conflict_zones.legacy_zones(dict(s, conflict_zone_overrides=b["zones"]))
+            for zone in requested:
+                old = previous.get(zone["id"])
+                if old is None or old["level"] == zone["level"] and old["pct"] == zone["pct"]:
+                    continue
+                state = "disabled" if zone["level"] == "off" else "published"
+                airspace_policy.append(con, dict(old, level=zone["level"], pct=zone["pct"], effective=now),
+                                       state, va.current_pilot_id(), "legacy_update")
+        if "enabled" in b:
+            active = bool(b["enabled"])
+            if active != conflict_zones.enabled(s):
+                airspace_policy.audit(con, va.current_pilot_id(), "enforcement", {"enabled": active})
+                if active:
+                    s["conflict_zones_since"] = now
+                s["conflict_zones_enabled"] = active
+                save_json(SETTINGS_PATH, s)
+    return staff_conflict_zones()
 
 
 def apply_conflict_zones(p, booking, rec):
@@ -3673,12 +3724,22 @@ def apply_conflict_zones(p, booking, rec):
         return p
     if (booking.get("requested_at") or 0) < (settings().get("conflict_zones_since") or 0):
         return p          # booked before the rules were switched on: it counts as it would have
-    track = [[x[0], x[1]] for x in (getattr(rec, "track", None) or []) if x and x[0] is not None]
-    dep = {"icao": p.get("dep") or m_["origin"]["icao"], "lat": m_["origin"].get("lat"), "lon": m_["origin"].get("lon")}
-    arr = {"icao": p.get("arr") or "", "lat": (rec.last.lat if rec.last else None), "lon": (rec.last.lon if rec.last else None)}
-    z = conflict_zones.assess(dep, arr, track or None, settings(), RESOURCE_DATA)
-    planned = conflict_zones.airport_zone(p.get("planned_arr") or m_["destination"]["icao"], conflict_zones.zones(settings())) \
-        if conflict_zones.enabled(settings()) else None
+    track = [[*x[:3], x[4] if len(x) > 4 else None]
+             for x in (getattr(rec, "track", None) or []) if x and x[0] is not None]
+    times = getattr(rec, "oooi", {}) or {}
+    arrived = times.get("in") or times.get("on") or time.time()
+    departed = times.get("out") or times.get("off") or booking.get("requested_at") or arrived
+    dep_code = p.get("dep") or m_["origin"]["icao"]
+    arr_code = p.get("arr") or ""
+    dep = airport_obj(dep_code) or dict(m_["origin"], icao=dep_code)
+    arr = airport_obj(arr_code) or {"icao": arr_code, "lat": rec.last.lat if rec.last else None,
+                                    "lon": rec.last.lon if rec.last else None}
+    rules = settings()
+    z = conflict_zones.assess(dep, arr, track or None, rules, RESOURCE_DATA, at=departed, end_at=arrived,
+                              recorded=True, persistent=True)
+    planned = conflict_zones.airport_zone(p.get("planned_arr") or m_["destination"]["icao"],
+                                        conflict_zones.zones(rules, at=arrived, persistent=True)) \
+        if conflict_zones.enabled(rules) else None
     if planned and planned["level"] == "restricted" and not (z and z.get("restricted_airport")):
         z = {**(z or {}), "level": "restricted", "restricted_airport": True, "pct": 0,
              "zones": (z or {}).get("zones", []) + [{"id": planned["id"], "name": planned["name"], "level": "restricted"}],
@@ -3687,7 +3748,17 @@ def apply_conflict_zones(p, booking, rec):
         return p
     p["conflict"] = z
     flags = list(p.get("flags") or [])
-    if z.get("restricted_airport"):
+    uncertain = set(z.get("altitude_uncertain", ()))
+    airport_ids = set(z.get("airports", ()))
+    airport_restrictions = {zone["id"] for zone in z["zones"]
+                            if zone["level"] == "restricted" and zone["id"] in airport_ids}
+    if z.get("restricted_airport") and airport_restrictions and airport_restrictions <= uncertain:
+        flags.append("Restricted airport assessment requires altitude review")
+        if p.get("review_status") != "Rejected":
+            p["review_status"] = "Pending"
+        if p.get("pay"):
+            p["pay"]["note"] = "Paid only if staff accept the flight."
+    elif z.get("restricted_airport"):
         flags.append("Restricted airspace: not authorized")
         p["review_status"] = "Rejected"
         p["conflict_note"] = f"Automatically rejected. {z['text']} Restricted flights aren't credited (see Handbook › Conflict zones)."
@@ -9094,6 +9165,11 @@ def security_headers(resp):
     return resp
 auth.init({"db": db, "settings": settings, "load_json": load_json, "DATA": DATA})
 app.register_blueprint(auth.bp)
+import airspace_admin
+airspace_admin.register(app, dict(db=db, settings=settings, DATA=DATA, RESOURCE_DATA=RESOURCE_DATA,
+                                  AIRPORTS=AIRPORTS, ROUTES=ROUTES, airport_obj=airport_obj,
+                                  save_settings=lambda s: save_json(SETTINGS_PATH, s)))
+
 app.before_request(auth.gatekeeper)
 
 @app.after_request

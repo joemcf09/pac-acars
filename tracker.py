@@ -195,7 +195,7 @@ class FlightRecorder:
 
     def _add_track(self, s, force=False):
         if force or s.t - self.last_track_t >= 30:
-            self.track.append([round(s.lat, 5), round(s.lon, 5), round(s.alt_ft), self.phase])
+            self.track.append([round(s.lat, 5), round(s.lon, 5), round(s.alt_ft), self.phase, s.t])
             self.last_track_t = s.t
 
     def _stand_note(self, t, s):

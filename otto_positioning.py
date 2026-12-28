@@ -107,7 +107,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
     destination = airport(context, body.get("destination"), profile)
     if origin["icao"] == destination["icao"]:
         raise ValueError("The aircraft is already at the destination.")
-    if any(conflict_zones.restricted_airport(a["icao"], rules) for a in (origin, destination)):
+    if any(conflict_zones.restricted_airport(a["icao"], rules, at=departure or now, con=con) for a in (origin, destination)):
         raise ValueError("A restricted airspace policy blocks one of these airports.")
     if context["AIRPORTS"][origin["icao"]].get("fuel_available") is False:
         raise ValueError("The departure airport has no available refueling service.")
@@ -147,8 +147,13 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
         return dict(origin=a["icao"], destination=b["icao"], estimate=estimate,
                     room_lbs=room, block_fuel_lbs=fuel["block"])
 
+    catalogue = conflict_zones.revisions(con) if conflict_zones.enabled(rules) else ()
+    restricted_zones = conflict_zones.zones(rules, at=departure or now, con=con) if catalogue else ()
+    airport_index = conflict_zones.index_for(restricted_zones)
+
     def screen(a, b):
-        zone = conflict_zones.assess(a, b, None, rules, context["RESOURCE_DATA"], stop_at_restriction=True)
+        zone = conflict_zones.assess(a, b, None, rules, context["RESOURCE_DATA"], stop_at_restriction=True,
+                                     at=departure or now, catalogue=catalogue)
         if zone and zone["level"] == "restricted":
             return None
         return zone["zones"] if zone else []
@@ -162,7 +167,8 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
 
     preferred = otto_navigation.lookup(con,context,mission(origin,destination,code,"OTTO"),code) if body.get("planning_method")=="preferred" else None
     direct = candidate(origin, destination)
-    risk = otto_navigation.assessment(context,mission(origin,destination,code,"OTTO"),preferred) if preferred else None
+    risk = otto_navigation.assessment(context, mission(origin,destination,code,"OTTO"), preferred, at=departure or now,
+                                      con=con) if preferred else None
     preferred_clear = bool(preferred and (not risk or risk["level"]!="restricted"))
     if direct and project(frame, destination, direct) is not None and (
         body.get("planning_method") == "simbrief" or preferred_clear or screen(origin, destination) is not None
@@ -172,7 +178,9 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
         legs, limited = None, False
         if max_legs > 1:
             feasible = (a for a in context["AIRPORTS"].values() if (a.get("rwy_ft") or 0) >= profile["min_rwy_ft"]
-                        and a.get("fuel_available") is not False and not conflict_zones.restricted_airport(a["icao"], rules))
+                        and a.get("fuel_available") is not False
+                        and not any(z["level"] == "restricted" for z in
+                                    conflict_zones.airport_matches(a, restricted_zones, airport_index)))
 
             @lru_cache(maxsize=None)
             def minimum_cost(nm):
@@ -228,7 +236,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
     token = serializer().dumps(route)
     for sector, leg in zip(sectors, legs):
         estimate = leg["estimate"]
-        sector["preferred"] = preferred_choices(con,context,sector["origin"],sector["destination"],code)
+        sector["preferred"] = preferred_choices(con,context,sector["origin"],sector["destination"],code, at=sector["planned_out"])
         sector["finance"] = economics.expense_view(
             {**estimate, "total_cost": estimate["cost"], "revenue": 0 if loading_mode == "positioning" else None},
             sector["block_min"], incomplete=sector["requires_ofp"])
@@ -237,7 +245,7 @@ def plan_route(con, body, context, now, actor, departure, *, loading_mode="posit
     return dict(route=route, token=token)
 
 
-def preferred_choices(con, context, origin, destination, code):
+def preferred_choices(con, context, origin, destination, code, *, at=None):
     a,b = context["AIRPORTS"][origin],context["AIRPORTS"][destination]
     sector = mission(a,b,code,"OTTO")
     default = otto_navigation.lookup(con,context,sector,code)
@@ -248,7 +256,7 @@ def preferred_choices(con, context, origin, destination, code):
     for row in rows:
         nav = otto_navigation.lookup(con,context,sector,code,row["id"])
         if nav:
-            risk = otto_navigation.assessment(context,sector,nav)
+            risk = otto_navigation.assessment(context, sector, nav, at=at, con=con)
             choices.append(dict(id=row["id"],name=nav["name"],distance_nm=nav["distance_nm"],
                 cycle=nav["navigation_cycle"],reference=nav["reference"],default=bool(default and default["identity"]==row["id"]),
                 assessment=risk,route={key:nav[key] for key in ("points","distance_nm")}))

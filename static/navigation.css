@@ -47,3 +47,27 @@ html[data-theme="dark"] .pac-nav-v2 .nav-panel button{color:#fff}
 @media(max-width:960px){html body>header.pac-nav-v2{height:auto!important;max-height:none!important;flex-direction:row!important}html body>header.pac-nav-v2 nav{flex-shrink:0!important;flex-grow:0!important;max-height:none!important}html body>header.pac-nav-v2 nav>*{flex-shrink:0}}
 
 @media(max-width:960px){html body>header.pac-nav-v2 nav{height:auto!important;flex-basis:100%!important;flex-direction:column!important}html body>header.pac-nav-v2 nav>button{width:100%!important}}
+
+
+/* Airspace Management */
+.airspace-workspace {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.airspace-workspace h2 { margin: 0; }
+.airspace-workspace .staff-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.airspace-workspace .staff-toolbar select { max-width: 100%; min-width: 0; }
+.airspace-workspace [aria-pressed="true"] { border-color: var(--accent, #38c7df); }
+.airspace-workspace .card { display: grid; gap: 12px; margin-block: 12px; }
+.airspace-workspace .card p, .airspace-workspace .card h3 { margin: 0; }
+.airspace-workspace .airspace-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+}
+.airspace-workspace label { display: grid; gap: 5px; }
+.airspace-workspace textarea, .airspace-workspace input { max-width: 100%; }
+.airspace-workspace ul { margin: 0; padding-inline-start: 1.3em; }
+.airspace-workspace li { margin-block: 5px; overflow-wrap: anywhere; }
+.airspace-map { height: clamp(250px, 38vw, 420px); border-radius: 8px; }

@@ -226,7 +226,7 @@ def test_estimated_holds_when_detour_cannot_clear():
     a = dict(icao="VHHH", lat=22.31, lon=113.92)
     b = dict(icao="PANC", lat=61.18, lon=-149.99)
     blocked = dict(level="restricted", restricted_airport=False, zones=[], text="Synthetic restricted crossing.")
-    context = {"flight_zone":lambda mission, route:blocked}
+    context = {"flight_zone":lambda mission, route, **timing:blocked}
     with pytest.raises(AirspaceError, match="No compliant"):
         otto_navigation.estimated(context, dict(origin=a,destination=b), lambda route: True)
     direct = otto_navigation.geometry(a,b,[],method="estimated")
