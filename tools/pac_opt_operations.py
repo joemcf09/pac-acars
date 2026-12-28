@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 def check(response, expected=200):
     if response.status_code != expected:
-        raise ValueError(f"Synthetic endpoint returned HTTP {response.status_code}, expected {expected}")
+        raise ValueError(f"{response.request.path} returned HTTP {response.status_code}, expected {expected}")
     return response.get_json()
 
 
@@ -48,12 +48,18 @@ def prepare_commercial(app, owner, now):
 def partner_sync(index):
     import bridge
 
-    piece = dict(id=f"RECOVERY-PARTNER-{index}", gateway="KCVG", dest="KCLT", lb=400, pcs=3, from_va="FIXTURE")
+    piece = dict(id=f"RECOVERY-PARTNER-{index}", gateway="KCVG", dest="KCLT", lb=400, pcs=3,
+                 from_va="FIXTURE", description="Synthetic parcel", shc=["GEN"])
     with patch.object(bridge, "_cfg", return_value=(True, "https://isolated.invalid", "synthetic")), patch.object(
             bridge, "_call", side_effect=lambda method, path, body=None:
             {"shipments": [piece]} if path.endswith("/waiting") else {"ok": True}):
         result = bridge.sync()
-    return {"ok": not (result.get("error") or result.get("busy") or bridge.STATUS.get("last_error"))}
+    error = result.get("error") or bridge.STATUS.get("last_error")
+    if error or result.get("busy"):
+        return {"ok": False, "reason": "database contention" if error and "locked" in error else "sync rejected"}
+    with closing(bridge.C["db"]()) as con:
+        taken = con.execute("SELECT status FROM bridge_inbound WHERE bridge_id=?", (piece["id"],)).fetchone()
+    return {"ok": bool(taken and taken["status"] == "taken")}
 
 
 def book_human(client, frame):

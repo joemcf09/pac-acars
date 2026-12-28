@@ -7782,19 +7782,18 @@ cargo_network.set_context(near=_airport_nm, routes=scheduled_connectivity,
                           partner=interline_handoffs.partner_for, handoff=interline_handoffs.enqueue)
 
 
-def release_idle_cargo():
+def release_idle_cargo(*, now=None):
     """Waiting freight reserved by bookings nobody has flown in three days goes back on the shelf."""
     try:
         flying = {f.get("pilot_id") for f in live_flights(True) if f.get("pilot_id")}
         with closing(db()) as con, con:
-            cutoff = time.time() - cargo_network.IDLE_RELEASE_S
+            now = time.time() if now is None else now
             query = "SELECT pilot_id,data,requested_at FROM bookings"
 
             def candidates():
                 for row in con.execute(query):
                     booking = BookingSnapshot(row)
-                    requested_at = booking.get("requested_at")
-                    if row["pilot_id"] not in flying and requested_at is not None and float(requested_at) <= cutoff:
+                    if row["pilot_id"] not in flying and cargo_network.idle_release_due(booking, now):
                         yield row["pilot_id"], booking
 
             if not list(candidates()):
@@ -7805,7 +7804,7 @@ def release_idle_cargo():
                 return (releases.started(booking) or booking_cargo_in_use(con, pid, booking)
                         or con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?",
                                        (pid, str(booking["requested_at"]))).fetchone())
-            done = cargo_network.release_idle(con, bookings, flying, protect=protect)
+            done = cargo_network.release_idle(con, bookings, flying, now=now, protect=protect)
             for pid, ids in done.items():
                 row = con.execute("SELECT data FROM bookings WHERE pilot_id=?", (pid,)).fetchone()
                 if not row:

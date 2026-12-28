@@ -19,19 +19,20 @@ from statistics import median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Barrier, Event
+from threading import Barrier, Event, local
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from flask import g, got_request_exception
+from flask import got_request_exception
 
 from pac_db_inventory import DATABASES, inspect, readonly
 from pac_opt_fixture import EPOCH, SCENARIOS, SEED, seed
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_CONNECT = sqlite3.connect
+PASSWORD = "PAC isolated benchmark password 243"
 PATHS = {
     "home": "/api/va/home", "bootstrap": "/api/bootstrap", "map": "/api/live",
     "pilot": "/api/pilot/dashboard", "acars": "/api/acars/app/hello",
@@ -230,6 +231,7 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
     start = time.monotonic()
     deadline = start + seconds
     rss, writer_ms = [], []
+    request_state = local()
     busy = 0
 
     def worker(index):
@@ -240,13 +242,18 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
         time.sleep(index/users)
         while not results or time.monotonic() < deadline:
             name, path = paths[(index + len(results)) % len(paths)]
-            with client:
-                response, ms = timed(lambda: client.get(path))
-                failure = g.get("pac_benchmark_failure")
+            request_state.failure = None
+            response, ms = timed(lambda: client.get(path))
+            failure = request_state.failure
             if not failure and response.status_code >= 400:
                 payload = response.get_json(silent=True) or {}
+                error = payload.get("error", "")
                 if name.startswith("network_") and response.status_code == 503:
                     failure = "dashboard_" + (payload.get("state") or "access_unavailable")
+                elif name == "fin_ledger" and response.status_code == 429:
+                    failure = "finance_slot" if error.startswith("Finance is busy") else "finance_rate"
+                elif name == "fin_ledger" and response.status_code == 503:
+                    failure = "finance_read_unavailable"
                 elif response.status_code == 429:
                     failure = "rate_limited"
                 else:
@@ -277,7 +284,8 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
         reconciliations["timetable_pass"] = int(bool(run("timetable", lambda:
             schedules.maintain_timetable(app.db, logger=app.app.logger))))
         run("booking_cleanup", app.maintain_dated_bookings)
-        stock = run("stock", lambda: app.stock_cargo_orders(background=True, force=True))
+        force = not endurance or operations["force_stock"]
+        stock = run("stock", lambda: app.stock_cargo_orders(background=True, force=force))
         reconciliations.update(cargo_created=(stock or {}).get("created", 0), cargo_errors=int(stock is None))
         run("campaign", lambda: app.cargo_programs.maintain(
             app.db, app.va.add_tx, app.app.logger, now=time.time()))
@@ -353,9 +361,10 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
             rows = con.execute("""SELECT status,next_at,attempts,issue FROM otto_flights
                 WHERE status IN ('Committed','Enroute','Settling')""").fetchall()
         reconciliations["final_otto_active"] = len(rows)
+        cutoff = operations["arrival"] if endurance else now + 900 + 86400
         return {"events": reconciliations, "due_age_s_at_poll": due_ages, "poll_delay_ms": distribution(scheduled_polls),
                 "remaining": dict(Counter(row["status"] for row in rows)),
-                "remaining_due": sum(row["next_at"] is not None and row["next_at"] <= now + 900 + 86400 for row in rows),
+                "remaining_due": sum(row["next_at"] is not None and row["next_at"] <= cutoff for row in rows),
                 "remaining_with_issue": sum(bool(row["issue"]) for row in rows),
                 "durations": {key: distribution(values) for key, values in latencies.items()}}
 
@@ -365,29 +374,33 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
         ready.wait(timeout=15)
         actions = []
         owner = logged_in(app)
-        for index, frame in enumerate(operations["human_frames"]):
+        for index, (client, frame) in enumerate(operations["human"]):
             tick = start + 10 + index*60
             if tick >= deadline:
                 break
             time.sleep(max(0, tick-time.monotonic()))
             if time.monotonic() >= deadline:
                 break
-            client = logged_in(app, "PAC" + str(1000+index))
             record = {"cycle": index+1}
             try:
                 record["human"] = file_human(app, client, owner, frame)
             except (ValueError, AssertionError, sqlite3.Error) as exc:
                 record["human_error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
-            record["interline"] = partner_sync(index+1)
+            try:
+                record["interline"] = partner_sync(index+1)
+            except sqlite3.OperationalError as exc:
+                if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise
+                record["interline"] = {"ok": False, "reason": "database contention"}
             actions.append(record)
         return actions
 
     def request_error(sender, exception, **extra):
         code = (getattr(exception, "sqlite_errorcode", 0) or 0) & 255
         if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            g.pac_benchmark_failure = "sqlite_busy"
+            request_state.failure = "sqlite_busy"
         else:
-            g.pac_benchmark_failure = type(exception).__name__
+            request_state.failure = type(exception).__name__
 
     with got_request_exception.connected_to(request_error, app.app), ThreadPoolExecutor(users + 1 + int(endurance)) as pool:
         futures = [pool.submit(worker, index) for index in range(users)]
@@ -425,6 +438,7 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
             "writer_probe": distribution(writer_ms) | {"busy": busy},
             "io_bytes": {key: io_after.get(key, 0)-io_before.get(key, 0) for key in ("read_bytes", "write_bytes")},
             "requests_per_s": round(len(results)/elapsed, 2),
+            "latency": distribution([sample[2] for sample in results]),
             "paths": {name: distribution(samples) for name, samples in sorted(per_path.items())},
             "failures": dict(failure_by_path), "operational_actions": actions,
             "error_count": sum(count for code, count in statuses.items() if int(code) >= 400)}
@@ -471,7 +485,7 @@ def run(args, directory):
 
     startup = (time.perf_counter()-started)*1000
     client = app.app.test_client()
-    assert client.post("/api/auth/setup", json={"password": "PAC isolated benchmark password 243"}).status_code == 200
+    assert client.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
     count, awbs, active, users = SCENARIOS[args.scenario]
     _, seed_ms = timed(lambda: seed(app, count, awbs))
     now = int(time.time())
@@ -483,15 +497,23 @@ def run(args, directory):
     assert otto.advance(app.db, app.app.logger, clock=lambda: now+900) == (active, 0)
     operations = None
     if args.endurance:
+        import auth
         from pac_opt_operations import check, prepare_commercial
 
         check(client.post("/api/settings", json={"enforce_ranks": False, "enforce_pilot_location": False,
               "require_type_ratings": False, "require_release_signature": False}))
         prepare_commercial(app, client, now)
         frames = stock(app, 3, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")
+        human = []
+        for index, frame in enumerate(frames):
+            pilot_id = "PAC" + str(1000+index)
+            auth._set_password(pilot_id, PASSWORD)
+            pilot = app.app.test_client()
+            check(pilot.post("/api/auth/login", json={"pilot_id": pilot_id, "password": PASSWORD}))
+            human.append((pilot, frame))
         with closing(app.db()) as con:
             arrival = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE status='Enroute'").fetchone()[0]
-        operations = {"human_frames": frames, "arrival": arrival+120}
+        operations = {"human": human, "arrival": arrival+120, "force_stock": args.force_stock}
 
     def inventory(trace=None):
         with closing(app.db()) as con:
@@ -568,6 +590,7 @@ def main():
     parser.add_argument("--focus", action="store_true", help="Measure only the targeted HTTP read paths")
     parser.add_argument("--serialize", action="store_true", help="Measure full inventory JSON projection as a separate step")
     parser.add_argument("--endurance", action="store_true", help="Include recurring maintenance and more operational reads")
+    parser.add_argument("--force-stock", action="store_true", help="Force each accelerated endurance stock pass to generate orders")
     parser.add_argument("--settlement-inventory", action="store_true", help="Run one station read alongside eligible Otto settlement")
     parser.add_argument("--skip-recovery", action="store_true", help="Skip the separate offline recovery timing")
     args = parser.parse_args()

@@ -1,5 +1,7 @@
 # Verification, deployment and owner acceptance
 
+For PAC-OPT-01A, use the [corrective verification results](01a-remediation.md) and [owner staging and disaster recovery procedure](01a-recovery-and-staging.md). The historical verification below records the original PR scope.
+
 ## Synthetic verification
 
 The comparisons exercise the actual HTTP and database entry points. Focused coverage verifies overlapping Fleet and home requests share housekeeping and the next independent request still checks for work. It compares Maintenance display restrictions to the authoritative restriction function, checks per-type program reuse, verifies the first Otto receipt and fallbacks for legacy and malformed records, and checks ordered explicit selection. Chromium verifies one parked-fleet draw with a fresh snapshot and the safe removal of a map with a queued Leaflet redraw. The diagnostics regression verifies route-name logging, the global bound, and omission of request values. The inventory regression verifies read-only access, correct counts and index attribution.

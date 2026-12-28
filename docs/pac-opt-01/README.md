@@ -2,6 +2,8 @@
 
 Base revision is `808cdca11ab8ad8a40eaa637f9b2d4d56c365e61`. It contains merged PRs #237–#243. Deferred PR #177 was unmerged and remained outside this work.
 
+The [PAC-OPT-01A corrective addendum](01a-remediation.md) supersedes the capacity and recovery conclusions below. It covers the three-way performance comparison, Otto settlement and the [complete backup and owner staging procedure](01a-recovery-and-staging.md).
+
 The baseline showed repeated Otto and Staff Maintenance reads, plus concurrent fleet housekeeping contending for SQLite writes. Otto now gets its first receipt with the inventory query. Maintenance computes the display and eligibility view from the same scoped checks, active work orders and write-ups. Overlapping fleet reads share one housekeeping pass and the homepage counts aircraft directly. The Live Map skips an extra parked-fleet repaint when its existing snapshot is fresh. A shared canvas renderer also prevents Leaflet from drawing into a map after teardown. Slow API timing is opt-in through `PAC_SLOW_API_MS` and logs registered endpoint names, response status and duration. See [benchmark methodology and results](performance.md) for the measurements.
 
 The [recovery review](database-retention.md) found that published Investor Relations files and the problem-report database need a separately verified coverage plan. The [retention inventory](retention-inventory.csv) identifies the purpose and preservation policy of each database table. Storage observations come from disposable synthetic data. Production growth rates, storage, recovery targets and peak capacity require owner staging measurements.

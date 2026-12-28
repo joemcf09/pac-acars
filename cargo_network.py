@@ -887,13 +887,17 @@ def create_volume_recovery(con, booking, pirep, pirep_id, pilot_id, fleet, pilot
 IDLE_RELEASE_S = 72 * 3600
 
 
+def idle_release_due(booking, now, idle_s=IDLE_RELEASE_S):
+    requested = booking.get("requested_at")
+    return requested is not None and now - float(requested) >= idle_s
+
+
 def release_idle(con, bookings, flying=(), now=None, idle_s=IDLE_RELEASE_S, *, protect=None):
     """Return idle transfers while the existing bid and its own load remain available to its pilot."""
-    now = now or time.time()
+    now = time.time() if now is None else now
     out = {}
     for pilot_id, booking in bookings:
-        req = booking.get("requested_at")
-        if req is None or pilot_id in flying or now - float(req) < idle_s:
+        if pilot_id in flying or not idle_release_due(booking, now, idle_s):
             continue
         key = booking_cargo_key(booking, pilot_id)
         if protect is not None and con.execute("""SELECT 1 FROM cargo_shipments
