@@ -969,6 +969,7 @@ function staffSite() {
       <label class="switch-row" style="margin:0 0 8px"><input type="checkbox" id="ivaoShow" ${S.settings?.ivao_partner_section ? "checked" : ""}><span><b>Show the IVAO logo on the home page</b><br><span class="muted" style="font-size:13px">Only once IVAO has accepted PAC, or when IVAO asks for it as part of the review.</span></span></label>
       <div class="row" id="ivaoLogoBox" style="align-items:center;gap:12px;margin:0 0 6px"></div>
       <h2 style="padding:14px 0 0">Backups</h2>
+      ${S.me?.staff ? '<p><a href="#staff/backups">Diagnostic snapshots and database storage</a></p>' : ""}
       <p class="muted" style="font-size:13px;margin:4px 0 8px">The logbook, roster, airframes, profile and settings are copied automatically every time ACARS starts. The last 14 copies are kept.</p>
       <div id="backupList" class="muted" style="font-size:13px">Loading…</div>
       <div class="row" style="margin:10px 0 6px"><button class="btn small" type="button" id="backupNow">Back up now</button></div>
@@ -1031,21 +1032,7 @@ function staffSite() {
   renderGroupBox();
   renderBridgeBox();
   if ($("#previewAccept")) $("#previewAccept").onclick = () => openLetter("accepted", { pid: S.me?.id });
-  if ($("#restoreFile")) $("#restoreFile").onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    if (!confirm(`Restore PAC from ${f.name}? Everything is replaced with what's in the backup. Your current data is backed up first, so this can be undone.`)) { e.target.value = ""; return; }
-    const fd = new FormData(); fd.append("backup", f);
-    toast("Restoring…");
-    let res;
-    try {
-      const headers = await acarsReleaseHeaders();
-      res = await fetch("/api/staff/backup/restore", { method: "POST", body: fd, headers });
-    } catch (err) { toast(err.message, 9000); e.target.value = ""; return; }
-    const r = await res.json().catch(() => ({ error: `Restore failed (HTTP ${res.status}).` }));
-    if (!res.ok) { toast(r.error, 9000); e.target.value = ""; return; }
-    alert(`Restored. Your previous data was saved as ${r.safety_backup} in the backups list. The page will now reload; you may need to sign in again.`);
-    location.reload();
-  };
+  if ($("#restoreFile")) $("#restoreFile").onchange = restoreStaffBackup;
   document.querySelectorAll("[data-rule]").forEach(el => el.onchange = async () => {
     const enabled = el.checked;
     el.disabled = true;
@@ -1194,7 +1181,7 @@ function staffSite() {
     }
   };
   const showBackups = r => { $("#backupList").innerHTML = (r.folder ? `<div>Folder: <span style="font-family:var(--mono);font-size:12px">${esc(r.folder)}</span></div>` : `<div>Backup history</div>`) +
-    (r.backups.length ? `<ul style="margin:6px 0 0;padding-left:18px">${r.backups.slice(0, 6).map(b => `<li>${esc(b.name)} · ${fmt(b.size_kb)} KB</li>`).join("")}</ul>${r.backups.length > 6 ? `<div>…and ${r.backups.length - 6} older</div>` : ""}` : "<div>No backups yet.</div>") +
+    (r.backups.length ? `<ul style="margin:6px 0 0;padding-left:18px">${r.backups.slice(0, 6).map(b => `<li>${esc(b.name)} · ${backupBytes(b.size_kb * 1024)}</li>`).join("")}</ul>${r.backups.length > 6 ? `<div>…and ${r.backups.length - 6} older</div>` : ""}` : "<div>No backups yet.</div>") +
     `<div style="margin-top:6px">To restore, close ACARS and copy the files from a backup folder back into <span style="font-family:var(--mono);font-size:12px">data</span>.</div>`; };
   api("/api/staff/backups").then(showBackups).catch(() => {});
   const drawNetLogo = (url, uploaded) => {
@@ -1520,4 +1507,182 @@ async function staffAutomatedOperations() {
     } catch (e) { metrics.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
     finally { e.submitter.disabled = false; }
   };
+}
+
+async function restoreStaffBackup(e) {
+    const f = e.target.files[0]; if (!f) return;
+    if (!confirm(`Restore PAC from ${f.name}? Everything is replaced with what's in the backup. Your current data is backed up first, so this can be undone.`)) { e.target.value = ""; return; }
+    const fd = new FormData(); fd.append("backup", f);
+    toast("Restoring…");
+    let res;
+    try {
+      const headers = await acarsReleaseHeaders();
+      res = await fetch("/api/staff/backup/restore", { method: "POST", body: fd, headers });
+    } catch (err) { toast(err.message, 9000); e.target.value = ""; return; }
+    const r = await res.json().catch(() => ({ error: `Restore failed (HTTP ${res.status}).` }));
+    if (!res.ok) { toast(r.error, 9000); e.target.value = ""; return; }
+    alert(`Restored. Your previous data was saved as ${r.safety_backup} in the backups list. The page will now reload; you may need to sign in again.`);
+    location.reload();
+  }
+
+function backupBytes(bytes) {
+  if (bytes == null) return "Unavailable";
+  if (!bytes) return "0 bytes";
+  if (bytes < 1024) return bytes + " bytes";
+  const units = ["KiB", "MiB", "GiB", "TiB"];
+  const power = Math.min(units.length, Math.floor(Math.log(bytes) / Math.log(1024)));
+  return (bytes / 1024 ** power).toLocaleString(undefined, {maximumFractionDigits: 2}) + " " + units[power - 1];
+}
+
+async function staffBackups() {
+  const root = $("#staffBody");
+  const endpoint = "/api/staff/diagnostic-backups";
+  let confirmation;
+  root.innerHTML = `<h2>Backups</h2>
+    <p role="status" data-backup-status>Loading database and backup sizes…</p>
+    <div class="row">
+      ${S.me?.staff ? '<button class="btn small" type="button" data-backup-now>Back up now</button>' : ""}
+      <button class="btn small" type="button" data-diagnostic-open>Download Diagnostic Snapshot</button>
+      <button class="btn ghost small" type="button" data-db-analysis>Analyze database storage</button>
+    </div>
+    <p class="muted">Back up now saves a server copy. Diagnostic snapshots contain reviewed operational data for offline investigation.</p>
+    <div data-backup-usage></div>
+    <div data-backup-analysis></div>
+    <h3>Full disaster-recovery backup</h3>
+    ${S.me?.staff && S.me?.staff_ceo ? `<div class="row"><a class="btn small" href="/api/staff/backup/download" download>Download a full backup</a>
+      <label class="btn ghost small">Restore from a backup…<input type="file" data-backup-restore accept=".zip" hidden></label></div>`
+      : '<p class="muted">Full backup export and restore require CEO and Site Administrator authority on the same account.</p>'}
+    <dialog aria-labelledby="diagnosticBackupTitle" data-diagnostic-dialog>
+      <h3 id="diagnosticBackupTitle">Download Diagnostic Snapshot</h3>
+      <p>The archive contains a sanitized database for investigation. Restore requires a full disaster-recovery backup.</p>
+      <form method="post" action="${endpoint}/download" target="pac-diagnostic-transfer">
+        <label>Diagnostic profile <select name="profile"><option value="cargo">Cargo Integrity Diagnostic Snapshot</option>
+          <option value="system">General System Diagnostics</option></select></label>
+        <input type="hidden" name="confirmation"><input type="hidden" name="reviewed" value="yes">
+        <div class="row"><button class="btn" type="submit">Confirm and download</button>
+          <button class="btn ghost" type="button" data-diagnostic-cancel>Cancel</button></div>
+      </form>
+    </dialog>
+    <iframe title="Diagnostic download response" name="pac-diagnostic-transfer" hidden></iframe>`;
+  const box = root.querySelector("[data-backup-usage]");
+  const status = root.querySelector("[data-backup-status]");
+  const dialog = root.querySelector("[data-diagnostic-dialog]");
+  const form = dialog.querySelector("form");
+  const transfer = root.querySelector("iframe");
+  const restore = root.querySelector("[data-backup-restore]");
+  if (restore) restore.onchange = restoreStaffBackup;
+  const at = value => value ? new Date(value * 1000).toLocaleString() : "Unavailable";
+  const refresh = async () => {
+    const report = await api(endpoint);
+    confirmation = report.confirmation;
+    const {files, pages, backups} = report;
+    const rows = [
+      ["SQLite database file", backupBytes(files.main.bytes), backupBytes(files.main.allocated_bytes)],
+      ["SQLite WAL", backupBytes(files["-wal"].bytes), backupBytes(files["-wal"].allocated_bytes)],
+      ["Shared memory", backupBytes(files["-shm"].bytes), backupBytes(files["-shm"].allocated_bytes)],
+      ["Rollback journal", backupBytes(files["-journal"].bytes), backupBytes(files["-journal"].allocated_bytes)],
+    ];
+    box.innerHTML = `<h3>Database storage</h3>${cargoTable(["File", "Logical size", "Allocated size"], rows)}
+      <p>${fmt(pages.page_count)} pages at ${backupBytes(pages.page_size)} each · ${backupBytes(report.used_page_bytes)}
+        used · ${fmt(pages.freelist_count)} reusable pages (${backupBytes(report.reusable_bytes)}) ·
+        ${backupBytes(report.free_filesystem_bytes)} filesystem space available</p>
+      <h3>Backup history</h3>
+      <p>${fmt(backups.length)} retained · ${backupBytes(report.backup_bytes)} total ·
+        ${backupBytes(report.latest_complete_bytes)} latest verified completion</p>
+      ${backups.length ? cargoTable(["Date", "Backup", "Type", "Total size", "SQLite file"],
+        backups.map(item => [esc(at(item.at)), esc(item.name), esc(item.backup_type), backupBytes(item.bytes), backupBytes(item.database_bytes)]))
+        : "<p>No retained backups.</p>"}`;
+    status.textContent = "";
+    return report;
+  };
+  root.querySelector("[data-diagnostic-open]").onclick = async () => {
+    try {
+      const report = await refresh();
+      form.elements.confirmation.value = report.confirmation;
+      form.dataset.requestId = report.request_id;
+      dialog.showModal();
+    } catch (error) { status.textContent = error.message; }
+  };
+  root.querySelector("[data-diagnostic-cancel]").onclick = () => dialog.close();
+  const stock = root.querySelector("[data-backup-now]");
+  if (stock) stock.onclick = async () => {
+    stock.disabled = true;
+    try {
+      const result = await api("/api/staff/backups", {method:"POST"});
+      await refresh();
+      status.textContent = result.ok ? "Server-side backup saved." : "Backup could not be created.";
+    } catch (error) { status.textContent = error.message; }
+    finally { stock.disabled = false; }
+  };
+  let timer;
+  const phases = {capturing:"Capturing a consistent database view…", sanitizing:"Sanitizing operational records…",
+    compressing:"Compressing the diagnostic snapshot…", delivering:"Browser download in progress…",
+    downloaded:"The server finished sending the snapshot.", interrupted:"The download was interrupted.",
+    failed:"Snapshot preparation failed. Check the administrator audit and available storage."};
+  form.onsubmit = () => {
+    dialog.close();
+    status.textContent = "Preparing the diagnostic snapshot…";
+    clearInterval(timer);
+    let pending = false;
+    timer = setInterval(async () => {
+      if (!root.isConnected || !form.isConnected || S.staffTab !== "backups") { clearInterval(timer); return; }
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const {phase, request_id} = await api(endpoint + "/progress");
+        if (request_id !== form.dataset.requestId) return;
+        status.textContent = phases[phase] || "Preparing the diagnostic snapshot…";
+        if (["downloaded", "interrupted", "failed"].includes(phase)) clearInterval(timer);
+      } catch (error) {
+        clearInterval(timer);
+        status.textContent = error.message;
+      } finally { pending = false; }
+    }, 1500);
+  };
+  transfer.onload = () => {
+    try {
+      const result = JSON.parse(transfer.contentDocument.body.textContent);
+      if (result.error) { clearInterval(timer); status.textContent = result.error; }
+    } catch (_) { /* Native downloads do not navigate the frame. */ }
+  };
+  const analysis = root.querySelector("[data-db-analysis]");
+  analysis.onclick = async () => {
+    analysis.disabled = true;
+    status.textContent = "Analyzing database storage…";
+    try {
+      if (!confirmation) await refresh();
+      const report = await api(endpoint + "/analysis", {method:"POST", headers:{"X-Diagnostic-Confirmation":confirmation}});
+      const output = root.querySelector("[data-backup-analysis]");
+      if (!report.available) {
+        output.innerHTML = `<p>${esc(report.message)}</p>`;
+      } else {
+        const columns = [["Object","name"], ["Type","type"], ["Related table","related_table"], ["Allocated","bytes"],
+          ["Share of database","percent"], ["Records","count"], ["Functional area","area"]];
+        const draw = (key, direction) => {
+          const sorted = [...report.objects].sort((a,b) => direction * (typeof a[key] === "number" && typeof b[key] === "number"
+            ? a[key] - b[key] : String(a[key] ?? "").localeCompare(String(b[key] ?? ""))));
+          output.innerHTML = `<h3>Database objects</h3><p>Object sizes include allocated index pages. Unassigned pages
+            account for ${backupBytes(report.unclassified_bytes)}. Record counts are shown for small tables.</p>
+            <p>${Object.entries(report.grouped).map(([area, bytes]) => esc(area) + " · " + backupBytes(bytes)).join(" · ")}</p>` +
+            cargoTable(columns.map(([name]) => name),
+              sorted.map(item => [esc(item.name), esc(item.type), esc(item.related_table || "—"), backupBytes(item.bytes),
+                item.percent + "%", item.count == null ? "—" : fmt(item.count), esc(item.area)]));
+          output.querySelectorAll("th").forEach((header, index) => {
+            const [name, field] = columns[index];
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "linkish";
+            button.textContent = name;
+            if (key === field) header.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+            button.onclick = () => draw(field, key === field ? -direction : 1);
+            header.replaceChildren(button);
+          });
+        };
+        draw("bytes", -1);
+      }
+      status.textContent = "";
+    } catch (error) { status.textContent = error.message; }
+    finally { analysis.disabled = false; }
+  };
+  try { await refresh(); } catch (error) { status.textContent = error.message; }
 }
