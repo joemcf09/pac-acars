@@ -1863,6 +1863,10 @@ def build_charter(spec):
         "briefing": (f"Customer charter, {dist:,.0f} nm {o['icao']} to {d['icao']} on the {ac['name']}. "
                      f"{cargo}, {payload:,} lb. Runways: {o['icao']} {o['rwy_ft']:,} ft, {d['icao']} {d['rwy_ft']:,} ft."),
     }
+    # Keep the customer's destination on new releases and use the stored
+    # routing policy when an older booking is rebuilt.
+    if spec_out.get("dedicated_aircraft"):
+        mission["direct_cargo"] = True
     import charter_customers
     charter_customers.apply(mission, spec)
     return mission, warnings
@@ -5593,7 +5597,7 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
         if unified and booking["cargo_transfer_weight_lbs"] > booking["cargo_room_lbs"]:
             raise ValueError("The selected AWBs exceed the planned payload limit.")
     manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
-    if manifest["shipments"]:
+    if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
         shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
     dispatch.attach_transfers(manifest, selected, booking, packing_state=packing_state)
     dispatch.offload(manifest, booking.get("offload_units") or [])
