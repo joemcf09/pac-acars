@@ -618,6 +618,9 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             continue
         credit = {}
         if revised_credit:
+            # Ordinary admissions changed the queues since the first draw.
+            ordinary = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
+                                                   fleet, published, waiting, config, HUBS)
             strategy = config["overrides"][origin]
             rates, _, _ = cargo_supply.standard_export_rates(network, ordinary, reference, strategy, feasible)
             credit["ordinary_credit"] = cargo_supply.ordinary_export_credit(

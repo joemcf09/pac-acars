@@ -85,6 +85,58 @@ def test_standard_distribution_excludes_zero_share_without_reallocating_customer
     assert frequencies[2] == original[2]
 
 
+def test_export_forecast_uses_queue_after_ordinary_admissions(monkeypatch):
+    from random import Random
+
+    import app
+    import cargo_management
+    import cargo_markets
+    import cargo_orders
+    import cargo_supply
+
+    route = {**app.ROUTES["PAC7001"], cargo_supply.AVAILABILITY_SETTING: True}
+    origin, final = "VHHH", "PANC"
+    config, _ = cargo_management.inherited(app.DEFAULT_SETTINGS, cargo_orders.policy(app.DEFAULT_SETTINGS))
+    config = cargo_management.proposed(config, {"overrides": {origin: {
+        "organic_export_enabled": True, "organic_export_lbs_day": 100_000,
+        "organic_export_distribution": dict.fromkeys(cargo_markets.REGION_NAMES, 0) | {"NA": 100},
+        "reason": "Queue forecast test",
+    }}}, app.AIRPORTS)
+    initial_queue = cargo_supply.nominal_weight(route, app.FLEET)
+    snapshots = iter(({(origin, final): initial_queue}, {(origin, final): 2 * initial_queue}))
+    monkeypatch.setattr(cargo_supply, "waiting_by_sector", lambda con: next(snapshots))
+    before = []
+    forecast = []
+
+    def ordinary_tender(con, market, demand, target, graph, fleet, pilot, rng, now, customer, admit, **options):
+        if not options["organic_export"]:
+            before.append(market.final)
+        return [], False
+
+    estimate = cargo_supply.ordinary_export_credit
+
+    def capture(choices, rates, actual, **options):
+        result = estimate(choices, rates, actual, **options)
+        forecast.append(result[final])
+        return result
+
+    monkeypatch.setattr(cargo_orders, "stock_tender", ordinary_tender)
+    monkeypatch.setattr(cargo_supply, "ordinary_export_credit", capture)
+    at = datetime(2026, 11, 10, 2, 30, tzinfo=timezone.utc)
+    now = int(at.timestamp())
+    published = {(origin, final, None): 1}
+    fields = config["fields"]
+    graph = cargo_supply.network([route], recurring=cargo_supply.recurring_legs({}, published, now, fields))
+    model = cargo_markets.DemandModel(config["participation"], at.date(), season_factor=1 + fields["season_pct"] / 100)
+    unpressured = cargo_supply.tender_choices(graph, model, origin, {}, {}, now, app.FLEET,
+                                              published, {}, config, cargo_orders.HUBS)[0][3]
+    with closing(app.db()) as con:
+        cargo_orders.unified_stock(con, [route], app.FLEET, {}, config, {}, Random(31), now,
+                                   lambda leg, code: 100_000, published)
+    assert before
+    assert forecast == pytest.approx([unpressured * (1 - 2.5 / 24) / 4])
+
+
 def test_unattended_export_ceiling_and_restart():
     import app
     import cargo_management
