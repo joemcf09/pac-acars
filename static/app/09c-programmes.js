@@ -19,7 +19,7 @@ async function staffProgrammes() {
     const heading = mode === "soc" ? "Tours" : "Tours &amp; Rotations";
     const pageSize = 10;
     host.innerHTML = `<section class="panel programme-management staff-panel">
-      <header class="staff-page-bar"><h2>${heading}</h2><div class="staff-actions" data-programme-actions></div></header>
+      <div class="staff-page-bar"><h2>${heading}</h2><div class="staff-actions" data-programme-actions></div></div>
       <div role="tablist" aria-label="Programme types" class="ls-tabs programme-filters">${models.map(([key,label]) =>
         `<button type="button" role="tab" data-programme-tab="${key}" aria-selected="${key === kind}">${label}</button>`).join("")}</div>
       <dl class="programme-counts" data-programme-counts></dl>
