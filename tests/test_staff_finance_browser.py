@@ -61,7 +61,7 @@ def open_staff(browser, pid):
     assert context.request.post("/api/auth/login", data={"pilot_id": pid, "password": PASSWORD}).ok
     page = context.new_page()
     errors, reports = [], []
-    page.on("pageerror", errors.append)
+    page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("request", lambda request: reports.append(request.url) if prefix in request.url else None)
     page.goto(url + "/#staff")
     expect(page.locator("#staffRoot .staff-heading h1")).to_have_text("Staff", timeout=30000)

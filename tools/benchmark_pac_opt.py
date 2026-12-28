@@ -187,7 +187,8 @@ def mixed(app, users, seconds, paths, now):
         client = logged_in(app)
         results = []
         ready.wait(timeout=15)
-        next_at = time.monotonic()
+        next_at = time.monotonic() + index/users
+        time.sleep(index/users)
         while not results or time.monotonic() < deadline:
             name, path = paths[(index + len(results)) % len(paths)]
             response, ms = timed(lambda: client.get(path))
@@ -204,20 +205,30 @@ def mixed(app, users, seconds, paths, now):
         next_at = time.monotonic()
 
         def worker_step(label, task):
-            value, elapsed = timed(task)
-            latencies[label].append(elapsed)
-            return value
+            started = time.monotonic()
+            try:
+                return task()
+            except sqlite3.OperationalError as exc:
+                if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise
+                reconciliations[label + "_busy"] += 1
+                return None
+            finally:
+                latencies[label].append((time.monotonic()-started)*1000)
 
         ready.wait(timeout=15)
         while time.monotonic() < deadline:
             tick = time.monotonic()
             sim_clock = now + 900 if tick < start + seconds/2 else now + 900 + 86400
-            with closing(readonly(app.DB_PATH)) as con:
-                oldest = con.execute("""SELECT MIN(next_at) FROM otto_flights
-                    WHERE status IN ('Committed','Enroute','Settling') AND next_at<=?""",
-                                     (sim_clock,)).fetchone()[0]
-            due_ages.append(max(0, sim_clock-oldest) if oldest else 0)
-            moved, failed = worker_step("otto", lambda: otto.advance(app.db, app.app.logger, clock=lambda: sim_clock))
+            def oldest_due():
+                with closing(readonly(app.DB_PATH)) as con:
+                    return con.execute("""SELECT MIN(next_at) FROM otto_flights
+                        WHERE status IN ('Committed','Enroute','Settling') AND next_at<=?""",
+                                       (sim_clock,)).fetchone()[0]
+            oldest = worker_step("due_probe", oldest_due)
+            due_ages.append(round(sim_clock-oldest, 1) if oldest else None)
+            moved, failed = worker_step("otto", lambda: otto.advance(
+                app.db, app.app.logger, clock=lambda: sim_clock)) or (0, 0)
             reconciliations.update(otto_transitions=moved, otto_retry_failures=failed)
             if first_cycle:
                 reconciliations["timetable_pass"] = int(bool(worker_step("timetable", lambda:
@@ -267,7 +278,8 @@ def mixed(app, users, seconds, paths, now):
             "writer_probe": distribution(writer_ms) | {"busy": busy},
             "io_bytes": {key: io_after.get(key, 0)-io_before.get(key, 0) for key in ("read_bytes", "write_bytes")},
             "requests_per_s": round(len(results)/elapsed, 2),
-            "paths": {name: distribution(samples) for name, samples in sorted(per_path.items())}}
+            "paths": {name: distribution(samples) for name, samples in sorted(per_path.items())},
+            "error_count": sum(count for code, count in statuses.items() if int(code) >= 400)}
 
 
 def proc_values(path):

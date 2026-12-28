@@ -111,3 +111,48 @@ def test_api_logging_is_bounded_and_excludes_request_values(caplog):
     assert len(warnings) == 11
     assert all("endpoint=record status=200" in message for message in warnings)
     assert all("SENSITIVE" not in message and "SECRET" not in message for message in warnings)
+
+
+def test_overlapping_fleet_reads_share_housekeeping_and_next_read_rechecks():
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
+
+    import app
+    import va
+
+    running, join, release = Event(), Event(), Event()
+
+    class Observed(Future):
+        def result(self, timeout=None):
+            join.set()
+            return super().result(timeout)
+
+    def overdue():
+        running.set()
+        assert release.wait(5)
+
+    with patch.object(va, "Future", Observed), patch.object(va, "enforce_overdue", side_effect=overdue) as tick, \
+            ThreadPoolExecutor(2) as pool:
+        first = pool.submit(va.refresh_fleet_state)
+        try:
+            assert running.wait(5)
+            second = pool.submit(va.refresh_fleet_state)
+            assert join.wait(5)
+            assert tick.call_count == 1
+        finally:
+            release.set()
+        first.result(timeout=5)
+        second.result(timeout=5)
+        va.refresh_fleet_state()
+        assert tick.call_count == 2
+
+    with patch.object(va, "enforce_overdue", side_effect=RuntimeError("isolated failure")):
+        with pytest.raises(RuntimeError, match="isolated failure"):
+            va.refresh_fleet_state()
+    with patch.object(va, "enforce_overdue") as tick:
+        client = app.app.test_client()
+        response = client.get("/api/va/home")
+        assert response.status_code == 200
+        with closing(app.db()) as con:
+            assert response.json["totals"]["airframes"] == con.execute("SELECT COUNT(*) FROM airframes").fetchone()[0]
+        tick.assert_called_once()
