@@ -51,20 +51,31 @@ async function staffCargoStock() {
       const states = {legacy:"Legacy · On demand", disabled:"Stocking disabled", error:"Last attempt failed",
         paused:"New freight paused", overdue:"Background stock overdue", running:"Stocking", ready:"Waiting for worker pass",
         waiting:"Waiting for next eligibility window"};
-      const worker = {healthy:"Reporting", stale:"Heartbeat overdue", unavailable:"No heartbeat yet"}[data.worker.state];
+      const worker = workerActivityLabel(data.worker.activity || data.worker.state);
       const attempt = data.last_attempt;
       const cycle = data.last_cycle;
       const stamp = value => esc(cargoClock(value));
+      const heartbeatAge = data.worker.heartbeat_age_seconds;
+      const stockCheck = data.worker.stocking || {};
+      const checkAt = stockCheck.next_at;
+      const needsAttention = value => ["stopped","delayed","failed","retry"].includes(value);
       const check = [attempt?.at ? `Last attempt ${stamp(attempt.at)} · ${esc({running:"Running",success:"Completed",error:"Failed"}[attempt.result] || "")}` : "",
-        data.worker.otto_checked_at ? `Otto ${data.worker.otto_error ? "reported an error" : "checked"} ${stamp(data.worker.otto_checked_at)}` : "",
-        data.interline.last_attempt ? `Interline ${data.interline.error ? "reported an error · attempted " : "synchronized "}${stamp(data.interline.error ? data.interline.last_attempt : data.interline.last_sync)}` : ""
+        needsAttention(data.worker.otto_activity) ? `Otto · ${esc(workerActivityLabel(data.worker.otto_activity))}`
+          : data.worker.otto_checked_at ? `Otto ${data.worker.otto_error ? "reported an error" : "checked"} ${stamp(data.worker.otto_checked_at)}` : "",
+        needsAttention(data.interline.activity) ? `Interline · ${esc(workerActivityLabel(data.interline.activity))}`
+          : data.interline.error ? `Interline reported an error · attempted ${stamp(data.interline.last_attempt)}`
+            : data.interline.last_sync ? `Interline synchronized ${stamp(data.interline.last_sync)}` : ""
       ].filter(Boolean);
       stockHealth.innerHTML = `<div class="cargo-summary">
         <div><span>Cargo stocking</span><strong class="${["error","overdue"].includes(data.state) ? "cgo-late" : ""}">${esc(states[data.state] || "Unavailable")}</strong></div>
-        <div><span>Maintenance worker</span><strong>${esc(worker)}</strong><small>${stamp(data.worker.heartbeat_at)}</small></div>
+        <div><span>Maintenance worker</span><strong>${esc(worker)}</strong>
+          <small>${data.worker.current_task ? esc(data.worker.current_task) + " · " : ""}Last heartbeat ${stamp(data.worker.heartbeat_at)}
+            ${heartbeatAge == null ? "" : " · " + fmt(Math.floor(heartbeatAge)) + " s ago"}</small></div>
         <div><span>Last successful stock</span><strong>${stamp(data.last_stocked)}</strong>
           ${cycle ? `<small>${fmt(cycle.created)} admitted · ${fmt(cycle.withdrawn)} withdrawn · ${fmt(cycle.stations_visited)} stations visited</small>` : ''}</div>
-        <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong></div>
+        <div><span>Next eligible stock</span><strong>${data.state === "disabled" ? "Disabled" : data.state === "legacy" ? "On demand" : data.next_eligible ? stamp(data.next_eligible) : "First worker pass"}</strong>
+          ${checkAt && !["disabled","legacy"].includes(data.state) ? `<small>Next worker check ${stamp(checkAt)}</small>` : ""}
+          ${stockCheck.state === "retry" && stockCheck.last_error ? `<small>${esc(stockCheck.last_error)}</small>` : ""}</div>
         </div>${check.length ? `<p class="muted">${check.join(" · ")}</p>` : ""}`;
     } catch (error) {
       if (current() && root.isConnected) stockHealth.innerHTML = `<p class="notice warn">Cargo worker status is temporarily unavailable.</p>`;

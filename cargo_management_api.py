@@ -27,6 +27,7 @@ import schedule_operations
 import schedule_planning
 import schedules
 import warehouses
+import worker_health
 
 BASE = "/api/staff/cargo-demand"
 CAPABILITY = "cargo.demand.manage"
@@ -55,8 +56,10 @@ def stock_clock(con, now, unified):
 def stock_status(con, config, legacy, now, unified, attempt):
     clock = stock_clock(con, now, unified)
     health = dict(schedules.WORKER_HEALTH)
-    heartbeat = health.get("heartbeat_at")
-    worker_ready = heartbeat is not None and 0 <= now-heartbeat <= schedules.WORKER_STALE_S
+    maintenance = worker_health.snapshot("maintenance")
+    stock_check = maintenance["tasks"].get("Cargo stocking", {})
+    activity = maintenance["state"]
+    worker_ready = activity not in ("unavailable", "stopped", "delayed")
     next_eligible = clock["next_eligible"]
     last_success = clock["last_stocked"]
     due = next_eligible is None or next_eligible <= now
@@ -65,21 +68,26 @@ def stock_status(con, config, legacy, now, unified, attempt):
         state = "legacy" if legacy["enabled"] else "disabled"
     elif attempt.get("result") == "error" and attempt_at >= (last_success or 0):
         state = "error"
-    elif due and (not worker_ready or now-(next_eligible or health.get("started_at", now)) > schedules.TIMETABLE_INTERVAL_S+30):
-        state = "overdue"
     elif attempt.get("result") == "running" and worker_ready and unified:
         state = "running"
     elif not config["fields"]["global_pct"]:
         state = "paused"
+    elif due and (not worker_ready or stock_check.get("state") == "delayed" or next_eligible and now-next_eligible >
+                  schedules.TIMETABLE_INTERVAL_S+worker_health.DEADLINE_GRACE_S):
+        state = "overdue"
     elif due:
         state = "ready"
     else:
         state = "waiting"
     return dict(**clock, state=state, last_cycle=cargo_orders.last_stock_result(con), last_attempt=attempt or None,
-                worker=dict(heartbeat_at=heartbeat, state="healthy" if worker_ready else "stale" if heartbeat else "unavailable",
-                            otto_checked_at=health.get("otto_checked_at"), otto_error=health.get("otto_error")),
+                worker=dict(heartbeat_at=maintenance["heartbeat_at"], heartbeat_age_seconds=maintenance["heartbeat_age_seconds"],
+                            activity=activity, current_task=maintenance["current_task"], stocking=stock_check,
+                            state="healthy" if worker_ready else "stale" if activity == "delayed" else "unavailable",
+                            otto_checked_at=health.get("otto_checked_at"), otto_error=health.get("otto_error"),
+                            otto_activity=worker_health.snapshot("otto")["state"]),
                 interline=dict(last_sync=bridge.STATUS.get("last_ok"), last_attempt=bridge.STATUS.get("last_try"),
-                               error=bool(bridge.STATUS.get("last_error"))))
+                               error=bool(bridge.STATUS.get("last_error")),
+                               activity=worker_health.snapshot("interline")["state"]))
 
 
 def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,

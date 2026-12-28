@@ -5,6 +5,7 @@ import os
 import sqlite3
 import time
 import schedules
+import worker_health as background_health
 from contextlib import closing
 from pathlib import Path
 from threading import Lock
@@ -32,9 +33,9 @@ def worker_health(data, now):
     level, message = 'ok', 'Mission refresh is current.'
     if state == 'failed': level, message = 'warning', 'The last refresh failed. Check the mission worker journal.'
     elif state == 'running' and (started_age is None or started_age > 120): level, message = 'warning', 'Worker report is stale; the last run may have stopped.'
+    elif state == 'running': level, message = 'notice', 'Refresh in progress.'
     elif elapsed is None or elapsed > 600: level, message = 'warning', 'No successful refresh recorded in the last 10 minutes.'
     elif state == 'deferred': level, message = 'notice', 'Publication deferred because pilot activity changed the inputs. The worker will retry.'
-    elif state == 'running': level, message = 'notice', 'Refresh in progress.'
     elif state != 'success': level, message = 'unknown', 'Worker report has an unrecognized state.'
     return {'level':level,'message':message,'state':state if state in ('success','running','failed','deferred') else 'unknown',
             'last_success_at':timestamp(s.get('last_success_at')),'age_seconds':elapsed,
@@ -187,6 +188,7 @@ def register(app, context):
                           'discord':safe(discord),'backups':safe(lambda:backup_health(context['BACKUP_DIR'],now)),
                           'timetable':safe(timetable),
                           'logbook':safe(logbook), 'otto_worker':schedules.WORKER_HEALTH.get("otto_last_poll"),
+                          'background_workers':background_health.all_workers(),
                           'vatsim':safe(lambda:vatsim_readiness(context['DB_PATH'],context['filing_icao'](),now))})
         response.headers['Cache-Control']='private, no-store'
         return response

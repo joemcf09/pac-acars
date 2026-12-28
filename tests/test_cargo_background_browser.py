@@ -1,5 +1,6 @@
 """The lightweight status poll updates its own view while preserving work in progress."""
 from threading import Thread
+import time
 from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
@@ -7,11 +8,14 @@ from werkzeug.serving import make_server
 
 from test_cargo_intelligence import setup
 from test_staff_schedules import PASSWORD
+import worker_health
 
 
 def test_worker_status_refresh_preserves_cargo_workspace():
     import app as A
     setup(A)
+    observer = worker_health.Worker("maintenance", "Timetable and cargo maintenance")
+    observer.schedule("Cargo stocking", time.monotonic()+300, budget=300)
     live = A.cargo_management_api.stock_status
 
     def stock_status(*args, **kwargs):
@@ -40,6 +44,8 @@ def test_worker_status_refresh_preserves_cargo_workspace():
             page.goto("/#staff/cargostock")
             health = page.get_by_role("region", name="Cargo stocking status")
             expect(health).to_contain_text("Waiting for next eligibility window")
+            expect(health).to_contain_text("Waiting for next check")
+            expect(health).to_contain_text("Next worker check")
             table = page.locator("[data-warehouse-stock]")
             query = table.locator('input[name=q]')
             query.fill("PANC")
@@ -68,6 +74,13 @@ def test_worker_status_refresh_preserves_cargo_workspace():
             page.get_by_role("button", name="Edit selected airport").click()
             expect(page.get_by_label("Physical warehouse capacity override (lb)")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+            page.goto("/#staff/health")
+            card = page.get_by_role("article").filter(has_text="Timetable and cargo maintenance")
+            expect(card).to_contain_text("Waiting for the next scheduled check")
+            expect(card).to_contain_text("Last heartbeat")
+            observer.stop()
+            page.get_by_role("button", name="Refresh status").click()
+            expect(card).to_contain_text("Worker stopped")
     finally:
         server.shutdown()
         thread.join(timeout=5)

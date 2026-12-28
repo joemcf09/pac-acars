@@ -115,6 +115,12 @@ async function loadRotationPlanner(root, briefing) {
 }
 
 
+function workerActivityLabel(state) {
+  return {idle:"Healthy and idle", waiting:"Waiting for next check", running:"Running", retry:"Retry pending",
+    failed:"Last check failed", delayed:"Delayed", stopped:"Stopped", unavailable:"Unavailable",
+    healthy:"Reporting", stale:"Delayed"}[state] || "Unavailable";
+}
+
 async function staffOperationsHealth() {
   const root = $('#staffBody');
   root.innerHTML = '<p role="status">Reading operations health…</p>';
@@ -124,13 +130,24 @@ async function staffOperationsHealth() {
     const d = await api('/api/staff/operations-health');
     if (!root.isConnected || S.staffTab !== 'health' || !S.me?.staff) return;
     const card = (title, item, body) => `<article class="ops-card ops-${esc(item.level)}"><div class="ops-card-head"><h2>${esc(title)}</h2><span class="ops-state">${esc({ok:'Healthy',warning:'Attention',unknown:'Unavailable',notice:'Info'}[item.level] || 'Unavailable')}</span></div><p>${esc(item.message)}</p>${body}${item.note ? `<p class="muted">${esc(item.note)}</p>` : ''}</article>`;
+    const workerCards = (d.background_workers || []).map(worker => card(worker.name, worker,
+      `<p>Last heartbeat ${esc(when(worker.heartbeat_at))} · ${esc(ago(worker.heartbeat_age_seconds))}</p>
+      ${Object.entries(worker.tasks).map(([name, task]) => `<details ${["running","retry","failed","delayed","stopped"].includes(task.state) ? "open" : ""}>
+        <summary>${esc(name)} · ${esc(workerActivityLabel(task.state))}</summary>
+        <dl><dt>Last start</dt><dd>${esc(when(task.started_at))}</dd>
+        <dt>Last successful operation</dt><dd>${esc(when(task.last_success_at))}</dd>
+        <dt>Next expected check</dt><dd>${esc(when(task.next_at))}</dd>
+        <dt>Duration</dt><dd>${esc(task.elapsed_seconds ?? task.duration_seconds ?? "—")} s</dd></dl>
+        ${task.last_error ? `<p>Last error · ${esc(when(task.last_error_at))} · ${esc(task.last_error)}</p>` : ""}
+      </details>`).join("")}`)).join("");
     root.innerHTML = `<div class="ops-heading"><div><h2>Operations health</h2><p class="muted">Read-only snapshot · Checked ${esc(when(d.checked_at))}</p></div><button class="btn ghost small" type="button" id="opsRefresh">Refresh status</button></div><div class="ops-grid">` +
       card('Mission worker',d.worker,`<dl><dt>Last successful refresh</dt><dd>${esc(when(d.worker.last_success_at))} · ${esc(ago(d.worker.age_seconds))}</dd><dt>Last run duration</dt><dd>${d.worker.duration_seconds == null ? 'Not recorded' : esc(d.worker.duration_seconds) + ' seconds'}</dd></dl>`) +
       card('Mission boards',d.boards,d.boards.counts ? `<div class="ops-counts">${Object.entries(d.boards.counts).map(([label,count]) => `<div><strong>${esc(count)}</strong><span>${esc(label)}</span></div>`).join('')}</div>` : '') +
       (d.timetable ? card('Scheduled timetable',d.timetable,`<p>Rolling target through ${esc(d.timetable.target || 'unavailable')}.</p>`) : '') +
       card('Discord bot',d.discord,`<p>Last heartbeat: ${esc(when(d.discord.last_seen))} · ${esc(ago(d.discord.age_seconds))}</p>`) +
       (d.vatsim ? card('VATSIM listing readiness',d.vatsim,`${d.vatsim.counts ? `<div class="ops-counts">${Object.entries(d.vatsim.counts).map(([label,count]) => `<div><strong>${esc(count)}</strong><span>${esc(label)}</span></div>`).join('')}</div>` : ''}<p><a href="/api/staff/vatsim-flights.csv">Download the flight list for VATSIM</a> (callsign, origin, destination, date)</p>`) : '') +
-      card('Application backups',d.backups,`<p>${esc(d.backups.name || 'No backup recorded')}</p><p>${esc(ago(d.backups.age_seconds))}</p>`) + '</div><p class="muted">Refreshes only when you open this tab or select Refresh status. No services are restarted and no missions or backups are created by this panel.</p>';
+      card('Application backups',d.backups,`<p>${esc(d.backups.name || 'No backup recorded')}</p><p>${esc(ago(d.backups.age_seconds))}</p>`) +
+      workerCards + '</div><p class="muted">Refreshes only when you open this tab or select Refresh status.</p>';
     $('#opsRefresh').onclick = staffOperationsHealth;
   } catch (e) {
     if (!root.isConnected || S.staffTab !== 'health') return;

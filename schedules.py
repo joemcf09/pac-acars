@@ -16,6 +16,7 @@ import acmi_fleet
 import acmi_numbers
 import schedule_calendar as cal
 import schedule_operations as dated
+import worker_health
 from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
 
 
@@ -27,7 +28,6 @@ _maintenance_failed = False
 TIMETABLE_INTERVAL_S = 300
 MAINTENANCE_RETRY_S = 60
 OTTO_INTERVAL_S = 15
-WORKER_STALE_S = 120
 WORKER_HEALTH = {}
 
 
@@ -1149,58 +1149,75 @@ def timetable_watcher(db, logger, maintain_bookings=None, *,
     global _maintenance_failed
     monotonic = monotonic or time.monotonic
     sleep = sleep or time.sleep
-    WORKER_HEALTH["started_at"] = time.time()
-
-    def execute(name, fn):
-        try:
-            result = fn()
-        except Exception:
-            logger.exception("%s background task failed", name)
-            return False, None
-        return True, result
-
-    tasks = (
-        ("Timetable", lambda: maintain_timetable(db, clock=time.time, logger=logger)),
-        ("Dated booking", maintain_bookings),
-        ("Cargo campaign", maintain_campaigns),
-        ("Cargo stocking", maintain_cargo),
-    )
-    deadlines = {name: monotonic() for name, fn in tasks if fn is not None}
-    while True:
-        WORKER_HEALTH["heartbeat_at"] = time.time()
-        for name, fn in tasks:
-            if fn is None or monotonic() < deadlines[name]:
-                continue
-            success, result = execute(name, fn)
-            complete = success and result is not False and (name != "Cargo stocking" or result is not None)
-            if name == "Timetable":
-                _maintenance_failed = not success
-            deadlines[name] = monotonic() + (TIMETABLE_INTERVAL_S if complete else MAINTENANCE_RETRY_S)
-        WORKER_HEALTH["heartbeat_at"] = time.time()
-        sleep(max(0, min(deadlines.values())-monotonic()))
+    tracker = worker_health.Worker("maintenance", "Timetable and cargo maintenance", monotonic=monotonic, wall=time.time)
+    tasks = {
+        name: fn for name, fn in (
+            ("Timetable", lambda: maintain_timetable(db, clock=time.time, logger=logger)),
+            ("Dated booking", maintain_bookings),
+            ("Cargo campaign", maintain_campaigns),
+            ("Cargo stocking", maintain_cargo),
+        ) if fn is not None
+    }
+    deadlines = dict.fromkeys(tasks, monotonic())
+    for name, deadline in deadlines.items():
+        tracker.schedule(name, deadline, budget=TIMETABLE_INTERVAL_S)
+    try:
+        while True:
+            for name, fn in tasks.items():
+                if monotonic() < deadlines[name]:
+                    continue
+                tracker.begin(name)
+                interrupted = False
+                try:
+                    result = fn()
+                    if result is False:
+                        outcome = worker_health.Outcome("retry", "Task did not finish this pass")
+                    elif name == "Cargo stocking" and result is None:
+                        outcome = worker_health.Outcome("retry", "Stocking check failed")
+                    else:
+                        outcome = None
+                except Exception as exc:
+                    logger.exception("%s background task failed", name)
+                    interrupted = True
+                    outcome = worker_health.Outcome("retry", type(exc).__name__)
+                if name == "Timetable":
+                    _maintenance_failed = interrupted
+                deadlines[name] = monotonic() + (MAINTENANCE_RETRY_S if outcome else TIMETABLE_INTERVAL_S)
+                tracker.finish(name, outcome, deadlines[name])
+            sleep(max(0, min(deadlines.values())-monotonic()))
+    finally:
+        tracker.stop()
 
 
 def otto_watcher(db, logger, *, monotonic=None, sleep=None, context=None):
-    """Keep Otto's existing poll interval independent of slower timetable and stocking work."""
+    """Keep active flights and rotations on the existing independent polling interval."""
     import otto
 
     monotonic = monotonic or time.monotonic
     sleep = sleep or time.sleep
     scheduled_at = monotonic()
-    while True:
-        started = monotonic()
-        metrics = {}
-        try:
-            moved, failures = otto.advance(db, logger, clock=time.time, metrics=metrics, context=context)
-            error = bool(failures or metrics.get("interruption"))
-        except Exception:
-            logger.exception("Otto progression background task failed")
-            moved, failures, error = 0, 0, True
-        WORKER_HEALTH.update(otto_checked_at=time.time(), otto_error=error,
-                             otto_last_poll={"processed": moved, "failures": failures, **metrics,
-                                             "schedule_delay_ms": round((started-scheduled_at)*1000)})
-        scheduled_at = started + OTTO_INTERVAL_S
-        sleep(max(0, scheduled_at-monotonic()))
+    name = "Otto progression and settlement"
+    tracker = worker_health.Worker("otto", name, monotonic=monotonic, wall=time.time)
+    tracker.schedule(name, scheduled_at, budget=90)
+    try:
+        while True:
+            started = tracker.begin(name)
+            metrics = {}
+            try:
+                moved, failures = otto.advance(db, logger, clock=time.time, metrics=metrics, context=context)
+                error = metrics.get("interruption") or ("An operation needs its recorded retry or review" if failures else None)
+            except Exception as exc:
+                logger.exception("Otto progression background task failed")
+                moved, failures, error = 0, 0, type(exc).__name__
+            WORKER_HEALTH.update(otto_checked_at=time.time(), otto_error=bool(error),
+                                 otto_last_poll={"processed": moved, "failures": failures, **metrics,
+                                                 "schedule_delay_ms": round((started-scheduled_at)*1000)})
+            scheduled_at = started + OTTO_INTERVAL_S
+            outcome = worker_health.Outcome("retry", error) if error else None if moved else worker_health.IDLE
+            tracker.finish(name, outcome, scheduled_at)
+            sleep(max(0, scheduled_at-monotonic()))
+    finally:
+        tracker.stop()
 
 
 def visible_terms(terms):

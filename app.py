@@ -73,6 +73,7 @@ import paperwork_release as releases
 import schedule_calendar
 import scheduled_aircraft
 import schedule_operations as dated
+import worker_health
 import release_view  # the release as the paperwork and the cockpit tablet both read it
 import acars_artifacts
 import acars_checkpoints
@@ -4333,6 +4334,8 @@ def _hoppie_store_batch(messages, received_at, bindings, code, station=hoppie.ST
 def _hoppie_claim(station=hoppie.STATION):
     """Claim a single request before any side effects."""
     with closing(db()) as con, con:
+        if not con.execute("SELECT 1 FROM hoppie_inbox WHERE station=? AND status='pending' LIMIT 1", (station,)).fetchone():
+            return None
         con.execute("BEGIN IMMEDIATE")
         if not staff_hoppie.enabled(con, station):
             return None
@@ -4423,32 +4426,36 @@ def _hoppie_drain(code, station=hoppie.STATION):
             time.sleep(2)
 
 
+def _hoppie_poll_eligible(con, station, code, now):
+    gate = con.execute("""SELECT g.next_poll_at,p.enabled FROM hoppie_station g JOIN hoppie_station_policy p
+                          ON p.station=g.station WHERE g.station=?""", (station,)).fetchone()
+    return (gate and gate["enabled"] and now >= gate["next_poll_at"]
+            and not con.execute("SELECT 1 FROM hoppie_inbox WHERE station=? AND status='pending'", (station,)).fetchone()
+            and not con.execute("SELECT 1 FROM hoppie_station_policy WHERE last_attempt>?", (now - 3,)).fetchone()
+            and hoppie.logon(DATA) == code)
+
+
 def _hoppie_poll_cycle(code, station=hoppie.STATION):
     if station not in staff_hoppie.STATIONS:
-        return
+        return worker_health.IDLE
     with hoppie.station_lock(DATA, station) as owner:
         if not owner:
-            return
+            return worker_health.IDLE
         with closing(db()) as con, con:
             backlog = _hoppie_prune(con, time.time(), station)
             enabled = staff_hoppie.enabled(con, station)
         if backlog:
             app.logger.warning("Hoppie %s inbox has %d unresolved receipts", station, backlog)
         if not enabled:
-            return
+            return worker_health.IDLE
         _hoppie_drain(code, station)
         with closing(db()) as con, con:
+            if not _hoppie_poll_eligible(con, station, code, time.time()):
+                return worker_health.IDLE
             con.execute("BEGIN IMMEDIATE")
             now = time.time()
-            gate = con.execute("""SELECT g.next_poll_at,p.enabled FROM hoppie_station g JOIN hoppie_station_policy p
-                                  ON p.station=g.station WHERE g.station=?""", (station,)).fetchone()
-            if (not gate["enabled"] or now < gate["next_poll_at"]
-                    or con.execute("SELECT 1 FROM hoppie_inbox WHERE station=? AND status='pending'", (station,)).fetchone()):
-                return
-            if con.execute("SELECT 1 FROM hoppie_station_policy WHERE last_attempt>?", (now - 3,)).fetchone():
-                return
-            if hoppie.logon(DATA) != code:
-                return
+            if not _hoppie_poll_eligible(con, station, code, now):
+                return worker_health.IDLE
             bindings = _hoppie_booking_index(con)
             con.execute("UPDATE hoppie_station SET next_poll_at=? WHERE station=?", (now + 45, station))
             con.execute("UPDATE hoppie_station_policy SET last_attempt=? WHERE station=?", (now, station))
@@ -4467,22 +4474,22 @@ def _hoppie_poll_cycle(code, station=hoppie.STATION):
             con.execute("""UPDATE hoppie_station_policy SET last_error=?,last_success=COALESCE(?,last_success) WHERE station=?""",
                         (staff_hoppie.redacted(problem, code), time.time() if not problem else None, station))
         _hoppie_drain(code, station)
+        if problem:
+            return worker_health.Outcome("retry", "Hoppie poll did not complete. See the station status.")
 
 
 def hoppie_watcher(station):
     """Use independent station watchers without sharing a network wait."""
     import random
-    if station != hoppie.STATION:
-        time.sleep(20)
-    while True:
-        time.sleep(random.uniform(45, 75))
+    def poll():
         code = hoppie.logon(DATA)
-        if not code:
-            continue
-        try:
-            _hoppie_poll_cycle(code, station)
-        except Exception as exc:
-            print("hoppie watcher: local failure", station, type(exc).__name__)
+        return _hoppie_poll_cycle(code, station) if code else worker_health.IDLE
+
+    def interval():
+        return random.uniform(45, 75)
+
+    worker_health.periodic("hoppie:"+station, "Hoppie "+station, poll, interval, 330, app.logger, clock=time,
+                           first_delay=interval()+(20 if station != hoppie.STATION else 0))
 
 
 def hoppie_auto_pref(pid=None):
@@ -6351,13 +6358,23 @@ def check_ofp_watch(pid=None):
 
 def ofp_watcher():
     """Checks SimBrief for every pilot who is waiting for a plan."""
-    while True:
-        time.sleep(45)
-        for pid in [p for p, sess in list(SESSIONS.items()) if sess.get("ofp_watch")]:
+    def poll():
+        waiting = [p for p, sess in list(SESSIONS.items()) if sess.get("ofp_watch")]
+        if not waiting:
+            return worker_health.IDLE
+        retry = False
+        for pid in waiting:
             try:
                 check_ofp_watch(pid)
-            except Exception as e:
-                print("OFP watch:", e)
+                retry |= bool((SESSIONS.get(pid, {}).get("ofp_watch") or {}).get("last_error"))
+            except Exception as exc:
+                retry = True
+                app.logger.warning("SimBrief watch interrupted (%s)", type(exc).__name__)
+        if retry:
+            return worker_health.Outcome("retry", "One or more flight plans are pending or could not be read.")
+
+    worker_health.periodic("simbrief", "SimBrief flight-plan watch", poll, 45, 120, app.logger,
+                           clock=time, first_delay=45)
 
 
 @app.post("/api/ofp/watch")
