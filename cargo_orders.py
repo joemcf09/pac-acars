@@ -23,6 +23,7 @@ import uuid
 import cargo_demand
 import cargo_markets
 import cargo_management
+import cargo_manifest
 import cargo_network
 import cargo_supply
 import cargo_tariffs
@@ -213,8 +214,10 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
                     **({"organic_export_path": path} if organic_export else {}),
                     **({"truck_from": dest} if final else {}),
                     **({"season": season["id"], "season_name": season["name"]} if season else {}))
+        cargo_network._rewrite_awbs(data, {s["awb"]: awb})
+        if problem := cargo_manifest.problem({"id": sid, "awb": awb, "data": data}):
+            raise ValueError(problem)
         if admission:
-            cargo_network._rewrite_awbs(data, {s["awb"]: awb})
             if revised_tariff and not data.get("commodity_id"):
                 key = commodity_catalog.classify(data["contents"])
                 if key and commodity_catalog.PROFILES[key]["valuation"] != "non_commercial":
@@ -234,6 +237,7 @@ def make_order(con, route, fleet, pilot, rng, now, season=None, *, admission=Non
             pilot_id, flight_number, status, details) VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (sid, f"order:{sid}", "ORDER_RECEIVED", now, None, origin, ORDER_PILOT, None, "AT_STATION",
              json.dumps({"deadline": deadline, "service": s.get("service"), "forwarder": s.get("agent"),
+                         "weight_lbs": s["weight_lbs"], "pieces": s["pieces"],
                          **({"organic_export_lbs": s["weight_lbs"],
                              "organic_export_region": cargo_demand.market_region(terminal["icao"])} if organic_export else {}),
                          **({"strategic_native": True} if strategic_native and not s.get("non_commercial") else {}),
@@ -284,13 +288,23 @@ _INTERMEDIATE_SHC = {"GEN", "EAP", "EAW", "XPS"}
 def rollover_candidates(con, now, *, intermediate_only=False):
     """Yield qualifying orders with current, separately protected intermediate custody."""
     clause = "AND s.current_station!=s.origin" if intermediate_only else ""
-    rows = con.execute("""SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
+    # Skip fresh orders using the narrow receipt. Legacy, malformed and ambiguous
+    # receipts still go through the existing Python deadline and custody checks.
+    rows = con.execute("""WITH waiting AS (
+        SELECT s.id,s.awb,s.current_station,s.origin,s.destination,s.chargeable_weight_kg,
             s.gross_weight_lbs,s.pieces,s.priority,s.data,s.claimed_by,s.claimed_until,s.status,
             (SELECT m.details FROM cargo_movements m WHERE m.shipment_id=s.id AND m.event_type='ORDER_RECEIVED'
                 ORDER BY m.event_time,m.id LIMIT 1) AS receipt
         FROM cargo_shipments s WHERE s.booking_key LIKE 'ORDER:%'
         AND (s.status='AT_STATION' OR (s.status='HELD_AT_STATION'
-         AND CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.unified_persistent_cargo')=1 END)) AND s.reserved_booking_key IS NULL """ + clause)
+         AND CASE WHEN json_valid(s.data) THEN json_extract(s.data,'$.unified_persistent_cargo')=1 END))
+        AND s.reserved_booking_key IS NULL """ + clause + """
+        )
+        SELECT * FROM waiting WHERE (
+            SELECT COUNT(*)=1 AND MAX(type IN ('integer','real') AND atom>0 AND atom<:limit AND atom+:grace>=:now)
+            FROM json_each(CASE WHEN json_valid(waiting.receipt) THEN waiting.receipt END)
+            WHERE key='deadline'
+        ) IS NOT TRUE""", {"limit": cargo_network.DEADLINE_LIMIT, "grace": ROLLOVER_GRACE_S, "now": now})
     manifests = None
     bridge_table = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_inbound'").fetchone())
     pireps = bool(con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pireps'").fetchone())

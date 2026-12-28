@@ -44,7 +44,7 @@ def enqueue(con, row, shipment, gateway, partner, flight, arrival_key, now, pire
         (sid, ref, arrival_key, pirep_id, otto_id, partner, json.dumps(piece), now))
 
 
-def pending(con):
+def pending(con, limit=100):
     return con.execute("""SELECT h.* FROM bridge_handoffs h
         JOIN cargo_shipments s ON s.id=h.shipment_id
         JOIN cargo_movements m ON m.event_key=h.arrival_key AND m.shipment_id=s.id
@@ -53,7 +53,7 @@ def pending(con):
         WHERE h.state IN ('pending','sending') AND s.status='AWAITING_PARTNER' AND s.reserved_booking_key IS NULL
           AND s.current_station=m.to_station AND m.status='AWAITING_PARTNER' AND m.event_type='FLIGHT_ARRIVAL'
           AND (h.state='sending' OR (p.review_status='Accepted' AND p.demo=0) OR o.status='Completed')
-        ORDER BY h.arrived_at LIMIT 100""").fetchall()
+        ORDER BY h.arrived_at LIMIT ?""", (limit,)).fetchall()
 
 
 def apply_partner_status(con, bridge_id, status, flight, now):

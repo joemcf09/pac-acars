@@ -58,6 +58,7 @@ def seed_quotes(app):
             sid = loss[1]
             bridge_id = "TEST-DC03-INTERLINE"
             shipment = json.loads(con.execute("SELECT data FROM cargo_shipments WHERE id=?", (sid,)).fetchone()[0])
+            shipment["cargo_source_awb"] = bridge_id
             shipment["interline"] = {"from_va": "TEST", "bridge_id": bridge_id}
             con.execute("UPDATE cargo_shipments SET booking_key=?,source_awb=?,data=? WHERE id=?",
                         ("INTERLINE:" + bridge_id, bridge_id, json.dumps(shipment), sid))

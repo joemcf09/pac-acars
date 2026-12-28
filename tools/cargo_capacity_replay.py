@@ -286,13 +286,10 @@ def slot_manifest(slot, inputs):
     return manifest
 
 
-def pack_awb(manifest, identifier, data, final, lb, pieces):
-    units = data.get("unit_details") or []
-    if (not units or pieces is None or sum(u.get("weight_lbs") or 0 for u in units) != lb
-            or sum(u.get("pieces") or 0 for u in units) != pieces):
-        return None
+def pack_awb(manifest, identifier, awb, data, final, lb, pieces):
     trial = deepcopy(manifest)
-    item = {"id": identifier, "awb": identifier, "data": deepcopy(data), "destination": final}
+    item = {"id": identifier, "awb": awb, "data": data, "destination": final,
+            "gross_weight_lbs": lb, "pieces": pieces}
     try:
         dispatch.attach_transfers(trial, [item], {"manifest_seed": manifest["flight"]})
     except ValueError:
@@ -323,7 +320,7 @@ def reserve_backlog(rows, slots, available, routes, manifests):
             free_lb, free_m3 = remaining[slot.id]
             if (lb is not None and m3 is not None and shc is not None and set(shc) <= slot.shc
                     and lb <= free_lb and m3 <= free_m3 and slot.id in manifests):
-                trial = pack_awb(manifests[slot.id], row["id"], row["packing_data"],
+                trial = pack_awb(manifests[slot.id], row["id"], row["awb"], row["packing_data"],
                                  row["station_to_final"].split(">")[1], lb, row["pieces"])
                 if trial is None:
                     continue
@@ -346,7 +343,7 @@ def draw(con, route, inputs, start, seed, attempts):
     with patch.object(cargo_orders, "uuid", seeded_uuid(packing_seed + "|uuid")):
         for _ in range(attempts):
             for awb in cargo_orders.make_order(con, route, inputs.fleet, {"name": "PAC Operations"}, rng, start):
-                yield con.execute("SELECT id,destination,data,pieces,gross_weight_lbs FROM cargo_shipments WHERE awb=?",
+                yield con.execute("SELECT id,awb,destination,data,pieces,gross_weight_lbs FROM cargo_shipments WHERE awb=?",
                                   (awb,)).fetchone()
 
 
@@ -377,7 +374,7 @@ def try_pack(row, lane, start, slots, free, station, headroom, budget, manifests
     positions_limited = False
     for slot in compatible:
         if lb <= free[slot.id][0] and m3 <= free[slot.id][1]:
-            trial = pack_awb(manifests[slot.id], row["id"], data, dest, lb, row["pieces"])
+            trial = pack_awb(manifests[slot.id], row["id"], row["awb"], data, dest, lb, row["pieces"])
             if trial is None:
                 positions_limited = True
                 continue

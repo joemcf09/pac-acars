@@ -47,9 +47,10 @@ function ottoReleaseSummary(host, info = {}) {
       ["Estimated arrival", arrival == null ? "Pending plan" : stamp(arrival)]])}
     <div class="otto-summary-finance">
       <h4>Financial estimate</h4>
-      ${ottoDefinition([["Freight revenue", review ? ottoMoney(review.revenue) : "Pending review"],
+      ${ottoEntitlementNotice(review)}
+      ${ottoDefinition([[review?.unresolved_awbs ? "Known estimated revenue" : "Freight revenue", review ? ottoMoney(review.revenue) : "Pending review"],
         ["Operating expenses", review ? ottoMoney(review.cost) : "Pending review"],
-        ["Contribution", review ? ottoMoney(review.revenue-review.cost) : "Pending review"]])}
+        [review?.unresolved_awbs ? "Contribution from known revenue" : "Contribution", review ? ottoMoney(review.revenue-review.cost) : "Pending review"]])}
       <small class="${stale ? "otto-alert" : "muted"}">${review ? "Current release review" : stale ? "Inputs changed. Review the release again." : "Calculated when you review the release."}</small>
     </div>`;
 }

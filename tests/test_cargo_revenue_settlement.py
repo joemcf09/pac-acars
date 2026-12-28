@@ -237,9 +237,12 @@ def main(data_dir):
     out.append(partner)
     agreed = stock_partner("agreed")
     for sid in agreed:
-        review = client.post(f"/api/staff/cargo-commercial/{sid}", headers={"Origin": "http://localhost"},
-                             json=dict(disposition="approved_charge", eligible_cents=500_000,
-                                       reference="Synthetic carrier fee agreement"))
+        endpoint = f"/api/staff/cargo-commercial/{sid}"
+        headers = {"Origin": "http://localhost", "X-Cargo-Confirmation": client.get(endpoint).json["confirmation"]}
+        preview = client.post(endpoint, headers=headers, json=dict(action="preview", disposition="approved_charge",
+            eligible_cents=500_000, reference="Synthetic carrier fee agreement", reason="Verified the retained fee"))
+        assert preview.status_code == 200, preview.get_json()
+        review = client.post(endpoint, headers=headers, json=dict(action="approve", approval=preview.json["approval"]))
         assert review.status_code == 200, review.get_json()
     agreed_flight, _ = fly_case("tariff:verified_partner_fee", first, agreed)
     assert agreed_flight["revenue"] == agreed_flight["estimate"] == 10_000
