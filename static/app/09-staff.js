@@ -96,16 +96,15 @@ async function deleteLivery(l) {
 async function loadCreative() {
   const root = $("#creativeRoot");
   if (!root) return;
-  const tabs = [["photos", "Promo photos", "media.partner_photos.manage"],
-    ["news", "Announcements & NOTAMs", "media.notices.manage"]].filter(([, , key]) => hasRoleGrant(key));
+  const tabs = [["news", "Announcements & NOTAMs", "media.notices.manage"]].filter(([, , key]) => hasRoleGrant(key));
   if (!tabs.length) return;
   if (!tabs.some(([key]) => key === S.creativeTab)) S.creativeTab = tabs[0][0];
-  root.innerHTML = `<div class="profile-bar"><h1>Media &amp; comms</h1><span class="muted">Promo photos on partner mission cards, plus site announcements and company NOTAMs (also posted to Discord).</span></div>
+  root.innerHTML = `<div class="profile-bar"><h1>Media &amp; comms</h1><span class="muted">Site announcements and company NOTAMs (also posted to Discord).</span></div>
     <div class="msg-tabs" style="margin-bottom:16px">${tabs.map(([k, t]) => `<button class="${S.creativeTab === k ? "on" : ""}" data-ctab="${k}">${t}</button>`).join("")}</div>
     <div id="creativeBody"></div>`;
   root.querySelectorAll("[data-ctab]").forEach(b => b.onclick = () => { S.creativeTab = b.dataset.ctab; loadCreative(); });
   const body = $("#creativeBody");
-  if (S.creativeTab === "news") staffNews(undefined, body); else staffPartnerPhotos(body);
+  staffNews(undefined, body);
 }
 /* ---------------- Fleet & maintenance (scoped: Fleet Manager + full admin) ---------------- */
 async function loadFleetMgr() {
@@ -225,7 +224,7 @@ function staffObserverCanEdit(tab) {
   const grant = {complaints: "company.complaints.manage", hoppie: "operations.hoppie.communicate",
     exceptions: "operations.exceptions.manage", campaigns: "cargo.campaigns.manage", relief: "cargo.relief.manage",
     events: "operations.events.manage", news: "media.notices.manage", types: "fleet.types.manage",
-    airframes: "fleet.airframes.manage", mx: "fleet.maintenance.manage", pphotos: "media.partner_photos.manage"}[tab];
+    airframes: "fleet.airframes.manage", mx: "fleet.maintenance.manage"}[tab];
   return !!grant && hasRoleGrant(grant);
 }
 function staffObserverControls() {
@@ -491,62 +490,6 @@ async function staffActivity() {
   };
 }
 const statusCls = s => ({ Pending: "pending", Rejected: "rejected", Accepted: "accepted" })[s] || "";
-/* Staff › Partner photos: the Wikimedia Commons photo each partner flight's landing card uses, with its credit */
-async function staffPartnerPhotos(body = $("#staffBody")) {
-  body.innerHTML = `<p class="muted">Loading partner photos…</p>`;
-  let rows;
-  try { rows = await api("/api/staff/partner-photos"); } catch (e) { body.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
-  const paint = list => {
-    body.innerHTML = `<p class="muted" style="max-width:80ch">Landing and takeoff cards for partner flights use a real photo of that airline's aircraft, picked automatically from Wikimedia Commons. Only photos whose license allows reuse are used, and each card credits the photographer and license. New combinations are fetched in the background, so refresh in a minute if some are still missing.</p>
-    <div class="pp-grid">${list.map(r => `<article class="pp-card">
-      <div class="pp-img">${r.url ? `<img src="${esc(r.url)}" alt="${esc(r.partner_name + " " + r.aircraft_name)}" loading="lazy">` : `<span>${r.off ? "Using the PAC photo" : r.error ? "No photo yet" : "Fetching…"}</span>`}</div>
-      <div class="pp-body"><b>${esc(r.partner_name)}</b> · ${esc(r.aircraft_name)}
-        ${r.url ? `<small>Photo: ${esc(r.artist || "")} · ${esc(r.licence || "")}${r.pinned ? " · pinned" : ""} · <a href="${esc(r.page || "#")}" target="_blank" rel="noopener">Commons page</a></small>` : r.error && !r.off ? `<small class="muted">${/urlopen|timed out|Tunnel|resolve|reach/i.test(r.error) ? "Couldn't reach Wikimedia Commons yet. The site tries again automatically every few hours." : esc(r.error)}</small>` : ""}
-        <div class="row" style="margin-top:8px">
-          ${r.off ? `<button class="btn small" data-pp="auto" data-k="${esc(r.partner)}" data-t="${esc(r.aircraft)}">Use a Commons photo</button>`
-            : `<button class="btn ghost small" data-pp="next" data-k="${esc(r.partner)}" data-t="${esc(r.aircraft)}">Next photo</button>
-               <button class="btn ghost small" data-pp="pac" data-k="${esc(r.partner)}" data-t="${esc(r.aircraft)}">Use PAC photo</button>
-               <button class="btn ghost small" data-pp="browse" data-k="${esc(r.partner)}" data-t="${esc(r.aircraft)}">Browse photos</button>`}
-        </div></div></article>`).join("")}</div>`;
-    body.querySelectorAll("[data-pp]").forEach(b => b.onclick = async () => {
-      if (b.dataset.pp === "browse") { const r = list.find(x => x.partner === b.dataset.k && x.aircraft === b.dataset.t); return browsePartnerPhotos(r, list, paint, body); }
-      const file = null;
-      b.disabled = true; b.textContent = "Working…";
-      try { const list2 = await api(`/api/staff/partner-photos/${b.dataset.k}/${b.dataset.t}`, { method: "POST", body: { action: b.dataset.pp, file } }); S.partnerPhotos = null; paint(list2); toast("Partner photo updated."); }
-      catch (e) { toast(e.message); paint(list); }
-    });
-  };
-  paint(rows);
-}
-/* every freely licensed photo found for one partner and type, side by side; click one to use it */
-async function browsePartnerPhotos(r, list, back, body = $("#staffBody")) {
-  const head = `<div class="row" style="align-items:center;gap:12px;margin-bottom:8px"><button class="btn ghost small" id="ppBack">← Back to all partners</button>
-    <b>${esc(r.partner_name)} · ${esc(r.aircraft_name)}</b></div>`;
-  body.innerHTML = head + `<p class="muted">Searching Wikimedia Commons…</p>`;
-  $("#ppBack").onclick = () => back(list);
-  let cands;
-  try { cands = await api(`/api/staff/partner-photos/${r.partner}/${r.aircraft}/browse`); }
-  catch (e) { body.innerHTML = head + `<div class="notice err">${esc(e.message)}</div>`; $("#ppBack").onclick = () => back(list); return; }
-  body.innerHTML = head + (cands.length ? `<p class="muted">${cands.length} freely licensed photo${cands.length === 1 ? "" : "s"} found. Click the one you want on the cards.</p>
-    <div class="pp-grid">${cands.map((c, i) => `<article class="pp-card pp-pick${c.current ? " is-current" : ""}" data-i="${i}" tabindex="0" role="button">
-      <div class="pp-img"><img src="${esc(c.preview)}" alt="" loading="lazy"></div>
-      <div class="pp-body">${c.current ? `<b class="pp-tag">In use now</b>` : ""}<small>Photo: ${esc(c.artist)} · ${esc(c.licence)} · <a href="${esc(c.page)}" target="_blank" rel="noopener">Commons page</a></small></div>
-    </article>`).join("")}</div>` : `<p class="muted">No freely licensed photos of this aircraft were found on Commons. The cards will keep using the PAC photo.</p>`);
-  $("#ppBack").onclick = () => back(list);
-  body.querySelectorAll(".pp-pick").forEach(el => {
-    const choose = async ev => {
-      if (ev.target.closest("a")) return;
-      const c = cands[+el.dataset.i];
-      if (c.current) return back(list);
-      el.style.opacity = .5;
-      try {
-        const list2 = await api(`/api/staff/partner-photos/${r.partner}/${r.aircraft}`, { method: "POST", body: { action: "pin", file: c.file } });
-        S.partnerPhotos = null; toast("Photo chosen."); back(list2);
-      } catch (e) { el.style.opacity = 1; toast(e.message); }
-    };
-    el.onclick = choose; el.onkeydown = ev => { if (ev.key === "Enter") choose(ev); };
-  });
-}
 function staffReviews() {
   const list = S.staff.reviews;
   $("#staffBody").innerHTML = list.length ? list.map(r => `<div class="q-item pirep-review ${statusCls(r.review_status)}">

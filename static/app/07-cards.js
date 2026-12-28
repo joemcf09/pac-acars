@@ -1037,7 +1037,7 @@ async function openLicence() {
 // a partner flight's number is the partner's code plus digits (UPS2414, FDX123, CPA020)
 function partnerForFlight(flight) {
   const f = String(flight || "");
-  return Object.values(S.partners || {}).find(p => p.code && f.startsWith(p.code) && /^\d+$/.test(f.slice(p.code.length))) || null;
+  return Object.values(S.legacyCrewOperators || {}).find(p => p.code && f.startsWith(p.code) && /^\d+$/.test(f.slice(p.code.length))) || null;
 }
 async function partnerCard(c) {
   const partner = partnerForFlight(c.flight);

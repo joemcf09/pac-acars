@@ -73,7 +73,8 @@ def grants_of(con, pid):
 
 
 def caps_of(con, pid):
-    return capabilities.sections(grants_of(con, pid))
+    sources = staff_roles.grant_sources(con, pid)
+    return capabilities.sections(sources, creative="creative" in sources.get("media.notices.manage", ()))
 
 
 def may_path(con, pid, rule, method):

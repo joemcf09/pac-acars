@@ -206,7 +206,9 @@ def run():
     proposal(owner,demand,demand_spec,"competing-window",400)
     second = proposal(owner,demand,dict(demand_spec,number=20302),"request-2")
     new_tier = inspect(owner,demand)["revision"]
-    post(owner,demand+"/tier",dict(tier=2,revision=new_tier,confirmed=True,reason="Tier changed"))
+    tier_preview = post(owner, demand + "/tier", dict(action="validate", tier=2, revision=new_tier))
+    assert tier_preview["impact"]["superseded"]
+    post(owner,demand+"/tier",dict(tier=2,revision=new_tier,token=tier_preview["token"],confirmed=True,reason="Tier changed"))
     approve(owner,demand,second,409)
     assert any(p["needs_review"] for p in inspect(observer,demand)["operational_planning"]["plans"])
 
@@ -357,7 +359,8 @@ def approval_race(owner, path):
 
     period = FIXED + timedelta(days=3)
     spec = dict(kind="on_demand", start=period.isoformat(), route_id="east", **number(20308))
-    ids = [proposal(owner,path,spec,key) for key in ("race-on-demand-1","race-on-demand-2")]
+    item = proposal(owner,path,spec,"race-on-demand-1")
+    proposal(owner,path,spec,"race-on-demand-2",status=409)
     clients = [owner,connect("PAC0001")]
     tokens = [csrf(client) for client in clients]
     ready = Barrier(2)
@@ -365,10 +368,10 @@ def approval_race(owner, path):
     def apply(i):
         ready.wait(10)
         return clients[i].post(URL+path+"/operations/approve",headers=tokens[i],
-                               json=dict(id=ids[i],confirmed=True,reason="Approval race")).status_code
+                               json=dict(id=item,confirmed=True,reason="Approval race")).status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        assert sorted(pool.map(apply,(0,1))) == [200,400]
+        assert sorted(pool.map(apply,(0,1))) == [200,200]
 
 
 def migration():

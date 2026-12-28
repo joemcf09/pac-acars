@@ -496,7 +496,7 @@ async function loadStations() {
     const shown = list.filter(x => !q || [x.icao, x.iata, x.name, x.city, x.country].some(v => (v || "").toLowerCase().includes(q)));
     $("#stGrid").innerHTML = shown.slice(0, 120).map(x => `<button class="st-card ${x.guide ? "has-guide" : ""}" type="button" data-st="${esc(x.icao)}">
         <span class="st-icao">${esc(x.icao)}</span><span class="st-name">${esc(x.city || x.name)}</span><small>${esc(x.name)} · ${esc(x.country)}</small>
-        <span class="st-tags">${x.main_hub ? `<span class="tag">Main hub</span>` : x.hub ? `<span class="tag dark">PAC hub</span>` : ""}${x.partner_hub ? `<span class="tag grey">${esc(x.partner_hub)} hub</span>` : ""}${x.guide ? `<span class="tag green">Full guide</span>` : ""}${x.visits ? `<span class="tag grey">${x.visits} ${x.visits === 1 ? "visit" : "visits"}</span>` : ""}</span></button>`).join("")
+        <span class="st-tags">${x.main_hub ? `<span class="tag">Main hub</span>` : x.hub ? `<span class="tag dark">PAC hub</span>` : ""}${x.guide ? `<span class="tag green">Full guide</span>` : ""}${x.visits ? `<span class="tag grey">${x.visits} ${x.visits === 1 ? "visit" : "visits"}</span>` : ""}</span></button>`).join("")
       + (shown.length > 120 ? `<p class="muted">Showing 120 of ${shown.length}. Search to narrow it down.</p>` : "") + (!shown.length ? `<p class="muted">No station matches.</p>` : "");
     $("#stGrid").querySelectorAll("[data-st]").forEach(b => b.onclick = () => { S.stationIcao = b.dataset.st; loadStation(b.dataset.st); scrollTo(0, 0); });
   };
@@ -1120,7 +1120,7 @@ async function loadStation(icao) {
   root.innerHTML = `<div class="st-back"><button class="btn ghost small" type="button" id="stBack">← All stations</button>
       <button class="btn ghost small" type="button" id="stPrint">Print guide</button></div>
     <div class="st-head"><div><h1 class="st-h1">${esc(d.icao)}</h1><div class="st-sub">${esc(g?.name || d.name)}${g?.role ? ` · <b>${esc(g.role)}</b>` : d.hub ? " · <b>PAC hub</b>" : ""}</div>
-      <div class="muted">${esc(d.city || "")}${d.country ? ", " + esc(d.country) : ""}${d.partner_hubs.length ? ` · hub of ${d.partner_hubs.map(esc).join(", ")}` : ""}</div></div>
+      <div class="muted">${esc(d.city || "")}${d.country ? ", " + esc(d.country) : ""}</div></div>
       ${g ? `<div class="st-updated muted">Guide updated ${esc(g.updated)}</div>` : ""}</div>
     <div class="st-top">
       <section class="st-panel"><h2>At a glance</h2><dl class="st-dl">${glance.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></section>

@@ -151,8 +151,8 @@ def load_json_file(path, default):
 app = Flask(__name__, static_folder=str(BASE / "static"), static_url_path="/static")
 
 MISSIONS = {m["id"]: m for m in json.loads((RESOURCE_DATA / "missions.json").read_text(encoding="utf-8"))}
-_partners_file = json.loads((RESOURCE_DATA / "partners.json").read_text(encoding="utf-8")) if (RESOURCE_DATA / "partners.json").exists() else {"partners": {}}
-PARTNERS = _partners_file["partners"]
+import legacy_partner
+LEGACY_OPERATORS = load_json_file(RESOURCE_DATA / "legacy_crew_operators.json", {})
 ROUTES = {r["id"]: r for r in load_json_file(RESOURCE_DATA / "routes.json", [])} if (RESOURCE_DATA / "routes.json").exists() else {}
 for _r in ROUTES.values():
     if _r.get("gravel_kit"):
@@ -271,7 +271,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "filing_icao": "PGI",
                     "holiday_themes": None,
                     "vatsim_partner_section": False, "ivao_partner_section": False,   # the VATSIM logo on the home page: only once VATSIM has accepted PAC     # the ICAO code pilots file under on VATSIM and IVAO (PAC belongs to Polar Air Cargo)
-                    "discord_ch_dispatch": "dispatch", "discord_ch_notams": "notams", "discord_ch_honeypot": "do-not-post", "discord_ch_modlog": "", "conflict_zones_enabled": False, "conflict_zone_overrides": {}, "activity_rule_on": False, "cargo_intermediate_rollover_enabled": True, "cargo_orders_enabled": True, "cargo_orders_hub_target": 6, "cargo_orders_station_target": 2, "cargo_orders_stations": 12, "activity_days": 45, "activity_remind_days": 7, "leave_max_days": 60, "activity_auto_inactive": False, "discord_dispatch_missions": True, "discord_dispatch_partners": True,
+                    "discord_ch_dispatch": "dispatch", "discord_ch_notams": "notams", "discord_ch_honeypot": "do-not-post", "discord_ch_modlog": "", "conflict_zones_enabled": False, "conflict_zone_overrides": {}, "activity_rule_on": False, "cargo_intermediate_rollover_enabled": True, "cargo_orders_enabled": True, "cargo_orders_hub_target": 6, "cargo_orders_station_target": 2, "cargo_orders_stations": 12, "activity_days": 45, "activity_remind_days": 7, "leave_max_days": 60, "activity_auto_inactive": False, "discord_dispatch_missions": True,
                     "discord_dispatch_urgent": True, "discord_dispatch_per_hour": 4,
                     "discord_recap_enabled": True, "discord_ch_recap": "", "discord_recap_last": "", "discord_ch_butter": "butter-board", "discord_butter_fpm": 100,
                     "discord_pilot_role": "PAC Pilot", "discord_staff_role": "PAC Staff", "discord_rank_roles": True,
@@ -510,6 +510,7 @@ def prepare_database(con, *, legacy_checkpoint=None):
             landing_rate REAL, landing_g REAL, score INTEGER, grade TEXT, status TEXT, points INTEGER,
             demo INTEGER, source TEXT, remarks TEXT, detail TEXT)""")
         va.migrate(con)
+        legacy_partner.migrate(con)
         holiday_logos.migrate(con)
         import shop
         shop.init_db(con)
@@ -572,6 +573,8 @@ def prepare_database(con, *, legacy_checkpoint=None):
         dated.migrate(con)
         acmi_numbers.migrate(con)
         acmi_operations.migrate(con)
+        import acmi_lifecycle
+        acmi_lifecycle.migrate(con)
         _hoppie_inbox_init(con)
 
 
@@ -1285,6 +1288,8 @@ def start_scheduled_plan():
 
 def resolve_mission(body):
     booked = load_booking()
+    if booked and legacy_partner.offer(booked["mission"]) and body.get("mission_id") == booked["mission"]["id"]:
+        return booked["mission"]
     if booked and booked['mission'].get('training') and body.get('mission_id') == booked['mission']['id']:
         return booked['mission']
     if body.get('training') is not None:
@@ -1344,6 +1349,10 @@ def resolve_mission(body):
         m, _st = va.urgent_by_id(body.get("mission_id"))
     if not m and body.get("mission_id"):
         m, _st = va.job_by_id(body.get("mission_id"))
+        if m and legacy_partner.offer(m):
+            if booked and booked["mission"]["id"] == mid:
+                return booked["mission"]
+            raise ValueError(legacy_partner.RETIRED)
     if not m:
         raise ValueError("Choose a mission, a scheduled route or build a charter first.")
     return m
@@ -2257,16 +2266,6 @@ def filing_icao(st=None):
     return code if re.fullmatch(r"[A-Z]{3}", code) else "PGI"
 
 
-def partner_tail(m, ac):
-    """The partner airline's registration for a contract flight: one of its real tails for that type, always the same
-    for the same flight and type (the browser picks it the same way). None when PAC has no list for that type."""
-    op = (m.get("operator") or {}).get("key")
-    regs = ((PARTNERS.get(op) or {}).get("registrations") or {}).get(ac) or []
-    if not m.get("contract") or not regs:
-        return None
-    return regs[sum(ord(ch) for ch in f"{m['id']}|{ac}") % len(regs)]
-
-
 def site_flight_number(ofp, mission_id):
     """The flight number PAC shows for a booking. A SimBrief plan filed under PAC's network code still shows as PAC."""
     if not (ofp and ofp.get("flight_number")):
@@ -2724,7 +2723,7 @@ def bootstrap():
     import auth
     if not auth.current():  # visitors: what the public pages need, nothing personal
         prof = load_profile(founder_pid())
-        return jsonify({"guest": True, "missions": [], "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": {}, "phases": PHASES, "hubs": __import__("hubs").names(), "booking": None,
+        return jsonify({"guest": True, "missions": [], "legacy_crew_operators": LEGACY_OPERATORS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": {}, "phases": PHASES, "hubs": __import__("hubs").names(), "booking": None,
                         "routes": [], "cargo_types": CARGO_TYPES, "airframes": va.airframes(), "tour_legs": [], "tours": va.programme_snapshot().tours,
                         "featured": va.featured_routes(), "active_events": va.active_events(), "career": None, "ranks": va.ranks_effective(),
                         "checkride_id": va.CHECKRIDE_ID, "tour_progress": None, "rotations": va.programme_snapshot().rotations, "rotation_progress": None, "live_public": bool(settings().get("live_map_public")),
@@ -2784,7 +2783,7 @@ def bootstrap():
         default_scheduling_model = schedules.model_policy(con)["default_scheduling_model"]
     routes = [r for r in ROUTES.values() if scheduled_mode == "legacy" or not dated.ordinary_route(r)]
     out = {"ofp_watch": part("ofp_watch", ofp_watch_status, None), "missions": part("missions", lambda: load_estimates(va.mission_board()), []),
-           "partners": PARTNERS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
+           "legacy_crew_operators": LEGACY_OPERATORS, "fleet": serialize_fleet(), "divisions": DIVISIONS, "settings": rules, "phases": PHASES, "hubs": __import__("hubs").names(),
            "booking": part("booking", load_booking, None), "routes": part("routes", lambda: static_estimates("routes", routes), []),
            "scheduled_mode": scheduled_mode, "scheduled_connectivity": (
                [dict(origin=r["origin"], destination=r["destination"], aircraft=r["aircraft"])
@@ -3216,7 +3215,7 @@ def create_booking():
         return jsonify({"error": zone["text"], "zone": zone, "needs_zone_ack": True}), 409
     fn = scheduled["number"] if scheduled else site_flight_number(ofp, m["id"])
     booking = {"mission": m, "aircraft": ac, "ofp": ofp, "flight_number": fn, "requested_at": time.time(),
-               "airframe": frame["reg"] if frame else None, "partner_reg": partner_tail(m, ac)}
+               "airframe": frame["reg"] if frame else None}
     if heritage:
         booking["heritage"] = heritage
     if frame:
@@ -3366,7 +3365,7 @@ def dispatch_pilot():
 import image_delivery
 image_delivery.register(app, DATA, FLEET_PHOTO_DIR, FLEET)
 import partner_photos  # noqa: E402  (Wikimedia Commons photos of partner aircraft for landing cards, credited)
-PARTNER_PHOTOS = partner_photos.register(app, DATA, PARTNERS, FLEET)
+partner_photos.register(app, DATA)
 
 @app.get("/gallery/<path:name>")
 def gallery_file(name):
@@ -4419,6 +4418,8 @@ def commit_booking(booking, frame, rules, offer=None):
         shipments.enrich(booking["dispatch"])
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
+        if legacy_partner.offer(mission):
+            raise BookingConflict(legacy_partner.RETIRED)
         dated.require_mode(con, mission, ROUTES.get(mission["id"]))
         if cargo_orders.scheduled(mission) and bool(mission.get(cargo_orders.SETTING)) != cargo_orders.enabled(settings()):
             raise ValueError("The scheduled cargo mode changed. Reopen the load sheet and review the freight.")
@@ -4578,7 +4579,7 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, 
         mission = booking.get("mission") or {}
         table = booking_board_table(mission)
         if table:
-            status = "'open'" if table == "jobs" else "CASE WHEN expires>? THEN 'open' ELSE 'expired' END"
+            status = ("'retired'" if legacy_partner.offer(mission) else "'open'") if table == "jobs" else "CASE WHEN expires>? THEN 'open' ELSE 'expired' END"
             args = (mission["id"], pid) if table == "jobs" else (time.time(), mission["id"], pid)
             con.execute(f"""UPDATE {table} SET status={status}, pilot_id=NULL
                             WHERE id=? AND status='booked' AND (pilot_id=? OR pilot_id IS NULL)""", args)
@@ -8356,7 +8357,7 @@ def programme_database_identity():
 
 
 va.init({"programme_database_identity": programme_database_identity, "programme_fleet": programme_fleet,
-         "db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "scheduled_connectivity": scheduled_connectivity, "AIRPORTS": AIRPORTS, "PARTNERS": PARTNERS,
+         "db": db, "settings": settings, "FLEET": FLEET, "MISSIONS": MISSIONS, "ROUTES": ROUTES, "scheduled_connectivity": scheduled_connectivity, "AIRPORTS": AIRPORTS,
          "founder_name": founder_name, "mx": mx, "maintenance_planning": maintenance_planning,
          "airport_obj": airport_obj, "gc_distance_nm": gc_distance_nm, "fleet_division": fleet_division, "flight_zone": flight_zone, "load_profile": load_profile, "clean_text": clean_text, "recent_aborts": recent_aborts,
          "num": num, "load_json": load_json, "save_json": save_json, "DATA": DATA, "acars_downloads": lambda: acars_downloads()})
@@ -8406,7 +8407,7 @@ import liveries  # noqa: E402
 liveries.init({"DATA": DATA, "FLEET": FLEET, "settings": settings, "load_json": load_json, "save_json": save_json, "clean_text": clean_text})
 app.register_blueprint(liveries.bp)
 import acmi_admin  # noqa: E402
-acmi_admin.register(app, db, settings, {"fleet": schedule_fleet, "airports": AIRPORTS, "liveries": liveries.load,
+acmi_admin.register(app, db, settings, {"fleet": schedule_fleet, "airports": AIRPORTS, "liveries": liveries.load, "artwork_root": DATA / shop_art.DIRECTORY,
                                       "divisions": {division["name"] for division in DIVISIONS},
                                       "routes": ROUTES, "missions": MISSIONS, "distance": gc_distance_nm})
 import transfers  # noqa: E402  (pilots ask for verified hours from other VAs to count towards rank)

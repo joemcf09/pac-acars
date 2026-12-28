@@ -226,8 +226,8 @@ def basic_definition(data, airports, routes, fleet, divisions, *, incomplete):
     end = local_date(data["end"], "Last service date") if data.get("end") else None
     if start and end and end < start:
         raise ValueError("Last service date precedes the first service date.")
-    if data.get("contract_id"):
-        raise ValueError("ACMI contract operations use the existing controlled preparation workflow.")
+    if data.get("contract_id") and not str(data.get("customer_ref", "")).startswith("acmi:"):
+        raise ValueError("The Basic contract draft requires its registered ACMI customer.")
     if data.get("exceptions"):
         raise ValueError("Basic services cannot have departure exceptions.")
     leg = record(entries(data.get("legs"), 1, 1, "Basic sectors")[0], "sector")
@@ -251,6 +251,8 @@ def basic_definition(data, airports, routes, fleet, divisions, *, incomplete):
                   legs=definition_legs(data, airports, routes, fleet, divisions, incomplete=True))
     if data.get("customer_ref"):
         common["customer_ref"] = text(data["customer_ref"], 160, "Customer reference", True)
+    if data.get("contract_id"):
+        common["contract_id"] = text(data["contract_id"], 100, "Contract ID", True)
     for period in entries(data.get("suspensions", []), 0, 25, "Suspensions"):
         datespan = record(period, "suspension")
         left, right = (local_date(datespan.get(key), "Suspension date") for key in ("start", "end"))

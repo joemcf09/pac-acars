@@ -22,7 +22,7 @@ SAFE_READ = _rules("""
 /api/staff/relief-art/<key> /api/staff/relief-art/<key>/<version>
 /api/staff/programme-art/<key> /api/staff/programme-art/<key>/<version>
 /api/staff/academy
-/api/staff/acmi /api/staff/acmi/contracts/<key>
+/api/staff/acmi /api/staff/acmi/contracts/<key> /api/staff/acmi/customers/<key>/logo/<asset>
 /api/staff/accounts /api/staff/activity /api/staff/airframes
 /api/staff/automated-operations /api/staff/automated-operations/analytics
 /api/staff/cargo-campaigns /api/staff/cargo-campaigns/history /api/staff/cargo-campaigns/<int:cid>/analytics
@@ -40,7 +40,7 @@ SAFE_READ = _rules("""
 /api/staff/notifications
 /api/staff/personnel/directory /api/staff/personnel/links /api/staff/personnel/record/<subject>
 /api/staff/personnel/record/<subject>/<section> /api/staff/personnel/record/<subject>/flights/<int:report_id>
-/api/staff/partner-photos /api/staff/pilot-support/<pid>
+/api/staff/pilot-support/<pid>
 /api/staff/pilots/<pid>/footprint /api/staff/problem-reports
 /api/staff/relief /api/staff/roles /api/staff/shop/artwork/<asset>/<variant>
 /api/staff/shop/history /api/staff/statements /api/staff/transfers
@@ -75,8 +75,7 @@ PRIVILEGED_READ = _rules("""
 /api/staff/backup/download /api/staff/acars/build /api/staff/letter/<kind>/<pid>
 /api/staff/letter/rejected /api/staff/monthly-report/preview
 /api/staff/academy/attachments/<int:attachment_id>
-/api/staff/partner-photos/<key>/<ac>/browse
-/api/staff/partner-photos/preview /api/staff/roster.csv /api/staff/features
+/api/staff/roster.csv /api/staff/features
 /api/staff/roles/access/<pid> /api/staff/roles/audit /api/staff/roles/authority
 /api/staff/cargo-commercial/<shipment_id>
 /api/staff/acmi/settings
@@ -208,6 +207,8 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/acmi/contracts/<key>/numbers'),
     ('POST', '/api/staff/acmi/contracts/<key>/operations'),
     ('POST', '/api/staff/acmi/contracts/<key>/operations/approve'),
+    ('POST', '/api/staff/acmi/contracts/<key>/operations/withdraw'),
+    ('POST', '/api/staff/acmi/contracts/<key>/lifecycle'),
     ('POST', '/api/staff/acmi/contracts/<key>/award'),
     ('POST', '/api/staff/acmi/contracts/<key>/discard'),
     ('POST', '/api/staff/acmi/contracts/<key>/tier'),
@@ -294,7 +295,6 @@ MUTATIONS = frozenset({
     ("POST", "/api/staff/finance/publications/<key>"),
     ('POST', '/api/staff/news'),
     ('POST', '/api/staff/ops-exceptions/<case_key>/decision'),
-    ('POST', '/api/staff/partner-photos/<key>/<ac>'),
     ('POST', '/api/staff/pilots/<pid>/signin-link'),
     ('POST', '/api/staff/pra-pass'),
     ('POST', '/api/staff/programmes'),

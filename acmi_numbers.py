@@ -11,6 +11,8 @@ NUMBER = re.compile(r"[A-Z][A-Z0-9 -]{1,15}$")
 
 
 def migrate(con):
+    con.execute("CREATE INDEX IF NOT EXISTS idx_acmi_pirep_flight ON pireps(upper(flight_number))")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_acmi_pirep_mission ON pireps(mission_id)")
     con.execute("""CREATE TABLE IF NOT EXISTS soc_acmi_block (
         id TEXT PRIMARY KEY, contract_id TEXT NOT NULL REFERENCES acmi_contracts(id),
         customer_id TEXT NOT NULL REFERENCES acmi_customers(id),
@@ -85,7 +87,7 @@ def _known_uses(con, namespace, first, last, context):
         from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
         if any(first <= end and last >= start for start, end in [
                 (6000, 8999), *((r.start, r.stop - 1) for r in EXCLUSIVE_DYNAMIC_NUMBERS)]):
-            raise ValueError("This block intersects an existing PAC dynamic allocation range. Choose an uncontested range outside it.")
+            raise ValueError("This block intersects an existing PAC dynamic allocation range reserved by SOC or a protected programme.")
     numbers = [f"{namespace}{n}" for n in range(first, last + 1)]
     names = set(numbers)
     concrete = sorted(names.intersection(context["routes"].keys() | context["missions"].keys()))
@@ -95,15 +97,16 @@ def _known_uses(con, namespace, first, last, context):
                           ("operational_programme_leg","mission_id"), ("pireps","flight_number"),
                           ("pireps","mission_id")):
         row = con.execute(f"""SELECT {column} FROM {table}
-            WHERE {column} IN (SELECT value FROM json_each(?)) LIMIT 1""",
+            WHERE {"upper(flight_number)" if column == "flight_number" else column} IN (SELECT value FROM json_each(?))
+            {"AND status!='retired'" if table == "jobs" else ""} LIMIT 1""",
             (json.dumps(numbers),)).fetchone()
         if row:
             raise ValueError(f"An existing {table.replace('_',' ')} record uses {row[0]}.")
     historic = con.execute("""SELECT flight_number FROM pireps
-        WHERE upper(substr(flight_number,1,?))=?
+        WHERE upper(flight_number)>=? AND upper(flight_number)<?
           AND ltrim(substr(flight_number,?),' -') NOT GLOB '*[^0-9]*'
           AND CAST(ltrim(substr(flight_number,?),' -') AS INTEGER) BETWEEN ? AND ? LIMIT 1""",
-        (len(namespace), namespace, len(namespace)+1, len(namespace)+1, first, last)).fetchone()
+        (namespace, namespace + "[", len(namespace)+1, len(namespace)+1, first, last)).fetchone()
     if historic:
         raise ValueError(f"An existing PIREP uses {historic[0]}.")
     for (serialized,) in con.execute("SELECT data FROM bookings WHERE json_valid(data)"):
@@ -148,22 +151,83 @@ def validate(con, contract, body, context, *, ignore=None):
     return dict(namespace=namespace, first=first, last=last, parity=parity)
 
 
+def availability(con, contract, body, context):
+    """Preview a bounded number-policy window without allocating a block."""
+    import schedules
+    prefs = con.execute("SELECT number_namespace,number_start,name FROM acmi_customers WHERE id=?",
+                        (contract["customer_id"],)).fetchone()
+    namespace = cal.namespace(body.get("namespace") or prefs["number_namespace"] or "PAC")
+    capacity = cal.bounded(body.get("capacity"), 1, MAX_BLOCK, "Requested capacity")
+    parity = body.get("parity", "any")
+    if parity not in ("any", "odd", "even"):
+        raise ValueError("Choose any, odd or even number parity.")
+    width = capacity if parity == "any" else capacity * 2 - 1
+    if width > MAX_BLOCK:
+        raise ValueError("The requested capacity exceeds the maximum block span for this parity.")
+    policy = [r for r in schedules.policies(con, include_acmi=False) if r["namespace"] == namespace]
+    allocated = [dict(first=r["first"], last=r["last"], own=r["contract_id"] == contract["id"])
+                 for r in live(con) if r["namespace"] == namespace]
+    default = prefs["number_start"] if namespace == prefs["number_namespace"] else None
+    first = cal.bounded(body.get("first") or default or 1, 1, 999999, "Preferred first number")
+    candidates = [r for r in policy if not r["reserved"]
+                  and (not r["customer"] or r["customer"].casefold() == prefs["name"].casefold())]
+    # Search from the preferred starting number, then at the start of each
+    # configured eligible span. This also handles namespaces with short blocks.
+    starts = [first, *[r["first"] for r in candidates][:24]]
+    terms = dict(namespace=namespace, customer=prefs["name"], legs=[])
+    windows, available, checked = [], [], set()
+    for left in dict.fromkeys(starts):
+        right = min(999999, left + 9999)
+        windows.append([left, right])
+        n = left
+        attempts = 0
+        while n + width - 1 <= right and len(available) < 5 and attempts < 30:
+            if parity != "any" and n % 2 != (parity == "odd"):
+                n += 1
+                continue
+            last = n + width - 1
+            overlap = [r["last"] for r in allocated if n <= r["last"] and r["first"] <= last]
+            if overlap:
+                n = max(overlap) + 1
+                continue
+            if namespace == "PAC":
+                from programme_catalogue import EXCLUSIVE_DYNAMIC_NUMBERS
+                exclusive = [range(6000, 9000), *EXCLUSIVE_DYNAMIC_NUMBERS]
+                if hits := [r.stop for r in exclusive if n < r.stop and r.start <= last]:
+                    n = max(hits)
+                    continue
+            if (n, last) in checked or any(schedules.number_problem(terms, number, policy, set())
+                    for number in range(n, last + 1, 1 if parity == "any" else 2)):
+                n += 1 if parity == "any" else 2
+                continue
+            checked.add((n, last))
+            attempts += 1
+            try:
+                candidate = validate(con, contract, dict(namespace=namespace, first=n, last=last, parity=parity), context)
+            except ValueError:
+                n += 1 if parity == "any" else 2
+                continue
+            available.append(dict(candidate, capacity=capacity))
+            n = last + 1
+        if len(available) == 5:
+            break
+    return dict(namespace=namespace, available=available, allocated=allocated,
+                reserved=[dict(first=r["first"], last=r["last"], label=r["label"]) for r in policy if r["reserved"]]
+                         + ([dict(first=6000, last=8999, label="SOC dynamic PAC range")] if namespace == "PAC" else []),
+                searched=windows)
+
+
 def alternative(con, contract, body, context):
-    """Return one checked range to review after a rejected allocation."""
+    """Return a checked alternative after a rejected allocation."""
     try:
         first = cal.bounded(body.get("first"), 1, 999999, "First number")
         last = cal.bounded(body.get("last"), first, min(first + MAX_BLOCK - 1, 999999), "Last number")
-        namespace = cal.namespace(body.get("namespace"))
+        parity = body.get("parity", "any")
+        capacity = sum(parity in ("any", "odd" if n % 2 else "even") for n in range(first, last + 1))
+        result = availability(con, contract, dict(body, capacity=capacity, first=min(last + 1, 999999)), context)
+        return next(iter(result["available"]), None)
     except ValueError:
         return None
-    width = last - first + 1
-    candidate = max(last + 1, 10000) if namespace == "PAC" else last + 1
-    for _ in range(4):
-        try:
-            return validate(con, contract, dict(body, first=candidate, last=candidate + width - 1), context)
-        except ValueError:
-            candidate += width
-    return None
 
 
 def block_for(blocks, namespace, number):
@@ -181,8 +245,20 @@ def change(con, contract, body, context, actor, now, reason):
         old = next((r for r in live(con, contract["id"]) if r["id"] == body.get("block_id")), None)
         if not old:
             raise cal.Conflict("The current allocation could not be found.")
-        if con.execute("SELECT 1 FROM acmi_prepared_sector WHERE block_id=? LIMIT 1", (old["id"],)).fetchone():
-            raise ValueError("This allocation has retained plan references. Preserve the numbers for reconciliation.")
+        if con.execute("""SELECT 1 FROM acmi_prepared_sector s JOIN acmi_operational_plan p ON p.id=s.plan_id
+            WHERE s.block_id=? AND p.window_end>? AND s.arr>?
+            AND NOT EXISTS (SELECT 1 FROM acmi_plan_approval WHERE replaces=p.id)
+            AND NOT EXISTS (SELECT 1 FROM acmi_plan_withdrawal WHERE plan_id=p.id) LIMIT 1""",
+            (old["id"], now, now)).fetchone():
+            raise ValueError("A current preparation still references this allocation. Reconcile it before releasing numbers.")
+        from acmi_lifecycle import protected
+        if protected(con, contract["id"]):
+            raise ValueError("A protected operation or pending report still holds this agreement.")
+        if con.execute("""SELECT 1 FROM soc_service s,json_each(s.draft,'$.numbers') n
+            WHERE s.draft IS NOT NULL AND json_extract(s.draft,'$.contract_id')=?
+            AND json_extract(s.draft,'$.namespace')=? AND n.value BETWEEN ? AND ? LIMIT 1""",
+            (contract["id"], old["namespace"], old["first"], old["last"])).fetchone():
+            raise ValueError("A linked SOC draft still uses this number block. Review the draft before releasing numbers.")
     if action not in ("allocate", "amend", "release"):
         raise ValueError("Choose allocate, amend or release.")
     proposed = validate(con, contract, body, context, ignore=old["id"] if old else None) if action != "release" else None

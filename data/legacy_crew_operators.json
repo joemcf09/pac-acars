@@ -1,0 +1,38 @@
+{
+  "fedex": {
+    "key": "fedex",
+    "name": "FedEx Express",
+    "code": "FDX",
+    "logo": "/static/partners/fedex-express.png"
+  },
+  "ups": {
+    "key": "ups",
+    "name": "UPS Airlines",
+    "code": "UPS",
+    "logo": "/static/partners/ups-airlines.png"
+  },
+  "qatar": {
+    "key": "qatar",
+    "name": "Qatar Airways Cargo",
+    "code": "QTR",
+    "logo": "/static/partners/qatar-airways-cargo.png"
+  },
+  "emirates": {
+    "key": "emirates",
+    "name": "Emirates SkyCargo",
+    "code": "UAE",
+    "logo": "/static/partners/emirates-skycargo.png"
+  },
+  "cathay": {
+    "key": "cathay",
+    "name": "Cathay Cargo",
+    "code": "CPA",
+    "logo": "/static/partners/cathay-cargo.png"
+  },
+  "atlas": {
+    "key": "atlas",
+    "name": "Atlas Air",
+    "code": "GTI",
+    "logo": "/static/partners/atlas-air.png"
+  }
+}

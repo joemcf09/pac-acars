@@ -3,6 +3,8 @@ from staff_navigation import open_staff_page
 
 import os
 from pathlib import Path
+from io import BytesIO
+from PIL import Image
 import shutil
 import subprocess
 import sys
@@ -64,6 +66,11 @@ grant(3, editor_role)
 grant(4, "scheduler")
 admin_role = role("Delegated commercial approval", [ACMI_VIEW, ACMI_CUSTOMERS, ACMI_AWARD])
 grant(5, admin_role)
+A.save_json(A.DATA / "liveries.json", [
+    dict(id="synthetic-a300-msfs", type="A306F", title="PAC Official Livery", sim="MSFS", model="iniBuilds", registration="PACBROW1"),
+    dict(id="synthetic-a300-xp", type="A306F", title="PAC Official Livery", sim="X-Plane", model="A300 variant"),
+    dict(id="synthetic-767", type="B763F", title="PAC Official Livery", sim="MSFS", model="767 variant"),
+])
 A.save_json(A.SETTINGS_PATH, {**A.settings(), "acmi_enabled": True})
 
 server = make_server("127.0.0.1", 0, A.app, threaded=True)
@@ -316,7 +323,7 @@ def exercise_operational_preparation(staff, page, pane):
     dialog.get_by_label("Administrative reason").fill("Approve isolated staff-only preparation")
     dialog.get_by_label("Confirm staff-only prepared status").check()
     dialog.get_by_role("button",name="Approve preparation",exact=True).click()
-    expect(dialog.get_by_text("Prepared for activation",exact=False).first).to_be_visible()
+    expect(dialog.get_by_text("Approved preparation",exact=False).first).to_be_visible()
     dialog.get_by_text("Ordered sectors (1)").click()
     expect(dialog.get_by_role("cell",name="PAC20500",exact=True)).to_be_visible()
     screenshot(page, "acmi-pr4-prepared.png")
@@ -367,7 +374,7 @@ def exercise_other_operations(staff, page, pane):
         dlg.get_by_label("Administrative reason").fill("Approve for staff review")
         dlg.get_by_label("Confirm staff-only prepared status").check()
         dlg.get_by_role("button",name="Approve preparation").click()
-        expect(dlg.get_by_text("Prepared for activation",exact=False).first).to_be_visible()
+        expect(dlg.get_by_text("Approved preparation",exact=False).first).to_be_visible()
         dlg.locator("[data-op-detail]").scroll_into_view_if_needed()
         screenshot(page,screenshot_name)
 
@@ -423,8 +430,15 @@ try:
         dialog.get_by_label("Customer code").fill("SYN")
         dialog.get_by_label("Display name").fill("Synthetic Parcel")
         dialog.get_by_label("Brand label").fill("Synthetic Freight")
+        screenshot(page, "customer-logo-editor.png")
+        artwork = BytesIO()
+        Image.new("RGBA", (350, 100), "#5d2cb7").save(artwork, "PNG")
+        dialog.get_by_label("Customer logo").set_input_files({
+            "name":"synthetic-logo.png", "mimeType":"image/png", "buffer":artwork.getvalue()})
         dialog.get_by_role("button", name="Save customer").click()
         expect(dialog.get_by_role("heading", name="Synthetic Parcel")).to_be_visible()
+        assert dialog.locator("img.acmi-logo").evaluate("(img) => img.decode().then(() => img.naturalWidth)") == 192
+        screenshot(page, "customer-branding.png")
         dialog.get_by_role("button", name="Close").click()
         pane.get_by_role("button", name="New draft").click()
         dialog.get_by_label("Contract name").fill("Overnight parcel network")
@@ -434,6 +448,14 @@ try:
         dialog.get_by_label("Effective from (UTC)").fill("2027-01-01T00:00")
         dialog.get_by_label("Expires (UTC, exclusive)").fill("2027-12-31T00:00")
         dialog.get_by_label("A306F", exact=True).check()
+        livery = dialog.locator('select[data-livery-type="A306F"]')
+        expect(livery.locator("option")).to_have_count(3)
+        dialog.get_by_label("Search livery catalogue").fill("iniBuilds")
+        expect(livery.locator("option")).to_have_count(2)
+        livery.select_option("synthetic-a300-msfs")
+        dialog.get_by_label("Search livery catalogue").fill("")
+        livery.scroll_into_view_if_needed()
+        screenshot(page, "aircraft-livery-selector.png")
         dialog.get_by_label("Fuel", exact=True).select_option("customer")
         dialog.get_by_label("Origin ICAO").fill("EDDP")
         dialog.get_by_label("Destination ICAO").fill("EPWA")
@@ -502,12 +524,18 @@ try:
         expect(dialog.get_by_role("button", name="Edit draft")).to_have_count(0)
         dialog.get_by_role("button", name="Change service tier").click()
         dialog.get_by_label("Target service tier").select_option(label="Peak")
+        dialog.get_by_role("button", name="Preview planning impact").click()
         dialog.get_by_label("Administrative reason").fill("Approved seasonal capacity")
         dialog.get_by_label("Confirm change service tier").check()
         dialog.get_by_role("button", name="Change service tier").click()
         expect(dialog.get_by_text("Service tier changed", exact=True)).to_be_visible()
         expect(dialog.get_by_role("heading", name="2. Peak Current tier")).to_be_visible()
         screenshot(page, "fixed-awarded-contract.png")
+        expect(dialog.get_by_text("PAC Official Livery", exact=False)).to_be_visible()
+        dialog.get_by_role("heading", name="Operational coverage").scroll_into_view_if_needed()
+        screenshot(page, "contract-coverage.png")
+        dialog.get_by_role("heading", name="Contract readiness").scroll_into_view_if_needed()
+        screenshot(page, "contract-readiness.png")
         exercise_commitments(staff, page, dialog)
         dialog.get_by_role("button", name="Close").click()
         pane.get_by_label("Lifecycle").select_option("draft")
