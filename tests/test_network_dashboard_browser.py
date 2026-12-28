@@ -3,6 +3,7 @@ from staff_navigation import open_staff_group, open_staff_page, staff_page_link
 
 from datetime import datetime, timezone
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -14,6 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from test_automated_operations_browser import QuietRequests
+from network_dashboard_fixtures import otto
 
 ROOT = Path(__file__).resolve().parents[1]
 API = "/api/staff/network-dashboard"
@@ -30,13 +32,19 @@ def seed(app):
             for i in range(76)
         ])
         con.execute("UPDATE airframes SET location='KCVG', status='Maintenance' WHERE reg='N738PC'")
+        for i in range(14):
+            otto(con, f"sample-{i}", now-900-i*33000, expedited=i == 0, weight=21000+i*4000,
+                 dep=lanes[i % len(lanes)][0], arr=lanes[i % len(lanes)][1])
+        con.execute("UPDATE pireps SET revenue=payload_lbs/3,cost=payload_lbs/5 WHERE review_status='Accepted'")
         con.executemany("""INSERT INTO cargo_shipments (id,awb,booking_key,source_awb,origin,destination,
             current_station,status,shipper,consignee,commodity,pieces,gross_weight_lbs,handling,data,created_at,updated_at)
             VALUES (?,?,?,?,'KCVG','KMIA',?,?, 'Shipper','Consignee','Palletized freight',4,?,'[]','{}',?,?)""", [
             (f"sample-{i}", f"901-{10000000 + i}", "booking", f"source-{i}", lanes[i % len(lanes)][0],
              ("AT_STATION" if i < 7 else "DELIVERED" if i < 19 else "DELIVERED_LATE"),
-             3600 + i * 900, now - 1200, now - 600) for i in range(21)
+             13600 + i * 900, now - 1200, now - 600) for i in range(21)
         ])
+        con.execute("UPDATE cargo_shipments SET data=json_object('deadline', ?) WHERE status='DELIVERED'", (now + 86400,))
+        con.execute("UPDATE cargo_shipments SET data=json_object('deadline', ?) WHERE status='AT_STATION'", (now + 3600,))
 
 
 def exercise(app, url):
@@ -60,17 +68,23 @@ def exercise(app, url):
         open_staff_group(page, "Flight Operations")
         assert not requests
         tab = staff_page_link(page, "networkdashboard")
+        before_open = time.perf_counter()
         tab.click()
         pane = page.locator("#staffBody")
         expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
+        print(f"Loopback click-to-render: {(time.perf_counter()-before_open)*1000:.1f} ms", flush=True)
         expect(pane.get_by_role("heading", name="Network performance")).to_be_visible()
         expect(pane.get_by_role("table", name="Station overview")).to_contain_text("KCVG")
         expect(pane.get_by_role("region", name="Top cargo lanes")).to_be_visible()
-        expect(pane.locator(".nmd-activity li")).to_have_count(30)
+        expect(pane.locator(".nmd-activity li")).to_have_count(7)
+        expect(pane.get_by_role("heading", name="Financial operating snapshot")).to_be_visible()
+        expect(pane.locator(".nmd-legend")).to_contain_text("Otto")
+        expect(pane.locator(".nmd-legend")).to_contain_text("Human")
+        expect(pane.get_by_role("link", name="Otto Dispatch Priorities").first).to_have_attribute("href", re.compile(r"#staff/otto\?tab=priorities&dep=[A-Z0-9]{4}$"))
         snapshot = pane.locator("time")
         stamp = datetime.fromisoformat(snapshot.get_attribute("datetime").replace("Z", "+00:00")).astimezone(timezone.utc)
         expect(snapshot).to_have_text(f"{stamp.day} {stamp:%b %Y %H%M}Z")
-        assert len(requests) == 1 and requests[0].endswith("?days=30"), requests
+        assert len(requests) == 1 and requests[0].endswith("?period=7&source=all"), requests
 
         notice = page.locator("#payNotice").get_by_role("button", name="Dismiss")
         if notice.is_visible():
@@ -80,6 +94,10 @@ def exercise(app, url):
             dest = Path(evidence)
             dest.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=dest / "network-dashboard-desktop.png", full_page=True, animations="disabled")
+        for width in (2560, 1440, 1024, 768, 390):
+            page.set_viewport_size({"width": width, "height": 920})
+            assert pane.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), width
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), width
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("document.documentElement.dataset.theme = 'dark'")
         assert pane.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
@@ -87,17 +105,52 @@ def exercise(app, url):
         if evidence:
             page.screenshot(path=dest / "network-dashboard-mobile.png", full_page=True, animations="disabled")
 
+        toggle = page.get_by_role("button", name="Staff navigation")
+        if toggle.is_visible():
+            if toggle.get_attribute("aria-expanded") == "true":
+                toggle.click()
+            expect(pane.get_by_role("heading", name="Network Dashboard")).to_be_visible()
+            toggle.click()
+        search = pane.get_by_label("Find a ranked station")
+        search.fill("KMIA")
+        expect(pane.get_by_role("table", name="Station overview").locator("tbody tr")).to_have_count(1)
+        expect(pane.get_by_role("table", name="Station overview")).to_contain_text("KMIA")
+        search.clear()
+        pane.get_by_label("Sort stations").select_option("movement")
+        pane.get_by_label("Rank lanes").select_option("flights")
+        assert len(requests) == 1
+
+
         picker = pane.get_by_label("Reporting period")
+        source = pane.get_by_label("Operations source")
+        source.select_option("human")
+        expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
+        expect(pane.locator(".nmd-legend")).not_to_contain_text("Otto")
+        source.select_option("otto")
+        expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
+        expect(pane.locator(".nmd-legend")).not_to_contain_text("Human")
+        source.select_option("all")
+        expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
+        with page.expect_response(lambda r: "refresh=1" in r.url) as refreshed:
+            pane.get_by_role("button", name="Refresh", exact=True).click()
+        assert refreshed.value.ok
+        expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
         picker.select_option("90")
         expect(pane.locator(".nmd-activity li")).to_have_count(13)
-        assert len(requests) == 2 and requests[-1].endswith("?days=90")
+        assert len(requests) == 6 and requests[-1].endswith("?period=90&source=all")
+        picker.select_option("qtd")
+        expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
+        expect(pane.locator(".nmd-activity")).to_be_visible()
+        picker.select_option("24h")
+        expect(pane.get_by_role("status")).to_have_text("Snapshot ready.")
+        expect(pane.locator(".nmd-activity")).to_have_attribute("aria-label", "Completed flights by hour")
         original = context.request.get(API + "?days=7").json()
 
         # Defer the 30-day request, then return a stale 7-day response while its predecessor is outstanding.
         held = []
 
         def intercept(route):
-            if route.request.url.endswith("?days=30"):
+            if "period=30" in route.request.url:
                 held.append(route)
             else:
                 route.fulfill(json=original | {"stale": True, "state": "refreshing"})
@@ -117,20 +170,20 @@ def exercise(app, url):
         page.unroute("**" + API + "?*")
         empty = original | {"days": 30, "stale": False, "lanes": [],
                             "history": original["history"] | {"flights": 0},
-                            "cargo": original["cargo"] | {"delivered": 0, "on_time_pct": None}}
+                            "cargo": original["cargo"] | {"delivered": 0, "deadline_deliveries": 0, "on_time_pct": None}}
         page.route("**" + API + "?*", lambda route: route.fulfill(json=empty))
         picker.select_option("30")
         expect(pane).to_contain_text("No completed flights in this period.")
-        expect(pane).to_contain_text("zero recorded deliveries")
+        expect(pane).to_contain_text("No qualifying deliveries with known deadlines")
         page.unroute("**" + API + "?*")
         page.route("**" + API + "?*", lambda route: route.fulfill(status=403, json={"error": "Forbidden"}))
         picker.select_option("90")
         expect(pane.get_by_role("status")).to_contain_text("Staff access is required")
         expect(pane.get_by_role("table")).to_have_count(0)
-        assert len(requests) == 7
+        assert len(requests) == 13
         open_staff_page(page, "cargostock")
         expect(pane.get_by_role("heading", name="Network Dashboard")).to_have_count(0)
-        assert len(requests) == 7 and not errors, errors
+        assert len(requests) == 13 and not errors, errors
         browser.close()
 
 
