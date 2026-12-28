@@ -9,9 +9,11 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cargo_legacy
 import cargo_management
 import cargo_network
 import cargo_orders
+import cargo_reconciliation
 import warehouses
 
 STATIONS = ("LIMC", "HAAB", "KONT", "KSJC", "EGKK", "YBBN", "EDDP")
@@ -23,6 +25,7 @@ def reconcile(con, stations, now, *, settings):
     published = warehouses.station_inventory(con, config, now=now, unified=unified, stations=stations)
     aboard = warehouses.onboard_cargo(con)
     manifest_ids, manifest_awbs = cargo_network.current_manifest_refs(con)
+    custody = cargo_legacy.evidence_index(con, cargo_reconciliation.tables_in(con))
     categories = defaultdict(lambda: defaultdict(Counter))
     ongoing_rotations = {"ROT:" + row[0] for row in con.execute(
         "SELECT id FROM soc_rotation_instance WHERE status IN ('active','review')")}
@@ -42,7 +45,8 @@ def reconcile(con, stations, now, *, settings):
             kind = "airborne_inbound"
         elif row["id"] in aboard:
             kind = "aboard_at_ground_stop"
-        elif flight == "Settling":
+        elif flight == "Settling" or (status == "BOOKED" and cargo_legacy.owner_identity(
+                row["reserved_booking_key"] or row["booking_key"]) in custody.pending_reports):
             kind = "arrival_pending_settlement"
         elif status == "AWAITING_PARTNER":
             kind = "waiting_for_interline_partner"
@@ -57,7 +61,8 @@ def reconcile(con, stations, now, *, settings):
             data = cargo_network.shipment_data(row["data"])
             if cargo_network.external_custody(row["booking_key"], data) or data.get("contract") or data.get("contract_id"):
                 kind = "waiting_interline_or_contract"
-            elif row["claimed_by"] and (row["claimed_until"] or 0) >= now:
+            elif row["claimed_by"] and (not cargo_network.valid_deadline(row["claimed_until"])
+                                        or row["claimed_until"] >= now):
                 kind = "waiting_claimed_by_pilot"
             elif not data.get("unified_persistent_cargo"):
                 kind = "waiting_legacy"

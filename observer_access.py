@@ -254,6 +254,7 @@ MUTATIONS = frozenset({
     ('POST', '/api/staff/cargo-demand/management'),
     ('POST', '/api/staff/cargo-demand/integrity/scan'),
     ('POST', '/api/staff/cargo-demand/integrity/repair'),
+    ('GET', '/api/staff/cargo-demand/integrity/history'),
     ('POST', '/api/staff/ceo/hub'),
     ('POST', '/api/staff/ceo/letter'),
     ('POST', '/api/staff/ceo/travel'),

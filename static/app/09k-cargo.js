@@ -29,7 +29,7 @@ async function staffCargoStock() {
   let airports = {...snapshot.airports};
   let busy = false;
   const navigation = {overview:"Overview", general:"General demand", airports:"Airport overrides",
-    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Manifest integrity"};
+    advanced:"Advanced", advice:"Recommended adjustments", preview:"Demand Explorer", finance:"Financial performance", integrity:"Cargo Integrity"};
   root.innerHTML = `<div class="cargo-heading"><div><h2>Cargo Demand Management</h2><p class="muted" data-mode></p></div>
     ${snapshot.can_manage_features ? '<a href="#staff/features" class="btn ghost small">Cargo feature controls</a>' : ""}
     </div><nav class="row cargo-navigation" aria-label="Cargo management sections">
@@ -683,7 +683,7 @@ async function renderCargoIntegrity(panel) {
   const section = document.createElement("section");
   panel.replaceChildren(section);
   const classes = ["Repairable","Incomplete","Conflicting","Protected","Historical"];
-  section.innerHTML = `<h3>Manifest integrity</h3>
+  section.innerHTML = `<h3>Cargo Integrity</h3>
     <form class="row staff-filters" data-integrity-filters>
       <label>Search AWB or station <input type="search" name="q"></label>
       <label>Classification <select name="classification"><option value="">All findings</option>
@@ -733,7 +733,7 @@ async function renderCargoIntegrity(panel) {
         data.findings.map(row => [/^[a-f0-9]{32}$/.test(row.shipment_id)
           ? `<button type="button" class="linkish mono" data-shipment="${esc(row.shipment_id)}" aria-expanded="false">${esc(row.awb)}</button>`
           : esc(row.awb), esc(row.station), esc(row.source), cargoLb(row.gross_weight_lbs),
-          esc(row.classification), Object.keys(row.findings).map(key => esc(key.replaceAll("_", " "))).join(", "), esc(row.action), ...(data.financial_access ? [esc([
+          esc(row.classification), renderEvidence(row), esc(row.action), ...(data.financial_access ? [esc([
             CARGO_COMMERCIAL_STATUS[row.commercial_disposition] || row.commercial_disposition,
             ottoRevenueReasons[row.commercial_movement]].filter(Boolean).join(" · ") || "—"),
             row.recognized_cents == null ? "Unavailable" : cargoMoney(row.recognized_cents / 100)] : [])]));
@@ -753,6 +753,20 @@ async function renderCargoIntegrity(panel) {
       if (requestRevision === revision) status.textContent = error.message;
     }
   };
+  const label = value => esc(String(value ?? "—").replaceAll("_", " "));
+  function renderEvidence(row) {
+    const findings = Object.keys(row.findings).map(label).join(", ");
+    const movements = (row.events || []).map(event => `<li>${label(event.event_type)} · ${esc(cargoClock(event.event_time))} ·
+      ${esc([event.from_station,event.to_station].filter(Boolean).join(" → "))}</li>`).join("");
+    const archives = (row.archives || []).map(record => `<li>${esc(record.source)} · ${esc(cargoClock(record.at))} ·
+      ${esc(record.status)} · ${(record.checks || []).map(label).join(", ")}</li>`).join("");
+    return `<details><summary>${findings || "Restricted finding"}</summary>
+      <p>${label(row.status)} · ${label(row.custody?.category)}</p>
+      ${row.custody?.recovery ? `<p>Verified recovery available · ${label(row.custody.recovery)}</p>` : ""}
+      ${movements || archives ? `<ul>${movements}${archives}</ul>` : ""}</details>`;
+  }
+  const quantities = values => Object.entries(values || {}).map(([key,value]) =>
+    label(key) + " " + label(typeof value === "object" && value !== null ? JSON.stringify(value) : value)).join(" · ") || "—";
   function wireRepair() {
     const box = get("[data-integrity-repair]");
     box.innerHTML = `<details><summary>Review a repair or reversal</summary>
@@ -760,12 +774,39 @@ async function renderCargoIntegrity(panel) {
         <label>AWBs (up to 25, separated by spaces or commas) <input name="awbs"></label>
         <label>Original operation ID for a reversal <input name="reverse"></label>
         <button type="submit" class="btn small">Preview</button>
-      </form><div data-comparison></div><p role="status" data-repair-result></p></details>`;
+      </form><div data-comparison></div><p role="status" data-repair-result></p></details>
+      <details data-repair-history><summary>Administrative repair history</summary><div data-history-results></div></details>`;
     const review = box.querySelector("form");
     const comparison = box.querySelector("[data-comparison]");
     const result = box.querySelector("[data-repair-result]");
     const repair = body => api(endpoint + "/repair", {method:"POST",
       headers:{"Content-Type":"application/json", "X-Cargo-Confirmation":confirmation}, body});
+    const history = box.querySelector("[data-repair-history]");
+    const historyResults = history.querySelector("[data-history-results]");
+    async function loadHistory(pageNumber = 1) {
+      try {
+        const data = await api(endpoint + "/history?page=" + pageNumber);
+        historyResults.innerHTML = data.history.length ? cargoTable(["Recorded", "Administrator", "Operation", "Reason", "Changes"],
+          data.history.map(row => [esc(cargoClock(row.recorded_at)), esc(row.actor), esc(row.operation),
+            esc(row.reason || "—"), `<details><summary>${row.changes.length} AWBs</summary><ul>${row.changes.map(change =>
+              `<li>${esc(change.awb)} · ${quantities(change.before)} → ${quantities(change.after)}</li>`).join("")}</ul></details>`]))
+          : "<p>No recorded repairs.</p>";
+        if (data.pages > 1) {
+          const controls = document.createElement("div");
+          controls.className = "row";
+          controls.innerHTML = `<button type="button" class="btn ghost small" ${data.page <= 1 ? "disabled" : ""}>Previous</button>
+            <span>Page ${data.page} of ${data.pages}</span>
+            <button type="button" class="btn ghost small" ${data.page >= data.pages ? "disabled" : ""}>Next</button>`;
+          historyResults.append(controls);
+          const [previousPage, nextPage] = controls.querySelectorAll("button");
+          previousPage.onclick = () => loadHistory(data.page - 1);
+          nextPage.onclick = () => loadHistory(data.page + 1);
+        }
+      } catch (error) {
+        historyResults.textContent = error.message;
+      }
+    }
+    history.ontoggle = () => { if (history.open) loadHistory(); };
     review.onsubmit = async event => {
       event.preventDefault();
       const button = review.querySelector("button");
@@ -775,24 +816,25 @@ async function renderCargoIntegrity(panel) {
       const reverse = review.elements.reverse.value.trim();
       try {
         const data = await repair(reverse ? {reverse} : {awbs:review.elements.awbs.value.trim().split(/[\s,]+/)});
-        const fieldNames = {weight_lbs:"Weight (lb)", pieces:"Pieces"};
-        const quantities = values => Object.entries(values || {}).map(([key,value]) =>
-          esc(fieldNames[key] || key) + " " + esc(String(value))).join(" · ") || "—";
         comparison.innerHTML = cargoTable(["AWB", "Before", "Proposed", "Review"], data.comparison.map(row =>
-          [esc(row.awb), quantities(row.before), quantities(row.after), esc(row.action || row.classification)]));
-        if (data.comparison.every(row => row.after)) {
-          const approve = document.createElement("button");
-          approve.className = "btn small";
-          approve.textContent = reverse ? "Approve reversal" : "Approve repair";
-          approve.type = "button";
-          comparison.append(approve);
+          [esc(row.awb), quantities(row.before), quantities(row.after), label(row.recovery || row.action || row.classification)]));
+        if (data.preview) {
+          const approval = document.createElement("form");
+          approval.className = "row";
+          approval.innerHTML = `<label>Administrative reason <input name="reason" required maxlength="240"></label>
+            <button type="submit" class="btn small">${reverse ? "Confirm reversal" : "Confirm repair"}</button>`;
+          comparison.append(approval);
+          const approve = approval.querySelector("button");
           const operation = data.operation;
-          approve.onclick = async () => {
+          approval.onsubmit = async event => {
+            event.preventDefault();
             approve.disabled = true;
             button.disabled = true;
             try {
-              await repair({apply:true, operation, approved:data.comparison, ...(reverse ? {reverse} : {})});
+              await repair({apply:true, confirmed:true, reason:approval.elements.reason.value,
+                operation, approved:data.comparison, preview:data.preview, ...(reverse ? {reverse} : {})});
               comparison.replaceChildren();
+              if (history.open) loadHistory();
               result.textContent = `Recorded operation ${operation}. Run the audit to refresh the findings.`;
             } catch (error) {
               result.textContent = error.message;

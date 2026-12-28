@@ -470,6 +470,19 @@ def shipment_data(raw):
     return data if isinstance(data, dict) else {}
 
 
+def held_booking_lines(booking):
+    """Yield manifest rows still held by the booking, including AWB-only legacy rows."""
+    dispatch = booking.get("dispatch")
+    lines = dispatch.get("shipments") if isinstance(dispatch, dict) else None
+    released = booking.get("cargo_released_ids")
+    released = {sid for sid in released if isinstance(sid, str)} if isinstance(released, list) else set()
+    for item in lines if isinstance(lines, list) else ():
+        if isinstance(item, dict):
+            sid = item.get("shipment_id")
+            if not isinstance(sid, str) or sid not in released:
+                yield item
+
+
 def current_manifest_refs(con, *, other_than=None):
     """IDs and AWBs in currently held manifests, including older AWB-only manifests."""
     ids, awbs = set(), set()
@@ -478,17 +491,8 @@ def current_manifest_refs(con, *, other_than=None):
     for pid, raw in con.execute("SELECT pilot_id,data FROM bookings"):
         if pid == other_than:
             continue
-        bid = shipment_data(raw)
-        released = set(x for x in bid.get("cargo_released_ids") or () if isinstance(x, str))
-        dispatch = bid.get("dispatch")
-        if not isinstance(dispatch, dict):
-            continue
-        for item in dispatch.get("shipments") or ():
-            if not isinstance(item, dict):
-                continue
+        for item in held_booking_lines(shipment_data(raw)):
             sid, awb = item.get("shipment_id"), item.get("awb")
-            if isinstance(sid, str) and sid in released:
-                continue
             if isinstance(sid, str):
                 ids.add(sid)
             if isinstance(awb, str):

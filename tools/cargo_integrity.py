@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only DC-01 inventory reconciliation for an approved SQLite backup."""
+"""Read-only cargo integrity checks for an approved SQLite backup."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -11,7 +11,9 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cargo_legacy
 import cargo_network
+import cargo_reconciliation
 import cargo_orders
 
 
@@ -21,7 +23,6 @@ PROTECT = "protect_commitment"
 EXTERNAL = "external_coordination"
 HISTORICAL = "historical_or_financial"
 TERMINAL = {"DELIVERED", "DELIVERED_LATE", "WITHDRAWN"}
-TABLES = {"bookings", "acars_checkpoints", "pireps", "pirep_effects", "wallet", "bridge_inbound", "soc_cancellation"}
 
 
 def timestamp(value):
@@ -35,35 +36,18 @@ def timestamp(value):
 
 
 def booking_index(con, tables):
-    current, referenced, active, reports = {}, defaultdict(set), set(), set()
-    if "bookings" in tables:
-        for row in con.execute("SELECT pilot_id,requested_at,data FROM bookings"):
-            bid = cargo_network.shipment_data(row["data"])
-            bid.setdefault("requested_at", row["requested_at"])
-            key = cargo_network.booking_cargo_key(bid, row["pilot_id"])
-            if key is None:
-                continue
-            released = set(bid.get("cargo_released_ids") or [])
-            listed = {s["shipment_id"] for s in (bid.get("dispatch") or {}).get("shipments") or []
-                      if s.get("shipment_id") and s["shipment_id"] not in released}
-            current[key] = listed
-            for sid in listed:
-                referenced[sid].add(key)
-            start = bid.get("release_start") or {}
-            if (start.get("at") and start.get("requested_at") == bid["requested_at"]) or bid.get("soc_started_at"):
-                active.add(key)
-    if "acars_checkpoints" in tables:
-        active.update(f'{r["pilot_id"]}:{r["booking_at"]}' for r in con.execute(
-            "SELECT pilot_id,booking_at FROM acars_checkpoints WHERE data IS NOT NULL"))
-    if "pireps" in tables:
-        reports.update(f'{r["pilot_id"]}:{r["booking_key"]}' for r in con.execute(
-            "SELECT pilot_id,booking_key FROM pireps WHERE booking_key IS NOT NULL"))
-    return current, referenced, active, reports
+    """Keep the capacity replay's original booking keys and return shape."""
+    index = cargo_legacy.evidence_index(con, tables, key_for=str)
+    return index.owners, index.references, index.started, index.reports
 
 
 def inspect(con, snapshot_at):
-    tables = {r["name"] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")} & TABLES
-    current, referenced, active, reports = booking_index(con, tables)
+    tables = cargo_reconciliation.tables_in(con)
+    index = cargo_legacy.evidence_index(con, tables)
+    held = cargo_reconciliation.held_manifests(con, tables)
+    from warehouses import onboard_cargo
+
+    onboard = onboard_cargo(con) if {"airframes", "otto_flights", "otto_audit"} <= tables else {}
     counts, summary = Counter(), Counter()
     issues = []
     known_awbs = {r[0] for r in con.execute("SELECT awb FROM cargo_shipments")}
@@ -71,15 +55,6 @@ def inspect(con, snapshot_at):
     if "bridge_inbound" in tables:
         for r in con.execute("SELECT shipment_id,status FROM bridge_inbound"):
             custody[r["shipment_id"]].append(r["status"])
-    cancellations = set()
-    if "soc_cancellation" in tables and "bookings" in tables:
-        # A sector cancellation does not identify an old cargo owner without its booking snapshot.
-        snapshot_columns = {r["name"] for r in con.execute("PRAGMA table_info(manual_pirep_booking_snapshots)")}
-        if {"soc", "pilot_id", "booking_key"} <= snapshot_columns:
-            cancellations = {f'{r["pilot_id"]}:{r["booking_key"]}' for r in con.execute("""
-                SELECT h.pilot_id,h.booking_key FROM manual_pirep_booking_snapshots h
-                JOIN soc_cancellation c ON CASE WHEN json_valid(h.soc) THEN json_extract(h.soc,'$.id') END=c.id
-                WHERE h.pilot_id=c.pilot_id""")}
     rollover = {r["id"]: kind for r, _, _, kind in cargo_orders.rollover_candidates(con, snapshot_at, intermediate_only=True)}
     for r in con.execute("""SELECT s.*,
             (SELECT m.event_type FROM cargo_movements m WHERE m.shipment_id=s.id
@@ -102,28 +77,15 @@ def inspect(con, snapshot_at):
         data = cargo_network.shipment_data(r["data"])
         key = r["reserved_booking_key"] or r["booking_key"]
         external = bool(custody[sid] or data.get("interline") or r["booking_key"].startswith("INTERLINE:"))
-        if status == "BOOKED":
-            linked = current.get(key)
-            if key in active:
-                add(PROTECT, "tracking_start_or_recovery_checkpoint")
-            if linked is None:
-                if "bookings" not in tables:
-                    add(REVIEW, "booking_table_unavailable")
-                elif key in cancellations:
-                    add(CONFIRMED, "booked_after_verified_dated_cancellation")
-                elif key in reports:
-                    add(HISTORICAL, "booked_with_filed_report_and_no_current_booking")
-                else:
-                    add(REVIEW, "booked_without_owning_booking")
-            elif sid not in linked:
-                add(REVIEW, "reserved_by_booking_but_absent_from_manifest")
-        if status != "BOOKED" and r["reserved_booking_key"]:
-            add(REVIEW, "reservation_on_non_booked_awb")
-        owners = referenced.get(sid, set())
-        if len(owners) > 1 or (owners and owners != {key}):
-            add(REVIEW, "conflicting_manifest_owners")
-        if owners and status in TERMINAL:
-            add(REVIEW, "terminal_awb_on_current_manifest")
+        if status == "BOOKED" and cargo_legacy.owner_identity(key) in index.started:
+            add(PROTECT, "tracking_start_or_recovery_checkpoint")
+        findings, evidence = cargo_legacy.assess(dict(r), data, cargo_reconciliation.movements(con, sid),
+            index, held, snapshot_at, onboard=sid in onboard, protected=external)
+        for issue in findings:
+            classification = (CONFIRMED if evidence["recovery"] and issue in (
+                "expired_claim_marker", "booked_after_verified_dated_cancellation", "cancelled_reservation")
+                else PROTECT if evidence["active"] else HISTORICAL if status in TERMINAL else REVIEW)
+            add(classification, issue)
         if any(not cargo_network.station_code(r[col]) for col in ("current_station", "origin", "destination")):
             add(REVIEW, "invalid_station")
         if r["booking_key"].startswith("ORDER:") and not cargo_network.customer_deadline(con, sid, True, data):
@@ -184,7 +146,7 @@ def main():
                 output.write("\n")
     except (OSError, ValueError, TypeError, sqlite3.Error):
         parser.exit(2, "Cannot read that snapshot or create the requested new output file.\n")
-    print(f'DC-01 snapshot {report["snapshot_at"]} · {sum(report["status_counts"].values()):,} AWBs')
+    print(f'Cargo snapshot {report["snapshot_at"]} · {sum(report["status_counts"].values()):,} AWBs')
     for key, count in sorted(report["finding_counts"].items()):
         print(f"{key.replace('_', ' ').title()} — {count:,} findings")
     print("Findings can overlap. Active telemetry and external acknowledgements require operator confirmation.")

@@ -9165,7 +9165,7 @@ company.register(app, globals())
 import cargo_management_api
 cargo_management_api.register(app, globals())
 import cargo_integrity_api
-cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity")
+cargo_integrity_api.register(app, db, cargo_management_api.BASE + "/integrity", airports=AIRPORTS)
 import finance_api
 finance_api.register(app, lambda: DB_PATH, settings)
 import investor_relations

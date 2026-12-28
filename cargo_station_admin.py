@@ -19,6 +19,7 @@ import auth
 import cargo_manifest
 import cargo_management
 import cargo_markets
+import cargo_legacy
 import cargo_network
 import cargo_orders
 import cargo_reconciliation
@@ -185,19 +186,14 @@ CUSTODY_LABELS = {
 def custody_view(con, code, now, airborne, rows):
     """Read-only, mutually exclusive placement of currently recorded custody."""
     owners = {}
-    for booking in con.execute("SELECT pilot_id,requested_at,data FROM bookings"):
-        data = cargo_network.shipment_data(booking["data"])
-        data.setdefault("requested_at", booking["requested_at"])
-        key = cargo_network.booking_cargo_key(data, booking["pilot_id"])
-        dispatch = data.get("dispatch")
-        if not isinstance(dispatch, dict):
-            continue
-        released = {sid for sid in data.get("cargo_released_ids") or () if isinstance(sid, str)}
-        for awb in dispatch.get("shipments") or ():
-            if isinstance(awb, dict) and awb.get("shipment_id") not in released:
-                owners[key, awb.get("shipment_id") or awb.get("awb")] = cargo_network.idle_release_due(data, now)
+    for key, data, lines in cargo_legacy.entries(con):
+        due = cargo_network.idle_release_due(data, now)
+        for awb in lines:
+            for reference in (awb.get("shipment_id"), awb.get("awb")):
+                if isinstance(reference, str) and reference:
+                    owners[cargo_legacy.owner_identity(key), reference] = due
     rotations = {"ROT:"+row[0] for row in con.execute("SELECT id FROM soc_rotation_instance WHERE status IN ('active','review')")}
-    pending_reports = {row[0] for row in con.execute("""SELECT p.pilot_id || ':' || p.booking_key FROM pireps p
+    pending_reports = {cargo_legacy.owner_identity(row[0]) for row in con.execute("""SELECT p.pilot_id || ':' || p.booking_key FROM pireps p
         WHERE p.review_status='Pending' AND p.demo=0 AND p.booking_key IS NOT NULL
         AND (p.dep=? OR p.arr=?)""", (code, code))}
     evidence = defaultdict(list)
@@ -209,10 +205,11 @@ def custody_view(con, code, now, airborne, rows):
 
     for row in rows:
         owner = row["reserved_booking_key"] or row["booking_key"]
-        human = owners.get((owner, row["id"]), owners.get((owner, row["awb"])))
+        key = cargo_legacy.owner_identity(owner)
+        human = owners.get((key, row["id"]), owners.get((key, row["awb"])))
         if row["otto_status"] == "Settling":
             add(row, "settling", True, "Aircraft arrival confirmed. Warehouse intake is pending settlement.")
-        elif owner in pending_reports and row["status"] == "BOOKED":
+        elif key in pending_reports and row["status"] == "BOOKED":
             add(row, "settling", True, "Human arrival report awaits review. The original booking remains protected.")
         elif row["status"] == "AWAITING_PARTNER":
             add(row, "partner", True)
@@ -220,7 +217,7 @@ def custody_view(con, code, now, airborne, rows):
             add(row, "booked", True, "An aged booking still owns this AWB. Check the flight before changing custody." if human else None)
         elif row["status"] == "BOOKED" or row["reserved_booking_key"] or row["reserved_previous_status"]:
             add(row, "unresolved", True, "No matching active manifest was found. Review the booking and arrival history.")
-        elif row["claimed_by"] and (row["claimed_until"] is None or row["claimed_until"] >= now):
+        elif row["claimed_by"] and (not cargo_network.valid_deadline(row["claimed_until"]) or row["claimed_until"] >= now):
             add(row, "claimed", True)
         elif row["security_status"] not in (None, "", "SPX", "SCO", "SHR") or not cargo_manifest.positive(row["gross_weight_lbs"]) or row["pieces"] <= 0:
             add(row, "unresolved", True, "Security or quantity prevents an available freight offer.")
