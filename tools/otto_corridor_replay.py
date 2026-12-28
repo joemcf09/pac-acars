@@ -77,9 +77,13 @@ class Corridor(cargo_export_study.Trial):
             withdrawn = cargo_orders.withdraw_stale(con, now,
                 intermediate_enabled=settings.get("cargo_intermediate_rollover_enabled", True) is True)
             batch = matched.get(str(int(now)), [])
+            if batch:
+                shipment_fields = {row["name"] for row in con.execute("PRAGMA table_info(cargo_shipments)")}
             for saved in batch:
                 doc = dict(saved)
                 receipt = doc.pop("receipt")
+                if set(doc) != shipment_fields:
+                    raise ValueError("The matched intake does not match the cargo shipment schema.")
                 fields = tuple(doc)
                 con.execute(f"INSERT INTO cargo_shipments ({','.join(fields)}) VALUES ({','.join('?' for _ in fields)})",
                             tuple(doc.values()))

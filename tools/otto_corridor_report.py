@@ -1,6 +1,7 @@
 """Summarize isolated corridor runs and compare identity-matched AWB outcomes."""
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 import json
 
@@ -20,6 +21,63 @@ def by_sector(rows):
     return groups
 
 
+
+def tails_and_cycles(rows):
+    tails, cycles = defaultdict(Counter), defaultdict(list)
+    for row in rows:
+        tails[row["tail"]].update(flights=1, block_min=row["block_min"], pounds=row["payload"],
+                                   revenue=row["revenue"], operating_cost=row["cost"])
+        cycles[row["instance"]].append(row)
+    result = {}
+    for identity, flights in cycles.items():
+        flights.sort(key=lambda row: row["sector"])
+        revenue = sum(s["revenue"] for s in flights)
+        cost = sum(s["cost"] for s in flights)
+        handling = sum(s["costs"].get("handling",0) for s in flights)
+        pounds = sum(s["payload"] for s in flights)
+        block = sum(s["block_min"] for s in flights)
+        span = (flights[-1]["arrived"]-flights[0]["departed"])/60
+        margin = (revenue-cost)/revenue if revenue else None
+        # With the observed cargo mix, keep recorded handling as a variable
+        # expense and all other recorded expenses fixed for this estimate.
+        floor = (cost-handling)*pounds/(revenue-handling) if pounds and revenue>handling else None
+        result[identity] = dict(tail=flights[0]["tail"], completed_sectors=len(flights),
+            path=[flights[0]["origin"],*(s["destination"] for s in flights)],
+            out=flights[0]["departed"], arrival=flights[-1]["arrived"], block_min=block,
+            ground_min=max(0,span-block), gross_sector_lbs=pounds, operating_contribution=revenue-cost,
+            operating_margin=margin, estimated_break_even_sector_lbs=round(floor,1) if floor is not None else None)
+    return tails, result
+
+
+def inventory(run):
+    """End-of-day custody of issued VHHH-origin AWBs, excluding new runout receipts."""
+    native = [awb for awb in run["awbs"].values() if awb["origin"] == "VHHH" and awb["events"]]
+    if not native:
+        return {}
+    first = int(min(awb["created"] for awb in native)//86400)*86400
+    end = first + run["days"]*86400
+    calendar = {}
+    for hour in range(first+86400, end+1, 86400):
+        banks = Counter()
+        for awb in native:
+            if awb["created"] >= hour:
+                continue
+            last = max((row for row in awb["events"] if row["time"] < hour), key=lambda row:row["time"], default=None)
+            if not last:
+                continue
+            status = last["status"] or "unclassified"
+            if last["retained"]:
+                key = "aboard_through"
+            elif status in ("AT_STATION","HELD_AT_STATION"):
+                key = (last["arr"] or last["dep"] or "unknown") + "_warehouse"
+            elif status.startswith("DELIVERED"):
+                key = "delivered"
+            else:
+                key = status.lower()
+            banks[key] += awb["pounds"]
+        calendar[datetime.fromtimestamp(hour-1,timezone.utc).date().isoformat()] = banks
+    return calendar
+
 def brief(run):
     keys = ("scenario","seed","days","target_airport","target_na","checked_in_available_b748",
             "isolated_equipment_overrides","planned_tails","daily","daily_missed","flow","tendered",
@@ -30,6 +88,7 @@ def brief(run):
     onward = [row for row in sectors if row["origin"] == "VHHH"]
     caps = sum(row["reconciliation"]["achievable_lbs"] for row in onward)
     loads = sum(row["payload"] for row in onward)
+    tails, cycles = tails_and_cycles(sectors)
     return {**{key:run[key] for key in keys if key in run},
             "rotation_states":Counter(row["status"] for row in jobs),
             "release_holds":Counter(run["release_holds"].values()),
@@ -37,7 +96,8 @@ def brief(run):
             "completed_sectors":len(sectors), "actual_outbound":len(onward),
             "outbound_lbs":loads, "outbound_limit_lbs":caps,
             "outbound_payload_pct":round(100*loads/caps,2) if caps else None,
-            "sector_summary":by_sector(sectors),
+            "sector_summary":by_sector(sectors), "airframe_summary":tails, "cycles":cycles,
+            "daily_vhhh_cohort_custody":inventory(run),
             "background_network":run.get("network")}
 
 

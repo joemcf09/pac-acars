@@ -14,10 +14,12 @@ This extends [PR #247](https://github.com/joemcf09/pac-acars/pull/247) from the 
 | Staff workflow | Evidence |
 | --- | --- |
 | Operational SOC publishing | [SOC configuration and validation](../soc-rot-01/README.md) |
-| Rotation dispatch | [First sector review](screenshots/rotation-dispatch.png) |
+| Dispatch planning | [First rotation sector](screenshots/rotation-dispatch.png) · [Individual flight options](screenshots/individual-planning-options.png) |
 | Preferred Routings | [Library](screenshots/preferred-routings.png) · [Map preview](screenshots/preferred-route-map.png) |
 | Rotation progress | [Concurrent airborne rotations](screenshots/rotation-airborne.png) · [Airborne waypoints](screenshots/airborne-waypoints.png) · [Technical ground stop](screenshots/rotation-ground-stop.png) · [Mobile](screenshots/rotation-ground-stop-mobile.png) |
 | Financial results | [Completed rotation](screenshots/rotation-settlement.png) |
+
+[DC-04H controlled and sustained replay evidence](corridor-replay.md).
 
 ### Data rights and estimated planning
 
@@ -39,6 +41,9 @@ At a technical stop, the entire through manifest stays under the assigned tail's
 - Stage concurrent departures, full cycles, Technical PANC custody, commercial pooling, grounded-tail interruption, restart recovery and settlements before considering production activation. Keep the 747 commitment conditional on the recorded economics and real fleet availability.
 - For rollback, disable new authorizations, settle airborne sectors, interrupt recoverable ground commitments, and verify no held Otto rotation cargo remains. Keep the migrated tables and frozen financial records on a simple application rollback. Restore a pre-change database only if the owner intends to roll back the whole data window and has reconciled transactions made after the backup.
 
-The private PAC Roadmap inventory returned `Resource not accessible by integration` using the configured connection. Proposed owner update: SOC-ROT-01 and OTTO-ROT-01 remain coupled in #247. Record the SOC checkpoint, cross-mode release and custody evidence, DC-04H matching and settlement defects, the reproducible replay and scenario outcomes, and staging acceptance as an owner gate.
+The private PAC Roadmap inventory returned `Resource not accessible by integration` using the configured connection. The proposed owner update keeps SOC-ROT-01 and OTTO-ROT-01 coupled in #247. Record the SOC checkpoint, cross-mode release and custody evidence, DC-04H matching and settlement defects, the reproducible replay and scenario outcomes, and staging acceptance as an owner gate.
 
 The migration probe started from the verified SOC build, ran the new startup migration twice, then reopened the same database with the previous application. Timetable, rotation, booking, flight, AWB, frozen-term, recognition and company ledger rows matched across all three phases. SQLite integrity and foreign-key checks passed on the drained synthetic database.
+
+
+The draft incorporates DC-04H's access-only core from PR #245 and references its sensitivity findings at bc8e938. Scheduled cargo and performance branches #246 and #244 remain separate. The existing maintenance and FIN-03 services come from merged upstream.
