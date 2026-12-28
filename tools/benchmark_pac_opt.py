@@ -271,6 +271,8 @@ def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault
                     failure = "finance_slot" if error.startswith("Finance is busy") else "finance_rate"
                 elif name == "fin_ledger" and response.status_code == 503:
                     failure = "finance_read_unavailable"
+                elif name == "soc" and response.status_code == 409 and error == "The timetable is busy. Retry this operation.":
+                    failure = "soc_read_busy"
                 elif response.status_code == 429:
                     failure = "rate_limited"
                 else:
@@ -590,6 +592,22 @@ def no_network(*args, **kwargs):
     raise OSError("External network disabled for PAC-OPT-01")
 
 
+def dashboard_recovery(app, path):
+    client = logged_in(app)
+    attempts = []
+    for _ in range(3):
+        response, ms = timed(lambda: client.get(path + "&refresh=1"))
+        payload = response.get_json(silent=True) or {}
+        fresh = response.status_code == 200 and bool(payload.get("history")) and not (
+            payload.get("stale") or payload.get("unavailable"))
+        attempts.append({"status": response.status_code, "elapsed_ms": ms, "fresh": fresh,
+                         "state": payload.get("state"), "unavailable": payload.get("unavailable")})
+        if fresh:
+            break
+        time.sleep(min(3, int(payload.get("retry_after") or 1)))
+    return attempts
+
+
 def run(args, directory):
     from datetime import datetime, timezone
 
@@ -729,6 +747,8 @@ def run(args, directory):
         workload["logbook_before_bytes"] = before_bytes
         workload["logbook_after_bytes"] = app.DB_PATH.stat().st_size
         workload["server_slots"] = args.server_slots or None
+        if args.dashboard_recovery:
+            workload["dashboard_recovery"] = dashboard_recovery(app, PATHS[dashboard])
     return {
         "revision": subprocess.check_output(["git", "-C", str(args.checkout), "rev-parse", "HEAD"], text=True).strip(),
         "working_tree_tracked_changes": bool(subprocess.check_output(
@@ -757,6 +777,7 @@ def main():
     parser.add_argument("--force-stock", action="store_true", help="Force each accelerated endurance stock pass to generate orders")
     parser.add_argument("--bearer-start", action="store_true", help="Start and complete human flights through a separate synthetic ACARS token")
     parser.add_argument("--long-dashboard-window", action="store_true", help="Use 90 instead of 7 days for each mixed-workload dashboard request")
+    parser.add_argument("--dashboard-recovery", action="store_true", help="Check whether the report becomes fresh after the request queue drains")
     parser.add_argument("--wal", action="store_true", help="Enable WAL only on the fresh benchmark logbook")
     parser.add_argument("--workload-only", action="store_true", help="Run the mixed workload without separate quiet probes")
     parser.add_argument("--server-slots", type=int, default=0, help="Model this many Waitress handler slots including request queue time")

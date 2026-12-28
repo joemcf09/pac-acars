@@ -234,6 +234,10 @@ class AnalyticsTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.OperationalError, "interrupted"):
                 nmd.collect(self.path, 7)
         self.assertLess(time.monotonic() - began, .5)
+        with patch.object(nmd, "flight_history", expensive_query), patch.object(nmd, "LONG_CPU_BUDGET", .03):
+            with self.assertRaises(nmd.SnapshotInterrupted) as limited:
+                nmd.collect(self.path, 90)
+        self.assertEqual((limited.exception.reason, limited.exception.section), ("read_cpu_budget", "history"))
         self.conn.execute("BEGIN EXCLUSIVE")
         began = time.monotonic()
         with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
@@ -416,13 +420,12 @@ class AccessTests(unittest.TestCase):
             self.assertIn("flights", public.json)
 
     def test_finance_denied_before_query_and_cache(self):
-        from unittest.mock import patch
         observer = self.client("P5")
-        admin = self.client("PAC0001")
-        with patch.object(nmd, "can_see_finance", return_value=False), \
+        with patch.object(nmd, "can_see_finance", side_effect=(True, False)), \
                 patch.object(nmd, "financial_snapshot", wraps=nmd.financial_snapshot) as report:
-            self.assertIn("finance", admin.get(ENDPOINT + "?period=24h&refresh=1").json)
-            restricted = observer.get(ENDPOINT + "?period=24h&refresh=1")
+            path = ENDPOINT + "?period=24h&source=human"
+            self.assertIn("finance", observer.get(path).json)
+            restricted = observer.get(path)
             self.assertEqual(restricted.status_code, 200)
             self.assertNotIn("finance", restricted.json)
             self.assertNotIn("finance", restricted.json["sections"])

@@ -90,7 +90,7 @@ def install_fixture(app, checkout, epoch):
     check(site.post("/api/auth/login", json={"pilot_id": "PAC0001", "password": PASSWORD}))
     check(site.post("/api/settings", json={"enforce_ranks": False, "enforce_pilot_location": False,
                                           "require_type_ratings": False, "require_release_signature": False}))
-    now = time.time()
+    now = int(time.time())
     frames = stock(app, 5, now=now)
     booking = stock(app, 1, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")[0]
     picker = stock(app, 1, now=now, origin="YPAD", destination="YSCB", aircraft="MD11F")[0]
@@ -98,7 +98,10 @@ def install_fixture(app, checkout, epoch):
     departure = datetime.fromtimestamp(now+900, timezone.utc).isoformat()
     for frame in frames:
         submit(site, confirmation, dispatch_body("PAC7001", frame, departure=departure))
-    assert otto.advance(app.db, app.app.logger, clock=lambda: now+900) == (5, 0)
+    with closing(app.db()) as con:
+        due = con.execute("SELECT MAX(out_at) FROM otto_flights WHERE status='Committed'").fetchone()[0] + 1
+    progressed = otto.advance(app.db, app.app.logger, clock=lambda: due)
+    assert progressed == (5, 0), progressed
     with closing(app.db()) as con:
         arrival = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE status='Enroute'").fetchone()[0] + 120
     return otto, arrival, booking, picker
@@ -136,7 +139,10 @@ def exercise(browser, origin, frame, cargo_frame, take_booking):
         page = context.new_page()
         page.set_default_timeout(9000)
         errors = []
+        console_errors = Counter()
         page.on("pageerror", lambda error: errors.append(str(error).splitlines()[0]))
+        page.on("console", lambda message: console_errors.update([message.text]) if message.type == "error"
+                and message.location.get("url", "").startswith(origin + "/") else None)
         results = {}
 
         def visible(selector):
@@ -196,7 +202,7 @@ def exercise(browser, origin, frame, cargo_frame, take_booking):
         go("public_roster", "roster", visible("#rosterRoot table tbody tr"))
         go("pirep_history", "logbook", visible("#view-logbook table tbody tr"))
         go("home_warm_navigation", "home", visible("#homeRoot .hero"))
-        return {"steps": results, "javascript_errors": errors}
+        return {"steps": results, "javascript_errors": errors, "local_console_errors": dict(console_errors)}
 
 
 def main():
@@ -225,10 +231,11 @@ def main():
         return response.json()
 
     with (TemporaryDirectory(prefix="pac-opt-workspace-") as data, patch.object(socket.socket, "connect", local_only),
-          website(checkout, data) as origin, sync_playwright() as pw):
+          website(checkout, data) as origin):
         import app
         otto, arrival, booking, picker = install_fixture(app, checkout, options.epoch)
-        with pw.chromium.launch() as browser, background(app, otto, arrival, options.loaded) as counts:
+        with (sync_playwright() as pw, pw.chromium.launch() as browser,
+              background(app, otto, arrival, options.loaded) as counts):
             samples = []
             for index in range(options.repeats):
                 sample = exercise(browser, origin, booking, picker, take_booking)

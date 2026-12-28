@@ -34,7 +34,7 @@ JOIN_LIMIT = 3
 BUSY_TIMEOUT = 0.075
 BUDGET = 2.25
 LONG_BUDGET = 8
-LONG_CPU_BUDGET = 1.8
+LONG_CPU_BUDGET = 2.5
 WRITER_CHECK_INTERVAL = 0.025
 MATERIALIZED = "MATERIALIZED" if sqlite3.sqlite_version_info >= (3, 35) else ""
 COMPLETED = "status IN ('Delivered','Delivered late','Diverted','Manual')"

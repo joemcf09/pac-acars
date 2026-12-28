@@ -1,10 +1,12 @@
 """Cross-process contention, safe overload responses and offline WAL recovery."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import io
 import sqlite3
 import subprocess
 import sys
+from threading import Event
 import time
 from unittest.mock import patch
 
@@ -45,6 +47,7 @@ with sqlite3.connect(sys.argv[1]) as con:
 
 def test_delete_commit_contention_rolls_back_and_otto_retries_cleanly():
     import app
+    import network_dashboard
     import otto
     from otto_fixtures import dispatch_body, policy, stock, submit
 
@@ -69,7 +72,24 @@ def test_delete_commit_contention_rolls_back_and_otto_retries_cleanly():
             assert con.execute("SELECT COUNT(*) FROM otto_audit WHERE flight_id=? AND event='completed'", (flight,)).fetchone()[0] == 0
             assert con.execute("SELECT reserved_booking_key FROM cargo_shipments WHERE id=?", (frame[1],)).fetchone()[0] == "OTTO:" + flight
 
-    assert otto.advance(app.db, app.app.logger, clock=lambda: due+120) == (2, 0)
+    reading = Event()
+
+    def long_history(con, *_):
+        reading.set()
+        con.execute("""WITH RECURSIVE counter(n) AS
+            (SELECT 1 UNION ALL SELECT n+1 FROM counter WHERE n<100000000)
+            SELECT SUM(n) FROM counter""").fetchone()
+
+    with ThreadPoolExecutor(1) as pool, patch.object(network_dashboard, "flight_history", long_history):
+        report = pool.submit(network_dashboard.collect, app.DB_PATH, "90")
+        assert reading.wait(2)
+        assert otto.advance(app.db, app.app.logger, clock=lambda: due+120) == (2, 0)
+        with pytest.raises(network_dashboard.SnapshotInterrupted) as interrupted:
+            report.result(timeout=2)
+        assert interrupted.value.reason == "waiting_writer"
+
+    complete = owner.get("/api/staff/network-dashboard?period=90")
+    assert complete.status_code == 200 and not complete.get_json()["unavailable"]
     assert otto.advance(app.db, app.app.logger, clock=lambda: due+120) == (0, 0)
     with closing(app.db()) as con:
         assert con.execute("SELECT COUNT(*) FROM otto_audit WHERE flight_id=? AND event='completed'", (flight,)).fetchone()[0] == 1

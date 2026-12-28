@@ -148,7 +148,7 @@ def measure_snapshots(app, module, baseline=False):
         print(f"{'Before' if baseline else 'After'} · {period}", flush=True)
         path = f"{ENDPOINT}?days={period}"
         cold, warm, sql, backend = [], [], [], []
-        failures, queries, probes = 0, [], 0
+        failures, incomplete, queries, probes = 0, 0, [], 0
         with patch.object(module, "sqlite3", connect_observing(sql.append)):
             for _ in range(7):
                 cache.snapshots.clear()
@@ -159,6 +159,7 @@ def measure_snapshots(app, module, baseline=False):
                     failures += 1
                 else:
                     assert response.status_code == 200, response.json
+                    incomplete += int(bool(response.json.get("unavailable")))
                     queries = [statement for statement in sql if statement.lstrip().startswith(("SELECT", "WITH"))]
                     probes = sql.count("PRAGMA schema_version")
             if not cache.snapshots:
@@ -171,6 +172,7 @@ def measure_snapshots(app, module, baseline=False):
         with closing(app.db()) as con:
             plans = [[row[3] for row in con.execute("EXPLAIN QUERY PLAN " + statement)] for statement in queries]
         results[period] = {"cold": stats(cold), "backend": stats(backend), "cold_unavailable": failures,
+                           "cold_incomplete": incomplete,
                            "warm": stats(warm), "bytes": len(response.data),
                            "cold_analytics_queries": len(queries), "warm_analytics_queries": len(sql),
                            "cold_read_lock_probes": probes, "plans": plans}
@@ -198,7 +200,7 @@ def measure_failover(app):
         return nmd.collect(app.DB_PATH, days)
 
     cache = nmd.SnapshotCache(load, app.app.logger)
-    cache.snapshots[30] = (0, {"days": 30})
+    cache.snapshots[30] = (time.monotonic() - 1, {"days": 30})
     times = []
     with ThreadPoolExecutor() as pool:
         winning = pool.submit(cache.get, 30)
@@ -273,7 +275,7 @@ def measure_pilot_traffic(app, staff):
                     except TimeoutError:
                         return False
                     except sqlite3.OperationalError as error:
-                        if str(error) not in ("interrupted", "database is locked"):
+                        if not isinstance(error, nmd.SnapshotInterrupted) and str(error) not in ("interrupted", "database is locked"):
                             raise
                         return False
                     finally:
