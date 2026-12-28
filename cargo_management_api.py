@@ -103,9 +103,9 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
     expected_per_visit = per_day * visit_days
     limit = min(1, cargo_orders.TENDERS_PER_ORIGIN / expected_per_visit) if expected_per_visit else 1
     rows = []
-    selected = {(market.final, market.customer_ref): market for market, _, _, _ in choices}
+    selected_markets = {(market.final, market.customer_ref): market for market, _, _, _ in choices}
     for proposed in graph.markets(origin):
-        market = selected.get((proposed.final, proposed.customer_ref), proposed)
+        market = selected_markets.get((proposed.final, proposed.customer_ref), proposed)
         if market.final != destination:
             continue
         queued = waiting.get((origin, market.path[0]), 0)
