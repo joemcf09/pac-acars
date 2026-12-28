@@ -8,6 +8,7 @@ from flask import current_app
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from aircraft_performance import fuel_problem, inconsistent_weights, number, ofp_weight_problem
+from otto_load import ofp_payload_limit, payload_limit
 
 MAX_DOCUMENT = 2_000_000
 MAX_FIXES = 600
@@ -102,7 +103,7 @@ def check_timing(generated, scheduled, departure, now):
         raise ValueError("The OFP departure time does not match the selected UTC departure.")
 
 
-def normalize(doc, provenance, mission, frame, profile, payload, departure, now, context, number_on_release):
+def normalize(doc, provenance, mission, frame, profile, payload, departure, now, context, number_on_release, *, selected=()):
     try:
         if "OFP" in doc:
             doc = doc["OFP"]
@@ -116,8 +117,6 @@ def normalize(doc, provenance, mission, frame, profile, payload, departure, now,
     fitted = dict(mission, payload_lbs=payload)
     fitted.pop("volume_cap", None)
     errors, _ = context["validate_ofp"](ofp, fitted, code)
-    if errors:
-        raise ValueError(errors[0])
     if not ofp["aircraft_icao"]:
         raise ValueError("The OFP does not identify the selected aircraft type.")
     clean = lambda value: re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
@@ -130,9 +129,22 @@ def normalize(doc, provenance, mission, frame, profile, payload, departure, now,
     expected_airline = context["filing_icao"]()
     if clean(ofp["airline"]) != clean(expected_airline):
         raise ValueError("Plan using PAC’s configured SimBrief filing identity.")
+    if errors:
+        if (selected and (ofp.get("origin") or {}).get("icao") == mission["origin"]["icao"]
+                and (ofp.get("destination") or {}).get("icao") == mission["destination"]["icao"]
+                and ofp["aircraft_icao"] in (profile["icao"], profile["simbrief_type"])
+                and abs(ofp["payload_lbs"] - payload) <= 2):
+            ofp_payload_limit(ofp, code, profile, selected)
+        raise ValueError(errors[0])
     weights = doc.get("weights") or {}
     if (number(weights.get("payload")) is None or abs(ofp["payload_lbs"] - payload) > (2 if payload else 0)
             or abs(ofp["cargo_lbs"] - payload) > (2 if payload else 0)):
+        if number(weights.get("payload")) is not None and ofp["payload_lbs"] + 2 < payload:
+            # The OFP describes an exact load, so a smaller filed payload needs
+            # a new OFP even if the aircraft could lift the selected AWBs.
+            room = ofp["payload_lbs"]
+            payload_limit(selected, room, f"The imported OFP specifies only {room:,} lb of cargo. Regenerate it for the selected AWBs.",
+                          ofp_payload=True)
         raise ValueError("The OFP cargo and payload must match the selected load. Regenerate the plan.")
     generated, scheduled = number(ofp["generated"]), number(ofp["departure_time_utc"])
     check_timing(generated, scheduled, departure, now)

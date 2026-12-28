@@ -349,11 +349,12 @@ function lsFocus(root, pos) {
   if (row) { const box = row.closest(".ls-table-wrap"); if (box) box.scrollTop = row.offsetTop - box.clientHeight / 2; }
 }
 const LS_CLASS = p => p.dg ? "dg" : p.shc.some(c => ["PER", "PIL", "COL", "PES", "PEF", "CRT", "EAT"].includes(c)) ? "cool" : p.shc.includes("VAL") ? "val" : p.shc.some(c => ["AOG", "HEA", "BIG"].includes(c)) ? "heavy" : p.shc.some(c => ["AVI", "LHO", "HEG"].includes(c)) ? "avi" : "gen";
-function deckRow(list, byPos, cap, label, positionLimits = {}) {
+function deckRow(list, byPos, cap, label, positionLimits = {}, inspectEmpty = false) {
   return `<div class="ls-deck-row"><span class="ls-deck-label">${label}</span><div class="ls-cells">${list.map(pos => {
     const p = byPos[pos], limit = Math.min(cap, Number(positionLimits[pos]) || cap);
     const fill = p ? Math.max(.08, Math.min(1, p.weight_lbs / limit)) : 0;
     return p ? `<button type="button" class="ls-cell ${LS_CLASS(p)}" data-pos="${esc(pos)}" title="${esc(`${pos} · ${p.unit} · ${p.contents} · ${fmt(p.weight_lbs)} lb / ${fmt(limit)} lb modeled position limit${p.dg ? " · DG " + p.dg : ""}`)}" aria-label="${esc(`${pos}, ${p.contents}, ${fmt(p.weight_lbs)} pounds of ${fmt(limit)} pound modeled position limit`)}"><i style="height:${Math.round(fill * 100)}%"></i><span>${esc(pos.replace(" BULK", ""))}</span></button>`
+      : inspectEmpty ? `<button type="button" class="ls-cell empty" data-pos="${esc(pos)}" aria-label="${esc(pos)} available"><span>${esc(pos.replace(" BULK", ""))}</span></button>`
       : `<span class="ls-cell empty" title="${esc(pos)} · empty"><span>${esc(pos.replace(" BULK", ""))}</span></span>`;
   }).join("")}</div></div>`;
 }
