@@ -210,7 +210,9 @@ def transfer_options(con, origin, destination, routes, pilot_id=None, now=None, 
     rotation = (mission or {}).get("soc_rotation")
     if rotation and rotation["technical_origin"]:
         key = "ROT:" + rotation["id"]
-        ids = [row[0] for row in con.execute("SELECT id FROM cargo_shipments WHERE reserved_booking_key=? ORDER BY awb", (key,))]
+        ids = [row[0] for row in con.execute("""SELECT s.id FROM cargo_shipments s WHERE s.reserved_booking_key=?
+            ORDER BY (SELECT MAX(m.id) FROM cargo_movements m
+                WHERE m.shipment_id=s.id AND m.event_type='FLIGHT_ARRIVAL'),s.awb""", (key,))]
         if selected_ids is not None and set(selected_ids) != set(ids):
             raise ValueError("Only the complete through manifest can continue from this technical stop.")
         return [dict(item, claimed_by_me=True, customer_deadline=customer_deadline(con, item["id"],

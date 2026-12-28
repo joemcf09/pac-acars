@@ -88,6 +88,9 @@ def type_problem(mission, code, context, estimate, *, fleet=None):
 
 
 def commitment_problem(con, frame, now, *, rotation=None):
+    import schedule_rotations
+    if problem := schedule_rotations.asset_problem(con, frame["asset_id"], rotation):
+        return problem
     if va.airframe_has_booking(con, frame["reg"], rotation=rotation):
         return "The aircraft is reserved by a pilot or an existing Otto flight."
     if acmi_fleet.committed(con, frame["asset_id"]):

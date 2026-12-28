@@ -1611,7 +1611,7 @@ def rotation_mission(con, identity, now, pilot, *, resolve_equipment=True, fleet
         mission["soc"].update(id=identity[len(rotations.PREFIX):], source_id=sector["id"] if source else None)
     traffic = dict(id=opportunity, index=index, version=plan["version"], stop=sector["stop"], count=len(plan["sectors"]),
                    technical_origin=sector["technical_origin"], unload=sector["unload"],
-                   itinerary_origin=sector["itinerary_origin"], asset=asset, registration=reg["reg"] if reg else None)
+                   itinerary_origin=sector["itinerary_origin"], load_sector=sector.get("load_sector", index), asset=asset, registration=reg["reg"] if reg else None)
     mission.update(id=identity, title=plan["name"], soc_rotation=traffic, direct_cargo=True,
                    fixed_airframe=traffic["registration"],
                    aircraft=[code for code in plan["aircraft"] if not current or code == current["aircraft"]])
@@ -6008,6 +6008,9 @@ def build_dispatch_with_transfers(booking, selected, *, preliminary=False, room_
                                      if room_lbs is None else room_lbs)
         if booking["cargo_transfer_weight_lbs"] > booking["cargo_room_lbs"]:
             raise ValueError("The selected AWBs exceed the planned payload limit.")
+    rotation = booking["mission"].get("soc_rotation")
+    if rotation and (rotation["stop"] == "technical" or rotation["technical_origin"]):
+        booking["manifest_seed"] = f"{rotation['id']}:{rotation['load_sector']}:{booking['aircraft']}"
     manifest = dispatch.generate(booking, FLEET, dispatch_pilot() if captain is None else captain)
     if manifest["shipments"] and not booking["mission"].get("direct_cargo"):
         shipments.route_through(manifest, scheduled_connectivity(), booking.get("manifest_seed") or booking["flight_number"])
@@ -8062,7 +8065,9 @@ def commercial_connectivity(con, now):
 
 def stock_payload_limit(route, code, *, con=None):
     if path := route.get("rotation_path"):
-        return min(stock_payload_limit(leg, code, con=con) for leg in path)
+        paths = route.get("rotation_paths") or [path]
+        return max((min(stock_payload_limit(leg, code, con=con) for leg in option)
+                    for option in paths if code in option[0]["aircraft"]), default=0)
     mission = cargo_orders.empty_offer(route)
     fuel = plan_estimate(mission, code, con=con)["fuel"]
     if fuel["block"] > FLEET[code].get("usable_fuel_lbs", 0):

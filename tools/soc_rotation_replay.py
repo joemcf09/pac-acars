@@ -109,7 +109,8 @@ def publish(con, app, roster, now):
 def mission(route, plan, step):
     sector = plan["sectors"][step]
     return dict(route, direct_cargo=True, soc_rotation=dict(id=plan["id"], index=step, stop=sector["stop"],
-        unload=sector["unload"], itinerary_origin=sector["itinerary_origin"], technical_origin=sector["technical_origin"]))
+        unload=sector["unload"], itinerary_origin=sector["itinerary_origin"], load_sector=sector["load_sector"],
+        technical_origin=sector["technical_origin"]))
 
 
 def cargo(con, app, route, code, room, now, network):

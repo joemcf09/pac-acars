@@ -125,12 +125,16 @@ def occurrence(con, terms, day, fleet, resolve=None, *, releases=None, cache=Non
         for row in chosen:
             if row["model"] == "basic" and store.today(row["dep"]).isoformat() != row["service_day"]:
                 problems.append(f"Basic departure from {row['origin']} falls outside its selected UTC service day.")
+    commercial_origin = 0
     for i, row in enumerate(chosen):
         row["ground"] = (None if not i else row["turn"] if anchor is None else (row["dep"] - chosen[i-1]["arr"]) // 60)
         row["rotation_date"] = day.isoformat()
         row["unload"] = next(after["destination"] for after in chosen[i:] if after["stop"] == "commercial")
         row["technical_origin"] = i > 0 and chosen[i-1]["stop"] == "technical"
-        row["itinerary_origin"] = next(before["origin"] for before in reversed(chosen[:i+1]) if not before.get("technical_origin"))
+        row["itinerary_origin"] = chosen[commercial_origin]["origin"]
+        row["load_sector"] = commercial_origin
+        if row["stop"] == "commercial":
+            commercial_origin = i + 1
     models = {row["model"] for row in chosen}
     plan = dict(sectors=chosen, aircraft=sorted(common), asset=terms["asset"], name=terms["name"],
                 mode=next(iter(models)) if len(models) == 1 else "mixed", service_day=day.isoformat(),
@@ -429,15 +433,24 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
             a, b = span[0]["origin"], span[-1]["destination"]
             if a != b:
                 markets[a, b, span[0]["customer_ref"]].append((span, plan))
-    for (a, b, customer), choices in markets.items():
-        span, plan = min(choices, key=lambda pair: (len(pair[0]), pair[1]["id"]))
-        physical = []
+    def physical_path(span, types):
+        results = []
         for row in span:
             origin, dest = airports[row["origin"]], airports[row["destination"]]
-            physical.append(dict(source.get((row["service"], row["leg"]), {}), origin=origin, destination=dest,
-                                 id=row["route"] or f"SOC-LANE:{row['service']}:{row['leg']}",
-                                 aircraft=plan["aircraft"], target_block_min=row["block"],
-                                 distance_nm=round(distance(origin["lat"], origin["lon"], dest["lat"], dest["lon"]))))
+            results.append(dict(source.get((row["service"], row["leg"]), {}), origin=origin, destination=dest,
+                                id=row["route"] or f"SOC-LANE:{row['service']}:{row['leg']}",
+                                aircraft=types, target_block_min=row["block"],
+                                distance_nm=round(distance(origin["lat"], origin["lon"], dest["lat"], dest["lon"]))))
+        return results
+
+    for (a, b, customer), choices in markets.items():
+        span, plan = min(choices, key=lambda pair: (len(pair[0]), pair[1]["id"]))
+        physical = physical_path(span, plan["aircraft"])
+        variants = {}
+        for legs, candidate in choices:
+            signature = tuple((leg["service"], leg["leg"], leg["rev"]) for leg in legs), tuple(candidate["aircraft"])
+            if signature not in variants:
+                variants[signature] = physical_path(legs, candidate["aircraft"])
         opportunities_data = [dict(id=p["id"], day=p["service_day"], mode=p["mode"], types=p["aircraft"],
                                    path=[r["destination"] for r in rs], sectors=[r["id"] for r in rs],
                                    allocation_state=p["instance_status"])
@@ -448,6 +461,7 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
                              origin=airports[a], destination=airports[b], customer_ref=customer, aircraft=aircraft,
                              target_block_min=sum(r["target_block_min"] for r in physical),
                              distance_nm=sum(r["distance_nm"] for r in physical), rotation_path=physical,
+                             rotation_paths=list(variants.values()),
                              rotation_opportunities=opportunities_data,
                              rotation_frequency=len({p["id"] for _, p in choices if p["mode"] != "basic"}) / days))
     return retained

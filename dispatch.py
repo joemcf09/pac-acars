@@ -573,6 +573,7 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             raise ValueError(problem)
     deck = d["deck"]
     slots = transfer_slots(d)
+    technical = ((booking.get("mission") or {}).get("soc_rotation") or {}).get("stop") == "technical"
     budget = main_deck_budget(d["aircraft"])
     main_left = None if budget is None else budget - sum(cargo_manifest.weight(p["weight_lbs"])
         for p in d["positions"] if p["pos"] in deck["main"])
@@ -661,17 +662,19 @@ def attach_transfers(d, shipments, booking, *, packing_state=None):
             track.extend([
                 {"code": "MAN", "what": manifest_event, "at": stamp(std - dt.timedelta(minutes=20)), "where": d["origin"]["icao"]},
                 {"code": "DEP", "what": "DEPARTED", "at": stamp(std), "where": d["origin"]["icao"]},
-                {"code": "ARR", "what": "ARRIVED", "at": stamp(sta), "where": d["destination"]["icao"]},
-                {"code": "RCF", "what": "RECEIVED FROM FLIGHT", "at": stamp(sta + dt.timedelta(minutes=35)),
-                 "where": d["destination"]["icao"]},
+                {"code": "ARR", "what": "ARRIVED · RETAINED ABOARD" if technical else "ARRIVED",
+                 "at": stamp(sta), "where": d["destination"]["icao"]},
             ])
-            final = (shipment.get("destination") or {}).get("icao") or item["destination"]
-            if final == d["destination"]["icao"]:
-                track.append({"code": "DLV", "what": "DELIVERED TO CONSIGNEE", "at": stamp(sta + dt.timedelta(hours=6)),
+            if not technical:
+                track.append({"code": "RCF", "what": "RECEIVED FROM FLIGHT", "at": stamp(sta + dt.timedelta(minutes=35)),
                               "where": d["destination"]["icao"]})
-            else:
-                track.append({"code": "TRS", "what": f"TRANSFER TO {final}", "at": stamp(sta + dt.timedelta(minutes=50)),
-                              "where": d["destination"]["icao"]})
+                final = (shipment.get("destination") or {}).get("icao") or item["destination"]
+                if final == d["destination"]["icao"]:
+                    track.append({"code": "DLV", "what": "DELIVERED TO CONSIGNEE", "at": stamp(sta + dt.timedelta(hours=6)),
+                                  "where": d["destination"]["icao"]})
+                else:
+                    track.append({"code": "TRS", "what": f"TRANSFER TO {final}", "at": stamp(sta + dt.timedelta(minutes=50)),
+                                  "where": d["destination"]["icao"]})
             awb_doc["track"] = track
             shipment["awb_doc"] = awb_doc
         d["shipments"].append(shipment)

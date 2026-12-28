@@ -104,6 +104,11 @@ def exercise(app, mode):
         assert observer.post(URL + "/rotation", json=dict(action="archive", id=a["id"]), headers=headers).status_code == 403
         stale = staff.post(URL + "/rotation", json=dict(action="deactivate", id=a["id"], version=0), headers=headers)
         assert stale.status_code == 409
+        impossible = dict(terms_a, legs=[terms_a["legs"][0], dict(terms_a["legs"][1], turn=1440)])
+        if mode != "basic":
+            invalid = json_ok(staff.post(URL + "/rotation", headers=headers,
+                              json=dict(action="preview", operational=True, terms=impossible)))
+            assert any("ground minutes" in warning for warning in invalid["warnings"])
         pair = []
         for client, (item, _), tail in zip((first, second), entries, frames):
             identity = f"{item['id']}:{day}:0"
@@ -210,6 +215,9 @@ def exercise_cargo(app):
         assert other.get(f"/api/scheduled-network/rotations/sector/{identity}:1").status_code == 409
         onward = book(1, [])
         assert [row["awb"] for row in onward["dispatch"]["shipments"]] == [awb]
+        def ulds(booking):
+            return sorted((unit["unit"], unit["weight_lbs"], unit["pieces"]) for unit in booking["dispatch"]["positions"])
+        assert ulds(onward) == ulds(first)
         json_ok(pilot.delete("/api/booking", json=dict(requested_at=onward["requested_at"])))
         onward = book(1, [])
         result = file(onward)

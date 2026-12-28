@@ -685,7 +685,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
 
         def payload_limit(route,code):
             if path := route.get("rotation_path"):
-                return path_limit(json.dumps({"rotation_path": path}, sort_keys=True), code)
+                return path_limit(json.dumps({"rotation_path": path, "rotation_paths": route.get("rotation_paths")}, sort_keys=True), code)
             if (route["id"],route.get("customer_ref")) not in by_route:
                 return app.stock_payload_limit(route,code)
             return performance(route["id"],route.get("customer_ref"),code)[0]
