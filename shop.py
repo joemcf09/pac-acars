@@ -18,6 +18,7 @@ from itsdangerous import BadData, URLSafeSerializer
 from uuid import uuid4
 
 import auth
+import airspace_policy
 import conflict_zones
 import heavy_check
 import maintenance as mx
@@ -543,6 +544,10 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
 
     zone_policy = {key: rules.get(key) for key in ("conflict_zones_enabled", "conflict_zone_overrides")}
 
+    catalogue = conflict_zones.revisions(con) if conflict_zones.enabled(zone_policy) else ()
+    zones = [zone for zone, _, _ in airspace_policy.intervals(catalogue, now, now)]
+    airport_index = conflict_zones.index_for(zones)
+
     pricing = fuel_pricing.context(rules, va.C["AIRPORTS"], _db) if itinerary is None else None
 
     @lru_cache(maxsize=None)
@@ -563,7 +568,7 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
         estimate = system_flights.estimate_reposition(tail["type"], ac, nm, rules, fuel=station_price(a["icao"]),
                                                       ownership=ownership, terms=costing)
         return {"from": a["icao"], "to": b["icao"], "estimate": estimate,
-                "cautions": ferry_cautions(a, b, zone_policy) if check_airspace else []}
+                "cautions": ferry_cautions(a, b, zone_policy, catalogue=catalogue, at=now) if check_airspace else []}
 
     def project(state, airport, candidate):
         estimate = candidate["estimate"]
@@ -609,7 +614,7 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
 
             def screen(a, b):
                 try:
-                    return ferry_cautions(a, b, zone_policy)
+                    return ferry_cautions(a, b, zone_policy, catalogue=catalogue, at=now)
                 except ValueError:
                     return None
 
@@ -627,7 +632,8 @@ def reposition_terms(con, reg, pid, now, destination, itinerary=None, *, referen
             airports = (a for a in va.C["AIRPORTS"].values()
                         if (a.get("rwy_ft") or 0) >= ac["min_rwy_ft"]
                         and a.get("fuel_available") is not False
-                        and not conflict_zones.restricted_airport(a["icao"], zone_policy))
+                        and not any(z["level"] == "restricted" for z in
+                                    conflict_zones.airport_matches(a, zones, airport_index)))
             distance_limit = aircraft_performance.estimated_distance_bound(tail["type"], performance)
 
             minimum = {"price": pricing.minimum()}
@@ -701,9 +707,9 @@ def _reposition_revision(con, terms, tail, zone_policy):
                                      sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def ferry_cautions(origin, arrival, policy):
+def ferry_cautions(origin, arrival, policy, *, catalogue=None, at=None):
     zone = conflict_zones.assess(origin, arrival, None, policy, Path(__file__).resolve().parent / "data",
-                                 stop_at_restriction=True)
+                                 stop_at_restriction=True, catalogue=catalogue, at=at, persistent=True)
     if zone and zone["level"] == "restricted":
         raise ValueError(zone["text"])
     return [item["name"] for item in zone["zones"]] if zone else []

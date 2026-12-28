@@ -744,6 +744,26 @@ def lane_reputation(con, now, unified, config, *, rotation_history=True):
                             service_days=config["fields"]["history_days"] if unified else 14)
 
 
+def airspace_eligible_routes(con, routes, settings, now):
+    import conflict_zones
+
+    if not conflict_zones.enabled(settings):
+        return list(routes)
+    restrictions = conflict_zones.zones(settings, at=now, con=con)
+    eligible = {}
+
+    def allowed(airport):
+        code = (airport or {}).get("icao")
+        if not code:
+            return True
+        if code not in eligible:
+            zone = conflict_zones.airport_zone(code, restrictions)
+            eligible[code] = not zone or zone["level"] != "restricted"
+        return eligible[code]
+
+    return [route for route in routes if allowed(route.get("origin")) and allowed(route.get("destination"))]
+
+
 def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=None, published=None, config=None,
          reputation=None):
     """Top up each station's waiting freight to its target. Returns how many orders were created and withdrawn."""
@@ -758,7 +778,7 @@ def tick(con, routes, fleet, pilot, st, now=None, force=False, *, payload_limit=
     if not due(con, now, unified=unified, force=force):
         return out
     out["withdrawn"] = withdraw_stale(con, now, intermediate_enabled=st.get("cargo_intermediate_rollover_enabled", True) is True)
-    routes = list(routes)
+    routes = airspace_eligible_routes(con, routes, st, now)
     learn(routes)
     rng = random.Random(f"orders|{int(now // TICK_S)}")
     if config is None:
@@ -855,6 +875,8 @@ def ensure_route(con, route, fleet, pilot, aircraft, st, now=None, routes=None, 
         return 0
     if not con.in_transaction:
         con.execute("BEGIN IMMEDIATE")
+    if not airspace_eligible_routes(con, (route,), st, now):
+        return 0
     last, last_unified = _stock_clock(con)
     if _recent_mode_change(con, now, last) or (last_unified and now - last < TICK_S):
         return 0

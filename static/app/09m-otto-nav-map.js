@@ -7,9 +7,9 @@ function ottoNavigationLabel(point, sources = []) {
   ].filter(Boolean).join(" · ");
 }
 
-function makeOttoNavigationMap(host) {
+function makeOttoNavigationMap(host, style = S.settings.map_style || "dark") {
   // Routing previews can be replaced or closed while a move is queued.
-  return makeBaseMap(host,{theme:"dark",style:S.settings.map_style || "dark",zoomAnimation:false}).map;
+  return makeBaseMap(host,{theme:"dark",style,zoomAnimation:false}).map;
 }
 
 function ottoNavigationMap(map, controls, status, route, resolution, appendPoint, pickCandidate) {

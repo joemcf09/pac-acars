@@ -13,6 +13,7 @@ from uuid import uuid4
 from flask import jsonify, request
 from itsdangerous import BadData, URLSafeTimedSerializer
 
+import airspace_policy
 import conflict_zones
 import otto_planning
 from staff_capabilities import OTTO_DISPATCH
@@ -42,14 +43,14 @@ def offset(point, heading, nautical_miles):
     return math.degrees(new_lat), (math.degrees(new_lon)+180) % 360-180
 
 
-def assessment(context, mission, route):
-    return context["flight_zone"](mission, {"route_points": route["points"]})
+def assessment(context, mission, route, *, at=None, con=None):
+    return context["flight_zone"](mission, {"route_points": route["points"]}, at=at, con=con)
 
 
-def estimated(context, mission, feasible):
+def estimated(context, mission, feasible, *, at=None, con=None):
     origin, destination = mission["origin"], mission["destination"]
     direct = geometry(origin, destination, [], method="estimated", route="", provenance="PAC simulated")
-    zone = assessment(context, mission, direct)
+    zone = assessment(context, mission, direct, at=at, con=con)
     if not zone or zone["level"] != "restricted":
         return direct
     if zone.get("restricted_airport"):
@@ -73,7 +74,7 @@ def estimated(context, mission, feasible):
                     candidates.append(route)
     check = context.get("otto_airspace_check", context["flight_zone"])
     for route in sorted(candidates, key=lambda row: row["distance_nm"]):
-        risk = check(mission, {"route_points": route["points"]})
+        risk = check(mission, {"route_points": route["points"]}, at=at, con=con)
         if (not risk or risk["level"] != "restricted") and feasible(route):
             return route
     raise otto_planning.AirspaceError(dict(zone, text="No compliant PAC Estimated route fits the detour and aircraft limits. " + zone["text"]))
@@ -96,17 +97,17 @@ def lookup(con, context, mission, code, key=None):
                     validation_status=facts.get("validation_status"),original_route=facts.get("input_route"))
 
 
-def plan(con, context, mission, code, body, feasible):
+def plan(con, context, mission, code, body, feasible, *, at=None):
     method = body.get("planning_method", "estimated")
     if method not in ("auto", "estimated", "preferred"):
         raise ValueError("Choose PAC estimated planning, a preferred routing or a validated SimBrief OFP.")
-    if method != "estimated":
+    if method != "estimated" or body.get("preferred_route"):
         key = body.get("preferred_route")
         if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key)):
             raise ValueError("Choose a valid saved preferred routing.")
         saved = lookup(con, context, mission, code, key)
         if saved:
-            risk = assessment(context, mission, saved)
+            risk = assessment(context, mission, saved, at=at, con=con)
             if not risk or risk["level"] != "restricted":
                 if feasible(saved):
                     return saved
@@ -116,7 +117,7 @@ def plan(con, context, mission, code, body, feasible):
                 raise otto_planning.AirspaceError(risk)
         if key or method == "preferred" or body.get("allow_estimated") is False:
             raise ValueError("No compliant preferred routing is available for this sector and aircraft.")
-    return estimated(context, mission, feasible)
+    return estimated(context, mission, feasible, at=at, con=con)
 
 
 def text(value, field, limit):
@@ -279,6 +280,24 @@ def register(app, context, access, clock):
                 return jsonify(error="An authorized Staff browser session is required."), 403
             try:
                 if request.method == "GET":
+                    if requested := request.args.get("airspace"):
+                        ids = requested.split(",")
+                        if len(ids) > 25 or any(not re.fullmatch("[0-9a-f]{32}", key) for key in ids):
+                            raise ValueError("Choose up to 25 preferred routings for airspace review.")
+                        assessments = {}
+                        if conflict_zones.enabled(context["settings"]()):
+                            rows = con.execute("""SELECT * FROM otto_preferred_route
+                                WHERE status='active' AND id IN (SELECT value FROM json_each(?))""",
+                                (json.dumps(ids),))
+                            for row in rows:
+                                a, b = (context["AIRPORTS"].get(row[field]) for field in ("origin", "destination"))
+                                if a and b:
+                                    facts = json.loads(row["data"])
+                                    route = geometry(a, b, facts["fixes"], method="preferred")
+                                    risk = assessment(context, {"origin": a, "destination": b}, route, con=con)
+                                    if risk:
+                                        assessments[row["id"]] = risk
+                        return jsonify(assessments=assessments)
                     if key := request.args.get("id"):
                         row = con.execute("SELECT * FROM otto_preferred_route WHERE id=?", (key,)).fetchone()
                         if not row:
@@ -286,7 +305,7 @@ def register(app, context, access, clock):
                         data = json.loads(row["data"])
                         a, b = (context["AIRPORTS"].get(row[field]) for field in ("origin", "destination"))
                         route = geometry(a, b, data["fixes"], method="preferred") if a and b else None
-                        risk = assessment(context, {"origin": a, "destination": b}, route) if route else None
+                        risk = assessment(context, {"origin": a, "destination": b}, route, con=con) if route else None
                         return jsonify(routing=dict(row, data=data, types=json.loads(row["types"])),
                                        route=route, assessment=risk)
                     if request.args.get("view") == "library":
@@ -302,13 +321,21 @@ def register(app, context, access, clock):
                                    json_extract(data,'$.reference.block_min') AS block_min
                             FROM otto_preferred_route ORDER BY updated DESC,id
                         """)]
+                        rules = context["settings"]()
+                        if conflict_zones.enabled(rules):
+                            active_zones = conflict_zones.zones(rules, con=con)
+                            affected = {route["id"] for entry in airspace_policy.activation_impacts(con, active_zones)
+                                        for route in entry["routings"]}
+                            for item in rows:
+                                if item["id"] in affected:
+                                    item["airspace_revalidation"] = True
                         airports = {row[field] for row in rows for field in ("origin", "destination")}
                         try:
                             with store.control() as catalogue:
                                 active = catalogue.execute("SELECT active FROM state").fetchone()[0] if catalogue else None
                         except sqlite3.Error:
                             active = None
-                        return jsonify(routings=rows,active_dataset=active, airports={code: context["AIRPORTS"].get(code, {}).get("name", code)
+                        return jsonify(routings=rows,active_dataset=active, airspace_enabled=conflict_zones.enabled(rules), airports={code: context["AIRPORTS"].get(code, {}).get("name", code)
                                        for code in sorted(airports)},
                                        fleet={code: aircraft.get("name", code) for code, aircraft in context["FLEET"].items()})
                     values = [str(request.args.get(key, "")).upper() for key in ("origin", "destination")]

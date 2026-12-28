@@ -12,6 +12,8 @@ import acmi_admin
 import acmi_operations
 import activity
 import auth
+import airspace_policy
+import conflict_zones
 import company
 import observer_access
 import ops_exception_desk
@@ -53,7 +55,20 @@ def sql_count(query):
     return resolve
 
 
+def airspace_count(snapshot):
+    now = snapshot.now
+    active = conflict_zones.zones(snapshot.settings, at=now, con=snapshot.con)
+    due = sum(1 for zone in active
+              if zone.get("expires") is not None and zone["expires"] <= now + 7*86400)
+    failure = snapshot.con.execute("""SELECT action FROM airspace_audit
+        WHERE action IN ('reference_refresh', 'reference_refresh_failed') ORDER BY serial DESC LIMIT 1""").fetchone()
+    impacts = sum(len(item[key]) for item in airspace_policy.activation_impacts(snapshot.con, active)
+                  for key in ("routings", "schedules", "flights"))
+    return due + impacts + int(bool(failure and failure[0] == "reference_refresh_failed"))
+
+
 PROVIDERS = (
+    Provider("airspace", "airspace reviews and reference import failures", "/api/staff/airspace", airspace_count),
     Provider("complaints", "shipper complaints awaiting a response", "/api/staff/complaints",
              sql_count("SELECT COUNT(*) FROM complaints WHERE status='open'")),
     Provider("applications", "pilot applications awaiting a decision", "/api/staff/overview",

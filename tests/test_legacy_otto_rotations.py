@@ -64,6 +64,7 @@ def soc_services(app, staff, day, *, ambiguous=False, timed=False):
 
 
 def test_pacific_duty_custody_cutover_and_conversion():
+    import airspace_policy
     import app as A
     import cargo_revenue
     import otto
@@ -131,6 +132,20 @@ def test_pacific_duty_custody_cutover_and_conversion():
         body = dict(rotation=duty["id"], registration=tail, planning_method="estimated")
         preview = lambda **fields: dispatcher.post(ROTATIONS, headers=dheaders, json=dict(body, action="review", **fields))
         assert observer.post(ROTATIONS, headers=headers, json=dict(body, action="review")).status_code == 403
+        # A restriction that starts after the first departure still applies to
+        # the projected PANC–KCVG sector. Preview must fail before any commitment.
+        enforcement = "/api/staff/airspace/enforcement"
+        json_ok(staff.post(enforcement, json={"enabled": True}))
+        zone = dict(id="legacy-duty-test", name="Test KCVG restriction", level="restricted", pct=0,
+                    effective=at + 3600, airports=["KCVG"], prefixes=[])
+        with closing(A.db()) as con, con:
+            airspace_policy.append(con, zone, "published", "test", "publish")
+        restricted = preview()
+        assert restricted.status_code == 409 and "Sector 2" in restricted.json["error"], restricted.json
+        assert zone["name"] in restricted.json["error"], restricted.json
+        with closing(A.db()) as con:
+            assert not con.execute("SELECT 1 FROM otto_flights").fetchone()
+        json_ok(staff.post(enforcement, json={"enabled": False}))
         with patch("acmi_fleet.committed", return_value=True):
             assert b"commercially committed" in preview().data
         with closing(A.db()) as con, con:

@@ -57,7 +57,9 @@ def sector_inputs(con, context, plan, step, registration, options, actor, now, *
                   zone_ack=options.get("zone_ack") if step == 0 else None)
     if step == 0 and options.get("first_plan") == "simbrief":
         inputs.update(planning_method="simbrief", plan_token=options.get("first_plan_token"))
-    nav = None if importing or inputs["planning_method"] == "simbrief" else otto.navigation(con, frame, mission, inputs, context)
+    nav = None
+    if not importing and inputs["planning_method"] != "simbrief":
+        nav = otto.navigation(con, frame, mission, inputs, context, at=sector["dep"] or now)
     network = "legacy" if plan.get("legacy_source") else "soc"
     flight = otto.flight_plan(con, frame, mission, network, context, rules, now, nav=nav)
     room = flight[4]
@@ -117,6 +119,8 @@ def prepare(con, context, plan, step, registration, options, actor, now):
 
 def launch(con, plan, step, detail, actor, now):
     booking = detail["booking"]
+    out = max(now, detail["schedule"]["out"] or now)
+    otto.check_released_airspace(con, va.C, detail, out, otto.planned_arrival(detail, out), step)
     if not va.claim_airframe(con, booking["airframe"], booking["aircraft"], detail["report"]["dep"],
                              mission=booking["mission"]):
         raise ValueError("A human booking or fleet restriction holds this aircraft.")
@@ -182,14 +186,16 @@ def legacy_duty(con, context, plan, options, detail, actor, now):
                     raise ValueError(problem)
                 route = options["preferred_routes"].get(str(index))
                 nav = otto.navigation(con, frame, mission, dict(options, preferred_route=route, rotation=True,
-                                      planning_method="preferred" if route else options["planning_method"]), context)
-                assessment = context["flight_zone"](mission, {"route_points": nav["points"]})
+                                      planning_method="preferred" if route else options["planning_method"]), context,
+                                      at=departure)
+                _, _, flight, block, room, _, _ = otto.flight_plan(
+                    con, frame, mission, "legacy", context, rules, departure, projected_fuel=residual, nav=nav)
+                assessment = context["flight_zone"](mission, dict(nav, route_points=nav["points"]), at=departure,
+                                                    end_at=departure + round(block * 60), con=con)
                 if assessment and assessment["level"] == "restricted":
                     raise ValueError(assessment["text"])
                 if assessment and assessment["level"] == "caution":
                     cautions[str(index)] = assessment["zones"]
-                _, _, flight, block, room, _, _ = otto.flight_plan(
-                    con, frame, mission, "legacy", context, rules, departure, projected_fuel=residual, nav=nav)
                 if row["technical_origin"] and room < span_payload:
                     raise ValueError("This fuel plan cannot carry the approved through payload.")
                 fuel, method, airborne = flight["fuel"], nav["method"], block - 25

@@ -29,6 +29,7 @@ GROUPS = (
         ("Transfer hours, activity and engagement", "transfers activity engagement weekly-recap vatsim-flights.csv", "Observer cannot approve transfers or send nudges."),
     )),
     ("Operations", (
+        ("Airspace Management", "airspace", "Inspect policy and delegate preparation and approval separately."),
         ("Otto Cargo Flights", "otto", "Dispatch and expedited arrival can be delegated separately."),
         ("Flight support and releases", "flight-ops booking", "Intervention and forced booking release require Site Administrator."),
         ("Communications Center", "hoppie", "Dispatcher can read traffic/stations and send or review messages; station policy, logon and configuration require Site Administrator. Sending depends on enabled service and station policy."),
