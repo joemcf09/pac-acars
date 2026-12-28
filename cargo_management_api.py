@@ -82,18 +82,21 @@ def stock_status(con, config, legacy, now, unified, attempt):
                                error=bool(bridge.STATUS.get("last_error"))))
 
 
-def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical):
+def measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, *, physical,
+               payload_limit=None):
     fields = config["fields"]
     model = cargo_markets.DemandModel(config["participation"], day, season_factor=1 + fields["season_pct"] / 100)
     history = lanes.compute(con, now, include_otto=True, service_days=fields["history_days"])
     published = (cargo_supply.published_frequencies(con, now, fields["history_days"])
                  if schedule_operations.mode(con)["mode"] != "legacy" else {})
     graph = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(history, published, now, fields))
+    queue_load = cargo_supply.achievable_queue_load(graph, context["FLEET"], payload_limit, history, published, now, fields)
     factors = management.market_adjustments(config, origin, destination, cargo_orders.HUBS)
     scale = prod(factors.values())
     shed = cargo_supply.pressure(origin, occupied.get(origin, (0, 0))[1], config)
     choices = cargo_supply.tender_choices(graph, model, origin, history, occupied, now,
-                                          context["FLEET"], published, waiting, config, cargo_orders.HUBS)
+                                          context["FLEET"], published, waiting, config, cargo_orders.HUBS,
+                                          queue_load=queue_load)
     included = {(market.path, market.customer_ref) for market, _, _, _ in choices}
     per_day = fsum(cargo_supply.shared_frequencies(choices)) * shed
     visit_days = len(graph.edges) / max(1, min(cargo_orders.STATIONS_PER_TICK, len(graph.edges))) * cargo_orders.TICK_S / 86400
@@ -105,7 +108,7 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
             continue
         queued = waiting.get((origin, market.path[0]), 0)
         demand, rate, inputs = cargo_supply.tender_rate(model, market, history, occupied, now, scale,
-            context["FLEET"], published, queued, config, explain=True, daily=graph.daily)
+            context["FLEET"], published, queued, config, explain=True, daily=graph.daily, queue_load=queue_load)
         compatible = all(fit(route) for route in (market.first, market.onward) if route)
         customer = schedule_planning.customer(con, market.customer_ref) if market.customer_ref else None
         if market.customer_ref and not customer:
@@ -155,14 +158,15 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
         target = cargo_supply.export_target(config, origin, cargo_orders.HUBS)
         if target:
             reference = cargo_supply.tender_choices(graph, model, origin, history, {}, now,
-                                                     context["FLEET"], published, {}, config, cargo_orders.HUBS)
+                                                     context["FLEET"], published, {}, config, cargo_orders.HUBS,
+                                                     queue_load=queue_load)
             credit = None
             if graph.schedule_independent:
                 rates = cargo_supply.standard_export_rates(graph, choices, reference, strategy, fit)[0]
                 credit = cargo_supply.ordinary_export_credit(choices, rates, {}, visit_days=visit_days,
                     visit_limit=cargo_orders.TENDERS_PER_ORIGIN, shed=shed, remaining=1, feasible=fit)
             plan = cargo_supply.strategic_plan(graph, model, origin, occupied, waiting, config, context["FLEET"],
-                                                target, choices, reference, fit, ordinary_credit=credit)
+                                                target, choices, reference, fit, ordinary_credit=credit, queue_load=queue_load)
             strategic.update(plan.report)
             strategic["expected_admitted_lbs_day"] = plan.report["standard_after_pressure_lbs_day"] + sum(
                 row["expected_supplemental_lbs_day"] for row in plan.report["distribution"].values())
@@ -477,15 +481,20 @@ def register(app, context):
                 physical = warehouses.physical_inventory(con, conservative=occupied)
                 fit_cache = {}
 
-                def fit(route):
-                    key = (route["id"], tuple(route["aircraft"]))
+                def payload_limit(route, code):
+                    key = (id(route), code)
                     if key not in fit_cache:
-                        fit_cache[key] = any(context["stock_payload_limit"](route, code)>0 for code in route["aircraft"])
+                        fit_cache[key] = context["stock_payload_limit"](route, code)
                     return fit_cache[key]
 
+                def fit(route):
+                    return any(payload_limit(route, code) > 0 for code in route["aircraft"])
+
                 return jsonify(revision=revision,
-                    current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit, physical=physical),
-                    proposed=measure_od(con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit, physical=physical)), 200, PRIVATE
+                    current=measure_od(con, context, config, routes, origin, destination, day, now, occupied, waiting, fit,
+                                       physical=physical, payload_limit=payload_limit),
+                    proposed=measure_od(con, context, draft, routes, origin, destination, day, now, occupied, waiting, fit,
+                                        physical=physical, payload_limit=payload_limit)), 200, PRIVATE
         except (TypeError, ValueError) as error:
             return jsonify(error=str(error)), 400
         except (sqlite3.Error, OSError):
@@ -529,14 +538,18 @@ def register(app, context):
                 day = cargo_markets.scenario_date(time.strftime("%Y-%m-%d",time.gmtime(now)))
                 fit_cache = {}
 
-                def fit(route):
-                    key = (route["id"], tuple(route["aircraft"]))
+                def payload_limit(route, code):
+                    key = (id(route), code)
                     if key not in fit_cache:
-                        fit_cache[key] = any(context["stock_payload_limit"](route,code)>0 for code in route["aircraft"])
+                        fit_cache[key] = context["stock_payload_limit"](route, code)
                     return fit_cache[key]
 
+                def fit(route):
+                    return any(payload_limit(route, code) > 0 for code in route["aircraft"])
+
                 def measure(draft, origin, final):
-                    return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,physical=physical)
+                    return measure_od(con,context,draft,routes,origin,final,day,now,occupied,waiting,fit,
+                                      physical=physical, payload_limit=payload_limit)
 
                 return jsonify(revision=revision,card=card,
                     forecast=cargo_advice.forecast(con,context,config,card,now,pilot["id"],measure)), 200, PRIVATE

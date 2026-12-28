@@ -235,16 +235,18 @@ def plan_stock(con, context, config, inv, request_data, now):
     def feasible(route):
         return any(code in fleet and limit(route, code) > 0 for code in route["aircraft"])
 
+    queue_load = cargo_supply.achievable_queue_load(network, fleet, limit, history, published, now, fields)
     strategic = inv.details["strategic"]["enabled"]
     if strategic:
         # The same strategic allocation without the recurring-rate or organic daily shortfall.
         plan = cargo_supply.strategic_plan(network, model, code, inv.occupied, waiting,
-                                            config, fleet, maximum, (), (), feasible)
+                                            config, fleet, maximum, (), (), feasible, queue_load=queue_load)
         choices = plan.choices
         budgets = {key: row["allocated_lbs_day"] for key, row in plan.report["distribution"].items()}
     else:
         choices = [row for row in cargo_supply.tender_choices(
-            network, model, code, history, inv.occupied, now, fleet, published, waiting, config, cargo_orders.HUBS)
+            network, model, code, history, inv.occupied, now, fleet, published, waiting, config, cargo_orders.HUBS,
+            queue_load=queue_load)
                    if all(feasible(leg) for leg in row[0].legs)]
     customers = {ref: schedule_planning.customer(con, ref)
                  for ref in {row[0].customer_ref for row in choices} if ref}
@@ -264,7 +266,7 @@ def plan_stock(con, context, config, inv, request_data, now):
         preview["limitations"].append("No eligible commercial destinations have a feasible route.")
     elif math.fsum(preview["destination_lbs"].values()) < maximum -.01:
         preview["limitations"].append("Some saved regional allocations have no eligible market or usable connection.")
-    return preview, (network, by_region, customers, limit, waiting) if choices else None
+    return preview, (network, by_region, customers, limit, waiting, queue_load) if choices else None
 
 
 def stock(con, context, config, settings, code, preview, plan, now, actor, nonce):
@@ -274,7 +276,7 @@ def stock(con, context, config, settings, code, preview, plan, now, actor, nonce
     result = dict(awbs=0, lbs=0, regions={}, requested_lbs=preview["requested_lbs"],
                   maximum_additional_lbs=preview["maximum_additional_lbs"], reasons=list(preview["limitations"]))
     if plan:
-        network, by_region, customers, limit, waiting = plan
+        network, by_region, customers, limit, waiting, queue_load = plan
         fleet = context["FLEET"]
         operator = dict(id=cargo_orders.ORDER_PILOT, name="PAC Operations", rank="Dispatch")
         provenance = dict(operation=nonce, actor=actor, strategic=before["strategic"]["enabled"])
@@ -295,8 +297,9 @@ def stock(con, context, config, settings, code, preview, plan, now, actor, nonce
             for (market, _, _, _), weight in candidates:
                 lane = code, market.path[0]
                 initial = waiting.get(lane, 0)
-                old = cargo_supply.queue_pressure(market.first, initial, fleet, 0, config["fields"])
-                new = cargo_supply.queue_pressure(market.first, initial+queued[lane], fleet, 0, config["fields"])
+                old = cargo_supply.queue_pressure(market.first, initial, fleet, 0, config["fields"], queue_load=queue_load)
+                new = cargo_supply.queue_pressure(market.first, initial+queued[lane], fleet, 0, config["fields"],
+                                                  queue_load=queue_load)
                 weights.append(weight * new/old)
             (market, demand, size, _), _ = randomizer.choices(candidates, weights)[0]
             cap = min(remaining, budgets[region]-totals[region])

@@ -7827,8 +7827,14 @@ def commercial_connectivity(con, now):
 
 def stock_payload_limit(route, code, *, con=None):
     mission = cargo_orders.empty_offer(route)
-    fuel = plan_estimate(mission, code, con=con)["fuel"]
-    if fuel["block"] > FLEET[code].get("usable_fuel_lbs", 0):
+    aircraft = FLEET[code]
+    origin, destination = mission["origin"], mission["destination"]
+    distance = gc_distance_nm(origin["lat"], origin["lon"], destination["lat"], destination["lon"])
+    # Warehouse capacity needs the release fuel estimate, not a cruise recommendation.
+    alternate = scheduled_alternate_nm(destination["icao"], destination["lat"], destination["lon"],
+                                       aircraft.get("min_rwy_ft") or 6000)
+    fuel = planning_fuel(aircraft, distance, alternate)
+    if fuel["block"] > aircraft.get("usable_fuel_lbs", 0):
         return 0
     return transfer_room(mission, code, {
         "block_fuel_lbs": fuel["block"], "taxi_fuel_lbs": fuel["taxi"], "trip_fuel_lbs": fuel["trip"],

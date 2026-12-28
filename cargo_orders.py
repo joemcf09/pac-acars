@@ -46,7 +46,7 @@ TICK_S = 30 * 60
 SETTING = "unified_persistent_cargo"
 STATIONS_PER_TICK = 32
 TENDERS_PER_ORIGIN = 12
-EXPORT_TENDERS_PER_VISIT = 3
+LEGACY_EXPORT_TENDERS_PER_VISIT = 3
 
 
 def enabled(st):
@@ -491,6 +491,24 @@ def stock_tender(con, market, demand, target, network, fleet, pilot, rng, now, c
     return made, season is not None
 
 
+def strategic_tender_limit(choices, frequencies, budget, regional, visit_days, queue_load):
+    if queue_load is None:
+        return LEGACY_EXPORT_TENDERS_PER_VISIT
+    first_legs = {}
+    for market, _, _, _ in choices:
+        route = market.first
+        first_legs[route["origin"]["icao"], route["destination"]["icao"]] = route
+    capacity = math.fsum(queue_load(route) for route in first_legs.values()) * visit_days
+    regions = {demand.destination.region for _, demand, _, _ in choices}
+    remaining = min(budget, math.fsum(regional.get(region, 0) for region in regions))
+    attempts = math.fsum(frequencies)
+    if not attempts or not capacity or remaining <= 0:
+        return 0
+    # Bound work in whole tenders using the same weights as the existing draw.
+    pounds = math.fsum(rate * target for (_, _, target, _), rate in zip(choices, frequencies))
+    return min(TENDERS_PER_ORIGIN, math.ceil(min(capacity, remaining) * attempts / pounds))
+
+
 def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_limit, published, *, settings=None):
     """Draw whole tenders from bounded commercial markets inside the stock transaction."""
     import schedule_planning
@@ -502,6 +520,17 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     if model.excluded or not fields["global_pct"]:
         return result
     network = cargo_supply.network(routes, recurring=cargo_supply.recurring_legs(reps, published, now, fields))
+    route_limits = {}
+
+    def dispatch_limit(route, code):
+        key = id(route), code
+        if key not in route_limits:
+            route_limits[key] = payload_limit(route, code)
+        return route_limits[key]
+
+    load_limit = dispatch_limit if payload_limit else None
+    queue_load = cargo_supply.achievable_queue_load(network, fleet, load_limit, reps, published, now, fields)
+    queue_options = {"queue_load": queue_load} if queue_load else {}
     stations = sorted(network.edges)
     if not stations:
         return result
@@ -517,9 +546,10 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         count, lbs = occupied.get(origin, (0, 0))
         cap = warehouses.capacity(origin, config) * warehouses.admission_fraction(origin, config)
         organic = budget is not None
-        maximum = EXPORT_TENDERS_PER_VISIT if organic else TENDERS_PER_ORIGIN
         if frequencies is None:
             frequencies = cargo_supply.shared_frequencies(choices)
+        maximum = (strategic_tender_limit(choices, frequencies, budget, regional, visit_days, queue_load)
+                   if organic else TENDERS_PER_ORIGIN)
         expected = min(maximum, math.fsum(frequencies) * visit_days * pressure)
         attempts = int(expected) + (randomizer.random() < expected % 1)
         if not attempts:
@@ -535,7 +565,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
                 weight = shipment["weight_lbs"]
                 if organic and (shipment.get("non_commercial") or weight > budget or weight > regional.get(region, 0)):
                     return False
-                if lbs + weight >= cap or not all(can_load_order(leg, fleet, pilot, now, shipment, units, payload_limit)
+                if lbs + weight >= cap or not all(can_load_order(leg, fleet, pilot, now, shipment, units, load_limit)
                                                   for leg in market.legs):
                     return False
                 if organic:
@@ -558,7 +588,7 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
     def feasible(route):
         key = id(route)
         if key not in feasible_routes:
-            feasible_routes[key] = any(code in fleet and (payload_limit(route, code) if payload_limit else
+            feasible_routes[key] = any(code in fleet and (load_limit(route, code) if load_limit else
                 fleet[code]["max_payload_lbs"]) > 0 for code in route["aircraft"])
         return feasible_routes[key]
 
@@ -569,11 +599,12 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
             result["embargoed"].append(origin)
             continue
         choices = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
-                                              fleet, published, waiting, config, HUBS)
+                                              fleet, published, waiting, config, HUBS, **queue_options)
         target = cargo_supply.export_target(config, origin, HUBS)
         rates = None
         if target:
-            reference = cargo_supply.tender_choices(network, model, origin, reps, {}, now, fleet, published, {}, config, HUBS)
+            reference = cargo_supply.tender_choices(network, model, origin, reps, {}, now, fleet, published, {}, config,
+                                                    HUBS, **queue_options)
             sources[origin] = target, choices, reference
             strategy = config["overrides"][origin]
             if strategy.get("organic_export_apply_standard"):
@@ -620,14 +651,14 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         if revised_credit:
             # Ordinary admissions changed the queues since the first draw.
             ordinary = cargo_supply.tender_choices(network, model, origin, reps, occupied, now,
-                                                   fleet, published, waiting, config, HUBS)
+                                                   fleet, published, waiting, config, HUBS, **queue_options)
             strategy = config["overrides"][origin]
             rates, _, _ = cargo_supply.standard_export_rates(network, ordinary, reference, strategy, feasible)
             credit["ordinary_credit"] = cargo_supply.ordinary_export_credit(
                 ordinary, rates, standard_received[origin], visit_days=visit_days, visit_limit=TENDERS_PER_ORIGIN,
                 shed=pressure, remaining=(day+cargo_supply.DAY-now)/cargo_supply.DAY, feasible=feasible)
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
-                                            target, ordinary, reference, feasible, **credit)
+                                            target, ordinary, reference, feasible, **credit, **queue_options)
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]
