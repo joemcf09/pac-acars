@@ -772,7 +772,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                         if export_trial:
                             export_trial.start_day(con, now)
                     ahead=({} if experiment and environment=="cold" else
-                           cargo_supply.published_frequencies(con,now,config["fields"]["history_days"]))
+                           cargo_supply.published_frequencies(con, now, config["fields"]["history_days"], routes=routes))
                     # Convert an effective frequency into its equivalent published
                     # signal and retain stronger real published and observed evidence.
                     for lane, synthetic in floor_map.items():

@@ -8147,6 +8147,7 @@ def release_idle_cargo(*, now=None):
 def commercial_connectivity(con, now):
     fleet = schedule_fleet()
     estimate = scheduled_aircraft.estimator(globals(), fleet)
+    rules = settings()
 
     def equipment(mission, leg=None, terms=None):
         if leg is None:
@@ -8159,12 +8160,14 @@ def commercial_connectivity(con, now):
     day = schedules.today(now).isoformat()
     if dated.mode(con)["mode"] != "legacy":
         routes = schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
-        offers = rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet))
+        config, _, _ = cargo_management.current(con, rules, cargo_orders.policy(rules))
+        offers = rotations.projection(con, routes, now, fleet, AIRPORTS, gc_distance_nm, rotation_equipment(fleet),
+                                      days=config["fields"]["history_days"])
     else:
         offers = [dict(route, cargo_legacy_available=True, aircraft=[code for code in route["aircraft"] if not
                       scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
                   for route in ROUTES.values() if cargo_orders.scheduled(route)]
-    if cargo_supply.availability_enabled(settings()):
+    if cargo_supply.availability_enabled(rules):
         return [dict(offer, **{cargo_supply.AVAILABILITY_SETTING: True}) for offer in offers]
     return offers
 

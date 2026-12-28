@@ -276,9 +276,19 @@ def local_factor(origin, final, factor=ANCHORAGE_LOCAL_FACTOR):
 
 
 def published_frequencies(con, now, days=SERVICE_DAYS, *, routes=()):
-    """Standalone scheduled departures per day, excluding sectors sold by a rotation."""
-    covered = {sector for route in routes for opportunity in route.get("rotation_opportunities", ())
-               for sector in opportunity["sectors"]}
+    """Dated commercial departures per day, including distinct rotation occurrences."""
+    covered = set()
+    scheduled = defaultdict(set)
+    end = now + days * DAY
+    for route in routes:
+        if not (opportunities := route.get("rotation_opportunities")):
+            continue
+        lane = route["origin"]["icao"], route["destination"]["icao"], route.get("customer_ref")
+        for opportunity in opportunities:
+            covered.update(opportunity["sectors"])
+            departure = opportunity["departure"]
+            if opportunity["published"] and departure is not None and now <= departure < end:
+                scheduled[lane].add(opportunity["id"])
     rows = con.execute(f"""SELECT s.origin,s.destination,json_extract(r.terms,'$.customer_ref') AS customer,
             COUNT(DISTINCT s.dep) AS departures
         FROM soc_sector s JOIN soc_revision r ON r.service=s.service AND r.rev=s.rev
@@ -287,8 +297,11 @@ def published_frequencies(con, now, days=SERVICE_DAYS, *, routes=()):
         AND NOT EXISTS (SELECT 1 FROM soc_cancellation c WHERE c.id=s.id)
         AND s.id NOT IN (SELECT value FROM json_each(?))
         AND {schedule_operations.current_advanced_clause()}
-        GROUP BY s.origin,s.destination,customer""", (now, now + days * DAY, json.dumps(sorted(covered))))
-    return {(row['origin'], row['destination'], row['customer']): row['departures'] / days for row in rows}
+        GROUP BY s.origin,s.destination,customer""", (now, end, json.dumps(sorted(covered))))
+    counts = {(row["origin"], row["destination"], row["customer"]): row["departures"] for row in rows}
+    for lane, identities in scheduled.items():
+        counts[lane] = counts.get(lane, 0) + len(identities)
+    return {lane: count / days for lane, count in counts.items()}
 
 
 def service_frequency(reputation, published, now, fields=None):
@@ -387,8 +400,7 @@ def achievable_queue_load(graph, fleet, payload_limit, reputations, published, n
         room = min((room for room in rooms if room > 0), default=0)
         # A flexible route can stage one feasible load. Only dated departures
         # and completed service add service evidence, using the strongest once.
-        planned = max(published.get((origin, destination, customer), 0),
-                      max((offer.get("rotation_frequency", 0) for offer in offers), default=0))
+        planned = published.get((origin, destination, customer), 0)
         frequency = service_frequency(reputations.get((origin, destination), {}), planned, now, fields)
         committed = {}
         for offer in offers:
@@ -438,8 +450,6 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
         observed = reputations.get((dep, destination), {})
         lane = dep, destination, market.customer_ref
         planned = published.get(lane, 0)
-        if dep == origin and (rotation_frequency := market.first.get("rotation_frequency")) is not None:
-            planned = max(planned, rotation_frequency)
         opportunity = service_frequency(observed, planned, now, fields)
         if dep == origin:
             first_frequency = opportunity

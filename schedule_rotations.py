@@ -502,7 +502,7 @@ def projection(con, routes, now, fleet, airports, distance, resolve=None, *, day
                 variants[signature] = physical_path(legs, candidate["aircraft"])
         opportunities_data = [dict(id=p["id"], day=p["service_day"], mode=p["mode"], types=p["aircraft"],
                                    path=[r["destination"] for r in rs], sectors=[r["id"] for r in rs],
-                                   allocation_state=p["instance_status"], published=p["published"])
+                                   departure=rs[0]["dep"], allocation_state=p["instance_status"], published=p["published"])
                               for rs, p in choices]
         commitments = {}
         for legs, candidate in choices:

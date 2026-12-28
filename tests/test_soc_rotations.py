@@ -102,7 +102,8 @@ def exercise(app, mode):
             assert all(r.get("rotation_frequency") == (0 if mode == "basic" else 1/14)
                        for r in routes if r.get("rotation_opportunities"))
             assert (("VHHH", "KCVG", None) in graph.daily) == (mode == "basic")
-            assert not cargo_supply.published_frequencies(con, at, routes=routes)
+            timed = {("VHHH", dest, None): 1/14 for dest in ("KCVG", "KLAX")} if mode != "basic" else {}
+            assert cargo_supply.published_frequencies(con, at, routes=routes) == timed
             con.execute("UPDATE soc_operating_mode SET mode='legacy'")
             assert not list(rot.opportunities(con, day, day, app.FLEET))
             assert all(not r.get("rotation_opportunities") for r in app.commercial_connectivity(con, at))
@@ -143,16 +144,20 @@ def exercise(app, mode):
                 dest: {booking["asset_id"]} for dest, booking in zip(("KCVG", "KLAX"), bookings)}
             assert all(allocation["aircraft"] == "B77F"
                        for tails in committed.values() for allocation in tails.values())
-            assert not cargo_supply.published_frequencies(con, at, routes=projected)
+            assert cargo_supply.published_frequencies(con, at, routes=projected) == timed
+            assert not cargo_supply.published_frequencies(con, at+1440*60, routes=projected)
         deactivated = json_ok(staff.post(URL + "/rotation", headers=headers,
                                         json=dict(action="deactivate", id=a["id"], version=a["version"])))
         assert deactivated["status"] == "inactive"
         with closing(app.db()) as con:
             assert rot.instance(con, f"{a['id']}:{day}")["status"] == "active"
-            only_committed = next(r for r in app.commercial_connectivity(con, at) if r["id"] == "ROT-LANE:VHHH:KCVG:")
+            remaining = app.commercial_connectivity(con, at)
+            only_committed = next(r for r in remaining if r["id"] == "ROT-LANE:VHHH:KCVG:")
             assert set(only_committed["rotation_commitments"]) == {bookings[0]["asset_id"]}
             assert only_committed["rotation_frequency"] == 0
             assert not only_committed["rotation_daily_available"] and not only_committed["rotation_opportunities"][0]["published"]
+            assert cargo_supply.published_frequencies(con, at, routes=remaining) == {
+                lane: rate for lane, rate in timed.items() if lane[1] == "KLAX"}
         for client, booking in zip((first, second), bookings):
             json_ok(client.delete("/api/booking", json=dict(requested_at=booking["requested_at"])))
         with closing(app.db()) as con:
