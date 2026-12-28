@@ -1138,13 +1138,12 @@ def maintain_timetable(db, clock=time.time, *, batches=6, logger=None):
     return False
 
 
-def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=None, *,
+def timetable_watcher(db, logger, maintain_bookings=None, *,
                       maintain_campaigns=None, maintain_cargo=None, monotonic=None, sleep=None):
     """Run each existing task on its own deadline, isolating failures and retries."""
     global _maintenance_failed
     monotonic = monotonic or time.monotonic
     sleep = sleep or time.sleep
-    WORKER_HEALTH.clear()
     WORKER_HEALTH["started_at"] = time.time()
 
     def execute(name, fn):
@@ -1164,10 +1163,6 @@ def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=Non
     deadlines = {name: monotonic() for name, fn in tasks if fn is not None}
     while True:
         WORKER_HEALTH["heartbeat_at"] = time.time()
-        if advance_operations:
-            success, result = execute("Otto progression", advance_operations)
-            WORKER_HEALTH["otto_checked_at"] = time.time()
-            WORKER_HEALTH["otto_error"] = not success or (isinstance(result, tuple) and result[1] > 0)
         for name, fn in tasks:
             if fn is None or monotonic() < deadlines[name]:
                 continue
@@ -1177,7 +1172,30 @@ def timetable_watcher(db, logger, maintain_bookings=None, advance_operations=Non
                 _maintenance_failed = not success
             deadlines[name] = monotonic() + (TIMETABLE_INTERVAL_S if complete else MAINTENANCE_RETRY_S)
         WORKER_HEALTH["heartbeat_at"] = time.time()
-        sleep(OTTO_INTERVAL_S if advance_operations else max(0, min(deadlines.values())-monotonic()))
+        sleep(max(0, min(deadlines.values())-monotonic()))
+
+
+def otto_watcher(db, logger, *, monotonic=None, sleep=None):
+    """Keep Otto's existing poll interval independent of slower timetable and stocking work."""
+    import otto
+
+    monotonic = monotonic or time.monotonic
+    sleep = sleep or time.sleep
+    scheduled_at = monotonic()
+    while True:
+        started = monotonic()
+        metrics = {}
+        try:
+            moved, failures = otto.advance(db, logger, clock=time.time, metrics=metrics)
+            error = bool(failures or metrics.get("interruption"))
+        except Exception:
+            logger.exception("Otto progression background task failed")
+            moved, failures, error = 0, 0, True
+        WORKER_HEALTH.update(otto_checked_at=time.time(), otto_error=error,
+                             otto_last_poll={"processed": moved, "failures": failures, **metrics,
+                                             "schedule_delay_ms": round((started-scheduled_at)*1000)})
+        scheduled_at = started + OTTO_INTERVAL_S
+        sleep(max(0, scheduled_at-monotonic()))
 
 
 def visible_terms(terms):

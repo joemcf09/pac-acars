@@ -55,11 +55,13 @@ def inspect(item):
 
     gross = item.get("gross_weight_lbs", data.get("weight_lbs"))
     pieces = item.get("pieces", data.get("pieces"))
-    if positive(gross) is None:
+    gross_weight = weight(gross)
+    stored_weight = positive(data.get("weight_lbs"))
+    if gross_weight is None or gross_weight <= 0:
         differs("gross_weight", "positive pounds", gross)
     if not piece_count(pieces):
         differs("piece_count", "positive whole pieces", pieces)
-    if positive(data.get("weight_lbs")) is None or weight(data["weight_lbs"]) != weight(gross):
+    if stored_weight is None or stored_weight != gross_weight:
         differs("metadata_weight", gross, data.get("weight_lbs"))
     if not piece_count(data.get("pieces")) or data["pieces"] != pieces:
         differs("metadata_pieces", pieces, data.get("pieces"))
@@ -100,7 +102,7 @@ def inspect(item):
         differs("unit_positions", declared, sorted(positions))
     summed_weight = sum(unit_weights, Decimal(0)) if len(unit_weights) == len(units) else None
     summed_pieces = sum(unit_pieces) if len(unit_pieces) == len(units) else None
-    if summed_weight is not None and summed_weight != weight(gross):
+    if summed_weight is not None and summed_weight != gross_weight:
         differs("unit_weight", gross, pounds(summed_weight))
     if summed_pieces is not None and summed_pieces != pieces:
         differs("unit_pieces", pieces, summed_pieces)

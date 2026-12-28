@@ -103,8 +103,18 @@ assert result == (20, 0), result
             raise RuntimeError("synthetic retry")
         return original(con, row, *args, **kwargs)
 
+    with closing(A.db()) as competing_writer:
+        competing_writer.execute("BEGIN IMMEDIATE")
+        metrics = {}
+        assert otto.advance(A.db, A.app.logger, lambda: after, metrics=metrics) == (0, 0)
+        assert metrics["interruption"] == "busy" and metrics["oldest_due_seconds"] > 0
+    with closing(A.db()) as con:
+        assert con.execute("SELECT COUNT(*) FROM otto_flights WHERE status='Enroute' AND attempts=0").fetchone()[0] == 20
+
     with patch.object(va, "apply_airframe_movement", fail_one):
-        assert otto.advance(A.db, A.app.logger, lambda: after, limit=60) == (39, 1)
+        first = otto.advance(A.db, A.app.logger, lambda: after)
+        second = otto.advance(A.db, A.app.logger, lambda: after)
+        assert tuple(a+b for a,b in zip(first, second)) == (39, 1)
     with closing(A.db()) as con:
         pending = con.execute("SELECT * FROM otto_flights WHERE id=?", (flight_id,)).fetchone()
         assert pending["status"] == "Settling" and pending["attempts"] == 1 and pending["issue"]
@@ -133,6 +143,12 @@ assert result == (20, 0), result
         fuel, reason = aircraft_fuel.retained_inventory(con, tail, "PANC", detail["capacity"], row["in_at"] + 1)
         assert fuel == detail["fuel"]["block"] - row["fuel_used_lbs"] and reason is None
         assert con.execute("SELECT COUNT(*) FROM otto_audit WHERE event='completed'").fetchone()[0] == 20
+        assert con.execute("""SELECT COUNT(*) FROM otto_flights f
+            JOIN airframes a ON a.asset_id=f.asset_id AND a.location=f.arr
+            JOIN mx_movements m ON m.source='system' AND m.flight_id=f.id AND m.asset_id=a.asset_id
+            WHERE f.status='Completed' AND json_valid(f.settlement) AND f.next_at IS NULL""").fetchone()[0] == 20
+        assert con.execute("""SELECT COUNT(DISTINCT s.id) FROM cargo_shipments s JOIN cargo_movements m ON m.shipment_id=s.id
+            WHERE m.event_type='FLIGHT_ARRIVAL' AND m.event_key LIKE 'OTTO:%' AND s.reserved_booking_key IS NULL""").fetchone()[0] == 20
         assert con.execute("SELECT COUNT(*) FROM pireps").fetchone()[0] == 0
         assert con.execute("SELECT COUNT(*) FROM wallet WHERE kind IN ('base_pay','profit_share')").fetchone()[0] == 0
     assert public_totals() == baseline

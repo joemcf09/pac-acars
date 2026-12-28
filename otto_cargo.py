@@ -60,13 +60,10 @@ def classification(routes, origin, arrival, final, data, *, classify=None, allow
                 classification=kind, route_compatible=compatible)
 
 
-def cargo_problem(con, row, data, held, mission=None):
-    if row["id"] in held[0] or row["awb"] in held[1]:
-        return f"AWB {row['awb']} is reserved on another manifest."
-    problem = cargo_network.allocation_problem(con, dict(row, data=data), mission or {})
-    if problem:
-        return problem
-    return None
+def cargo_problem(con, item, held, mission, confirmed_custody):
+    if item["id"] in held[0] or item["awb"] in held[1]:
+        return f"AWB {item['awb']} is reserved on another manifest."
+    return cargo_network.allocation_problem(con, item, mission, confirmed_custody=confirmed_custody)
 
 
 def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=None, mission=None, blocked=None):
@@ -78,10 +75,13 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
         return []
     classify = classifier(routes, origin, arrival)
     held = cargo_network.current_manifest_refs(con)
+    confirmed_custody = cargo_network.station_bridge_custody(con, origin) if shipment_ids is None else None
+    mission = mission or {}
     available = {}
     for row in rows:
-        data = cargo_network.shipment_data(row["data"])
-        if problem := cargo_manifest.problem(dict(row, data=data)):
+        item = dict(row)
+        data = item["data"] = cargo_network.shipment_data(item["data"])
+        if problem := cargo_manifest.problem(item):
             if shipment_ids is not None:
                 raise ValueError(problem)
             if blocked is not None:
@@ -91,16 +91,16 @@ def shipments(con, origin, arrival, routes, now, cargo_scope, *, shipment_ids=No
                                  allow_partner=not cargo_network.external_custody(row["booking_key"], data))
         if not routing["route_compatible"] and cargo_scope == ROUTE_COMPATIBLE:
             continue
-        problem = cargo_problem(con, row, data, held, mission)
+        problem = cargo_problem(con, item, held, mission, confirmed_custody)
         if problem:
             if shipment_ids is not None:
                 raise ValueError(problem)
             continue
-        item = dict(row)
         receipt = item.pop("receipt")
-        available[row["id"]] = dict(item, data=data, routing=routing, truck=routing["classification"] == "ground",
-            customer_deadline=cargo_network.retained_deadline(
-                receipt if row["booking_key"].startswith("ORDER:") else None, data))
+        item.update(routing=routing, truck=routing["classification"] == "ground",
+                    customer_deadline=cargo_network.retained_deadline(
+                        receipt if item["booking_key"].startswith("ORDER:") else None, data))
+        available[item["id"]] = item
     if shipment_ids is None:
         return list(available.values())
     if any(sid not in available for sid in shipment_ids):

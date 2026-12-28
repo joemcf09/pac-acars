@@ -203,8 +203,8 @@ def test_unattended_workers_recover_and_preserve_commits(tmp_path):
         A.start_background_workers()
         A.start_background_workers()
         workers = [(target,args,kwargs) for target,args,kwargs in pending
-                   if target in (schedules.timetable_watcher,bridge.watcher)]
-        assert len(workers) == 2
+                   if target in (schedules.timetable_watcher, schedules.otto_watcher, bridge.watcher)]
+        assert len(workers) == 3
         # Twenty unattended minutes, then restart the service workers using a restored backup.
         run_segment(start, start+1200)
         before_restore = successful_clock()

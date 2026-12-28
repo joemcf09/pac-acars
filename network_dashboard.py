@@ -295,6 +295,14 @@ def management_attention(stations, cargo, fleet, sections, extra):
     return sorted(items, key=lambda item: item["level"] != "high")[:8]
 
 
+class SnapshotInterrupted(sqlite3.OperationalError):
+    """Controlled reporting interruption with a bounded diagnostic reason."""
+
+    def __init__(self, reason):
+        super().__init__("Network snapshot interrupted")
+        self.reason = reason
+
+
 def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None, sessions=None,
             live_stale=0, airport_codes=(), logger=None):
     now = time.time()
@@ -303,13 +311,17 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
     deadline = time.monotonic() + BUDGET
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     failures = []
+    interruption = None
 
     def section(name, read, fallback=None):
         try:
             return read()
         except (sqlite3.Error, ValueError, KeyError, OverflowError) as exc:
-            if time.monotonic() >= deadline or (isinstance(exc, sqlite3.OperationalError) and
-                                                 str(exc) in ("interrupted", "database is locked")):
+            if interruption:
+                raise SnapshotInterrupted(interruption) from exc
+            if time.monotonic() >= deadline:
+                raise SnapshotInterrupted("read_budget") from exc
+            if isinstance(exc, sqlite3.OperationalError) and str(exc) in ("interrupted", "database is locked"):
                 raise
             failures.append(name)
             if logger:
@@ -321,15 +333,17 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
         check_at = time.monotonic() + WRITER_CHECK_INTERVAL
 
         def interrupted():
-            nonlocal check_at
+            nonlocal check_at, interruption
             clock = time.monotonic()
             if clock >= deadline:
+                interruption = "read_budget"
                 return True
             if clock >= check_at:
                 check_at = clock + WRITER_CHECK_INTERVAL
                 try:
                     probe.execute("PRAGMA schema_version").fetchone()
                 except sqlite3.OperationalError:
+                    interruption = "waiting_writer"
                     return True
             return False
 
@@ -378,6 +392,8 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
                 if str(exc) not in ("interrupted", "database is locked") and logger:
                     logger.warning("Network dashboard cargo history unavailable (%s)", type(exc).__name__)
                 failures.append("cargo_history")
+                if interruption and logger:
+                    logger.info("Network dashboard cargo history interrupted (%s)", interruption)
     stations = station_overview(movements, stock, positioned)
     attention = management_attention(stations, cargo, fleet, sections, extra)
     if "otto" in sections:
@@ -388,7 +404,7 @@ def collect(path, period, source="all", sections=ALL_SECTIONS, *, settings=None,
                 item["otto_station"] = item["icao"] in airport_codes
     display_sections = sections if acmi_visible else sections - {"acmi"}
     if time.monotonic() >= deadline and "cargo_history" not in failures:
-        raise TimeoutError("Dashboard analytics deadline exceeded")
+        raise SnapshotInterrupted("read_budget")
     result = dict(period=str(period), source=source, snapshot_at=now, since=start, end=now, planned_end=planned_end,
                   partial=now < planned_end, history=history, activity=activity, lanes=lanes,
                   stations=prioritized_stations(stations), attention=attention, unavailable=failures,
@@ -433,7 +449,9 @@ class SnapshotCache:
                 result = self.load(key)
             except (sqlite3.Error, OSError, TimeoutError) as exc:
                 self.retry_at[key] = time.monotonic() + RETRY
-                self.logger.warning("Network dashboard refresh failed (%s)", type(exc).__name__)
+                reason = exc.reason if isinstance(exc, SnapshotInterrupted) else getattr(
+                    exc, "sqlite_errorname", type(exc).__name__)
+                self.logger.warning("Network dashboard refresh failed (%s)", reason)
                 return snapshot, "retry"
             if len(self.snapshots) >= 40 and key not in self.snapshots:
                 del self.snapshots[next(iter(self.snapshots))]

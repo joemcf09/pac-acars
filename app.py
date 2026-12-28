@@ -547,6 +547,13 @@ def prepare_database(con, *, legacy_checkpoint=None):
         # meant reading through every track. These indexes let the logbook, career, home page and boards jump straight there.
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_pilot ON pireps(pilot_id, demo, review_status, filed_at)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_pireps_feed ON pireps(demo, review_status, filed_at)")
+        # Cover retained-history aggregates without reading each flight's recorder payload.
+        con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_home_totals
+            ON pireps(filed_at,id,block_min,payload_lbs,distance_nm,status)
+            WHERE demo=0 AND review_status='Accepted'""")
+        con.execute("""CREATE INDEX IF NOT EXISTS idx_pireps_personnel
+            ON pireps(pilot_id,filed_at,id,block_min,score)
+            WHERE demo=0 AND review_status='Accepted'""")
         import manual_pireps
         manual_pireps.migrate(con)
         import auth
@@ -7779,10 +7786,21 @@ def release_idle_cargo():
     """Waiting freight reserved by bookings nobody has flown in three days goes back on the shelf."""
     try:
         flying = {f.get("pilot_id") for f in live_flights(True) if f.get("pilot_id")}
-        with db() as con:
+        with closing(db()) as con, con:
+            cutoff = time.time() - cargo_network.IDLE_RELEASE_S
+            query = "SELECT pilot_id,data,requested_at FROM bookings"
+
+            def candidates():
+                for row in con.execute(query):
+                    booking = BookingSnapshot(row)
+                    requested_at = booking.get("requested_at")
+                    if row["pilot_id"] not in flying and requested_at is not None and float(requested_at) <= cutoff:
+                        yield row["pilot_id"], booking
+
+            if not list(candidates()):
+                return {}
             con.execute("BEGIN IMMEDIATE")
-            bookings = [(row["pilot_id"], BookingSnapshot(row)) for row in
-                        con.execute("SELECT pilot_id,data,requested_at FROM bookings")]
+            bookings = list(candidates())
             def protect(pid, booking):
                 return (releases.started(booking) or booking_cargo_in_use(con, pid, booking)
                         or con.execute("SELECT 1 FROM pireps WHERE pilot_id=? AND booking_key=?",
@@ -7868,14 +7886,21 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
         with closing(db()) as con, con:
             identity = database_identity(Path(DB_PATH))
             con.execute("PRAGMA busy_timeout=500")
-            if not force:
-                # A routine poll before the next stock cycle needs only a read snapshot.
-                # Recheck the clock after obtaining the writer when a cycle may be due.
-                con.execute("BEGIN")
-                due = cargo_orders.due(con, time.time(), unified=unified)
-                con.rollback()
-                if not due:
-                    return {"created": 0, "withdrawn": 0}
+            planning_time = time.time()
+            version = con.execute("PRAGMA data_version").fetchone()[0]
+            con.execute("BEGIN")
+            if not cargo_orders.due(con, planning_time, unified=unified, force=force):
+                return {"created": 0, "withdrawn": 0}
+            planned_config = cargo_management.current(con, rules, cargo_orders.policy(rules))[0]
+            reputation = None
+            if background:
+                try:
+                    reputation = cargo_orders.lane_reputation(con, planning_time, unified, planned_config)
+                except (sqlite3.Error, ValueError, TypeError, AttributeError):
+                    # The stock transaction still runs its established fallback if planning fails.
+                    pass
+            planned_mode = unified
+            con.rollback()
             con.execute("BEGIN IMMEDIATE")
             rules = settings()
             unified = cargo_orders.enabled(rules)
@@ -7886,6 +7911,15 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
             if (not unified and not cargo_orders.policy(rules, config)["enabled"]
                     or not cargo_orders.due(con, now, unified=unified, force=force)):
                 return {"created": 0, "withdrawn": 0}
+            # Rollover emits withdrawals, while lane reputation uses arrival events and their flight records.
+            # Reuse the earlier view only when the writer sees the same database and calculation policy.
+            if (reputation is None or unified != planned_mode
+                    or config["fields"]["history_days"] != planned_config["fields"]["history_days"]
+                    or now // cargo_orders.TICK_S != planning_time // cargo_orders.TICK_S
+                    or con.execute("PRAGMA data_version").fetchone()[0] != version):
+                reputation = None
+            else:
+                now = planning_time
             _report_stock_attempt(identity, attempt, "running")
             if unified:
                 routes = commercial_connectivity(con, now)
@@ -7897,7 +7931,7 @@ def stock_cargo_orders(*, background=False, force=False, release_reservations=Tr
                 published = None
             payload_limit = (lambda route, code: stock_payload_limit(route, code, con=con)) if unified else None
             result = cargo_orders.tick(con, routes, FLEET, pilot, rules, now=now, force=force,
-                                       payload_limit=payload_limit, published=published, config=config)
+                                       payload_limit=payload_limit, published=published, config=config, reputation=reputation)
         _report_stock_attempt(identity, attempt, "success")
         return result
     except Exception:
@@ -8835,11 +8869,11 @@ def start_background_workers():
         _background_started = True
     threading.Thread(target=fuel_market.watcher, args=(db, settings), daemon=True).start()
     threading.Thread(target=ofp_watcher, daemon=True).start()
-    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings,
-                                                                    lambda: otto.advance(db, app.logger, clock=time.time)),
+    threading.Thread(target=schedules.timetable_watcher, args=(db, app.logger, maintain_dated_bookings),
                      kwargs={"maintain_campaigns": lambda: cargo_programs.maintain(db, va.add_tx, app.logger, now=time.time()),
                              "maintain_cargo": lambda: stock_cargo_orders(background=True)},
                      daemon=True).start()
+    threading.Thread(target=schedules.otto_watcher, args=(db, app.logger), daemon=True).start()
     for station in staff_hoppie.STATIONS:
         threading.Thread(target=hoppie_watcher, args=(station,), daemon=True).start()
     try:

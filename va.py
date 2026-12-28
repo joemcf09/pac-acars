@@ -3433,7 +3433,7 @@ def va_home():
     with C["db"]() as con:
         tot = dict(con.execute("""SELECT COUNT(*) flights, COALESCE(SUM(block_min),0)/60.0 hours,
             COALESCE(SUM(CASE WHEN status!='Failed' THEN payload_lbs ELSE 0 END),0) cargo, COALESCE(SUM(distance_nm),0) distance
-            FROM pireps WHERE demo=0 AND review_status='Accepted'""").fetchone())
+            FROM pireps INDEXED BY idx_pireps_home_totals WHERE demo=0 AND review_status='Accepted'""").fetchone())
         pilots = con.execute("SELECT COUNT(*) FROM pilots WHERE status='Active'").fetchone()[0]
         recent = [dict(r) for r in con.execute(
             """SELECT p.flight_number, p.dep, p.arr, p.aircraft, p.landing_rate, p.filed_at, p.grade, r.name FROM pireps p

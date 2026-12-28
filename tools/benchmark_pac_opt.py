@@ -19,11 +19,13 @@ from statistics import median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Barrier
+from threading import Barrier, Event
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
+
+from flask import g, got_request_exception
 
 from pac_db_inventory import DATABASES, inspect, readonly
 from pac_opt_fixture import EPOCH, SCENARIOS, SEED, seed
@@ -65,6 +67,44 @@ def timed(call):
     return result, (time.perf_counter() - started)*1000
 
 
+def inventory_during_settlement(app, otto, inventory, arrival, flights):
+    """Overlap the first station SQL statement with a bounded Otto completion poll."""
+    reading = Event()
+    reads = Counter()
+    times = {}
+
+    def trace(sql):
+        keyword = sql.lstrip().split(None, 1)[0].upper()
+        reads[keyword] += 1
+        reading.set()
+
+    def settle():
+        if not reading.wait(timeout=10):
+            raise TimeoutError("Inventory never issued its first database read")
+        times["settlement_start"] = time.monotonic()
+        result = otto.advance(app.db, app.app.logger, clock=lambda: arrival, limit=2*flights)
+        times["settlement_end"] = time.monotonic()
+        return result
+
+    with ThreadPoolExecutor(1) as pool:
+        worker = pool.submit(settle)
+        times["inventory_start"] = time.monotonic()
+        cpu = time.thread_time()
+        rows = inventory(trace=trace)
+        cpu_ms = (time.thread_time()-cpu)*1000
+        times["inventory_end"] = time.monotonic()
+        moved, failed = worker.result()
+    overlap = min(times["inventory_end"], times["settlement_end"]) - max(
+        times["inventory_start"], times["settlement_start"])
+    return {"rows": len(rows), "reads": reads["SELECT"]+reads["WITH"],
+            "elapsed_ms": round((times["inventory_end"]-times["inventory_start"])*1000, 3),
+            "cpu_ms": round(cpu_ms, 3), "rss_kib": proc_values("/proc/self/status").get("VmRSS"),
+            "overlap_ms": round(max(0, overlap)*1000, 3),
+            "settlement_ms": round((times["settlement_end"]-times["settlement_start"])*1000, 3),
+            "transitions": moved, "failures": failed,
+            "digest": inventory_fingerprint(rows), "quantities": quantities_fingerprint(rows)}
+
+
 def logged_in(app, pilot="PAC0001"):
     client = app.app.test_client()
     with client.session_transaction() as session:
@@ -74,6 +114,14 @@ def logged_in(app, pilot="PAC0001"):
 
 def fingerprint(items):
     return hashlib.sha256(json.dumps(items, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def inventory_fingerprint(rows):
+    return fingerprint([(row["id"], row["awb"], row["customer_deadline"], row["routing"]) for row in rows])
+
+
+def quantities_fingerprint(rows):
+    return fingerprint([(row["id"], row["gross_weight_lbs"], row["pieces"]) for row in rows])
 
 
 def measurements(call, repeats):
@@ -170,12 +218,13 @@ def recover(source, target):
             "verification_ms": round(verification, 2), "evidence": evidence}
 
 
-def mixed(app, users, seconds, paths, now):
+def mixed(app, users, seconds, paths, now, *, operations=None):
     """A fixed ramp followed by paced in-process requests. Each client has its own session."""
     import otto
     import schedules
 
-    ready = Barrier(users + 2)
+    endurance = operations is not None
+    ready = Barrier(users + 2 + int(endurance))
     io_before = proc_values("/proc/self/io")
     cpu_before = time.process_time()
     start = time.monotonic()
@@ -191,65 +240,159 @@ def mixed(app, users, seconds, paths, now):
         time.sleep(index/users)
         while not results or time.monotonic() < deadline:
             name, path = paths[(index + len(results)) % len(paths)]
-            response, ms = timed(lambda: client.get(path))
-            results.append((name, response.status_code, ms, len(response.data)))
+            with client:
+                response, ms = timed(lambda: client.get(path))
+                failure = g.get("pac_benchmark_failure")
+            if not failure and response.status_code >= 400:
+                payload = response.get_json(silent=True) or {}
+                if name.startswith("network_") and response.status_code == 503:
+                    failure = "dashboard_" + (payload.get("state") or "access_unavailable")
+                elif response.status_code == 429:
+                    failure = "rate_limited"
+                else:
+                    failure = "http_" + str(response.status_code)
+            results.append((name, response.status_code, ms, len(response.data), failure))
             next_at += 1
             time.sleep(min(max(0, deadline-time.monotonic()), max(0, next_at-time.monotonic())))
         return results
 
-    def run_workers():
-        reconciliations = Counter()
-        latencies = defaultdict(list)
-        due_ages = []
-        first_cycle = True
+    def step(label, task, reconciliations, latencies):
+        started = time.monotonic()
+        try:
+            return task()
+        except sqlite3.OperationalError as exc:
+            if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            reconciliations[label + "_busy"] += 1
+            return None
+        finally:
+            latencies[label].append((time.monotonic()-started)*1000)
+
+    def maintenance_cycle():
+        reconciliations, latencies = Counter(), defaultdict(list)
+
+        def run(label, call):
+            return step(label, call, reconciliations, latencies)
+
+        reconciliations["timetable_pass"] = int(bool(run("timetable", lambda:
+            schedules.maintain_timetable(app.db, logger=app.app.logger))))
+        run("booking_cleanup", app.maintain_dated_bookings)
+        stock = run("stock", lambda: app.stock_cargo_orders(background=True, force=True))
+        reconciliations.update(cargo_created=(stock or {}).get("created", 0), cargo_errors=int(stock is None))
+        run("campaign", lambda: app.cargo_programs.maintain(
+            app.db, app.va.add_tx, app.app.logger, now=time.time()))
+        return reconciliations, latencies
+
+    def periodic_progression(*, colocated):
+        reconciliations, latencies = Counter(), defaultdict(list)
+        due_ages, scheduled_polls = [], []
+        next_maintenance = start
         next_at = time.monotonic()
+        arrival = operations["arrival"] if endurance else now + 900 + 86400
 
-        def worker_step(label, task):
-            started = time.monotonic()
-            try:
-                return task()
-            except sqlite3.OperationalError as exc:
-                if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-                    raise
-                reconciliations[label + "_busy"] += 1
-                return None
-            finally:
-                latencies[label].append((time.monotonic()-started)*1000)
+        def record(label, task):
+            return step(label, task, reconciliations, latencies)
 
-        ready.wait(timeout=15)
+        def oldest_due(sim_clock):
+            with closing(readonly(app.DB_PATH)) as con:
+                return con.execute("""SELECT MIN(next_at) FROM otto_flights
+                    WHERE status IN ('Committed','Enroute','Settling') AND next_at<=?""",
+                                   (sim_clock,)).fetchone()[0]
+
         while time.monotonic() < deadline:
             tick = time.monotonic()
-            sim_clock = now + 900 if tick < start + seconds/2 else now + 900 + 86400
-            def oldest_due():
-                with closing(readonly(app.DB_PATH)) as con:
-                    return con.execute("""SELECT MIN(next_at) FROM otto_flights
-                        WHERE status IN ('Committed','Enroute','Settling') AND next_at<=?""",
-                                       (sim_clock,)).fetchone()[0]
-            oldest = worker_step("due_probe", oldest_due)
-            due_ages.append(round(sim_clock-oldest, 1) if oldest else None)
-            moved, failed = worker_step("otto", lambda: otto.advance(
-                app.db, app.app.logger, clock=lambda: sim_clock)) or (0, 0)
+            scheduled_polls.append(round((tick-next_at)*1000))
+            sim_clock = now + 900 if tick < start + seconds/2 else arrival
+            if hasattr(schedules, "otto_watcher"):
+                metrics = {}
+                moved, failed = record("otto", lambda: otto.advance(
+                    app.db, app.app.logger, clock=lambda: sim_clock, metrics=metrics)) or (0, 0)
+                due_ages.append(metrics.get("oldest_due_seconds"))
+                if metrics.get("interruption"):
+                    reconciliations["otto_" + metrics["interruption"]] += 1
+                if metrics:
+                    latencies["otto_writer_wait"].append(metrics["writer_wait_ms"])
+                    latencies["otto_max_transition"].append(metrics["max_transition_ms"])
+            else:
+                oldest = record("due_probe", lambda: oldest_due(sim_clock))
+                due_ages.append(round(sim_clock-oldest, 1) if oldest else None)
+                moved, failed = record("otto", lambda: otto.advance(
+                    app.db, app.app.logger, clock=lambda: sim_clock)) or (0, 0)
             reconciliations.update(otto_transitions=moved, otto_retry_failures=failed)
-            if first_cycle:
-                reconciliations["timetable_pass"] = int(bool(worker_step("timetable", lambda:
-                    schedules.maintain_timetable(app.db, logger=app.app.logger))))
-                worker_step("booking_cleanup", app.maintain_dated_bookings)
-                stock = worker_step("stock", lambda: app.stock_cargo_orders(background=True, force=True))
-                reconciliations.update(cargo_created=(stock or {}).get("created", 0), cargo_errors=int(stock is None))
-                worker_step("campaign", lambda: app.cargo_programs.maintain(
-                    app.db, app.va.add_tx, app.app.logger, now=time.time()))
-                first_cycle = False
-            next_at += schedules.OTTO_INTERVAL_S
+            if colocated and tick >= next_maintenance:
+                events, durations = maintenance_cycle()
+                reconciliations.update(events)
+                for key, values in durations.items():
+                    latencies[key].extend(values)
+                next_maintenance = tick + 60 if endurance else float("inf")
+            next_at = tick + schedules.OTTO_INTERVAL_S if endurance and not colocated else next_at+schedules.OTTO_INTERVAL_S
             time.sleep(min(max(0, deadline-time.monotonic()), max(0, next_at-time.monotonic())))
+        return reconciliations, latencies, due_ages, scheduled_polls
+
+    def run_workers():
+        ready.wait(timeout=15)
+        # Replay the original shared scheduler in the direct comparison. In the
+        # endurance run mirror each revision's production placement of the Otto poll.
+        split = endurance and hasattr(schedules, "otto_watcher")
+        if split:
+            with ThreadPoolExecutor(1) as background:
+                progression = background.submit(periodic_progression, colocated=False)
+                maintenance = []
+                while time.monotonic() < deadline:
+                    tick = time.monotonic()
+                    maintenance.append(maintenance_cycle())
+                    time.sleep(max(0, min(tick+60, deadline)-time.monotonic()))
+                reconciliations, latencies, due_ages, scheduled_polls = progression.result()
+            for events, durations in maintenance:
+                reconciliations.update(events)
+                for key, values in durations.items():
+                    latencies[key].extend(values)
+        else:
+            reconciliations, latencies, due_ages, scheduled_polls = periodic_progression(colocated=True)
         with closing(readonly(app.DB_PATH)) as con:
-            reconciliations["final_otto_active"] = con.execute("""SELECT COUNT(*) FROM otto_flights
-                WHERE status IN ('Committed','Enroute','Settling')""").fetchone()[0]
-        return {"events": reconciliations, "due_age_s_at_poll": due_ages,
+            rows = con.execute("""SELECT status,next_at,attempts,issue FROM otto_flights
+                WHERE status IN ('Committed','Enroute','Settling')""").fetchall()
+        reconciliations["final_otto_active"] = len(rows)
+        return {"events": reconciliations, "due_age_s_at_poll": due_ages, "poll_delay_ms": distribution(scheduled_polls),
+                "remaining": dict(Counter(row["status"] for row in rows)),
+                "remaining_due": sum(row["next_at"] is not None and row["next_at"] <= now + 900 + 86400 for row in rows),
+                "remaining_with_issue": sum(bool(row["issue"]) for row in rows),
                 "durations": {key: distribution(values) for key, values in latencies.items()}}
 
-    with ThreadPoolExecutor(users + 1) as pool:
+    def exercise_operations():
+        from pac_opt_operations import file_human, partner_sync
+
+        ready.wait(timeout=15)
+        actions = []
+        owner = logged_in(app)
+        for index, frame in enumerate(operations["human_frames"]):
+            tick = start + 10 + index*60
+            if tick >= deadline:
+                break
+            time.sleep(max(0, tick-time.monotonic()))
+            if time.monotonic() >= deadline:
+                break
+            client = logged_in(app, "PAC" + str(1000+index))
+            record = {"cycle": index+1}
+            try:
+                record["human"] = file_human(app, client, owner, frame)
+            except (ValueError, AssertionError, sqlite3.Error) as exc:
+                record["human_error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+            record["interline"] = partner_sync(index+1)
+            actions.append(record)
+        return actions
+
+    def request_error(sender, exception, **extra):
+        code = (getattr(exception, "sqlite_errorcode", 0) or 0) & 255
+        if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            g.pac_benchmark_failure = "sqlite_busy"
+        else:
+            g.pac_benchmark_failure = type(exception).__name__
+
+    with got_request_exception.connected_to(request_error, app.app), ThreadPoolExecutor(users + 1 + int(endurance)) as pool:
         futures = [pool.submit(worker, index) for index in range(users)]
         workers = pool.submit(run_workers)
+        activity = pool.submit(exercise_operations) if endurance else None
         ready.wait(timeout=15)
         while time.monotonic() < deadline:
             rss.append(proc_values("/proc/self/status").get("VmRSS"))
@@ -266,12 +409,16 @@ def mixed(app, users, seconds, paths, now):
             time.sleep(min(1, max(0, deadline - time.monotonic())))
         results = [sample for future in futures for sample in future.result()]
         worker_stats = workers.result()
+        actions = activity.result() if activity else []
     elapsed = time.monotonic()-start
     per_path = defaultdict(list)
     statuses = Counter()
-    for name, status, ms, size in results:
+    failure_by_path = defaultdict(Counter)
+    for name, status, ms, size, failure in results:
         per_path[name].append(ms)
         statuses[str(status)] += 1
+        if failure:
+            failure_by_path[name][failure] += 1
     io_after = proc_values("/proc/self/io")
     return {"wall_s": round(elapsed, 3), "cpu_s": round(time.process_time()-cpu_before, 3),
             "users": users, "statuses": statuses, "rss_kib": rss, "workers": worker_stats,
@@ -279,6 +426,7 @@ def mixed(app, users, seconds, paths, now):
             "io_bytes": {key: io_after.get(key, 0)-io_before.get(key, 0) for key in ("read_bytes", "write_bytes")},
             "requests_per_s": round(len(results)/elapsed, 2),
             "paths": {name: distribution(samples) for name, samples in sorted(per_path.items())},
+            "failures": dict(failure_by_path), "operational_actions": actions,
             "error_count": sum(count for code, count in statuses.items() if int(code) >= 400)}
 
 
@@ -333,30 +481,68 @@ def run(args, directory):
     for frame in frames:
         submit(client, confirmation, dispatch_body("PAC7001", frame, departure=departure))
     assert otto.advance(app.db, app.app.logger, clock=lambda: now+900) == (active, 0)
+    operations = None
+    if args.endurance:
+        from pac_opt_operations import check, prepare_commercial
 
-    def inventory():
+        check(client.post("/api/settings", json={"enforce_ranks": False, "enforce_pilot_location": False,
+              "require_type_ratings": False, "require_release_signature": False}))
+        prepare_commercial(app, client, now)
+        frames = stock(app, 3, now=now, origin="KCVG", destination="KCLT", aircraft="B738F")
         with closing(app.db()) as con:
+            arrival = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE status='Enroute'").fetchone()[0]
+        operations = {"human_frames": frames, "arrival": arrival+120}
+
+    def inventory(trace=None):
+        with closing(app.db()) as con:
+            if trace:
+                con.set_trace_callback(trace)
             return otto_cargo.shipments(con, "KCVG", "KCLT", app.ROUTES.values(), EPOCH,
                                         otto_cargo.ROUTE_COMPATIBLE)
+
+    if args.settlement_inventory:
+        with closing(app.db()) as con:
+            arrival = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE status='Enroute'").fetchone()[0]
+        return {"scenario": args.scenario, "checkout": str(args.checkout),
+                "concurrent_inventory": inventory_during_settlement(app, otto, inventory, arrival+120, active)}
 
     scope = {"time": lambda: EPOCH, "monotonic": time.monotonic}
     with patch.object(network_dashboard, "time", SimpleNamespace(**scope)):
         metrics = {}
-        for name, path in PATHS.items():
+        paths = PATHS if not args.focus else {key: PATHS[key] for key in ("home", "network_7d", "network_90d", "personnel")}
+        for name, path in paths.items():
             call = lambda: client.get(path)
             result, samples = measurements(call, args.repeats)
             traced, sql, _ = sql_reads(call)
             metrics[name] = samples | {"status": result.status_code, "bytes": len(result.data),
                                        "warm_reads": sql["SELECT"] + sql["WITH"], "trace_status": traced.status_code}
+        first_rss = proc_values("/proc/self/status").get("VmRSS")
+        cpu_at = time.thread_time()
         rows, cargo_samples = measurements(inventory, args.repeats)
+        cargo_samples["lookup_cpu_mean_ms"] = round((time.thread_time()-cpu_at)*1000/(args.repeats+1), 3)
+        cargo_samples["lookup_rss_before_kib"] = first_rss
+        cargo_samples["lookup_rss_after_kib"] = proc_values("/proc/self/status").get("VmRSS")
         _, sql, queries = sql_reads(inventory)
         cargo_samples.update(rows=len(rows), reads=sql["SELECT"]+sql["WITH"],
-                             digest=fingerprint([(row["id"], row["awb"], row["customer_deadline"], row["routing"])
-                                                 for row in rows]))
+                             digest=inventory_fingerprint(rows), quantities=quantities_fingerprint(rows))
+        if args.serialize:
+            with closing(app.db()) as con:
+                def encode_inventory():
+                    options = otto_cargo.cargo_rows(con, rows, "KCVG", "KCLT")
+                    return json.dumps(options, separators=(",", ":"), sort_keys=True).encode()
+                cpu_at = time.process_time()
+                encoded, elapsed = timed(encode_inventory)
+                cargo_samples["response"] = {"bytes": len(encoded), "ms": round(elapsed, 3),
+                                             "cpu_ms": round((time.process_time()-cpu_at)*1000, 3),
+                                             "digest": hashlib.sha256(encoded).hexdigest()}
+        del rows
         with closing(readonly(app.DB_PATH)) as con:
             cargo_samples["plans"] = [[row[3] for row in con.execute("EXPLAIN QUERY PLAN " + query)] for query in queries]
-        workload = mixed(app, users, args.seconds, [(name, PATHS[name]) for name in
-                        ("home", "map", "pilot", "acars", "network_7d", "personnel", "maintenance", "acmi")], now)
+        mix = ("home", "map", "pilot", "acars", "network_7d", "personnel", "maintenance", "acmi")
+        if args.endurance:
+            mix += ("fin_ledger", "soc", "otto_history", "cargo_stock", "campaigns")
+        workload = mixed(app, users, args.seconds, [(name, PATHS[name]) for name in mix], now,
+                         operations=operations)
     return {
         "revision": subprocess.check_output(["git", "-C", str(args.checkout), "rev-parse", "HEAD"], text=True).strip(),
         "working_tree_tracked_changes": bool(subprocess.check_output(
@@ -368,7 +554,7 @@ def run(args, directory):
         "cold_import_ms": round(startup, 2), "http": metrics, "otto_inventory": cargo_samples,
         "mixed": workload, "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         "databases": {name: inspect(data / name) for name in DATABASES if (data / name).is_file()},
-        "backup": recover(data, directory / "recovery"),
+        "backup": None if args.skip_recovery else recover(data, directory / "recovery"),
     }
 
 
@@ -379,6 +565,11 @@ def main():
     parser.add_argument("--checkout", type=Path, default=ROOT)
     parser.add_argument("--seconds", type=float, default=15)
     parser.add_argument("--repeats", type=int, default=9)
+    parser.add_argument("--focus", action="store_true", help="Measure only the targeted HTTP read paths")
+    parser.add_argument("--serialize", action="store_true", help="Measure full inventory JSON projection as a separate step")
+    parser.add_argument("--endurance", action="store_true", help="Include recurring maintenance and more operational reads")
+    parser.add_argument("--settlement-inventory", action="store_true", help="Run one station read alongside eligible Otto settlement")
+    parser.add_argument("--skip-recovery", action="store_true", help="Skip the separate offline recovery timing")
     args = parser.parse_args()
     args.checkout = args.checkout.resolve()
     if args.seconds < 0 or args.repeats < 1:

@@ -48,7 +48,8 @@ def stats(con, pid=None):
         WITH people AS (
             SELECT p.id,{ACTUAL_ACCOUNT} AS current_since FROM pilots p {predicate}
         ), filed AS (
-            SELECT pilot_id,block_min,score,filed_at FROM people p JOIN pireps f ON f.pilot_id=p.id
+            SELECT pilot_id,block_min,score,filed_at FROM people p
+            JOIN pireps f INDEXED BY idx_pireps_personnel ON f.pilot_id=p.id
             WHERE demo=0 AND review_status='Accepted' AND (NOT p.current_since OR f.filed_at>=p.current_since)
         ), recent AS (
             SELECT pilot_id,score,ROW_NUMBER() OVER (PARTITION BY pilot_id ORDER BY filed_at DESC) AS seq

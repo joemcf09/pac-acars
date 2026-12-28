@@ -725,45 +725,72 @@ def transition(con, row, now):
             audit(con, next_id, row["actor"], "airspace_acknowledged", arrival, now, next_detail["zone_ack"])
 
 
-def advance(db, logger, clock=time.time, limit=BATCH):
-    """Process bounded, ordered due transitions. Arrival effects and their completion marker are atomic."""
+def busy_error(exc):
+    return ((getattr(exc, "sqlite_errorcode", 0) or 0) & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
+def advance(db, logger, clock=time.time, limit=BATCH, *, metrics=None):
+    """Process ordered due transitions. Count each result only after its transaction commits."""
     started = time.monotonic()
     processed = failures = 0
+    oldest_age = None
+    writer_ms = max_transition_ms = 0
+    interruption = None
+    if limit <= 0:
+        return 0, 0
     try:
-        for _ in range(limit):
-            now = clock()
-            with closing(db()) as con, con:
-                # Read-only on idle and feature-off databases. Re-read after taking the write lock.
-                if not con.execute(f"""SELECT 1 FROM otto_flights WHERE {ACTIVE}
-                    AND next_at<=? LIMIT 1""", (now,)).fetchone():
-                    break
-                con.execute("PRAGMA busy_timeout=500")
-                con.execute("BEGIN IMMEDIATE")
-                row = con.execute(f"""SELECT * FROM otto_flights WHERE {ACTIVE}
+        with closing(db()) as con:
+            con.execute("PRAGMA busy_timeout=500")
+            for _ in range(limit):
+                now = clock()
+                due = con.execute(f"""SELECT next_at FROM otto_flights WHERE {ACTIVE}
                     AND next_at<=? ORDER BY next_at,id LIMIT 1""", (now,)).fetchone()
-                if not row:
+                if not due:
                     break
-                con.execute("SAVEPOINT otto_transition")
-                try:
-                    transition(con, row, now)
-                except (ValueError, RuntimeError, KeyError, TypeError, sqlite3.Error) as exc:
-                    con.execute("ROLLBACK TO otto_transition")
-                    attempts = row["attempts"] + 1
-                    next_at = now + min(900, 15 * 2 ** attempts) if attempts < MAX_ATTEMPTS else None
-                    issue = str(exc) if isinstance(exc, ValueError) else "Database settlement failed. Review server logs."
-                    con.execute("UPDATE otto_flights SET attempts=?,issue=?,next_at=? WHERE id=?",
-                                (attempts, issue, next_at, row["id"]))
-                    audit(con, row["id"], None, "retry_required", now, now, {"issue": issue, "attempt": attempts})
-                    logger.warning("Otto transition %s interrupted (%s)", row["id"], type(exc).__name__)
+                age = max(0, now-due[0])
+                oldest_age = age if oldest_age is None else max(oldest_age, age)
+                tick = time.monotonic()
+                failure = None
+                with con:
+                    try:
+                        con.execute("BEGIN IMMEDIATE")
+                    finally:
+                        writer_ms += (time.monotonic()-tick)*1000
+                    row = con.execute(f"""SELECT * FROM otto_flights WHERE {ACTIVE}
+                        AND next_at<=? ORDER BY next_at,id LIMIT 1""", (now,)).fetchone()
+                    if not row:
+                        break
+                    con.execute("SAVEPOINT otto_transition")
+                    try:
+                        transition(con, row, now)
+                    except (ValueError, RuntimeError, KeyError, TypeError, sqlite3.Error) as exc:
+                        if isinstance(exc, sqlite3.Error) and busy_error(exc):
+                            raise
+                        con.execute("ROLLBACK TO otto_transition")
+                        attempts = row["attempts"] + 1
+                        next_at = now + min(900, 15 * 2 ** attempts) if attempts < MAX_ATTEMPTS else None
+                        issue = str(exc) if isinstance(exc, ValueError) else "Database settlement failed. Review server logs."
+                        con.execute("UPDATE otto_flights SET attempts=?,issue=?,next_at=? WHERE id=?",
+                                    (attempts, issue, next_at, row["id"]))
+                        audit(con, row["id"], None, "retry_required", now, now, {"issue": issue, "attempt": attempts})
+                        failure = type(exc).__name__
+                    con.execute("RELEASE otto_transition")
+                max_transition_ms = max(max_transition_ms, (time.monotonic()-tick)*1000)
+                if failure:
+                    logger.warning("Otto transition interrupted (%s)", failure)
                     failures += 1
                 else:
                     processed += 1
-                con.execute("RELEASE otto_transition")
     except sqlite3.Error as exc:
-        logger.warning("Otto due processing interrupted (%s)", type(exc).__name__)
+        interruption = "busy" if busy_error(exc) else "database"
+        logger.warning("Otto due processing interrupted (%s)", interruption)
+    duration_ms = round((time.monotonic()-started)*1000)
+    if metrics is not None:
+        metrics.update(duration_ms=duration_ms, oldest_due_seconds=oldest_age,
+                       writer_wait_ms=round(writer_ms), max_transition_ms=round(max_transition_ms),
+                       interruption=interruption)
     if processed or failures:
-        logger.info("Otto transitions=%d failures=%d duration_ms=%d",
-                    processed, failures, (time.monotonic() - started) * 1000)
+        logger.info("Otto transitions=%d failures=%d duration_ms=%d", processed, failures, duration_ms)
     return processed, failures
 
 
