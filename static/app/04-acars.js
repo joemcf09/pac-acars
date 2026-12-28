@@ -211,8 +211,8 @@ function loadWorld() { return worldData ||= fetch("/static/vendor/world.json").t
 
 /* Builds a base map that always works: an offline Natural Earth outline underneath,
    with online tiles on top. If the tiles fail to load, the map falls back to the outline. */
-function makeBaseMap(el, { theme = "dark", style } = {}) {
-  const map = L.map(el, { worldCopyJump: true, minZoom: 2 });
+function makeBaseMap(el, { theme = "dark", style, zoomAnimation = true } = {}) {
+  const map = L.map(el, { worldCopyJump: true, minZoom: 2, zoomAnimation });
   map.createPane("world").style.zIndex = 150;
   const dark = theme === "dark";
   el.style.background = dark ? "#14171b" : "#dfe6ec";

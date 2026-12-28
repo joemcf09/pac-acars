@@ -1,0 +1,459 @@
+{
+  "build_seconds": 0.197,
+  "coverage": {
+    "metrics": {
+      "North America": {
+        "airway_match": 0,
+        "airway_segments": 385,
+        "ambiguous": 75,
+        "complete_syntax": 1,
+        "complete_without_known_mismatch": 1,
+        "expanded_airways": 0,
+        "independently_confirmed": 178,
+        "known_navaids": 265,
+        "manual_required": 297,
+        "named": 1183,
+        "named_match": 264,
+        "reference_positions": 1167,
+        "resolved_named": 189,
+        "resolved_navaids": 189,
+        "routes": 298,
+        "unresolved_named": 919,
+        "unsupported_procedures": 379,
+        "unverified_matches": 11
+      },
+      "North Atlantic feeder (FAA NAR)": {
+        "airway_match": 0,
+        "airway_segments": 5,
+        "ambiguous": 0,
+        "complete_syntax": 0,
+        "complete_without_known_mismatch": 0,
+        "expanded_airways": 0,
+        "independently_confirmed": 1,
+        "known_navaids": 1,
+        "manual_required": 2,
+        "named": 10,
+        "named_match": 1,
+        "reference_positions": 10,
+        "resolved_named": 1,
+        "resolved_navaids": 1,
+        "routes": 2,
+        "unresolved_named": 9,
+        "unsupported_procedures": 2
+      },
+      "overall": {
+        "airway_match": 0,
+        "airway_segments": 390,
+        "ambiguous": 75,
+        "complete_syntax": 1,
+        "complete_without_known_mismatch": 1,
+        "expanded_airways": 0,
+        "independently_confirmed": 179,
+        "known_navaids": 266,
+        "manual_required": 299,
+        "named": 1193,
+        "named_match": 265,
+        "reference_positions": 1177,
+        "resolved_named": 190,
+        "resolved_navaids": 190,
+        "routes": 300,
+        "unresolved_named": 928,
+        "unsupported_procedures": 381,
+        "unverified_matches": 11
+      }
+    },
+    "mismatches": [],
+    "missing": [
+      [
+        "ALYRA",
+        26
+      ],
+      [
+        "DEBRL",
+        18
+      ],
+      [
+        "KALDA",
+        17
+      ],
+      [
+        "DUCEN",
+        16
+      ],
+      [
+        "TANDY",
+        13
+      ],
+      [
+        "PELCN",
+        13
+      ],
+      [
+        "FLRDA",
+        13
+      ],
+      [
+        "SAGGY",
+        13
+      ],
+      [
+        "CHIEZ",
+        13
+      ],
+      [
+        "HOAGG",
+        12
+      ],
+      [
+        "KODIE",
+        12
+      ],
+      [
+        "SAVVI",
+        12
+      ],
+      [
+        "SKARP",
+        11
+      ],
+      [
+        "GRUBR",
+        11
+      ],
+      [
+        "SEELO",
+        11
+      ],
+      [
+        "EARZZ",
+        11
+      ],
+      [
+        "MAULL",
+        11
+      ],
+      [
+        "COLNS",
+        11
+      ],
+      [
+        "JAMIE",
+        10
+      ],
+      [
+        "THRSR",
+        10
+      ]
+    ],
+    "sample": {
+      "airport_pairs": 299,
+      "rmt_non_airport_or_invalid_rows": 4504,
+      "routes": 300,
+      "sha256": "faa969f5e8c12a937d34e8cf7668dd530713480a9b7352958c17f4c7fe82d012"
+    },
+    "unavailable_corridors": [
+      [
+        "VHHH",
+        "PANC",
+        "North Pacific"
+      ],
+      [
+        "PANC",
+        "KCVG",
+        "North America"
+      ],
+      [
+        "PANC",
+        "KLAX",
+        "North America"
+      ],
+      [
+        "EDDK",
+        "KCVG",
+        "North Atlantic"
+      ],
+      [
+        "LIMC",
+        "HAAB",
+        "Africa/Europe"
+      ],
+      [
+        "OMDW",
+        "VHHH",
+        "Middle East/Asia"
+      ],
+      [
+        "VHHH",
+        "YSSY",
+        "Asia/Oceania"
+      ],
+      [
+        "KLAX",
+        "YSSY",
+        "South Pacific"
+      ],
+      [
+        "PANC",
+        "EDDP",
+        "Polar"
+      ]
+    ],
+    "unsupported": [
+      [
+        "Q97",
+        24
+      ],
+      [
+        "Q87",
+        16
+      ],
+      [
+        "Y309",
+        13
+      ],
+      [
+        "V8",
+        12
+      ],
+      [
+        "Q161",
+        12
+      ],
+      [
+        "Y313",
+        11
+      ],
+      [
+        "Y299",
+        11
+      ],
+      [
+        "J6",
+        10
+      ],
+      [
+        "Q93",
+        9
+      ],
+      [
+        "Q118",
+        9
+      ],
+      [
+        "Q69",
+        8
+      ],
+      [
+        "V388",
+        8
+      ],
+      [
+        "Q131",
+        8
+      ],
+      [
+        "V25",
+        8
+      ],
+      [
+        "Q83",
+        7
+      ],
+      [
+        "Q101",
+        6
+      ],
+      [
+        "Q481",
+        6
+      ],
+      [
+        "Q116",
+        6
+      ],
+      [
+        "V363",
+        6
+      ],
+      [
+        "Q103",
+        5
+      ]
+    ]
+  },
+  "indexed_bytes": 1744896,
+  "linux_peak_rss_kib": 28240,
+  "metadata": {
+    "cycle": "",
+    "imported": "2026-12-28T19:39:42.555401+00:00",
+    "mixed": false,
+    "name": "OurAirports",
+    "report": {
+      "airways": 0,
+      "distribution": {
+        "-30.0/-120.0": 5,
+        "-30.0/-150.0": 23,
+        "-30.0/-180.0": 29,
+        "-30.0/-30.0": 2,
+        "-30.0/-60.0": 310,
+        "-30.0/-90.0": 199,
+        "-30.0/0.0": 243,
+        "-30.0/120.0": 201,
+        "-30.0/150.0": 81,
+        "-30.0/30.0": 197,
+        "-30.0/60.0": 5,
+        "-30.0/90.0": 124,
+        "-60.0/-180.0": 1,
+        "-60.0/-60.0": 66,
+        "-60.0/-90.0": 131,
+        "-60.0/0.0": 32,
+        "-60.0/120.0": 151,
+        "-60.0/150.0": 103,
+        "-60.0/30.0": 2,
+        "-60.0/90.0": 20,
+        "-90.0/-60.0": 5,
+        "-90.0/120.0": 1,
+        "-90.0/150.0": 3,
+        "0.0/-120.0": 171,
+        "0.0/-180.0": 21,
+        "0.0/-30.0": 144,
+        "0.0/-60.0": 20,
+        "0.0/-90.0": 452,
+        "0.0/0.0": 193,
+        "0.0/120.0": 153,
+        "0.0/150.0": 13,
+        "0.0/30.0": 225,
+        "0.0/60.0": 214,
+        "0.0/90.0": 469,
+        "30.0/-120.0": 1422,
+        "30.0/-150.0": 206,
+        "30.0/-180.0": 23,
+        "30.0/-30.0": 443,
+        "30.0/-60.0": 34,
+        "30.0/-90.0": 1422,
+        "30.0/0.0": 1477,
+        "30.0/120.0": 333,
+        "30.0/150.0": 14,
+        "30.0/30.0": 651,
+        "30.0/60.0": 245,
+        "30.0/90.0": 178,
+        "60.0/-120.0": 29,
+        "60.0/-150.0": 57,
+        "60.0/-180.0": 66,
+        "60.0/-30.0": 52,
+        "60.0/-60.0": 32,
+        "60.0/-90.0": 28,
+        "60.0/0.0": 193,
+        "60.0/120.0": 11,
+        "60.0/150.0": 10,
+        "60.0/30.0": 29,
+        "60.0/60.0": 32,
+        "60.0/90.0": 11
+      },
+      "duplicate_identifiers": 1637,
+      "enroute": 8429,
+      "examples": {
+        "coordinate_conflict": [
+          "3Z",
+          "A",
+          "AA",
+          "AAR",
+          "AB",
+          "ABA",
+          "ABB",
+          "ABD",
+          "ABI",
+          "AC",
+          "ACO",
+          "AD"
+        ],
+        "multiple_regions": [
+          "A",
+          "AA",
+          "AAR",
+          "AB",
+          "ABA",
+          "ABB",
+          "ABD",
+          "ABI",
+          "AC",
+          "ACO",
+          "AD",
+          "ADA"
+        ],
+        "non_fpl_navaid_identifier": [
+          "Wau_NDB_"
+        ]
+      },
+      "fir_lines": 0,
+      "fixes": 0,
+      "issues": {
+        "coordinate_conflict": 1464,
+        "multiple_regions": 1377,
+        "non_fpl_navaid_identifier": 1
+      },
+      "navaids": 11007,
+      "segments": 0,
+      "unique_fixes": 0
+    },
+    "sources": [
+      {
+        "attribution": "",
+        "coverage": "Worldwide radio navigation aids",
+        "coverage_summary": "",
+        "cycle": "",
+        "effective_date": "",
+        "format": "ourairports",
+        "license": "Public domain dedication",
+        "name": "OurAirports",
+        "priority": 40,
+        "reuse_confirmed": true,
+        "source": "OurAirports",
+        "url": "https://ourairports.com/data/",
+        "version": "7cf29349e536fcd4dc270ae90e8472df23cbf703"
+      }
+    ],
+    "validated": true
+  },
+  "performance": {
+    "autocomplete": {
+      "median_ms": 0.0573,
+      "p95_ms": 0.0822
+    },
+    "batch": {
+      "median_ms": 0.0137,
+      "p95_ms": 0.018
+    },
+    "concurrent": {
+      "p95_query_ms": 3.8177,
+      "requests": 160,
+      "wall_ms": 53.08,
+      "workers": 8
+    },
+    "exact": {
+      "median_ms": 0.0073,
+      "p95_ms": 0.0077
+    },
+    "expansion": {
+      "median_ms": 0.0001,
+      "p95_ms": 0.0001
+    },
+    "fully_resolved_route": {
+      "median_ms": 0.016,
+      "p95_ms": 0.0187
+    },
+    "longest_route": {
+      "median_ms": 0.1111,
+      "p95_ms": 0.1712
+    },
+    "route": {
+      "median_ms": 0.0334,
+      "p95_ms": 0.0558
+    },
+    "viewport": {
+      "median_ms": 0.0024,
+      "p95_ms": 0.005
+    }
+  },
+  "raw_bytes": 1524931
+}

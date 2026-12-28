@@ -1,0 +1,411 @@
+{
+  "build_seconds": 2.279,
+  "coverage": {
+    "metrics": {
+      "North America": {
+        "airway_match": 385,
+        "airway_segments": 385,
+        "ambiguous": 0,
+        "complete_syntax": 45,
+        "complete_without_known_mismatch": 45,
+        "expanded_airways": 383,
+        "known_navaids": 265,
+        "manual_required": 253,
+        "named": 1183,
+        "named_match": 1148,
+        "reference_positions": 1167,
+        "resolved_named": 1148,
+        "resolved_navaids": 265,
+        "routes": 298,
+        "same_source_matches": 1134,
+        "unresolved_named": 35,
+        "unsupported_procedures": 379,
+        "unverified_matches": 14
+      },
+      "North Atlantic feeder (FAA NAR)": {
+        "airway_match": 5,
+        "airway_segments": 5,
+        "ambiguous": 0,
+        "complete_syntax": 0,
+        "complete_without_known_mismatch": 0,
+        "expanded_airways": 4,
+        "known_navaids": 1,
+        "manual_required": 2,
+        "named": 10,
+        "named_match": 10,
+        "reference_positions": 10,
+        "resolved_named": 10,
+        "resolved_navaids": 1,
+        "routes": 2,
+        "same_source_matches": 10,
+        "unsupported_procedures": 2
+      },
+      "overall": {
+        "airway_match": 390,
+        "airway_segments": 390,
+        "ambiguous": 0,
+        "complete_syntax": 45,
+        "complete_without_known_mismatch": 45,
+        "expanded_airways": 387,
+        "known_navaids": 266,
+        "manual_required": 255,
+        "named": 1193,
+        "named_match": 1158,
+        "reference_positions": 1177,
+        "resolved_named": 1158,
+        "resolved_navaids": 266,
+        "routes": 300,
+        "same_source_matches": 1144,
+        "unresolved_named": 35,
+        "unsupported_procedures": 381,
+        "unverified_matches": 14
+      }
+    },
+    "mismatches": [],
+    "missing": [
+      [
+        "ZEKUS",
+        4
+      ],
+      [
+        "TRFWA",
+        4
+      ],
+      [
+        "SHHOW",
+        2
+      ],
+      [
+        "BUSYY",
+        2
+      ],
+      [
+        "TPAKK",
+        2
+      ],
+      [
+        "SEAVU",
+        1
+      ],
+      [
+        "SHIPR",
+        1
+      ],
+      [
+        "CHISM",
+        1
+      ],
+      [
+        "NYTES",
+        1
+      ],
+      [
+        "IBUFY",
+        1
+      ],
+      [
+        "LINNG-STAR",
+        1
+      ],
+      [
+        "WERNR",
+        1
+      ],
+      [
+        "BILET",
+        1
+      ],
+      [
+        "CARTER-STAR",
+        1
+      ],
+      [
+        "YABRO",
+        1
+      ],
+      [
+        "CAVVS",
+        1
+      ],
+      [
+        "ROBUC",
+        1
+      ],
+      [
+        "JANYS",
+        1
+      ],
+      [
+        "EXBOX",
+        1
+      ],
+      [
+        "HUMMS",
+        1
+      ]
+    ],
+    "sample": {
+      "airport_pairs": 299,
+      "rmt_non_airport_or_invalid_rows": 4504,
+      "routes": 300,
+      "sha256": "faa969f5e8c12a937d34e8cf7668dd530713480a9b7352958c17f4c7fe82d012"
+    },
+    "unavailable_corridors": [
+      [
+        "VHHH",
+        "PANC",
+        "North Pacific"
+      ],
+      [
+        "PANC",
+        "KCVG",
+        "North America"
+      ],
+      [
+        "PANC",
+        "KLAX",
+        "North America"
+      ],
+      [
+        "EDDK",
+        "KCVG",
+        "North Atlantic"
+      ],
+      [
+        "LIMC",
+        "HAAB",
+        "Africa/Europe"
+      ],
+      [
+        "OMDW",
+        "VHHH",
+        "Middle East/Asia"
+      ],
+      [
+        "VHHH",
+        "YSSY",
+        "Asia/Oceania"
+      ],
+      [
+        "KLAX",
+        "YSSY",
+        "South Pacific"
+      ],
+      [
+        "PANC",
+        "EDDP",
+        "Polar"
+      ]
+    ],
+    "unsupported": [
+      [
+        "Q133",
+        1
+      ],
+      [
+        "Q816",
+        1
+      ],
+      [
+        "J59",
+        1
+      ]
+    ]
+  },
+  "indexed_bytes": 12406784,
+  "linux_peak_rss_kib": 88936,
+  "metadata": {
+    "cycle": "",
+    "imported": "2026-12-28T19:39:41.144291+00:00",
+    "mixed": false,
+    "name": "FAA NASR",
+    "report": {
+      "airways": 1501,
+      "distribution": {
+        "-30.0/-150.0": 1,
+        "-30.0/-180.0": 37,
+        "-30.0/180.0": 1,
+        "0.0/-120.0": 2449,
+        "0.0/-150.0": 40,
+        "0.0/-180.0": 692,
+        "0.0/-60.0": 31,
+        "0.0/-90.0": 3590,
+        "0.0/120.0": 299,
+        "0.0/150.0": 258,
+        "0.0/180.0": 1,
+        "30.0/-120.0": 27495,
+        "30.0/-150.0": 5473,
+        "30.0/-180.0": 711,
+        "30.0/-60.0": 47,
+        "30.0/-90.0": 27633,
+        "30.0/150.0": 74,
+        "30.0/180.0": 6,
+        "60.0/-150.0": 966,
+        "60.0/-180.0": 1836,
+        "60.0/-60.0": 8,
+        "60.0/-90.0": 13,
+        "90.0/0.0": 1
+      },
+      "duplicate_identifiers": 38,
+      "enroute": 17021,
+      "examples": {
+        "coordinate_conflict": [
+          "AA",
+          "BR",
+          "BT",
+          "BU",
+          "CO",
+          "CZF",
+          "GB",
+          "GF",
+          "GM",
+          "GR",
+          "HO",
+          "HU"
+        ],
+        "directional_altitude_not_projected": [
+          "V1",
+          "V1",
+          "V1",
+          "V10",
+          "V10",
+          "V10",
+          "V101",
+          "V101",
+          "V101",
+          "V101",
+          "V101",
+          "V101"
+        ],
+        "documented_or_disconnected_gap": [
+          "J10",
+          "J100",
+          "J101",
+          "J128",
+          "J134",
+          "J138",
+          "J146",
+          "J20",
+          "J24",
+          "J501",
+          "J52",
+          "J523"
+        ],
+        "multi_component_airway": [
+          "FAA/BR63V",
+          "FAA/BR65V",
+          "FAA/BR69V",
+          "FAA/BR70V",
+          "FAA/G633",
+          "FAA/J10",
+          "FAA/J100",
+          "FAA/J101",
+          "FAA/J126",
+          "FAA/J128",
+          "FAA/J134",
+          "FAA/J138"
+        ],
+        "navaid_outside_ifr_scope": [
+          "ABG",
+          "ABQ",
+          "AGZ",
+          "ALB",
+          "ANC",
+          "APA",
+          "AST",
+          "BDL",
+          "BDR",
+          "BED",
+          "BFI",
+          "BFL"
+        ],
+        "unlinked_airway_record": [
+          "AR23",
+          "AR23",
+          "AR24",
+          "AR24",
+          "B892",
+          "BR10L",
+          "BR1L",
+          "BR1L",
+          "BR21V",
+          "BR63V",
+          "BR63V",
+          "BR64V"
+        ]
+      },
+      "fir_lines": 0,
+      "fixes": 70170,
+      "issues": {
+        "coordinate_conflict": 35,
+        "directional_altitude_not_projected": 785,
+        "documented_or_disconnected_gap": 187,
+        "multi_component_airway": 187,
+        "navaid_outside_ifr_scope": 108,
+        "unlinked_airway_record": 209
+      },
+      "navaids": 1492,
+      "segments": 17518,
+      "unique_fixes": 70170
+    },
+    "sources": [
+      {
+        "attribution": "",
+        "coverage": "United States and published adjacent/oceanic areas",
+        "coverage_summary": "",
+        "cycle": "",
+        "effective_date": "2026-12-24",
+        "format": "nasr",
+        "license": "FAA government-source records for internal assessment",
+        "name": "FAA NASR",
+        "priority": 80,
+        "reuse_confirmed": true,
+        "source": "FAA",
+        "url": "https://www.faa.gov/air_traffic/flight_info/aeronav/Aero_Data/NASR_Subscription/2026-12-24/",
+        "version": "2026-12-24"
+      }
+    ],
+    "validated": true
+  },
+  "performance": {
+    "autocomplete": {
+      "median_ms": 0.0611,
+      "p95_ms": 0.1284
+    },
+    "batch": {
+      "median_ms": 0.0294,
+      "p95_ms": 0.0455
+    },
+    "concurrent": {
+      "p95_query_ms": 71.8556,
+      "requests": 160,
+      "wall_ms": 461.04,
+      "workers": 8
+    },
+    "exact": {
+      "median_ms": 0.0075,
+      "p95_ms": 0.0111
+    },
+    "expansion": {
+      "median_ms": 0.0272,
+      "p95_ms": 0.0426
+    },
+    "fully_resolved_route": {
+      "median_ms": 0.0299,
+      "p95_ms": 0.0493
+    },
+    "longest_route": {
+      "median_ms": 0.5317,
+      "p95_ms": 0.7515
+    },
+    "route": {
+      "median_ms": 0.4263,
+      "p95_ms": 0.5613
+    },
+    "viewport": {
+      "median_ms": 0.5604,
+      "p95_ms": 0.7578
+    }
+  },
+  "raw_bytes": 15113995
+}
