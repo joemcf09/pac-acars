@@ -1,6 +1,6 @@
 """Commercial market selection and tender rates for the existing cargo-order tick."""
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 import math
@@ -25,10 +25,15 @@ EXPORT_GATEWAYS = {"PANC", "KLAX", "KCVG", "KMIA"}
 ROAD_FACTOR = .12
 MAX_DETOUR = 1.45
 SERVICE_DAYS = 14
+AVAILABILITY_SETTING = "cargo_schedule_availability_enabled"
 DAY = 86_400
 # The DC-02 Anchorage weight includes transit and Alaska distribution. Discount
 # its local commercial endpoint only on markets outside Alaska.
 ANCHORAGE_LOCAL_FACTOR = .35
+
+
+def availability_enabled(settings):
+    return settings.get(AVAILABILITY_SETTING) is True
 
 
 @dataclass(frozen=True)
@@ -67,12 +72,18 @@ def _route_key(route):
             route.get("cargo") or "", tuple(route["aircraft"]))
 
 
+def public_export_route(route):
+    return not any(route.get(tag) for tag in ("contract", "campaign_id", "fixed_consignment"))
+
+
 class Network:
-    """One scheduled edge per sector and customer. Inspect at most one extra leg."""
+    """One commercial edge per sector and customer, with feasible equipment alternatives."""
     def __init__(self, routes, recurring):
         lookup = cargo_demand.load_policy()
-        self.recurring = recurring
         self.edges = defaultdict(dict)
+        self.alternatives = defaultdict(list)
+        daily = set()
+        self.schedule_independent = any(route.get(AVAILABILITY_SETTING) is True for route in routes)
         self.airports = {}
         regional = defaultdict(Counter)
         for route in sorted(routes, key=lambda r: r["id"]):
@@ -85,9 +96,17 @@ class Network:
                 continue
             self.airports.update({origin: a, dest: b})
             key = (dest, route.get("customer_ref"))
+            lane = origin, *key
+            self.alternatives[lane].append(route)
+            if route.get("soc_basic") or route.get("cargo_legacy_available"):
+                daily.add(lane)
             previous = self.edges[origin].get(key)
             if not previous or _route_key(route) < _route_key(previous):
                 self.edges[origin][key] = route
+        for alternatives in self.alternatives.values():
+            alternatives.sort(key=_route_key)
+        self.daily = frozenset(daily)
+        self.recurring = recurring
         self.regions = {code: cargo_demand.market_region(code) for code in self.airports}
         for origin, edges in self.edges.items():
             for (dest, ref), route in edges.items():
@@ -175,12 +194,26 @@ class Network:
         if key not in self._export_markets:
             self._export_markets[key] = self._export_paths(origin, preferred)
         available = []
+        resolved = {}
+
+        def usable(leg):
+            lane = leg["origin"]["icao"], leg["destination"]["icao"], leg.get("customer_ref")
+            if lane not in resolved:
+                alternatives = self.alternatives[lane]
+                resolved[lane] = next((route for route in alternatives if public_export_route(route) and feasible(route)), None)
+            return resolved[lane]
+
         for final, options in self._export_markets[key].items():
             if regions is not None and self.regions[final] not in regions:
                 continue
             for _, market in options:
-                if feasible is None or all(feasible(route) for route in market.legs):
+                if feasible is None:
                     available.append(market)
+                    break
+                legs = tuple(usable(route) for route in market.legs)
+                if all(legs):
+                    first, onward, distribution = (*legs, None, None)[:3]
+                    available.append(replace(market, first=first, onward=onward, distribution=distribution))
                     break
         return tuple(available)
 
@@ -193,8 +226,13 @@ class Network:
 
         def follow(station, legs, visited, distance, stops):
             for (final, customer), route in self.edges.get(station, {}).items():
-                if customer or final in visited or any(route.get(tag) for tag in ("contract", "campaign_id", "fixed_consignment")):
+                if customer or final in visited:
                     continue
+                if not public_export_route(route):
+                    route = next((option for option in self.alternatives[station, final, customer]
+                                  if public_export_route(option)), None)
+                    if route is None:
+                        continue
                 path = (*legs, route)
                 cost = distance + route["distance_nm"]
                 region = self.regions.get(final)
@@ -349,7 +387,8 @@ def transfer_pressure(station, occupied, config):
     return original, influence, adjusted
 
 
-def tender_rate(model, market, reputations, occupied, now, scale, fleet, published, waiting=0, config=None, *, explain=False):
+def tender_rate(model, market, reputations, occupied, now, scale, fleet, published, waiting=0, config=None, *,
+                explain=False, daily=frozenset()):
     """Expected local pounds/day. Optionally explain the exact inputs and factors."""
     demand = score(model, market)
     origin = demand.origin.icao
@@ -361,17 +400,20 @@ def tender_rate(model, market, reputations, occupied, now, scale, fleet, publish
     dep = origin
     for destination in (market.path[:1] if market.truck else market.path):
         observed = reputations.get((dep, destination), {})
-        planned = published.get((dep, destination, market.customer_ref), 0)
-        observed_frequency = service_frequency(observed, planned, now, fields)
+        lane = dep, destination, market.customer_ref
+        planned = published.get(lane, 0)
+        available_daily = lane in daily
+        opportunity = service_frequency(observed, planned, now, fields)
         if dep == origin:
-            first_frequency = observed_frequency
-        frequency = min(frequency, observed_frequency)
+            first_frequency = opportunity
+        frequency = min(frequency, opportunity)
         sector_quality = service_quality(observed, influence)
         quality = min(quality, sector_quality)
         if explain:
             evidence.append(dict(origin=dep, destination=destination, published_per_day=planned,
                                  completed=observed.get("service_flights", 0), last_completion=observed.get("service_last"),
-                                 effective_per_day=observed_frequency, reputation=observed.get("score"),
+                                 daily_available=available_daily,
+                                 effective_per_day=opportunity, reputation=observed.get("score"),
                                  reputation_factor=sector_quality))
         dep = destination
     intermediate = market.path[0] if market.onward else None
@@ -410,7 +452,8 @@ def tender_choices(graph, model, origin, reputations, occupied, now, fleet, publ
     for market in graph.markets(origin):
         queued = waiting.get((origin, market.path[0]), 0)
         scale = math.prod(cargo_management.market_adjustments(config, origin, market.final, hubs).values())
-        demand, rate = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config)
+        demand, rate = tender_rate(model, market, reputations, occupied, now, scale, fleet, published, queued, config,
+                                   daily=graph.daily)
         if rate > 0:
             target = typical_weight(market, fleet)
             (connecting if market.onward else direct).append((market, demand, target, rate))
@@ -466,6 +509,17 @@ def standard_export_rates(graph, ordinary, reference, strategy, feasible):
     return [rate / row[2] for row, rate in zip(ordinary, current)], existing, standard
 
 
+def ordinary_export_credit(choices, rates, actual, *, visit_days, visit_limit, shed, remaining, feasible):
+    """Credit admitted native pounds and the worker's feasible remaining ordinary intake."""
+    expected_per_visit = math.fsum(rates) * visit_days
+    share = min(shed, visit_limit/expected_per_visit) if expected_per_visit else 0
+    credit = defaultdict(float, actual)
+    for (market, _, weight, _), rate in zip(choices, rates):
+        if rate and public_native_market(market) and all(feasible(leg) for leg in market.legs):
+            credit[market.final] += weight * rate * share * remaining
+    return credit
+
+
 @dataclass
 class StrategicPlan:
     choices: list
@@ -473,12 +527,15 @@ class StrategicPlan:
     report: dict
 
 
-def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, reference, feasible):
+def strategic_plan(graph, model, origin, occupied, waiting, config, fleet, target, ordinary, reference, feasible, *,
+                   ordinary_credit=None):
     """Allocate gross-weight targets by commercial final region and market."""
     strategy = config["overrides"][origin]
     shares = strategy["organic_export_distribution"]
     preferred = strategy.get("organic_export_gateways", [])
     standard_rates, existing, standard = standard_export_rates(graph, ordinary, reference, strategy, feasible)
+    if ordinary_credit is not None:
+        existing = ordinary_credit
     candidates = defaultdict(list)
     fields = config["fields"]
     active_regions = {region for region, pct in shares.items() if pct and model.values[region]}

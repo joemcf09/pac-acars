@@ -13,6 +13,7 @@ import acmi_settings
 import auth
 import cargo_demand
 import cargo_orders
+import cargo_supply
 import cargo_tariffs
 import commodity_catalog
 import staff_roles
@@ -45,6 +46,9 @@ FEATURES = (
     Feature(cargo_tariffs.SETTING, "Calibrated commercial tariffs", "Cargo & Commercial",
             "Applies market-calibrated quotes when eligible native warehouse AWBs are issued.",
             cargo_tariffs.enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
+    Feature(cargo_supply.AVAILABILITY_SETTING, "Schedule-independent cargo demand", "Cargo & Commercial",
+            "Uses admitted freight and feasible remaining tenders when calculating configured strategic export shortfalls.",
+            cargo_supply.availability_enabled, page="cargostock", requires=(cargo_orders.SETTING,)),
     Feature("cargo_orders_enabled", "Customer cargo orders", "Cargo & Commercial",
             "Controls legacy customer-order stocking. Unified Persistent Cargo uses the active commercial network.",
             lambda s: cargo_orders.policy(s)["enabled"], page="cargostock"),

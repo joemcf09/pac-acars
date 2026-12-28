@@ -267,7 +267,7 @@ DEFAULT_SETTINGS = {aircraft_fuel.ACCOUNTING_SETTING: False, "pilot_name": "", "
                     "source": "MSFS", "demo_speedup": 60, "xplane_host": "127.0.0.1", "map_style": "dark", "landing_headline": "fpm", "allow_ground_reposition": True,
                     "enforce_ranks": False, "enforce_airframes": True,
                     **acmi.DEFAULT_SETTINGS, cargo_orders.SETTING: False,
-                    commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False,
+                    commodity_catalog.SETTING: False, cargo_tariffs.SETTING: False, cargo_supply.AVAILABILITY_SETTING: False,
                     "fuel_price_gal": economics.DEFAULT_FUEL_PRICE, "starting_capital": economics.DEFAULT_START_CAPITAL,
                     "charter_reservation_factor": economics.DEFAULT_CHARTER_RESERVATION_FACTOR,
                     "auto_ferry_enabled": True, "auto_ferry_cost_multiplier": 1.0,
@@ -3043,7 +3043,7 @@ def save_settings():
         return jsonify(error="Submit a settings object."), 400
     pid = va.current_pilot_id()
     airline = [k for k in DEFAULT_SETTINGS if k in b and k not in PERSONAL_SETTINGS and k not in STAFF_ONLY_SETTINGS]
-    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING}:
+    if set(b) & {cargo_orders.SETTING, commodity_catalog.SETTING, cargo_tariffs.SETTING, cargo_supply.AVAILABILITY_SETTING}:
         return jsonify(error="Use Staff Feature Management to change cargo activation settings."), 403
     if airline and not auth.is_staff():
         return jsonify({"error": "That's for staff only."}), 403
@@ -7815,10 +7815,14 @@ def commercial_connectivity(con, now):
 
     day = schedules.today(now).isoformat()
     if dated.mode(con)["mode"] != "legacy":
-        return schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
-    return [dict(route, aircraft=[code for code in route["aircraft"] if not
-                 scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
-            for route in ROUTES.values() if cargo_orders.scheduled(route)]
+        offers = schedule_basic.connectivity(con, day, ROUTES, fleet, AIRPORTS, gc_distance_nm, equipment=equipment)
+    else:
+        offers = [dict(route, cargo_legacy_available=True, aircraft=[code for code in route["aircraft"] if not
+                      scheduled_aircraft.type_problem(route, code, globals(), estimate, fleet=fleet)])
+                  for route in ROUTES.values() if cargo_orders.scheduled(route)]
+    if cargo_supply.availability_enabled(settings()):
+        return [dict(offer, **{cargo_supply.AVAILABILITY_SETTING: True}) for offer in offers]
+    return offers
 
 
 def stock_payload_limit(route, code, *, con=None):

@@ -398,7 +398,8 @@ def register(app, context, base, read, private):
 
                 now = time.time()
                 actor = pilot["id"]
-                flags = [commodity_catalog.enabled(st), cargo_tariffs.enabled(st), schedule_operations.mode(con)["mode"]]
+                flags = [commodity_catalog.enabled(st), cargo_tariffs.enabled(st), cargo_supply.availability_enabled(st),
+                         schedule_operations.mode(con)["mode"]]
                 if executing:
                     if set(data) != {"preview", "confirmed", "reason"} or data["confirmed"] is not True:
                         raise ValueError("Confirm the reviewed inventory operation and supply a reason.")

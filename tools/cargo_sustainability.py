@@ -207,7 +207,7 @@ def options(con, app, route, code, room, now, routes, *, final=None, next_room=N
     return selected, sum(item["gross_weight_lbs"] for item in eligible)
 
 
-def observe_admission(original, counters, is_measured):
+def observe_admission(original, counters, is_measured, observe=None):
     def make_order(con, route, *args, admission=None, **kwargs):
         if admission is None or not is_measured():
             return original(con, route, *args, admission=admission, **kwargs)
@@ -220,6 +220,8 @@ def observe_admission(original, counters, is_measured):
                 if accepted:
                     counters["accepted_commercial_awbs"] += 1
                     counters["accepted_commercial_lbs"] += shipment["weight_lbs"]
+                if observe is not None:
+                    observe(route, shipment, accepted)
             return accepted
 
         return original(con, route, *args, admission=observed, **kwargs)
@@ -232,6 +234,10 @@ def release(con, app, departure, route, frame, room, fuel, selected, settings, *
     ferry = departure.activity == "positioning"
     dep, arr = market(route)
     mission = dict(route, category="Ferry", payload_lbs=0) if ferry else cargo_orders.empty_offer(route)
+    if technical and not getattr(export_trial, "diagnostic_original", False):
+        # The replay models a through release with existing Otto positioning
+        # custody, independent of the source lane's Basic scheduling offer.
+        mission.pop("soc_basic", None)
     if route.get("customer_ref"):
         mission["soc_basic"] = {"customer_ref": route["customer_ref"]}
     booking = dict(mission=mission, aircraft=code, airframe=frame["reg"], asset_id=frame["asset_id"],
@@ -599,11 +605,13 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
              experiment=None, parameter=1, environment="recurring", roster_scope="broad", export_trial=None):
     from contextlib import ExitStack
     mix, tariff = CONTROLS[control]
+    full_catalogue = roster_scope in ("catalogue", "catalogue-basic")
     start = int(datetime.fromisoformat(inputs["measured_start_utc"]).replace(tzinfo=UTC).timestamp())
     begin, end = start-warmup*DAY, start+measure*DAY
     settings = dict(app.DEFAULT_SETTINGS, unified_persistent_cargo=True, volumetric_loading=True,
                     fuel_price_gal=inputs["fuel_usd_per_gallon"],
-                    **{commodity_catalog.SETTING:mix,cargo_tariffs.SETTING:tariff})
+                    **{commodity_catalog.SETTING:mix,cargo_tariffs.SETTING:tariff,
+                       cargo_supply.AVAILABILITY_SETTING:full_catalogue})
     config, _ = cargo_management.inherited(settings, cargo_orders.policy(settings))
     overrides = export_trial.overrides(inputs["overrides"]) if export_trial else inputs["overrides"]
     edits = {"fields":inputs["demand"][demand],"overrides":overrides}
@@ -635,7 +643,8 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
             published = calibration.stage_timetable(con,app,datetime.fromtimestamp(begin,UTC),
                          datetime.fromtimestamp(end+14*DAY,UTC),random.Random(seed),rotations=active_rotations,extra=EXTRA,
                          extra_basic=extra_basic,
-                         sampled_basic=12 if roster_scope=="representative" else 80)
+                         sampled_basic=None if full_catalogue else 12 if roster_scope=="representative" else 80,
+                         basic_only=roster_scope=="catalogue-basic")
             con.execute("INSERT INTO pilots (id,name,status) VALUES ('CAL','Calibration Captain','Active')")
         schedule = roster(published,active_rotations,begin,end,seed,export_trial=export_trial)
         if export_trial:
@@ -644,6 +653,11 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                 stack.enter_context(patch.object(cargo_tariffs, "quote", export_trial.quote(cargo_tariffs.quote)))
         routes = app.commercial_connectivity(con,begin)
         by_route = {(row["id"],row.get("customer_ref")):row for row in routes}
+        if full_catalogue:
+            for row in routes:
+                key = row["id"], row.get("customer_ref")
+                if row.get("soc_basic") and len(row["aircraft"]) > len(by_route[key]["aircraft"]):
+                    by_route[key] = row
         if experiment:
             schedule=study_roster(schedule,start,seed,environment)
         fixed_routes = tuple(app.scheduled_connectivity(con))
@@ -673,7 +687,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
         timings=[]
         accepted=Counter()
         stack.enter_context(patch.object(cargo_orders,"make_order",observe_admission(
-            cargo_orders.make_order,accepted,lambda: now >= start)))
+            cargo_orders.make_order,accepted,lambda: now >= start, getattr(export_trial, "observe", None))))
         rotation_count = Counter(d.rotation for values in schedule.values() for d in values)
         tail_types = {}
         expected = defaultdict(list)
@@ -726,10 +740,20 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                         room,burn = performance(item.route,item.customer,item.code)
                         tail = con.execute("SELECT * FROM airframes WHERE reg=?", (item.tail,)).fetchone()
                         if item.activity == "technical_continue":
-                            row=con.execute("""SELECT * FROM otto_flights WHERE source_id=? AND status='Committed'""",
-                                            (otto_positioning.PREFIX+item.rotation,)).fetchone()
+                            if getattr(export_trial, "diagnostic_original", False):
+                                row = con.execute("""SELECT * FROM otto_flights WHERE source_id=? AND status='Committed'""",
+                                                  (otto_positioning.PREFIX+item.rotation,)).fetchone()
+                            else:
+                                row = con.execute("""SELECT f.* FROM otto_flights f
+                                    JOIN otto_audit a ON a.flight_id=f.id AND a.event='positioning_sector_committed'
+                                    WHERE f.registration=? AND f.dep=? AND f.arr=? AND f.status='Committed'
+                                    AND json_extract(f.detail,'$.positioning.id')=?""",
+                                    (item.tail, *market(route), item.rotation)).fetchone()
                             if row:
-                                owner, detail=row["id"],json.loads(row["detail"])
+                                if row["issue"] or row["out_at"] > now:
+                                    missed.append(dict(**asdict(item), reason=row["issue"] or "Protected turnaround extends past the roster"))
+                                    continue
+                                owner, detail = row["id"], json.loads(row["detail"])
                                 calibration.step_otto(con,owner,now,"Committed")
                                 heapq.heappush(queue,(row["in_at"],owner,(item,owner,detail,0)))
                                 continue
@@ -737,7 +761,7 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                 missed.append(dict(**asdict(item), reason="Through rotation did not reach the stop"))
                                 continue
                             item = Departure(**(asdict(item)|{"activity":"commercial"}))
-                        if room <= 0 or not va.claim_airframe(con,item.tail,item.code,market(route)[0],mission=route):
+                        if item.code not in route["aircraft"] or room <= 0 or not va.claim_airframe(con,item.tail,item.code,market(route)[0],mission=route):
                             missed.append(dict(**asdict(item), reason="Unavailable tail or no payload allowance"))
                             continue
                         selected, offered, future = [],0,None
@@ -806,6 +830,9 @@ def simulate(app, inputs, demand, control, seed, warmup, measure, floor, *,
                                [asdict(d) for rows in schedule.values() for d in rows],rotation_count))
         if export_trial:
             result["strategic_export"] = export_trial.result(con, flights, start, end)
+            if hasattr(export_trial, "network_result"):
+                result["network_capacity"] = export_trial.network_result(con, app, config, by_route, schedule, flights,
+                                                                          start, end, daily, missed)
         return result
 
 

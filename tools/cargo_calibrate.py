@@ -200,7 +200,8 @@ def report_day(con, cubes, loaded, config=None):
                 max_shed_fraction=round(max((lb/warehouses.capacity(code, config) for code, (_, lb) in physical.items()), default=0), 4))
 
 
-def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=(), extra_basic=(), sampled_basic=80):
+def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=(), extra_basic=(), sampled_basic=80,
+                    basic_only=False):
     """Populate isolated, published SOC revisions and materialize their UTC calendar."""
     legacy = app.commercial_connectivity(con, first.timestamp())
     eligible = {row["id"]: row for row in legacy if row["aircraft"]}
@@ -209,15 +210,16 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=()
 
     def publish(route, code, numbers, clock=None, customer=None):
         nonlocal services
+        types = [code] if isinstance(code, str) else code
         services += 1
         number = 50000 + services
         identity = f"{number:032x}"
         weekdays = set(numbers)
         leg = dict(origin=route["origin"]["icao"], destination=route["destination"]["icao"], route=route["id"],
-                   block=route["target_block_min"], types=[code])
+                   block=route["target_block_min"], types=types)
         # The Alaska 737-200 is available in Basic, outside Advanced's
         # eligible divisions. Its flown rotations provide the history signal.
-        dated = clock is not None and code != "B732F"
+        dated = not basic_only and clock is not None and code != "B732F"
         if dated:
             leg["departure"] = clock
         doc = dict(name=route["title"], namespace="CAL", scheduling_model="advanced" if dated else "basic",
@@ -225,7 +227,7 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=()
                    numbers={str(day): number for day in weekdays} if dated else {"basic": number},
                    aircraft_assignment="restricted", customer_ref=customer)
         terms = schedule_calendar.definition(doc, app.AIRPORTS, app.ROUTES, app.FLEET, set())
-        release = {"eligible": [[code]], "legacy": {k: route[k] for k in schedule_basic.LEGACY_FIELDS if k in route}}
+        release = {"eligible": [types], "legacy": {k: route[k] for k in schedule_basic.LEGACY_FIELDS if k in route}}
         con.execute("INSERT INTO soc_service VALUES(?,2,NULL,?,'CAL')", (identity, first.timestamp()))
         con.execute("""INSERT INTO soc_revision VALUES(?,1,?,'','published',?,?,'CAL',?,'Isolated simulation')""",
                     (identity, terms["start"], schedules.encode(terms), schedules.encode(release), first.timestamp()))
@@ -275,9 +277,13 @@ def stage_timetable(con, app, first, last, rng, rotations=ROTATIONS, *, extra=()
             active.add(key)
             publish(eligible[key], eligible[key]["aircraft"][0], ())
     pool = sorted(set(eligible)-active)
-    for key in rng.sample(pool, sampled_basic):
-        r = eligible[key]
-        publish(r, r["aircraft"][0], ())
+    if sampled_basic is None:
+        for route in eligible.values():
+            publish(route, route["aircraft"], ())
+    else:
+        for key in rng.sample(pool, sampled_basic):
+            route = eligible[key]
+            publish(route, route["aircraft"][0], ())
     con.execute("UPDATE soc_operating_mode SET mode='soc',changed_at=? WHERE id=1", (first.timestamp(),))
     return departures
 

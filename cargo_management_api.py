@@ -105,7 +105,7 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
             continue
         queued = waiting.get((origin, market.path[0]), 0)
         demand, rate, inputs = cargo_supply.tender_rate(model, market, history, occupied, now, scale,
-            context["FLEET"], published, queued, config, explain=True)
+            context["FLEET"], published, queued, config, explain=True, daily=graph.daily)
         compatible = all(fit(route) for route in (market.first, market.onward) if route)
         customer = schedule_planning.customer(con, market.customer_ref) if market.customer_ref else None
         if market.customer_ref and not customer:
@@ -156,14 +156,19 @@ def measure_od(con, context, config, routes, origin, destination, day, now, occu
         if target:
             reference = cargo_supply.tender_choices(graph, model, origin, history, {}, now,
                                                      context["FLEET"], published, {}, config, cargo_orders.HUBS)
+            credit = None
+            if graph.schedule_independent:
+                rates = cargo_supply.standard_export_rates(graph, choices, reference, strategy, fit)[0]
+                credit = cargo_supply.ordinary_export_credit(choices, rates, {}, visit_days=visit_days,
+                    visit_limit=cargo_orders.TENDERS_PER_ORIGIN, shed=shed, remaining=1, feasible=fit)
             plan = cargo_supply.strategic_plan(graph, model, origin, occupied, waiting, config, context["FLEET"],
-                                                target, choices, reference, fit)
+                                                target, choices, reference, fit, ordinary_credit=credit)
             strategic.update(plan.report)
             strategic["expected_admitted_lbs_day"] = plan.report["standard_after_pressure_lbs_day"] + sum(
                 row["expected_supplemental_lbs_day"] for row in plan.report["distribution"].values())
     return dict(origin=origin, destination=destination, model=model.context(), factors=factors,
                 origin_inventory=origin_stock, strategic_export=strategic,
-                combined_adjustment=scale, origin_shed_factor=shed, worker_limit_factor=limit, origin_admission_pct=100*management.admission(origin, config),
+                schedule_independent=graph.schedule_independent, combined_adjustment=scale, origin_shed_factor=shed, worker_limit_factor=limit, origin_admission_pct=100*management.admission(origin, config),
                 origin_occupied_lbs=occupied.get(origin, (0, 0))[1], before_lbs_day=max(
                     (r["baseline_lbs_day"] + r["profiled_lbs_day"] for _, _, r in rows), default=0),
                 tender_lbs_day=after, tender_lbs_week=7*after, routes=[r for _, _, r in rows],

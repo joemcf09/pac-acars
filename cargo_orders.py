@@ -13,6 +13,7 @@ timetable worker runs stocking. Legacy stocking follows the existing cargo page 
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime, timezone
 import json
 import math
@@ -592,6 +593,21 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
           AND CASE WHEN json_valid(details) THEN json_type(details,'$.organic_export_lbs') IS NOT NULL END
         GROUP BY to_station,region""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
         credited[row["origin"]][row["region"]] = row["pounds"]
+    standard_received = defaultdict(dict)
+    revised_credit = getattr(network, "schedule_independent", False)
+    if revised_credit:
+        for row in con.execute("""SELECT s.origin,s.destination,SUM(s.gross_weight_lbs) pounds
+            FROM cargo_movements m JOIN cargo_shipments s ON s.id=m.shipment_id
+            WHERE m.event_type='ORDER_RECEIVED' AND m.event_time>=? AND m.event_time<?
+            AND m.to_station IN (SELECT value FROM json_each(?)) AND s.origin=m.to_station
+            AND s.booking_key LIKE 'ORDER:%' AND CASE WHEN json_valid(s.data) THEN
+            COALESCE(json_extract(s.data,'$.non_commercial'),0)=0
+            AND json_extract(s.data,'$.customer_ref') IS NULL
+            AND json_extract(s.data,'$.season') IS NULL
+            AND json_extract(s.data,'$.manual_stock') IS NULL
+            AND json_extract(s.data,'$.organic_export_path') IS NULL END
+            GROUP BY s.origin,s.destination""", (day, day+cargo_supply.DAY, json.dumps(list(sources)))):
+            standard_received[row["origin"]][row["destination"]] = row["pounds"]
     waiting = cargo_supply.waiting_by_sector(con)
 
     result["organic_export_lbs"] = {}
@@ -600,8 +616,15 @@ def unified_stock(con, routes, fleet, pilot, config, reps, rng, now, payload_lim
         budget = target - sum(credited[origin].values())
         if pressure <= 0 or budget <= 0:
             continue
+        credit = {}
+        if revised_credit:
+            strategy = config["overrides"][origin]
+            rates, _, _ = cargo_supply.standard_export_rates(network, ordinary, reference, strategy, feasible)
+            credit["ordinary_credit"] = cargo_supply.ordinary_export_credit(
+                ordinary, rates, standard_received[origin], visit_days=visit_days, visit_limit=TENDERS_PER_ORIGIN,
+                shed=pressure, remaining=(day+cargo_supply.DAY-now)/cargo_supply.DAY, feasible=feasible)
         plan = cargo_supply.strategic_plan(network, model, origin, occupied, waiting, config, fleet,
-                                            target, ordinary, reference, feasible)
+                                            target, ordinary, reference, feasible, **credit)
         regional = {region: share - credited[origin].get(region, 0)
                     for region, share in plan.supplemental_lbs_by_region.items()}
         eligible = [row for row in plan.choices if regional.get(row[1].destination.region, 0) > 0]

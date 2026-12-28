@@ -552,7 +552,7 @@ async function staffCargoStock() {
   }
 
   function explorer() {
-    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">Compare the saved profile with your draft. Route and service evidence use the current network. This previews unified demand in either cargo mode.
+    panel.innerHTML = `<h3>Demand Explorer</h3><p class="muted">Compare the saved profile with your draft. Route and service evidence use the current network. On-demand availability shows which markets PAC can reach. Established service uses dated departures and completions. Confirmed lift depends on dispatch and aircraft availability. This previews unified demand in either cargo mode.
       The UTC date selects seasonal context. Tender estimates apply before random sampling and final whole-AWB fit.</p>
       <form data-demand-compare class="row cargo-inline">
       <label>Origin ICAO <input required name="origin" maxlength="4" value="${esc(explorerMarket[0])}"></label>
@@ -594,6 +594,8 @@ async function staffCargoStock() {
             Origin shed factor ${cargoNumber(view.origin_shed_factor)}× · Worker visit factor ${cargoNumber(view.worker_limit_factor)}× · Native admission ${cargoPct(view.origin_admission_pct)}.</p>
             ${view.origin_inventory ? `<p class="muted">${esc(view.origin)} · ${stock(view.origin_inventory)}</p>` : ""}
             ${exportDetail}
+            ${strategic?.enabled && view.schedule_independent ?
+              '<p class="muted">The export projection credits ordinary tenders within the worker limit. The worker also credits freight already admitted today.</p>' : ""}
             <p class="muted">Global ${cargoNumber(view.factors.global)}× · Origin group ${cargoNumber(view.factors.group)}× ·
               Local origin ${cargoNumber(view.factors.origin)}× · Final destination ${cargoNumber(view.factors.destination)}× ·
               Combined ${cargoNumber(view.combined_adjustment)}× · DC-02 regional participation ${cargoNumber(view.dc02.participation)}×.
@@ -609,8 +611,8 @@ async function staffCargoStock() {
               ${r.intermediate_inventory ? `<p>${esc(r.intermediate)} · ${stock(r.intermediate_inventory)}</p>
                 <p>Original pressure factor ${cargoNumber(r.original_transfer_shed_factor,3)}× · Influence ${cargoPct(r.intermediate_pressure_pct)} · Adjusted factor ${cargoNumber(r.transfer_shed_factor,3)}×</p>` : ""}
               ${r.constraints?.length ? `<p class="muted">${esc(r.constraints.join(" · "))}</p>` : ""}
-              <p class="muted">${r.evidence.map(s => esc(`${s.origin}–${s.destination} · ${cargoNumber(s.published_per_day)}/day published · ${s.completed} completions ·
-                ${cargoNumber(s.effective_per_day)}/day effective · reputation ${s.reputation ?? "unavailable"} (${cargoNumber(s.reputation_factor)}×)`)).join(" / ")}</p></details>`).join("")}`;
+              <p class="muted">${r.evidence.map(s => esc(`${s.origin}–${s.destination} · ${s.daily_available ? "Daily on-demand · " : ""}${cargoNumber(s.published_per_day)}/day dated · ${s.completed} completions ·
+                ${cargoNumber(s.effective_per_day)} established service factor · reputation ${s.reputation ?? "unavailable"} (${cargoNumber(s.reputation_factor)}×)`)).join(" / ")}</p></details>`).join("")}`;
         };
         target.innerHTML = describe("Saved", compared.current) +
           (snapshot.can_edit ? describe("Proposed", compared.proposed) : "");
