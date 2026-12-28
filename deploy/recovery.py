@@ -66,6 +66,30 @@ def sqlite_ro(path):
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
 
 
+def wal_runtime_supported(version):
+    return version >= (3, 51, 3) or version[:2] == (3, 50) and version >= (3, 50, 7) \
+        or version[:2] == (3, 44) and version >= (3, 44, 6)
+
+
+def set_logbook_journal(source, mode):
+    """Change journal mode only during an operator-controlled, stopped service window."""
+    if mode not in ("wal", "delete"):
+        raise ValueError("Choose wal or delete.")
+    source = source.resolve()
+    if not source.is_file() or source.name != "logbook.db" or not sqlite_file(source):
+        raise ValueError("An existing PAC logbook.db is required.")
+    if mode == "wal" and not wal_runtime_supported(sqlite3.sqlite_version_info):
+        raise ValueError("This SQLite library lacks the supported WAL reset fix. See the staging instructions.")
+    uri = source.as_uri() + "?mode=rw"
+    with closing(sqlite3.connect(uri, uri=True, timeout=.5)) as con:
+        previous = con.execute("PRAGMA journal_mode").fetchone()[0]
+        if previous == "wal" and not wal_runtime_supported(sqlite3.sqlite_version_info):
+            raise ValueError("Use a patched SQLite runtime before administering an existing WAL logbook.")
+        if con.execute("PRAGMA journal_mode=" + mode).fetchone()[0] != mode:
+            raise ValueError("The logbook journal mode did not change. Confirm all PAC writers and readers are stopped.")
+    return {"previous": previous, "journal_mode": mode, "sqlite": sqlite3.sqlite_version}
+
+
 def database_evidence(path):
     with closing(sqlite_ro(path)) as con:
         if con.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
@@ -103,15 +127,20 @@ def capture(source, archive, *, revision=None):
             if key in databases:
                 with closing(sqlite_ro(src)) as reader, closing(sqlite3.connect(path)) as writer:
                     reader.backup(writer)
+                    if writer.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+                        raise ValueError("Could not produce a self-contained SQLite recovery snapshot.")
                 manifest["databases"][key] = database_evidence(path)
             else:
                 shutil.copyfile(src, path)
             manifest["files"][key] = {"bytes": path.stat().st_size, "sha256": digest(path)}
-        # Read-only SQLite can create or touch the WAL shared-memory cache.
+        # Opening an idle WAL database read-only can initialize empty sidecars.
+        # A nonempty WAL or a changed main database still counts as a source change.
         shared_memory = {key + "-shm" for key in databases}
+        write_ahead_logs = {key + "-wal" for key in databases}
 
         def significant(files):
-            return {key: info for key, info in files.items() if key not in shared_memory}
+            return {key: info for key, info in files.items()
+                    if key not in shared_memory and not (key in write_ahead_logs and info[1] == 0)}
         if significant(source_files(source)) != significant(inventory):
             raise ValueError("PAC writes were detected while capturing data. Stop all writers before retrying.")
 
@@ -196,11 +225,18 @@ def main():
     extract = commands.add_parser("restore", help="Verify into a new private directory")
     extract.add_argument("archive", type=Path)
     extract.add_argument("destination", type=Path)
+    journal = commands.add_parser("journal", help="Change journal mode with all PAC readers and writers stopped")
+    journal.add_argument("database", type=Path)
+    journal.add_argument("mode", choices=("wal", "delete"))
+    journal.add_argument("--writers-stopped", action="store_true", required=True,
+                         help="Confirm that all site processes, workers, backups and other SQLite users are stopped")
     args = parser.parse_args()
     if args.command == "capture":
         result = capture(args.source, args.archive, revision=args.revision)
-    else:
+    elif args.command == "restore":
         result = restore(args.archive, args.destination)
+    else:
+        result = set_logbook_journal(args.database, args.mode)
     print(json.dumps(result, indent=2))
 
 

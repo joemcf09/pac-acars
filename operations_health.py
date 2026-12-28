@@ -172,10 +172,21 @@ def register(app, context):
             if not signal['message']:
                 signal['message'] = f"Published timetable coverage through {signal['through']}."
             return signal
+        def logbook():
+            path = Path(context["DB_PATH"]).resolve()
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.08)) as con:
+                journal = con.execute("PRAGMA journal_mode").fetchone()[0]
+            sidecar = path.with_name(path.name + "-wal")
+            try:
+                wal_bytes = sidecar.stat().st_size
+            except FileNotFoundError:
+                wal_bytes = 0
+            return {"journal_mode": journal, "wal_bytes": wal_bytes, "sqlite": sqlite3.sqlite_version}
         response=jsonify({'checked_at':now,'worker':safe(lambda:worker_health(context['DATA'],now)),
                           'boards':safe(lambda:board_health(context['DB_PATH'],now)),
                           'discord':safe(discord),'backups':safe(lambda:backup_health(context['BACKUP_DIR'],now)),
                           'timetable':safe(timetable),
+                          'logbook':safe(logbook), 'otto_worker':schedules.WORKER_HEALTH.get("otto_last_poll"),
                           'vatsim':safe(lambda:vatsim_readiness(context['DB_PATH'],context['filing_icao'](),now))})
         response.headers['Cache-Control']='private, no-store'
         return response

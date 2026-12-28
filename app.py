@@ -2732,6 +2732,11 @@ def api_error(e):
         if request.path.startswith("/api/"):
             return jsonify({"error": f"{e.code} {e.name}: {request.path}"}), e.code
         return e
+    if (isinstance(e, sqlite3.OperationalError) and otto.busy_error(e)
+            and request.method in ("GET", "HEAD") and request.path.startswith("/api/")):
+        app.logger.warning("Logbook contention endpoint=%s sqlite=%s", request.endpoint,
+                           getattr(e, "sqlite_errorname", "busy"))
+        return jsonify(error="The logbook is busy. Try again shortly.", state="database_busy"), 503, {"Retry-After": "1"}
     traceback.print_exc()
     msg = f"Server error in {request.path}: {type(e).__name__}: {e}. Details are in the ACARS console window."
     if request.path.startswith("/api/"):
@@ -4750,12 +4755,16 @@ def remove_booking(con, pid, booking, *, canceled=False, scheduled_expiry=None, 
 
 def maintain_dated_bookings():
     now = time.time()
+    policy = dated.policy(settings())
     released = []
     batch_size = 24
     complete = False
     for _ in range(4):
         with closing(db()) as con, con:
             con.execute("PRAGMA busy_timeout=500")
+            if not dated.cancellation_candidates(con, now, policy, limit=1):
+                complete = True
+                break
             con.execute("BEGIN IMMEDIATE")
             candidates = dated.cancellation_candidates(con, now, dated.policy(settings()), limit=batch_size)
             for row in candidates:
@@ -4776,8 +4785,9 @@ def maintain_dated_bookings():
         notify_booking_cleared(pid)
     with closing(db()) as con, con:
         con.execute("PRAGMA busy_timeout=500")
-        con.execute("BEGIN IMMEDIATE")
-        dated.prune(con, now)
+        if dated.has_prune_candidates(con, now):
+            con.execute("BEGIN IMMEDIATE")
+            dated.prune(con, now)
     return complete
 
 
@@ -4937,20 +4947,22 @@ BACKUP_DIR = DATA / "backups"
 BACKUP_KEEP = 14
 
 
+def portable_logbook_snapshot(target):
+    """Create a standalone download that can also be opened by a rollback-journal installation."""
+    with closing(sqlite3.connect(DB_PATH)) as source, closing(sqlite3.connect(target)) as snapshot:
+        source.backup(snapshot)
+        if snapshot.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+            raise ValueError("Could not prepare a standalone backup logbook.")
+
+
 def backup_data(reason="startup"):
     """Copies the logbook database (safely, with SQLite's backup API) and the settings files into data/backups."""
-    import sqlite3 as _sq
     if not DB_PATH.exists():
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = BACKUP_DIR / f"{stamp}-{reason}"
     dest.mkdir(parents=True, exist_ok=True)
-    src = _sq.connect(DB_PATH)
-    dst = _sq.connect(dest / "logbook.db")
-    with dst:
-        src.backup(dst)
-    src.close()
-    dst.close()
+    portable_logbook_snapshot(dest / "logbook.db")
     for f in ("profile.json", "settings.json", "fleet_custom.json", "site.json", "booking.json", "secret_key", "stand_positions.json",
               "liveries.json", acars_checkpoints.LEGACY_NAME):
         if (DATA / f).exists():
@@ -4979,21 +4991,16 @@ BACKUP_MARK = "pac-backup.json"
 def full_backup_zip(path):
     """Everything that's yours, in one zip: logbook, settings, profile and photo, home-page text, fleet edits and photos,
     gallery and the sign-in key. The logbook is copied with SQLite's backup API, so it's safe while the site runs."""
-    import sqlite3 as _sq
     import tempfile
     import zipfile
     files = []
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         if DB_PATH.exists():
-            tmp = Path(tempfile.mkdtemp(dir=str(DATA))) / "logbook.db"
-            src, dst = _sq.connect(DB_PATH), _sq.connect(tmp)
-            with dst:
-                src.backup(dst)
-            src.close()
-            dst.close()
-            z.write(tmp, "logbook.db")
-            files.append("logbook.db")
-            shutil.rmtree(tmp.parent, ignore_errors=True)
+            with tempfile.TemporaryDirectory(dir=DATA) as folder:
+                tmp = Path(folder) / "logbook.db"
+                portable_logbook_snapshot(tmp)
+                z.write(tmp, "logbook.db")
+                files.append("logbook.db")
         for f in USER_FILES[1:]:
             if (DATA / f).exists():
                 z.write(DATA / f, f)
@@ -5071,6 +5078,10 @@ def backup_restore():
     f = request.files.get("backup")
     if not f:
         return jsonify({"error": "Choose a PAC backup file (.zip)."}), 400
+    wal_restore_error = "Restore the logbook offline while PAC uses WAL. See the recovery procedure."
+    with closing(db()) as con:
+        if con.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+            return jsonify(error=wal_restore_error), 409
     tmpdir = Path(tempfile.mkdtemp(prefix="restore-", dir=DATA))
     zpath = tmpdir / "backup.zip"
     try:
@@ -5094,6 +5105,8 @@ def backup_restore():
                     con.row_factory = _sq.Row
                     ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and con.execute("SELECT COUNT(*) FROM pilots").fetchone()[0]
                     if ok:
+                        ok = con.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
+                    if ok:
                         prepare_database(con, legacy_checkpoint=tmpdir / acars_checkpoints.LEGACY_NAME)
                         if not staff_roles.has_administrator(con):
                             return jsonify(error="The backup needs an eligible CEO with Site Administrator authority."), 400
@@ -5107,6 +5120,8 @@ def backup_restore():
                 with closing(db()) as con:
                     if not staff_roles.can_administer(con, actor):
                         return jsonify(error="Full backup restore requires CEO and Site Administrator authority."), 403
+                    if con.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+                        return jsonify(error=wal_restore_error), 409
                     if release_changes and (acars_release_actor(con) != actor or not valid_acars_release_request(actor)):
                         return acars_release_denied()
                 if release_changes:

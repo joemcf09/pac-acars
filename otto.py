@@ -729,13 +729,14 @@ def busy_error(exc):
     return ((getattr(exc, "sqlite_errorcode", 0) or 0) & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
-def advance(db, logger, clock=time.time, limit=BATCH, *, metrics=None):
+def advance(db, logger, clock=time.time, limit=BATCH, *, metrics=None, on_commit=None):
     """Process ordered due transitions. Count each result only after its transaction commits."""
     started = time.monotonic()
     processed = failures = 0
     oldest_age = None
-    writer_ms = max_transition_ms = 0
+    writer_ms = commit_ms = max_transition_ms = 0
     interruption = None
+    phase = "connection"
     if limit <= 0:
         return 0, 0
     try:
@@ -743,6 +744,7 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, metrics=None):
             con.execute("PRAGMA busy_timeout=500")
             for _ in range(limit):
                 now = clock()
+                phase = "due_read"
                 due = con.execute(f"""SELECT next_at FROM otto_flights WHERE {ACTIVE}
                     AND next_at<=? ORDER BY next_at,id LIMIT 1""", (now,)).fetchone()
                 if not due:
@@ -752,10 +754,12 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, metrics=None):
                 tick = time.monotonic()
                 failure = None
                 with con:
+                    phase = "writer_acquire"
                     try:
                         con.execute("BEGIN IMMEDIATE")
                     finally:
                         writer_ms += (time.monotonic()-tick)*1000
+                    phase = "transition"
                     row = con.execute(f"""SELECT * FROM otto_flights WHERE {ACTIVE}
                         AND next_at<=? ORDER BY next_at,id LIMIT 1""", (now,)).fetchone()
                     if not row:
@@ -775,20 +779,29 @@ def advance(db, logger, clock=time.time, limit=BATCH, *, metrics=None):
                         audit(con, row["id"], None, "retry_required", now, now, {"issue": issue, "attempt": attempts})
                         failure = type(exc).__name__
                     con.execute("RELEASE otto_transition")
+                    phase = "commit"
+                    committing = time.monotonic()
+                    try:
+                        con.commit()
+                    finally:
+                        commit_ms += (time.monotonic()-committing)*1000
                 max_transition_ms = max(max_transition_ms, (time.monotonic()-tick)*1000)
                 if failure:
                     logger.warning("Otto transition interrupted (%s)", failure)
                     failures += 1
                 else:
                     processed += 1
+                if on_commit is not None:
+                    on_commit(row["id"], row["status"], row["next_at"], failure is not None, tick, time.monotonic())
     except sqlite3.Error as exc:
         interruption = "busy" if busy_error(exc) else "database"
-        logger.warning("Otto due processing interrupted (%s)", interruption)
+        logger.warning("Otto due processing interrupted at %s (%s)", phase, interruption)
     duration_ms = round((time.monotonic()-started)*1000)
     if metrics is not None:
         metrics.update(duration_ms=duration_ms, oldest_due_seconds=oldest_age,
                        writer_wait_ms=round(writer_ms), max_transition_ms=round(max_transition_ms),
-                       interruption=interruption)
+                       commit_ms=round(commit_ms), interruption=interruption,
+                       busy_phase=phase if interruption == "busy" else None)
     if processed or failures:
         logger.info("Otto transitions=%d failures=%d duration_ms=%d", processed, failures, duration_ms)
     return processed, failures

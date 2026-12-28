@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import hashlib
 from importlib.metadata import version
+from inspect import signature
 import json
 import math
 import os
@@ -19,7 +20,7 @@ from statistics import median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Barrier, Event, local
+from threading import Barrier, BoundedSemaphore, Event, local
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -29,6 +30,7 @@ from flask import got_request_exception
 
 from pac_db_inventory import DATABASES, inspect, readonly
 from pac_opt_fixture import EPOCH, SCENARIOS, SEED, seed
+from pac_sqlite_trace import Recorder, actor
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_CONNECT = sqlite3.connect
@@ -219,7 +221,7 @@ def recover(source, target):
             "verification_ms": round(verification, 2), "evidence": evidence}
 
 
-def mixed(app, users, seconds, paths, now, *, operations=None):
+def mixed(app, users, seconds, paths, now, *, operations=None, trace=None, fault_busy_seconds=0):
     """A fixed ramp followed by paced in-process requests. Each client has its own session."""
     import otto
     import schedules
@@ -230,9 +232,18 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
     cpu_before = time.process_time()
     start = time.monotonic()
     deadline = start + seconds
-    rss, writer_ms = [], []
+    rss, writer_ms, wal_bytes = [], [], []
     request_state = local()
     busy = 0
+    faults = []
+    commits = defaultdict(list)
+
+    def committed(flight_id, from_status, model_due, failed, began, finished):
+        commits[flight_id].append({"phase": from_status, "model_due": model_due, "retry_recorded": failed,
+                                   "completed_at_s": round(finished-start, 3),
+                                   "transaction_ms": round((finished-began)*1000, 3)})
+
+    observer = {"on_commit": committed} if "on_commit" in signature(otto.advance).parameters else {}
 
     def worker(index):
         client = logged_in(app)
@@ -243,12 +254,18 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
         while not results or time.monotonic() < deadline:
             name, path = paths[(index + len(results)) % len(paths)]
             request_state.failure = None
-            response, ms = timed(lambda: client.get(path))
+            with actor(name):
+                started = time.monotonic()
+                response, ms = timed(lambda: client.get(path))
+                if trace:
+                    trace.mark("http", started, status=response.status_code)
             failure = request_state.failure
             if not failure and response.status_code >= 400:
                 payload = response.get_json(silent=True) or {}
                 error = payload.get("error", "")
-                if name.startswith("network_") and response.status_code == 503:
+                if payload.get("state") == "database_busy" or "OperationalError: database is locked" in error:
+                    failure = "sqlite_busy"
+                elif name.startswith("network_") and response.status_code == 503:
                     failure = "dashboard_" + (payload.get("state") or "access_unavailable")
                 elif name == "fin_ledger" and response.status_code == 429:
                     failure = "finance_slot" if error.startswith("Finance is busy") else "finance_rate"
@@ -266,7 +283,8 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
     def step(label, task, reconciliations, latencies):
         started = time.monotonic()
         try:
-            return task()
+            with actor(label):
+                return task()
         except sqlite3.OperationalError as exc:
             if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise
@@ -293,7 +311,7 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
 
     def periodic_progression(*, colocated):
         reconciliations, latencies = Counter(), defaultdict(list)
-        due_ages, scheduled_polls = [], []
+        due_ages, scheduled_polls, polls = [], [], []
         next_maintenance = start
         next_at = time.monotonic()
         arrival = operations["arrival"] if endurance else now + 900 + 86400
@@ -314,10 +332,12 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
             if hasattr(schedules, "otto_watcher"):
                 metrics = {}
                 moved, failed = record("otto", lambda: otto.advance(
-                    app.db, app.app.logger, clock=lambda: sim_clock, metrics=metrics)) or (0, 0)
+                    app.db, app.app.logger, clock=lambda: sim_clock, metrics=metrics, **observer)) or (0, 0)
                 due_ages.append(metrics.get("oldest_due_seconds"))
                 if metrics.get("interruption"):
                     reconciliations["otto_" + metrics["interruption"]] += 1
+                if metrics.get("busy_phase"):
+                    reconciliations["otto_busy_" + metrics["busy_phase"]] += 1
                 if metrics:
                     latencies["otto_writer_wait"].append(metrics["writer_wait_ms"])
                     latencies["otto_max_transition"].append(metrics["max_transition_ms"])
@@ -327,6 +347,8 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
                 moved, failed = record("otto", lambda: otto.advance(
                     app.db, app.app.logger, clock=lambda: sim_clock)) or (0, 0)
             reconciliations.update(otto_transitions=moved, otto_retry_failures=failed)
+            polls.append({"at_s": round(tick-start, 3), "model_time": sim_clock, "committed": moved,
+                          "failures": failed, "elapsed_ms": round(latencies["otto"][-1], 3)})
             if colocated and tick >= next_maintenance:
                 events, durations = maintenance_cycle()
                 reconciliations.update(events)
@@ -335,7 +357,7 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
                 next_maintenance = tick + 60 if endurance else float("inf")
             next_at = tick + schedules.OTTO_INTERVAL_S if endurance and not colocated else next_at+schedules.OTTO_INTERVAL_S
             time.sleep(min(max(0, deadline-time.monotonic()), max(0, next_at-time.monotonic())))
-        return reconciliations, latencies, due_ages, scheduled_polls
+        return reconciliations, latencies, due_ages, scheduled_polls, polls
 
     def run_workers():
         ready.wait(timeout=15)
@@ -350,22 +372,15 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
                     tick = time.monotonic()
                     maintenance.append(maintenance_cycle())
                     time.sleep(max(0, min(tick+60, deadline)-time.monotonic()))
-                reconciliations, latencies, due_ages, scheduled_polls = progression.result()
+                reconciliations, latencies, due_ages, scheduled_polls, polls = progression.result()
             for events, durations in maintenance:
                 reconciliations.update(events)
                 for key, values in durations.items():
                     latencies[key].extend(values)
         else:
-            reconciliations, latencies, due_ages, scheduled_polls = periodic_progression(colocated=True)
-        with closing(readonly(app.DB_PATH)) as con:
-            rows = con.execute("""SELECT status,next_at,attempts,issue FROM otto_flights
-                WHERE status IN ('Committed','Enroute','Settling')""").fetchall()
-        reconciliations["final_otto_active"] = len(rows)
-        cutoff = operations["arrival"] if endurance else now + 900 + 86400
+            reconciliations, latencies, due_ages, scheduled_polls, polls = periodic_progression(colocated=True)
         return {"events": reconciliations, "due_age_s_at_poll": due_ages, "poll_delay_ms": distribution(scheduled_polls),
-                "remaining": dict(Counter(row["status"] for row in rows)),
-                "remaining_due": sum(row["next_at"] is not None and row["next_at"] <= cutoff for row in rows),
-                "remaining_with_issue": sum(bool(row["issue"]) for row in rows),
+                "polls": polls,
                 "durations": {key: distribution(values) for key, values in latencies.items()}}
 
     def exercise_operations():
@@ -383,11 +398,13 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
                 break
             record = {"cycle": index+1}
             try:
-                record["human"] = file_human(app, client, owner, frame)
+                with actor("human_flight"):
+                    record["human"] = file_human(app, client, owner, frame)
             except (ValueError, AssertionError, sqlite3.Error) as exc:
                 record["human_error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
             try:
-                record["interline"] = partner_sync(index+1)
+                with actor("interline"):
+                    record["interline"] = partner_sync(index+1)
             except sqlite3.OperationalError as exc:
                 if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                     raise
@@ -402,13 +419,53 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
         else:
             request_state.failure = type(exception).__name__
 
-    with got_request_exception.connected_to(request_error, app.app), ThreadPoolExecutor(users + 1 + int(endurance)) as pool:
+    def inject_writer():
+        """Hold a real cross-process writer across the intended eligibility boundary."""
+        time.sleep(max(0, start + seconds/2 - 2 - time.monotonic()))
+        command = """import sqlite3, sys, time
+from contextlib import closing
+with closing(sqlite3.connect(sys.argv[1], timeout=5)) as con:
+    con.execute('BEGIN IMMEDIATE')
+    print('held', flush=True)
+    time.sleep(float(sys.argv[2]))
+    con.rollback()
+"""
+        with subprocess.Popen([sys.executable, "-c", command, str(app.DB_PATH), str(fault_busy_seconds)],
+                              stdout=subprocess.PIPE, text=True) as child:
+            if child.stdout.readline().strip() != "held":
+                raise RuntimeError("The synthetic competing process did not obtain its writer")
+            held_at = time.monotonic()-start
+            if child.wait(timeout=fault_busy_seconds+10):
+                raise RuntimeError("The synthetic competing process failed")
+        faults.append({"held_at_s": round(held_at, 3), "released_at_s": round(time.monotonic()-start, 3)})
+
+    body_observations = defaultdict(list)
+    original_transition = otto.transition
+
+    def observed_transition(con, row, now):
+        tick = time.monotonic()
+        item = {"at_s": round(tick-start, 3), "model_due": row["next_at"], "phase": row["status"]}
+        try:
+            result = original_transition(con, row, now)
+            item["body_returned"] = True
+            return result
+        finally:
+            item["body_ms"] = round((time.monotonic()-tick)*1000, 3)
+            body_observations[row["id"]].append(item)
+
+    with got_request_exception.connected_to(request_error, app.app), patch.object(otto, "transition", observed_transition), \
+            ThreadPoolExecutor(users + 1 + int(endurance) + int(bool(fault_busy_seconds))) as pool:
         futures = [pool.submit(worker, index) for index in range(users)]
         workers = pool.submit(run_workers)
         activity = pool.submit(exercise_operations) if endurance else None
+        fault = pool.submit(inject_writer) if fault_busy_seconds else None
         ready.wait(timeout=15)
         while time.monotonic() < deadline:
             rss.append(proc_values("/proc/self/status").get("VmRSS"))
+            try:
+                wal_bytes.append(Path(str(app.DB_PATH) + "-wal").stat().st_size)
+            except FileNotFoundError:
+                wal_bytes.append(0)
             tick = time.monotonic()
             with closing(DB_CONNECT(app.DB_PATH, timeout=.05)) as con:
                 try:
@@ -423,7 +480,20 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
         results = [sample for future in futures for sample in future.result()]
         worker_stats = workers.result()
         actions = activity.result() if activity else []
+        if fault:
+            fault.result()
     elapsed = time.monotonic()-start
+    # Only the harness progression task advances Otto. After it stops, drain in-flight
+    # HTTP and maintenance work before reading final states to avoid losing the run
+    # to a benchmark inspection competing with a still-pending write.
+    cutoff = operations["arrival"] if endurance else now + 900 + 86400
+    with closing(readonly(app.DB_PATH)) as con:
+        remaining = con.execute("""SELECT status,next_at,attempts,issue FROM otto_flights
+            WHERE status IN ('Committed','Enroute','Settling')""").fetchall()
+    worker_stats["events"]["final_otto_active"] = len(remaining)
+    worker_stats["remaining"] = dict(Counter(row["status"] for row in remaining))
+    worker_stats["remaining_due"] = sum(row["next_at"] is not None and row["next_at"] <= cutoff for row in remaining)
+    worker_stats["remaining_with_issue"] = sum(bool(row["issue"]) for row in remaining)
     per_path = defaultdict(list)
     statuses = Counter()
     failure_by_path = defaultdict(Counter)
@@ -433,8 +503,29 @@ def mixed(app, users, seconds, paths, now, *, operations=None):
         if failure:
             failure_by_path[name][failure] += 1
     io_after = proc_values("/proc/self/io")
+    flights = []
+    if endurance:
+        with closing(readonly(app.DB_PATH)) as con:
+            for flight_id in operations["flight_ids"]:
+                row = con.execute("""SELECT id,status,in_at,arrived_at,completed_at,next_at,attempts,revenue,cost,detail
+                    FROM otto_flights WHERE id=?""", (flight_id,)).fetchone()
+                final = dict(row)
+                booking = json.loads(final.pop("detail")).get("booking", {})
+                final["audit"] = dict(con.execute("SELECT event,COUNT(*) FROM otto_audit WHERE flight_id=? GROUP BY event",
+                                                  (flight_id,)).fetchall())
+                final["maintenance_movements"] = con.execute(
+                    "SELECT COUNT(*) FROM mx_movements WHERE source='system' AND flight_id=?", (flight_id,)).fetchone()[0]
+                final["cargo_arrivals"] = con.execute(
+                    "SELECT COUNT(*) FROM cargo_movements WHERE event_type='FLIGHT_ARRIVAL' AND event_key LIKE ?",
+                    ("OTTO:" + flight_id + "%",)).fetchone()[0]
+                final["frozen_booking_present"] = bool(booking)
+                final["transition_observations"] = body_observations[flight_id]
+                final["commits"] = commits[flight_id]
+                flights.append(final)
     return {"wall_s": round(elapsed, 3), "cpu_s": round(time.process_time()-cpu_before, 3),
             "users": users, "statuses": statuses, "rss_kib": rss, "workers": worker_stats,
+            "wal_peak_bytes": max(wal_bytes, default=0), "flights": flights,
+            "competing_writer": faults,
             "writer_probe": distribution(writer_ms) | {"busy": busy},
             "io_bytes": {key: io_after.get(key, 0)-io_before.get(key, 0) for key in ("read_bytes", "write_bytes")},
             "requests_per_s": round(len(results)/elapsed, 2),
@@ -486,14 +577,16 @@ def run(args, directory):
     startup = (time.perf_counter()-started)*1000
     client = app.app.test_client()
     assert client.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 200
+    if args.wal:
+        subprocess.run([sys.executable, str(ROOT / "deploy/recovery.py"), "journal", str(app.DB_PATH), "wal",
+                        "--writers-stopped"], check=True, capture_output=True, text=True)
     count, awbs, active, users = SCENARIOS[args.scenario]
     _, seed_ms = timed(lambda: seed(app, count, awbs))
     now = int(time.time())
     frames = stock(app, active, now=now)
     confirmation = policy(client, True, active)
     departure = datetime.fromtimestamp(now+900, timezone.utc).isoformat()
-    for frame in frames:
-        submit(client, confirmation, dispatch_body("PAC7001", frame, departure=departure))
+    flight_ids = [submit(client, confirmation, dispatch_body("PAC7001", frame, departure=departure))[0] for frame in frames]
     assert otto.advance(app.db, app.app.logger, clock=lambda: now+900) == (active, 0)
     operations = None
     if args.endurance:
@@ -513,7 +606,16 @@ def run(args, directory):
             human.append((pilot, frame))
         with closing(app.db()) as con:
             arrival = con.execute("SELECT MAX(in_at) FROM otto_flights WHERE status='Enroute'").fetchone()[0]
-        operations = {"human": human, "arrival": arrival+120, "force_stock": args.force_stock}
+        operations = {"human": human, "arrival": arrival+120, "force_stock": args.force_stock, "flight_ids": flight_ids}
+
+    if args.server_slots:
+        original_wsgi = app.app.wsgi_app
+        slots = BoundedSemaphore(args.server_slots)
+
+        def admitted(environ, start_response):
+            with slots:
+                return original_wsgi(environ, start_response)
+        app.app.wsgi_app = admitted
 
     def inventory(trace=None):
         with closing(app.db()) as con:
@@ -532,39 +634,54 @@ def run(args, directory):
     with patch.object(network_dashboard, "time", SimpleNamespace(**scope)):
         metrics = {}
         paths = PATHS if not args.focus else {key: PATHS[key] for key in ("home", "network_7d", "network_90d", "personnel")}
+        if args.workload_only:
+            paths = {}
         for name, path in paths.items():
             call = lambda: client.get(path)
             result, samples = measurements(call, args.repeats)
             traced, sql, _ = sql_reads(call)
             metrics[name] = samples | {"status": result.status_code, "bytes": len(result.data),
                                        "warm_reads": sql["SELECT"] + sql["WITH"], "trace_status": traced.status_code}
-        first_rss = proc_values("/proc/self/status").get("VmRSS")
-        cpu_at = time.thread_time()
-        rows, cargo_samples = measurements(inventory, args.repeats)
-        cargo_samples["lookup_cpu_mean_ms"] = round((time.thread_time()-cpu_at)*1000/(args.repeats+1), 3)
-        cargo_samples["lookup_rss_before_kib"] = first_rss
-        cargo_samples["lookup_rss_after_kib"] = proc_values("/proc/self/status").get("VmRSS")
-        _, sql, queries = sql_reads(inventory)
-        cargo_samples.update(rows=len(rows), reads=sql["SELECT"]+sql["WITH"],
-                             digest=inventory_fingerprint(rows), quantities=quantities_fingerprint(rows))
-        if args.serialize:
-            with closing(app.db()) as con:
-                def encode_inventory():
-                    options = otto_cargo.cargo_rows(con, rows, "KCVG", "KCLT")
-                    return json.dumps(options, separators=(",", ":"), sort_keys=True).encode()
-                cpu_at = time.process_time()
-                encoded, elapsed = timed(encode_inventory)
-                cargo_samples["response"] = {"bytes": len(encoded), "ms": round(elapsed, 3),
-                                             "cpu_ms": round((time.process_time()-cpu_at)*1000, 3),
-                                             "digest": hashlib.sha256(encoded).hexdigest()}
-        del rows
-        with closing(readonly(app.DB_PATH)) as con:
-            cargo_samples["plans"] = [[row[3] for row in con.execute("EXPLAIN QUERY PLAN " + query)] for query in queries]
+        cargo_samples = {}
+        if not args.workload_only:
+            first_rss = proc_values("/proc/self/status").get("VmRSS")
+            cpu_at = time.thread_time()
+            rows, cargo_samples = measurements(inventory, args.repeats)
+            cargo_samples["lookup_cpu_mean_ms"] = round((time.thread_time()-cpu_at)*1000/(args.repeats+1), 3)
+            cargo_samples["lookup_rss_before_kib"] = first_rss
+            cargo_samples["lookup_rss_after_kib"] = proc_values("/proc/self/status").get("VmRSS")
+            _, sql, queries = sql_reads(inventory)
+            cargo_samples.update(rows=len(rows), reads=sql["SELECT"]+sql["WITH"],
+                                 digest=inventory_fingerprint(rows), quantities=quantities_fingerprint(rows))
+            if args.serialize:
+                with closing(app.db()) as con:
+                    def encode_inventory():
+                        options = otto_cargo.cargo_rows(con, rows, "KCVG", "KCLT")
+                        return json.dumps(options, separators=(",", ":"), sort_keys=True).encode()
+                    cpu_at = time.process_time()
+                    encoded, elapsed = timed(encode_inventory)
+                    cargo_samples["response"] = {"bytes": len(encoded), "ms": round(elapsed, 3),
+                                                 "cpu_ms": round((time.process_time()-cpu_at)*1000, 3),
+                                                 "digest": hashlib.sha256(encoded).hexdigest()}
+            del rows
+            with closing(readonly(app.DB_PATH)) as con:
+                cargo_samples["plans"] = [[row[3] for row in con.execute("EXPLAIN QUERY PLAN " + query)] for query in queries]
         mix = ("home", "map", "pilot", "acars", "network_7d", "personnel", "maintenance", "acmi")
         if args.endurance:
             mix += ("fin_ledger", "soc", "otto_history", "cargo_stock", "campaigns")
-        workload = mixed(app, users, args.seconds, [(name, PATHS[name]) for name in mix], now,
-                         operations=operations)
+        before_bytes = app.DB_PATH.stat().st_size
+        trace = Recorder() if args.trace else None
+        if trace:
+            with patch.object(sqlite3, "connect", trace.connect):
+                workload = mixed(app, users, args.seconds, [(name, PATHS[name]) for name in mix], now,
+                                 operations=operations, trace=trace, fault_busy_seconds=args.fault_busy_seconds)
+            args.trace.write_text(json.dumps(trace.result(), indent=2, sort_keys=True)+"\n")
+        else:
+            workload = mixed(app, users, args.seconds, [(name, PATHS[name]) for name in mix], now,
+                             operations=operations, fault_busy_seconds=args.fault_busy_seconds)
+        workload["logbook_before_bytes"] = before_bytes
+        workload["logbook_after_bytes"] = app.DB_PATH.stat().st_size
+        workload["server_slots"] = args.server_slots or None
     return {
         "revision": subprocess.check_output(["git", "-C", str(args.checkout), "rev-parse", "HEAD"], text=True).strip(),
         "working_tree_tracked_changes": bool(subprocess.check_output(
@@ -591,12 +708,17 @@ def main():
     parser.add_argument("--serialize", action="store_true", help="Measure full inventory JSON projection as a separate step")
     parser.add_argument("--endurance", action="store_true", help="Include recurring maintenance and more operational reads")
     parser.add_argument("--force-stock", action="store_true", help="Force each accelerated endurance stock pass to generate orders")
+    parser.add_argument("--wal", action="store_true", help="Enable WAL only on the fresh benchmark logbook")
+    parser.add_argument("--workload-only", action="store_true", help="Run the mixed workload without separate quiet probes")
+    parser.add_argument("--server-slots", type=int, default=0, help="Model this many Waitress handler slots including request queue time")
+    parser.add_argument("--trace", type=Path, help="Write an opt-in SQLite contention timeline for the isolated fixture")
+    parser.add_argument("--fault-busy-seconds", type=float, default=0, help="Hold a second process's writer around modeled arrival")
     parser.add_argument("--settlement-inventory", action="store_true", help="Run one station read alongside eligible Otto settlement")
     parser.add_argument("--skip-recovery", action="store_true", help="Skip the separate offline recovery timing")
     args = parser.parse_args()
     args.checkout = args.checkout.resolve()
-    if args.seconds < 0 or args.repeats < 1:
-        parser.error("seconds must be non-negative and repeats must be positive")
+    if args.seconds < 0 or args.repeats < 1 or args.server_slots < 0 or args.fault_busy_seconds < 0:
+        parser.error("seconds, server slots and fault length must be non-negative and repeats must be positive")
     with TemporaryDirectory(prefix="pac-opt-01-") as work:
         results = run(args, Path(work))
     args.output.write_text(json.dumps(results, indent=2, sort_keys=True)+"\n")

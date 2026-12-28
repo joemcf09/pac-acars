@@ -3961,12 +3961,15 @@ def enforce_overdue():
     events = []
     try:
         import aog
-        with C["db"]() as con:
-            con.execute("BEGIN IMMEDIATE")
-            events = [("aog_resolved", e) for e in aog.tick(con, now)]
-            events.extend(("aog_staff_alert", e) for e in aog.reconcile_staff_alerts(con, now))
-            import heavy_check
-            heavy_check.tick(con, now)
+        import heavy_check
+        with closing(C["db"]()) as con, con:
+            active = con.execute("""SELECT 1 FROM aog_cases
+                WHERE status IN ('awaiting_parts','repairing') LIMIT 1""").fetchone()
+            if active or heavy_check.has_tick_candidates(con, now):
+                con.execute("BEGIN IMMEDIATE")
+                events = [("aog_resolved", e) for e in aog.tick(con, now)]
+                events.extend(("aog_staff_alert", e) for e in aog.reconcile_staff_alerts(con, now))
+                heavy_check.tick(con, now)
     except Exception as e:
         print("AOG tick:", e)
     try:

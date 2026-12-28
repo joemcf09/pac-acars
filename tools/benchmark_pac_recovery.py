@@ -133,6 +133,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--restored", type=Path)
     parser.add_argument("--flight-id")
+    parser.add_argument("--wal", action="store_true", help="Use WAL only on the disposable source logbook")
     args = parser.parse_args()
     socket.socket.connect = no_network
     socket.socket.connect_ex = no_network
@@ -155,6 +156,8 @@ def main():
             os.environ["PAC_DATA_DIR"] = str(data)
             import app
             identity, photo = prepare(app, app.app.test_client())
+            if args.wal:
+                recovery.set_logbook_journal(app.DB_PATH, "wal")
             before = snapshot(app)
             assert before["bookings"]["count"] == 1 and before["acmi_aircraft_commitments"]["count"] == 1
             revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
